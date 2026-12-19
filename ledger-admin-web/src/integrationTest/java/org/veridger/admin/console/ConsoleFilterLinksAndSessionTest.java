@@ -39,7 +39,6 @@ class ConsoleFilterLinksAndSessionTest {
     void sessionAuthorInputCoversAllSplitResolveAndPartBranches() {
         List<String> knownHosts = List.of("codex", "claude", "gemini");
 
-        assertThat(SessionAuthorInput.defaultHost(null)).isEqualTo(SessionAuthorInput.CUSTOM_HOST);
         assertThat(SessionAuthorInput.defaultHost(List.of())).isEqualTo(SessionAuthorInput.CUSTOM_HOST);
         assertThat(SessionAuthorInput.defaultHost(knownHosts)).isEqualTo("codex");
 
@@ -70,8 +69,6 @@ class ConsoleFilterLinksAndSessionTest {
         assertThat(unknownHost).isEqualTo(new SessionAuthorInput.Split("custom", "other", "abc"));
         assertThat(unknownHost.isCustom()).isTrue();
 
-        assertThat(SessionAuthorInput.split("codex:abc", null))
-                .isEqualTo(new SessionAuthorInput.Split("custom", "codex", "abc"));
         assertThat(SessionAuthorInput.split("codex:abc", List.of()))
                 .isEqualTo(new SessionAuthorInput.Split("custom", "codex", "abc"));
 
@@ -368,7 +365,7 @@ class ConsoleFilterLinksAndSessionTest {
         // statHref and projectHref with blank/null params
         assertThat(links.statHref("demo", "/issues", "status", "OPEN")).isEqualTo("/issues?project=demo&status=OPEN");
         assertThat(links.statHref(null, "/issues", "status", "")).isEqualTo("/issues");
-        assertThat(links.statHref("demo", "/issues", null, "OPEN")).isEqualTo("/issues?project=demo");
+        assertThat(links.statHref("demo", "/issues", "", "OPEN")).isEqualTo("/issues?project=demo");
         assertThat(links.projectHref("/tasks", "demo")).isEqualTo("/tasks?project=demo");
         assertThat(links.projectHref("/tasks", "  ")).isEqualTo("/tasks");
     }

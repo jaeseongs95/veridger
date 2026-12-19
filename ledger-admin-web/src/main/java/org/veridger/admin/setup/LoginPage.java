@@ -8,9 +8,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.admin.app.AdminMode;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
+import org.veridger.admin.web.QueryFlags;
 import org.veridger.domain.error.AdminCode;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
@@ -54,16 +56,12 @@ public final class LoginPage {
         }
     }
 
-    Map<String, Object> model(AdminCode error, String logout) {
-        return modelWithErrorKey(error == null ? null : error.messageKey(), logout);
+    Map<String, @Nullable Object> model(@Nullable String rawError, HttpServletRequest request) {
+        return modelWithErrorKey(resolveErrorKey(rawError), QueryFlags.has(request, "logout"));
     }
 
-    Map<String, Object> model(String rawError, HttpServletRequest request) {
-        return modelWithErrorKey(resolveErrorKey(rawError), hasQueryFlag(request, "logout") ? "1" : null);
-    }
-
-    Map<String, Object> modelWithErrorKey(String errorKey, String logout) {
-        Map<String, Object> model = new LinkedHashMap<>();
+    private Map<String, @Nullable Object> modelWithErrorKey(@Nullable String errorKey, boolean logout) {
+        Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("providers", providers);
         model.put("passkeySignIn", passkeySignIn);
         model.put("tokenSignIn", tokenSignIn);
@@ -72,11 +70,11 @@ public final class LoginPage {
         String effectiveError = (setup && Objects.equals(AdminCode.UNAUTHORIZED.messageKey(), errorKey))
                 ? null : errorKey;
         model.put("errorKey", effectiveError);
-        model.put("loggedOut", logout != null);
+        model.put("loggedOut", logout);
         return model;
     }
 
-    private static String resolveErrorKey(String raw) {
+    private static @Nullable String resolveErrorKey(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
         }
@@ -90,22 +88,5 @@ public final class LoginPage {
         } catch (IllegalArgumentException ignored) {
             return "login.error.generic";
         }
-    }
-
-    static boolean hasQueryFlag(HttpServletRequest request, String name) {
-        if (request.getParameterMap().containsKey(name)) {
-            return true;
-        }
-        String qs = request.getQueryString();
-        if (qs == null || qs.isEmpty()) {
-            return false;
-        }
-        for (String part : qs.split("&")) {
-            int eq = part.indexOf('=');
-            if (Objects.equals(name, eq >= 0 ? part.substring(0, eq) : part)) {
-                return true;
-            }
-        }
-        return false;
     }
 }

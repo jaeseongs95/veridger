@@ -163,26 +163,10 @@ class AdminUiDesktopMobileAndFixesScriptTest {
             browser.submit("""
                     document.getElementById("token").value = %s;
                     document.querySelector("form").submit();
-                    """.formatted(quoted(AdminTestSettings.TOKEN)));
+                    """.formatted(quotedToken()));
 
             // 1. Desktop 1920x1080 FHD fixed-viewport sweep & empirical measurements
-            Map<String, String> desktopScreens = new LinkedHashMap<>();
-            desktopScreens.put("overview", "/?project=" + project.project());
-            desktopScreens.put("issues", "/issues?project=" + project.project());
-            desktopScreens.put("specs", "/specs?project=" + project.project());
-            desktopScreens.put("tasks", "/tasks?project=" + project.project());
-            desktopScreens.put("milestones", "/milestones?project=" + project.project());
-            desktopScreens.put("verifications", "/verifications?project=" + project.project());
-            desktopScreens.put("criteria", "/criteria?project=" + project.project());
-            desktopScreens.put("deliverables", "/deliverables?project=" + project.project());
-            desktopScreens.put("adrs", "/adrs?project=" + project.project());
-            desktopScreens.put("history", "/history?project=" + project.project());
-            desktopScreens.put("projects", "/projects");
-            desktopScreens.put("issue-detail", "/issues/" + longIssue);
-            desktopScreens.put("grants", "/grants");
-            desktopScreens.put("oauth", "/oauth");
-            desktopScreens.put("attachments", "/attachments");
-
+            Map<String, String> desktopScreens = desktopScreens(project.project(), longIssue);
             for (var entry : desktopScreens.entrySet()) {
                 browser.open(base + entry.getValue());
                 JsonNode audit = browser.evaluate("""
@@ -449,7 +433,30 @@ class AdminUiDesktopMobileAndFixesScriptTest {
         }
     }
 
-    private static String quoted(String text) {
+    /** The screens of the desktop sweep: name to address. */
+    private static Map<String, String> desktopScreens(String project, String longIssue) {
+        Map<String, String> screens = new LinkedHashMap<>();
+        screens.put("overview", "/?project=" + project);
+        screens.put("issues", "/issues?project=" + project);
+        screens.put("specs", "/specs?project=" + project);
+        screens.put("tasks", "/tasks?project=" + project);
+        screens.put("milestones", "/milestones?project=" + project);
+        screens.put("verifications", "/verifications?project=" + project);
+        screens.put("criteria", "/criteria?project=" + project);
+        screens.put("deliverables", "/deliverables?project=" + project);
+        screens.put("adrs", "/adrs?project=" + project);
+        screens.put("history", "/history?project=" + project);
+        screens.put("projects", "/projects");
+        screens.put("issue-detail", "/issues/" + longIssue);
+        screens.put("grants", "/grants");
+        screens.put("oauth", "/oauth");
+        screens.put("attachments", "/attachments");
+        return screens;
+    }
+
+    /** The admin token as a JavaScript string literal. */
+    private static String quotedToken() {
+        String text = AdminTestSettings.TOKEN;
         return "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
     }
 }

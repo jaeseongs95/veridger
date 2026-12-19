@@ -76,8 +76,8 @@ class DriverPageEmbeddedUrlTest {
 
     @DynamicPropertySource
     static void registrationFile(DynamicPropertyRegistry registry) {
-        registry.add("ledger.admin.driver-file", () -> REGISTRATION.toString());
-        registry.add("ledger.admin.driver-directory", () -> DRIVERS.toString());
+        registry.add("ledger.admin.driver-file", REGISTRATION::toString);
+        registry.add("ledger.admin.driver-directory", DRIVERS::toString);
     }
 
     private static Path temporaryDirectory() {

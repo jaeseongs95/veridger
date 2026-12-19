@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
+import org.springframework.web.util.UriComponentsBuilder;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import org.springframework.stereotype.Component;
@@ -76,7 +77,10 @@ public final class PasskeyRelyingParty {
     private static Set<String> origins(LedgerAdminProperties.Passkey passkey, String rpId, int port) {
         Set<String> origins = new LinkedHashSet<>();
         if (passkey.origins().isEmpty()) {
-            origins.add(Objects.equals(LOOPBACK, rpId) ? "http://" + LOOPBACK + ":" + port : "https://" + rpId);
+            // a browser treats the loopback host as a secure context, so its origin is plain HTTP on the port of the server
+            origins.add(Objects.equals(LOOPBACK, rpId)
+                    ? UriComponentsBuilder.newInstance().scheme("http").host(LOOPBACK).port(port).build().toUriString()
+                    : UriComponentsBuilder.newInstance().scheme("https").host(rpId).build().toUriString());
         } else {
             origins.addAll(passkey.origins().stream().map(String::strip).toList());
         }

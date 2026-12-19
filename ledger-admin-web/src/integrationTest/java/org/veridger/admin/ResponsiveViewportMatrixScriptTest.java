@@ -169,7 +169,7 @@ class ResponsiveViewportMatrixScriptTest {
                     if (st.display === "none" || st.visibility === "hidden") continue;
                     const r = el.getBoundingClientRect();
                     if (r.right > wr.right + 0.5) {
-                      culprit = el.tagName.toLowerCase() + "." + String(el.className || "").trim().replace(/\s+/g, ".")
+                      culprit = el.tagName.toLowerCase() + "." + String(el.className || "").trim().replace(/\\s+/g, ".")
                         + "(w=" + Math.round(r.width) + ",over=" + Math.round(r.right - wr.right) + ")";
                     }
                   }

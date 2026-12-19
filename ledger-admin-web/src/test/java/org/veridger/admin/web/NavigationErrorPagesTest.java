@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.TypeMismatchException;
@@ -52,23 +53,24 @@ class NavigationErrorPagesTest {
         MockHttpServletResponse allowed = new MockHttpServletResponse();
         MockHttpServletRequest korean = request(true, "text/html,*/*;q=0.8");
         korean.addHeader(HttpHeaders.ACCEPT_LANGUAGE, "ko");
-        ModelAndView method = pages.resolveException(korean, allowed, null,
-                new HttpRequestMethodNotSupportedException("PUT", List.of("GET", "POST")));
+        ModelAndView method = Objects.requireNonNull(pages.resolveException(korean, allowed, null,
+                new HttpRequestMethodNotSupportedException("PUT", List.of("GET", "POST"))));
         assertThat(method.getViewName()).isEqualTo("error");
         assertThat(method.getStatus()).isEqualTo(HttpStatus.METHOD_NOT_ALLOWED);
         assertThat(method.getModel()).containsEntry("status", 405).containsEntry("code", "HTTP_405")
-                .containsEntry("detail", "화면에서 진행하세요.").containsEntry("traceId", null);
+                .containsEntry("detail", "화면에서 진행하세요.").containsKey("traceId");
+        assertThat(method.getModel()).extractingByKey("traceId").isNull();
         assertThat(allowed.getHeader(HttpHeaders.ALLOW)).isEqualTo("GET, POST");
 
         ProblemDetail own = ProblemDetail.forStatusAndDetail(HttpStatus.FORBIDDEN, "Not for this identity.");
         own.setProperty("code", "FORBIDDEN");
-        ModelAndView forbidden = pages.resolveException(request(true, MediaType.TEXT_HTML_VALUE),
-                new MockHttpServletResponse(), null, new ErrorResponseException(HttpStatus.FORBIDDEN, own, null));
+        ModelAndView forbidden = Objects.requireNonNull(pages.resolveException(request(true, MediaType.TEXT_HTML_VALUE),
+                new MockHttpServletResponse(), null, new ErrorResponseException(HttpStatus.FORBIDDEN, own, null)));
         assertThat(forbidden.getStatus()).isEqualTo(HttpStatus.FORBIDDEN);
         assertThat(forbidden.getModel()).containsEntry("code", "FORBIDDEN").containsEntry("detail", "Not for this identity.");
 
-        ModelAndView mismatch = pages.resolveException(request(true, MediaType.TEXT_HTML_VALUE),
-                new MockHttpServletResponse(), null, new TypeMismatchException("yes", Boolean.class));
+        ModelAndView mismatch = Objects.requireNonNull(pages.resolveException(request(true, MediaType.TEXT_HTML_VALUE),
+                new MockHttpServletResponse(), null, new TypeMismatchException("yes", Boolean.class)));
         assertThat(mismatch.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
         assertThat(mismatch.getModel()).containsEntry("status", 400).containsEntry("code", "VALIDATION_FAILED")
                 .containsEntry("detail", "The request could not be read.");

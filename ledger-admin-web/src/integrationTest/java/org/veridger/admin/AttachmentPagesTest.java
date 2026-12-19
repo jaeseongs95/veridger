@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
 import java.util.Random;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -326,12 +327,14 @@ class AttachmentPagesTest {
         assertThat(download.getContentType()).isEqualTo("application/octet-stream");
         assertThat(download.getHeader("X-Content-Type-Options")).isEqualTo("nosniff");
         assertThat(download.getHeader(HttpHeaders.CONTENT_LENGTH)).isEqualTo(Integer.toString(body.length));
-        String disposition = download.getHeader(HttpHeaders.CONTENT_DISPOSITION);
+        String disposition = Objects.requireNonNull(download.getHeader(HttpHeaders.CONTENT_DISPOSITION));
         assertThat(disposition).startsWith("attachment;").contains("filename*=UTF-8''");
         assertThat(java.net.URLDecoder.decode(disposition.substring(disposition.indexOf("filename*=UTF-8''") + 17).replace("+", "%2B"),
                 StandardCharsets.UTF_8)).isEqualTo("보고서 1.pdf");
         for (String name : download.getHeaderNames()) {
-            assertNoPlaces(download.getHeader(name), attachment);
+            for (String value : download.getHeaders(name)) {
+                assertNoPlaces(value, attachment);
+            }
         }
     }
 

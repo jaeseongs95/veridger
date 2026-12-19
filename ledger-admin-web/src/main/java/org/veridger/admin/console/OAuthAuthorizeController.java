@@ -5,6 +5,7 @@ package org.veridger.admin.console;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -44,9 +45,9 @@ import org.veridger.domain.value.OwnerIdentity;
 public class OAuthAuthorizeController {
 
     /** Form payload bound on {@code POST /oauth/authorize/consent}. */
-    public record ConsentForm(String clientId, String redirectUri, String responseType, String state,
-            String codeChallenge, String codeChallengeMethod, String resource, String scope, String author,
-            List<String> projectScopes, String note, String decision, String handoffMode, String consentId) {
+    public record ConsentForm(@Nullable String clientId, @Nullable String redirectUri, @Nullable String responseType, @Nullable String state,
+            @Nullable String codeChallenge, @Nullable String codeChallengeMethod, @Nullable String resource, @Nullable String scope, @Nullable String author,
+            @Nullable List<String> projectScopes, @Nullable String note, @Nullable String decision, @Nullable String handoffMode, @Nullable String consentId) {
 
         ConsentSubmission toSubmission(String expectedResourceUri) {
             return new ConsentSubmission(

@@ -10,6 +10,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -184,7 +185,7 @@ class TestsConsoleTest {
                 "tags", "smoke, security",
                 "milestoneIds", ms1), formCsrf))
                 .andExpect(status().is3xxRedirection()).andReturn();
-        String caseUrl = created.getResponse().getRedirectedUrl();
+        String caseUrl = Objects.requireNonNull(created.getResponse().getRedirectedUrl());
         assertThat(caseUrl).startsWith("/tests/" + project.code() + "-TC-UNIT-");
         String caseId = caseUrl.substring("/tests/".length());
 
@@ -510,7 +511,7 @@ class TestsConsoleTest {
                 "purpose", "Verify v17 web boundary invariants",
                 "operationKey", UUID.randomUUID().toString()), newCsrf))
                 .andExpect(status().is3xxRedirection()).andReturn();
-        String caseLocation = created.getResponse().getRedirectedUrl();
+        String caseLocation = Objects.requireNonNull(created.getResponse().getRedirectedUrl());
         assertThat(caseLocation).startsWith("/tests/" + project.code() + "-TC-UNIT-");
         String canonicalId = caseLocation.substring("/tests/".length());
 

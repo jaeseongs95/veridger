@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -35,7 +36,8 @@ class CriterionArchivedLinksPageTest {
     @Autowired
     private JdbcClient jdbc;
 
-    private void archive(Seeded project, String criterion, String name, String milestoneId, String source, Long history) {
+    private void archive(Seeded project, String criterion, String name, String milestoneId, String source,
+            @Nullable Long history) {
         jdbc.sql("INSERT INTO criterion_version_link (project_id, criterion_id, version_name, version_id, milestone_id, "
                 + "source_kind, history_id, restored_at, restored_by) VALUES (:p, :c, :n, NULL, :m, :s, :h, :at, "
                 + "'cli:alice')")

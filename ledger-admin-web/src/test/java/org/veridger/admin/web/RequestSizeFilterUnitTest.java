@@ -14,7 +14,9 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -33,7 +35,7 @@ import org.veridger.domain.error.AdminException;
  */
 class RequestSizeFilterUnitTest {
 
-    private static RequestSizeFilter filter(long maxBytes, AtomicReference<Exception> resolved) {
+    private static RequestSizeFilter filter(long maxBytes, AtomicReference<@Nullable Exception> resolved) {
         LedgerAdminProperties props = new LedgerAdminProperties(
                 "admin-token-0123456789", "agent-token-0123456789", List.of("127.0.0.1"),
                 DataSize.ofBytes(maxBytes), Path.of("/tmp/d.yaml"), Path.of("/tmp/d"),
@@ -44,14 +46,14 @@ class RequestSizeFilterUnitTest {
                 new LedgerAdminProperties.Passkey(null, List.of(), "Ledger admin"),
                 new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", "https://api.github.com",
                         List.of("github.com"), Path.of("/tmp/u"), Duration.ofSeconds(10), "4.3.1"));
-        HandlerExceptionResolver resolver = (req, res, handler, ex) -> {
+        HandlerExceptionResolver resolver = (_, _, _, ex) -> {
             resolved.set(ex);
             return null;
         };
         return new RequestSizeFilter(props, resolver);
     }
 
-    private static MockHttpServletRequest chunkedRequest(String contentType, byte[] bytes) {
+    private static MockHttpServletRequest chunkedRequest(@Nullable String contentType, byte[] bytes) {
         return new MockHttpServletRequest("POST", "/console") {
             {
                 if (contentType != null) {
@@ -95,12 +97,12 @@ class RequestSizeFilterUnitTest {
     @Test
     @DisplayName("ADM-RSF-01 RequestSizeFilter rejects bad charsets and oversized declared or chunked bodies")
     void rejectsInvalidCharsetAndOversizedBodies() throws Exception {
-        AtomicReference<Exception> resolved = new AtomicReference<>();
+        AtomicReference<@Nullable Exception> resolved = new AtomicReference<>();
         RequestSizeFilter filter = filter(16L, resolved);
 
         MockHttpServletRequest badMedia = new MockHttpServletRequest("POST", "/console");
         badMedia.setContentType("not a media type");
-        filter.doFilter(badMedia, new MockHttpServletResponse(), (req, res) -> {
+        filter.doFilter(badMedia, new MockHttpServletResponse(), (_, _) -> {
             throw new AssertionError("should not pass");
         });
         assertThat(resolved.get()).isInstanceOf(HttpMediaTypeNotSupportedException.class);
@@ -108,40 +110,40 @@ class RequestSizeFilterUnitTest {
         resolved.set(null);
         MockHttpServletRequest declaredTooBig = new MockHttpServletRequest("POST", "/console");
         declaredTooBig.setContent("01234567890123456789".getBytes(StandardCharsets.UTF_8));
-        filter.doFilter(declaredTooBig, new MockHttpServletResponse(), (req, res) -> {
+        filter.doFilter(declaredTooBig, new MockHttpServletResponse(), (_, _) -> {
             throw new AssertionError("should not pass");
         });
-        assertThat(resolved.get()).isInstanceOf(AdminException.class)
-                .extracting(e -> ((AdminException) e).code()).isEqualTo(AdminCode.PAYLOAD_TOO_LARGE);
+        assertThat(resolved.get()).isInstanceOfSatisfying(AdminException.class,
+                e -> assertThat(e.code()).isEqualTo(AdminCode.PAYLOAD_TOO_LARGE));
 
         resolved.set(null);
         MockHttpServletRequest chunkedTooBig = chunkedRequest("application/json",
                 "01234567890123456789".getBytes(StandardCharsets.UTF_8));
-        filter.doFilter(chunkedTooBig, new MockHttpServletResponse(), (req, res) -> {
+        filter.doFilter(chunkedTooBig, new MockHttpServletResponse(), (_, _) -> {
             throw new AssertionError("should not pass");
         });
-        assertThat(resolved.get()).isInstanceOf(AdminException.class)
-                .extracting(e -> ((AdminException) e).code()).isEqualTo(AdminCode.PAYLOAD_TOO_LARGE);
+        assertThat(resolved.get()).isInstanceOfSatisfying(AdminException.class,
+                e -> assertThat(e.code()).isEqualTo(AdminCode.PAYLOAD_TOO_LARGE));
     }
 
     @Test
     @DisplayName("ADM-RSF-02 RequestSizeFilter buffers chunked forms, replays stream/reader, and passes empty bodies")
     void buffersChunkedFormsAndReplaysStreams() throws Exception {
-        AtomicReference<Exception> resolved = new AtomicReference<>();
+        AtomicReference<@Nullable Exception> resolved = new AtomicReference<>();
         RequestSizeFilter filter = filter(256L, resolved);
 
         // Empty chunked body passes original request straight through
-        AtomicReference<HttpServletRequest> seen = new AtomicReference<>();
+        AtomicReference<@Nullable HttpServletRequest> seen = new AtomicReference<>();
         MockHttpServletRequest emptyChunked = chunkedRequest(null, new byte[0]);
-        filter.doFilter(emptyChunked, new MockHttpServletResponse(), (req, res) -> seen.set((HttpServletRequest) req));
+        filter.doFilter(emptyChunked, new MockHttpServletResponse(), (req, _) -> seen.set((HttpServletRequest) req));
         assertThat(seen.get()).isSameAs(emptyChunked);
 
         // Chunked form body with query param, blank segment, key-only, malformed %ZZ escape, and valid pairs
         MockHttpServletRequest formReq = chunkedRequest("application/x-www-form-urlencoded;charset=UTF-8",
                 "&a=hello+world&flag&bad=%ZZ&a=second".getBytes(StandardCharsets.UTF_8));
         formReq.addParameter("q", "1");
-        filter.doFilter(formReq, new MockHttpServletResponse(), (req, res) -> seen.set((HttpServletRequest) req));
-        HttpServletRequest wrapped = seen.get();
+        filter.doFilter(formReq, new MockHttpServletResponse(), (req, _) -> seen.set((HttpServletRequest) req));
+        HttpServletRequest wrapped = Objects.requireNonNull(seen.get());
         assertThat(wrapped.getParameter("q")).isEqualTo("1");
         assertThat(wrapped.getParameter("a")).isEqualTo("hello world");
         assertThat(wrapped.getParameterValues("a")).containsExactly("hello world", "second");
@@ -164,8 +166,9 @@ class RequestSizeFilterUnitTest {
         // Chunked JSON body (non-form) does not parse body as form params
         MockHttpServletRequest jsonReq = chunkedRequest("application/json", "{\"k\":\"v\"}".getBytes(StandardCharsets.UTF_8));
         jsonReq.setCharacterEncoding("UTF-8");
-        filter.doFilter(jsonReq, new MockHttpServletResponse(), (req, res) -> seen.set((HttpServletRequest) req));
-        assertThat(seen.get().getParameterMap()).isEmpty();
-        assertThat(seen.get().getReader().readLine()).isEqualTo("{\"k\":\"v\"}");
+        filter.doFilter(jsonReq, new MockHttpServletResponse(), (req, _) -> seen.set((HttpServletRequest) req));
+        HttpServletRequest json = Objects.requireNonNull(seen.get());
+        assertThat(json.getParameterMap()).isEmpty();
+        assertThat(json.getReader().readLine()).isEqualTo("{\"k\":\"v\"}");
     }
 }

@@ -34,7 +34,7 @@ class UpdateSchemaVersionTest {
     private static int newestBundledVersion() {
         List<MigrationFile> files = MigrationFile.load(new PathMatchingResourcePatternResolver(),
                 SchemaProperties.DEFAULT_LOCATION);
-        return files.get(files.size() - 1).version();
+        return files.getLast().version();
     }
 
     @Test

@@ -19,15 +19,15 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.util.unit.DataSize;
-import org.springframework.web.client.RestClient;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
+import org.veridger.admin.support.TestRestClient;
 import org.veridger.testing.files.FaultFileSystem;
 import org.veridger.testing.files.FaultFileSystem.Operation;
 import tools.jackson.databind.json.JsonMapper;
@@ -38,7 +38,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 class GitHubReleaseAndQueueUnitTest {
 
-    private HttpServer server;
+    private @Nullable HttpServer server;
 
     @AfterEach
     void tearDown() {
@@ -59,22 +59,6 @@ class GitHubReleaseAndQueueUnitTest {
                 new LedgerAdminProperties.Passkey(null, List.of(), "Ledger admin"),
                 new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", apiBaseUrl,
                         List.of("127.0.0.1", "localhost"), updateDir, Duration.ofSeconds(5), "4.3.0"));
-    }
-
-    private static final RestClient SHARED_REST_CLIENT = buildRestClient();
-
-    private static RestClient restClient() {
-        return SHARED_REST_CLIENT;
-    }
-
-    private static RestClient buildRestClient() {
-        JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(
-                java.net.http.HttpClient.newBuilder()
-                        .version(java.net.http.HttpClient.Version.HTTP_1_1)
-                        .followRedirects(java.net.http.HttpClient.Redirect.NEVER)
-                        .connectTimeout(Duration.ofSeconds(3)).build());
-        factory.setReadTimeout(Duration.ofSeconds(3));
-        return RestClient.builder().requestFactory(factory).build();
     }
 
     @Test
@@ -136,7 +120,7 @@ class GitHubReleaseAndQueueUnitTest {
 
         String base = "http://127.0.0.1:" + server.getAddress().getPort();
         JsonMapper mapper = JsonMapper.builder().build();
-        GitHubReleaseClient client = new GitHubReleaseClient(props(base + "/", dir), () -> 7, restClient(), mapper);
+        GitHubReleaseClient client = new GitHubReleaseClient(props(base + "/", dir), () -> 7, TestRestClient.shared(), mapper);
 
         // sanitizeHtmlUrl rejects javascript: and blank body falls back to the schema version of the product
         ReleaseInfo info = client.fetchLatest();
@@ -182,7 +166,7 @@ class GitHubReleaseAndQueueUnitTest {
         assertThatThrownBy(() -> client.downloadBytes(URI.create("http://user:pass@127.0.0.1/file"), 64))
                 .isInstanceOf(IOException.class).hasMessageContaining("user information");
 
-        GitHubReleaseClient httpsClient = new GitHubReleaseClient(props("https://api.github.com", dir), () -> 7, restClient(), mapper);
+        GitHubReleaseClient httpsClient = new GitHubReleaseClient(props("https://api.github.com", dir), () -> 7, TestRestClient.shared(), mapper);
         assertThatThrownBy(() -> httpsClient.downloadBytes(URI.create("https://api.github.com:8443/x"), 64))
                 .isInstanceOf(IOException.class).hasMessageContaining("port");
 
@@ -363,7 +347,7 @@ class GitHubReleaseAndQueueUnitTest {
         // Canonical path mismatch on status.properties -> refused -> IDLE
         Path outsideDir = Files.createDirectory(dir.resolve("outside-status"));
         FaultFileSystem escapeStatusFs = new FaultFileSystem(FileSystems.getDefault())
-                .realPaths((p, opts) -> p.equals(statusFile) ? outsideDir.resolve("status.properties") : null);
+                .realPaths((p, _) -> p.equals(statusFile) ? outsideDir.resolve("status.properties") : null);
         FileUpdateQueue escapedStatusQueue = new FileUpdateQueue(
                 props("http://127.0.0.1:8080", escapeStatusFs.wrap(updateDir)));
         assertThat(escapedStatusQueue.readStatus().state()).isEqualTo(UpdateStatus.State.IDLE);
@@ -390,7 +374,7 @@ class GitHubReleaseAndQueueUnitTest {
         // 2. Update directory canonical path differs from parent.toRealPath().resolve(name)
         Path swappedUpdate = Files.createDirectory(dir.resolve("swapped-update"));
         FaultFileSystem swappedUpdateFs = new FaultFileSystem(FileSystems.getDefault())
-                .realPaths((p, opts) -> p.equals(swappedUpdate) ? outside : null);
+                .realPaths((p, _) -> p.equals(swappedUpdate) ? outside : null);
         FileUpdateQueue swappedUpdateQueue = new FileUpdateQueue(
                 props("http://127.0.0.1:8080", swappedUpdateFs.wrap(swappedUpdate)));
         assertThat(swappedUpdateQueue.readStatus().state()).isEqualTo(UpdateStatus.State.IDLE);
@@ -411,7 +395,7 @@ class GitHubReleaseAndQueueUnitTest {
         // 4. Verification directory resolves outside update directory
         Path verifyEscapeRoot = Files.createDirectory(dir.resolve("verify-escape-root"));
         FaultFileSystem verifyEscapeFs = new FaultFileSystem(FileSystems.getDefault())
-                .realPaths((p, opts) -> p.getFileName() != null && p.getFileName().toString().startsWith(".verify-")
+                .realPaths((p, _) -> p.getFileName() != null && p.getFileName().toString().startsWith(".verify-")
                         ? outside : null);
         FileUpdateQueue verifyEscapeQueue = new FileUpdateQueue(
                 props("http://127.0.0.1:8080", verifyEscapeFs.wrap(verifyEscapeRoot)));
@@ -422,7 +406,7 @@ class GitHubReleaseAndQueueUnitTest {
         // 5. Staged artifact resolves outside staging directory after atomic move
         Path stageEscapeRoot = Files.createDirectory(dir.resolve("stage-escape-root"));
         FaultFileSystem stageEscapeFs = new FaultFileSystem(FileSystems.getDefault())
-                .realPaths((p, opts) -> p.getFileName() != null && "ledger-cli.jar".equals(p.getFileName().toString())
+                .realPaths((p, _) -> p.getFileName() != null && "ledger-cli.jar".equals(p.getFileName().toString())
                         ? outside.resolve("ledger-cli.jar") : null);
         FileUpdateQueue stageEscapeQueue = new FileUpdateQueue(
                 props("http://127.0.0.1:8080", stageEscapeFs.wrap(stageEscapeRoot)));
@@ -435,7 +419,7 @@ class GitHubReleaseAndQueueUnitTest {
         // 6. Staged directory resolves outside update directory
         Path stageDirEscapeRoot = Files.createDirectory(dir.resolve("staged-dir-escape-root"));
         FaultFileSystem stageDirEscapeFs = new FaultFileSystem(FileSystems.getDefault())
-                .realPaths((p, opts) -> p.getFileName() != null && "staged".equals(p.getFileName().toString())
+                .realPaths((p, _) -> p.getFileName() != null && "staged".equals(p.getFileName().toString())
                         ? outside : null);
         FileUpdateQueue stageDirEscapeQueue = new FileUpdateQueue(
                 props("http://127.0.0.1:8080", stageDirEscapeFs.wrap(stageDirEscapeRoot)));

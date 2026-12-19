@@ -11,6 +11,7 @@ import java.util.Objects;
 import java.util.function.Supplier;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -53,12 +54,12 @@ public final class SessionSignIn {
     private static final int KEY_BITS = 256;
 
     private final SignInMethod method;
-    private final String adminToken;
-    private final String issuer;
-    private final String ownerEmail;
-    private final Supplier<String> salt;
+    private final @Nullable String adminToken;
+    private final @Nullable String issuer;
+    private final @Nullable String ownerEmail;
+    private final Supplier<@Nullable String> salt;
     private final Object lock = new Object();
-    private SignInBinding configured;
+    private @Nullable SignInBinding configured;
 
     /**
      * @param sessions the session service, absent in setup mode (no database), where a token sign-in then has no digest
@@ -74,23 +75,25 @@ public final class SessionSignIn {
     /**
      * @param salt the salt of the installation, asked for only by a token sign-in and only once
      */
-    public SessionSignIn(LedgerAdminProperties properties, Supplier<String> salt) {
+    public SessionSignIn(LedgerAdminProperties properties, Supplier<@Nullable String> salt) {
         LedgerAdminProperties.Oidc oidc = properties.oidc();
         this.method = properties.effectiveSignIn();
         this.adminToken = properties.token();
-        this.issuer = oidc == null ? null : oidc.issuer();
-        this.ownerEmail = oidc == null ? null : oidc.ownerEmail();
+        this.issuer = oidc.issuer();
+        this.ownerEmail = oidc.ownerEmail();
         this.salt = salt;
     }
 
     /** The sign-in that is configured now, which a restored family must match. */
     public SignInBinding configured() {
         synchronized (lock) {
-            if (configured == null) {
-                configured = bindingOf(method, adminToken, issuer, ownerEmail,
+            SignInBinding binding = configured;
+            if (binding == null) {
+                binding = bindingOf(method, adminToken, issuer, ownerEmail,
                         method == SignInMethod.TOKEN && !isBlank(adminToken) ? salt.get() : null);
+                configured = binding;
             }
-            return configured;
+            return binding;
         }
     }
 
@@ -109,8 +112,8 @@ public final class SessionSignIn {
      *
      * @param installationSalt the salt of the installation as hex (only a token sign-in uses it)
      */
-    public static SignInBinding bindingOf(SignInMethod method, String adminToken, String issuer, String ownerEmail,
-            String installationSalt) {
+    public static SignInBinding bindingOf(SignInMethod method, @Nullable String adminToken, @Nullable String issuer,
+            @Nullable String ownerEmail, @Nullable String installationSalt) {
         return switch (method) {
             case PASSKEY -> SignInBinding.ofPasskey();
             case TOKEN -> new SignInBinding(AdminSignInMethod.TOKEN,
@@ -140,7 +143,7 @@ public final class SessionSignIn {
         }
     }
 
-    private static boolean isBlank(String text) {
+    private static boolean isBlank(@Nullable String text) {
         return text == null || text.isBlank();
     }
 }

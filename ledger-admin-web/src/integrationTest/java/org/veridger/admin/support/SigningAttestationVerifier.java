@@ -3,6 +3,7 @@
 package org.veridger.admin.support;
 
 import java.time.Clock;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.HostKeyService;
 import org.veridger.application.gate.AttestationVerifier;
 import org.veridger.application.gate.McpCallerResolver.Proof;
@@ -49,27 +50,27 @@ public final class SigningAttestationVerifier implements AttestationVerifier {
     }
 
     @Override
-    public Proof prove(String presented, ToolCall call, String operationKey) {
+    public Proof prove(@Nullable String presented, ToolCall call, String operationKey) {
         return check(presented, call, operationKey, false);
     }
 
     @Override
-    public AuthorId verifyForWrite(String presented, ToolCall call, String operationKey) {
+    public AuthorId verifyForWrite(@Nullable String presented, ToolCall call, String operationKey) {
         return check(presented, call, operationKey, true).requireAuthor();
     }
 
-    private Proof check(String presented, ToolCall call, String operationKey, boolean write) {
+    private Proof check(@Nullable String presented, ToolCall call, String operationKey, boolean write) {
         if (presented == null || presented.isBlank() || isTokenLike(presented)) {
             return verifyWith(presented, call, operationKey, write);
         }
         enroll();
         // a call that is not made through a tool binding is signed for the tool and the digest of the direct calls
         ToolCall.Digested signed = switch (call) {
-            case ToolCall.Outside outside -> new ToolCall.Digested(DIRECT_TOOL, TestKeyRing.DIRECT_DIGEST);
+            case ToolCall.Outside _ -> new ToolCall.Digested(DIRECT_TOOL, TestKeyRing.DIRECT_DIGEST);
             case ToolCall.Named named -> new ToolCall.Digested(named.tool(), TestKeyRing.DIRECT_DIGEST);
             case ToolCall.Digested digested -> digested;
         };
-        String token = keys.token(presented, signed.tool(), operationKey == null ? "" : operationKey,
+        String token = keys.token(presented, signed.tool(), operationKey,
                 signed.argumentsDigest(), clock.instant());
         return verifyWith(token, signed, operationKey, write);
     }
@@ -81,7 +82,7 @@ public final class SigningAttestationVerifier implements AttestationVerifier {
         return dot > 0 && (colon < 0 || dot < colon);
     }
 
-    private Proof verifyWith(String token, ToolCall call, String operationKey, boolean write) {
+    private Proof verifyWith(@Nullable String token, ToolCall call, String operationKey, boolean write) {
         return write ? new Proof.Proven(real.verifyForWrite(token, call, operationKey))
                 : real.prove(token, call, operationKey);
     }
@@ -94,7 +95,7 @@ public final class SigningAttestationVerifier implements AttestationVerifier {
         if (!enrolled) {
             synchronized (this) {
                 if (!enrolled) {
-                    ownTransaction.executeWithoutResult(status -> hostKeys.register(new HostKeyService.RegisterCommand(
+                    ownTransaction.executeWithoutResult(_ -> hostKeys.register(new HostKeyService.RegisterCommand(
                             "test-" + keys.keyId().substring(0, 12), keys.publicKey(), null), TestOwners.OWNER));
                     enrolled = true;
                 }

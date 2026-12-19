@@ -5,6 +5,8 @@ package org.veridger.admin.web;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.Locale;
+import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.TypeMismatchException;
 import org.springframework.context.MessageSource;
 import org.springframework.http.HttpStatus;
@@ -36,8 +38,8 @@ public class NavigationErrorPages implements HandlerExceptionResolver {
     }
 
     @Override
-    public ModelAndView resolveException(HttpServletRequest request, HttpServletResponse response, Object handler,
-            Exception failure) {
+    public @Nullable ModelAndView resolveException(HttpServletRequest request, HttpServletResponse response,
+            @Nullable Object handler, Exception failure) {
         if (!AdminHttpExceptionAdvice.inDispatcher(request) || !AdminHttpExceptionAdvice.navigates(request)) {
             return null;
         }
@@ -54,8 +56,8 @@ public class NavigationErrorPages implements HandlerExceptionResolver {
 
     /** The code is the one the problem detail would carry: its own, or the one of its status. */
     private ModelAndView page(HttpStatusCode status, ProblemDetail problem, HttpServletRequest request) {
-        Object code = problem.getProperties() == null ? HttpErrorCode.of(status).name()
-                : problem.getProperties().get("code");
+        Map<String, Object> properties = problem.getProperties();
+        Object code = properties == null ? HttpErrorCode.of(status).name() : properties.get("code");
         Locale locale = locales.resolveLocale(request);
         String detail = messages.getMessage("error.page.http." + code, null, problem.getDetail(), locale);
         return new ModelAndView(AdminHttpExceptionAdvice.ERROR_VIEW,

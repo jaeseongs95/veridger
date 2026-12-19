@@ -2,24 +2,22 @@
 
 package org.veridger.admin.reauth;
 
-import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
-import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizationRequestResolver;
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestCustomizers;
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestResolver;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
-import org.springframework.security.oauth2.core.oidc.OidcIdToken;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.security.web.DefaultRedirectStrategy;
 import org.springframework.security.web.RedirectStrategy;
@@ -60,12 +58,12 @@ public final class OidcReauthSupport {
         delegate.setAuthorizationRequestCustomizer(OAuth2AuthorizationRequestCustomizers.withPkce());
         return new OAuth2AuthorizationRequestResolver() {
             @Override
-            public OAuth2AuthorizationRequest resolve(HttpServletRequest request) {
+            public @Nullable OAuth2AuthorizationRequest resolve(HttpServletRequest request) {
                 return applyStepUpParameters(request, delegate.resolve(request));
             }
 
             @Override
-            public OAuth2AuthorizationRequest resolve(HttpServletRequest request, String clientRegistrationId) {
+            public @Nullable OAuth2AuthorizationRequest resolve(HttpServletRequest request, String clientRegistrationId) {
                 return applyStepUpParameters(request, delegate.resolve(request, clientRegistrationId));
             }
         };
@@ -105,15 +103,11 @@ public final class OidcReauthSupport {
      * an authentication performed at or after the step-up request started (within clock skew) and not older than
      * {@link #MAX_STEP_UP_AUTH_AGE}.
      */
-    static boolean hasFreshAuthTime(Authentication authentication, Instant startedAt, Instant now) {
-        if (authentication == null || !(authentication.getPrincipal() instanceof OidcUser oidcUser)) {
+    static boolean hasFreshAuthTime(Authentication authentication, @Nullable Instant startedAt, Instant now) {
+        if (!(authentication.getPrincipal() instanceof OidcUser oidcUser)) {
             return false;
         }
-        OidcIdToken idToken = oidcUser.getIdToken();
-        if (idToken == null) {
-            return false;
-        }
-        Instant authTime = idToken.getAuthenticatedAt();
+        Instant authTime = oidcUser.getIdToken().getAuthenticatedAt();
         if (authTime == null) {
             return false;
         }
@@ -130,10 +124,10 @@ public final class OidcReauthSupport {
         return !authTime.isBefore(oldestAllowed);
     }
 
-    private OAuth2AuthorizationRequest applyStepUpParameters(HttpServletRequest request,
-            OAuth2AuthorizationRequest base) {
-        if (base == null || request == null) {
-            return base;
+    private @Nullable OAuth2AuthorizationRequest applyStepUpParameters(HttpServletRequest request,
+            @Nullable OAuth2AuthorizationRequest base) {
+        if (base == null) {
+            return null;
         }
         HttpSession session = request.getSession(false);
         if (session == null || !Boolean.TRUE.equals(session.getAttribute(ReauthSession.OIDC_PENDING_ATTR))) {

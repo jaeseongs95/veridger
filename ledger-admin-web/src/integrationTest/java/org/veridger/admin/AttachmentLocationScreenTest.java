@@ -3,7 +3,6 @@
 package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.io.IOException;
@@ -14,10 +13,8 @@ import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.List;
-import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -407,7 +404,7 @@ class AttachmentLocationScreenTest {
         assertThat(selected).doesNotContain("id=\"attachment-storage-new-message\"");
         assertUniqueIds(selected);
 
-        assertThat(ids(template("attachments.html"))).as("every literal id of the template, whatever its condition, is "
+        assertThat(ids(attachmentsTemplate())).as("every literal id of the template, whatever its condition, is "
                 + "written once, so that no change of a condition can make two elements share one")
                 .doesNotHaveDuplicates()
                 .contains("attachment-storage-select-message", "attachment-storage-new-message");
@@ -439,7 +436,8 @@ class AttachmentLocationScreenTest {
     }
 
     /** The source of a template of the admin web, as it is packaged. */
-    private static String template(String name) {
+    private static String attachmentsTemplate() {
+        String name = "attachments.html";
         try (var in = AttachmentLocationScreenTest.class.getResourceAsStream("/templates/" + name)) {
             assertThat(in).as("the template %s", name).isNotNull();
             return StreamUtils.copyToString(in, StandardCharsets.UTF_8);

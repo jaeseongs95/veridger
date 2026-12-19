@@ -2,6 +2,7 @@
 
 package org.veridger.admin;
 
+import java.nio.file.Path;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.charset.StandardCharsets;
@@ -14,6 +15,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.util.unit.DataSize;
@@ -40,16 +42,18 @@ class SessionSignInTest {
         throw new AssertionError("the salt was asked for");
     };
 
-    static LedgerAdminProperties properties(SignInMethod method, String issuer, String email) {
+    static LedgerAdminProperties properties(@Nullable SignInMethod method, @Nullable String issuer, @Nullable String email) {
         return properties(method, TOKEN, issuer, email);
     }
 
-    static LedgerAdminProperties properties(SignInMethod method, String token, String issuer, String email) {
+    static LedgerAdminProperties properties(@Nullable SignInMethod method, @Nullable String token, @Nullable String issuer,
+            @Nullable String email) {
         return new LedgerAdminProperties(token, "an-agent-token-of-sixteen", List.of("localhost"),
                 DataSize.ofKilobytes(64), java.nio.file.Path.of("/unused"), java.nio.file.Path.of("/unused-drivers"),
                 new LedgerAdminProperties.Lockout(Duration.ofSeconds(60), 50, Duration.ofSeconds(1)),
                 new LedgerAdminProperties.Oidc(issuer, email), new LedgerAdminProperties.Mcp(null, Duration.ofSeconds(2)),
-                method, new LedgerAdminProperties.Passkey(null, List.of(), "Ledger admin"), null);
+                method, new LedgerAdminProperties.Passkey(null, List.of(), "Ledger admin"), new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", "https://api.github.com", List.of("github.com"),
+                Path.of("update"), Duration.ofSeconds(10), "0.0.0"));
     }
 
     @Test

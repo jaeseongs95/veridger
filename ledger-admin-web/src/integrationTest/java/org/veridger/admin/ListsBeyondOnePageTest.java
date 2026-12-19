@@ -10,6 +10,7 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.application.read.CatalogService;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
@@ -74,7 +75,7 @@ class ListsBeyondOnePageTest {
         fill();
         String last = "ZL" + number(ROWS);
 
-        assertThat(choices.project(null).projects()).extracting(project -> project.code()).contains(last)
+        assertThat(choices.project(null).projects()).extracting(CatalogService.ProjectView::code).contains(last)
                 .hasSizeGreaterThanOrEqualTo(ROWS);
         Browser owner = Browser.signedIn(mvc);
         String page = owner.perform(owner.get("/projects")).andExpect(status().isOk()).andReturn().getResponse()
@@ -101,7 +102,7 @@ class ListsBeyondOnePageTest {
         fill();
         String last = "K" + number(ROWS);
 
-        assertThat(choices.codes(CodeGroup.ISSUE_CATEGORY)).extracting(code -> code.code()).contains(last)
+        assertThat(choices.codes(CodeGroup.ISSUE_CATEGORY)).extracting(CatalogService.CodeView::code).contains(last)
                 .hasSizeGreaterThanOrEqualTo(ROWS);
         Browser owner = Browser.signedIn(mvc);
         String page = owner.perform(owner.get("/codes")).andExpect(status().isOk()).andReturn().getResponse()

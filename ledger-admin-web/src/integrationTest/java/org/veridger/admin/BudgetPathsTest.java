@@ -3,6 +3,7 @@
 package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.veridger.admin.support.PasskeyCeremonies.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
@@ -18,7 +19,6 @@ import org.veridger.admin.support.RecordingLoginDelay;
 import org.veridger.admin.support.TestPasskeys;
 import org.veridger.admin.support.EnrolmentCodes;
 import org.veridger.testing.SoftwarePasskey;
-import org.veridger.testing.TestOwners;
 import org.veridger.testing.database.TestDatabaseScanFilter;
 import org.veridger.testing.database.TestDriverRegistration;
 import org.veridger.testplatform.database.ClonedDatabaseInitializer;
@@ -33,8 +33,6 @@ import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
-import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
-import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 
 /**
  * LGN-004 and LGN-013: the three ways of presenting a credential, the admin token (bearer and form), the
@@ -78,20 +76,14 @@ class BudgetPathsTest {
         return delays.waits().subList(start, delays.waits().size());
     }
 
-    private ResultActions bearer(String token) throws Exception {
+    /** /api/session with the admin token as the bearer. */
+    private ResultActions bearerToken() throws Exception {
+        String token = AdminTestSettings.TOKEN;
         Browser browser = new Browser(mvc);
         return browser.perform(browser.get("/api/session").accept(MediaType.APPLICATION_JSON)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token));
     }
 
-    private static MockHttpServletRequestBuilder post(Browser browser, String path, String csrf, String json) {
-        var request = MockMvcRequestBuilders.post(java.net.URI.create(path)).session(browser.session()).accept(MediaType.APPLICATION_JSON)
-                .contentType(MediaType.APPLICATION_JSON).header("X-CSRF-TOKEN", csrf).with(r -> {
-                    r.setRemoteAddr(browser.address());
-                    return r;
-                });
-        return json == null ? request : request.content(json);
-    }
 
     private static String loginBody(SoftwarePasskey.Assertion assertion) {
         return "{\"id\":\"" + assertion.credentialId() + "\",\"rawId\":\"" + assertion.credentialId()
@@ -123,7 +115,7 @@ class BudgetPathsTest {
         browser.signInWithCode(WRONG_CODE).andExpect(status().is3xxRedirection());
         browser.signInWithCode(WRONG_CODE).andExpect(status().is3xxRedirection());
 
-        bearer(AdminTestSettings.TOKEN).andExpect(status().isOk());
+        bearerToken().andExpect(status().isOk());
 
         assertThat(since(start)).containsExactly(Duration.ZERO, Duration.ZERO, DELAY);
     }
@@ -135,7 +127,7 @@ class BudgetPathsTest {
         assertThat(signInWith(new SoftwarePasskey())).isGreaterThanOrEqualTo(400);
         assertThat(signInWith(new SoftwarePasskey())).isGreaterThanOrEqualTo(400);
 
-        bearer(AdminTestSettings.TOKEN).andExpect(status().isOk());
+        bearerToken().andExpect(status().isOk());
 
         assertThat(since(start)).containsExactly(Duration.ZERO, Duration.ZERO, DELAY);
     }
@@ -148,7 +140,7 @@ class BudgetPathsTest {
         for (int i = 0; i < 3; i++) {
             assertThat(signInWith(TestPasskeys.OWNER)).isLessThan(400);
         }
-        bearer(AdminTestSettings.TOKEN).andExpect(status().isOk());
+        bearerToken().andExpect(status().isOk());
 
         assertThat(since(start)).containsExactly(Duration.ZERO, Duration.ZERO, Duration.ZERO, Duration.ZERO);
     }
@@ -161,7 +153,7 @@ class BudgetPathsTest {
         for (int i = 0; i < 3; i++) {
             new Browser(mvc).signInWithCode(enrolmentCodes.issue()).andExpect(status().is3xxRedirection());
         }
-        bearer(AdminTestSettings.TOKEN).andExpect(status().isOk());
+        bearerToken().andExpect(status().isOk());
 
         assertThat(since(start)).containsExactly(Duration.ZERO, Duration.ZERO, Duration.ZERO, Duration.ZERO);
     }
@@ -173,7 +165,7 @@ class BudgetPathsTest {
         assertThat(signInWith(new SoftwarePasskey(), "/login/%77ebauthn")).isGreaterThanOrEqualTo(400);
         assertThat(signInWith(new SoftwarePasskey(), "/login/%77ebauthn")).isGreaterThanOrEqualTo(400);
 
-        bearer(AdminTestSettings.TOKEN).andExpect(status().isOk());
+        bearerToken().andExpect(status().isOk());
 
         assertThat(since(start)).containsExactly(Duration.ZERO, Duration.ZERO, DELAY);
     }

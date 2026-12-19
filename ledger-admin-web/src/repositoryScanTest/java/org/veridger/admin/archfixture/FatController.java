@@ -3,6 +3,7 @@
 package org.veridger.admin.archfixture;
 
 import java.util.List;
+import java.util.stream.Stream;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 
@@ -35,8 +36,7 @@ public final class FatController {
 
     @GetMapping("/fixture/method-reference")
     public List<String> methodReference(String value, List<String> values) {
-        values.stream().map(service::second).toList();
-        return List.of(service.first(value));
+        return Stream.concat(values.stream().map(service::second), Stream.of(service.first(value))).toList();
     }
 
     @GetMapping("/fixture/no-call")
@@ -49,7 +49,7 @@ public final class FatController {
         if (Boolean.TRUE.equals(flag)) {
             return service.first(value);
         }
-        return null;
+        return value;
     }
 
     @GetMapping("/fixture/ternary")
@@ -59,7 +59,7 @@ public final class FatController {
 
     @GetMapping("/fixture/lambda-branch")
     public List<String> lambdaBranch(List<String> values) {
-        return values.stream().map(value -> value == null ? "" : service.first(value)).toList();
+        return values.stream().map(value -> value.isEmpty() ? "" : service.first(value)).toList();
     }
 
     @GetMapping("/fixture/helper-calls")

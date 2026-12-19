@@ -28,7 +28,7 @@ import tools.jackson.databind.json.JsonMapper;
 class UpdatePageScriptTest {
 
     private static final List<String> SCRIPTS = List.of("admin-shell.js", "admin-ui.js", "admin-navigation.js");
-    private static final Pattern RESULTS = Pattern.compile("<pre id=\"upd-results\">(\\{.*?\\})</pre>", Pattern.DOTALL);
+    private static final Pattern RESULTS = Pattern.compile("<pre id=\"upd-results\">(\\{.*?})</pre>", Pattern.DOTALL);
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     @Test

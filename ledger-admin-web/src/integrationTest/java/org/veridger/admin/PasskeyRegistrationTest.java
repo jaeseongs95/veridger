@@ -11,6 +11,7 @@ import static org.veridger.admin.support.PasskeyCeremonies.post;
 import com.jayway.jsonpath.JsonPath;
 import java.time.Instant;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTest;
@@ -102,7 +103,7 @@ class PasskeyRegistrationTest {
                 Instant.now()));
     }
 
-    private void assertRefused(Browser enrolling, String path, String body, String language) throws Exception {
+    private void assertRefused(Browser enrolling, String path, @Nullable String body, String language) throws Exception {
         String csrf = enrolling.csrfOf("/passkeys");
         enrolling.perform(post(enrolling, path, csrf, body).header(HttpHeaders.ACCEPT_LANGUAGE, language))
                 .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("PASSKEY_ALREADY_REGISTERED"));
@@ -116,7 +117,7 @@ class PasskeyRegistrationTest {
 
         PasskeyCeremonies.register(enrolling, added, "laptop");
 
-        assertThat(passkeys.live()).extracting(live -> live.label()).containsExactly("laptop");
+        assertThat(passkeys.live()).extracting(OwnerPasskey::label).containsExactly("laptop");
         assertThat(jdbc.sql("SELECT actor FROM owner_audit WHERE operation = 'PASSKEY_REGISTERED' AND detail = 'label=laptop'")
                 .query(String.class).list()).containsExactly("code:enroll");
 
@@ -131,7 +132,7 @@ class PasskeyRegistrationTest {
         closing.perform(closing.form("/passkeys/revoke", Form.of("credentialId", added.credentialId()),
                 closing.csrfOf("/passkeys")).accept(MediaType.APPLICATION_JSON)).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("PASSKEY_LAST_KEY"));
-        assertThat(passkeys.live()).extracting(live -> live.credentialId()).containsExactly(added.credentialId());
+        assertThat(passkeys.live()).extracting(OwnerPasskey::credentialId).containsExactly(added.credentialId());
     }
 
     @Test
@@ -161,7 +162,7 @@ class PasskeyRegistrationTest {
         assertThat(count("owner_passkey")).isEqualTo(passkeyRows);
         assertThat(count("owner_passkey_counter")).isEqualTo(counterRows);
         assertThat(count("owner_audit")).isEqualTo(auditRows);
-        assertThat(passkeys.live()).extracting(live -> live.label()).containsExactly("only-one");
+        assertThat(passkeys.live()).extracting(OwnerPasskey::label).containsExactly("only-one");
     }
 
     @Test
@@ -205,7 +206,7 @@ class PasskeyRegistrationTest {
         SoftwarePasskey replacement = new SoftwarePasskey();
         PasskeyCeremonies.register(again, replacement, "replacement");
 
-        assertThat(passkeys.live()).extracting(live -> live.credentialId()).containsExactly(replacement.credentialId());
+        assertThat(passkeys.live()).extracting(OwnerPasskey::credentialId).containsExactly(replacement.credentialId());
         assertThat(passkeys.findLive(old.credentialId())).isEmpty();
         assertThat(count("owner_passkey")).as("the closed credential row stays").isEqualTo(credentialRows + 1);
         assertThat(jdbc.sql("SELECT COUNT(*) FROM owner_passkey_revocation WHERE credential_id = :id")
@@ -237,11 +238,11 @@ class PasskeyRegistrationTest {
                 .accept(MediaType.APPLICATION_JSON)).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("PASSKEY_LAST_KEY"));
         assertRefused(enrolling, "/webauthn/register/options", null, "en");
-        assertThat(passkeys.live()).extracting(live -> live.credentialId()).containsExactly(two.credentialId());
+        assertThat(passkeys.live()).extracting(OwnerPasskey::credentialId).containsExactly(two.credentialId());
 
         Browser reset = enrol();
         PasskeyCeremonies.register(reset, new SoftwarePasskey(), "after-reset");
-        assertThat(passkeys.live()).extracting(live -> live.label()).containsExactly("after-reset");
+        assertThat(passkeys.live()).extracting(OwnerPasskey::label).containsExactly("after-reset");
     }
 
     @Test

@@ -16,6 +16,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -38,7 +39,7 @@ class HeadlessBrowserStopTest {
         FakeProcess parent = new FakeProcess(at(0));
         FakeProcess grandchild = new FakeProcess(at(0));
         FakeProcess child = new FakeProcess(at(0));
-        FakeProcess reused = new FakeProcess(seconds(1.5));
+        FakeProcess reused = new FakeProcess(ONE_AND_A_HALF);
         // The parent starts a child (with a child of its own) as it is stopped; it ends at second 1. While the child is
         // stopped (it ends at second 2) another process that was given the id of the parent starts a process at 1.5.
         parent.whenStopped = () -> {
@@ -66,7 +67,7 @@ class HeadlessBrowserStopTest {
         FakeProcess first = new FakeProcess(at(0));
         FakeProcess second = new FakeProcess(at(0));
         FakeProcess older = new FakeProcess(at(0));
-        FakeProcess reused = new FakeProcess(seconds(1.5));
+        FakeProcess reused = new FakeProcess(ONE_AND_A_HALF);
         first.children.add(older);
         // The first ends at second 1, the second at second 2; as the second is stopped, a process that was given the id of
         // the first starts a process at 1.5.
@@ -210,9 +211,8 @@ class HeadlessBrowserStopTest {
         return ZERO.plusSeconds(second);
     }
 
-    private static Instant seconds(double seconds) {
-        return ZERO.plusMillis(Math.round(seconds * 1000));
-    }
+    /** Second 1.5 after {@link #ZERO}: after the end of one process of a round (second 1) and before that of the next (second 2). */
+    private static final Instant ONE_AND_A_HALF = ZERO.plusMillis(1500);
 
     /** Second 1, 2, 3 and so on after {@link #ZERO}, one more each time it is read. */
     private static final class Clock implements Supplier<Instant> {
@@ -230,16 +230,16 @@ class HeadlessBrowserStopTest {
         private static final AtomicLong IDS = new AtomicLong(100_000);
 
         private final long pid = IDS.incrementAndGet();
-        private final Instant start;
+        private final @Nullable Instant start;
         private final List<FakeProcess> children = new ArrayList<>();
         private final CompletableFuture<ProcessHandle> exit = new CompletableFuture<>();
-        private FakeProcess parent;
+        private @Nullable FakeProcess parent;
         private boolean endsWhenStopped = true;
         private Runnable whenStopped = () -> {};
         private int stops;
         private int reads;
 
-        FakeProcess(Instant start) {
+        FakeProcess(@Nullable Instant start) {
             this.start = start;
         }
 

@@ -17,6 +17,7 @@ import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
+import org.veridger.application.workrule.WorkRuleModels.LinkedSetView;
 import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.domain.workrule.WorkRuleSetState;
 
@@ -80,7 +81,7 @@ class WorkRuleScreensAndControllerBoundaryTest {
                 .andExpect(redirectedUrl(projectUrl + "?tab=rules"))
                 .andExpect(flash().attribute("flashKey", "rules.flash.setsReordered"));
         assertThat(workRulesRead.linkedSetsOfProject(p.project()))
-                .extracting(l -> l.setCode())
+                .extracting(LinkedSetView::setCode)
                 .containsExactly(setB, setA);
     }
 

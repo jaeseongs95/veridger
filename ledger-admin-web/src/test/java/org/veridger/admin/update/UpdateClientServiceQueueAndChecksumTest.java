@@ -21,6 +21,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
 import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -49,11 +50,11 @@ class UpdateClientServiceQueueAndChecksumTest {
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
     private static ChecksumVerifier testVerifier() {
-        return new ChecksumVerifier(new ReleaseSignatureVerifier(TestSshSignatures.authorizedKey(TEST_KEY)));
+        return ChecksumVerifier.trusting(new ReleaseSignatureVerifier(TestSshSignatures.authorizedKey(TEST_KEY)));
     }
 
     private static LedgerAdminProperties props(boolean enabled, String apiBaseUrl, Path updateDir,
-            String currentVersion, Path migrationMarker) {
+            String currentVersion, @Nullable Path migrationMarker) {
         return new LedgerAdminProperties("admin-token-0123456789", "agent-token-0123456789",
                 List.of("127.0.0.1", "localhost"), DataSize.ofKilobytes(64),
                 updateDir.resolve("jdbc-driver.yaml"), updateDir.resolve("drivers"),
@@ -77,7 +78,7 @@ class UpdateClientServiceQueueAndChecksumTest {
     }
 
     private static RestClient failingRestClient(String message) {
-        ClientHttpRequestFactory factory = (uri, method) -> {
+        ClientHttpRequestFactory factory = (_, _) -> {
             throw new IOException(message);
         };
         return RestClient.builder().requestFactory(factory).build();
@@ -88,16 +89,12 @@ class UpdateClientServiceQueueAndChecksumTest {
     void checksumVerifierManifestAndDigestBoundaries(@TempDir Path dir) throws IOException {
         ChecksumVerifier verifier = testVerifier();
 
-        assertThatThrownBy(() -> verifier.verifyManifestRelease(null, "v4.3.1"))
-                .isInstanceOf(IOException.class)
-                .hasMessageContaining("v4.3.1");
         assertThatThrownBy(() -> verifier.verifyManifestRelease("# veridger-release v4.3.0\n", "v4.3.1"))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("v4.3.1");
         assertThatCode(() -> verifier.verifyManifestRelease("# veridger-release v4.3.1\n", "v4.3.1"))
                 .doesNotThrowAnyException();
 
-        assertThat(verifier.parseManifest(null)).isEmpty();
 
         Path emptyFile = dir.resolve("empty.jar");
         Files.write(emptyFile, new byte[0]);
@@ -119,7 +116,7 @@ class UpdateClientServiceQueueAndChecksumTest {
                 .hasMessageContaining("malformed line");
 
         assertThat(verifier.verify(dataFile, dataDigest.toUpperCase(Locale.ROOT))).isEqualTo(dataDigest);
-        assertThatThrownBy(() -> verifier.verify(dataFile, null))
+        assertThatThrownBy(() -> verifier.verify(dataFile, "abc"))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("missing or malformed");
         assertThatThrownBy(() -> verifier.verify(dataFile, "deadbeef"))
@@ -137,7 +134,7 @@ class UpdateClientServiceQueueAndChecksumTest {
 
         // Content-Length header exceeding 4 MiB is rejected before streaming
         GitHubReleaseClient oversizedHeaderClient = new GitHubReleaseClient(p, () -> 12,
-                stubRestClient(uri -> {
+                stubRestClient(_ -> {
                     MockClientHttpResponse response = new MockClientHttpResponse(new byte[0], HttpStatusCode.valueOf(200));
                     response.getHeaders().setContentLength(4L * 1024L * 1024L + 1L);
                     return response;
@@ -148,7 +145,7 @@ class UpdateClientServiceQueueAndChecksumTest {
 
         // Streamed body exceeding 4 MiB without Content-Length is rejected while streaming
         GitHubReleaseClient oversizedStreamClient = new GitHubReleaseClient(p, () -> 12,
-                stubRestClient(uri -> new MockClientHttpResponse(new byte[4 * 1024 * 1024 + 1], HttpStatusCode.valueOf(200))),
+                stubRestClient(_ -> new MockClientHttpResponse(new byte[4 * 1024 * 1024 + 1], HttpStatusCode.valueOf(200))),
                 MAPPER);
         assertThatThrownBy(oversizedStreamClient::fetchLatest)
                 .isInstanceOf(IOException.class)
@@ -161,16 +158,16 @@ class UpdateClientServiceQueueAndChecksumTest {
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("failed to fetch latest release metadata");
 
-        // JSON null body -> dto == null branch
+        // the JSON value null is no release
         GitHubReleaseClient nullBodyClient = new GitHubReleaseClient(p, () -> 12,
-                stubRestClient(uri -> jsonResponse("null")), MAPPER);
+                stubRestClient(_ -> jsonResponse("null")), MAPPER);
         assertThatThrownBy(nullBodyClient::fetchLatest)
                 .isInstanceOf(IOException.class)
-                .hasMessageContaining("not a stable release");
+                .hasStackTraceContaining("latest release response is empty");
 
         // Invalid SemVer tag
         GitHubReleaseClient invalidTagClient = new GitHubReleaseClient(p, () -> 12,
-                stubRestClient(uri -> jsonResponse(
+                stubRestClient(_ -> jsonResponse(
                         "{\"tag_name\":\"nightly-build\",\"html_url\":\"\",\"body\":\"\",\"draft\":false,\"prerelease\":false,\"assets\":[]}")),
                 MAPPER);
         assertThatThrownBy(invalidTagClient::fetchLatest)
@@ -179,7 +176,7 @@ class UpdateClientServiceQueueAndChecksumTest {
 
         // Null assets list, null html_url, and blank body
         GitHubReleaseClient nullAssetsClient = new GitHubReleaseClient(p, () -> 12,
-                stubRestClient(uri -> jsonResponse(
+                stubRestClient(_ -> jsonResponse(
                         "{\"tag_name\":\"v4.3.2\",\"html_url\":null,\"body\":\"   \",\"draft\":false,\"prerelease\":false,\"assets\":null}")),
                 MAPPER);
         ReleaseInfo nullAssetsInfo = nullAssetsClient.fetchLatest();
@@ -189,7 +186,7 @@ class UpdateClientServiceQueueAndChecksumTest {
 
         // Mixed asset entries (null entry, null name, null download URL, valid entry) and http html_url
         GitHubReleaseClient mixedAssetsClient = new GitHubReleaseClient(p, () -> 12,
-                stubRestClient(uri -> jsonResponse("""
+                stubRestClient(_ -> jsonResponse("""
                         {
                           "tag_name": "v4.3.2",
                           "html_url": "http://127.0.0.1/releases/v4.3.2",
@@ -214,7 +211,7 @@ class UpdateClientServiceQueueAndChecksumTest {
 
         // html_url with userinfo is sanitized to empty string
         GitHubReleaseClient userInfoHtmlUrlClient = new GitHubReleaseClient(p, () -> 12,
-                stubRestClient(uri -> jsonResponse(
+                stubRestClient(_ -> jsonResponse(
                         "{\"tag_name\":\"v4.3.2\",\"html_url\":\"https://user:secret@github.com/r\",\"body\":\"\",\"draft\":false,\"prerelease\":false,\"assets\":[]}")),
                 MAPPER);
         assertThat(userInfoHtmlUrlClient.fetchLatest().htmlUrl()).isEmpty();
@@ -224,14 +221,14 @@ class UpdateClientServiceQueueAndChecksumTest {
     @DisplayName("GitHub release client validates download URIs across null, scheme, port, host, file output, and transport errors")
     void gitHubReleaseClientDownloadValidationAndFileOutput(@TempDir Path dir) throws IOException {
         byte[] payload = "downloaded-release-bytes".getBytes(StandardCharsets.UTF_8);
-        RestClient okClient = stubRestClient(uri -> new MockClientHttpResponse(payload, HttpStatusCode.valueOf(200)));
+        RestClient okClient = stubRestClient(_ -> new MockClientHttpResponse(payload, HttpStatusCode.valueOf(200)));
 
         // API base URI without host covers null apiHost branch in constructor
         LedgerAdminProperties noHostProps = props(true, "http://", dir, "4.3.0", null);
         GitHubReleaseClient noHostClient = new GitHubReleaseClient(noHostProps, () -> 12, okClient, MAPPER);
 
-        // Null URI and hostless absolute URI
-        assertThatThrownBy(() -> noHostClient.downloadBytes(null, 128))
+        // a relative URI and a hostless absolute URI
+        assertThatThrownBy(() -> noHostClient.downloadBytes(URI.create("/relative"), 128))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("absolute");
         assertThatThrownBy(() -> noHostClient.downloadBytes(URI.create("http:///no-host"), 128))
@@ -329,13 +326,7 @@ class UpdateClientServiceQueueAndChecksumTest {
         assertThat(partialJarsService.applyLatest(OWNER).flashKey()).isEqualTo("updates.error.missingAssets");
 
         // applyLatest when signed SHA256SUMS omits a required JAR
-        List<ReleaseAsset> allAssets = List.of(
-                new ReleaseAsset("SHA256SUMS", base.resolve("SHA256SUMS"), 100),
-                new ReleaseAsset("SHA256SUMS.sig", base.resolve("SHA256SUMS.sig"), 100),
-                new ReleaseAsset("ledger-cli.jar", base.resolve("ledger-cli.jar"), 10),
-                new ReleaseAsset("ledger-mcp-server.jar", base.resolve("ledger-mcp-server.jar"), 10),
-                new ReleaseAsset("ledger-admin-web.jar", base.resolve("ledger-admin-web.jar"), 10));
-        ReleaseInfo fullAssetsRelease = new ReleaseInfo("v4.4.0", new SemVer(4, 4, 0), "", allAssets, 12);
+        ReleaseInfo fullAssetsRelease = fullRelease440(base);
 
         String incompleteSums = "# veridger-release v4.4.0\n" + "a".repeat(64) + "  ledger-admin-web.jar\n";
         byte[] incompleteSig = TestSshSignatures.sign(TEST_KEY, incompleteSums.getBytes(StandardCharsets.UTF_8));
@@ -402,8 +393,7 @@ class UpdateClientServiceQueueAndChecksumTest {
         assertThat(queue.readStatus().state()).isEqualTo(UpdateStatus.State.IDLE);
 
         String header = "state=RECOVERY_REQUIRED\ntargetVersion=4.3.1\ndetail=";
-        byte[] exactMax = (header + "x".repeat(65_536 - header.length())).getBytes(StandardCharsets.UTF_8);
-        Files.write(statusFile, exactMax);
+        Files.writeString(statusFile, header + "x".repeat(65_536 - header.length()));
         UpdateStatus boundaryStatus = queue.readStatus();
         assertThat(boundaryStatus.state()).isEqualTo(UpdateStatus.State.RECOVERY_REQUIRED);
         assertThat(boundaryStatus.targetVersion()).isEqualTo("4.3.1");
@@ -453,14 +443,19 @@ class UpdateClientServiceQueueAndChecksumTest {
         return response;
     }
 
-    private static final class StubReleaseClient implements ReleaseClient {
-        private final ReleaseInfo latest;
-        private final Map<URI, byte[]> downloads;
+    /** Release 4.4.0 (schema 12) with SHA256SUMS, its signature and the three jars, all below {@code base}. */
+    private static ReleaseInfo fullRelease440(URI base) {
+        List<ReleaseAsset> allAssets = List.of(
+                new ReleaseAsset("SHA256SUMS", base.resolve("SHA256SUMS"), 100),
+                new ReleaseAsset("SHA256SUMS.sig", base.resolve("SHA256SUMS.sig"), 100),
+                new ReleaseAsset("ledger-cli.jar", base.resolve("ledger-cli.jar"), 10),
+                new ReleaseAsset("ledger-mcp-server.jar", base.resolve("ledger-mcp-server.jar"), 10),
+                new ReleaseAsset("ledger-admin-web.jar", base.resolve("ledger-admin-web.jar"), 10));
+        return new ReleaseInfo("v4.4.0", new SemVer(4, 4, 0), "", allAssets, 12);
+    }
 
-        private StubReleaseClient(ReleaseInfo latest, Map<URI, byte[]> downloads) {
-            this.latest = latest;
-            this.downloads = downloads;
-        }
+    /** A release feed that answers {@code latest} (none: unreachable) and serves {@code downloads}. */
+    private record StubReleaseClient(@Nullable ReleaseInfo latest, Map<URI, byte[]> downloads) implements ReleaseClient {
 
         @Override
         public ReleaseInfo fetchLatest() throws IOException {
@@ -489,14 +484,8 @@ class UpdateClientServiceQueueAndChecksumTest {
         }
     }
 
-    private static final class StubUpdateQueue implements UpdateQueue {
-        private final UpdateStatus status;
-        private final Path verificationDir;
-
-        private StubUpdateQueue(UpdateStatus status, Path verificationDir) {
-            this.status = status;
-            this.verificationDir = verificationDir;
-        }
+    /** A queue in {@code status} whose verification directory is {@code verificationDir}. */
+    private record StubUpdateQueue(UpdateStatus status, Path verificationDir) implements UpdateQueue {
 
         @Override
         public UpdateStatus readStatus() {

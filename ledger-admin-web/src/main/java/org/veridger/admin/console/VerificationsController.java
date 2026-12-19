@@ -3,6 +3,7 @@
 package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.VerificationScreens;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.stereotype.Controller;
@@ -22,8 +23,8 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class VerificationsController {
 
     /** The filters and the paging position of the list; an absent project means every project. */
-    public record VerificationFilter(String project, String show, String targetKind, String target, String actor,
-            String period, String since, Boolean latest, Integer limit, String cursor, String back) {
+    public record VerificationFilter(@Nullable String project, @Nullable String show, @Nullable String targetKind, @Nullable String target, @Nullable String actor,
+            @Nullable String period, @Nullable String since, @Nullable Boolean latest, @Nullable Integer limit, @Nullable String cursor, @Nullable String back) {
 
         VerificationScreens.VerificationRequest request() {
             return new VerificationScreens.VerificationRequest(project, show, targetKind, target, actor, Paging.limitOf(limit),

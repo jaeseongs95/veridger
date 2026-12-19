@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.admin.console.SessionAccessView.SessionCard;
 import org.veridger.application.admin.GrantScreens.Access;
@@ -43,7 +44,7 @@ public class GrantPages {
     static final String PRESETS_BUTTON = "grants-manage-presets";
 
     /** The id of the button that edits the permissions of a project of the selected session. */
-    static String editButton(String project) {
+    static String editButton(@Nullable String project) {
         return "edit-scopes-" + project;
     }
 
@@ -58,7 +59,8 @@ public class GrantPages {
      * @param selected       whether it is the selected session
      * @param href           the address of the list with this session selected
      */
-    public record SessionRow(String author, String alias, Instant lastUsedAt, Instant earliestExpiry, SessionCard card,
+    public record SessionRow(String author, @Nullable String alias, @Nullable Instant lastUsedAt,
+            @Nullable Instant earliestExpiry, SessionCard card,
             boolean selected, String href) {
 
         public String label() {
@@ -94,12 +96,12 @@ public class GrantPages {
 
     /** The page the form was sent from, with the form (under the name {@code formKey} of the template) as it was typed. */
     PageModel recovery(GrantsFilter shown, String formKey, Object form, Access access) {
-        Map<String, Object> model = model(shown, access);
+        Map<String, @Nullable Object> model = model(shown, access);
         model.put(formKey, form);
         return new PageModel(model, access.sessions());
     }
 
-    private Map<String, Object> model(GrantsFilter filter, Access access) {
+    private Map<String, @Nullable Object> model(GrantsFilter filter, Access access) {
         List<String> authors = new ArrayList<>(access.page().stream().map(row -> row.session().author()).toList());
         Optional<ListedSession> selected = access.selected();
         selected.map(row -> row.session().author()).filter(author -> !authors.contains(author)).ifPresent(authors::add);
@@ -112,7 +114,7 @@ public class GrantPages {
                 filter.selecting(row.session().author()).href())).toList();
         int sessionTotal = access.hostCounts().values().stream().mapToInt(Integer::intValue).sum();
 
-        Map<String, Object> model = new LinkedHashMap<>();
+        Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("filter", filter);
         model.put("paging", Paging.of(GrantsFilter.PATH, filter.parameters(), filter.limit(), filter.cursor(),
                 filter.back(), access.nextCursor()));

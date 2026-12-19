@@ -20,6 +20,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.servlet.FlashMap;
+import org.veridger.domain.model.LedgerSession;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
@@ -94,7 +95,7 @@ class GrantsOAuthFormsTest {
         owner.perform(owner.form("/grants/author", Form.of("author", author, "project", project.project(), "scopes",
                         "task", "returnTo", "//evil.example/grants"), csrf))
                 .andExpect(redirectedUrl("/grants?session=" + author + "&limit=50"));
-        assertThat(aliases.sessionsFor(List.of(author))).extracting(session -> session.alias()).containsOnly("Form one");
+        assertThat(aliases.sessionsFor(List.of(author))).extracting(LedgerSession::alias).containsOnly("Form one");
     }
 
     @Test

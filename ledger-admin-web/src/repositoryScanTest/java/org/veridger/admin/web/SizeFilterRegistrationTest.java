@@ -31,8 +31,7 @@ class SizeFilterRegistrationTest {
         assertThat(RequestSizeFilter.class.isAnnotationPresent(Component.class)).isTrue();
         RequestSizeFilter filter = mock(RequestSizeFilter.class);
 
-        FilterRegistrationBean<RequestSizeFilter> registration = new AdminWebConfiguration(null, null, null, null)
-                .requestSizeFilterRegistration(filter);
+        FilterRegistrationBean<RequestSizeFilter> registration = AdminWebConfiguration.requestSizeFilterRegistration(filter);
 
         assertThat(registration.getFilter()).isSameAs(filter);
         assertThat(registration.getUrlPatterns()).containsExactly("/*");

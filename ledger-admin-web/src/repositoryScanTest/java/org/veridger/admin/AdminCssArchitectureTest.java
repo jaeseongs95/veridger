@@ -28,6 +28,19 @@ import org.junit.jupiter.api.Test;
  */
 class AdminCssArchitectureTest {
 
+    /** The badge classes that a template or script builds at run time ({@code badge-} and a token), so no text names them. */
+    private static final Set<String> VALID_DYNAMIC_BADGES = Set.of(
+            "badge-OPEN", "badge-IN_PROGRESS", "badge-RESOLVED", "badge-BLOCKED", "badge-DUPLICATE", "badge-WONT_FIX",
+            "badge-ACTIVE", "badge-COMPLETED", "badge-PLANNED", "badge-CANCELLED", "badge-INACTIVE", "badge-ARCHIVED",
+            "badge-CLOSED", "badge-RETIRED", "badge-DRAFT", "badge-PENDING", "badge-APPROVED", "badge-REJECTED",
+            "badge-WITHDRAWN", "badge-REQUESTED", "badge-PROPOSED", "badge-ACCEPTED", "badge-DEPRECATED",
+            "badge-P1", "badge-P2", "badge-P3", "badge-PASS", "badge-FAIL", "badge-ERROR", "badge-SKIP",
+            "badge-NA", "badge-MET", "badge-NOT_MET", "badge-PUBLISHED", "badge-FAILED", "badge-FAILED_IMPORT",
+            "badge-WARNING", "badge-REVOKED", "badge-EXPIRED", "badge-SUPERSEDED", "badge-CURRENT", "badge-host",
+            "badge-MUST", "badge-SHOULD", "badge-NEVER", "badge-PREFER", "badge-INFO",
+            "badge-EMPTY", "badge-MERGED", "badge-NOT_AN_ISSUE", "badge-NOT_CONFIGURED", "badge-READY_TO_CLOSE",
+            "badge-UNKNOWN", "badge-UP", "badge-VERIFIED", "badge-cancelled", "badge-failed", "badge-passed");
+
     private static final Path RESOURCES = Path.of("src", "main", "resources");
     private static final Path CSS_DIR = RESOURCES.resolve(Path.of("static", "css"));
     private static final Path JS_DIR = RESOURCES.resolve(Path.of("static", "js"));
@@ -316,24 +329,7 @@ class AdminCssArchitectureTest {
         Set<String> undefined = new TreeSet<>(used);
         undefined.removeAll(defined);
 
-        Set<String> validDynamicBadges = Set.of(
-                "badge-OPEN", "badge-IN_PROGRESS", "badge-RESOLVED", "badge-BLOCKED", "badge-DUPLICATE", "badge-WONT_FIX",
-                "badge-ACTIVE", "badge-COMPLETED", "badge-PLANNED", "badge-CANCELLED", "badge-INACTIVE", "badge-ARCHIVED",
-                "badge-CLOSED", "badge-RETIRED", "badge-DRAFT", "badge-PENDING", "badge-APPROVED", "badge-REJECTED",
-                "badge-WITHDRAWN", "badge-REQUESTED", "badge-PROPOSED", "badge-ACCEPTED", "badge-DEPRECATED",
-                "badge-P1", "badge-P2", "badge-P3", "badge-PASS", "badge-FAIL", "badge-ERROR", "badge-SKIP",
-                "badge-NA", "badge-MET", "badge-NOT_MET", "badge-PUBLISHED", "badge-FAILED", "badge-FAILED_IMPORT",
-                "badge-WARNING", "badge-REVOKED", "badge-EXPIRED", "badge-SUPERSEDED", "badge-CURRENT", "badge-host",
-                "badge-MUST", "badge-SHOULD", "badge-NEVER", "badge-PREFER", "badge-INFO",
-                "badge-EMPTY", "badge-MERGED", "badge-NOT_AN_ISSUE", "badge-NOT_CONFIGURED", "badge-READY_TO_CLOSE",
-                "badge-UNKNOWN", "badge-UP", "badge-VERIFIED", "badge-cancelled", "badge-failed", "badge-passed");
-        Set<String> unused = new TreeSet<>();
-        for (String cls : defined) {
-            if (!used.contains(cls) && !validDynamicBadges.contains(cls) && !cls.startsWith("status-")
-                    && !tabulatorClasses.contains(cls)) {
-                unused.add(cls);
-            }
-        }
+        Set<String> unused = unusedClasses(defined, used, tabulatorClasses);
 
         assertThat(undefined).as("classes used in templates/JS without CSS definition").isEmpty();
         assertThat(unused).as("CSS classes unused by templates/JS").isEmpty();
@@ -361,10 +357,20 @@ class AdminCssArchitectureTest {
         return classes;
     }
 
+    /** The classes the style sheets define that no template or script uses, beside the badges of states and the grid. */
+    private static Set<String> unusedClasses(Set<String> defined, Set<String> used, Set<String> tabulatorClasses) {
+        Set<String> unused = new TreeSet<>();
+        for (String cls : defined) {
+            if (!used.contains(cls) && !VALID_DYNAMIC_BADGES.contains(cls) && !cls.startsWith("status-")
+                    && !tabulatorClasses.contains(cls)) {
+                unused.add(cls);
+            }
+        }
+        return unused;
+    }
+
     private static void verifyThemeContrast(String theme, Map<String, String> tokens, List<String> failures) {
         Rgb surface = parseRgb(tokens.get("--bg-surface"), new Rgb(255, 255, 255));
-        Rgb canvas = parseRgb(tokens.get("--bg-canvas"), surface);
-        Rgb subtle = parseRgb(tokens.get("--bg-surface-subtle"), surface);
 
         Map<String, Rgb> resolved = new HashMap<>();
         for (Map.Entry<String, String> entry : tokens.entrySet()) {
@@ -408,17 +414,7 @@ class AdminCssArchitectureTest {
                 new String[]{"--text-on-accent-soft", "--accent-soft"},
                 new String[]{"--text-inverse", "--success-border"});
 
-        for (String[] pair : textPairs) {
-            Rgb fg = resolved.get(pair[0]);
-            Rgb bg = resolved.get(pair[1]);
-            assertThat(fg).as(theme + " missing token " + pair[0]).isNotNull();
-            assertThat(bg).as(theme + " missing token " + pair[1]).isNotNull();
-            double ratio = contrastRatio(fg, bg);
-            if (ratio < 4.5) {
-                failures.add(String.format(Locale.ROOT, "%s text contrast %s on %s = %.2f (< 4.5)",
-                        theme, pair[0], pair[1], ratio));
-            }
-        }
+        checkContrast(theme, "text", 4.5, textPairs, resolved, failures);
 
         List<String[]> uiPairs = List.of(
                 new String[]{"--border-control", "--bg-surface"},
@@ -434,15 +430,21 @@ class AdminCssArchitectureTest {
                 new String[]{"--toggle-thumb-on", "--accent"},
                 new String[]{"--toggle-track-off", "--bg-surface"});
 
-        for (String[] pair : uiPairs) {
+        checkContrast(theme, "UI", 3.0, uiPairs, resolved, failures);
+    }
+
+    /** Adds a failure for each pair (foreground token, background token) whose contrast is below {@code minimum}. */
+    private static void checkContrast(String theme, String kind, double minimum, List<String[]> pairs,
+            Map<String, Rgb> resolved, List<String> failures) {
+        for (String[] pair : pairs) {
             Rgb fg = resolved.get(pair[0]);
             Rgb bg = resolved.get(pair[1]);
             assertThat(fg).as(theme + " missing token " + pair[0]).isNotNull();
             assertThat(bg).as(theme + " missing token " + pair[1]).isNotNull();
             double ratio = contrastRatio(fg, bg);
-            if (ratio < 3.0) {
-                failures.add(String.format(Locale.ROOT, "%s UI contrast %s on %s = %.2f (< 3.0)",
-                        theme, pair[0], pair[1], ratio));
+            if (ratio < minimum) {
+                failures.add(String.format(Locale.ROOT, "%s %s contrast %s on %s = %.2f (< %.1f)",
+                        theme, kind, pair[0], pair[1], ratio, minimum));
             }
         }
     }
@@ -534,9 +536,9 @@ class AdminCssArchitectureTest {
         if (value.startsWith("#")) {
             String hex = value.substring(1);
             if (hex.length() == 3) {
-                int r = Integer.parseInt(hex.substring(0, 1) + hex.substring(0, 1), 16);
-                int g = Integer.parseInt(hex.substring(1, 2) + hex.substring(1, 2), 16);
-                int b = Integer.parseInt(hex.substring(2, 3) + hex.substring(2, 3), 16);
+                int r = Integer.parseInt(String.valueOf(hex.charAt(0)).repeat(2), 16);
+                int g = Integer.parseInt(String.valueOf(hex.charAt(1)).repeat(2), 16);
+                int b = Integer.parseInt(String.valueOf(hex.charAt(2)).repeat(2), 16);
                 return new Rgb(r, g, b);
             }
             if (hex.length() == 6) {

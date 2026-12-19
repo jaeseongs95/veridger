@@ -27,7 +27,7 @@ class MarkdownSecurityTest {
     private static final Path TEMPLATES_DIR = Path.of("src", "main", "resources", "templates");
     private static final Pattern TH_UTEXT = Pattern.compile("th:utext=\"([^\"]+)\"");
     private static final Pattern SAFE_MARKDOWN_EXPR = Pattern.compile(
-            "^\\$\\{markdown\\.render\\([A-Za-z0-9_.()]+\\)\\}$");
+            "^\\$\\{markdown\\.render\\([A-Za-z0-9_.()]+\\)}$");
     private static final Pattern LIVE_UNSAFE_ATTR = Pattern.compile(
             "<[^>]*(?:onerror|onload|style)\\s*=", Pattern.CASE_INSENSITIVE);
 

@@ -7,10 +7,11 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import java.time.Clock;
 import java.util.ArrayList;
-import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.AuthenticationException;
@@ -18,6 +19,7 @@ import org.springframework.security.oauth2.client.registration.ClientRegistratio
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.web.webauthn.api.AuthenticatorAssertionResponse;
 import org.springframework.security.web.webauthn.api.AuthenticatorAttachment;
+import org.springframework.security.web.webauthn.api.AuthenticatorTransport;
 import org.springframework.security.web.webauthn.api.Bytes;
 import org.springframework.security.web.webauthn.api.PublicKeyCredential;
 import org.springframework.security.web.webauthn.api.PublicKeyCredentialDescriptor;
@@ -53,18 +55,18 @@ public class ReauthService {
     }
 
     /** PublicKeyCredentialRequestOptions JSON payload for browser {@code navigator.credentials.get}. */
-    public record PasskeyOptionsBody(String challenge, String rpId, long timeout, String userVerification,
+    public record PasskeyOptionsBody(String challenge, @Nullable String rpId, long timeout, String userVerification,
             List<AllowCredential> allowCredentials) {
     }
 
     /** Nested assertion response payload posted by the browser during passkey step-up. */
-    public record PasskeyAssertionResponse(String authenticatorData, String clientDataJSON, String signature,
-            String userHandle) {
+    public record PasskeyAssertionResponse(@Nullable String authenticatorData, @Nullable String clientDataJSON, @Nullable String signature,
+            @Nullable String userHandle) {
     }
 
     /** Browser WebAuthn assertion payload posted to {@code POST /reauth/passkey/verify}. */
-    public record PasskeyAssertionBody(String id, String rawId, PasskeyAssertionResponse response, String credType,
-            String authenticatorAttachment, Map<String, Object> clientExtensionResults) {
+    public record PasskeyAssertionBody(@Nullable String id, @Nullable String rawId, @Nullable PasskeyAssertionResponse response, @Nullable String credType,
+            @Nullable String authenticatorAttachment, @Nullable Map<String, Object> clientExtensionResults) {
     }
 
     private final AdminTokenProvider tokenProvider;
@@ -86,7 +88,8 @@ public class ReauthService {
     }
 
     /** Re-authenticates a token-signed-in owner by checking the re-entered admin token. */
-    public String verifyToken(String token, String returnTo, OwnerIdentity actor, HttpServletRequest request) {
+    public String verifyToken(@Nullable String token, @Nullable String returnTo, OwnerIdentity actor,
+            HttpServletRequest request) {
         requireMethod(actor, StepUpState.METHOD_TOKEN);
         if (token == null || token.isBlank()) {
             throw ValidationException.invalid("token", ValidationReason.REQUIRED);
@@ -113,21 +116,25 @@ public class ReauthService {
         HttpSession session = request.getSession(true);
         session.setAttribute(ReauthSession.PASSKEY_OPTIONS_ATTR, options);
         List<AllowCredential> allow = new ArrayList<>();
-        if (options.getAllowCredentials() != null) {
-            for (PublicKeyCredentialDescriptor desc : options.getAllowCredentials()) {
-                List<String> transports = desc.getTransports() == null ? List.of()
-                        : desc.getTransports().stream().filter(Objects::nonNull).map(t -> t.getValue()).toList();
-                allow.add(new AllowCredential(desc.getId().toBase64UrlString(), "public-key", transports));
+        for (PublicKeyCredentialDescriptor desc : options.getAllowCredentials()) {
+            Bytes id = desc.getId();
+            if (id == null) {
+                continue;
             }
+            Set<AuthenticatorTransport> declared = desc.getTransports();
+            List<String> transports = declared == null ? List.of()
+                    : declared.stream().map(AuthenticatorTransport::getValue).toList();
+            allow.add(new AllowCredential(id.toBase64UrlString(), "public-key", transports));
         }
-        long timeoutMs = options.getTimeout() == null ? 60_000L : options.getTimeout().toMillis();
+        long timeoutMs = options.getTimeout().toMillis();
         String uv = options.getUserVerification() == null ? "required" : options.getUserVerification().getValue();
         return new PasskeyOptionsBody(options.getChallenge().toBase64UrlString(), options.getRpId(), timeoutMs, uv,
                 List.copyOf(allow));
     }
 
     /** Verifies a single-use WebAuthn assertion for a passkey-signed-in owner and stamps step-up verification. */
-    public Map<String, Object> verifyPasskey(PasskeyAssertionBody body, OwnerIdentity actor, HttpServletRequest request) {
+    public Map<String, Object> verifyPasskey(@Nullable PasskeyAssertionBody body, OwnerIdentity actor,
+            HttpServletRequest request) {
         requireMethod(actor, StepUpState.METHOD_PASSKEY);
         WebAuthnRelyingPartyOperations operations = webAuthn.getIfAvailable();
         if (operations == null) {
@@ -139,24 +146,34 @@ public class ReauthService {
         }
         Object stored = session.getAttribute(ReauthSession.PASSKEY_OPTIONS_ATTR);
         session.removeAttribute(ReauthSession.PASSKEY_OPTIONS_ATTR);
-        if (!(stored instanceof PublicKeyCredentialRequestOptions options) || body == null || body.response() == null
-                || body.id() == null || body.rawId() == null) {
+        if (!(stored instanceof PublicKeyCredentialRequestOptions options) || body == null) {
             throw new AdminException(AdminCode.PASSKEY_ASSERTION_INVALID, List.of());
         }
+        PasskeyAssertionResponse response = body.response();
+        String id = body.id();
+        String rawId = body.rawId();
+        if (response == null || id == null || rawId == null || response.authenticatorData() == null
+                || response.clientDataJSON() == null || response.signature() == null) {
+            throw new AdminException(AdminCode.PASSKEY_ASSERTION_INVALID, List.of());
+        }
+        String authenticatorData = response.authenticatorData();
+        String clientDataJson = response.clientDataJSON();
+        String signature = response.signature();
+        String userHandle = response.userHandle();
         awaitDelay();
         try {
             AuthenticatorAssertionResponse.AuthenticatorAssertionResponseBuilder respBuilder =
                     AuthenticatorAssertionResponse.builder()
-                            .authenticatorData(Bytes.fromBase64(body.response().authenticatorData()))
-                            .clientDataJSON(Bytes.fromBase64(body.response().clientDataJSON()))
-                            .signature(Bytes.fromBase64(body.response().signature()));
-            if (body.response().userHandle() != null && !body.response().userHandle().isBlank()) {
-                respBuilder.userHandle(Bytes.fromBase64(body.response().userHandle()));
+                            .authenticatorData(Bytes.fromBase64(authenticatorData))
+                            .clientDataJSON(Bytes.fromBase64(clientDataJson))
+                            .signature(Bytes.fromBase64(signature));
+            if (userHandle != null && !userHandle.isBlank()) {
+                respBuilder.userHandle(Bytes.fromBase64(userHandle));
             }
             PublicKeyCredential.PublicKeyCredentialBuilder<AuthenticatorAssertionResponse> credBuilder =
                     PublicKeyCredential.builder();
-            credBuilder.id(body.id());
-            credBuilder.rawId(Bytes.fromBase64(body.rawId()));
+            credBuilder.id(id);
+            credBuilder.rawId(Bytes.fromBase64(rawId));
             credBuilder.type(PublicKeyCredentialType.PUBLIC_KEY);
             credBuilder.response(respBuilder.build());
             if ("platform".equals(body.authenticatorAttachment())) {
@@ -175,7 +192,7 @@ public class ReauthService {
     }
 
     /** Begins forced OIDC re-login ({@code max_age=0}, {@code prompt=login}) for an OIDC-signed-in owner. */
-    public String beginOidc(String returnTo, OwnerIdentity actor, HttpServletRequest request) {
+    public String beginOidc(@Nullable String returnTo, OwnerIdentity actor, HttpServletRequest request) {
         requireMethod(actor, StepUpState.METHOD_OIDC);
         ClientRegistrationRepository repo = oidcClients.getIfAvailable();
         String registrationId = firstRegistrationId(repo);
@@ -204,11 +221,9 @@ public class ReauthService {
         }
     }
 
-    private static String firstRegistrationId(ClientRegistrationRepository repo) {
+    private static @Nullable String firstRegistrationId(@Nullable ClientRegistrationRepository repo) {
         if (repo instanceof Iterable<?> iterable) {
-            Iterator<?> it = iterable.iterator();
-            while (it.hasNext()) {
-                Object entry = it.next();
+            for (Object entry : iterable) {
                 if (entry instanceof ClientRegistration registration) {
                     return registration.getRegistrationId();
                 }

@@ -25,6 +25,7 @@ import java.util.Enumeration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
@@ -43,7 +44,7 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
  * nothing beyond the limit is read.
  *
  * <p>Why this is a filter of ours (principle 2.1): the connector settings do not give a deterministic 413. The
- * Tomcat 11 HTTP connector documentation (https://tomcat.apache.org/tomcat-11.0-doc/config/http.html) says
+ * <a href="https://tomcat.apache.org/tomcat-11.0-doc/config/http.html">Tomcat 11 HTTP connector documentation</a> says
  * {@code maxPostSize} is the limit of a form POST that the container parses (what it does not accept is dropped
  * silently, so the request fails later as a missing CSRF token, not as "too large") and {@code maxSwallowSize} the
  * number of bytes it swallows of an aborted upload. Spring's {@code ContentCachingRequestWrapper} caches but does not
@@ -124,7 +125,7 @@ public final class RequestSizeFilter extends OncePerRequestFilter {
 
         private final byte[] body;
         private final Charset charset;
-        private Map<String, String[]> parameters;
+        private @Nullable Map<String, String[]> parameters;
 
         BufferedBodyRequest(HttpServletRequest request, byte[] body, Charset charset) {
             super(request);
@@ -133,13 +134,13 @@ public final class RequestSizeFilter extends OncePerRequestFilter {
         }
 
         @Override
-        public String getParameter(String name) {
+        public @Nullable String getParameter(String name) {
             String[] values = getParameterMap().get(name);
             return values == null || values.length == 0 ? null : values[0];
         }
 
         @Override
-        public String[] getParameterValues(String name) {
+        public String @Nullable [] getParameterValues(String name) {
             return getParameterMap().get(name);
         }
 
@@ -151,7 +152,8 @@ public final class RequestSizeFilter extends OncePerRequestFilter {
         /** The parameters of the query string, then those of the form body when the body is a form. */
         @Override
         public synchronized Map<String, String[]> getParameterMap() {
-            if (parameters == null) {
+            Map<String, String[]> known = parameters;
+            if (known == null) {
                 Map<String, List<String>> merged = new LinkedHashMap<>();
                 super.getParameterMap().forEach((name, values) -> merged.put(name, new ArrayList<>(List.of(values))));
                 String type = getContentType();
@@ -160,9 +162,10 @@ public final class RequestSizeFilter extends OncePerRequestFilter {
                 }
                 Map<String, String[]> built = new LinkedHashMap<>();
                 merged.forEach((name, values) -> built.put(name, values.toArray(String[]::new)));
-                parameters = Collections.unmodifiableMap(built);
+                known = Collections.unmodifiableMap(built);
+                parameters = known;
             }
-            return parameters;
+            return known;
         }
 
         private void addForm(Map<String, List<String>> into, String form) {
@@ -182,7 +185,7 @@ public final class RequestSizeFilter extends OncePerRequestFilter {
                     // a pair with a broken percent escape is dropped, as the container drops it
                     continue;
                 }
-                into.computeIfAbsent(decodedName, key -> new ArrayList<>()).add(decodedValue);
+                into.computeIfAbsent(decodedName, _ -> new ArrayList<>()).add(decodedValue);
             }
         }
 

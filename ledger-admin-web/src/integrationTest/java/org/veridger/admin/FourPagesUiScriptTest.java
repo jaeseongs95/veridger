@@ -5,25 +5,19 @@ package org.veridger.admin;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.admin.support.AdminTest;
@@ -31,19 +25,18 @@ import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.HeadlessBrowser;
 import org.veridger.admin.support.Seeds;
+import org.veridger.admin.support.StaticAssets;
 import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.ProjectService;
 import org.veridger.application.admin.SessionAliasService;
-import org.veridger.application.write.FieldsInput;
 import org.veridger.application.write.RecordVerificationCommand;
 import org.veridger.application.write.RecordVerificationCommand.ItemInput;
 import org.veridger.application.write.RecordVerificationCommand.TargetInput;
 import org.veridger.application.write.RecordVerificationService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
-import org.veridger.domain.value.Patch;
 import org.veridger.testing.TestOwners;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -139,7 +132,7 @@ class FourPagesUiScriptTest {
                 owner.csrfOf("/tasks/detail?id=" + waivedTask))).andExpect(status().is3xxRedirection());
 
         for (int[] size : List.of(new int[] {1440, 900}, new int[] {390, 844})) {
-            String html = render(owner, "/verifications?project=" + project.project(), "ko");
+            String html = render(owner, "/verifications?project=" + project.project());
             JsonNode res = run(html, size[0], size[1], """
                     const grid = document.querySelector(".verifications-table.veridger-grid.tabulator");
                     const recordRows = grid ? [...grid.querySelectorAll(".tabulator-row[data-verification-row='verification']")] : [];
@@ -194,7 +187,7 @@ class FourPagesUiScriptTest {
             assertThat(res.get("latestHorizontal").asBoolean()).isTrue();
         }
 
-        String filteredPass = render(owner, "/verifications?project=" + project.project() + "&show=PASS", "ko");
+        String filteredPass = render(owner, "/verifications?project=" + project.project() + "&show=PASS");
         JsonNode activePill = run(filteredPass, 1440, 900, """
                 const active = [...document.querySelectorAll("#verification-counts a[aria-current='true']")];
                 window.uip.done({ count: active.length, href: active[0]?.getAttribute("href") || "" });
@@ -203,7 +196,7 @@ class FourPagesUiScriptTest {
         assertThat(activePill.get("href").asString()).contains("show=PASS");
 
         Seeded empty = seeds.project();
-        String emptyHtml = render(owner, "/verifications?project=" + empty.project(), "ko");
+        String emptyHtml = render(owner, "/verifications?project=" + empty.project());
         assertThat(emptyHtml).doesNotContain("class=\"pager\"");
     }
 
@@ -217,7 +210,7 @@ class FourPagesUiScriptTest {
         Browser owner = Browser.signedIn(mvc);
 
         for (int[] size : List.of(new int[] {1440, 900}, new int[] {390, 844})) {
-            String html = render(owner, "/projects", "ko");
+            String html = render(owner, "/projects");
             JsonNode res = run(html, size[0], size[1], """
                     const grid = document.querySelector(".projects-table.veridger-grid.tabulator");
                     const headers = grid ? [...grid.querySelectorAll(".tabulator-col")].map((c) => c.textContent.trim()) : [];
@@ -274,7 +267,7 @@ class FourPagesUiScriptTest {
         aliases.grant(new GrantCommand(host + ":s1", project.project(), List.of("issue"), null, null), "Alias One",
                 TestOwners.OWNER);
         Browser owner = Browser.signedIn(mvc);
-        String html = render(owner, "/grants?host=" + host, "ko");
+        String html = render(owner, "/grants?host=" + host);
 
         JsonNode res = run(html, 1440, 900, """
                 const fold = document.querySelector(".grants-filter-fold");
@@ -313,7 +306,7 @@ class FourPagesUiScriptTest {
         assertThat(res.get("triggerRadiusSame").asBoolean()).isTrue();
         assertThat(res.get("placeholderHeadingVisible").asBoolean()).isTrue();
 
-        String selectedHtml = render(owner, "/grants?host=" + host + "&session=" + host + ":s1", "ko");
+        String selectedHtml = render(owner, "/grants?host=" + host + "&session=" + host + ":s1");
         JsonNode selectedRes = run(selectedHtml, 1440, 900, """
                 const identity = document.querySelector(".session-detail-head .session-identity");
                 window.uip.done({
@@ -344,7 +337,7 @@ class FourPagesUiScriptTest {
         assertThat(mobileSelected.get("overflow").asInt()).as("/grants mobile detail overflow").isLessThanOrEqualTo(0);
         assertThat(mobileSelected.get("hasBackLink").asBoolean()).isTrue();
 
-        String emptyGrantsHtml = render(owner, "/grants?host=" + host + "&q=no-such-session", "ko");
+        String emptyGrantsHtml = render(owner, "/grants?host=" + host + "&q=no-such-session");
         assertThat(emptyGrantsHtml).doesNotContain("class=\"pager\"");
     }
 
@@ -352,7 +345,7 @@ class FourPagesUiScriptTest {
     @DisplayName("UIP-04: /oauth folds the OAuth-off enable steps so sections and the client list appear above the fold, renders section links as pills, and hides dead pagers on empty page 1")
     void uip04_oauthCompactStatusAndEmptyPagers() throws Exception {
         Browser owner = Browser.signedIn(mvc);
-        String html = render(owner, "/oauth?clients=live&connections=live", "ko");
+        String html = render(owner, "/oauth?clients=live&connections=live");
         JsonNode res = run(html, 1440, 900, """
                 const enableFold = document.querySelector(".oauth-enable-fold");
                 const sections = [...document.querySelectorAll(".oauth-section-pill")];
@@ -410,7 +403,7 @@ class FourPagesUiScriptTest {
                 List.of(new ItemInput("c1", "how", "exp", "act", "PASS")), "PASS", Seeds.REASON, null, null, null));
         Browser owner = Browser.signedIn(mvc);
 
-        JsonNode oauthCursors = run(render(owner, "/oauth", "ko"), 1440, 900, """
+        JsonNode oauthCursors = run(render(owner, "/oauth"), 1440, 900, """
                 document.getElementById("modal-register-client").showModal();
                 window.uip.done({
                   select: getComputedStyle(document.getElementById("oauth-clients-filter")).cursor,
@@ -430,7 +423,7 @@ class FourPagesUiScriptTest {
         assertThat(oauthCursors.get("radioInput").asString()).isEqualTo("pointer");
         assertThat(oauthCursors.get("disabledSubmit").asString()).isEqualTo("not-allowed");
 
-        JsonNode grantsCursors = run(render(owner, "/grants?host=" + host, "ko"), 1440, 900, """
+        JsonNode grantsCursors = run(render(owner, "/grants?host=" + host), 1440, 900, """
                 document.querySelector(".grants-filter-fold").open = true;
                 document.getElementById("grant-scope-filter").open = true;
                 window.uip.done({
@@ -453,7 +446,7 @@ class FourPagesUiScriptTest {
         assertThat(grantsCursors.get("sessionLink").asString()).isEqualTo("pointer");
         assertThat(grantsCursors.get("disabledDelete").asString()).isEqualTo("not-allowed");
 
-        JsonNode projectsCursors = run(render(owner, "/projects", "ko"), 1440, 900, """
+        JsonNode projectsCursors = run(render(owner, "/projects"), 1440, 900, """
                 document.getElementById("modal-project-edit").showModal();
                 window.uip.done({
                   activeSwitch: getComputedStyle(document.querySelector("label.toggle-switch")).cursor,
@@ -469,7 +462,7 @@ class FourPagesUiScriptTest {
         assertThat(projectsCursors.get("quickLinksSummary").asString()).isEqualTo("pointer");
         assertThat(projectsCursors.get("editActiveSelect").asString()).isEqualTo("pointer");
 
-        JsonNode verificationsCursors = run(render(owner, "/verifications?project=" + project.project(), "ko"), 1440, 900, """
+        JsonNode verificationsCursors = run(render(owner, "/verifications?project=" + project.project()), 1440, 900, """
                 const latest = document.getElementById("latest");
                 const latestLabel = document.querySelector("label[for='latest']");
                 const enabledLabelCursor = getComputedStyle(latestLabel).cursor;
@@ -518,10 +511,10 @@ class FourPagesUiScriptTest {
         fields.put("goal_label", "Readiness");
         fields.put("criterion_text", "Long milestone name renders without interactive nesting.");
         saves.save(Seeds.AUTHOR, new SaveCommand(UUID.randomUUID().toString(), "criterion",
-                project.code() + "-C-0001", 0L, criterionFields(fields), Seeds.REASON));
+                project.code() + "-C-0001", 0L, Seeds.fieldsOf(fields), Seeds.REASON));
 
         Browser owner = Browser.signedIn(mvc);
-        String html = render(owner, "/criteria?project=" + project.project(), "ko");
+        String html = render(owner, "/criteria?project=" + project.project());
         JsonNode res = run(html, 1440, 900, """
                 const grid = document.querySelector(".criteria-table.veridger-grid.tabulator");
                 const link = grid ? grid.querySelector(".tabulator-row a.criterion-milestone-link") : null;
@@ -567,17 +560,7 @@ class FourPagesUiScriptTest {
                 </body></html>
                 """;
         for (boolean reduced : List.of(true, false)) {
-            String stub = """
-                    <script>
-                    window.__scrollBehaviors = [];
-                    window.matchMedia = (q) => ({ matches: %s && q.includes("prefers-reduced-motion"), media: q });
-                    Object.defineProperty(window, "PublicKeyCredential", { value: undefined, configurable: true });
-                    Element.prototype.scrollIntoView = function (opts) {
-                      window.__scrollBehaviors.push(opts && opts.behavior);
-                    };
-                    </script>
-                    """.formatted(reduced);
-            String html = baseHtml.replace("<head>", "<head>" + stub);
+            String html = baseHtml.replace("<head>", "<head>" + motionStub(reduced));
             JsonNode res = run(html, 1024, 768, """
                     window.uip.done({
                       behaviors: window.__scrollBehaviors,
@@ -589,31 +572,29 @@ class FourPagesUiScriptTest {
         }
     }
 
-    private static FieldsInput criterionFields(Map<String, String> raw) {
-        return new FieldsInput(patch(raw, "project_id"), null, null, null, null, null, null, null, null, null, null, null,
-                null, null, null, patch(raw, "milestone_name"), patch(raw, "goal_label"), patch(raw, "code"),
-                patch(raw, "criterion_text"));
+    /** A script that records the scroll behaviors the page asks for, with reduced motion preferred or not. */
+    private static String motionStub(boolean reduced) {
+        return """
+                <script>
+                window.__scrollBehaviors = [];
+                window.matchMedia = (q) => ({ matches: %s && q.includes("prefers-reduced-motion"), media: q });
+                Object.defineProperty(window, "PublicKeyCredential", { value: undefined, configurable: true });
+                Element.prototype.scrollIntoView = function (opts) {
+                  window.__scrollBehaviors.push(opts && opts.behavior);
+                };
+                </script>
+                """.formatted(reduced);
     }
 
-    private static Patch<String> patch(Map<String, String> raw, String key) {
-        return raw.containsKey(key) ? Patch.set(raw.get(key)) : null;
-    }
-
-    private String render(Browser owner, String uri, String language) throws Exception {
-        return owner.perform(owner.get(uri).header(HttpHeaders.ACCEPT_LANGUAGE, language))
+    /** The page at {@code uri} in Korean. */
+    private String render(Browser owner, String uri) throws Exception {
+        return owner.perform(owner.get(uri).header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
     }
 
     private JsonNode run(String html, int width, int height, String scenario) throws Exception {
         Path dir = Files.createDirectories(work.resolve("uip" + SEQUENCE.incrementAndGet()));
-        Files.createDirectories(dir.resolve("js"));
-        Files.createDirectories(dir.resolve("css"));
-        for (String script : SCRIPTS) {
-            copy("static/js/" + script, dir.resolve("js").resolve(script));
-        }
-        for (String style : STYLES) {
-            copy("static/css/" + style, dir.resolve("css").resolve(style));
-        }
+        StaticAssets.copy(dir, SCRIPTS, STYLES);
         Files.writeString(dir.resolve("before.js"), BEFORE);
         Files.writeString(dir.resolve("scenario.js"), "\"use strict\";\nwindow.addEventListener(\"load\", async () => {\ntry {\n"
                 + "if (window.VeridgerGrid && typeof window.VeridgerGrid.ready === \"function\") { await window.VeridgerGrid.ready(); }\n"
@@ -624,37 +605,21 @@ class FourPagesUiScriptTest {
                 }
                 });
                 """);
-        String page = html.replace("=\"/js/", "=\"js/").replace("=\"/css/", "=\"css/")
+        String page = StaticAssets.relative(html)
                 .replaceFirst("<head>", "<head><script src=\"before.js\"></script>")
                 .replace("</body>", "<script src=\"scenario.js\" defer></script></body>");
         Files.writeString(dir.resolve("page.html"), page);
         Files.writeString(dir.resolve("outer.js"), OUTER_SCRIPT);
         Path outer = dir.resolve("outer.html");
         Files.writeString(outer, OUTER.formatted(width, height));
-        Path out = dir.resolve("dom.html");
-        Path err = dir.resolve("browser.log");
-        HeadlessBrowser.run(List.of(HeadlessBrowser.executable(), "--headless=new", "--no-sandbox", "--disable-gpu",
-                "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-background-networking",
-                "--window-size=1500,1000", "--user-data-dir=" + dir.resolve("profile"), "--virtual-time-budget=5000",
-                "--dump-dom", outer.toUri().toString()), out, err, dir.resolve("profile"), Duration.ofSeconds(120));
-        String dom = Files.readString(out, StandardCharsets.UTF_8);
-        Matcher matcher = RESULTS.matcher(dom);
-        assertThat(matcher.find()).as("the results of the scenario (log %s)", Files.readString(err, StandardCharsets.UTF_8))
-                .isTrue();
-        JsonNode results = JSON.readTree(matcher.group(1).replace("&lt;", "<").replace("&gt;", ">")
-                .replace("&quot;", "\"").replace("&amp;", "&"));
+        HeadlessBrowser.Dump dump = HeadlessBrowser.dumpDom(dir, outer.toUri().toString(), "1500,1000", 5000);
+        JsonNode results = JSON.readTree(dump.results(RESULTS, "the scenario"));
         assertThat(results.path("scenarioError").isMissingNode()).as("scenario completed: %s",
                 results.path("scenarioError")).isTrue();
         assertThat(texts(results.get("pageErrors"))).as("page script errors").isEmpty();
         return results;
     }
 
-    private static void copy(String resource, Path target) throws IOException {
-        Files.createDirectories(target.getParent());
-        try (InputStream in = new ClassPathResource(resource).getInputStream()) {
-            Files.copy(in, target);
-        }
-    }
 
     private static List<String> texts(JsonNode array) {
         List<String> values = new ArrayList<>();

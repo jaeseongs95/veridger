@@ -11,11 +11,13 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTest;
@@ -80,8 +82,9 @@ class GrantsPagingTest {
         grants.grant(new GrantCommand(author, project.project(), List.of(scopes), null, null), TestOwners.OWNER);
     }
 
-    private void grantNamed(String author, String alias, Seeded project, String... scopes) {
-        aliases.grant(new GrantCommand(author, project.project(), List.of(scopes), null, null), alias, TestOwners.OWNER);
+    /** Grants {@code issue} to {@code author} on {@code project} under the name {@code alias}. */
+    private void grantNamed(String author, String alias, Seeded project) {
+        aliases.grant(new GrantCommand(author, project.project(), List.of("issue"), null, null), alias, TestOwners.OWNER);
     }
 
     private static MockHttpServletRequestBuilder request(Browser browser, String... parameters) {
@@ -111,7 +114,7 @@ class GrantsPagingTest {
     }
 
     /** The link of the pager with the given {@code rel} (previous or next), or null when the page shows none. */
-    private static String link(String page, String rel) {
+    private static @Nullable String link(String page, String rel) {
         Matcher tag = Pattern.compile("<a[^>]*rel=\"" + rel + "\"[^>]*>").matcher(page);
         if (!tag.find()) {
             return null;
@@ -120,10 +123,15 @@ class GrantsPagingTest {
         return href.find() ? href.group(1).replace("&amp;", "&") : null;
     }
 
+    /** Follows the link of {@code page} whose rel is {@code rel}; the page must have one. */
+    private static String followLink(Browser browser, String page, String rel) throws Exception {
+        return follow(browser, Objects.requireNonNull(link(page, rel), () -> "a link with rel=" + rel));
+    }
+
     /** Follows a link of a page the way a browser does: the same path, the decoded parameters of the link. */
     private static String follow(Browser browser, String href) throws Exception {
         UriComponents uri = UriComponentsBuilder.fromUriString(href).build();
-        MockHttpServletRequestBuilder request = browser.get(uri.getPath()).header(HttpHeaders.ACCEPT_LANGUAGE, "en");
+        MockHttpServletRequestBuilder request = browser.get(Objects.requireNonNull(uri.getPath())).header(HttpHeaders.ACCEPT_LANGUAGE, "en");
         uri.getQueryParams().forEach((name, values) -> values
                 .forEach(value -> request.param(name, UriUtils.decode(value, StandardCharsets.UTF_8))));
         return html(browser, request);
@@ -144,18 +152,18 @@ class GrantsPagingTest {
         assertThat(link(first, "next")).contains("host=" + host).contains("limit=2");
         assertThat(first).contains("2 shown").contains("5 matching");
 
-        String second = follow(browser, link(first, "next"));
+        String second = followLink(browser, first, "next");
         assertThat(cards(second)).containsExactly(authors.get(2), authors.get(3));
         assertThat(link(second, "prev")).isNotNull();
 
-        String third = follow(browser, link(second, "next"));
+        String third = followLink(browser, second, "next");
         assertThat(cards(third)).containsExactly(authors.get(4));
         assertThat(link(third, "next")).as("the last page has no next link").isNull();
         assertThat(third).contains("1 shown").contains("5 matching");
 
-        String back = follow(browser, link(third, "prev"));
+        String back = followLink(browser, third, "prev");
         assertThat(cards(back)).containsExactly(authors.get(2), authors.get(3));
-        String start = follow(browser, link(back, "prev"));
+        String start = followLink(browser, back, "prev");
         assertThat(cards(start)).containsExactly(authors.get(0), authors.get(1));
         assertThat(link(start, "prev")).as("the first page has no previous link").isNull();
     }
@@ -205,9 +213,9 @@ class GrantsPagingTest {
         Seeded project = seeds.project();
         String host = newHost();
         String other = host + "x";
-        grantNamed(host + ":alpha", "Nightly Review", project, "issue");
-        grantNamed(host + ":beta", "Weekly", project, "issue");
-        grantNamed(other + ":alpha", "Nightly Review", project, "issue");
+        grantNamed(host + ":alpha", "Nightly Review", project);
+        grantNamed(host + ":beta", "Weekly", project);
+        grantNamed(other + ":alpha", "Nightly Review", project);
         Browser browser = Browser.signedIn(mvc);
 
         assertThat(cards(list(browser, "host", host, "q", "nightly"))).containsExactly(host + ":alpha");
@@ -274,7 +282,7 @@ class GrantsPagingTest {
         String paged = list(browser, "host", host, "scope", "verify,issue_create", "limit", "2");
         assertThat(cards(paged)).containsExactly(onFirst, onSecond);
         assertThat(link(paged, "next")).contains("scope=");
-        assertThat(cards(follow(browser, link(paged, "next")))).containsExactly(verifier);
+        assertThat(cards(followLink(browser, paged, "next"))).containsExactly(verifier);
     }
 
     @Test
@@ -347,7 +355,7 @@ class GrantsPagingTest {
 
         String page = list(browser, "host", host);
         assertThat(cards(page)).hasSize(50).containsExactlyElementsOf(authors.subList(0, 50));
-        assertThat(cards(follow(browser, link(page, "next")))).containsExactlyElementsOf(authors.subList(50, 55));
+        assertThat(cards(followLink(browser, page, "next"))).containsExactlyElementsOf(authors.subList(50, 55));
         assertThat(cards(list(browser, "host", host, "limit", "100"))).hasSize(55);
         assertThat(cards(list(browser, "host", host, "limit", "500"))).as("100 at most").hasSize(55);
 

@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Objects;
 import java.util.TimeZone;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -59,8 +60,8 @@ class PagesTest {
         for (String[] row : new String[][] {{odd, "odd id task"}, {longId, "long id task"}}) {
             Matcher link = Pattern.compile("<a href=\"([^\"]+)\"[^>]*>" + Pattern.quote(row[0]) + "</a>").matcher(list);
             assertThat(link.find()).as("the list links the task %s", row[0]).isTrue();
-            String id = org.springframework.web.util.UriUtils.decode(org.springframework.web.util.UriComponentsBuilder
-                    .fromUriString(link.group(1).replace("&amp;", "&")).build().getQueryParams().getFirst("id"),
+            String id = org.springframework.web.util.UriUtils.decode(Objects.requireNonNull(org.springframework.web.util.UriComponentsBuilder
+                    .fromUriString(link.group(1).replace("&amp;", "&")).build().getQueryParams().getFirst("id")),
                     java.nio.charset.StandardCharsets.UTF_8);
             assertThat(id).isEqualTo(row[0]);
             assertThat(link.group(1)).startsWith("/tasks/detail?id=");
@@ -136,7 +137,7 @@ class PagesTest {
 
         assertThat(html).contains("class=\"skip-link\" href=\"#main\"").contains("class=\"page-info\"")
                 .contains("<select id=\"limit\" name=\"limit\">");
-        assertThat(count(html, "aria-disabled=\"true\"")).as("previous and next are disabled on a one-page list").isEqualTo(2);
+        assertThat(disabledCount(html)).as("previous and next are disabled on a one-page list").isEqualTo(2);
         assertThat(css()).contains(":focus-visible");
     }
 
@@ -153,7 +154,7 @@ class PagesTest {
 
         String first = page(browser, "/tasks?project=" + project.project() + "&limit=1");
         assertThat(first).contains(newest).doesNotContain(middle).contains("1 shown · 3 matching").contains("Page 1, 1 rows");
-        assertThat(count(first, "aria-disabled=\"true\"")).isEqualTo(1);
+        assertThat(disabledCount(first)).isEqualTo(1);
         String next = href(first, "rel=\"next\"");
 
         seeds.tick();
@@ -165,7 +166,7 @@ class PagesTest {
 
         String third = page(browser, href(second, "rel=\"next\""));
         assertThat(third).contains(oldest).doesNotContain(middle).contains("Page 3, 1 rows");
-        assertThat(count(third, "aria-disabled=\"true\"")).as("next is disabled on the last page").isEqualTo(1);
+        assertThat(disabledCount(third)).as("next is disabled on the last page").isEqualTo(1);
         assertThat(page(browser, href(third, "rel=\"prev\""))).contains(middle);
     }
 
@@ -249,8 +250,9 @@ class PagesTest {
                 .replaceAll("name=\"_csrf\" content=\"[^\"]+\"", "name=\"_csrf\"");
     }
 
-    private static int count(String text, String part) {
-        return text.split(Pattern.quote(part), -1).length - 1;
+    /** How many controls of {@code text} are disabled ({@code aria-disabled="true"}). */
+    private static int disabledCount(String text) {
+        return text.split(Pattern.quote("aria-disabled=\"true\""), -1).length - 1;
     }
 
     private static String href(String html, String marker) {

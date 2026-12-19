@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.read.CatalogService.CodeView;
 import org.veridger.domain.model.ProjectAttrDef;
@@ -74,7 +75,7 @@ public class Labels {
     }
 
     /** Localized label for an {@link IssueStatus} name. */
-    public String issueStatus(String value) {
+    public String issueStatus(@Nullable String value) {
         if (!StringUtils.hasText(value)) {
             return "";
         }
@@ -83,7 +84,7 @@ public class Labels {
     }
 
     /** Localized label for a {@link SpecStatus} name. */
-    public String specStatus(String value) {
+    public String specStatus(@Nullable String value) {
         if (!StringUtils.hasText(value)) {
             return "";
         }
@@ -92,7 +93,7 @@ public class Labels {
     }
 
     /** Localized label for a {@link TaskState} name. */
-    public String taskState(String value) {
+    public String taskState(@Nullable String value) {
         if (!StringUtils.hasText(value)) {
             return "";
         }
@@ -107,7 +108,7 @@ public class Labels {
     }
 
     /** Localized label for a {@link CriterionState} name. */
-    public String criterionState(String value) {
+    public String criterionState(@Nullable String value) {
         if (!StringUtils.hasText(value)) {
             return "";
         }
@@ -119,7 +120,7 @@ public class Labels {
      * Localized label for where an archived 12.x link of a criterion to another version was restored from ({@code BACKUP},
      * {@code HISTORY_KEEP} or {@code HISTORY}); another value is shown as it is.
      */
-    public String archivedLinkSource(String value) {
+    public String archivedLinkSource(@Nullable String value) {
         if (!StringUtils.hasText(value)) {
             return "";
         }
@@ -127,7 +128,7 @@ public class Labels {
     }
 
     /** Localized label for a {@link HistoryEntity} token (e.g. {@code issue}, {@code task}). */
-    public String entity(String token) {
+    public String entity(@Nullable String token) {
         if (!StringUtils.hasText(token)) {
             return "";
         }
@@ -136,7 +137,7 @@ public class Labels {
     }
 
     /** Localized label for a {@link HistoryOp} name. */
-    public String historyOp(String value) {
+    public String historyOp(@Nullable String value) {
         if (!StringUtils.hasText(value)) {
             return "";
         }
@@ -168,7 +169,7 @@ public class Labels {
     }
 
     /** Localized label for a {@link CodeGroup} name. */
-    public String codeGroup(String value) {
+    public String codeGroup(@Nullable String value) {
         if (!StringUtils.hasText(value)) {
             return "";
         }
@@ -177,7 +178,7 @@ public class Labels {
     }
 
     /** Localized label for a {@link CodeState} name. */
-    public String codeState(String value) {
+    public String codeState(@Nullable String value) {
         if (!StringUtils.hasText(value)) {
             return "";
         }
@@ -186,7 +187,7 @@ public class Labels {
     }
 
     /** Localized label for a deliverable {@link CheckResult} token (e.g. {@code passed}). */
-    public String checkResult(String token) {
+    public String checkResult(@Nullable String token) {
         if (!StringUtils.hasText(token)) {
             return "";
         }
@@ -195,7 +196,7 @@ public class Labels {
     }
 
     /** Localized label for a {@link Scope} token (e.g. {@code issue}, {@code verify}). */
-    public String scope(String token) {
+    public String scope(@Nullable String token) {
         if (!StringUtils.hasText(token)) {
             return "";
         }
@@ -204,7 +205,7 @@ public class Labels {
     }
 
     /** Localized label for a test case catalog state ({@code ACTIVE}, {@code RETIRED}). */
-    public String testCaseState(String value) {
+    public String testCaseState(@Nullable String value) {
         if (!StringUtils.hasText(value)) {
             return "";
         }
@@ -212,7 +213,7 @@ public class Labels {
     }
 
     /** Localized label for a test case priority ({@code P1}, {@code P2}, {@code P3}). */
-    public String testCasePriority(String value) {
+    public String testCasePriority(@Nullable String value) {
         if (!StringUtils.hasText(value)) {
             return "";
         }
@@ -221,7 +222,7 @@ public class Labels {
     }
 
     /** Localized label for archived pre-v17 {@code TEST_PLAN} history states (read-only display). */
-    public String testPlanState(String value) {
+    public String testPlanState(@Nullable String value) {
         if (!StringUtils.hasText(value)) {
             return "";
         }
@@ -229,7 +230,7 @@ public class Labels {
     }
 
     /** Localized label for a {@link TestRunState}. */
-    public String testRunState(String value) {
+    public String testRunState(@Nullable String value) {
         if (!StringUtils.hasText(value)) {
             return "";
         }
@@ -238,7 +239,7 @@ public class Labels {
     }
 
     /** Localized label for a {@link TestRunSource}. */
-    public String testRunSource(String value) {
+    public String testRunSource(@Nullable String value) {
         if (!StringUtils.hasText(value)) {
             return "";
         }
@@ -247,7 +248,7 @@ public class Labels {
     }
 
     /** Localized label for a {@link TestOutcome}. */
-    public String testOutcome(String value) {
+    public String testOutcome(@Nullable String value) {
         if (!StringUtils.hasText(value)) {
             return "";
         }
@@ -256,7 +257,7 @@ public class Labels {
     }
 
     /** Localized label for a {@link TestStanding}. */
-    public String testStanding(String value) {
+    public String testStanding(@Nullable String value) {
         if (!StringUtils.hasText(value)) {
             return "";
         }
@@ -265,7 +266,7 @@ public class Labels {
     }
 
     /** Localized label for a {@link TestWaiverKind}. */
-    public String testWaiverKind(String value) {
+    public String testWaiverKind(@Nullable String value) {
         if (!StringUtils.hasText(value)) {
             return "";
         }
@@ -274,7 +275,7 @@ public class Labels {
     }
 
     /** Localized label for a {@link TestWaiverState}. */
-    public String testWaiverState(String value) {
+    public String testWaiverState(@Nullable String value) {
         if (!StringUtils.hasText(value)) {
             return "";
         }
@@ -283,7 +284,7 @@ public class Labels {
     }
 
     /** Localized label for a project attribute {@link AttributeFormat}. */
-    public String attrFormat(AttributeFormat format) {
+    public String attrFormat(@Nullable AttributeFormat format) {
         if (format == null) {
             return "";
         }
@@ -291,7 +292,7 @@ public class Labels {
     }
 
     /** Localized label for a Y/N flag value. */
-    public String flag(String value) {
+    public String flag(@Nullable String value) {
         if (!StringUtils.hasText(value)) {
             return "";
         }
@@ -305,7 +306,7 @@ public class Labels {
     }
 
     /** Formats project attribute values using localized code names for CODE and yes/no labels for FLAG attributes. */
-    public String attrValues(ProjectAttrDef def, List<String> values) {
+    public String attrValues(@Nullable ProjectAttrDef def, @Nullable List<String> values) {
         if (values == null || values.isEmpty()) {
             return "";
         }
@@ -323,7 +324,7 @@ public class Labels {
     }
 
     /** Localized display label for an attribute key (e.g. {@code showWhen}), falling back to the raw key. */
-    public String attrDefLabel(List<ProjectAttrDef> defs, String attrName) {
+    public String attrDefLabel(@Nullable List<ProjectAttrDef> defs, @Nullable String attrName) {
         if (!StringUtils.hasText(attrName)) {
             return "";
         }
@@ -338,7 +339,7 @@ public class Labels {
     }
 
     /** Formats a common-code attribute slot value, localizing Y/N flags. */
-    public String codeAttrValue(CodeAttributeSlot meaning, String value) {
+    public String codeAttrValue(@Nullable CodeAttributeSlot meaning, @Nullable String value) {
         if (meaning != null && meaning.format() == AttributeFormat.FLAG) {
             return flag(value);
         }
@@ -346,7 +347,7 @@ public class Labels {
     }
 
     /** Display label for a session host token resolved from the message bundles, falling back to the raw host. */
-    public String sessionHost(String host) {
+    public String sessionHost(@Nullable String host) {
         if (!StringUtils.hasText(host)) {
             return "";
         }
@@ -354,15 +355,15 @@ public class Labels {
     }
 
     /** Canonical display name for a test framework token ({@code junit}, {@code pytest}, {@code node-test}, etc.). */
-    public String testFramework(String framework) {
+    public String testFramework(@Nullable String framework) {
         if (!StringUtils.hasText(framework)) {
             return "";
         }
-        return TEST_FRAMEWORKS.getOrDefault(framework.strip().toLowerCase(Locale.ROOT), framework);
+        return Objects.requireNonNullElse(TEST_FRAMEWORKS.get(framework.strip().toLowerCase(Locale.ROOT)), framework);
     }
 
     /** Localized label for an OAuth wire scope token (e.g. {@code mcp:tools}). */
-    public String oauthScope(String scope) {
+    public String oauthScope(@Nullable String scope) {
         if (!StringUtils.hasText(scope)) {
             return "";
         }
@@ -371,7 +372,7 @@ public class Labels {
     }
 
     /** Localized label for a CI OIDC permission token ({@code test_upload}, {@code test_sync}). */
-    public String ciPermission(String permission) {
+    public String ciPermission(@Nullable String permission) {
         if (!StringUtils.hasText(permission)) {
             return "";
         }
@@ -379,7 +380,7 @@ public class Labels {
     }
 
     /** Localized label for an audit/session sign-in method token ({@code PASSKEY}, {@code OIDC}, {@code TOKEN}, {@code CLI}). */
-    public String signInMethod(String method) {
+    public String signInMethod(@Nullable String method) {
         if (!StringUtils.hasText(method)) {
             return "";
         }
@@ -387,7 +388,7 @@ public class Labels {
     }
 
     /** Localized label for an {@link OwnerAction} audit operation. */
-    public String ownerAction(OwnerAction action) {
+    public String ownerAction(@Nullable OwnerAction action) {
         if (action == null) {
             return "";
         }
@@ -395,7 +396,7 @@ public class Labels {
     }
 
     /** Localized label for an owner audit subject (system singleton name or project name, else raw id). */
-    public String auditSubject(String subject, Map<String, String> projectNames) {
+    public String auditSubject(@Nullable String subject, @Nullable Map<String, String> projectNames) {
         if (!StringUtils.hasText(subject)) {
             return "";
         }
@@ -412,7 +413,7 @@ public class Labels {
     }
 
     /** Localized display name of a {@link CodeView} for the active locale, falling back to the other name or raw code. */
-    public String code(CodeView view) {
+    public String code(@Nullable CodeView view) {
         if (view == null) {
             return "";
         }
@@ -438,8 +439,8 @@ public class Labels {
         RequestAttributes attrs = RequestContextHolder.getRequestAttributes();
         if (attrs != null) {
             Object cached = attrs.getAttribute(CODE_MAP_ATTR, RequestAttributes.SCOPE_REQUEST);
-            if (cached instanceof CodeNames codes) {
-                return codes.names();
+            if (cached instanceof CodeNames(Map<String, String> names)) {
+                return names;
             }
         }
         Map<String, String> built = new HashMap<>();
@@ -477,11 +478,11 @@ public class Labels {
 
     private static boolean isKorean() {
         Locale locale = LocaleContextHolder.getLocale();
-        return locale != null && "ko".equalsIgnoreCase(locale.getLanguage());
+        return "ko".equalsIgnoreCase(locale.getLanguage());
     }
 
     private String message(String key, String fallback) {
         Locale locale = LocaleContextHolder.getLocale();
-        return messages.getMessage(key, null, fallback, locale == null ? Locale.ENGLISH : locale);
+        return Objects.requireNonNullElse(messages.getMessage(key, null, fallback, locale), fallback);
     }
 }

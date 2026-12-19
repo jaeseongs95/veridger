@@ -2,6 +2,7 @@
 
 package org.veridger.admin.support;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.bind.validation.BindValidationException;
 
 /**
@@ -13,7 +14,8 @@ public final class FailureText {
     private FailureText() {
     }
 
-    public static String of(Throwable failure) {
+    /** The text of {@code failure}; empty when there is none (a start that did not fail). */
+    public static String of(@Nullable Throwable failure) {
         StringBuilder shown = new StringBuilder();
         for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
             shown.append(cause.getMessage()).append('\n');

@@ -5,6 +5,7 @@ package org.veridger.admin.console;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.read.DateRange.Column;
 
 /** Closed set of date filter and sort columns accepted on admin console list screens. */
@@ -32,7 +33,7 @@ public enum ListDateColumn {
     }
 
     /** Resolves a query token without string switch bytecode. */
-    public static Optional<ListDateColumn> fromWireValue(String value) {
+    public static Optional<ListDateColumn> fromWireValue(@Nullable String value) {
         if (value == null) {
             return Optional.empty();
         }

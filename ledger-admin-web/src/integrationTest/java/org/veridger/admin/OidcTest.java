@@ -10,8 +10,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.nimbusds.jwt.JWTClaimsSet;
 import java.time.Instant;
 import java.util.Date;
+import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -76,9 +78,11 @@ class OidcTest {
     private Authorization start(Browser browser) throws Exception {
         String location = browser.perform(browser.get("/oauth2/authorization/mock")).andExpect(status().is3xxRedirection())
                 .andReturn().getResponse().getHeader(HttpHeaders.LOCATION);
-        MultiValueMap<String, String> query = UriComponentsBuilder.fromUriString(location).build().getQueryParams();
+        MultiValueMap<String, String> query = UriComponentsBuilder.fromUriString(Objects.requireNonNull(location)).build()
+                .getQueryParams();
         assertThat(location).startsWith(PROVIDER.issuer() + "/authorize");
-        return new Authorization(query, decoded(query.getFirst("state")), decoded(query.getFirst("nonce")));
+        return new Authorization(query, decoded(Objects.requireNonNull(query.getFirst("state"))),
+                decoded(Objects.requireNonNull(query.getFirst("nonce"))));
     }
 
     private static String decoded(String value) {
@@ -106,7 +110,7 @@ class OidcTest {
         assertThat(authorization.query().getFirst("code_challenge")).isNotBlank();
         assertThat(authorization.query().getFirst("code_challenge_method")).isEqualTo("S256");
         assertThat(authorization.query().getFirst("client_id")).isEqualTo(MockOidcProvider.CLIENT_ID);
-        assertThat(java.net.URLDecoder.decode(authorization.query().getFirst("redirect_uri"),
+        assertThat(java.net.URLDecoder.decode(Objects.requireNonNull(authorization.query().getFirst("redirect_uri")),
                 java.nio.charset.StandardCharsets.UTF_8)).isEqualTo(REDIRECT);
     }
 
@@ -126,13 +130,7 @@ class OidcTest {
     @Test
     @DisplayName("PSK-SIN-03: with sign-in=oidc a passkey does not sign in: the options of a passkey sign-in and the sign-in itself are refused, and no session follows")
     void sin03_noPasskeySignIn() throws Exception {
-        Browser browser = new Browser(mvc);
-        String csrf = browser.csrfOf("/login");
-
-        browser.perform(browser.json("/webauthn/authenticate/options", csrf, null)).andExpect(status().is4xxClientError());
-        browser.perform(browser.json("/login/webauthn", csrf, "{}")).andExpect(status().is4xxClientError());
-
-        browser.perform(browser.get("/api/session").accept(MediaType.APPLICATION_JSON)).andExpect(status().isUnauthorized());
+        new Browser(mvc).assertPasskeySignInRefused();
     }
 
     @Test
@@ -141,7 +139,7 @@ class OidcTest {
         Browser browser = new Browser(mvc);
         Authorization authorization = start(browser);
 
-        callback(browser, authorization.state(), claims -> { }, authorization).andExpect(status().is3xxRedirection())
+        callback(browser, authorization.state(), _ -> { }, authorization).andExpect(status().is3xxRedirection())
                 .andExpect(header().string(HttpHeaders.LOCATION, org.hamcrest.Matchers.endsWith("/")));
 
         browser.perform(browser.get("/api/session").accept(MediaType.APPLICATION_JSON)).andExpect(status().isOk())
@@ -149,7 +147,7 @@ class OidcTest {
     }
 
     /** One way for a sign-in to go wrong. */
-    private record Refusal(String name, String state, Consumer<JWTClaimsSet.Builder> tweak) {
+    private record Refusal(String name, @Nullable String state, Consumer<JWTClaimsSet.Builder> tweak) {
 
         @Override
         public String toString() {
@@ -167,7 +165,7 @@ class OidcTest {
                 new Refusal("wrong nonce", null, c -> c.claim("nonce", "not-the-nonce")),
                 new Refusal("expired token", null, c -> c.expirationTime(Date.from(Instant.now().minusSeconds(3600)))
                         .issueTime(Date.from(Instant.now().minusSeconds(7200)))),
-                new Refusal("wrong state", "not-the-state", c -> { }));
+                new Refusal("wrong state", "not-the-state", _ -> { }));
     }
 
     @ParameterizedTest
@@ -178,7 +176,7 @@ class OidcTest {
         Browser browser = new Browser(mvc);
         Authorization authorization = start(browser);
 
-        callback(browser, refusal.state() == null ? authorization.state() : refusal.state(), refusal.tweak(), authorization)
+        callback(browser, Objects.requireNonNullElse(refusal.state(), authorization.state()), refusal.tweak(), authorization)
                 .andExpect(status().isForbidden());
 
         browser.perform(browser.get("/api/session").accept(MediaType.APPLICATION_JSON)).andExpect(status().isUnauthorized());
@@ -189,7 +187,7 @@ class OidcTest {
     void adm067_auditActorOfAnOidcSession() throws Exception {
         Browser browser = new Browser(mvc);
         Authorization authorization = start(browser);
-        callback(browser, authorization.state(), claims -> { }, authorization).andExpect(status().is3xxRedirection());
+        callback(browser, authorization.state(), _ -> { }, authorization).andExpect(status().is3xxRedirection());
 
         browser.perform(browser.form("/codes", Browser.Form.of("group", "ISSUE_CATEGORY", "code", "OIDCAUD", "nameKo",
                 "감사", "nameEn", "Audit", "state", "ACTIVE"), browser.csrfOf("/codes")))
@@ -205,7 +203,7 @@ class OidcTest {
     void adm032_sameRulesAsTokenSessions() throws Exception {
         Browser browser = new Browser(mvc);
         Authorization authorization = start(browser);
-        callback(browser, authorization.state(), claims -> { }, authorization).andExpect(status().is3xxRedirection());
+        callback(browser, authorization.state(), _ -> { }, authorization).andExpect(status().is3xxRedirection());
 
         browser.perform(browser.form("/projects", Browser.Form.of("id", "oidcp", "code", "OIDCP", "title", "t"), null)
                 .accept(MediaType.APPLICATION_JSON)).andExpect(status().isForbidden())
@@ -223,7 +221,7 @@ class OidcTest {
     void anOidcFamilyRestoresOnlyForTheCurrentOwner() throws Exception {
         Browser browser = new Browser(mvc);
         Authorization authorization = start(browser);
-        String signedIn = callback(browser, authorization.state(), claims -> { }, authorization)
+        String signedIn = callback(browser, authorization.state(), _ -> { }, authorization)
                 .andExpect(status().is3xxRedirection()).andReturn().getResponse().getHeaders(HttpHeaders.SET_COOKIE)
                 .stream().filter(line -> line.startsWith(AdminSessionCookies.COOKIE_NAME + "=")).findFirst()
                 .orElseThrow();

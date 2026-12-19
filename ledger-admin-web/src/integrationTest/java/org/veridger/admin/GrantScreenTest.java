@@ -3,15 +3,16 @@
 package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.domain.model.SessionGrant;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
@@ -114,7 +115,7 @@ class GrantScreenTest {
                 "nameEn", "Audited", "state", "ACTIVE"), browser.csrfOf("/codes")))
                 .andExpect(status().is3xxRedirection());
 
-        List<String> rows = jdbc.sql("SELECT operation || ' ' || actor FROM owner_audit WHERE subject IN (:subjects) "
+        List<@Nullable String> rows = jdbc.sql("SELECT operation || ' ' || actor FROM owner_audit WHERE subject IN (:subjects) "
                 + "ORDER BY id").param("subjects", List.of(author + "|" + project.project(), author,
                         "ISSUE_CATEGORY/AUDITED")).query(String.class).list();
         assertThat(rows).containsExactly("GRANT_ISSUED token:owner", "SESSION_ALIAS_SET token:owner",
@@ -181,7 +182,7 @@ class GrantScreenTest {
         seeds.issue(project, author, "Issue recorded after regrant");
         post(browser, "/grants/session/delete", Form.of("author", author, "sessionNo", "1", "confirmName", "Review team two"))
                 .andExpect(status().isConflict());
-        assertThat(grants.live(author)).extracting(g -> g.sessionNo()).containsExactly(2L);
+        assertThat(grants.live(author)).extracting(SessionGrant::sessionNo).containsExactly(2L);
         assertThat(sessionRows(author)).satisfiesExactly(
                 row -> assertThat(row).containsEntry("session_no", 1L).containsEntry("alias", "Review team one")
                         .containsEntry("use_yn", "N").containsEntry("del_yn", "Y"),
@@ -212,7 +213,7 @@ class GrantScreenTest {
         assertThat(aliases.sessionsFor(authors)).extracting(LedgerSession::author).containsExactly(first, last);
     }
 
-    private List<java.util.Map<String, Object>> sessionRows(String author) {
+    private List<java.util.Map<String, @Nullable Object>> sessionRows(String author) {
         return jdbc.sql("SELECT session_no, alias, use_yn, del_yn FROM ledger_session "
                 + "WHERE author_id = :author ORDER BY session_no").param("author", author).query().listOfRows();
     }

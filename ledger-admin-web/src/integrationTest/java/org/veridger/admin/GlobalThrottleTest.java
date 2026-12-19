@@ -125,7 +125,7 @@ class GlobalThrottleTest {
     void adm070_theOwnerStillLogsInAfterTheFlood() throws Exception {
         int start = freshWindow();
         for (int i = 1; i <= 12; i++) {
-            assertThat(attempt("10.202." + (i / 250) + "." + (i % 250 + 1), WRONG)).isEqualTo(401);
+            assertThat(attempt("10.202.0." + i, WRONG)).isEqualTo(401);
         }
 
         int owner = attempt("10.203.0.1", AdminTestSettings.TOKEN);
@@ -145,7 +145,7 @@ class GlobalThrottleTest {
     void lgn006_oneAddressIsNotLocked() throws Exception {
         int start = freshWindow();
 
-        List<Integer> statuses = together(i -> "10.204.0.1");
+        List<Integer> statuses = together(_ -> "10.204.0.1");
 
         assertThat(statuses).hasSize(THREADS).containsOnly(401);
         assertThat(since(start)).hasSize(THREADS).filteredOn(wait -> !wait.isZero()).hasSize(THREADS - BUDGET)

@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContext;
@@ -44,7 +45,7 @@ public class AdminSessionContextRepository extends HttpSessionSecurityContextRep
     public void saveContext(SecurityContext context, HttpServletRequest request, HttpServletResponse response) {
         super.saveContext(context, request, response);
         AdminSessionService service = sessions.getIfAvailable();
-        if (service == null || context == null || !hasOwnerAuthority(context.getAuthentication())) {
+        if (service == null || !hasOwnerAuthority(context.getAuthentication())) {
             return;
         }
         Authentication auth = context.getAuthentication();
@@ -65,7 +66,7 @@ public class AdminSessionContextRepository extends HttpSessionSecurityContextRep
         cookies.writeAuthCookie(response, issued.rawToken(), issued.maxAgeSeconds());
     }
 
-    public static boolean hasOwnerAuthority(Authentication authentication) {
+    public static boolean hasOwnerAuthority(@Nullable Authentication authentication) {
         if (authentication == null || !authentication.isAuthenticated()) {
             return false;
         }

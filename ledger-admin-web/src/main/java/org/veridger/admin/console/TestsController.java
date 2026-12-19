@@ -4,6 +4,7 @@ package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -34,8 +35,8 @@ import org.veridger.domain.value.OwnerIdentity;
 public class TestsController {
 
     /** Filter and cursor parameters for {@code GET /tests}. */
-    public record CasesFilter(String project, String milestoneId, String kind, String state, String priority,
-            String framework, String q, Integer limit, String cursor, String back) {
+    public record CasesFilter(@Nullable String project, @Nullable String milestoneId, @Nullable String kind, @Nullable String state, @Nullable String priority,
+            @Nullable String framework, @Nullable String q, @Nullable Integer limit, @Nullable String cursor, @Nullable String back) {
         CaseListRequest request() {
             return new CaseListRequest(project, milestoneId, kind, state, priority, framework, q,
                     Paging.limitOf(limit), cursor);
@@ -43,28 +44,28 @@ public class TestsController {
     }
 
     /** Filter and cursor parameters for {@code GET /tests/waivers}. */
-    public record WaiversFilter(String project, String milestoneId, String waiverState, Integer limit,
-            String waiverCursor, String waiverBack) {
+    public record WaiversFilter(@Nullable String project, @Nullable String milestoneId, @Nullable String waiverState, @Nullable Integer limit,
+            @Nullable String waiverCursor, @Nullable String waiverBack) {
         WaiversListRequest request() {
             return new WaiversListRequest(project, milestoneId, waiverState, Paging.limitOf(limit), waiverCursor);
         }
 
-        static WaiversFilter forReturn(String project, String milestoneId) {
+        static WaiversFilter forReturn(@Nullable String project, @Nullable String milestoneId) {
             return new WaiversFilter(project, milestoneId, null, null, null, null);
         }
     }
 
     /** Filter and cursor parameters for {@code GET /tests/runs}. */
-    public record RunsFilter(String project, String milestoneId, String state, String source, Integer limit,
-            String cursor, String back) {
+    public record RunsFilter(@Nullable String project, @Nullable String milestoneId, @Nullable String state, @Nullable String source, @Nullable Integer limit,
+            @Nullable String cursor, @Nullable String back) {
         RunListRequest request() {
             return new RunListRequest(project, milestoneId, state, source, Paging.limitOf(limit), cursor);
         }
     }
 
     /** Filter and cursor parameters for {@code GET /tests/runs/{id}}. */
-    public record RunResultsFilter(Boolean unmetOnly, String outcome, String q, Integer limit, String cursor,
-            String back, String from) {
+    public record RunResultsFilter(@Nullable Boolean unmetOnly, @Nullable String outcome, @Nullable String q, @Nullable Integer limit, @Nullable String cursor,
+            @Nullable String back, @Nullable String from) {
         RunDetailRequest request(String id) {
             return new RunDetailRequest(id, Boolean.TRUE.equals(unmetOnly), outcome, q, Paging.limitOf(limit), cursor);
         }

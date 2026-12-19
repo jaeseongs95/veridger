@@ -2,10 +2,13 @@
 
 package org.veridger.admin.support;
 
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -69,7 +72,7 @@ public final class Browser {
     }
 
     /** A form post with the CSRF token of the given page (when non-null). */
-    public MockHttpServletRequestBuilder form(String uri, MultiValueMap<String, String> fields, String csrf) {
+    public MockHttpServletRequestBuilder form(String uri, MultiValueMap<String, String> fields, @Nullable String csrf) {
         MockHttpServletRequestBuilder request = withClient(MockMvcRequestBuilders.post(uri))
                 .contentType(MediaType.APPLICATION_FORM_URLENCODED)
                 .params(fields);
@@ -77,7 +80,7 @@ public final class Browser {
     }
 
     /** A JSON post as the scripts of the passkey page send it (the CSRF token in the header); the body may be absent. */
-    public MockHttpServletRequestBuilder json(String uri, String csrf, String body) {
+    public MockHttpServletRequestBuilder json(String uri, String csrf, @Nullable String body) {
         MockHttpServletRequestBuilder request = withClient(MockMvcRequestBuilders.post(uri))
                 .accept(MediaType.APPLICATION_JSON).contentType(MediaType.APPLICATION_JSON).header("X-CSRF-TOKEN", csrf);
         return body == null ? request : request.content(body);
@@ -95,6 +98,17 @@ public final class Browser {
             throw new AssertionError("no CSRF field in the page " + pageUri);
         }
         return matcher.group(1);
+    }
+
+    /**
+     * Asserts that a passkey does not sign this browser in: the options of a passkey sign-in and the sign-in itself are
+     * refused, and the browser has no session after them.
+     */
+    public void assertPasskeySignInRefused() throws Exception {
+        String csrf = csrfOf("/login");
+        perform(json("/webauthn/authenticate/options", csrf, null)).andExpect(status().is4xxClientError());
+        perform(json("/login/webauthn", csrf, "{}")).andExpect(status().is4xxClientError());
+        perform(get("/api/session").accept(MediaType.APPLICATION_JSON)).andExpect(status().isUnauthorized());
     }
 
     /** The sign-in with the one-time code of the owner's shell: the login page first, then the code form. */

@@ -2,47 +2,68 @@
 
 package org.veridger.admin.setup;
 
+import java.time.Duration;
+import java.nio.file.Path;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.NoSuchBeanDefinitionException;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.oauth2.client.registration.InMemoryClientRegistrationRepository;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
+import org.springframework.util.unit.DataSize;
 import org.veridger.admin.app.AdminMode;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
+import org.veridger.admin.web.QueryFlags;
 import org.veridger.domain.error.AdminCode;
 
 class LoginPageUnitTest {
 
-    private static ObjectProvider<ClientRegistrationRepository> provider(ClientRegistrationRepository repo) {
+    /** A provider of {@code repo}, or of no repository when it is {@code null}. */
+    private static ObjectProvider<ClientRegistrationRepository> provider(@Nullable ClientRegistrationRepository repo) {
         return new ObjectProvider<>() {
             @Override
-            public ClientRegistrationRepository getObject(Object... args) {
-                return repo;
+            public ClientRegistrationRepository getObject(@Nullable Object... args) {
+                return getObject();
             }
 
             @Override
             public ClientRegistrationRepository getObject() {
+                if (repo == null) {
+                    throw new NoSuchBeanDefinitionException(ClientRegistrationRepository.class);
+                }
                 return repo;
             }
 
             @Override
-            public ClientRegistrationRepository getIfAvailable() {
+            public @Nullable ClientRegistrationRepository getIfAvailable() {
                 return repo;
             }
 
             @Override
-            public ClientRegistrationRepository getIfUnique() {
+            public @Nullable ClientRegistrationRepository getIfUnique() {
                 return repo;
             }
         };
+    }
+
+    /** The settings of the admin web with the defaults of its binding and the given sign-in. */
+    private static LedgerAdminProperties properties(SignInMethod signIn) {
+        return new LedgerAdminProperties(null, null, List.of("localhost"), DataSize.ofKilobytes(64),
+                Path.of("/etc/veridger/driver-state/jdbc-driver.yaml"), Path.of("/etc/veridger/drivers"),
+                new LedgerAdminProperties.Lockout(Duration.ofSeconds(60), 50, Duration.ofSeconds(1)),
+                new LedgerAdminProperties.Oidc(null, null), new LedgerAdminProperties.Mcp(null, Duration.ofSeconds(2)),
+                signIn, new LedgerAdminProperties.Passkey(null, List.of(), "Ledger admin"),
+                new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", "https://api.github.com", List.of("github.com"),
+                        Path.of("update"), Duration.ofSeconds(10), "0.0.0"));
     }
 
     @Test
@@ -56,14 +77,13 @@ class LoginPageUnitTest {
                 .authorizationUri("https://idp.example/auth")
                 .tokenUri("https://idp.example/token")
                 .build();
-        LedgerAdminProperties oidcProps = new LedgerAdminProperties(null, null, List.of("localhost"), null, null, null,
-                null, null, null, SignInMethod.OIDC, null, null);
+        LedgerAdminProperties oidcProps = properties(SignInMethod.OIDC);
         LoginPage oidcPage = new LoginPage(provider(new InMemoryClientRegistrationRepository(reg)), oidcProps,
                 AdminMode.CONSOLE);
 
         MockHttpServletRequest reqLogoutQs = new MockHttpServletRequest("GET", "/login");
         reqLogoutQs.setQueryString("foo=1&logout");
-        Map<String, Object> cancelled = oidcPage.model("OIDC_CANCELLED", reqLogoutQs);
+        Map<String, ?> cancelled = oidcPage.model("OIDC_CANCELLED", reqLogoutQs);
         assertThat(cancelled.get("errorKey")).isEqualTo("login.error.oidcCancelled");
         assertThat(cancelled.get("loggedOut")).isEqualTo(true);
         assertThat(cancelled.get("providers")).isEqualTo(List.of(new LoginPage.Provider("corp", "Corp SSO")));
@@ -82,22 +102,20 @@ class LoginPageUnitTest {
         MockHttpServletRequest noFlag = new MockHttpServletRequest("GET", "/login");
         noFlag.setQueryString("a=1&b=2");
         assertThat(oidcPage.model("   ", noFlag).get("errorKey")).isNull();
-        assertThat(oidcPage.model((String) null, noFlag).get("loggedOut")).isEqualTo(false);
-        assertThat(oidcPage.model((AdminCode) null, null).get("errorKey")).isNull();
-        assertThat(oidcPage.model(AdminCode.UNAUTHORIZED, "1").get("loggedOut")).isEqualTo(true);
+        assertThat(oidcPage.model(null, noFlag).get("loggedOut")).isEqualTo(false);
+        assertThat(oidcPage.model("UNAUTHORIZED", reqLogoutVal).get("loggedOut")).isEqualTo(true);
 
         MockHttpServletRequest emptyQs = new MockHttpServletRequest("GET", "/login");
         emptyQs.setQueryString("");
-        assertThat(LoginPage.hasQueryFlag(emptyQs, "logout")).isFalse();
+        assertThat(QueryFlags.has(emptyQs, "logout")).isFalse();
         MockHttpServletRequest paramReq = new MockHttpServletRequest("GET", "/login");
         paramReq.setParameter("logout", "");
-        assertThat(LoginPage.hasQueryFlag(paramReq, "logout")).isTrue();
+        assertThat(QueryFlags.has(paramReq, "logout")).isTrue();
 
         // Setup mode suppresses UNAUTHORIZED error key
-        LedgerAdminProperties setupProps = new LedgerAdminProperties(null, null, List.of("localhost"), null, null, null,
-                null, null, null, SignInMethod.PASSKEY, null, null);
+        LedgerAdminProperties setupProps = properties(SignInMethod.PASSKEY);
         LoginPage setupPage = new LoginPage(provider(null), setupProps, AdminMode.SETUP);
-        assertThat(setupPage.model(AdminCode.UNAUTHORIZED, null).get("errorKey")).isNull();
+        assertThat(setupPage.model("UNAUTHORIZED", noFlag).get("errorKey")).isNull();
         assertThat(setupPage.model("OIDC_CANCELLED", noFlag).get("errorKey")).isEqualTo("login.error.oidcCancelled");
     }
 }

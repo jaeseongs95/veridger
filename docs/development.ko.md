@@ -132,7 +132,7 @@ README의 관리자 화면 이미지(`docs/screenshots/*.png`)는 Gradle 태스�
 나옵니다. 글꼴은 운영체제의 글꼴을 쓰므로 다른 기계에서는 글자 모양이 조금 다를 수 있습니다.
 
 태스크는 다섯 파일을 덮어씁니다. `check`에는 들어 있지 않고, `check`는 컴파일만 합니다. 데모 데이터는 `DemoLedger.java`, 찍는 화면은
-`ReadmeScreenshots.java`에 있으며 둘 다 `ledger-admin-web/src/screenshots` 아래에 있습니다. 커밋하기 전에 모든 이미지를 직접 열어 보고,
+`ReadmeScreenshotsTest.java`에 있으며 둘 다 `ledger-admin-web/src/screenshots` 아래에 있습니다. 커밋하기 전에 모든 이미지를 직접 열어 보고,
 토큰, 경로, 전자우편 주소, 실명이 보이지 않는지 확인합니다. `README.md`와 `README.ko.md`의 각 이미지 대체 텍스트와 설명은 `ledger-cli`의 문서 시험
 (`MilestoneTermsDocsTest`)이 확인합니다.
 

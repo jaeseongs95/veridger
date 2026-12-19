@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTest;
@@ -324,7 +325,7 @@ class ProjectFormErrorsTest {
         String limitedDetail = browser.perform(browser.get("/grants").param("session", limitedAuthor)
                 .header(HttpHeaders.ACCEPT_LANGUAGE, "ko")).andExpect(status().isOk()).andReturn().getResponse()
                 .getContentAsString();
-        String availableCsv = attrValue(limitedDetail, "data-available-projects");
+        String availableCsv = availableProjects(limitedDetail);
         assertThat(availableCsv.split(",")).contains(otherActiveSeed.project())
                 .doesNotContain(inactiveSeed.project());
 
@@ -370,7 +371,7 @@ class ProjectFormErrorsTest {
     @DisplayName("Console pages show all-inactive guidance instead of no-projects guidance when only inactive projects exist")
     void allInactiveProjectsShowEnableGuidance() throws Exception {
         seeds.project();
-        List<String> previouslyActive = jdbc.sql("SELECT id FROM project WHERE active = 1").query(String.class).list();
+        List<@Nullable String> previouslyActive = jdbc.sql("SELECT id FROM project WHERE active = 1").query(String.class).list();
         assertThat(previouslyActive).isNotEmpty();
         Browser browser = Browser.signedIn(mvc);
         jdbc.sql("UPDATE project SET active = 0 WHERE active = 1").update();
@@ -401,7 +402,9 @@ class ProjectFormErrorsTest {
         return matcher.group();
     }
 
-    private static String attrValue(String tagOrHtml, String attr) {
+    /** The value of the data-available-projects attribute of {@code tagOrHtml}. */
+    private static String availableProjects(String tagOrHtml) {
+        String attr = "data-available-projects";
         Matcher matcher = Pattern.compile("\\b" + Pattern.quote(attr) + "=\"([^\"]*)\"").matcher(tagOrHtml);
         assertThat(matcher.find()).as("attribute " + attr + " exists").isTrue();
         return matcher.group(1);

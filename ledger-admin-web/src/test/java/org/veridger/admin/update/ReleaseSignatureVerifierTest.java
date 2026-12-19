@@ -105,8 +105,7 @@ class ReleaseSignatureVerifierTest {
         byte[] sums = resource("SHA256SUMS");
         String valid = ascii(resource("valid-sha512.sig"));
         ReleaseSignatureVerifier verifier = verifierOfTestKey();
-        assertThatThrownBy(() -> verifier.verify(sums, null)).isInstanceOf(IOException.class).hasMessageContaining("missing");
-        assertThatThrownBy(() -> verifier.verify(sums, new byte[0])).isInstanceOf(IOException.class);
+        assertThatThrownBy(() -> verifier.verify(sums, new byte[0])).isInstanceOf(IOException.class).hasMessageContaining("missing");
         assertThatThrownBy(() -> verifier.verify(sums, new byte[16_385])).isInstanceOf(IOException.class)
                 .hasMessageContaining("size");
         for (String text : new String[] {
@@ -247,7 +246,7 @@ class ReleaseSignatureVerifierTest {
 
     @Test
     @DisplayName("SIG-09 the first line of the signed manifest binds it to one release: the expected tag passes (also with CR LF), another tag, no line, a changed line and a missing manifest are refused")
-    void sig09_manifestNamesItsRelease() throws IOException {
+    void sig09_manifestNamesItsRelease() {
         ChecksumVerifier checksums = new ChecksumVerifier();
         assertThatCode(() -> checksums.verifyManifestRelease("# veridger-release v11.0.0\nabc\n", "v11.0.0"))
                 .doesNotThrowAnyException();
@@ -258,7 +257,6 @@ class ReleaseSignatureVerifierTest {
             assertThatThrownBy(() -> checksums.verifyManifestRelease(manifest, "v11.0.0")).as(manifest)
                     .isInstanceOf(IOException.class).hasMessageContaining("v11.0.0");
         }
-        assertThatThrownBy(() -> checksums.verifyManifestRelease(null, "v11.0.0")).isInstanceOf(IOException.class);
         assertThat(checksums.parseManifest("# veridger-release v11.0.0\n" + "a".repeat(64) + "  x.jar\n")).containsOnlyKeys("x.jar");
     }
 }

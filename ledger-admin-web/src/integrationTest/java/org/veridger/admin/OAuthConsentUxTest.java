@@ -8,10 +8,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -61,7 +63,7 @@ class OAuthConsentUxTest {
             + "fieldsets with a legend and a description per permission, in English and Korean")
     void oaw06_consentScreenGivesWhatTheDecisionNeeds() throws Exception {
         Seeded project = seeds.project();
-        String clientId = registerDynamic("Remote Board", CALLBACK_URI);
+        String clientId = registerDynamic("Remote Board");
         Browser owner = Browser.signedIn(mvc);
 
         String html = owner.perform(owner.get(consentUri(clientId))).andExpect(status().isOk())
@@ -114,7 +116,7 @@ class OAuthConsentUxTest {
                 .contains("<strong class=\"oauth-host\">studio.example.test</strong>")
                 .contains("Call the ledger tools of this server").doesNotContain("Stay connected without asking you again");
 
-        String dynamicId = registerDynamic("Entry Board", CALLBACK_URI);
+        String dynamicId = registerDynamic("Entry Board");
         Browser anonymous = new Browser(mvc);
         String entry = anonymous.perform(anonymous.get(consentUri(dynamicId).replace("/oauth/authorize/consent",
                         "/oauth/authorize")))
@@ -128,7 +130,7 @@ class OAuthConsentUxTest {
     @DisplayName("OAW-08: a refused session author is shown next to its field (aria-invalid, aria-describedby, the sentence "
             + "of the failure) with the input kept, for a wrong prefix and for an ID that is no session author at all")
     void oaw08_authorErrorIsShownAtTheField() throws Exception {
-        String clientId = registerDynamic("Field Client", CALLBACK_URI);
+        String clientId = registerDynamic("Field Client");
         Browser owner = Browser.signedIn(mvc);
         String csrf = owner.csrfOf(consentUri(clientId));
         String consentHtml = owner.perform(owner.get(consentUri(clientId))).andExpect(status().isOk())
@@ -150,7 +152,7 @@ class OAuthConsentUxTest {
                 .contains("value=\"oauth:has space\"");
 
         // no author (an empty field or none at all) is no format error: the consent picks the suggested session author
-        for (String empty : new String[] {"", null}) {
+        for (String empty : Arrays.<@Nullable String>asList("", null)) {
             String freshHtml = owner.perform(owner.get(consentUri(clientId))).andExpect(status().isOk())
                     .andReturn().getResponse().getContentAsString();
             MultiValueMap<String, String> fields = Form.of("clientId", clientId, "redirectUri", CALLBACK_URI,
@@ -214,8 +216,9 @@ class OAuthConsentUxTest {
         return values;
     }
 
-    private String registerDynamic(String name, String redirectUri) {
-        DcrOutcome outcome = oauthAdmin.registerDynamicClient(new DcrRequest(name, List.of(redirectUri),
+    /** A dynamically registered public client named {@code name} that redirects to {@link #CALLBACK_URI}. */
+    private String registerDynamic(String name) {
+        DcrOutcome outcome = oauthAdmin.registerDynamicClient(new DcrRequest(name, List.of(CALLBACK_URI),
                 List.of("authorization_code", "refresh_token"), List.of("code"), "none"), Integer.MAX_VALUE);
         assertThat(outcome).isInstanceOf(DcrOutcome.Registered.class);
         return ((DcrOutcome.Registered) outcome).client().client().clientId();

@@ -8,13 +8,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.ValidationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.propertyeditors.StringTrimmerEditor;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.web.ErrorResponseException;
@@ -62,18 +62,13 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
     static final String ERROR_VIEW = "error";
 
     /** {@code inputs} maps the wire path of a failed input to the name of its input in the form; null when the form does not mark inputs. */
-    private record HtmlRecovery(String view, Supplier<Map<String, Object>> model, Map<String, String> inputs) {
+    private record HtmlRecovery(String view, Supplier<Map<String, Object>> model, @Nullable Map<String, String> inputs) {
     }
 
     private final AdminProblems problems;
     private final LocaleResolver locales;
     private final SecurityErrorPages securityPages;
 
-    public AdminHttpExceptionAdvice(AdminProblems problems, LocaleResolver localeResolver) {
-        this(problems, localeResolver, null);
-    }
-
-    @Autowired
     public AdminHttpExceptionAdvice(AdminProblems problems, LocaleResolver localeResolver,
             SecurityErrorPages securityPages) {
         this.problems = problems;
@@ -136,13 +131,14 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
     }
 
     @Override
-    protected ResponseEntity<Object> handleExceptionInternal(Exception failure, Object body, HttpHeaders headers,
+    protected @Nullable ResponseEntity<Object> handleExceptionInternal(Exception failure, @Nullable Object body,
+            HttpHeaders headers,
             HttpStatusCode status, WebRequest request) {
-        if (securityPages != null && failure instanceof ErrorResponseException err
+        if (failure instanceof ErrorResponseException err
                 && err.getCause() instanceof OAuth2AuthenticationException oauth
                 && request instanceof ServletWebRequest swr
                 && !inDispatcher(swr.getRequest()) && navigates(swr.getRequest())
-                && !securityPages.isSpaRequest(swr.getRequest())) {
+                && securityPages.wantsPage(swr.getRequest())) {
             return securityPages.oidcForbidden(swr.getRequest(), oauth);
         }
         ResponseEntity<Object> response = super.handleExceptionInternal(failure, body, headers, status, request);
@@ -166,21 +162,24 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
             int status = problem.getStatus();
             // the problem of a ledger failure always has its code, and its status is a client or a server error
             // (AdminProblems.problem)
-            Object code = problem.getProperties().get("code");
-            if (status < 500 && request.getAttribute(RECOVERY_ATTRIBUTE) instanceof HtmlRecovery recovery) {
-                Map<String, Object> model = new LinkedHashMap<>(recovery.model().get());
-                model.put("formErrorDetail", problem.getDetail());
-                model.put("formErrorCode", code);
-                if (failure instanceof ValidationException invalid && recovery.inputs() != null) {
-                    markInputs(model, invalid, recovery.inputs(), locales.resolveLocale(request));
+            Map<String, Object> properties = problem.getProperties();
+            Object code = properties == null ? null : properties.get("code");
+            Object traceId = properties == null ? null : properties.get("traceId");
+            if (status < 500
+                    && request.getAttribute(RECOVERY_ATTRIBUTE) instanceof HtmlRecovery(var view, var model, var inputs)) {
+                Map<String, @Nullable Object> page = new LinkedHashMap<>(model.get());
+                page.put("formErrorDetail", problem.getDetail());
+                page.put("formErrorCode", code);
+                if (failure instanceof ValidationException invalid && inputs != null) {
+                    markInputs(page, invalid, inputs, locales.resolveLocale(request));
                 }
-                return new ModelAndView(recovery.view(), model, HttpStatus.valueOf(status));
+                return new ModelAndView(view, page, HttpStatus.valueOf(status));
             }
-            return new ModelAndView(ERROR_VIEW, errorModel(status, code, problem.getDetail(),
-                    problem.getProperties().get("traceId")), HttpStatus.valueOf(status));
+            return new ModelAndView(ERROR_VIEW, errorModel(status, code, problem.getDetail(), traceId),
+                    HttpStatus.valueOf(status));
         }
-        if (!inDispatcher(request) && navigates(request) && securityPages != null
-                && !securityPages.isSpaRequest(request)
+        if (!inDispatcher(request) && navigates(request)
+                && securityPages.wantsPage(request)
                 && failure instanceof AdminException admin && admin.code() == AdminCode.CSRF_REJECTED) {
             return securityPages.csrfForbidden(request);
         }
@@ -189,7 +188,7 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
     }
 
     /** Puts the sentences of the failed inputs on the page when every path of the failure is an input of the form. */
-    private void markInputs(Map<String, Object> model, ValidationException failure, Map<String, String> inputs,
+    private void markInputs(Map<String, @Nullable Object> model, ValidationException failure, Map<String, String> inputs,
             Locale locale) {
         Map<String, String> sentences = problems.fieldMessages(failure, locale);
         if (sentences.isEmpty()) {
@@ -208,7 +207,7 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
         model.put("formErrorDetail", problems.formSummary(locale));
     }
 
-    private static String resolveInputName(String path, Map<String, String> inputs) {
+    private static @Nullable String resolveInputName(String path, Map<String, String> inputs) {
         String exact = inputs.get(path);
         if (exact != null) {
             return exact;
@@ -221,8 +220,9 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
     }
 
     /** The model of the {@code error} page. */
-    static Map<String, Object> errorModel(int status, Object code, String detail, Object traceId) {
-        Map<String, Object> model = new LinkedHashMap<>();
+    static Map<String, @Nullable Object> errorModel(int status, @Nullable Object code, @Nullable String detail,
+            @Nullable Object traceId) {
+        Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("status", status);
         model.put("code", code);
         model.put("detail", detail);

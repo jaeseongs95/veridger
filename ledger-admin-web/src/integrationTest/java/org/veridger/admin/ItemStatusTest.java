@@ -54,7 +54,6 @@ import org.springframework.test.web.servlet.ResultActions;
 @AdminTest
 class ItemStatusTest {
 
-    private static final String AGENT = "codex:status-test-agent";
     private static final String REASON = "the owner decided this at the console";
 
     @Autowired

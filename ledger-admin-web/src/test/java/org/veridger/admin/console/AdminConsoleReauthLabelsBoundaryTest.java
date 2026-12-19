@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.FutureTask;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -81,17 +82,26 @@ class AdminConsoleReauthLabelsBoundaryTest {
 
     @Test
     @DisplayName("AdminTokenProvider.verifyOwnerToken accepts owner token, refuses blank/agent/wrong tokens, and handles interrupts")
-    void verifyOwnerTokenCoversAllBranches() {
+    void verifyOwnerTokenCoversAllBranches() throws Exception {
         LedgerAdminProperties props = propertiesFor(SignInMethod.TOKEN);
         LoginAttempts attempts = new LoginAttempts(props, () -> 0L);
         AdminTokenProvider provider = new AdminTokenProvider(props, attempts, NO_DELAY);
 
-        assertThat(provider.verifyOwnerToken(null)).isFalse();
         assertThat(provider.verifyOwnerToken("   ")).isFalse();
         assertThat(provider.verifyOwnerToken(AGENT_TOKEN)).isFalse();
         assertThat(provider.verifyOwnerToken("wrong-secret-token-99999")).isFalse();
         assertThat(provider.verifyOwnerToken(OWNER_TOKEN)).isTrue();
 
+        assertThat(refusesAndKeepsTheInterrupt(props, attempts)).as("the interrupt is kept").isTrue();
+    }
+
+    /**
+     * Verifies the owner token while the delay is interrupted, on a thread of its own so that the interrupt the provider
+     * keeps does not reach the thread of the test: the verification is refused as too many failures; answers whether the
+     * interrupt was kept.
+     */
+    private static boolean refusesAndKeepsTheInterrupt(LedgerAdminProperties props, LoginAttempts attempts)
+            throws Exception {
         LoginDelay interruptingDelay = new LoginDelay() {
             @Override
             public void await(Duration delay) throws InterruptedException {
@@ -99,15 +109,15 @@ class AdminConsoleReauthLabelsBoundaryTest {
             }
         };
         AdminTokenProvider interruptingProvider = new AdminTokenProvider(props, attempts, interruptingDelay);
-        try {
+        FutureTask<Boolean> interrupted = new FutureTask<>(() -> {
             assertThatThrownBy(() -> interruptingProvider.verifyOwnerToken(OWNER_TOKEN))
                     .isInstanceOf(AdminAuthenticationException.class)
                     .extracting(ex -> ((AdminAuthenticationException) ex).code())
                     .isEqualTo(AdminCode.TOO_MANY_AUTH_FAILURES);
-            assertThat(Thread.currentThread().isInterrupted()).isTrue();
-        } finally {
-            Thread.interrupted();
-        }
+            return Thread.currentThread().isInterrupted();
+        });
+        Thread.ofVirtual().start(interrupted).join();
+        return interrupted.get();
     }
 
     @Test
@@ -118,8 +128,7 @@ class AdminConsoleReauthLabelsBoundaryTest {
         AdminTokenProvider provider = new AdminTokenProvider(tokenProps, attempts, NO_DELAY);
         OwnerReauthService tokenMode = new OwnerReauthService(tokenProps, provider, FIXED_CLOCK);
 
-        // Null request and no session
-        assertThat(tokenMode.hasFreshReauth(null)).isFalse();
+        // no session
         assertThat(tokenMode.hasFreshReauth(new MockHttpServletRequest())).isFalse();
 
         // Future stamp and expired stamp are rejected; exact boundary is accepted
@@ -146,8 +155,7 @@ class AdminConsoleReauthLabelsBoundaryTest {
         tokenMode.requireAndConsume(req, OWNER_TOKEN);
         assertThat(session.getAttribute(AdminSecurityConfiguration.REAUTH_AT_ATTR)).isNull();
 
-        // Inline valid token with null request and request without session both clear safely
-        tokenMode.requireAndConsume(null, OWNER_TOKEN);
+        // an inline valid token with a request without a session clears safely
         tokenMode.requireAndConsume(new MockHttpServletRequest(), OWNER_TOKEN);
 
         // Blank inline token falls through to session check -> throws REAUTH_REQUIRED when unverified
@@ -169,9 +177,8 @@ class AdminConsoleReauthLabelsBoundaryTest {
         assertThat(session.getAttribute(AdminSecurityConfiguration.REAUTH_AT_ATTR)).isNull();
     }
 
-    @Test
-    @DisplayName("Labels localizes all test-management enums, blank inputs, unknown fallbacks, and test history states")
-    void labelsCoversTestEnumsAndHistoryStates() {
+    /** Labels over English messages for one value of each test-management enum, with no codes. */
+    private static Labels testLabels() {
         StaticMessageSource messages = new StaticMessageSource();
         messages.addMessage("tests.caseState.ACTIVE", Locale.ENGLISH, "Active Case");
         messages.addMessage("tests.priority." + TestCasePriority.P1.name(), Locale.ENGLISH, "P1 (Critical)");
@@ -189,7 +196,13 @@ class AdminConsoleReauthLabelsBoundaryTest {
                 return List.of();
             }
         };
-        Labels labels = new Labels(messages, choices);
+        return new Labels(messages, choices);
+    }
+
+    @Test
+    @DisplayName("Labels localizes all test-management enums, blank inputs, unknown fallbacks, and test history states")
+    void labelsCoversTestEnumsAndHistoryStates() {
+        Labels labels = testLabels();
         LocaleContextHolder.setLocale(Locale.ENGLISH);
 
         assertThat(labels.testCaseState(null)).isEmpty();
@@ -244,10 +257,10 @@ class AdminConsoleReauthLabelsBoundaryTest {
         assertThat(form.attribute(1)).isNull();
         assertThat(form.command().attributes()).isNull();
 
-        RedirectAttributesModelMap flashNull = new RedirectAttributesModelMap();
-        FlashKeys.afterOwnerStatusChange(flashNull, null);
-        assertThat(flashNull.getFlashAttributes().get("flashKey")).isEqualTo("status.changed");
-        assertThat(flashNull.getFlashAttributes()).doesNotContainKey("flashWarningKey");
+        RedirectAttributesModelMap flashNone = new RedirectAttributesModelMap();
+        FlashKeys.afterOwnerStatusChange(flashNone, List.of());
+        assertThat(flashNone.getFlashAttributes().get("flashKey")).isEqualTo("status.changed");
+        assertThat(flashNone.getFlashAttributes()).doesNotContainKey("flashWarningKey");
 
         RedirectAttributesModelMap flashEmpty = new RedirectAttributesModelMap();
         FlashKeys.afterOwnerStatusChange(flashEmpty, List.of());

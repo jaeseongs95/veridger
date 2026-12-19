@@ -4,6 +4,7 @@ package org.veridger.admin.session;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Locale;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Classifies an HTTP client into a coarse, update-tolerant {@code <Browser> / <OS>} family so stolen persistent
@@ -17,13 +18,10 @@ public final class ClientFingerprint {
     }
 
     public static String classify(HttpServletRequest request) {
-        if (request == null) {
-            return "Other / Other";
-        }
         return classifyUserAgent(request.getHeader("User-Agent"));
     }
 
-    public static String classifyUserAgent(String userAgent) {
+    public static String classifyUserAgent(@Nullable String userAgent) {
         if (userAgent == null || userAgent.isBlank()) {
             return "Other / Other";
         }

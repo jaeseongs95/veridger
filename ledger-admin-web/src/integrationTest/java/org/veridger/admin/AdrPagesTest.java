@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.List;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -55,7 +56,8 @@ class AdrPagesTest {
     @Autowired
     private HistoryRepository history;
 
-    private String adr(Seeded project, String title, String status, List<String> supersedes, String context) {
+    private String adr(Seeded project, String title, @Nullable String status, @Nullable List<String> supersedes,
+            String context) {
         return adrs.save(Seeds.AUTHOR, new AdrSaveCommand(UUID.randomUUID().toString(), null, null, project.project(),
                 title, context, "the decision", null, null, null, null, status, supersedes, null, null, Seeds.REASON))
                 .id();

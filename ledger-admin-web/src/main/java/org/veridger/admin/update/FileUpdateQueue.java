@@ -51,7 +51,7 @@ public final class FileUpdateQueue implements UpdateQueue {
     public UpdateStatus readStatus() {
         Path realDirectory;
         try {
-            if (!isPlainDirectory(directory) || hasLinkOrReparseAncestor(directory)) {
+            if (notPlainDirectory(directory) || hasLinkOrReparseAncestor(directory)) {
                 return UpdateStatus.idle();
             }
             realDirectory = requireCanonicalDirectChild(directory);
@@ -146,7 +146,7 @@ public final class FileUpdateQueue implements UpdateQueue {
         rejectLinkOrReparse(directory);
         Files.createDirectories(directory);
         rejectAncestorLinks(directory);
-        if (!isPlainDirectory(directory)) {
+        if (notPlainDirectory(directory)) {
             throw new IOException("update directory is not a real directory");
         }
         return requireCanonicalDirectChild(directory);
@@ -163,7 +163,7 @@ public final class FileUpdateQueue implements UpdateQueue {
 
     private static Path requirePlainChildDirectory(Path realParent, Path child, String label) throws IOException {
         rejectLinkOrReparse(child);
-        if (!isPlainDirectory(child)) {
+        if (notPlainDirectory(child)) {
             throw new IOException(label + " directory is not a real directory");
         }
         Path realChild = child.toRealPath();
@@ -175,7 +175,7 @@ public final class FileUpdateQueue implements UpdateQueue {
 
     private static boolean isSafeStateFile(Path file, Path realDirectory) {
         try {
-            if (!isPlainRegularFile(file)) {
+            if (notPlainRegularFile(file)) {
                 return false;
             }
             return Objects.equals(file.toRealPath(), realDirectory.resolve(file.getFileName()));
@@ -210,23 +210,25 @@ public final class FileUpdateQueue implements UpdateQueue {
         }
     }
 
-    private static boolean isPlainDirectory(Path path) throws IOException {
+    /** Whether {@code path} is anything but a plain directory: missing, a link, a reparse point or not a directory. */
+    private static boolean notPlainDirectory(Path path) throws IOException {
         try {
             BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class,
                     LinkOption.NOFOLLOW_LINKS);
-            return attributes.isDirectory() && !attributes.isSymbolicLink() && !attributes.isOther();
+            return !attributes.isDirectory() || attributes.isSymbolicLink() || attributes.isOther();
         } catch (NoSuchFileException missing) {
-            return false;
+            return true;
         }
     }
 
-    private static boolean isPlainRegularFile(Path path) throws IOException {
+    /** Whether {@code path} is anything but a plain file: missing, a link, a reparse point or not a regular file. */
+    private static boolean notPlainRegularFile(Path path) throws IOException {
         try {
             BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class,
                     LinkOption.NOFOLLOW_LINKS);
-            return attributes.isRegularFile() && !attributes.isSymbolicLink() && !attributes.isOther();
+            return !attributes.isRegularFile() || attributes.isSymbolicLink() || attributes.isOther();
         } catch (NoSuchFileException missing) {
-            return false;
+            return true;
         }
     }
 
@@ -237,19 +239,14 @@ public final class FileUpdateQueue implements UpdateQueue {
     }
 
     private static void writeUtf8NoFollow(Path file, String text) throws IOException {
-        byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
-        try (FileChannel channel = FileChannel.open(file, StandardOpenOption.CREATE,
-                StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
-            ByteBuffer buffer = ByteBuffer.wrap(bytes);
-            while (buffer.hasRemaining()) {
-                channel.write(buffer);
-            }
-        }
+        // Files.writeString writes every byte (UTF-8); NOFOLLOW_LINKS is an open option of it as well
+        Files.writeString(file, text, StandardOpenOption.CREATE,
+                StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
     }
 
     private static Properties loadProperties(Path file) {
         try {
-            if (!isPlainRegularFile(file) || Files.size(file) > MAX_STATE_FILE_BYTES) {
+            if (notPlainRegularFile(file) || Files.size(file) > MAX_STATE_FILE_BYTES) {
                 LOG.warn("refusing oversized or non-regular update state file {}", file.getFileName());
                 return new Properties();
             }
@@ -261,8 +258,11 @@ public final class FileUpdateQueue implements UpdateQueue {
                     return new Properties();
                 }
                 ByteBuffer buffer = ByteBuffer.allocate((int) size);
-                while (buffer.hasRemaining() && channel.read(buffer) >= 0) {
-                    // Read until EOF or the validated size.
+                // read until the end of the file or the validated size
+                while (buffer.hasRemaining()) {
+                    if (channel.read(buffer) < 0) {
+                        break;
+                    }
                 }
                 buffer.flip();
                 raw = StandardCharsets.UTF_8.decode(buffer).toString();

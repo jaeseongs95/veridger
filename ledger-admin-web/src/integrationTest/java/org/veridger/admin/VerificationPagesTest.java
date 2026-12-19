@@ -10,7 +10,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -92,12 +94,13 @@ class VerificationPagesTest {
         return project;
     }
 
-    private RecordVerificationResult record(Seeded project, String result, String entity, String id, String... outcomes) {
+    /** Records a verification of the task {@code id} with one item per outcome. */
+    private RecordVerificationResult record(Seeded project, String result, String id, String... outcomes) {
         List<ItemInput> items = java.util.Arrays.stream(outcomes)
                 .map(outcome -> new ItemInput("check <b>" + outcome + "</b>", "ran it", "it works", "it " + outcome, outcome))
                 .toList();
         return records.recordVerification(Seeds.AUTHOR, new RecordVerificationCommand(UUID.randomUUID().toString(),
-                project.project(), List.of(new TargetInput(entity, id)), "Ran the checks <script>x</script>", items, result,
+                project.project(), List.of(new TargetInput("task", id)), "Ran the checks <script>x</script>", items, result,
                 Seeds.REASON, null, "bench 2", null));
     }
 
@@ -129,9 +132,9 @@ class VerificationPagesTest {
     void listShowsRecordsAndWaivers() throws Exception {
         Seeded project = project();
         String task = seeds.task(project, "Task to check");
-        String failed = record(project, "FAIL", "task", task, "PASS", "FAIL").id();
+        String failed = record(project, "FAIL", task, "PASS", "FAIL").id();
         seeds.tick();
-        String passed = record(project, "PASS", "task", task, "PASS", "NA").id();
+        String passed = record(project, "PASS", task, "PASS", "NA").id();
         seeds.tick();
         String issue = deliveredIssue(project);
         Browser browser = Browser.signedIn(mvc);
@@ -163,9 +166,9 @@ class VerificationPagesTest {
     void listCoversTheLastThirtyDaysByDefault() throws Exception {
         Seeded project = project();
         String task = seeds.task(project, "Task checked twice");
-        String old = record(project, "FAIL", "task", task, "FAIL").id();
+        String old = record(project, "FAIL", task, "FAIL").id();
         seeds.advance(java.time.Duration.ofDays(30).plusSeconds(1));
-        String recent = record(project, "PASS", "task", task, "PASS").id();
+        String recent = record(project, "PASS", task, "PASS").id();
         Browser browser = Browser.signedIn(mvc);
 
         String recentOnly = page(browser, "/verifications?project=" + project.project());
@@ -177,7 +180,7 @@ class VerificationPagesTest {
 
         // the next page of the default period keeps the start of the period of the first page, so its cursor stays valid
         seeds.tick();
-        String third = record(project, "PASS", "task", task, "PASS").id();
+        String third = record(project, "PASS", task, "PASS").id();
         String first = page(browser, "/verifications?project=" + project.project() + "&limit=1");
         assertThat(first).contains(third).doesNotContain(recent);
         // each link of the list is taken whole by one possessive class; the link to the next page is the one with a cursor
@@ -200,9 +203,9 @@ class VerificationPagesTest {
                 List.of(new ItemInput("both tasks", "read", "fine", "fine", "PASS")), "PASS", Seeds.REASON, null, null, null))
                 .id();
         seeds.tick();
-        String newer = record(project, "FAIL", "task", first, "FAIL").id();
+        String newer = record(project, "FAIL", first, "FAIL").id();
         seeds.tick();
-        RecordVerificationResult retracted = record(project, "PASS", "task", first, "PASS");
+        RecordVerificationResult retracted = record(project, "PASS", first, "PASS");
         Browser browser = Browser.signedIn(mvc);
         post(browser, "/verifications/" + retracted.id(), "/verifications/" + retracted.id() + "/retract", "reason", REASON,
                 "operationKey",
@@ -228,9 +231,9 @@ class VerificationPagesTest {
     void detailPage() throws Exception {
         Seeded project = project();
         String task = seeds.task(project, "Task to check");
-        String first = record(project, "PASS", "task", task, "PASS").id();
+        String first = record(project, "PASS", task, "PASS").id();
         seeds.tick();
-        String second = record(project, "FAIL", "task", task, "PASS", "FAIL", "NA").id();
+        String second = record(project, "FAIL", task, "PASS", "FAIL", "NA").id();
         Browser browser = Browser.signedIn(mvc);
 
         String detail = page(browser, "/verifications/" + second + "?from=/verifications?project=" + project.project());
@@ -253,7 +256,7 @@ class VerificationPagesTest {
     void ownerRetracts() throws Exception {
         Seeded project = project();
         String task = seeds.task(project, "Task to check");
-        RecordVerificationResult recorded = record(project, "PASS", "task", task, "PASS");
+        RecordVerificationResult recorded = record(project, "PASS", task, "PASS");
         Browser browser = Browser.signedIn(mvc);
         String uri = "/verifications/" + recorded.id();
 
@@ -291,9 +294,9 @@ class VerificationPagesTest {
         assertThat(none).contains("id=\"verification-card\"").contains("Verified: none").contains("id=\"verification-needed\"");
         assertThat(none.indexOf("id=\"verification-card\"")).isLessThan(none.indexOf("id=\"status-change\""));
 
-        String failed = record(project, "FAIL", "task", task, "FAIL").id();
+        String failed = record(project, "FAIL", task, "FAIL").id();
         seeds.tick();
-        String passed = record(project, "PASS", "task", task, "PASS").id();
+        String passed = record(project, "PASS", task, "PASS").id();
         String card = page(browser, "/tasks/detail?id=" + task);
         assertThat(card).contains("Verified: passed").contains("href=\"/verifications/" + passed + "\"")
                 .contains("href=\"/verifications/" + failed + "\"").contains("href=\"/verifications?target=" + task + "\"")
@@ -311,7 +314,7 @@ class VerificationPagesTest {
     void ownerCompletion() throws Exception {
         Seeded project = project();
         String task = seeds.task(project, "Task to complete");
-        String failed = record(project, "FAIL", "task", task, "FAIL").id();
+        String failed = record(project, "FAIL", task, "FAIL").id();
         Browser browser = Browser.signedIn(mvc);
         String uri = "/tasks/detail?id=" + task;
 
@@ -352,7 +355,7 @@ class VerificationPagesTest {
                 new String[] {"spec", "/specs/detail?id=" + spec},
                 new String[] {"task", "/tasks/detail?id=" + task})) {
             MvcResult result = browser.perform(browser.get(target[1])).andExpect(status().isOk()).andReturn();
-            Map<String, Object> model = new LinkedHashMap<>(result.getModelAndView().getModel());
+            Map<String, @Nullable Object> model = new LinkedHashMap<>(Objects.requireNonNull(result.getModelAndView()).getModel());
             model.put("verification", null);
             MockHttpServletRequest req = result.getRequest();
             req.setAttribute(DispatcherServlet.WEB_APPLICATION_CONTEXT_ATTRIBUTE, webApplicationContext);

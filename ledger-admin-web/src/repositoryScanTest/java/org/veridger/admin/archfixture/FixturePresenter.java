@@ -10,7 +10,7 @@ package org.veridger.admin.archfixture;
 public final class FixturePresenter {
 
     public String show(String value) {
-        return value == null ? "" : value;
+        return value.isBlank() ? "-" : value;
     }
 
     public String reaching(FixtureService service, String value) {

@@ -8,29 +8,23 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.web.servlet.FlashMap;
+import org.veridger.admin.support.StaticAssets;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
@@ -209,7 +203,7 @@ class WorkRulesWebTest {
                 .doesNotContain("<script>window.__xss=1</script>");
 
         // Headless Chromium verification: script payload MUST NOT execute
-        JsonNode xssResult = runInBrowser(proposalsHtml, 1280, 800, """
+        JsonNode xssResult = runInBrowser(proposalsHtml, """
                 window.wrDone({ xssFlag: window.__xss || null,
                   hasEscapedText: document.body.textContent.includes("<script>window.__xss=1</script>") });
                 """);
@@ -225,10 +219,11 @@ class WorkRulesWebTest {
         assertThat(workRulesRead.draftsOfSet(projectSet.setCode())).hasSize(1);
 
         // REJECT without reason is refused (400), with 10+ char reason succeeds
-        owner.perform(owner.form("/projects/" + p.project() + "/rules/proposals/" + prop2.proposalId() + "/decide",
+        String decide = "/projects/" + p.project() + "/rules/proposals/" + prop2.proposalId() + "/decide";
+        owner.perform(owner.form(decide,
                 Form.of("decision", "REJECT", "expectedVersion", "0", "reason", "short"), csrf))
                 .andExpect(status().isBadRequest());
-        owner.perform(owner.form("/projects/" + p.project() + "/rules/proposals/" + prop2.proposalId() + "/decide",
+        owner.perform(owner.form(decide,
                 Form.of("decision", "REJECT", "expectedVersion", "0", "reason", "Out of scope for this project ruleset"), csrf))
                 .andExpect(redirectedUrl("/projects/" + p.project() + "/rules?tab=proposals"));
     }
@@ -313,7 +308,7 @@ class WorkRulesWebTest {
         assertThat(workRulesRead.findSet(code).allProjects()).isFalse();
 
         // Perform real WebAuthn passkey re-auth with TestPasskeys.OWNER -> toggle succeeds!
-        performPasskeyReauth(owner, csrf, TestPasskeys.OWNER);
+        performPasskeyReauth(owner, csrf);
         FlashMap toggleFlash = owner.perform(owner.form("/rule-sets/" + code + "/all-projects", Form.of(
                 "allProjects", "true", "reason", "Promote shared security rules globally"), csrf))
                 .andExpect(redirectedUrl("/rule-sets/" + code)).andReturn().getFlashMap();
@@ -332,14 +327,14 @@ class WorkRulesWebTest {
                 .andExpect(status().isForbidden());
 
         // Re-authenticate again with passkey -> global publish succeeds!
-        performPasskeyReauth(owner, csrf, TestPasskeys.OWNER);
+        performPasskeyReauth(owner, csrf);
         owner.perform(owner.form("/rule-sets/" + code + "/publish", Form.of(
                 "expectedDraftRev", Long.toString(globalDraftRev),
                 "reason", "Global publish after fresh passkey re-authentication"), csrf))
                 .andExpect(redirectedUrl("/rule-sets/" + code + "?tab=revisions"));
 
         // Clean up global set so it doesn't interfere with other tests in the shared schema: disable all_projects
-        performPasskeyReauth(owner, csrf, TestPasskeys.OWNER);
+        performPasskeyReauth(owner, csrf);
         owner.perform(owner.form("/rule-sets/" + code + "/all-projects", Form.of(
                 "allProjects", "false", "reason", "Turn off global scope after test completes"), csrf))
                 .andExpect(redirectedUrl("/rule-sets/" + code));
@@ -531,15 +526,7 @@ class WorkRulesWebTest {
         workRuleSets.linkSharedSet(p.project(), sharedCode, null, TestOwners.OWNER);
 
         Browser owner = Browser.signedIn(mvc);
-        Map<String, String> populatedScreens = new java.util.LinkedHashMap<>();
-        populatedScreens.put("project-rules", "/projects/" + p.project() + "/rules?tab=rules");
-        populatedScreens.put("project-rules-publish", "/projects/" + p.project() + "/rules?tab=publish");
-        populatedScreens.put("project-rules-revisions", "/projects/" + p.project() + "/rules?tab=revisions");
-        populatedScreens.put("project-rules-proposals", "/projects/" + p.project() + "/rules?tab=proposals");
-        populatedScreens.put("project-rules-acks", "/projects/" + p.project() + "/rules?tab=acknowledgements");
-        populatedScreens.put("project-rules-violations", "/projects/" + p.project() + "/rules?tab=violations");
-        populatedScreens.put("rule-sets", "/rule-sets");
-        populatedScreens.put("rule-set-revisions", "/rule-sets/" + sharedCode + "?tab=revisions");
+        Map<String, String> populatedScreens = populatedRuleScreens(p.project(), sharedCode);
 
         for (Map.Entry<String, String> entry : populatedScreens.entrySet()) {
             String html = owner.perform(owner.get(entry.getValue()))
@@ -550,7 +537,7 @@ class WorkRulesWebTest {
         // Grants page: Standard preset excludes verify, test_review, rule_publish, rule_propose; sensitive warnings work
         String grantsHtml = owner.perform(owner.get("/grants")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        JsonNode grantsCheck = runInBrowser(grantsHtml, 1280, 800, """
+        JsonNode grantsCheck = runInBrowser(grantsHtml, """
                 const form = document.getElementById("add-project-form");
                 const readBox = form.querySelector('input[name="scopes"][value="read"]');
                 const issueBox = form.querySelector('input[name="scopes"][value="issue_create"]');
@@ -636,7 +623,7 @@ class WorkRulesWebTest {
                 .build().toUriString();
         String consentHtml = owner.perform(owner.get(consentUri)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        JsonNode oauthCheck = runInBrowser(consentHtml, 1280, 800, """
+        JsonNode oauthCheck = runInBrowser(consentHtml, """
                 const form = document.getElementById("oauth-consent-form");
                 const group = form.querySelector("details.oauth-project-scopes");
                 group.open = true;
@@ -711,18 +698,7 @@ class WorkRulesWebTest {
 
     private void verifyNineViewportsPopulated(String routeLabel, String html) throws Exception {
         Path dir = Files.createDirectories(work.resolve("wrvp" + SEQ.incrementAndGet()));
-        Files.createDirectories(dir.resolve("js"));
-        Files.createDirectories(dir.resolve("css"));
-        for (String script : SCRIPTS) {
-            try (InputStream in = new ClassPathResource("static/js/" + script).getInputStream()) {
-                Files.copy(in, dir.resolve("js").resolve(script));
-            }
-        }
-        for (String style : STYLES) {
-            try (InputStream in = new ClassPathResource("static/css/" + style).getInputStream()) {
-                Files.copy(in, dir.resolve("css").resolve(style));
-            }
-        }
+        StaticAssets.copy(dir, SCRIPTS, STYLES);
         Files.writeString(dir.resolve("measure.js"), """
                 "use strict";
                 window.addEventListener("message", (event) => {
@@ -755,7 +731,7 @@ class WorkRulesWebTest {
                   window.parent.postMessage(JSON.stringify({ type: "ready" }), "*");
                 });
                 """);
-        String page = html.replace("=\"/js/", "=\"js/").replace("=\"/css/", "=\"css/")
+        String page = StaticAssets.relative(html)
                 .replace("</body>", "<script src=\"measure.js\" defer></script></body>");
         Files.writeString(dir.resolve("page.html"), page);
         Files.writeString(dir.resolve("outer.js"), """
@@ -807,17 +783,8 @@ class WorkRulesWebTest {
                 <iframe id="screen" src="page.html" style="border:0;width:360px;height:780px"></iframe>
                 </body></html>
                 """);
-        Path out = dir.resolve("dom.html");
-        Path err = dir.resolve("browser.log");
-        HeadlessBrowser.run(List.of(HeadlessBrowser.executable(), "--headless=new", "--no-sandbox", "--disable-gpu",
-                "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-background-networking",
-                "--window-size=1960,1220", "--user-data-dir=" + dir.resolve("profile"), "--virtual-time-budget=5000",
-                "--dump-dom", outer.toUri().toString()), out, err, dir.resolve("profile"), Duration.ofSeconds(120));
-        String dom = Files.readString(out, StandardCharsets.UTF_8);
-        Matcher m = RESULTS.matcher(dom);
-        assertThat(m.find()).as("%s dom=%s log=%s", routeLabel, dom, Files.readString(err, StandardCharsets.UTF_8))
-                .isTrue();
-        String json = m.group(1).replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&");
+        HeadlessBrowser.Dump dump = HeadlessBrowser.dumpDom(dir, outer.toUri().toString(), "1960,1220", 5000);
+        String json = dump.results(RESULTS, routeLabel);
         JsonNode parsed = JSON.readTree(json);
         assertThat(parsed.get("failures")).as("%s 9-viewport doc & table-wrap overflow", routeLabel).isEmpty();
         if (!"project-rules".equals(routeLabel)) {
@@ -825,31 +792,39 @@ class WorkRulesWebTest {
         }
     }
 
-    private void performPasskeyReauth(Browser browser, String csrf, SoftwarePasskey passkey) throws Exception {
+    /** Re-authenticates {@code browser} with the passkey of the owner. */
+    private void performPasskeyReauth(Browser browser, String csrf) throws Exception {
         MvcResult options = browser.perform(PasskeyCeremonies.post(browser, "/reauth/passkey/options", csrf, null))
                 .andExpect(status().isOk()).andReturn();
         String challenge = JsonPath.read(options.getResponse().getContentAsString(), "$.challenge");
-        SoftwarePasskey.Assertion assertion = passkey.assertion(challenge, TestPasskeys.RP_ID, TestPasskeys.ORIGIN);
+        SoftwarePasskey.Assertion assertion = TestPasskeys.OWNER.assertion(challenge, TestPasskeys.RP_ID, TestPasskeys.ORIGIN);
         browser.perform(PasskeyCeremonies.post(browser, "/reauth/passkey/verify", csrf,
                 PasskeyCeremonies.loginBody(assertion)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.verified").value(true));
     }
 
-    private JsonNode runInBrowser(String html, int width, int height, String scenario) throws Exception {
+    /** The screens of the work rules of {@code project} and of the shared set {@code sharedCode}, by label. */
+    private static Map<String, String> populatedRuleScreens(String project, String sharedCode) {
+        Map<String, String> screens = new java.util.LinkedHashMap<>();
+        screens.put("project-rules", "/projects/" + project + "/rules?tab=rules");
+        screens.put("project-rules-publish", "/projects/" + project + "/rules?tab=publish");
+        screens.put("project-rules-revisions", "/projects/" + project + "/rules?tab=revisions");
+        screens.put("project-rules-proposals", "/projects/" + project + "/rules?tab=proposals");
+        screens.put("project-rules-acks", "/projects/" + project + "/rules?tab=acknowledgements");
+        screens.put("project-rules-violations", "/projects/" + project + "/rules?tab=violations");
+        screens.put("rule-sets", "/rule-sets");
+        screens.put("rule-set-revisions", "/rule-sets/" + sharedCode + "?tab=revisions");
+        return screens;
+    }
+
+    /** The size of the frame that shows the page under test. */
+    private static final int FRAME_WIDTH = 1280;
+    private static final int FRAME_HEIGHT = 800;
+
+    private JsonNode runInBrowser(String html, String scenario) throws Exception {
         Path dir = Files.createDirectories(work.resolve("wr" + SEQ.incrementAndGet()));
-        Files.createDirectories(dir.resolve("js"));
-        Files.createDirectories(dir.resolve("css"));
-        for (String script : SCRIPTS) {
-            try (InputStream in = new ClassPathResource("static/js/" + script).getInputStream()) {
-                Files.copy(in, dir.resolve("js").resolve(script));
-            }
-        }
-        for (String style : STYLES) {
-            try (InputStream in = new ClassPathResource("static/css/" + style).getInputStream()) {
-                Files.copy(in, dir.resolve("css").resolve(style));
-            }
-        }
+        StaticAssets.copy(dir, SCRIPTS, STYLES);
         Files.writeString(dir.resolve("before.js"), """
                 "use strict";
                 window.__wrErrors = [];
@@ -861,7 +836,7 @@ class WorkRulesWebTest {
         Files.writeString(dir.resolve("scenario.js"), "\"use strict\";\n(async () => {\n" + scenario + """
                 })().catch((err) => window.wrDone({ scenarioError: String((err && err.stack) || err) }));
                 """);
-        String page = html.replace("=\"/js/", "=\"js/").replace("=\"/css/", "=\"css/")
+        String page = StaticAssets.relative(html)
                 .replaceFirst("<head>", "<head><script src=\"before.js\"></script>")
                 .replace("</body>", "<script src=\"scenario.js\" defer></script></body>");
         Files.writeString(dir.resolve("page.html"), page);
@@ -879,18 +854,10 @@ class WorkRulesWebTest {
                 <!DOCTYPE html><html><head><meta charset="utf-8"><script src="outer.js"></script></head><body style="margin:0">
                 <iframe id="screen" src="page.html" style="border:0;width:%dpx;height:%dpx"></iframe>
                 </body></html>
-                """.formatted(width, height));
-        Path out = dir.resolve("dom.html");
-        Path err = dir.resolve("browser.log");
-        HeadlessBrowser.run(List.of(HeadlessBrowser.executable(), "--headless=new", "--no-sandbox", "--disable-gpu",
-                "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-background-networking",
-                "--window-size=" + Math.max(1400, width + 40) + "," + Math.max(1000, height + 40),
-                "--user-data-dir=" + dir.resolve("profile"), "--virtual-time-budget=5000",
-                "--dump-dom", outer.toUri().toString()), out, err, dir.resolve("profile"), Duration.ofSeconds(120));
-        String dom = Files.readString(out, StandardCharsets.UTF_8);
-        Matcher m = RESULTS.matcher(dom);
-        assertThat(m.find()).as("browser output log: %s", Files.readString(err, StandardCharsets.UTF_8)).isTrue();
-        String json = m.group(1).replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&");
+                """.formatted(FRAME_WIDTH, FRAME_HEIGHT));
+        HeadlessBrowser.Dump dump = HeadlessBrowser.dumpDom(dir, outer.toUri().toString(),
+                Math.max(1400, FRAME_WIDTH + 40) + "," + Math.max(1000, FRAME_HEIGHT + 40), 5000);
+        String json = dump.results(RESULTS, "the scenario");
         JsonNode parsed = JSON.readTree(json);
         assertThat(parsed.path("scenarioError").isMissingNode()).as("scenario error: %s", parsed.path("scenarioError"))
                 .isTrue();

@@ -22,10 +22,12 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.web.servlet.LocaleResolver;
 import org.veridger.admin.app.AdminMode;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
 import org.veridger.admin.security.SecurityFailures;
+import org.veridger.admin.web.AdminProblems;
 import org.veridger.application.admin.PasskeyService;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
@@ -53,7 +55,8 @@ class PasskeyEndpointGateTest {
     private final HandlerExceptionResolver resolver = mock(HandlerExceptionResolver.class);
     private final FilterChain chain = mock(FilterChain.class);
     private final PasskeyEndpointGate gate = new PasskeyEndpointGate(properties(),
-            new SecurityFailures(resolver, null, null, AdminMode.CONSOLE), passkeys);
+            new SecurityFailures(resolver, mock(LocaleResolver.class), mock(AdminProblems.class), AdminMode.CONSOLE),
+            passkeys);
 
     @BeforeEach
     void enrolmentSession() {

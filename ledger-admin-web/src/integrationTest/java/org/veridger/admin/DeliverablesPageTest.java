@@ -73,7 +73,7 @@ class DeliverablesPageTest {
                 seeds.archivedAttachment())).deliverableId();
         // a deliverable without an attachment: the record tools require one for a new deliverable, so it is a row as an
         // import leaves it
-        long specRow = new TransactionTemplate(transactions).execute(status -> {
+        long specRow = new TransactionTemplate(transactions).execute(_ -> {
             long id = ids.next(Counter.DELIVERABLE);
             rows.insert(Deliverable.record(id, DeliverableTarget.SPEC, spec, CodeValue.of("document"), "doc-1", null,
                     "Spec document", null, null, null, null, AuthorId.of(Seeds.AUTHOR), Instant.parse("2026-11-20T10:00:00Z")));

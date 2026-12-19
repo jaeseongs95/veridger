@@ -47,14 +47,6 @@ public class Seeds {
         public String issueId(int number) {
             return code + "-I-" + "0".repeat(4 - Integer.toString(number).length()) + number;
         }
-
-        public String specId(int number) {
-            return code + "-S-" + "0".repeat(4 - Integer.toString(number).length()) + number;
-        }
-
-        public String taskId(int number) {
-            return code + "-T-" + "0".repeat(4 - Integer.toString(number).length()) + number;
-        }
     }
 
     private final AtomicInteger numbers = new AtomicInteger();
@@ -192,7 +184,8 @@ public class Seeds {
                 seeded.code() + "-C-" + suffix, 0L, fieldsOf(fields), REASON)).id();
     }
 
-    private static FieldsInput fieldsOf(Map<String, String> raw) {
+    /** The fields of a save from the wire names of {@code raw}: a name that is not in it is not mentioned. */
+    public static FieldsInput fieldsOf(Map<String, String> raw) {
         return new FieldsInput(
                 patch(raw, "project_id"),
                 patch(raw, "parent_id"),
@@ -216,7 +209,7 @@ public class Seeds {
     }
 
     private static Patch<String> patch(Map<String, String> raw, String key) {
-        return raw.containsKey(key) ? Patch.set(raw.get(key)) : null;
+        return raw.containsKey(key) ? Patch.set(raw.get(key)) : Patch.absent();
     }
 
     /** Moves an OPEN issue (version 1) to DISPUTED, with the given evidence text in the history row. */
@@ -269,7 +262,7 @@ public class Seeds {
     /** Records an observation of an issue with the given evidence text. */
     public void observe(String issue, String observation, String evidence) {
         cases.recordCase(AUTHOR, new RecordCaseCommand(UUID.randomUUID().toString(), issue, observation,
-                REASON, evidence, null, null, evidence == null ? null : archivedAttachment()));
+                REASON, evidence, null, null, archivedAttachment()));
     }
 
     public String archivedAttachment() {

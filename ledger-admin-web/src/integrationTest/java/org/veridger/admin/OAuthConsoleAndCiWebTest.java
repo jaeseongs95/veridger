@@ -42,6 +42,7 @@ import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
 import org.veridger.application.oauth.OAuthSettingService;
 import org.veridger.application.oauth.OAuthSettingService.UpdateSettingCommand;
 import org.veridger.application.oauth.OAuthSettingService.YamlCeiling;
+import org.veridger.domain.model.OAuthTokenFamily;
 import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.domain.value.OwnerIdentity;
 
@@ -142,7 +143,7 @@ class OAuthConsoleAndCiWebTest {
         String clientId = registerDcr("Consent Guard Client");
         String challenge = pkceS256("consent-guard-verifier-0123456789abcdefghijklmnopqrstuvwxyz");
         Browser owner = Browser.signedIn(mvc);
-        String uri = consentUri(clientId, challenge, "state-a");
+        String uri = consentUri(clientId, challenge);
 
         String html = owner.perform(owner.get(uri))
                 .andExpect(status().isOk())
@@ -293,7 +294,7 @@ class OAuthConsoleAndCiWebTest {
                         "familyIds", famSel,
                         "returnTo", "/oauth?tab=connections"), csrf))
                 .andExpect(redirectedUrl("/oauth?tab=connections&limit=50"));
-        assertThat(oauthAdmin.listLiveFamilies()).extracting(f -> f.familyId())
+        assertThat(oauthAdmin.listLiveFamilies()).extracting(OAuthTokenFamily::familyId)
                 .contains(famKeep).doesNotContain(famSel);
 
         // Without step-up re-auth, revoke-all and DCR host change are refused
@@ -355,7 +356,7 @@ class OAuthConsoleAndCiWebTest {
                             "reason", "Quarterly key rotation",
                             "returnTo", "/oauth?tab=connections"), csrf))
                     .andExpect(redirectedUrl("/oauth?tab=connections&limit=50"));
-            assertThat(oauthAdmin.listLiveFamilies()).extracting(f -> f.familyId()).doesNotContain(famKeep);
+            assertThat(oauthAdmin.listLiveFamilies()).extracting(OAuthTokenFamily::familyId).doesNotContain(famKeep);
         } finally {
             settingService.update(new UpdateSettingCommand(OAuthOperationalState.ON, null, null, null, List.of()),
                     new YamlCeiling(true, true, 100, OAuthSettingService.DEFAULT_PRUNE_RETENTION),
@@ -510,12 +511,13 @@ class OAuthConsoleAndCiWebTest {
         return ((DcrOutcome.Registered) outcome).client().client().clientId();
     }
 
-    private static String consentUri(String clientId, String challenge, String state) {
+    /** The consent page of {@code clientId} for the state {@code state-a}. */
+    private static String consentUri(String clientId, String challenge) {
         return UriComponentsBuilder.fromPath("/oauth/authorize/consent")
                 .queryParam("client_id", clientId)
                 .queryParam("redirect_uri", CALLBACK_URI)
                 .queryParam("response_type", "code")
-                .queryParam("state", state)
+                .queryParam("state", "state-a")
                 .queryParam("code_challenge", challenge)
                 .queryParam("code_challenge_method", "S256")
                 .queryParam("resource", RESOURCE_URI)

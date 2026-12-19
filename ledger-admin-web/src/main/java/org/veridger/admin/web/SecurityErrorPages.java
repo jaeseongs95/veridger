@@ -41,9 +41,9 @@ public final class SecurityErrorPages {
         this.locales = locales;
     }
 
-    /** True when the request is a SPA fetch that expects a JSON problem detail rather than an HTML page. */
-    public boolean isSpaRequest(HttpServletRequest request) {
-        return "1".equals(request.getHeader(SPA_HEADER));
+    /** True when the request wants an HTML page; false for a SPA fetch, which expects a JSON problem detail. */
+    public boolean wantsPage(HttpServletRequest request) {
+        return !"1".equals(request.getHeader(SPA_HEADER));
     }
 
     /** Builds a 403 HTML response for a CSRF rejection without creating an HTTP session. */
@@ -59,17 +59,15 @@ public final class SecurityErrorPages {
         String actionLabel = (!signedIn || loginPath)
                 ? msg("login.title", locale, "Sign in")
                 : msg("error.page.home", locale, "Back to the start");
-        return renderHtml(request, locale, HttpStatus.FORBIDDEN, code, detail, actionPath, actionLabel);
+        return forbiddenPage(request, locale, code, detail, actionPath, actionLabel);
     }
 
     /** Builds a 403 HTML response for an OIDC authentication refusal with a cause-specific message. */
     public ResponseEntity<Object> oidcForbidden(HttpServletRequest request, OAuth2AuthenticationException failure) {
         Locale locale = locales.resolveLocale(request);
-        String oauthCode = failure.getError() != null && failure.getError().getErrorCode() != null
-                ? failure.getError().getErrorCode() : "";
-        String lower = oauthCode.toLowerCase(Locale.ROOT);
-        String desc = failure.getError() != null && failure.getError().getDescription() != null
-                ? failure.getError().getDescription().toLowerCase(Locale.ROOT) : "";
+        String lower = failure.getError().getErrorCode().toLowerCase(Locale.ROOT);
+        String description = failure.getError().getDescription();
+        String desc = description == null ? "" : description.toLowerCase(Locale.ROOT);
         String code;
         String messageKey;
         if ("access_denied".equals(lower)) {
@@ -84,11 +82,12 @@ public final class SecurityErrorPages {
         }
         String detail = msg(messageKey, locale, "Sign-in could not be completed. Try again.");
         String actionLabel = msg("login.title", locale, "Sign in");
-        return renderHtml(request, locale, HttpStatus.FORBIDDEN, code, detail, "/login", actionLabel);
+        return forbiddenPage(request, locale, code, detail, "/login", actionLabel);
     }
 
-    private ResponseEntity<Object> renderHtml(HttpServletRequest request, Locale locale, HttpStatus status,
-            String code, String detail, String actionPath, String actionLabel) {
+    private ResponseEntity<Object> forbiddenPage(HttpServletRequest request, Locale locale, String code, String detail,
+            String actionPath, String actionLabel) {
+        HttpStatus status = HttpStatus.FORBIDDEN;
         String ctxPath = Objects.requireNonNullElse(request.getContextPath(), "");
         Context ctx = new Context(locale);
         ctx.setVariable("ctx", ctxPath);
@@ -106,6 +105,6 @@ public final class SecurityErrorPages {
     }
 
     private String msg(String key, Locale locale, String fallback) {
-        return messages.getMessage(key, null, fallback, locale);
+        return Objects.requireNonNullElse(messages.getMessage(key, null, fallback, locale), fallback);
     }
 }

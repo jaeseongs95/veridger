@@ -17,8 +17,8 @@ import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.TestPasskeys;
 import org.veridger.application.admin.PasskeyService;
+import org.veridger.domain.model.OwnerPasskey;
 import org.veridger.testing.SoftwarePasskey;
-import org.veridger.testing.TestOwners;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -129,15 +129,20 @@ class PasskeyTest {
         SoftwarePasskey added = new SoftwarePasskey();
         String challenge = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
         SoftwarePasskey.Registration registration = added.registration(challenge, TestPasskeys.RP_ID, TestPasskeys.ORIGIN);
-        String body = "{\"publicKey\":{\"credential\":{\"id\":\"" + registration.credentialId() + "\",\"rawId\":\""
-                + registration.credentialId() + "\",\"response\":{\"attestationObject\":\"" + registration.attestationObject()
-                + "\",\"clientDataJSON\":\"" + registration.clientDataJson() + "\",\"transports\":[]},\"type\":\"public-key\","
-                + "\"clientExtensionResults\":{}},\"label\":\"intruder\"}}";
+        String body = intruderRegistrationBody(registration);
 
         owner.perform(owner.json("/webauthn/register/options", csrf, null)).andExpect(status().isForbidden());
         owner.perform(owner.json("/webauthn/register", csrf, body)).andExpect(status().isForbidden());
 
-        assertThat(passkeys.live()).hasSize(before).extracting(live -> live.label()).doesNotContain("intruder");
+        assertThat(passkeys.live()).hasSize(before).extracting(OwnerPasskey::label).doesNotContain("intruder");
         owner.perform(owner.get("/passkeys")).andExpect(status().isOk());
+    }
+
+    /** The body of a passkey registration that the browser posts, for a new passkey labelled {@code intruder}. */
+    private static String intruderRegistrationBody(SoftwarePasskey.Registration registration) {
+        return "{\"publicKey\":{\"credential\":{\"id\":\"" + registration.credentialId() + "\",\"rawId\":\""
+                + registration.credentialId() + "\",\"response\":{\"attestationObject\":\"" + registration.attestationObject()
+                + "\",\"clientDataJSON\":\"" + registration.clientDataJson() + "\",\"transports\":[]},\"type\":\"public-key\","
+                + "\"clientExtensionResults\":{}},\"label\":\"intruder\"}}";
     }
 }

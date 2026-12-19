@@ -196,7 +196,7 @@ class OAuthScreenLayoutTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertThat(korean).contains("클라이언트 ID " + clientId + " 복사").contains("계열 ID " + familyId + " 복사");
 
-        String css = resource("static/css/pages.css");
+        String css = pagesCss();
         assertThat(rule(css, ".oauth-table")).contains("table-layout: fixed");
         assertThat(rule(css, ".oauth-id")).contains("text-overflow: ellipsis").contains("white-space: nowrap")
                 .contains("overflow: hidden");
@@ -262,13 +262,13 @@ class OAuthScreenLayoutTest {
 
     /** The declarations of the first rule of the style sheet whose selector list is exactly the given selector. */
     private static String rule(String css, String selector) {
-        Matcher matcher = Pattern.compile("(?m)^\\s*" + Pattern.quote(selector) + "\\s*\\{([^}]*)\\}").matcher(css);
+        Matcher matcher = Pattern.compile("(?m)^\\s*" + Pattern.quote(selector) + "\\s*\\{([^}]*)}").matcher(css);
         assertThat(matcher.find()).as("a rule for %s", selector).isTrue();
         return matcher.group(1);
     }
 
-    private static String resource(String path) throws IOException {
-        try (InputStream in = new ClassPathResource(path).getInputStream()) {
+    private static String pagesCss() throws IOException {
+        try (InputStream in = new ClassPathResource("static/css/pages.css").getInputStream()) {
             return StreamUtils.copyToString(in, StandardCharsets.UTF_8);
         }
     }

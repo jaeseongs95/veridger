@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component;
  * It is a component so that the provider takes it as a dependency, and a test that needs the delay to be a fact of the
  * check, not of the clock, gives the provider its own.
  *
- * <p>{@link Thread#sleep(java.time.Duration)}: https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/Thread.html
+ * <p>The wait is {@link Thread#sleep(java.time.Duration)}.
  */
 @Component
 public class LoginDelay {

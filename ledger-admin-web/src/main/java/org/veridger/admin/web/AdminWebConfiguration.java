@@ -74,7 +74,7 @@ public class AdminWebConfiguration implements WebMvcConfigurer {
      * signed in, so the limit has to stand in front of it.
      */
     @Bean
-    FilterRegistrationBean<RequestSizeFilter> requestSizeFilterRegistration(RequestSizeFilter filter) {
+    static FilterRegistrationBean<RequestSizeFilter> requestSizeFilterRegistration(RequestSizeFilter filter) {
         FilterRegistrationBean<RequestSizeFilter> registration = new FilterRegistrationBean<>(filter);
         registration.addUrlPatterns("/*");
         registration.setOrder(SecurityFilterProperties.DEFAULT_FILTER_ORDER - 1);
@@ -83,7 +83,7 @@ public class AdminWebConfiguration implements WebMvcConfigurer {
 
     /** Runs {@link AdminSessionFilter} inside the Spring Security filter chain only, never twice in the servlet container. */
     @Bean
-    FilterRegistrationBean<AdminSessionFilter> adminSessionFilterRegistration(AdminSessionFilter filter) {
+    static FilterRegistrationBean<AdminSessionFilter> adminSessionFilterRegistration(AdminSessionFilter filter) {
         FilterRegistrationBean<AdminSessionFilter> registration = new FilterRegistrationBean<>(filter);
         registration.setEnabled(false);
         return registration;

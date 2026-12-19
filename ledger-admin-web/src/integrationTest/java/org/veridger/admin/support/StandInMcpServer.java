@@ -77,7 +77,7 @@ public final class StandInMcpServer implements AutoCloseable {
         }
     }
 
-    private static void hang(HttpExchange exchange) throws IOException {
+    private static void hang(HttpExchange exchange) {
         try {
             Waits.hang(Duration.ofSeconds(5));
         } catch (InterruptedException e) {

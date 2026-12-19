@@ -8,6 +8,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.admin.security.AdminSecurityConfiguration;
 import org.veridger.application.admin.StepUpState;
 import org.veridger.domain.value.OwnerIdentity;
@@ -35,9 +36,6 @@ public final class ReauthSession {
 
     /** Extracts the canonical sign-in method token from an {@link OwnerIdentity} prefix. */
     public static String methodOf(OwnerIdentity actor) {
-        if (actor == null) {
-            return StepUpState.METHOD_UNKNOWN;
-        }
         String value = actor.value();
         if (value.startsWith("passkey:")) {
             return StepUpState.METHOD_PASSKEY;
@@ -52,7 +50,7 @@ public final class ReauthSession {
     }
 
     /** Resolves whether {@code request} currently holds a fresh step-up verification matching {@code actor}'s sign-in method. */
-    public static StepUpState resolve(HttpServletRequest request, OwnerIdentity actor, Clock clock) {
+    public static StepUpState resolve(@Nullable HttpServletRequest request, OwnerIdentity actor, Clock clock) {
         String currentMethod = methodOf(actor);
         if (request == null || Objects.equals(StepUpState.METHOD_UNKNOWN, currentMethod)) {
             return StepUpState.unverified(currentMethod);
@@ -84,7 +82,7 @@ public final class ReauthSession {
     }
 
     /** Restricts post-reauth redirects to safe same-origin relative paths (default {@code /oauth}). */
-    public static String safeReturnTo(String raw) {
+    public static String safeReturnTo(@Nullable String raw) {
         if (raw == null || raw.isBlank() || raw.length() > 512) {
             return "/oauth";
         }

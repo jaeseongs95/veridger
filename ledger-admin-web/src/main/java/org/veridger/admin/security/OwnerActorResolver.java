@@ -3,6 +3,7 @@
 package org.veridger.admin.security;
 
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.veridger.admin.session.RestoredOwnerAuthentication;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
@@ -38,8 +39,8 @@ public final class OwnerActorResolver implements HandlerMethodArgumentResolver {
     }
 
     @Override
-    public OwnerIdentity resolveArgument(MethodParameter parameter, ModelAndViewContainer container,
-            NativeWebRequest request, WebDataBinderFactory binders) {
+    public OwnerIdentity resolveArgument(MethodParameter parameter, @Nullable ModelAndViewContainer container,
+            NativeWebRequest request, @Nullable WebDataBinderFactory binders) {
         if (!(request.getUserPrincipal() instanceof Authentication authentication)) {
             throw new AdminException(AdminCode.UNAUTHORIZED, List.of());
         }
@@ -56,10 +57,9 @@ public final class OwnerActorResolver implements HandlerMethodArgumentResolver {
             case RestoredOwnerAuthentication restored -> restored.ownerIdentity().value();
             case OneTimeTokenAuthentication code -> "code:" + code.getName();
             case WebAuthnAuthentication passkey -> "passkey:" + passkey.getName();
-            default -> switch (authentication.getPrincipal()) {
-                case OidcUser oidc -> "oidc:" + oidc.getIssuer() + "#" + oidc.getSubject();
-                default -> "token:" + authentication.getName();
-            };
+            default -> authentication.getPrincipal() instanceof OidcUser oidc
+                    ? "oidc:" + oidc.getIssuer() + "#" + oidc.getSubject()
+                    : "token:" + authentication.getName();
         };
         if (identity.length() > OwnerIdentity.MAX_LENGTH) {
             throw new AdminException(AdminCode.UNAUTHORIZED, List.of());

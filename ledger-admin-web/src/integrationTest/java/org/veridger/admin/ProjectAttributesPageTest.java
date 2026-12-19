@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.List;
 import java.util.Locale;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTest;
@@ -39,7 +40,7 @@ class ProjectAttributesPageTest {
                 .andReturn().getResponse().getContentAsString();
     }
 
-    private List<String> values(String project) {
+    private List<@Nullable String> values(String project) {
         return jdbc.sql("SELECT attr_name || ':' || COALESCE(val_code, val_text) || ':' || main_flag FROM project_attr "
                 + "WHERE project_id = :id ORDER BY attr_name, main_flag DESC, val_key").param("id", project)
                 .query(String.class).list();
@@ -135,8 +136,8 @@ class ProjectAttributesPageTest {
         Browser browser = Browser.signedIn(mvc);
 
         String english = page(browser, "/projects", "en");
-        String addEn = sectionBetween(english, "id=\"modal-project-add\"", "</dialog>");
-        String editEn = sectionBetween(english, "id=\"modal-project-edit\"", "</dialog>");
+        String addEn = dialogFrom(english, "id=\"modal-project-add\"");
+        String editEn = dialogFrom(english, "id=\"modal-project-edit\"");
         for (String modal : List.of(addEn, editEn)) {
             assertThat(modal)
                     .contains(">Kind<", ">Software<", ">Data<", ">Research<", ">Test cases<", ">Test gate<",
@@ -145,8 +146,8 @@ class ProjectAttributesPageTest {
         }
 
         String korean = page(browser, "/projects", "ko");
-        String addKo = sectionBetween(korean, "id=\"modal-project-add\"", "</dialog>");
-        String editKo = sectionBetween(korean, "id=\"modal-project-edit\"", "</dialog>");
+        String addKo = dialogFrom(korean, "id=\"modal-project-add\"");
+        String editKo = dialogFrom(korean, "id=\"modal-project-edit\"");
         for (String modal : List.of(addKo, editKo)) {
             assertThat(modal)
                     .contains(">구분<", ">소프트웨어<", ">테스트 케이스 사용<", ">테스트 완료 차단<", ">규칙 집행<");
@@ -248,7 +249,9 @@ class ProjectAttributesPageTest {
         assertThat(auditDetail).contains("attributes=atrb01").contains("affected_projects=2");
     }
 
-    private static String sectionBetween(String html, String startMarker, String endMarker) {
+    /** The part of {@code html} from {@code startMarker} to the end of its dialog. */
+    private static String dialogFrom(String html, String startMarker) {
+        String endMarker = "</dialog>";
         int start = html.indexOf(startMarker);
         assertThat(start).as("marker %s present", startMarker).isNotNegative();
         int end = html.indexOf(endMarker, start);

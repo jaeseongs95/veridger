@@ -9,6 +9,7 @@ import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.veridger.application.read.DateRange;
 import org.veridger.application.read.DateRange.Column;
@@ -16,11 +17,12 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
 /** Calendar dates in the browser's time zone, and the sort links for a paged table. */
-public record ListDateFilter(String dateField, @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateFrom,
-        @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dateTo, String dateZone, String sort,
-        String direction) {
+public record ListDateFilter(@Nullable String dateField,
+        @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) @Nullable LocalDate dateFrom,
+        @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) @Nullable LocalDate dateTo, @Nullable String dateZone,
+        @Nullable String sort, @Nullable String direction) {
 
-    public record SortLink(String href, String ariaSort, String arrow) {
+    public record SortLink(String href, @Nullable String ariaSort, String arrow) {
     }
 
     public boolean hasRange() {
@@ -44,8 +46,8 @@ public record ListDateFilter(String dateField, @DateTimeFormat(iso = DateTimeFor
                 sortField, sortField != null && parsedDirection == SortDirection.ASC);
     }
 
-    void populate(Map<String, Object> model, String path, Map<String, String> filters, Integer limit,
-            ListDateColumn defaultSort) {
+    void populate(Map<String, Object> model, String path, Map<String, @Nullable String> filters, @Nullable Integer limit,
+            @Nullable ListDateColumn defaultSort) {
         filters.put("dateField", dateField);
         filters.put("dateFrom", dateFrom == null ? null : dateFrom.toString());
         filters.put("dateTo", dateTo == null ? null : dateTo.toString());
@@ -63,14 +65,14 @@ public record ListDateFilter(String dateField, @DateTimeFormat(iso = DateTimeFor
         }
     }
 
-    private SortLink sortLink(String path, Map<String, String> filters, Integer limit, ListDateColumn column,
-            ListDateColumn active) {
+    private SortLink sortLink(String path, Map<String, @Nullable String> filters, @Nullable Integer limit,
+            ListDateColumn column, @Nullable ListDateColumn active) {
         boolean sorted = column == active;
         boolean ascending = sorted && sort != null
                 && SortDirection.fromWireValue(direction).filter(d -> d == SortDirection.ASC).isPresent();
         SortDirection currentDirection = ascending ? SortDirection.ASC : SortDirection.DESC;
         SortDirection nextDirection = sorted && !ascending ? SortDirection.ASC : SortDirection.DESC;
-        Map<String, String> link = new LinkedHashMap<>(filters);
+        Map<String, @Nullable String> link = new LinkedHashMap<>(filters);
         link.put("sort", column.wireValue());
         link.put("direction", nextDirection.wireValue());
         return new SortLink(Paging.firstHref(path, link, limit),

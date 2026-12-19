@@ -7,15 +7,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -27,7 +26,6 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -38,6 +36,7 @@ import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.HeadlessBrowser;
 import org.veridger.admin.support.Seeds;
+import org.veridger.admin.support.StaticAssets;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.attachment.AttachmentKeys;
 import org.veridger.application.attachment.AttachmentProperties;
@@ -373,7 +372,7 @@ class FormResultFocusScriptTest {
         String start = page(owner, path);
         String back = owner.perform(owner.form("/milestones", Form.of("project", project.project(), "name", "afr-added"),
                 csrf)).andExpect(status().is3xxRedirection()).andReturn().getResponse().getRedirectedUrl();
-        String saved = page(owner, back);
+        String saved = page(owner, Objects.requireNonNull(back));
         assertThat(saved).contains("class=\"alert alert-success\" role=\"status\"").doesNotContain("data-form-result",
                 "aria-invalid=\"true\"");
 
@@ -464,14 +463,7 @@ class FormResultFocusScriptTest {
 
     private Path prepare(String name, String before, String scenario) throws IOException {
         Path folder = Files.createDirectories(work.resolve(name));
-        Files.createDirectories(folder.resolve("js"));
-        Files.createDirectories(folder.resolve("css"));
-        for (String script : SCRIPTS) {
-            copy("static/js/" + script, folder.resolve("js").resolve(script));
-        }
-        for (String style : STYLES) {
-            copy("static/css/" + style, folder.resolve("css").resolve(style));
-        }
+        StaticAssets.copy(folder, SCRIPTS, STYLES);
         Files.writeString(folder.resolve("before.js"), before);
         Files.writeString(folder.resolve("scenario.js"), "\"use strict\";\n(async () => {\ntry {\n" + scenario + """
                 } catch (failure) {
@@ -483,7 +475,7 @@ class FormResultFocusScriptTest {
     }
 
     private static String withResources(String html) {
-        return html.replace("=\"/js/", "=\"js/").replace("=\"/css/", "=\"css/");
+        return StaticAssets.relative(html);
     }
 
     /**
@@ -522,25 +514,8 @@ class FormResultFocusScriptTest {
      * disk) and answers the results the scenario handed to the window around its frame.
      */
     private String results(Path folder, String uri) throws IOException, InterruptedException {
-        Path out = folder.resolve("dom.html");
-        Path err = folder.resolve("browser.log");
-        Path profile = folder.resolve("profile");
-        // --no-sandbox: the page is the test's own file, and the sandbox of a headless browser is not available on every
-        // runner (unprivileged user namespaces); nothing from the network is loaded.
-        HeadlessBrowser.run(List.of(HeadlessBrowser.executable(), "--headless=new", "--no-sandbox", "--disable-gpu",
-                "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-background-networking",
-                "--window-size=1400,1000", "--user-data-dir=" + profile,
-                "--virtual-time-budget=10000", "--dump-dom", uri), out, err, profile, Duration.ofSeconds(120));
-        String dom = Files.readString(out, StandardCharsets.UTF_8);
-        Matcher matcher = RESULTS.matcher(dom);
-        assertThat(matcher.find()).as("the results of the scenario (log %s)", Files.readString(err, StandardCharsets.UTF_8))
-                .isTrue();
-        return matcher.group(1).replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&");
+        HeadlessBrowser.Dump dump = HeadlessBrowser.dumpDom(folder, uri, "1400,1000", 10000);
+        return dump.results(RESULTS, "the scenario");
     }
 
-    private static void copy(String resource, Path target) throws IOException {
-        try (InputStream in = new ClassPathResource(resource).getInputStream()) {
-            Files.copy(in, target);
-        }
-    }
 }

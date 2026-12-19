@@ -37,8 +37,9 @@ class OwnerActorResolverTest {
                 List.of(new SimpleGrantedAuthority("ROLE_OWNER")));
     }
 
-    private static Authentication oidc(String issuer, String subject) {
-        OidcIdToken idToken = OidcIdToken.withTokenValue("not-a-secret").issuer(issuer).subject(subject)
+    /** An OpenID Connect sign-in of {@code subject} at the issuer {@code https://issuer.example}. */
+    private static Authentication oidc(String subject) {
+        OidcIdToken idToken = OidcIdToken.withTokenValue("not-a-secret").issuer("https://issuer.example").subject(subject)
                 .issuedAt(ISSUED).expiresAt(ISSUED.plusSeconds(60)).build();
         return new OAuth2AuthenticationToken(new DefaultOidcUser(List.of(new SimpleGrantedAuthority("ROLE_OWNER")),
                 idToken), List.of(new SimpleGrantedAuthority("ROLE_OWNER")), "registration");
@@ -53,7 +54,8 @@ class OwnerActorResolverTest {
     }
 
     /** What a controller method with the argument looks like. */
-    static void anyController(OwnerIdentity actor) {
+    static OwnerIdentity anyController(OwnerIdentity actor) {
+        return actor;
     }
 
     @Test
@@ -71,7 +73,7 @@ class OwnerActorResolverTest {
     @DisplayName("ADM-PRN-05: the token sign-in is token:owner, an OpenID Connect sign-in is oidc:<issuer>#<subject>")
     void theIdentityIsHowTheOwnerSignedIn() throws Exception {
         assertThat(resolve(token()).value()).isEqualTo("token:owner");
-        assertThat(resolve(oidc("https://issuer.example", "subject-1")).value())
+        assertThat(resolve(oidc("subject-1")).value())
                 .isEqualTo("oidc:https://issuer.example#subject-1");
     }
 
@@ -82,9 +84,9 @@ class OwnerActorResolverTest {
         String prefix = "oidc:https://issuer.example#";
         String exact = "s".repeat(OwnerIdentity.MAX_LENGTH - prefix.length());
 
-        assertThat(resolve(oidc("https://issuer.example", exact)).value()).hasSize(OwnerIdentity.MAX_LENGTH);
+        assertThat(resolve(oidc(exact)).value()).hasSize(OwnerIdentity.MAX_LENGTH);
         for (String longer : List.of(exact + "a", exact + "b")) {
-            assertThatThrownBy(() -> resolve(oidc("https://issuer.example", longer)))
+            assertThatThrownBy(() -> resolve(oidc(longer)))
                     .isInstanceOfSatisfying(AdminException.class,
                             failure -> assertThat(failure.code()).isEqualTo(AdminCode.UNAUTHORIZED));
         }

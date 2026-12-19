@@ -4,6 +4,7 @@ package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -46,7 +47,7 @@ public class ProjectCiController {
             "state", "state");
 
     /** Form payload for issuing a project CI upload token. */
-    public record IssueTokenForm(String label, String milestoneId, String ttlDays) {
+    public record IssueTokenForm(@Nullable String label, @Nullable String milestoneId, @Nullable String ttlDays) {
 
         IssueTokenInput input() {
             return new IssueTokenInput(label, milestoneId, ttlDays);
@@ -54,13 +55,13 @@ public class ProjectCiController {
     }
 
     /** Form payload for revoking a project CI upload token. */
-    public record RevokeTokenForm(String tokenId) {
+    public record RevokeTokenForm(@Nullable String tokenId) {
     }
 
     /** Form payload for creating or updating a vendor-neutral project OIDC trust policy. */
-    public record TrustPolicyForm(String policyId, String version, String label, String issuer, String audience,
-            String subjectPattern, String claimRulesText, Boolean allowSync, Boolean allowPrivateJwks,
-            String refClaim, String commitClaim, String state) {
+    public record TrustPolicyForm(@Nullable String policyId, @Nullable String version, @Nullable String label, @Nullable String issuer, @Nullable String audience,
+            @Nullable String subjectPattern, @Nullable String claimRulesText, @Nullable Boolean allowSync, @Nullable Boolean allowPrivateJwks,
+            @Nullable String refClaim, @Nullable String commitClaim, @Nullable String state) {
 
         TrustPolicyInput input() {
             return new TrustPolicyInput(policyId, version, label, issuer, audience, subjectPattern, claimRulesText,
@@ -70,7 +71,7 @@ public class ProjectCiController {
     }
 
     /** Form payload for pausing, activating, or revoking an OIDC trust policy. */
-    public record TrustStateForm(String policyId, String state, String version) {
+    public record TrustStateForm(@Nullable String policyId, @Nullable String state, @Nullable String version) {
     }
 
     private final ProjectCiScreens screens;
@@ -133,7 +134,7 @@ public class ProjectCiController {
         return "redirect:/projects/{id}/ci";
     }
 
-    private FailurePage<PageModel> failure(HttpServletRequest request, String projectId, Map<String, String> inputs,
+    private FailurePage<PageModel> failure(HttpServletRequest request, String projectId, @Nullable Map<String, String> inputs,
             StepUpState stepUp) {
         return pages.failure(request, "project-ci", inputs, screen -> ciPages.page(projectId, screen, stepUp));
     }

@@ -53,7 +53,7 @@ class AdminSessionRealServerTest {
                 "Cookie", RealHttp.cookie(initialSession), "User-Agent", UA);
         assertThat(login.status()).isEqualTo(302);
 
-        String authCookieLine = cookieLine(login, AdminSessionCookies.COOKIE_NAME).orElseThrow();
+        String authCookieLine = authCookieLine(login).orElseThrow();
         assertThat(authCookieLine).contains("HttpOnly").contains("SameSite=Strict").contains("Path=/")
                 .contains("Max-Age=86400");
         String firstAuthToken = cookieValue(authCookieLine);
@@ -63,7 +63,7 @@ class AdminSessionRealServerTest {
                 "User-Agent", UA);
         assertThat(restored.status()).isEqualTo(200);
         assertThat(restored.sessionId()).isPresent();
-        String rotatedCookieLine = cookieLine(restored, AdminSessionCookies.COOKIE_NAME).orElseThrow();
+        String rotatedCookieLine = authCookieLine(restored).orElseThrow();
         String secondAuthToken = cookieValue(rotatedCookieLine);
         assertThat(secondAuthToken).isNotBlank().isNotEqualTo(firstAuthToken);
 
@@ -83,7 +83,7 @@ class AdminSessionRealServerTest {
                 "username=owner&token=" + AdminTestSettings.TOKEN + "&_csrf=" + loginPage.csrf(),
                 "Cookie", RealHttp.cookie(loginPage.sessionId().orElseThrow()), "User-Agent", UA);
         assertThat(login.status()).isEqualTo(302);
-        String authToken = cookieValue(cookieLine(login, AdminSessionCookies.COOKIE_NAME).orElseThrow());
+        String authToken = cookieValue(authCookieLine(login).orElseThrow());
 
         String anonymous = http.get("/login", "User-Agent", UA).sessionId().orElseThrow();
         assertThat(http.get("/issues", "Cookie", RealHttp.cookie(anonymous), "User-Agent", UA).status())
@@ -100,8 +100,8 @@ class AdminSessionRealServerTest {
         assertThat(earlier.status()).as("the session id from before the restore is not signed in").isIn(302, 401);
     }
 
-    private static Optional<String> cookieLine(Reply reply, String name) {
-        String prefix = name + "=";
+    private static Optional<String> authCookieLine(Reply reply) {
+        String prefix = AdminSessionCookies.COOKIE_NAME + "=";
         return reply.headers().allValues("Set-Cookie").stream().filter(line -> line.startsWith(prefix)).findFirst();
     }
 

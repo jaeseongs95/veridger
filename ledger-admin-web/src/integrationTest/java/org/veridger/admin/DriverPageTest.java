@@ -84,8 +84,8 @@ class DriverPageTest {
 
     @DynamicPropertySource
     static void registrationFile(DynamicPropertyRegistry registry) {
-        registry.add("ledger.admin.driver-file", () -> REGISTRATION.toString());
-        registry.add("ledger.admin.driver-directory", () -> DRIVERS.toString());
+        registry.add("ledger.admin.driver-file", REGISTRATION::toString);
+        registry.add("ledger.admin.driver-directory", DRIVERS::toString);
     }
 
     /** The real path: the registered path is a real path (symbolic links resolved), and the tests compare with it. */
@@ -138,7 +138,7 @@ class DriverPageTest {
         }
     }
 
-    static Stream<Invalid> invalidRegistrations() throws IOException {
+    static Stream<Invalid> invalidRegistrations() {
         Path notAJar = OwnerOnlyFiles.write(DRIVERS.resolve("not-a-jar.jar"), "this is text, not an archive".getBytes(StandardCharsets.UTF_8));
         Path empty = OwnerOnlyFiles.write(DRIVERS.resolve("empty.jar"), new byte[0]);
         String jar = driverJar().toString();
@@ -230,7 +230,7 @@ class DriverPageTest {
         String digest = sha256(jar);
         assertThat(page).contains("alert-success", "The driver is registered", jar.toString(),
                 TestDriverJar.DRIVER_CLASS, digest, "takes effect after the next start");
-        DriverRegistration bound = bind(REGISTRATION);
+        DriverRegistration bound = bindRegistration();
         assertThat(bound.jar()).isEqualTo(jar);
         assertThat(bound.className()).isEqualTo(TestDriverJar.DRIVER_CLASS);
         assertThat(bound.sha256()).isEqualTo(digest);
@@ -248,9 +248,9 @@ class DriverPageTest {
     }
 
     /** What every product does with the file: Spring Boot loads it as a YAML property source and binds the record. */
-    private static DriverRegistration bind(Path file) throws IOException {
+    private static DriverRegistration bindRegistration() throws IOException {
         StandardEnvironment environment = new StandardEnvironment();
-        new YamlPropertySourceLoader().load("registration", new FileSystemResource(file))
+        new YamlPropertySourceLoader().load("registration", new FileSystemResource(REGISTRATION))
                 .forEach(environment.getPropertySources()::addFirst);
         return Binder.get(environment).bind("ledger.jdbc.driver", DriverRegistration.class).get();
     }

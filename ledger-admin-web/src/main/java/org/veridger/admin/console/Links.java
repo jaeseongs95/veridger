@@ -3,6 +3,7 @@
 package org.veridger.admin.console;
 
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.CriterionState;
@@ -21,17 +22,19 @@ import org.springframework.web.util.UriComponentsBuilder;
 @Component("links")
 public class Links {
 
-    private static final String HTTP = "http://";
-    private static final String HTTPS = "https://";
 
     /** True for an address that starts with {@code http://} or {@code https://} (any case). */
-    public boolean isHttp(String address) {
-        return address != null && (address.regionMatches(true, 0, HTTP, 0, HTTP.length())
-                || address.regionMatches(true, 0, HTTPS, 0, HTTPS.length()));
+    public boolean isHttp(@Nullable String address) {
+        if (address == null) {
+            return false;
+        }
+        int separator = address.indexOf("://");
+        String scheme = separator < 0 ? "" : address.substring(0, separator);
+        return "http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme);
     }
 
     /** True when the history/attention entity token has a dedicated detail page. */
-    public boolean hasItemPage(String entity) {
+    public boolean hasItemPage(@Nullable String entity) {
         for (HistoryEntity candidate : HistoryEntity.values()) {
             if (Objects.equals(candidate.token(), entity)) {
                 return candidate == HistoryEntity.ISSUE
@@ -69,7 +72,7 @@ public class Links {
     }
 
     /** Links a history row to the detail of its primary record, including cases and links. */
-    public String historyItemHref(String entity, String id) {
+    public @Nullable String historyItemHref(String entity, String id) {
         HistoryEntity kind = Tokens.parse("entity", entity, HistoryEntity.values());
         if (kind == HistoryEntity.VERIFICATION) {
             return UriComponentsBuilder.fromPath("/verifications/{id}").encode().buildAndExpand(id).toUriString();
@@ -108,7 +111,7 @@ public class Links {
     }
 
     /** Drilldown URL from an overview attention count to the matching list filtered by that attention kind. */
-    public String attentionHref(String project, AttentionKind kind) {
+    public String attentionHref(@Nullable String project, AttentionKind kind) {
         return switch (kind) {
             case OPEN_WITH_DELIVERABLE, RESOLVED_WITHOUT_DELIVERABLE, OPEN_NO_OWNER, RESOLVED_TESTS_WAIVED,
                     RESOLVED_THEN_FAILED -> filteredHref("/issues", project, "attention", kind.name());
@@ -122,12 +125,12 @@ public class Links {
     }
 
     /** Drilldown URL from an overview distribution bucket to the matching list filtered by a single parameter. */
-    public String statHref(String project, String path, String param, String value) {
+    public String statHref(@Nullable String project, String path, String param, @Nullable String value) {
         return filteredHref(path, project, param, value);
     }
 
     /** Project-scoped URL to a list page, omitting the project query parameter when all projects are selected. */
-    public String projectHref(String path, String project) {
+    public String projectHref(String path, @Nullable String project) {
         UriComponentsBuilder builder = UriComponentsBuilder.fromPath(path);
         if (StringUtils.hasText(project)) {
             builder.queryParam("project", project);
@@ -135,7 +138,7 @@ public class Links {
         return builder.build().encode().toUriString();
     }
 
-    private static String filteredHref(String path, String project, String param, String value) {
+    private static String filteredHref(String path, @Nullable String project, String param, @Nullable String value) {
         UriComponentsBuilder builder = UriComponentsBuilder.fromPath(path);
         if (StringUtils.hasText(project)) {
             builder.queryParam("project", project);

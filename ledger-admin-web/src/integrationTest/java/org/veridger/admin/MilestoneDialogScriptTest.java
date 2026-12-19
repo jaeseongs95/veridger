@@ -6,24 +6,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.Callable;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.util.MultiValueMap;
@@ -32,6 +28,7 @@ import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.HeadlessBrowser;
 import org.veridger.admin.support.Seeds;
+import org.veridger.admin.support.StaticAssets;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneStatus;
@@ -128,12 +125,12 @@ class MilestoneDialogScriptTest {
     @DisplayName("AWM-13: in the browser, the bulk dialog groups the selection by readiness and asks for force only when a milestone that is not ready is in it: the ready selection sends force=false without the notice; empty and blocked ones send force=true with the notice and both groups; confirming posts the bulk form with every identifier")
     void awm13_bulkDialogComputesForceAndGroups() throws Exception {
         var project = seeds.project();
-        String ready = readyMilestone(project, "r-ready");
+        String ready = readyMilestone(project);
         List<String> others = new ArrayList<>();
         for (String name : List.of("e-empty-1", "e-empty-2", "e-empty-3")) {
             others.add(milestone(project, name));
         }
-        String blocked = blockedMilestone(project, "b-blocked");
+        String blocked = blockedMilestone(project);
         others.add(blocked);
 
         JsonNode result = run(project, others, """
@@ -221,8 +218,8 @@ class MilestoneDialogScriptTest {
     @DisplayName("AWM-15: in the browser, closing one milestone that is not ready opens the confirmation (the single action, its identifier, force=true) and sends nothing, also after the page script is set up again as the in-page navigation does after it replaces the page; a ready milestone is sent at once")
     void awm15_singleCloseOfABlockedMilestoneIsIntercepted() throws Exception {
         var project = seeds.project();
-        String blocked = blockedMilestone(project, "b-blocked");
-        String ready = readyMilestone(project, "r-ready");
+        String blocked = blockedMilestone(project);
+        String ready = readyMilestone(project);
 
         JsonNode result = run(project, List.of(blocked, ready), """
                 const awm = window.awm;
@@ -267,7 +264,7 @@ class MilestoneDialogScriptTest {
         String criterion = seeds.criterion(project, "H1", "h-hiding", "H1");
         jdbc.sql("UPDATE milestone_criterion SET state = 'NOT_MET' WHERE project_id = :project AND id = :id")
                 .param("project", project.project()).param("id", criterion).update();
-        String ready = readyMilestone(project, "r-ready");
+        String ready = readyMilestone(project);
 
         JsonNode result = run(project, List.of(empty, hiding, ready), """
                 const awm = window.awm;
@@ -424,7 +421,7 @@ class MilestoneDialogScriptTest {
         Browser owner = Browser.signedIn(mvc);
         var sent = owner.perform(owner.form(action, fields, owner.csrfOf(page)))
                 .andExpect(status().is3xxRedirection()).andReturn();
-        return owner.perform(owner.get(sent.getResponse().getRedirectedUrl()).flashAttrs(sent.getFlashMap()))
+        return owner.perform(owner.get(Objects.requireNonNull(sent.getResponse().getRedirectedUrl())).flashAttrs(sent.getFlashMap()))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
     }
 
@@ -438,20 +435,14 @@ class MilestoneDialogScriptTest {
      * answer gives after the page was rendered (it may change the ledger) is what the first request of the scripts receives,
      * as a browser receives the page a write is redirected to; without one, no request of the scripts is answered.
      */
-    private JsonNode run(String path, List<String> input, String scenario, Callable<String> answer) throws Exception {
+    private JsonNode run(String path, List<String> input, String scenario, @Nullable Callable<String> answer)
+            throws Exception {
         Browser owner = Browser.signedIn(mvc);
         String html = owner.perform(owner.get(path)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         String answered = answer == null ? "" : "window.awm.answer = " + JSON.writeValueAsString(answer.call()) + ";\n";
         Path dir = Files.createTempDirectory(work, "page");
-        Files.createDirectories(dir.resolve("js"));
-        Files.createDirectories(dir.resolve("css"));
-        for (String script : SCRIPTS) {
-            copy("static/js/" + script, dir.resolve("js").resolve(script));
-        }
-        for (String style : STYLES) {
-            copy("static/css/" + style, dir.resolve("css").resolve(style));
-        }
+        StaticAssets.copy(dir, SCRIPTS, STYLES);
         Files.writeString(dir.resolve("before.js"), BEFORE + "window.awm.input = " + JSON.writeValueAsString(input) + ";\n"
                 + answered);
         Files.writeString(dir.resolve("scenario.js"), "\"use strict\";\ntry {\n" + scenario + """
@@ -459,7 +450,7 @@ class MilestoneDialogScriptTest {
                   window.awm.done({ scenarioError: String((failure && failure.stack) || failure) });
                 }
                 """);
-        String page = html.replace("=\"/js/", "=\"js/").replace("=\"/css/", "=\"css/")
+        String page = StaticAssets.relative(html)
                 .replaceFirst("<head>", "<head><script src=\"before.js\"></script>")
                 .replace("</body>", "<script src=\"scenario.js\" defer></script></body>");
         assertThat(page).contains("src=\"js/admin-ui.js\"", "src=\"before.js\"", "src=\"scenario.js\"");
@@ -475,29 +466,13 @@ class MilestoneDialogScriptTest {
     /**
      * Opens the page in the headless browser (its own empty profile in the temporary directory, no extension, no network
      * resource: every file is on the disk) and answers the text of the results the scenario wrote into the page. The run
-     * stops the processes of the browser and removes the profile whatever its outcome ({@link HeadlessBrowser#run}).
+     * stops the processes of the browser and removes the profile whatever its outcome ({@link HeadlessBrowser#dumpDom}).
      */
     private String results(Path page) throws IOException, InterruptedException {
-        Path out = page.getParent().resolve("dom.html");
-        Path err = page.getParent().resolve("browser.log");
-        // --no-sandbox: the page is the test's own file, and the sandbox of a headless browser is not available on every
-        // runner (unprivileged user namespaces); nothing from the network is loaded.
-        HeadlessBrowser.run(List.of(HeadlessBrowser.executable(), "--headless=new", "--no-sandbox", "--disable-gpu",
-                "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-background-networking",
-                "--user-data-dir=" + page.getParent().resolve("profile"), "--virtual-time-budget=5000", "--dump-dom",
-                page.toUri().toString()), out, err, page.getParent().resolve("profile"), Duration.ofSeconds(120));
-        String dom = Files.readString(out, StandardCharsets.UTF_8);
-        Matcher matcher = RESULTS.matcher(dom);
-        assertThat(matcher.find()).as("the results of the scenario (log %s)", Files.readString(err, StandardCharsets.UTF_8))
-                .isTrue();
-        return matcher.group(1).replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&");
+        HeadlessBrowser.Dump dump = HeadlessBrowser.dumpDom(page.getParent(), page.toUri().toString(), null, 5000);
+        return dump.results(RESULTS, "the scenario");
     }
 
-    private static void copy(String resource, Path target) throws IOException {
-        try (InputStream in = new ClassPathResource(resource).getInputStream()) {
-            Files.copy(in, target);
-        }
-    }
 
     private static List<String> texts(JsonNode array) {
         List<String> values = new ArrayList<>();
@@ -511,15 +486,17 @@ class MilestoneDialogScriptTest {
                 .orElseThrow().id();
     }
 
-    /** A milestone with one open task. */
-    private String blockedMilestone(Seeds.Seeded project, String name) {
+    /** The milestone b-blocked with one open task. */
+    private String blockedMilestone(Seeds.Seeded project) {
+        String name = "b-blocked";
         String id = milestone(project, name);
         milestones.changeItemLink(project.project(), id, HistoryEntity.TASK, seeds.task(project, "open work of " + name), true);
         return id;
     }
 
-    /** A milestone whose one task is cancelled: every item is closed, so it is ready to close. */
-    private String readyMilestone(Seeds.Seeded project, String name) {
+    /** The milestone r-ready whose one task is cancelled: every item is closed, so it is ready to close. */
+    private String readyMilestone(Seeds.Seeded project) {
+        String name = "r-ready";
         String id = milestone(project, name);
         String task = seeds.task(project, "finished work of " + name);
         milestones.changeItemLink(project.project(), id, HistoryEntity.TASK, task, true);

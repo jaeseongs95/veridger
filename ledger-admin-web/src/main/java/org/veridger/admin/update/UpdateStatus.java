@@ -3,6 +3,7 @@
 package org.veridger.admin.update;
 
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 
 /** Recorded status of the last or currently queued OS-updater run ({@code request.properties} / {@code status.properties}). */
 public record UpdateStatus(State state, String targetVersion, String updatedAt, String detail) {
@@ -17,7 +18,7 @@ public record UpdateStatus(State state, String targetVersion, String updatedAt, 
         FAILED;
 
         /** Parses a persisted state token, falling back to {@link #IDLE} when blank or unknown. */
-        public static State parse(String raw) {
+        public static State parse(@Nullable String raw) {
             if (raw != null) {
                 for (State candidate : values()) {
                     if (Objects.equals(candidate.name(), raw)) {

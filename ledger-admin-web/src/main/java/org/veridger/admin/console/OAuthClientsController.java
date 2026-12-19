@@ -5,6 +5,7 @@ package org.veridger.admin.console;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -59,7 +60,7 @@ public class OAuthClientsController {
     private static final Map<String, String> RETIRE_KEY_INPUTS = Map.of("confirmKeyId", "confirmKeyId");
 
     /** A manual client registration form and the console page it was sent from. */
-    public record ClientForm(String clientName, String redirectUrisText, String authMethod, String returnTo) {
+    public record ClientForm(@Nullable String clientName, @Nullable String redirectUrisText, @Nullable String authMethod, @Nullable String returnTo) {
 
         ManualClientInput input() {
             return new ManualClientInput(clientName, redirectUrisText, authMethod);
@@ -67,7 +68,7 @@ public class OAuthClientsController {
     }
 
     /** A manual client edit form keeping client ID and secret intact while updating name and allowed redirect URIs. */
-    public record EditClientForm(String clientId, String clientName, String redirectUrisText, String returnTo) {
+    public record EditClientForm(@Nullable String clientId, @Nullable String clientName, @Nullable String redirectUrisText, @Nullable String returnTo) {
 
         EditManualClientInput input() {
             return new EditManualClientInput(clientId, clientName, redirectUrisText);
@@ -75,15 +76,15 @@ public class OAuthClientsController {
     }
 
     /** The revocation of a client once {@code confirmName} is its name. */
-    public record RevokeClientForm(String clientId, String confirmName, String returnTo) {
+    public record RevokeClientForm(@Nullable String clientId, @Nullable String confirmName, @Nullable String returnTo) {
     }
 
     /** The revocation of one token family (connection). */
-    public record RevokeFamilyForm(String familyId, String returnTo) {
+    public record RevokeFamilyForm(@Nullable String familyId, @Nullable String returnTo) {
     }
 
     /** The owner-configured OAuth access and refresh token lifetimes form. */
-    public record TokenPolicyForm(String accessTokenTtl, String refreshTokenTtl, String returnTo) {
+    public record TokenPolicyForm(@Nullable String accessTokenTtl, @Nullable String refreshTokenTtl, @Nullable String returnTo) {
 
         TokenPolicyInput input() {
             return new TokenPolicyInput(accessTokenTtl, refreshTokenTtl);
@@ -91,12 +92,12 @@ public class OAuthClientsController {
     }
 
     /** Clears the database OAuth token lifetime override so the MCP server uses {@code local.yaml} / defaults. */
-    public record ResetTokenPolicyForm(String returnTo) {
+    public record ResetTokenPolicyForm(@Nullable String returnTo) {
     }
 
     /** Updates runtime {@code oauth_setting} within the server YAML ceiling. */
-    public record SettingForm(String opState, String dcrEnabled, String dcrMaxClients, String pruneRetention,
-            String dcrRedirectHostsText, String returnTo) {
+    public record SettingForm(@Nullable String opState, @Nullable String dcrEnabled, @Nullable String dcrMaxClients, @Nullable String pruneRetention,
+            @Nullable String dcrRedirectHostsText, @Nullable String returnTo) {
 
         SettingInput input() {
             return new SettingInput(opState, dcrEnabled, dcrMaxClients, pruneRetention, dcrRedirectHostsText);
@@ -104,31 +105,31 @@ public class OAuthClientsController {
     }
 
     /** Single-action form carrying only the return address (DCR prune or pending-consent clear). */
-    public record ReturnForm(String returnTo) {
+    public record ReturnForm(@Nullable String returnTo) {
     }
 
     /** Bulk revocation of selected token families. */
-    public record RevokeSelectedForm(List<String> familyIds, String returnTo) {
+    public record RevokeSelectedForm(@Nullable List<String> familyIds, @Nullable String returnTo) {
     }
 
     /** Emergency revocation of all live token families with a mandatory reason. */
-    public record RevokeAllForm(String reason, String returnTo) {
+    public record RevokeAllForm(@Nullable String reason, @Nullable String returnTo) {
     }
 
     /** Retirement of a {@code VERIFY_ONLY} signing key after exact typed key-ID confirmation. */
-    public record RetireKeyForm(String keyId, String confirmKeyId, String returnTo) {
+    public record RetireKeyForm(@Nullable String keyId, @Nullable String confirmKeyId, @Nullable String returnTo) {
     }
 
     /** Queues a signing-key rotation request for the next MCP server startup. */
-    public record RotateKeyForm(String note, String returnTo) {
+    public record RotateKeyForm(@Nullable String note, @Nullable String returnTo) {
     }
 
     /** Revokes a CI upload token from the cross-project CI tab. */
-    public record CiTokenRevokeForm(String tokenId, String returnTo) {
+    public record CiTokenRevokeForm(@Nullable String tokenId, @Nullable String returnTo) {
     }
 
     /** Updates the state of an OIDC trust policy from the cross-project CI tab. */
-    public record CiTrustStateForm(String policyId, String state, String version, String returnTo) {
+    public record CiTrustStateForm(@Nullable String policyId, @Nullable String state, @Nullable String version, @Nullable String returnTo) {
     }
 
     private final OAuthScreens screens;
@@ -311,7 +312,7 @@ public class OAuthClientsController {
 
     /** The console page a refusal shows again: the page the form was sent from, with the form under {@code formKey}. */
     private FailurePage<PageModel> failure(HttpServletRequest request, OAuthConsoleFilter shown,
-            Map<String, String> inputs, String formKey, Object form, StepUpState stepUp) {
+            @Nullable Map<String, String> inputs, String formKey, Object form, StepUpState stepUp) {
         return pages.failure(request, "oauth", inputs, screen -> oauthPages.recovery(shown, screen, formKey, form, stepUp));
     }
 }

@@ -185,7 +185,7 @@ class AttachmentsPageTest {
                 .doesNotContain("id=\"attachment-storage-path\"", "aria-invalid", "role=\"alert\"", "role=\"status\"");
         String limitCard = card(english, "attachment-limit");
         assertThat(limitCard).contains("File list size limit (KiB)", "value=\"" + limit + "\"", "min=\"16\"", "max=\"10240\"",
-                ">KiB<", "Allowed range: 16\u201310240 KiB.", "class=\"secondary\">Save limit<",
+                ">KiB<", "Allowed range: 16–10240 KiB.", "class=\"secondary\">Save limit<",
                 "aria-describedby=\"attachment-limit-range attachment-limit-help\"").doesNotContain("aria-invalid");
         assertThat(english).contains("id=\"attachments-commands\"", "<code>ledger-cli attachments-check</code>",
                 "<code>ledger-cli attachments-check --purge-orphans</code>", "This page does not move or delete files.");
@@ -195,7 +195,7 @@ class AttachmentsPageTest {
 
         String korean = page(browser, "ko");
         assertThat(korean).contains("<h1>첨부</h1>", "산출물 보기", "현재 설정", "새 업로드 저장 위치", "파일 목록 크기 한도 (KiB)",
-                "다른 준비된 위치가 없습니다. 아래에서 새 위치를 만드세요.", "허용 범위: 16\u201310240 KiB", "한도 저장",
+                "다른 준비된 위치가 없습니다. 아래에서 새 위치를 만드세요.", "허용 범위: 16–10240 KiB", "한도 저장",
                 "이 화면은 파일을 옮기거나 지우지 않습니다.").doesNotContain("첨부 점검");
     }
 

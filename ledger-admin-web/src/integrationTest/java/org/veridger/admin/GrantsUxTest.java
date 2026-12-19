@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.admin.support.AdminTest;
@@ -162,7 +163,7 @@ class GrantsUxTest {
         assertThat(after.stream().filter(g -> "task".equals(g.scope().token())).findFirst().orElseThrow().id())
                 .isEqualTo(originalTaskId);
 
-        List<String> ops = jdbc.sql("SELECT operation FROM owner_audit WHERE subject = :sub ORDER BY id")
+        List<@Nullable String> ops = jdbc.sql("SELECT operation FROM owner_audit WHERE subject = :sub ORDER BY id")
                 .param("sub", session + "|" + project.project()).query(String.class).list();
         assertThat(ops).containsExactly("GRANT_ISSUED", "GRANT_REVOKED", "GRANT_ISSUED");
     }

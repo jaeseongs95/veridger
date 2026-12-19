@@ -14,6 +14,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -40,6 +41,7 @@ import org.veridger.admin.support.Seeds.Seeded;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
 import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
+import org.veridger.domain.model.OAuthTokenFamily;
 import org.veridger.domain.value.Sha256;
 
 /**
@@ -73,7 +75,7 @@ class OAuthAdminWebFlowTest {
     @Test
     @DisplayName("OAUTH-WEB-01: GET /oauth/authorize validates client, redirect_uri, PKCE S256, and resource before rendering the public entry page without redirecting to untrusted URIs")
     void oauthWeb01_entryPageValidatesUpFrontWithoutOpenRedirect() throws Exception {
-        String clientId = registerPublicClient("Entry Test Client", CALLBACK_URI);
+        String clientId = registerPublicClient("Entry Test Client");
         String verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
         String challenge = pkceS256(verifier);
         Browser anonymous = new Browser(mvc);
@@ -141,7 +143,7 @@ class OAuthAdminWebFlowTest {
     @Test
     @DisplayName("OAUTH-WEB-02: anonymous users redirect to /login and code:enroll passkey-enrollment sessions are strictly forbidden on consent, complete, and /oauth")
     void oauthWeb02_ownerAuthorityEnforcedAndEnrollmentBlocked() throws Exception {
-        String clientId = registerPublicClient("Guard Client", CALLBACK_URI);
+        String clientId = registerPublicClient("Guard Client");
         String challenge = pkceS256("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk");
 
         Browser anonymous = new Browser(mvc);
@@ -177,7 +179,7 @@ class OAuthAdminWebFlowTest {
     @DisplayName("OAUTH-WEB-03: consent requires CSRF, stores zero plaintext authorization codes before /oauth/complete, enforces owner binding and single-use handoff, and issues initial grants + audit")
     void oauthWeb03_consentPlaintextFreeHandoffAndDeny() throws Exception {
         Seeded project = seeds.project();
-        String clientId = registerPublicClient("Remote Web IDE", CALLBACK_URI);
+        String clientId = registerPublicClient("Remote Web IDE");
         String verifier = "verifier-" + UUID.randomUUID() + "-0123456789abcdef0123456789";
         String challenge = pkceS256(verifier);
         String author = "oauth:web-" + UUID.randomUUID().toString().substring(0, 8);
@@ -253,7 +255,7 @@ class OAuthAdminWebFlowTest {
 
         String completeLocation = approved.getResponse().getHeader(HttpHeaders.LOCATION);
         assertThat(completeLocation).startsWith("/oauth/complete?handoff=");
-        String rawHandoff = UriComponentsBuilder.fromUriString(completeLocation).build()
+        String rawHandoff = UriComponentsBuilder.fromUriString(Objects.requireNonNull(completeLocation)).build()
                 .getQueryParams().getFirst("handoff");
         assertThat(rawHandoff).isNotBlank();
 
@@ -279,12 +281,12 @@ class OAuthAdminWebFlowTest {
                 .andExpect(status().isBadRequest());
 
         // Matching owner redeems /oauth/complete -> 302 Found -> CALLBACK_URI?code=...&state=xyz-state
-        MvcResult completed = owner.perform(owner.get(completeLocation))
+        MvcResult completed = owner.perform(owner.get(Objects.requireNonNull(completeLocation)))
                 .andExpect(status().isFound())
                 .andReturn();
         String callbackRedirect = completed.getResponse().getHeader(HttpHeaders.LOCATION);
         assertThat(callbackRedirect).startsWith(CALLBACK_URI + "?");
-        var callbackParams = UriComponentsBuilder.fromUriString(callbackRedirect).build().getQueryParams();
+        var callbackParams = UriComponentsBuilder.fromUriString(Objects.requireNonNull(callbackRedirect)).build().getQueryParams();
         String rawCode = callbackParams.getFirst("code");
         assertThat(rawCode).isNotBlank();
         assertThat(callbackParams.getFirst("state")).isEqualTo("xyz-state");
@@ -295,7 +297,7 @@ class OAuthAdminWebFlowTest {
         assertThat(codeHashAfter).isEqualTo(Sha256.ofText(rawCode).hex()).isNotEqualTo(rawCode);
 
         // Single-use: replaying /oauth/complete fails with 400
-        owner.perform(owner.get(completeLocation)).andExpect(status().isBadRequest());
+        owner.perform(owner.get(Objects.requireNonNull(completeLocation))).andExpect(status().isBadRequest());
 
         // Browser page mode (handoffMode=page) routes through /oauth/authorize/ready bridge cleanly
         String pageConsentUri = UriComponentsBuilder.fromPath("/oauth/authorize/consent")
@@ -323,7 +325,7 @@ class OAuthAdminWebFlowTest {
                 .andReturn();
         String readyLocation = pageApproved.getResponse().getHeader(HttpHeaders.LOCATION);
         assertThat(readyLocation).startsWith("/oauth/authorize/ready?handoff=");
-        String readyHtml = owner.perform(owner.get(readyLocation))
+        String readyHtml = owner.perform(owner.get(Objects.requireNonNull(readyLocation)))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(readyHtml).contains("id=\"oauth-complete-link\"").contains("/oauth/complete?handoff=");
@@ -351,7 +353,7 @@ class OAuthAdminWebFlowTest {
                 .andExpect(status().isSeeOther())
                 .andReturn();
         String denyComplete = denied.getResponse().getHeader(HttpHeaders.LOCATION);
-        MvcResult denyRedirect = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(java.net.URI.create(denyComplete)).session(owner.session()).accept(MediaType.TEXT_HTML))
+        MvcResult denyRedirect = mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(java.net.URI.create(Objects.requireNonNull(denyComplete))).session(owner.session()).accept(MediaType.TEXT_HTML))
                 .andExpect(status().isFound())
                 .andReturn();
         assertThat(denyRedirect.getResponse().getHeader(HttpHeaders.LOCATION))
@@ -408,13 +410,13 @@ class OAuthAdminWebFlowTest {
                     CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP + INTERVAL '7' DAY
                 )
                 """).param("cid", manualClientId).param("res", RESOURCE_URI).update();
-        assertThat(oauthAdmin.listLiveFamilies()).extracting(f -> f.familyId()).contains("fam-web-1", "fam-web-2");
+        assertThat(oauthAdmin.listLiveFamilies()).extracting(OAuthTokenFamily::familyId).contains("fam-web-1", "fam-web-2");
 
         // Revoke single family
         owner.perform(owner.form("/oauth/grants/revoke", Form.of("familyId", "fam-web-1",
                         "returnTo", "/oauth?connections=all&limit=25"), csrf))
                 .andExpect(redirectedUrl("/oauth?connections=all&limit=25"));
-        assertThat(oauthAdmin.listLiveFamilies()).extracting(f -> f.familyId()).doesNotContain("fam-web-1");
+        assertThat(oauthAdmin.listLiveFamilies()).extracting(OAuthTokenFamily::familyId).doesNotContain("fam-web-1");
 
         // A revocation of the client needs its name typed again: another name, or none, revokes nothing
         for (String typed : new String[] {"Confidential", "confidential studio", ""}) {
@@ -424,13 +426,13 @@ class OAuthAdminWebFlowTest {
             assertThat(refusedPage).contains("id=\"modal-revoke-client\"").contains("data-open-on-load=\"true\"")
                     .contains("data-expected=\"Confidential Studio\"");
         }
-        assertThat(oauthAdmin.listLiveFamilies()).extracting(f -> f.familyId()).contains("fam-web-2");
+        assertThat(oauthAdmin.listLiveFamilies()).extracting(OAuthTokenFamily::familyId).contains("fam-web-2");
 
         // Revoke client -> cascades to fam-web-2 immediately
         owner.perform(owner.form("/oauth/clients/revoke", Form.of("clientId", manualClientId,
                         "confirmName", " Confidential Studio "), csrf))
                 .andExpect(redirectedUrl("/oauth?limit=50"));
-        assertThat(oauthAdmin.listLiveFamilies()).extracting(f -> f.familyId()).doesNotContain("fam-web-2");
+        assertThat(oauthAdmin.listLiveFamilies()).extracting(OAuthTokenFamily::familyId).doesNotContain("fam-web-2");
         assertThat(jdbc.sql("SELECT revocation_reason FROM oauth_token_family WHERE family_id = 'fam-web-2'")
                 .query(String.class).single()).isEqualTo("CLIENT_REVOKED");
     }
@@ -459,7 +461,7 @@ class OAuthAdminWebFlowTest {
             + "button, in English and Korean; revoking a family that is revoked already is refused (404 on the console "
             + "page) and writes no second audit row")
     void oaw16_consoleShowsFamilyIdsAndRefusesSecondRevoke() throws Exception {
-        String clientId = registerPublicClient("Family Id Client", CALLBACK_URI);
+        String clientId = registerPublicClient("Family Id Client");
         String familyId = UUID.randomUUID().toString();
         jdbc.sql("""
                 INSERT INTO oauth_token_family (
@@ -608,10 +610,11 @@ class OAuthAdminWebFlowTest {
         assertThat(malformedKo).contains("프래그먼트(#)가 없는 절대 https URI 또는 루프백 http URI여야 합니다");
     }
 
-    private String registerPublicClient(String name, String redirectUri) {
+    /** A public client named {@code name} that redirects to {@link #CALLBACK_URI}. */
+    private String registerPublicClient(String name) {
         DcrOutcome outcome = oauthAdmin.registerDynamicClient(new DcrRequest(
                 name,
-                List.of(redirectUri),
+                List.of(CALLBACK_URI),
                 List.of("authorization_code", "refresh_token"),
                 List.of("code"),
                 "none"), 100);

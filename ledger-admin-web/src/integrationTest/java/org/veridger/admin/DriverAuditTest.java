@@ -54,7 +54,7 @@ class DriverAuditTest {
     @DynamicPropertySource
     static void registrationFiles(DynamicPropertyRegistry registry) {
         registry.add("ledger.admin.driver-file", () -> DIRECTORY.resolve("jdbc-driver.yaml").toString());
-        registry.add("ledger.admin.driver-directory", () -> DRIVERS.toString());
+        registry.add("ledger.admin.driver-directory", DRIVERS::toString);
     }
 
     private static Path temporaryDirectory() {

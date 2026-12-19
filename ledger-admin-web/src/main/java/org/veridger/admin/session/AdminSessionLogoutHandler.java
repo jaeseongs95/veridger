@@ -5,6 +5,7 @@ package org.veridger.admin.session;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.web.authentication.logout.LogoutHandler;
@@ -26,7 +27,7 @@ public class AdminSessionLogoutHandler implements LogoutHandler {
     }
 
     @Override
-    public void logout(HttpServletRequest request, HttpServletResponse response, Authentication authentication) {
+    public void logout(HttpServletRequest request, HttpServletResponse response, @Nullable Authentication authentication) {
         AdminSessionService service = sessions.getIfAvailable();
         if (service != null) {
             HttpSession session = request.getSession(false);

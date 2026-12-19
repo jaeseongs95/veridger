@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.veridger.admin.web.FormErrors;
 import org.veridger.application.admin.CodeScreens;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
@@ -44,20 +45,22 @@ public class CodesController {
      * is left empty is ACTIVE. The direction is for a code of the group RELATION_KIND; left empty, a new code is CANONICAL and
      * an existing code keeps the direction it has.
      */
-    public record CodeForm(CodeGroup group, String code, String nameKo, String nameEn, String descriptionKo,
-            String descriptionEn, Integer sortOrder, CodeState state, CodeDirection direction,
-            String confirmReactivation, List<String> atrb, String confirmImpact) {
+    public record CodeForm(@Nullable CodeGroup group, @Nullable String code, @Nullable String nameKo,
+            @Nullable String nameEn, @Nullable String descriptionKo, @Nullable String descriptionEn,
+            @Nullable Integer sortOrder, @Nullable CodeState state, @Nullable CodeDirection direction,
+            @Nullable String confirmReactivation, @Nullable List<String> atrb, @Nullable String confirmImpact) {
 
         /** The form of a client that sends no attribute columns: the code keeps the values it has. */
-        public CodeForm(CodeGroup group, String code, String nameKo, String nameEn, String descriptionKo,
-                String descriptionEn, Integer sortOrder, CodeState state, CodeDirection direction,
-                String confirmReactivation) {
+        public CodeForm(@Nullable CodeGroup group, @Nullable String code, @Nullable String nameKo,
+                @Nullable String nameEn, @Nullable String descriptionKo, @Nullable String descriptionEn,
+                @Nullable Integer sortOrder, @Nullable CodeState state, @Nullable CodeDirection direction,
+                @Nullable String confirmReactivation) {
             this(group, code, nameKo, nameEn, descriptionKo, descriptionEn, sortOrder, state, direction,
                     confirmReactivation, null, null);
         }
 
         /** The value typed for one attribute column (1 .. 10), or null when the form sent none. */
-        public String attribute(int slot) {
+        public @Nullable String attribute(int slot) {
             return atrb == null || slot > atrb.size() ? null : atrb.get(slot - 1);
         }
 
@@ -77,7 +80,7 @@ public class CodesController {
             return confirmImpact != null && !confirmImpact.isBlank();
         }
 
-        private static String token(Token value) {
+        private static @Nullable String token(@Nullable Token value) {
             return value == null ? null : value.token();
         }
     }

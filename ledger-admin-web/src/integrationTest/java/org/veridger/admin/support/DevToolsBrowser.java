@@ -25,6 +25,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.node.ObjectNode;
@@ -123,8 +124,8 @@ public final class DevToolsBrowser implements AutoCloseable {
      * The browser writes the file after it has started, so it is read again until it holds both or the browser has ended.
      */
     private static List<String> activePort(Path file, CompletableFuture<Void> process) throws InterruptedException {
-        AtomicReference<List<String>> found = new AtomicReference<>();
-        AtomicReference<IOException> lastError = new AtomicReference<>();
+        AtomicReference<@Nullable List<String>> found = new AtomicReference<>();
+        AtomicReference<@Nullable IOException> lastError = new AtomicReference<>();
         Waits.until(START, () -> {
             if (process.isDone()) {
                 return true;
@@ -142,8 +143,9 @@ public final class DevToolsBrowser implements AutoCloseable {
             }
             return false;
         });
-        if (found.get() != null) {
-            return found.get();
+        List<String> lines = found.get();
+        if (lines != null) {
+            return lines;
         }
         process.join();
         throw new IllegalStateException("the browser wrote no DevTools port within " + START, lastError.get());
@@ -240,7 +242,7 @@ public final class DevToolsBrowser implements AutoCloseable {
 
     /** Opens the address and waits until the page has loaded and its fonts are ready. */
     public void open(String url) {
-        CompletableFuture<JsonNode> loaded = next("Page.loadEventFired");
+        CompletableFuture<JsonNode> loaded = nextLoad();
         call("Page.navigate", object().put("url", url));
         await(loaded);
         settle();
@@ -248,7 +250,7 @@ public final class DevToolsBrowser implements AutoCloseable {
 
     /** Reloads the current page and waits until load and layout settle. */
     public void reload() {
-        CompletableFuture<JsonNode> loaded = next("Page.loadEventFired");
+        CompletableFuture<JsonNode> loaded = nextLoad();
         call("Page.reload", JSON.createObjectNode());
         await(loaded);
         settle();
@@ -266,7 +268,7 @@ public final class DevToolsBrowser implements AutoCloseable {
 
     /** Runs a script that makes the page load another one (a form that is sent) and waits for that page. */
     public void submit(String script) {
-        CompletableFuture<JsonNode> loaded = next("Page.loadEventFired");
+        CompletableFuture<JsonNode> loaded = nextLoad();
         evaluate(script);
         await(loaded);
         settle();
@@ -320,7 +322,7 @@ public final class DevToolsBrowser implements AutoCloseable {
         flushEvents();
         List<String> combined = new ArrayList<>();
         JsonNode pageEvents = evaluate("Array.isArray(window.__veridgerCspViolations) ? window.__veridgerCspViolations : []");
-        if (pageEvents != null && pageEvents.isArray()) {
+        if (pageEvents.isArray()) {
             for (JsonNode item : pageEvents) {
                 combined.add("dom: " + item.asString());
             }
@@ -389,9 +391,10 @@ public final class DevToolsBrowser implements AutoCloseable {
         return JSON.createObjectNode();
     }
 
-    private CompletableFuture<JsonNode> next(String event) {
+    /** Completes with the next {@code Page.loadEventFired} event. */
+    private CompletableFuture<JsonNode> nextLoad() {
         CompletableFuture<JsonNode> future = new CompletableFuture<>();
-        events.put(event, future);
+        events.put("Page.loadEventFired", future);
         return future;
     }
 
@@ -449,7 +452,7 @@ public final class DevToolsBrowser implements AutoCloseable {
         private final StringBuilder text = new StringBuilder();
 
         @Override
-        public CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
+        public @Nullable CompletionStage<?> onText(WebSocket webSocket, CharSequence data, boolean last) {
             text.append(data);
             if (last) {
                 JsonNode message = JSON.readTree(text.toString());

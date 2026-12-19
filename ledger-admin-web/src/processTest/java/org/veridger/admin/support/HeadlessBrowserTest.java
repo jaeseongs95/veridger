@@ -23,6 +23,7 @@ import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -58,7 +59,7 @@ class HeadlessBrowserTest {
         String first = hostCandidates.getFirst();
         String second = hostCandidates.get(1);
         assertThat(HeadlessBrowser.choose(List.of(first, second), candidate -> candidate.equals(second))).contains(second);
-        assertThat(HeadlessBrowser.choose(hostCandidates, candidate -> false)).isEmpty();
+        assertThat(HeadlessBrowser.choose(hostCandidates, _ -> false)).isEmpty();
     }
 
     @Test
@@ -66,7 +67,7 @@ class HeadlessBrowserTest {
     void awm17_aPathThatIsNotAbsoluteIsRefused() {
         assertThat(COMMON_REFUSED).allSatisfy(candidate -> {
             assertThat(HeadlessBrowser.isAbsoluteLocalPath(candidate)).as(candidate).isFalse();
-            assertThatThrownBy(() -> HeadlessBrowser.choose(List.of(candidate), any -> true))
+            assertThatThrownBy(() -> HeadlessBrowser.choose(List.of(candidate), _ -> true))
                     .as(candidate).isInstanceOf(IllegalArgumentException.class);
         });
     }
@@ -76,7 +77,7 @@ class HeadlessBrowserTest {
             + "its tree is alive and its profile is removed")
     void awm18_aTimeOutLeavesNoProcessAndNoProfile() throws Exception {
         Path profile = profile();
-        AtomicReference<Throwable> failure = new AtomicReference<>();
+        AtomicReference<@Nullable Throwable> failure = new AtomicReference<>();
         Set<ProcessHandle> before = descendants();
         Instant start = Instant.now();
         Thread runner = runner(profile, Duration.ofSeconds(3), failure);
@@ -95,7 +96,7 @@ class HeadlessBrowserTest {
             + "browser is alive and its profile is removed")
     void awm18_anInterruptionLeavesNoProcessAndNoProfile() throws Exception {
         Path profile = profile();
-        AtomicReference<Throwable> failure = new AtomicReference<>();
+        AtomicReference<@Nullable Throwable> failure = new AtomicReference<>();
         Set<ProcessHandle> before = descendants();
         Instant start = Instant.now();
         Thread runner = runner(profile, Duration.ofSeconds(120), failure);
@@ -119,7 +120,7 @@ class HeadlessBrowserTest {
         assumeTrue(HostShells.hasCmdExe() && anOpenFileCannotBeDeleted(),
                 "needs cmd.exe and mandatory open-file delete locks");
         Path profile = profile();
-        AtomicReference<Throwable> failure = new AtomicReference<>();
+        AtomicReference<@Nullable Throwable> failure = new AtomicReference<>();
         Set<ProcessHandle> before = descendants();
         Instant start = Instant.now();
         // Until it is stopped (bounded to 30 iterations with a 1-second ping interval via -n 2 so the loop never
@@ -129,7 +130,7 @@ class HeadlessBrowserTest {
                 "start", "/b", systemTool("PING.EXE"), "-n", "60", "127.0.0.1", "&", systemTool("PING.EXE"), "-n", "2",
                 "127.0.0.1", "1>nul", ")");
         Thread runner = runner(command, profile, Duration.ofSeconds(120), failure);
-        awaitChildren(runner, before, 5, failure);
+        awaitChildren(runner, before, failure);
         runner.interrupt();
         runner.join(TimeUnit.SECONDS.toMillis(90));
 
@@ -156,9 +157,9 @@ class HeadlessBrowserTest {
             assertThat(started).as("with %s only", starter.getFirst()).startsWith(starter.toArray(String[]::new))
                     .endsWith(command.toArray(String[]::new)).hasSize(starter.size() + command.size());
         }
-        assertThat(HeadlessBrowser.inGroupOfItsOwn(command, candidate -> true)).startsWith("/usr/bin/setsid", "--",
+        assertThat(HeadlessBrowser.inGroupOfItsOwn(command, _ -> true)).startsWith("/usr/bin/setsid", "--",
                 "/usr/bin/chromium");
-        assertThatThrownBy(() -> HeadlessBrowser.inGroupOfItsOwn(command, candidate -> false))
+        assertThatThrownBy(() -> HeadlessBrowser.inGroupOfItsOwn(command, _ -> false))
                 .isInstanceOf(AssertionError.class).hasMessageContaining("setsid").hasMessageContaining("perl");
     }
 
@@ -178,7 +179,7 @@ class HeadlessBrowserTest {
         Path profile = profile();
         Path group = dir.resolve("group.txt");
         Path orphans = dir.resolve("orphans.txt");
-        AtomicReference<Throwable> failure = new AtomicReference<>();
+        AtomicReference<@Nullable Throwable> failure = new AtomicReference<>();
         Instant start = Instant.now();
         // The shell writes its id, then, until it is stopped, starts a subshell that starts a sleep in the background, writes
         // the id of the sleep and ends: the sleep has lost its parent at once.
@@ -196,7 +197,7 @@ class HeadlessBrowserTest {
         runner.start();
         Set<Long> seen = new HashSet<>();
         try {
-            long shell = awaitOrphans(runner, group, orphans, 5, seen, failure);
+            long shell = awaitOrphans(runner, group, orphans, seen, failure);
             runner.interrupt();
             runner.join(TimeUnit.SECONDS.toMillis(90));
 
@@ -215,11 +216,11 @@ class HeadlessBrowserTest {
     }
 
     /**
-     * Waits until the stand-in of FUP-03 has written its id and the ids of at least {@code count} live helpers that are no
+     * Waits until the stand-in of FUP-03 has written its id and the ids of at least {@link #STAND_IN_CHILDREN} live helpers that are no
      * longer its children; answers the id of the shell, the id of its process group.
      */
-    private static long awaitOrphans(Thread runner, Path group, Path orphans, int count, Set<Long> seen,
-            AtomicReference<Throwable> failure) throws Exception {
+    private static long awaitOrphans(Thread runner, Path group, Path orphans, Set<Long> seen,
+            AtomicReference<@Nullable Throwable> failure) throws Exception {
         AtomicLong found = new AtomicLong(-1);
         Waits.until(Duration.ofSeconds(30), () -> {
             if (!runner.isAlive()) {
@@ -233,7 +234,7 @@ class HeadlessBrowserTest {
                 long lost = helpers.stream().map(ProcessHandle::of).flatMap(Optional::stream)
                         .filter(ProcessHandle::isAlive)
                         .filter(handle -> handle.parent().map(parent -> parent.pid() != id).orElse(true)).count();
-                if (lost >= count) {
+                if (lost >= STAND_IN_CHILDREN) {
                     found.set(id);
                     return true;
                 }
@@ -243,7 +244,7 @@ class HeadlessBrowserTest {
         if (found.get() >= 0) {
             return found.get();
         }
-        throw new AssertionError("the stand-in did not start " + count + " helpers that lost their parent: " + seen,
+        throw new AssertionError("the stand-in did not start " + STAND_IN_CHILDREN + " helpers that lost their parent: " + seen,
                 failure.get());
     }
 
@@ -308,14 +309,14 @@ class HeadlessBrowserTest {
     }
 
     /** Runs a stand-in for the browser: a shell that starts a child which lives for a minute. */
-    private Thread runner(Path profile, Duration timeout, AtomicReference<Throwable> failure) {
+    private Thread runner(Path profile, Duration timeout, AtomicReference<@Nullable Throwable> failure) {
         List<String> command = HostShells.hasCmdExe()
                 ? List.of(systemTool("cmd.exe"), "/d", "/c", systemTool("PING.EXE"), "-n", "60", "127.0.0.1")
                 : List.of("/bin/sh", "-c", "sleep 60; true");
         return runner(command, profile, timeout, failure);
     }
 
-    private Thread runner(List<String> command, Path profile, Duration timeout, AtomicReference<Throwable> failure) {
+    private Thread runner(List<String> command, Path profile, Duration timeout, AtomicReference<@Nullable Throwable> failure) {
         Thread runner = new Thread(() -> {
             try {
                 HeadlessBrowser.run(command, dir.resolve("out.txt"), dir.resolve("err.txt"), profile, timeout);
@@ -349,8 +350,11 @@ class HeadlessBrowserTest {
         throw new AssertionError("the stand-in and its child did not start: " + tree);
     }
 
-    /** Waits until the shell of the run has started at least {@code count} of its programs. */
-    private static void awaitChildren(Thread runner, Set<ProcessHandle> before, int count, AtomicReference<Throwable> failure)
+    /** The programs that the stand-in shell starts. */
+    private static final int STAND_IN_CHILDREN = 5;
+
+    /** Waits until the shell of the run has started at least {@link #STAND_IN_CHILDREN} of its programs. */
+    private static void awaitChildren(Thread runner, Set<ProcessHandle> before, AtomicReference<@Nullable Throwable> failure)
             throws InterruptedException {
         Set<String> seen = new HashSet<>();
         AtomicBoolean enough = new AtomicBoolean();
@@ -361,24 +365,25 @@ class HeadlessBrowserTest {
             Set<ProcessHandle> started = descendants().stream().filter(handle -> !before.contains(handle))
                     .collect(Collectors.toSet());
             started.forEach(handle -> seen.add(handle.pid() + " " + handle.info().command().orElse("?")));
-            enough.set(started.stream().filter(HeadlessBrowserTest::isStandInChild).count() >= count);
+            enough.set(started.stream().filter(HeadlessBrowserTest::isStandInChild).count() >= STAND_IN_CHILDREN);
             return enough.get();
         });
         if (enough.get()) {
             return;
         }
-        throw new AssertionError("the stand-in did not start " + count + " children: " + seen, failure.get());
+        throw new AssertionError("the stand-in did not start " + STAND_IN_CHILDREN + " children: " + seen, failure.get());
     }
 
     /** Whether the process runs the program the shell of the stand-in starts (not the shell, not a console host). */
     private static boolean isStandInChild(ProcessHandle handle) {
         ProcessHandle.Info info = handle.info();
-        return isStandInChild(HostShells.hasCmdExe(), info.command(), info.arguments(), info.commandLine());
+        return isStandInChild(HostShells.hasCmdExe(), info.command().orElse(null), info.arguments().orElse(null),
+                info.commandLine().orElse(null));
     }
 
-    static boolean isStandInChild(boolean windows, Optional<String> command, Optional<String[]> arguments,
-            Optional<String> commandLine) {
-        String lowerCommand = command.map(c -> c.toLowerCase(Locale.ROOT)).orElse("");
+    static boolean isStandInChild(boolean windows, @Nullable String command, String @Nullable [] arguments,
+            @Nullable String commandLine) {
+        String lowerCommand = command == null ? "" : command.toLowerCase(Locale.ROOT);
         if (windows) {
             return lowerCommand.endsWith("\\ping.exe");
         }
@@ -389,32 +394,32 @@ class HeadlessBrowserTest {
         // or /bin/coreutils and omits argv[0] from arguments(): `/bin/sleep 60` reports arguments=["60"], whereas
         // `/bin/sh -c "sleep 60"` reports arguments=["-c", "sleep 60"]. Match only the sleep duration invocation and never a `-c` shell.
         if (lowerCommand.endsWith("/busybox") || lowerCommand.endsWith("/coreutils")) {
-            if (arguments.isPresent()) {
-                String[] args = arguments.orElseThrow();
-                return (args.length == 1 && isSleepDuration(args[0]))
-                        || (args.length == 2 && ("sleep".equals(args[0]) || "--coreutils-prog=sleep".equals(args[0]))
-                                && isSleepDuration(args[1]));
+            if (arguments != null) {
+                return (arguments.length == 1 && isSleepDuration(arguments[0]))
+                        || (arguments.length == 2 && ("sleep".equals(arguments[0])
+                                || "--coreutils-prog=sleep".equals(arguments[0])) && isSleepDuration(arguments[1]));
             }
-            return commandLine.map(line -> {
-                String[] tokens = line.strip().split("\\s+");
-                if (tokens.length == 2) {
-                    String head = tokens[0].toLowerCase(Locale.ROOT);
-                    return ("sleep".equals(head) || head.endsWith("/sleep") || head.endsWith("/busybox")
-                            || head.endsWith("/coreutils"))
-                            && isSleepDuration(tokens[1]);
-                }
-                return tokens.length == 3
-                        && (tokens[0].toLowerCase(Locale.ROOT).endsWith("/busybox")
-                                || tokens[0].toLowerCase(Locale.ROOT).endsWith("/coreutils"))
-                        && ("sleep".equals(tokens[1]) || "--coreutils-prog=sleep".equals(tokens[1]))
-                        && isSleepDuration(tokens[2]);
-            }).orElse(false);
+            if (commandLine == null) {
+                return false;
+            }
+            String[] tokens = commandLine.strip().split("\\s+");
+            if (tokens.length == 2) {
+                String head = tokens[0].toLowerCase(Locale.ROOT);
+                return ("sleep".equals(head) || head.endsWith("/sleep") || head.endsWith("/busybox")
+                        || head.endsWith("/coreutils"))
+                        && isSleepDuration(tokens[1]);
+            }
+            return tokens.length == 3
+                    && (tokens[0].toLowerCase(Locale.ROOT).endsWith("/busybox")
+                            || tokens[0].toLowerCase(Locale.ROOT).endsWith("/coreutils"))
+                    && ("sleep".equals(tokens[1]) || "--coreutils-prog=sleep".equals(tokens[1]))
+                    && isSleepDuration(tokens[2]);
         }
         return false;
     }
 
     private static boolean isSleepDuration(String arg) {
-        if (arg == null || arg.isEmpty()) {
+        if (arg.isEmpty()) {
             return false;
         }
         boolean hasDigit = false;
@@ -435,31 +440,31 @@ class HeadlessBrowserTest {
     @Test
     @DisplayName("isStandInChild matches standalone sleep, BusyBox sleep on Alpine, and Windows ping.exe while ignoring shells")
     void isStandInChildMatchesBusyBoxSleepAndIgnoresShell() {
-        assertThat(isStandInChild(false, Optional.of("/usr/bin/sleep"), Optional.empty(), Optional.empty())).isTrue();
-        assertThat(isStandInChild(false, Optional.of("/bin/busybox"), Optional.of(new String[] {"60"}),
-                Optional.of("/bin/busybox 60"))).isTrue();
-        assertThat(isStandInChild(false, Optional.of("/bin/busybox"), Optional.of(new String[] {"sleep", "60"}),
-                Optional.empty())).isTrue();
-        assertThat(isStandInChild(false, Optional.of("/bin/busybox"), Optional.empty(),
-                Optional.of("/bin/sleep 60"))).isTrue();
-        assertThat(isStandInChild(false, Optional.of("/bin/busybox"), Optional.empty(),
-                Optional.of("/bin/busybox 60"))).isTrue();
-        assertThat(isStandInChild(false, Optional.of("/bin/coreutils"), Optional.of(new String[] {"60"}),
-                Optional.of("/bin/coreutils 60"))).isTrue();
-        assertThat(isStandInChild(false, Optional.of("/bin/coreutils"),
-                Optional.of(new String[] {"--coreutils-prog=sleep", "60"}), Optional.empty())).isTrue();
-        assertThat(isStandInChild(false, Optional.of("/bin/coreutils"), Optional.empty(),
-                Optional.of("/bin/coreutils 60"))).isTrue();
-        assertThat(isStandInChild(false, Optional.of("/bin/busybox"),
-                Optional.of(new String[] {"-c", "/bin/sleep 60"}),
-                Optional.of("/bin/busybox -c /bin/sleep 60"))).isFalse();
-        assertThat(isStandInChild(false, Optional.of("/bin/busybox"), Optional.of(new String[] {"sh", "-c", "sleep 60"}),
-                Optional.of("/bin/sh -c sleep 60"))).isFalse();
-        assertThat(isStandInChild(false, Optional.of("/bin/sh"), Optional.empty(), Optional.empty())).isFalse();
-        assertThat(isStandInChild(true, Optional.of("C:\\Windows\\System32\\PING.EXE"), Optional.empty(),
-                Optional.empty())).isTrue();
-        assertThat(isStandInChild(true, Optional.of("C:\\Windows\\System32\\cmd.exe"), Optional.empty(),
-                Optional.empty())).isFalse();
+        assertThat(isStandInChild(false, "/usr/bin/sleep", null, null)).isTrue();
+        assertThat(isStandInChild(false, "/bin/busybox", new String[] {"60"},
+                "/bin/busybox 60")).isTrue();
+        assertThat(isStandInChild(false, "/bin/busybox", new String[] {"sleep", "60"},
+                null)).isTrue();
+        assertThat(isStandInChild(false, "/bin/busybox", null,
+                "/bin/sleep 60")).isTrue();
+        assertThat(isStandInChild(false, "/bin/busybox", null,
+                "/bin/busybox 60")).isTrue();
+        assertThat(isStandInChild(false, "/bin/coreutils", new String[] {"60"},
+                "/bin/coreutils 60")).isTrue();
+        assertThat(isStandInChild(false, "/bin/coreutils",
+                new String[] {"--coreutils-prog=sleep", "60"}, null)).isTrue();
+        assertThat(isStandInChild(false, "/bin/coreutils", null,
+                "/bin/coreutils 60")).isTrue();
+        assertThat(isStandInChild(false, "/bin/busybox",
+                new String[] {"-c", "/bin/sleep 60"},
+                "/bin/busybox -c /bin/sleep 60")).isFalse();
+        assertThat(isStandInChild(false, "/bin/busybox", new String[] {"sh", "-c", "sleep 60"},
+                "/bin/sh -c sleep 60")).isFalse();
+        assertThat(isStandInChild(false, "/bin/sh", null, null)).isFalse();
+        assertThat(isStandInChild(true, "C:\\Windows\\System32\\PING.EXE", null,
+                null)).isTrue();
+        assertThat(isStandInChild(true, "C:\\Windows\\System32\\cmd.exe", null,
+                null)).isFalse();
     }
 
     @Test
@@ -473,7 +478,6 @@ class HeadlessBrowserTest {
         assertThat(HeadlessBrowser.isZombieOrDeadStat("1234 (chrome) R 1 1234")).isFalse();
         assertThat(HeadlessBrowser.isZombieOrDeadStat("1234 (chrome) D 1 1234")).isFalse();
         assertThat(HeadlessBrowser.isZombieOrDeadStat("1234 (chrome) T 1 1234")).isFalse();
-        assertThat(HeadlessBrowser.isZombieOrDeadStat(null)).isFalse();
         assertThat(HeadlessBrowser.isZombieOrDeadStat("")).isFalse();
         assertThat(HeadlessBrowser.isZombieOrDeadStat("1234 (unclosed")).isFalse();
         assertThat(HeadlessBrowser.isZombieOrDeadStat("1234 (trailing-only)   ")).isFalse();
@@ -519,7 +523,7 @@ class HeadlessBrowserTest {
     private static void assertReleased(Instant start, Path... files) throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
         for (Path file : files) {
-            AtomicReference<IOException> lastHold = new AtomicReference<>();
+            AtomicReference<@Nullable IOException> lastHold = new AtomicReference<>();
             boolean deleted = Waits.until(Duration.ofNanos(Math.max(0, deadline - System.nanoTime())), () -> {
                 try {
                     Files.deleteIfExists(file);

@@ -61,13 +61,17 @@ public final class EnrollmentTokenService implements OneTimeTokenService {
             Thread.currentThread().interrupt();
             throw new AdminAuthenticationException(AdminCode.TOO_MANY_AUTH_FAILURES, interrupted);
         }
+        String code = authenticationToken.getTokenValue();
+        if (code == null) {
+            throw new AdminAuthenticationException(AdminCode.PASSKEY_CODE_INVALID);
+        }
         try {
-            passkeys.spendCode(authenticationToken.getTokenValue());
+            passkeys.spendCode(code);
         } catch (AdminException refused) {
             throw new AdminAuthenticationException(AdminCode.PASSKEY_CODE_INVALID, refused);
         }
         attempts.succeeded();
-        return new DefaultOneTimeToken(authenticationToken.getTokenValue(), OwnerAccounts.ENROLL,
+        return new DefaultOneTimeToken(code, OwnerAccounts.ENROLL,
                 clock.instant().plus(Duration.ofSeconds(1)));
     }
 }

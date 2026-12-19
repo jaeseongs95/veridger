@@ -101,7 +101,7 @@ public final class AdminTokenProvider implements AuthenticationProvider {
      */
     public boolean verifyOwnerToken(String rawToken) {
         slowDown(attempts.admit());
-        if (rawToken == null || rawToken.isBlank()) {
+        if (rawToken.isBlank()) {
             return false;
         }
         byte[] presented = digest(rawToken);

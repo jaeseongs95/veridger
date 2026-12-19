@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.veridger.admin.web.QueryFlags;
 import org.veridger.domain.model.OwnerPasskey;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
@@ -26,34 +27,17 @@ public class PasskeyPages {
     }
 
     Map<String, Object> model(List<OwnerPasskey> live, Authentication authentication, HttpServletRequest request) {
-        return model(live, authentication, hasQueryFlag(request, "success") ? "1" : null);
+        return model(live, authentication, QueryFlags.has(request, "success"));
     }
 
-    Map<String, Object> model(List<OwnerPasskey> live, Authentication authentication, String success) {
+    Map<String, Object> model(List<OwnerPasskey> live, Authentication authentication, boolean registered) {
         Map<String, Object> model = new LinkedHashMap<>();
         model.put("passkeys", live);
         model.put("registrationOpen", live.isEmpty());
         model.put("enrolling", authentication.getAuthorities().stream()
                 .anyMatch(granted -> Objects.equals(OwnerAccounts.ENROLL_AUTHORITY, granted.getAuthority())));
         model.put("rpId", party.rpId());
-        model.put("registered", success != null);
+        model.put("registered", registered);
         return model;
-    }
-
-    private static boolean hasQueryFlag(HttpServletRequest request, String name) {
-        if (request.getParameterMap().containsKey(name)) {
-            return true;
-        }
-        String qs = request.getQueryString();
-        if (qs == null || qs.isEmpty()) {
-            return false;
-        }
-        for (String part : qs.split("&")) {
-            int eq = part.indexOf('=');
-            if (Objects.equals(name, eq >= 0 ? part.substring(0, eq) : part)) {
-                return true;
-            }
-        }
-        return false;
     }
 }

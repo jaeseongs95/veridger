@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.springframework.util.StringUtils;
 import org.veridger.application.admin.GrantScreens;
 import org.veridger.application.admin.SessionListSort;
@@ -21,8 +22,8 @@ import org.veridger.application.admin.SessionListStatus;
  * alias order), {@code limit}, {@code cursor} and {@code back} (the page, see {@link Paging}) and {@code session} (the author of
  * the selected session). Blank values are absent.
  */
-public record GrantsFilter(String q, String host, String project, List<String> scope, String status, String sort,
-        Integer limit, String cursor, String back, String session) {
+public record GrantsFilter(@Nullable String q, @Nullable String host, @Nullable String project, @Nullable List<String> scope, @Nullable String status, @Nullable String sort,
+        @Nullable Integer limit, @Nullable String cursor, @Nullable String back, @Nullable String session) {
 
     /** The path of the list. */
     static final String PATH = "/grants";
@@ -38,11 +39,11 @@ public record GrantsFilter(String q, String host, String project, List<String> s
      * The page of the list a form goes back to: the address the form carried when it is a page of the list
      * ({@link ReturnTo#parameters}), else the list without a narrowing.
      */
-    static GrantsFilter returnedTo(String returnTo) {
+    static GrantsFilter returnedTo(@Nullable String returnTo) {
         return ReturnTo.parameters(returnTo, PATH, PARAMETERS).map(parameters -> new GrantsFilter(
                 ReturnTo.first(parameters, "q"), ReturnTo.first(parameters, "host"), ReturnTo.first(parameters, "project"),
                 parameters.get("scope"), ReturnTo.first(parameters, "status"), ReturnTo.first(parameters, "sort"),
-                ReturnTo.number(parameters, "limit"), ReturnTo.first(parameters, "cursor"),
+                ReturnTo.limit(parameters), ReturnTo.first(parameters, "cursor"),
                 ReturnTo.first(parameters, "back"), ReturnTo.first(parameters, "session"))).orElse(NONE);
     }
 
@@ -63,7 +64,7 @@ public record GrantsFilter(String q, String host, String project, List<String> s
     }
 
     /** The selected session, or null. */
-    public String selected() {
+    public @Nullable String selected() {
         return StringUtils.hasText(session) ? session : null;
     }
 
@@ -76,7 +77,7 @@ public record GrantsFilter(String q, String host, String project, List<String> s
     /** How many narrowings are set (search, host, project, permissions, status): the count on the folded filters. */
     public int narrowingCount() {
         int count = 0;
-        for (String value : new String[] {q, host, project}) {
+        for (String value : Arrays.asList(q, host, project)) {
             count += StringUtils.hasText(value) ? 1 : 0;
         }
         count += scopeTokens().isEmpty() ? 0 : 1;
@@ -85,15 +86,15 @@ public record GrantsFilter(String q, String host, String project, List<String> s
     }
 
     /** The narrowing and the order as the parameters of the links to the other pages, with the selected session. */
-    Map<String, String> parameters() {
-        Map<String, String> parameters = listParameters();
+    Map<String, @Nullable String> parameters() {
+        Map<String, @Nullable String> parameters = listParameters();
         parameters.put("session", selected());
         return parameters;
     }
 
     /** The narrowing and the order without the page and the selection. */
-    private Map<String, String> listParameters() {
-        Map<String, String> parameters = new LinkedHashMap<>();
+    private Map<String, @Nullable String> listParameters() {
+        Map<String, @Nullable String> parameters = new LinkedHashMap<>();
         parameters.put("q", q);
         parameters.put("host", host);
         parameters.put("project", project);
@@ -104,16 +105,16 @@ public record GrantsFilter(String q, String host, String project, List<String> s
     }
 
     /** The same page of the list with {@code author} selected (none when null). */
-    public GrantsFilter selecting(String author) {
+    public GrantsFilter selecting(@Nullable String author) {
         return new GrantsFilter(q, host, project, scope, status, sort, limit, cursor, back, author);
     }
 
     /**
-     * The first page of the whole list in the same order with only this status ({@code null} or {@link SessionListStatus#ANY}:
+     * The first page of the whole list in the same order with only this status ({@link SessionListStatus#ANY}:
      * any), without another narrowing and without a selection: where a count of the summary of the whole list leads.
      */
     public GrantsFilter allWithStatus(SessionListStatus wanted) {
-        String token = wanted == null || wanted == SessionListStatus.ANY ? null : lower(wanted);
+        String token = wanted == SessionListStatus.ANY ? null : lower(wanted);
         return new GrantsFilter(null, null, null, null, token, sort, limit, null, null, null);
     }
 
@@ -126,11 +127,11 @@ public record GrantsFilter(String q, String host, String project, List<String> s
         return value.name().toLowerCase(Locale.ROOT);
     }
 
-    private static String blankless(String value) {
+    private static @Nullable String blankless(@Nullable String value) {
         return StringUtils.hasText(value) ? value : null;
     }
 
-    private static <E extends Enum<E>> E enumOf(Class<E> type, String value, E fallback) {
+    private static <E extends Enum<E>> E enumOf(Class<E> type, @Nullable String value, E fallback) {
         if (!StringUtils.hasText(value)) {
             return fallback;
         }

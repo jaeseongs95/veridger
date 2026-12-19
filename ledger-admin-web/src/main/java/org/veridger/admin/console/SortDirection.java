@@ -6,6 +6,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 
 /** Closed set of sort directions accepted on admin console list screens. */
 public enum SortDirection {
@@ -45,7 +46,7 @@ public enum SortDirection {
     }
 
     /** Resolves a query token without string switch bytecode. */
-    public static Optional<SortDirection> fromWireValue(String value) {
+    public static Optional<SortDirection> fromWireValue(@Nullable String value) {
         if (value == null) {
             return Optional.empty();
         }

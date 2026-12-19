@@ -2,6 +2,8 @@
 
 package org.veridger.admin.support;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.InetAddress;
@@ -16,6 +18,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Plain HTTP to the running admin (the JDK {@code HttpClient}, redirects not followed, cookies kept by the test) for the
@@ -25,7 +28,7 @@ import java.util.regex.Pattern;
 public final class RealHttp {
 
     private static final Pattern CSRF_FIELD = Pattern.compile("name=\"_csrf\" value=\"([^\"]+)\"");
-    private static final HttpClient DEFAULT_CLIENT = newClient(null);
+    private static final HttpClient DEFAULT_CLIENT = clientBuilder().build();
     private static final ConcurrentMap<InetAddress, HttpClient> BOUND_CLIENTS = new ConcurrentHashMap<>();
     public static final String SESSION_COOKIE = "LEDGER_ADMIN_SESSION";
 
@@ -66,15 +69,18 @@ public final class RealHttp {
      * @param from the local address the requests are sent from (the peer address the server sees); null: the system
      *             chooses (127.0.0.1 for a request to 127.0.0.1)
      */
-    public RealHttp(int port, InetAddress from) {
+    public RealHttp(int port, @Nullable InetAddress from) {
         this.port = port;
         this.client = from == null ? DEFAULT_CLIENT : BOUND_CLIENTS.computeIfAbsent(from, RealHttp::newClient);
     }
 
     private static HttpClient newClient(InetAddress from) {
-        HttpClient.Builder builder = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
+        return clientBuilder().localAddress(from).build();
+    }
+
+    private static HttpClient.Builder clientBuilder() {
+        return HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
                 .followRedirects(HttpClient.Redirect.NEVER).connectTimeout(Duration.ofSeconds(10));
-        return (from == null ? builder : builder.localAddress(from)).build();
     }
 
     public int port() {
@@ -121,6 +127,20 @@ public final class RealHttp {
     /** A cookie header for a session id. */
     public static String cookie(String sessionId) {
         return SESSION_COOKIE + "=" + sessionId;
+    }
+
+    /**
+     * Asserts that the sign-in {@code login}, sent with the session {@code before}, gave a new session id (fixation): it
+     * redirects, its cookie is HttpOnly and SameSite=Strict, the new id is a session and the old one is not any more.
+     */
+    public void assertSessionRenewed(Reply login, String before) {
+        String after = login.sessionId().orElseThrow();
+        assertThat(login.status()).isEqualTo(302);
+        assertThat(after).isNotEqualTo(before);
+        assertThat(login.sessionCookieLine().orElseThrow()).contains("HttpOnly").contains("SameSite=Strict");
+        assertThat(get("/api/session", "Cookie", cookie(after), "Accept", "application/json").status()).isEqualTo(200);
+        assertThat(get("/api/session", "Cookie", cookie(before), "Accept", "application/json").status())
+                .as("the session id from before the sign-in is not a session any more").isEqualTo(401);
     }
 
     /**

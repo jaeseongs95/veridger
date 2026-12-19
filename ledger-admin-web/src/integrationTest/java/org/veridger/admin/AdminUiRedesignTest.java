@@ -9,9 +9,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.web.servlet.MvcResult;
 import org.veridger.admin.console.Paging;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
@@ -92,20 +94,20 @@ class AdminUiRedesignTest {
                 .andExpect(status().isOk()).andReturn();
         assertThat(first.getResponse().getContentAsString()).contains(early, "aria-sort=\"ascending\"")
                 .doesNotContain(late, nextDay);
-        Paging paging = (Paging) first.getModelAndView().getModel().get("paging");
+        Paging paging = pagingOf(first);
         assertThat(paging.nextHref()).contains("dateField=updated", "dateFrom=2026-09-01", "dateTo=2026-09-01",
                 "sort=updated", "direction=asc", "dateZone=Asia/Seoul");
-        var second = browser.perform(browser.get(paging.nextHref())).andExpect(status().isOk()).andReturn();
+        var second = browser.perform(browser.get(Objects.requireNonNull(paging.nextHref()))).andExpect(status().isOk()).andReturn();
         assertThat(second.getResponse().getContentAsString()).contains(late).doesNotContain(early, nextDay);
-        assertThat(((Paging) second.getModelAndView().getModel().get("paging")).hasNext()).isFalse();
+        assertThat(pagingOf(second).hasNext()).isFalse();
 
         var history = browser.perform(browser.get("/history").param("project", project.project())
                 .param("dateFrom", "2026-09-01").param("dateTo", "2026-09-01").param("dateZone", "Asia/Seoul")
                 .param("sort", "created").param("direction", "asc").param("limit", "1"))
                 .andExpect(status().isOk()).andReturn();
         assertThat(history.getResponse().getContentAsString()).contains(early).doesNotContain(late, nextDay);
-        Paging historyPaging = (Paging) history.getModelAndView().getModel().get("paging");
-        String nextHistory = browser.perform(browser.get(historyPaging.nextHref())).andExpect(status().isOk())
+        Paging historyPaging = pagingOf(history);
+        String nextHistory = browser.perform(browser.get(Objects.requireNonNull(historyPaging.nextHref()))).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(nextHistory).contains(late).doesNotContain(early, nextDay);
     }
@@ -565,5 +567,10 @@ class AdminUiRedesignTest {
         String projectsHtml = browser.perform(browser.get("/projects")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(projectsHtml).contains(secondary.project());
+    }
+
+    /** The paging that the page of {@code result} rendered. */
+    private static Paging pagingOf(MvcResult result) {
+        return (Paging) Objects.requireNonNull(result.getModelAndView()).getModel().get("paging");
     }
 }

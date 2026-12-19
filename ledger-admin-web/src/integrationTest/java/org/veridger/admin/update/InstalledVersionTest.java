@@ -10,6 +10,7 @@ import java.time.Clock;
 import java.util.List;
 import java.util.Properties;
 import java.util.concurrent.Executor;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.info.BuildProperties;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -73,7 +74,7 @@ class InstalledVersionTest {
         });
     }
 
-    private ApplicationContextRunner context(boolean enabled, ReleaseClient releases) {
+    private ApplicationContextRunner context(boolean enabled, @Nullable ReleaseClient releases) {
         var properties = mock(LedgerAdminProperties.class);
         var update = mock(LedgerAdminProperties.Update.class);
         when(properties.update()).thenReturn(update);

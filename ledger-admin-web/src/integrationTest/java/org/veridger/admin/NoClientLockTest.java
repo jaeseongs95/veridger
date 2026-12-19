@@ -14,7 +14,6 @@ import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.EnrolmentCodes;
-import org.veridger.testing.TestOwners;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -45,8 +44,9 @@ class NoClientLockTest {
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + token));
     }
 
-    private void fail(Browser browser, int times) throws Exception {
-        for (int i = 0; i < times; i++) {
+    /** {@link #MANY} wrong bearer tokens, each answered 401 UNAUTHORIZED. */
+    private void failMany(Browser browser) throws Exception {
+        for (int i = 0; i < MANY; i++) {
             bearer(browser, WRONG).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
         }
     }
@@ -56,9 +56,9 @@ class NoClientLockTest {
     void lgn001_theRightTokenAlwaysPasses() throws Exception {
         Browser browser = new Browser(mvc);
 
-        fail(browser, MANY);
+        failMany(browser);
         bearer(browser, AdminTestSettings.TOKEN).andExpect(status().isOk());
-        fail(browser, MANY);
+        failMany(browser);
         bearer(browser, AdminTestSettings.TOKEN).andExpect(status().isOk());
     }
 
@@ -66,7 +66,7 @@ class NoClientLockTest {
     @DisplayName("LGN-001: the wrong tokens of one address do not touch another address, and a wrong token after the right one is 401 again")
     void lgn001_noAddressIsInvolved() throws Exception {
         Browser attacker = new Browser(mvc);
-        fail(attacker, MANY);
+        failMany(attacker);
 
         bearer(new Browser(mvc), AdminTestSettings.TOKEN).andExpect(status().isOk());
         bearer(attacker, WRONG).andExpect(status().isUnauthorized());

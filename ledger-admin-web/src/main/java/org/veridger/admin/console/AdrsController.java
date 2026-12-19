@@ -3,6 +3,7 @@
 package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.AdrScreens;
 import org.veridger.application.admin.DetailScreens.StatusForm;
 import org.veridger.domain.rule.HistoryEntity;
@@ -25,7 +26,7 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class AdrsController {
 
     /** The filters and the paging position of the list; a blank status is the default, the records in force or proposed. */
-    public record AdrFilter(String project, String status, String q, Integer limit, String cursor, String back) {
+    public record AdrFilter(@Nullable String project, @Nullable String status, @Nullable String q, @Nullable Integer limit, @Nullable String cursor, @Nullable String back) {
 
         /** The narrowing and the page the screen is asked for. */
         AdrScreens.AdrRequest request() {

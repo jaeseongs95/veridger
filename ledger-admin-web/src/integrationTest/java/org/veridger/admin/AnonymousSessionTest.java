@@ -98,7 +98,7 @@ class AnonymousSessionTest {
     void ans03_theSignInPageKeepsItsToken() throws Exception {
         MvcResult page = anonymous(get("/login").accept(MediaType.TEXT_HTML));
         assertThat(page.getResponse().getStatus()).isEqualTo(200);
-        MockHttpSession session = (MockHttpSession) page.getRequest().getSession(false);
+        MockHttpSession session = sessionOf(page);
         assertThat(session).as("the sign-in page keeps the token of its forms in a session").isNotNull();
         String csrf = csrfOf(page.getResponse().getContentAsString());
 
@@ -118,7 +118,7 @@ class AnonymousSessionTest {
             + "leads; a page asked for without a session is not kept, and the sign-in leads to the overview")
     void ans04_thePageAskedForIsKeptInASessionThatExists() throws Exception {
         MvcResult page = anonymous(get("/login").accept(MediaType.TEXT_HTML));
-        MockHttpSession session = (MockHttpSession) page.getRequest().getSession(false);
+        MockHttpSession session = sessionOf(page);
         String csrf = csrfOf(page.getResponse().getContentAsString());
         mvc.perform(get("/attachments").session(session).accept(MediaType.TEXT_HTML))
                 .andExpect(redirectedUrl("/login"));
@@ -126,7 +126,7 @@ class AnonymousSessionTest {
 
         assertNoSession(anonymous(get("/attachments").accept(MediaType.TEXT_HTML)), 302);
         MvcResult fresh = anonymous(get("/login").accept(MediaType.TEXT_HTML));
-        MockHttpSession other = (MockHttpSession) fresh.getRequest().getSession(false);
+        MockHttpSession other = sessionOf(fresh);
         mvc.perform(signIn(other).param("_csrf", csrfOf(fresh.getResponse().getContentAsString())))
                 .andExpect(redirectedUrl("/"));
     }
@@ -197,5 +197,13 @@ class AnonymousSessionTest {
         java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("name=\"_csrf\" value=\"([^\"]+)\"").matcher(html);
         assertThat(matcher.find()).as("the CSRF field of the page").isTrue();
         return matcher.group(1);
+    }
+
+    /** The session that the request of {@code result} made. */
+    private static MockHttpSession sessionOf(MvcResult result) {
+        if (!(result.getRequest().getSession(false) instanceof MockHttpSession session)) {
+            throw new AssertionError("the request made no session");
+        }
+        return session;
     }
 }

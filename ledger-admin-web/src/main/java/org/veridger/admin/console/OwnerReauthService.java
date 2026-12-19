@@ -8,6 +8,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
@@ -45,7 +46,7 @@ public class OwnerReauthService {
 
     /** Whether the current HTTP session already holds an unexpired explicit re-auth stamp. */
     public boolean hasFreshReauth(HttpServletRequest request) {
-        HttpSession session = request == null ? null : request.getSession(false);
+        HttpSession session = request.getSession(false);
         if (session == null) {
             return false;
         }
@@ -62,7 +63,7 @@ public class OwnerReauthService {
      * For {@link SignInMethod#TOKEN}, an inline {@code inlineToken} submitted on the form is verified directly
      * without requiring a separate round-trip; otherwise a fresh session proof from {@code /reauth/*} is consumed.
      */
-    public void requireAndConsume(HttpServletRequest request, String inlineToken) {
+    public void requireAndConsume(HttpServletRequest request, @Nullable String inlineToken) {
         SignInMethod method = activeMethod();
         if (method == SignInMethod.TOKEN && inlineToken != null && !inlineToken.isBlank()) {
             if (!tokenProvider.verifyOwnerToken(inlineToken)) {
@@ -79,7 +80,7 @@ public class OwnerReauthService {
     }
 
     private static void clearStamp(HttpServletRequest request) {
-        HttpSession session = request == null ? null : request.getSession(false);
+        HttpSession session = request.getSession(false);
         if (session != null) {
             session.removeAttribute(AdminSecurityConfiguration.REAUTH_AT_ATTR);
         }

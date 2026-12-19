@@ -62,31 +62,31 @@ class FormRecoveryAndSecurityHtmlTest {
         csrfReq.addPreferredLocale(Locale.KOREAN);
         ResponseEntity<Object> csrfResp = pages.csrfForbidden(csrfReq);
         assertThat(csrfResp.getStatusCode().value()).isEqualTo(403);
-        assertThat(csrfResp.getHeaders().getContentType().toString()).startsWith("text/html");
+        assertThat(csrfResp.getHeaders().getContentType()).asString().startsWith("text/html");
         assertThat(csrfReq.getSession(false)).isNull();
-        assertThat(csrfResp.getBody().toString()).contains("CSRF_REJECTED").contains("href=\"/login\"");
+        assertThat(csrfResp.getBody()).asString().contains("CSRF_REJECTED").contains("href=\"/login\"");
 
         MockHttpServletRequest cancelledReq = new MockHttpServletRequest("GET", "/login/oauth2/code/mock");
         cancelledReq.addPreferredLocale(Locale.ENGLISH);
         ResponseEntity<Object> cancelledResp = pages.oidcForbidden(cancelledReq,
                 new OAuth2AuthenticationException(new OAuth2Error("access_denied", "user cancelled", null)));
         assertThat(cancelledResp.getStatusCode().value()).isEqualTo(403);
-        assertThat(cancelledResp.getBody().toString()).contains("OIDC_CANCELLED").contains("cancelled");
+        assertThat(cancelledResp.getBody()).asString().contains("OIDC_CANCELLED").contains("cancelled");
 
         MockHttpServletRequest unverifiedReq = new MockHttpServletRequest("GET", "/login/oauth2/code/mock");
         unverifiedReq.addPreferredLocale(Locale.ENGLISH);
         ResponseEntity<Object> unverifiedResp = pages.oidcForbidden(unverifiedReq,
                 new OAuth2AuthenticationException(new OAuth2Error("email_unverified", "unverified", null)));
         assertThat(unverifiedResp.getStatusCode().value()).isEqualTo(403);
-        assertThat(unverifiedResp.getBody().toString()).contains("OIDC_EMAIL_UNVERIFIED").contains("verified email");
+        assertThat(unverifiedResp.getBody()).asString().contains("OIDC_EMAIL_UNVERIFIED").contains("verified email");
 
         // Description-only unverified and generic fallback (OIDC_NOT_OWNER) with null description
         ResponseEntity<Object> descUnverified = pages.oidcForbidden(unverifiedReq,
                 new OAuth2AuthenticationException(new OAuth2Error("other_err", "email unverified by IdP", null)));
-        assertThat(descUnverified.getBody().toString()).contains("OIDC_EMAIL_UNVERIFIED");
+        assertThat(descUnverified.getBody()).asString().contains("OIDC_EMAIL_UNVERIFIED");
         ResponseEntity<Object> notOwner = pages.oidcForbidden(unverifiedReq,
                 new OAuth2AuthenticationException(new OAuth2Error("forbidden_user", null, null)));
-        assertThat(notOwner.getBody().toString()).contains("OIDC_NOT_OWNER");
+        assertThat(notOwner.getBody()).asString().contains("OIDC_NOT_OWNER");
 
         // Signed-in CSRF rejection on app page links home ("/"), while on /login/ott links "/login"
         var prevAuth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
@@ -96,16 +96,16 @@ class FormRecoveryAndSecurityHtmlTest {
                             "owner", "n/a", List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_OWNER"))));
             MockHttpServletRequest appCsrf = new MockHttpServletRequest("POST", "/projects");
             appCsrf.addPreferredLocale(Locale.ENGLISH);
-            assertThat(pages.csrfForbidden(appCsrf).getBody().toString()).contains("href=\"/\"");
+            assertThat(pages.csrfForbidden(appCsrf).getBody()).asString().contains("href=\"/\"");
 
             MockHttpServletRequest ottCsrf = new MockHttpServletRequest("POST", "/login/ott");
             ottCsrf.addPreferredLocale(Locale.ENGLISH);
-            assertThat(pages.csrfForbidden(ottCsrf).getBody().toString()).contains("href=\"/login\"");
+            assertThat(pages.csrfForbidden(ottCsrf).getBody()).asString().contains("href=\"/login\"");
 
             org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
                     new org.springframework.security.authentication.AnonymousAuthenticationToken(
                             "k", "anon", List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ANONYMOUS"))));
-            assertThat(pages.csrfForbidden(appCsrf).getBody().toString()).contains("href=\"/login\"");
+            assertThat(pages.csrfForbidden(appCsrf).getBody()).asString().contains("href=\"/login\"");
         } finally {
             org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(prevAuth);
         }

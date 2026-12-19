@@ -18,6 +18,6 @@ public final class AllowedHosts {
     }
 
     public boolean allows(String host) {
-        return host != null && hosts.contains(host.toLowerCase(Locale.ROOT));
+        return hosts.contains(host.toLowerCase(Locale.ROOT));
     }
 }

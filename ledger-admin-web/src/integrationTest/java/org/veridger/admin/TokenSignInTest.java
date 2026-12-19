@@ -139,13 +139,7 @@ class TokenSignInTest {
     @Test
     @DisplayName("PSK-SIN-03: with sign-in=token the passkey is for approvals only: the options of a passkey sign-in and the sign-in itself are refused before the framework's filters answer, and no session follows")
     void sin03_noPasskeySignIn() throws Exception {
-        Browser browser = new Browser(mvc);
-        String csrf = browser.csrfOf("/login");
-
-        browser.perform(browser.json("/webauthn/authenticate/options", csrf, null)).andExpect(status().is4xxClientError());
-        browser.perform(browser.json("/login/webauthn", csrf, "{}")).andExpect(status().is4xxClientError());
-
-        browser.perform(browser.get("/api/session").accept(MediaType.APPLICATION_JSON)).andExpect(status().isUnauthorized());
+        new Browser(mvc).assertPasskeySignInRefused();
     }
 
     private int count(String id) {

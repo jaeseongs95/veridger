@@ -25,14 +25,11 @@ import org.springframework.validation.FieldError;
  * {@link #raiseIfAny} where the order of its checks wants the failure: Spring's own failure of a form (a
  * {@code MethodArgumentNotValidException}) would be answered as a plain 400 without the path of the field.
  *
- * <p>The constraints of the form records use the message template of the reason ({@link #REQUIRED}); the sentence comes
+ * <p>The constraints of the form records use the message template of the reason ({@code {reason.REQUIRED}}); the sentence comes
  * from the reason bundles, as for every other failure of input, and the path is the wire name of the field.
  */
 @Component
 public class FormErrors {
-
-    /** The message template of a required field: the reason REQUIRED. */
-    public static final String REQUIRED = "{reason.REQUIRED}";
 
     /**
      * The failure that {@link #raiseIfAny} raises, kept to be raised later: a handler gives it to the page of its refusal (see

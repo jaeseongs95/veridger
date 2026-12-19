@@ -15,6 +15,7 @@ import com.jayway.jsonpath.JsonPath;
 import jakarta.servlet.http.Cookie;
 import java.time.Duration;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -160,8 +161,7 @@ class AdminSessionWebTest {
                 .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, firstToken)))
                 .andExpect(status().isOk()).andReturn();
         assertThat(restored.getResponse().getContentAsString()).contains("issues");
-        String secondToken = extractCookieValue(restored.getResponse().getHeaders(HttpHeaders.SET_COOKIE),
-                AdminSessionCookies.COOKIE_NAME);
+        String secondToken = authCookieValue(restored.getResponse().getHeaders(HttpHeaders.SET_COOKIE));
         assertThat(secondToken).isNotBlank().isNotEqualTo(firstToken);
 
         // Restored session preserves /api/session signIn=PASSKEY and OwnerActorResolver attribution on writes
@@ -183,8 +183,7 @@ class AdminSessionWebTest {
                 .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, secondToken)))
                 .andExpect(status().is3xxRedirection())
                 .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/"))).andReturn();
-        String thirdToken = extractCookieValue(loginRedirect.getResponse().getHeaders(HttpHeaders.SET_COOKIE),
-                AdminSessionCookies.COOKIE_NAME);
+        String thirdToken = authCookieValue(loginRedirect.getResponse().getHeaders(HttpHeaders.SET_COOKIE));
         assertThat(thirdToken).isNotBlank().isNotEqualTo(secondToken);
 
         // Blank cookie or nonexistent 43-char token does not restore a session
@@ -213,22 +212,8 @@ class AdminSessionWebTest {
         assertThat(rotatedThird).isZero();
 
         // Re-signing in while sending an existing LEDGER_ADMIN_AUTH revokes that stale token family in DB
-        Browser reLoginBrowser = new Browser(mvc);
-        String reLoginHtml = reLoginBrowser.perform(withUa(reLoginBrowser.get("/login"), CHROME_WIN))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        String reLoginCsrf = extractCsrf(reLoginHtml);
-        MvcResult optRes = reLoginBrowser.perform(withUa(post(reLoginBrowser, "/webauthn/authenticate/options",
-                reLoginCsrf, null), CHROME_WIN)).andExpect(status().isOk()).andReturn();
-        String ch = JsonPath.read(optRes.getResponse().getContentAsString(), "$.challenge");
-        reLoginBrowser.perform(withUa(post(reLoginBrowser, "/login/webauthn", reLoginCsrf,
-                loginBody(TestPasskeys.OWNER.assertion(ch, TestPasskeys.RP_ID, TestPasskeys.ORIGIN))), CHROME_WIN)
-                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, thirdToken)))
-                .andExpect(status().isOk());
-        Browser afterStaleLogin = new Browser(mvc);
-        afterStaleLogin.perform(withUa(afterStaleLogin.get("/issues"), CHROME_WIN)
-                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, thirdToken)))
-                .andExpect(status().is3xxRedirection())
-                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
+        signInWithPasskey(CHROME_WIN, thirdToken);
+        assertCookieOpensNothing("/issues", thirdToken, CHROME_WIN);
     }
 
     @Test
@@ -257,8 +242,7 @@ class AdminSessionWebTest {
         MvcResult restored = restarted.perform(withUa(restarted.get("/sessions"), CHROME_WIN)
                 .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, originalToken)))
                 .andExpect(status().isOk()).andReturn();
-        String rotatedToken = extractCookieValue(restored.getResponse().getHeaders(HttpHeaders.SET_COOKIE),
-                AdminSessionCookies.COOKIE_NAME);
+        String rotatedToken = authCookieValue(restored.getResponse().getHeaders(HttpHeaders.SET_COOKIE));
 
         // Concurrent request with same client within 5s grace works without re-issuing cookie
         clock.advance(Duration.ofSeconds(2));
@@ -323,13 +307,7 @@ class AdminSessionWebTest {
                 FIREFOX_LINUX)).andExpect(status().is3xxRedirection());
 
         // SessionA fails both via active HttpSession and via persistent cookie
-        sessionA.browser().perform(withUa(sessionA.browser().get("/issues"), CHROME_WIN))
-                .andExpect(status().is3xxRedirection())
-                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
-        Browser retryA = new Browser(mvc);
-        retryA.perform(withUa(retryA.get("/login"), CHROME_WIN)
-                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, sessionA.authToken())))
-                .andExpect(status().isOk()).andExpect(header().string("Content-Type", containsString("text/html")));
+        assertSessionEnded(sessionA);
 
         // Restore policy to 1 day, sign in C and D, test single revoke of C from D
         sessionB.browser().perform(withUa(
@@ -338,7 +316,7 @@ class AdminSessionWebTest {
                 FIREFOX_LINUX)).andExpect(status().is3xxRedirection());
 
         SignedInState sessionC = signInWithPasskey(CHROME_WIN);
-        String familyC = (String) sessionC.browser().session().getAttribute(AdminSessionCookies.FAMILY_ID_ATTR);
+        String familyC = familyOf(sessionC.browser());
         assertThat(familyC).isNotBlank();
         String csrfB2 = csrfOf(sessionB.browser(), "/sessions", FIREFOX_LINUX);
         MvcResult revokeOtherRes = sessionB.browser().perform(withUa(
@@ -356,7 +334,7 @@ class AdminSessionWebTest {
 
         // Self-session revoke invalidates HttpSession and expires both session and persistent cookies immediately
         SignedInState selfRevoke = signInWithPasskey(CHROME_WIN);
-        String selfFamily = (String) selfRevoke.browser().session().getAttribute(AdminSessionCookies.FAMILY_ID_ATTR);
+        String selfFamily = familyOf(selfRevoke.browser());
         String csrfSelf = csrfOf(selfRevoke.browser(), "/sessions", CHROME_WIN);
         MvcResult selfRevokeRes = selfRevoke.browser().perform(withUa(
                 selfRevoke.browser().form("/sessions/revoke", Form.of("familyId", selfFamily), csrfSelf),
@@ -364,15 +342,9 @@ class AdminSessionWebTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login?logout")))
                 .andReturn();
-        assertThat(selfRevokeRes.getResponse().getHeaders(HttpHeaders.SET_COOKIE))
-                .anyMatch(line -> line.startsWith("LEDGER_ADMIN_SESSION=") && line.contains("Max-Age=0"))
-                .anyMatch(line -> line.startsWith(AdminSessionCookies.COOKIE_NAME + "=") && line.contains("Max-Age=0"));
+        assertBothCookiesExpired(selfRevokeRes);
         assertThat(selfRevoke.browser().session().isInvalid()).isTrue();
-        Browser replaySelf = new Browser(mvc);
-        replaySelf.perform(withUa(replaySelf.get("/issues"), CHROME_WIN)
-                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, selfRevoke.authToken())))
-                .andExpect(status().is3xxRedirection())
-                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
+        assertCookieOpensNothing("/issues", selfRevoke.authToken(), CHROME_WIN);
 
         // Single-session logout revokes family and clears auth cookie
         SignedInState sessionD = signInWithPasskey(CHROME_WIN);
@@ -384,11 +356,7 @@ class AdminSessionWebTest {
                 .andExpect(header().string(HttpHeaders.LOCATION, containsString("/login?logout"))).andReturn();
         assertThat(logoutRes.getResponse().getHeaders(HttpHeaders.SET_COOKIE))
                 .anyMatch(line -> line.contains(AdminSessionCookies.COOKIE_NAME + "=") && line.contains("Max-Age=0"));
-        Browser replayD = new Browser(mvc);
-        replayD.perform(withUa(replayD.get("/issues"), CHROME_WIN)
-                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, sessionD.authToken())))
-                .andExpect(status().is3xxRedirection())
-                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
+        assertCookieOpensNothing("/issues", sessionD.authToken(), CHROME_WIN);
 
         // Revoke-all terminates every live family, invalidates caller HttpSession, and expires both cookies immediately
         String csrfB3 = csrfOf(sessionB.browser(), "/sessions", FIREFOX_LINUX);
@@ -398,25 +366,13 @@ class AdminSessionWebTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(header().string(HttpHeaders.LOCATION, containsString("/login?logout")))
                 .andReturn();
-        assertThat(revokeAllRes.getResponse().getHeaders(HttpHeaders.SET_COOKIE))
-                .anyMatch(line -> line.startsWith("LEDGER_ADMIN_SESSION=") && line.contains("Max-Age=0"))
-                .anyMatch(line -> line.startsWith(AdminSessionCookies.COOKIE_NAME + "=") && line.contains("Max-Age=0"));
+        assertBothCookiesExpired(revokeAllRes);
         assertThat(sessionB.browser().session().isInvalid()).isTrue();
-        Browser replayAll = new Browser(mvc);
-        replayAll.perform(withUa(replayAll.get("/issues"), FIREFOX_LINUX)
-                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, sessionB.authToken())))
-                .andExpect(status().is3xxRedirection())
-                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
+        assertCookieOpensNothing("/issues", sessionB.authToken(), FIREFOX_LINUX);
         // Wait out remaining TTL to verify natural clock expiry too
         SignedInState sessionE = signInWithPasskey(CHROME_WIN);
         clock.advance(Duration.ofDays(1));
-        sessionE.browser().perform(withUa(sessionE.browser().get("/issues"), CHROME_WIN))
-                .andExpect(status().is3xxRedirection())
-                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
-        Browser expiredCookieBrowser = new Browser(mvc);
-        expiredCookieBrowser.perform(withUa(expiredCookieBrowser.get("/login"), CHROME_WIN)
-                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, sessionE.authToken())))
-                .andExpect(status().isOk()).andExpect(header().string("Content-Type", containsString("text/html")));
+        assertSessionEnded(sessionE);
     }
 
     @Test
@@ -425,7 +381,7 @@ class AdminSessionWebTest {
         SoftwarePasskey extra = liveExtraPasskey("i0173-self");
         SignedInState signedIn = signInWithPasskey(CHROME_WIN);
         Browser browser = signedIn.browser();
-        String familyId = (String) browser.session().getAttribute(AdminSessionCookies.FAMILY_ID_ATTR);
+        String familyId = familyOf(browser);
         assertThat(familyId).isNotBlank();
         String csrf = csrfOf(browser, "/passkeys", CHROME_WIN);
 
@@ -491,7 +447,7 @@ class AdminSessionWebTest {
     void loweringThePolicyBelowTheOwnSessionAgeEndsItInTheResponse() throws Exception {
         SignedInState signedIn = signInWithPasskey(CHROME_WIN);
         Browser browser = signedIn.browser();
-        String familyId = (String) browser.session().getAttribute(AdminSessionCookies.FAMILY_ID_ATTR);
+        String familyId = familyOf(browser);
         clock.advance(Duration.ofMinutes(20));
         String csrf = csrfOf(browser, "/sessions", CHROME_WIN);
 
@@ -516,11 +472,7 @@ class AdminSessionWebTest {
         assertThat(sessionService.verifyAndTouch(familyId, ClientFingerprint.classifyUserAgent(CHROME_WIN)).status())
                 .isEqualTo(VerifyStatus.EXPIRED_OR_REVOKED);
 
-        Browser replay = new Browser(mvc);
-        replay.perform(withUa(replay.get("/sessions"), CHROME_WIN)
-                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, signedIn.authToken())))
-                .andExpect(status().is3xxRedirection())
-                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
+        assertCookieOpensNothing("/sessions", signedIn.authToken(), CHROME_WIN);
     }
 
     @Test
@@ -576,8 +528,8 @@ class AdminSessionWebTest {
     void sessionsEndedByALowerLifetimeStayEndedWhenItIsRaised() throws Exception {
         SignedInState caller = signInWithPasskey(CHROME_WIN);
         SignedInState other = signInWithPasskey(FIREFOX_LINUX);
-        String callerFamily = (String) caller.browser().session().getAttribute(AdminSessionCookies.FAMILY_ID_ATTR);
-        String otherFamily = (String) other.browser().session().getAttribute(AdminSessionCookies.FAMILY_ID_ATTR);
+        String callerFamily = familyOf(caller.browser());
+        String otherFamily = familyOf(other.browser());
         clock.advance(Duration.ofMinutes(20));
 
         caller.browser().perform(withUa(caller.browser().form("/sessions/policy",
@@ -614,19 +566,11 @@ class AdminSessionWebTest {
     @Test
     @DisplayName("with the passkey sign-in (the default) a token family bound to the configured admin token and an OpenID Connect family restore nothing from their cookies (sent to /login) and are revoked as SIGN_IN_CHANGED, while the cookie of a passkey sign-in restores")
     void familiesOfAnotherSignInDoNotRestoreUnderThePasskeySignIn() throws Exception {
-        String client = ClientFingerprint.classifyUserAgent(CHROME_WIN);
-        IssuedSession token = sessionService.createSession(OwnerIdentity.of("token:owner"), "owner",
-                SessionSignIn.bindingOf(SignInMethod.TOKEN, AdminTestSettings.TOKEN, null, null,
-                        sessionService.credentialSalt()), client);
-        IssuedSession oidc = sessionService.createSession(OwnerIdentity.of("oidc:https://idp.example#s"), "owner",
-                SessionSignIn.bindingOf(SignInMethod.OIDC, null, "https://idp.example", AdminTestSettings.OWNER_EMAIL, null),
-                client);
+        OtherSignIns others = otherSignInFamilies();
+        IssuedSession token = others.token();
+        IssuedSession oidc = others.oidc();
         for (IssuedSession refused : List.of(token, oidc)) {
-            Browser browser = new Browser(mvc);
-            browser.perform(withUa(browser.get("/sessions"), CHROME_WIN)
-                    .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, refused.rawToken())))
-                    .andExpect(status().is3xxRedirection())
-                    .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
+            assertCookieOpensNothing("/sessions", refused.rawToken(), CHROME_WIN);
             assertThat(jdbc.sql("SELECT revocation_reason FROM admin_session_family WHERE family_id = :id")
                     .param("id", refused.familyId()).query(String.class).single()).isEqualTo("SIGN_IN_CHANGED");
         }
@@ -640,13 +584,9 @@ class AdminSessionWebTest {
     @Test
     @DisplayName("FUP-10: with the passkey sign-in (the default), a live token family and a live OpenID Connect family are listed on /sessions until the revocation that runs when the admin web starts revokes them as SIGN_IN_CHANGED with one audit row of the server; after it /sessions lists neither, the passkey session is still listed and still opens it, and a second run revokes nothing and writes no row")
     void familiesOfAnotherSignInLeaveTheSessionsPageWhenTheServerStarts() throws Exception {
-        String client = ClientFingerprint.classifyUserAgent(CHROME_WIN);
-        IssuedSession token = sessionService.createSession(OwnerIdentity.of("token:owner"), "owner",
-                SessionSignIn.bindingOf(SignInMethod.TOKEN, AdminTestSettings.TOKEN, null, null,
-                        sessionService.credentialSalt()), client);
-        IssuedSession oidc = sessionService.createSession(OwnerIdentity.of("oidc:https://idp.example#s"), "owner",
-                SessionSignIn.bindingOf(SignInMethod.OIDC, null, "https://idp.example", AdminTestSettings.OWNER_EMAIL, null),
-                client);
+        OtherSignIns others = otherSignInFamilies();
+        IssuedSession token = others.token();
+        IssuedSession oidc = others.oidc();
         SignedInState passkey = signInWithPasskey(CHROME_WIN);
         String passkeyFamily = jdbc.sql("SELECT family_id FROM admin_session_family WHERE sign_in_method = 'PASSKEY' "
                 + "AND revoked_at IS NULL ORDER BY created_at DESC, family_id DESC LIMIT 1").query(String.class).single();
@@ -712,7 +652,27 @@ class AdminSessionWebTest {
     private record SignedInState(Browser browser, String authToken, String setCookieHeader) {
     }
 
+    /** A live family of the token sign-in and one of the OpenID Connect sign-in, on Chrome under Windows. */
+    private record OtherSignIns(IssuedSession token, IssuedSession oidc) {
+    }
+
+    private OtherSignIns otherSignInFamilies() {
+        String client = ClientFingerprint.classifyUserAgent(CHROME_WIN);
+        IssuedSession token = sessionService.createSession(OwnerIdentity.of("token:owner"), "owner",
+                SessionSignIn.bindingOf(SignInMethod.TOKEN, AdminTestSettings.TOKEN, null, null,
+                        sessionService.credentialSalt()), client);
+        IssuedSession oidc = sessionService.createSession(OwnerIdentity.of("oidc:https://idp.example#s"), "owner",
+                SessionSignIn.bindingOf(SignInMethod.OIDC, null, "https://idp.example", AdminTestSettings.OWNER_EMAIL, null),
+                client);
+        return new OtherSignIns(token, oidc);
+    }
+
     private SignedInState signInWithPasskey(String userAgent) throws Exception {
+        return signInWithPasskey(userAgent, null);
+    }
+
+    /** Signs in a new browser with the passkey of the owner, sending {@code staleAuthToken} as its cookie when there is one. */
+    private SignedInState signInWithPasskey(String userAgent, @Nullable String staleAuthToken) throws Exception {
         Browser browser = new Browser(mvc);
         String loginHtml = browser.perform(withUa(browser.get("/login"), userAgent))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
@@ -722,12 +682,15 @@ class AdminSessionWebTest {
         String challenge = JsonPath.read(optionsResult.getResponse().getContentAsString(), "$.challenge");
         SoftwarePasskey.Assertion assertion = TestPasskeys.OWNER.assertion(challenge, TestPasskeys.RP_ID,
                 TestPasskeys.ORIGIN);
-        MvcResult loginResult = browser.perform(withUa(post(browser, "/login/webauthn", csrf, loginBody(assertion)),
-                userAgent)).andExpect(status().isOk()).andReturn();
+        MockHttpServletRequestBuilder login = withUa(post(browser, "/login/webauthn", csrf, loginBody(assertion)), userAgent);
+        if (staleAuthToken != null) {
+            login.cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, staleAuthToken));
+        }
+        MvcResult loginResult = browser.perform(login).andExpect(status().isOk()).andReturn();
         List<String> setCookies = loginResult.getResponse().getHeaders(HttpHeaders.SET_COOKIE);
         String header = setCookies.stream().filter(line -> line.startsWith(AdminSessionCookies.COOKIE_NAME + "="))
                 .findFirst().orElseThrow(() -> new AssertionError("Missing LEDGER_ADMIN_AUTH cookie: " + setCookies));
-        String token = extractCookieValue(setCookies, AdminSessionCookies.COOKIE_NAME);
+        String token = authCookieValue(setCookies);
         return new SignedInState(browser, token, header);
     }
 
@@ -741,13 +704,22 @@ class AdminSessionWebTest {
         return builder.header("User-Agent", userAgent);
     }
 
-    private static String extractCookieValue(List<String> setCookies, String name) {
-        String prefix = name + "=";
+    /** The family id that the sign-in of {@code browser} put into its session. */
+    private static String familyOf(Browser browser) {
+        if (!(browser.session().getAttribute(AdminSessionCookies.FAMILY_ID_ATTR) instanceof String family)) {
+            throw new AssertionError("the session of the browser has no family id");
+        }
+        return family;
+    }
+
+    /** The value of the auth cookie that {@code setCookies} set. */
+    private static String authCookieValue(List<String> setCookies) {
+        String prefix = AdminSessionCookies.COOKIE_NAME + "=";
         return setCookies.stream().filter(line -> line.startsWith(prefix)).findFirst()
                 .map(line -> {
                     int semi = line.indexOf(';');
                     return semi < 0 ? line.substring(prefix.length()) : line.substring(prefix.length(), semi);
-                }).orElse(null);
+                }).orElseThrow(() -> new AssertionError("Missing " + AdminSessionCookies.COOKIE_NAME + " cookie: " + setCookies));
     }
 
     private static String extractCsrf(String html) {
@@ -757,4 +729,32 @@ class AdminSessionWebTest {
         int end = html.indexOf('"', start);
         return html.substring(start, end);
     }
+
+    /** The cookie of a session that has ended opens no page at {@code path}: the request goes to the sign-in. */
+    private void assertCookieOpensNothing(String path, String authToken, String userAgent) throws Exception {
+        Browser replay = new Browser(mvc);
+        replay.perform(withUa(replay.get(path), userAgent)
+                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, authToken)))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
+    }
+
+    /** The session (on Chrome under Windows) has ended both in its server session and in its cookie: neither opens a page. */
+    private void assertSessionEnded(SignedInState session) throws Exception {
+        session.browser().perform(withUa(session.browser().get("/issues"), CHROME_WIN))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/login")));
+        Browser retry = new Browser(mvc);
+        retry.perform(withUa(retry.get("/login"), CHROME_WIN)
+                .cookie(new Cookie(AdminSessionCookies.COOKIE_NAME, session.authToken())))
+                .andExpect(status().isOk()).andExpect(header().string("Content-Type", containsString("text/html")));
+    }
+
+    /** The response expires both the server session cookie and the sign-in cookie (Max-Age=0). */
+    private static void assertBothCookiesExpired(MvcResult result) {
+        assertThat(result.getResponse().getHeaders(HttpHeaders.SET_COOKIE))
+                .anyMatch(line -> line.startsWith("LEDGER_ADMIN_SESSION=") && line.contains("Max-Age=0"))
+                .anyMatch(line -> line.startsWith(AdminSessionCookies.COOKIE_NAME + "=") && line.contains("Max-Age=0"));
+    }
+
 }

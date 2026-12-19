@@ -5,6 +5,7 @@ package org.veridger.admin.passkey;
 import java.security.SecureRandom;
 import java.util.HexFormat;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.admin.security.AdminTokenProvider;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.userdetails.User;
@@ -52,7 +53,7 @@ public final class OwnerAccounts implements UserDetailsService {
     }
 
     /** True when the session holds only the one-time enrolment authority and not the owner authority. */
-    public static boolean isEnrolmentOnly(Authentication auth) {
+    public static boolean isEnrolmentOnly(@Nullable Authentication auth) {
         if (auth == null) {
             return false;
         }

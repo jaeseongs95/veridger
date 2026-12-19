@@ -47,15 +47,7 @@ class TokenSignInRealServerTest {
         String before = page.sessionId().orElseThrow();
         Reply login = http.postForm("/login", "username=owner&token=" + AdminTestSettings.TOKEN + "&_csrf=" + page.csrf(), "Cookie",
                 RealHttp.cookie(before));
-        String after = login.sessionId().orElseThrow();
-
-        assertThat(login.status()).isEqualTo(302);
-        assertThat(after).isNotEqualTo(before);
-        assertThat(login.sessionCookieLine().orElseThrow()).contains("HttpOnly").contains("SameSite=Strict");
-        assertThat(http.get("/api/session", "Cookie", RealHttp.cookie(after), "Accept", "application/json").status())
-                .isEqualTo(200);
-        assertThat(http.get("/api/session", "Cookie", RealHttp.cookie(before), "Accept", "application/json").status())
-                .as("the session id from before the sign-in is not a session any more").isEqualTo(401);
+        http.assertSessionRenewed(login, before);
     }
 
     @Test

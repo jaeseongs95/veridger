@@ -147,7 +147,7 @@ clock of the application stands still during the run, so a second run on the sam
 those of the operating system, so another machine can draw the text slightly differently.
 
 The task replaces the five files. It is not part of `check`, which only compiles it. The demo data is in `DemoLedger.java` and the
-captured pages are in `ReadmeScreenshots.java`, both in `ledger-admin-web/src/screenshots`. Open every image before you commit it:
+captured pages are in `ReadmeScreenshotsTest.java`, both in `ledger-admin-web/src/screenshots`. Open every image before you commit it:
 it must show no token, path, e-mail address or real name. The alternative text and the caption of each image in `README.md` and
 `README.ko.md` are checked by the documentation tests of `ledger-cli` (`MilestoneTermsDocsTest`).
 

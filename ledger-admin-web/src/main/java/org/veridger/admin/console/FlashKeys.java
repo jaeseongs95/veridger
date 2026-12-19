@@ -5,6 +5,7 @@ package org.veridger.admin.console;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.veridger.application.admin.GrantService.SyncResult;
 import org.veridger.application.admin.MilestoneService.BulkStatusResult;
@@ -58,7 +59,7 @@ final class FlashKeys {
     }
 
     static String milestoneTab(String raw) {
-        if (raw == null || raw.isBlank()) {
+        if (raw.isBlank()) {
             return MilestoneStatus.ACTIVE.name();
         }
         String upper = raw.trim().toUpperCase(Locale.ROOT);
@@ -99,7 +100,7 @@ final class FlashKeys {
     /** Records status-changed flash plus a non-blocking warning flash when owner completion bypassed CHECK rules. */
     static void afterOwnerStatusChange(RedirectAttributes flash, List<MissingRule> unchecked) {
         flash.addFlashAttribute("flashKey", "status.changed");
-        if (unchecked != null && !unchecked.isEmpty()) {
+        if (!unchecked.isEmpty()) {
             String summary = unchecked.stream()
                     .map(m -> m.ruleId() + " v" + m.verNo() + " (" + m.title() + ")")
                     .reduce((a, b) -> a + ", " + b)
@@ -144,7 +145,7 @@ final class FlashKeys {
     static final String STORAGE_CREATE_FORM = "create";
 
     /** The name of a new place as it was typed when it was refused, so that the page shows it again; none when it was saved. */
-    static String rejectedName(Change result, String name) {
+    static @Nullable String rejectedName(Change result, @Nullable String name) {
         return storageSaved(result) ? null : name;
     }
 
@@ -158,7 +159,7 @@ final class FlashKeys {
     }
 
     /** The size limit of the file list as it was typed when it was refused, so that the page shows it again; none when saved. */
-    static Integer rejectedLimit(boolean saved, Integer limit) {
+    static @Nullable Integer rejectedLimit(boolean saved, @Nullable Integer limit) {
         return saved ? null : limit;
     }
 }

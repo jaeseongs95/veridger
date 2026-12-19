@@ -4,6 +4,7 @@ package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.util.MultiValueMap;
@@ -20,7 +21,7 @@ import org.veridger.domain.value.OwnerIdentity;
 @Controller
 public class MilestonesController {
 
-    public record MilestoneForm(String project, String milestoneId, String name, String description) {}
+    public record MilestoneForm(@Nullable String project, @Nullable String milestoneId, @Nullable String name, @Nullable String description) {}
 
     private final MilestoneScreens screens;
     private final ChoiceLists choices;
@@ -77,7 +78,7 @@ public class MilestonesController {
         return saved(project, FlashKeys.milestoneTab(tab), FlashKeys.milestoneStatus(result), flash);
     }
 
-    private static String saved(String project, String statusTab, FlashKeys.FlashMessage message,
+    private static String saved(@Nullable String project, String statusTab, FlashKeys.FlashMessage message,
             RedirectAttributes flash) {
         flash.addAttribute("project", project);
         flash.addAttribute("status", statusTab);

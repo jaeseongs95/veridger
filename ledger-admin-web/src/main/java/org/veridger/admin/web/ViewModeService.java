@@ -5,6 +5,7 @@ package org.veridger.admin.web;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.jspecify.annotations.Nullable;
 import java.util.List;
 import java.util.Locale;
 import org.springframework.boot.web.server.autoconfigure.ServerProperties;
@@ -41,9 +42,6 @@ public class ViewModeService {
 
     /** Resolves the effective desktop/mobile shell mode for the incoming request. */
     public Resolution resolve(HttpServletRequest request) {
-        if (request == null) {
-            return new Resolution(ViewMode.DESKTOP, false);
-        }
         ViewMode override = readCookieOverride(request);
         if (override != null) {
             return new Resolution(override, true);
@@ -71,7 +69,7 @@ public class ViewModeService {
     }
 
     /** Writes or clears the preference cookie and returns a safe relative redirect back to the current admin page. */
-    public String applyPreference(String mode, String returnTo, HttpServletResponse response) {
+    public String applyPreference(@Nullable String mode, @Nullable String returnTo, HttpServletResponse response) {
         if ("desktop".equals(mode) || "mobile".equals(mode)) {
             writeCookie(response, mode, MAX_AGE_SECONDS);
         } else {
@@ -81,7 +79,7 @@ public class ViewModeService {
     }
 
     /** Builds a safe relative path+query for the current GET request to return to after toggling view mode. */
-    public String currentReturnPath(HttpServletRequest request) {
+    public String currentReturnPath(@Nullable HttpServletRequest request) {
         if (request == null) {
             return "/";
         }
@@ -91,7 +89,7 @@ public class ViewModeService {
         return sanitizeReturnTo(candidate);
     }
 
-    static String sanitizeReturnTo(String candidate) {
+    static String sanitizeReturnTo(@Nullable String candidate) {
         if (candidate == null || candidate.isEmpty() || candidate.length() > MAX_RETURN_TO) {
             return "/";
         }
@@ -107,7 +105,7 @@ public class ViewModeService {
         return candidate;
     }
 
-    private static ViewMode readCookieOverride(HttpServletRequest request) {
+    private static @Nullable ViewMode readCookieOverride(HttpServletRequest request) {
         Cookie[] cookies = request.getCookies();
         if (cookies == null) {
             return null;

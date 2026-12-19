@@ -4,6 +4,7 @@ package org.veridger.admin.reauth;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Clock;
+import org.jspecify.annotations.Nullable;
 import org.springframework.core.MethodParameter;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
@@ -36,8 +37,8 @@ public final class StepUpReauthResolver implements HandlerMethodArgumentResolver
     }
 
     @Override
-    public StepUpState resolveArgument(MethodParameter parameter, ModelAndViewContainer container,
-            NativeWebRequest webRequest, WebDataBinderFactory binders) {
+    public StepUpState resolveArgument(MethodParameter parameter, @Nullable ModelAndViewContainer container,
+            NativeWebRequest webRequest, @Nullable WebDataBinderFactory binders) {
         HttpServletRequest request = webRequest.getNativeRequest(HttpServletRequest.class);
         if (!(webRequest.getUserPrincipal() instanceof Authentication authentication)) {
             return StepUpState.unverified(StepUpState.METHOD_UNKNOWN);

@@ -2,10 +2,12 @@
 
 package org.veridger.admin.support;
 
+import java.net.URI;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jayway.jsonpath.JsonPath;
+import org.jspecify.annotations.Nullable;
 import org.veridger.testing.SoftwarePasskey;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -23,9 +25,12 @@ public final class PasskeyCeremonies {
     private PasskeyCeremonies() {
     }
 
-    /** A JSON post of a browser (its session and client address, the CSRF token in the header); the body may be absent. */
-    public static MockHttpServletRequestBuilder post(Browser browser, String path, String csrf, String json) {
-        MockHttpServletRequestBuilder request = MockMvcRequestBuilders.post(path).session(browser.session())
+    /**
+     * A JSON post of a browser (its session and client address, the CSRF token in the header); the body may be absent. The
+     * path is sent as it is written (a {@link URI}, not a template that would encode its percent signs again).
+     */
+    public static MockHttpServletRequestBuilder post(Browser browser, String path, String csrf, @Nullable String json) {
+        MockHttpServletRequestBuilder request = MockMvcRequestBuilders.post(URI.create(path)).session(browser.session())
                 .accept(MediaType.APPLICATION_JSON).contentType(MediaType.APPLICATION_JSON).header("X-CSRF-TOKEN", csrf)
                 .with(r -> {
                     r.setRemoteAddr(browser.address());

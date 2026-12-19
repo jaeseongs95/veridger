@@ -5,6 +5,7 @@ package org.veridger.admin;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.Objects;
 import java.util.function.LongSupplier;
 import java.util.ArrayList;
 import java.util.List;
@@ -130,7 +131,7 @@ class SecretsTest {
         new ApplicationContextRunner().withUserConfiguration(TokenConfiguration.class)
                 .withPropertyValues(AdminTestSettings.AGENT_TOKEN_PROPERTY).run(context -> {
                     assertThat(context).hasFailed();
-                    assertThat(String.valueOf(NestedExceptionUtils.getMostSpecificCause(context.getStartupFailure())
+                    assertThat(String.valueOf(NestedExceptionUtils.getMostSpecificCause(Objects.requireNonNull(context.getStartupFailure()))
                             .getMessage())).contains("ledger.admin.token");
                 });
         new ApplicationContextRunner().withUserConfiguration(TokenConfiguration.class)

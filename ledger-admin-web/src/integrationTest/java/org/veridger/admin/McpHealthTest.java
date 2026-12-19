@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import org.jspecify.annotations.Nullable;
 import java.net.ServerSocket;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -56,12 +57,13 @@ class McpHealthTest {
     @Autowired
     private MockMvc mvc;
 
-    private static LedgerAdminProperties properties(String url, Duration timeout) {
+    private static LedgerAdminProperties properties(@Nullable String url, Duration timeout) {
         return new LedgerAdminProperties("a-token-of-sixteen-chars", "an-agent-token-of-sixteen", List.of("localhost"),
                 org.springframework.util.unit.DataSize.ofKilobytes(64), Path.of("/unused"), Path.of("/unused-drivers"),
                 new LedgerAdminProperties.Lockout(Duration.ofSeconds(60), 50, Duration.ofSeconds(1)),
                 new LedgerAdminProperties.Oidc(null, null), new LedgerAdminProperties.Mcp(url, timeout), null,
-                new LedgerAdminProperties.Passkey(null, List.of(), "Ledger admin"), null);
+                new LedgerAdminProperties.Passkey(null, List.of(), "Ledger admin"), new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", "https://api.github.com", List.of("github.com"),
+                Path.of("update"), Duration.ofSeconds(10), "0.0.0"));
     }
 
     private record Expected(Mode mode, McpStatus.State state, McpStatus.Reason reason, String text) {

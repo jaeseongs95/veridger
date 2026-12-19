@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.admin.security.OwnerActorResolver;
 import org.veridger.application.admin.PasskeyService;
 import org.veridger.application.admin.PasskeyService.NewPasskey;
@@ -74,7 +75,7 @@ public class LedgerUserCredentialRepository implements UserCredentialRepository 
     }
 
     @Override
-    public CredentialRecord findByCredentialId(Bytes credentialId) {
+    public @Nullable CredentialRecord findByCredentialId(Bytes credentialId) {
         Optional<OwnerPasskey> found = passkeys.findLive(credentialId.toBase64UrlString());
         if (found.isEmpty()) {
             return null;
@@ -107,7 +108,7 @@ public class LedgerUserCredentialRepository implements UserCredentialRepository 
         return String.join(SEPARATOR, transports.stream().map(AuthenticatorTransport::getValue).sorted().toList());
     }
 
-    private static Set<AuthenticatorTransport> transports(String text) {
+    private static Set<AuthenticatorTransport> transports(@Nullable String text) {
         Set<AuthenticatorTransport> transports = new LinkedHashSet<>();
         if (text != null && !text.isBlank()) {
             Arrays.stream(text.split(SEPARATOR)).forEach(value -> transports.add(AuthenticatorTransport.valueOf(value)));

@@ -3,6 +3,7 @@
 package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.DetailScreens;
 import org.veridger.application.admin.DetailScreens.StatusForm;
 import org.veridger.application.admin.ListScreens;
@@ -21,8 +22,8 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class TasksController {
 
     /** The filters and the paging position of the task list. */
-    public record TaskFilter(String project, String state, String owner, String attention, String milestone, Integer limit,
-            String cursor, String back) {
+    public record TaskFilter(@Nullable String project, @Nullable String state, @Nullable String owner, @Nullable String attention, @Nullable String milestone, @Nullable Integer limit,
+            @Nullable String cursor, @Nullable String back) {
 
         /** The narrowing and the page the screen is asked for. */
         ListScreens.TaskRequest request() {
@@ -32,8 +33,8 @@ public class TasksController {
     }
 
     /** The filters and the paging position of the milestone criteria list. */
-    public record CriterionFilter(String project, String state, String milestone, Integer limit, String cursor,
-            String back, Boolean archived) {
+    public record CriterionFilter(@Nullable String project, @Nullable String state, @Nullable String milestone, @Nullable Integer limit, @Nullable String cursor,
+            @Nullable String back, @Nullable Boolean archived) {
         public boolean showsArchived() {
             return Boolean.TRUE.equals(archived);
         }

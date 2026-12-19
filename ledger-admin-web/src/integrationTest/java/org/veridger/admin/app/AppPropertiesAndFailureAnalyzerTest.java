@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
@@ -37,10 +38,10 @@ class AppPropertiesAndFailureAnalyzerTest {
                 .withPropertyValues(AdminTestSettings.TOKEN_PROPERTY, AdminTestSettings.AGENT_TOKEN_PROPERTY);
     }
 
-    private static LedgerAdminProperties properties(String token, String agentToken, DataSize maxRequestSize,
-            SignInMethod signIn, LedgerAdminProperties.Oidc oidc, LedgerAdminProperties.Lockout lockout,
+    private static LedgerAdminProperties properties(DataSize maxRequestSize,
+            @Nullable SignInMethod signIn, LedgerAdminProperties.Oidc oidc, LedgerAdminProperties.Lockout lockout,
             LedgerAdminProperties.Mcp mcp, LedgerAdminProperties.Update update) {
-        return new LedgerAdminProperties(token, agentToken, List.of("127.0.0.1", "localhost"), maxRequestSize,
+        return new LedgerAdminProperties("admin-secret-value-01", "agent-secret-value-02", List.of("127.0.0.1", "localhost"), maxRequestSize,
                 Path.of("/etc/veridger/driver-state/jdbc-driver.yaml"), Path.of("/etc/veridger/drivers"),
                 lockout, oidc, mcp, signIn, new LedgerAdminProperties.Passkey(null, List.of(), "Ledger admin"), update);
     }
@@ -80,8 +81,7 @@ class AppPropertiesAndFailureAnalyzerTest {
         LedgerAdminProperties.Mcp emptyMcp = new LedgerAdminProperties.Mcp(null, Duration.ofSeconds(2));
         LedgerAdminProperties.Update update = validUpdate();
 
-        LedgerAdminProperties lowerBound = properties("admin-secret-value-01", "agent-secret-value-02",
-                DataSize.ofBytes(1), null, emptyOidc, lockout, emptyMcp, update);
+        LedgerAdminProperties lowerBound = properties(DataSize.ofBytes(1), null, emptyOidc, lockout, emptyMcp, update);
         assertThat(lowerBound.toString()).contains("token=<hidden>", "agentToken=<hidden>")
                 .doesNotContain("admin-secret-value-01", "agent-secret-value-02");
         assertThat(lowerBound.isMaxRequestSizeUsable()).isTrue();
@@ -91,21 +91,14 @@ class AppPropertiesAndFailureAnalyzerTest {
         assertThat(update.allowedDownloadHosts()).containsExactly("github.com", "objects.githubusercontent.com");
         assertThat(update.schemaMigrationMarker()).isNull();
 
-        LedgerAdminProperties upperBound = properties("admin-secret-value-01", "agent-secret-value-02",
-                DataSize.ofBytes(Integer.MAX_VALUE - 1L), SignInMethod.TOKEN, emptyOidc, lockout, emptyMcp, update);
+        LedgerAdminProperties upperBound = properties(DataSize.ofBytes(Integer.MAX_VALUE - 1L), SignInMethod.TOKEN, emptyOidc, lockout, emptyMcp, update);
         assertThat(upperBound.isMaxRequestSizeUsable()).isTrue();
         assertThat(upperBound.effectiveSignIn()).isEqualTo(SignInMethod.TOKEN);
 
-        LedgerAdminProperties nullSize = properties("admin-secret-value-01", "agent-secret-value-02",
-                null, SignInMethod.TOKEN, emptyOidc, lockout, emptyMcp, update);
-        LedgerAdminProperties zeroSize = properties("admin-secret-value-01", "agent-secret-value-02",
-                DataSize.ofBytes(0), SignInMethod.TOKEN, emptyOidc, lockout, emptyMcp, update);
-        LedgerAdminProperties negativeSize = properties("admin-secret-value-01", "agent-secret-value-02",
-                DataSize.ofBytes(-1), SignInMethod.TOKEN, emptyOidc, lockout, emptyMcp, update);
-        LedgerAdminProperties tooLargeSize = properties("admin-secret-value-01", "agent-secret-value-02",
-                DataSize.ofBytes(Integer.MAX_VALUE), SignInMethod.TOKEN, emptyOidc, lockout, emptyMcp, update);
+        LedgerAdminProperties zeroSize = properties(DataSize.ofBytes(0), SignInMethod.TOKEN, emptyOidc, lockout, emptyMcp, update);
+        LedgerAdminProperties negativeSize = properties(DataSize.ofBytes(-1), SignInMethod.TOKEN, emptyOidc, lockout, emptyMcp, update);
+        LedgerAdminProperties tooLargeSize = properties(DataSize.ofBytes(Integer.MAX_VALUE), SignInMethod.TOKEN, emptyOidc, lockout, emptyMcp, update);
 
-        assertThat(nullSize.isMaxRequestSizeUsable()).isFalse();
         assertThat(zeroSize.isMaxRequestSizeUsable()).isFalse();
         assertThat(negativeSize.isMaxRequestSizeUsable()).isFalse();
         assertThat(tooLargeSize.isMaxRequestSizeUsable()).isFalse();
@@ -119,30 +112,25 @@ class AppPropertiesAndFailureAnalyzerTest {
         LedgerAdminProperties.Mcp mcp = new LedgerAdminProperties.Mcp("https://mcp.example/healthz", Duration.ofSeconds(2));
         LedgerAdminProperties.Update update = validUpdate();
 
-        LedgerAdminProperties onlyOwnerEmailWithoutSignIn = properties("admin-secret-value-01", "agent-secret-value-02",
-                DataSize.ofKilobytes(64), null, new LedgerAdminProperties.Oidc(null, "owner@example.test"),
+        LedgerAdminProperties onlyOwnerEmailWithoutSignIn = properties(DataSize.ofKilobytes(64), null, new LedgerAdminProperties.Oidc(null, "owner@example.test"),
                 lockout, mcp, update);
         assertThat(onlyOwnerEmailWithoutSignIn.isSignInChosenWhenOidcIsSet()).isFalse();
         assertThat(onlyOwnerEmailWithoutSignIn.isOidcComplete()).isTrue();
 
-        LedgerAdminProperties onlyIssuerWithoutSignIn = properties("admin-secret-value-01", "agent-secret-value-02",
-                DataSize.ofKilobytes(64), null, new LedgerAdminProperties.Oidc("https://issuer.example", null),
+        LedgerAdminProperties onlyIssuerWithoutSignIn = properties(DataSize.ofKilobytes(64), null, new LedgerAdminProperties.Oidc("https://issuer.example", null),
                 lockout, mcp, update);
         assertThat(onlyIssuerWithoutSignIn.isSignInChosenWhenOidcIsSet()).isFalse();
 
-        LedgerAdminProperties oidcMissingOwnerEmail = properties("admin-secret-value-01", "agent-secret-value-02",
-                DataSize.ofKilobytes(64), SignInMethod.OIDC,
+        LedgerAdminProperties oidcMissingOwnerEmail = properties(DataSize.ofKilobytes(64), SignInMethod.OIDC,
                 new LedgerAdminProperties.Oidc("https://issuer.example", "  "), lockout, mcp, update);
         assertThat(oidcMissingOwnerEmail.isSignInChosenWhenOidcIsSet()).isTrue();
         assertThat(oidcMissingOwnerEmail.isOidcComplete()).isFalse();
 
-        LedgerAdminProperties oidcMissingIssuer = properties("admin-secret-value-01", "agent-secret-value-02",
-                DataSize.ofKilobytes(64), SignInMethod.OIDC,
+        LedgerAdminProperties oidcMissingIssuer = properties(DataSize.ofKilobytes(64), SignInMethod.OIDC,
                 new LedgerAdminProperties.Oidc("", "owner@example.test"), lockout, mcp, update);
         assertThat(oidcMissingIssuer.isOidcComplete()).isFalse();
 
-        LedgerAdminProperties oidcComplete = properties("admin-secret-value-01", "agent-secret-value-02",
-                DataSize.ofKilobytes(64), SignInMethod.OIDC,
+        LedgerAdminProperties oidcComplete = properties(DataSize.ofKilobytes(64), SignInMethod.OIDC,
                 new LedgerAdminProperties.Oidc("https://issuer.example", "owner@example.test"), lockout, mcp, update);
         assertThat(oidcComplete.isOidcComplete()).isTrue();
         assertThat(mcp.isHealthUrlUsable()).isTrue();
@@ -162,18 +150,13 @@ class AppPropertiesAndFailureAnalyzerTest {
         assertThat(validHttp.isTimeoutUsable()).isTrue();
         assertThat(validHttp.schemaMigrationMarker()).isEqualTo(marker);
 
-        LedgerAdminProperties.Update nullRepo = new LedgerAdminProperties.Update(true, null,
-                "https://api.github.com", hosts, dir, Duration.ofSeconds(5), "4.3.0");
         LedgerAdminProperties.Update blankRepo = new LedgerAdminProperties.Update(true, "   ",
                 "https://api.github.com", hosts, dir, Duration.ofSeconds(5), "4.3.0");
         LedgerAdminProperties.Update invalidRepo = new LedgerAdminProperties.Update(true, "owner/repo/extra",
                 "https://api.github.com", hosts, dir, Duration.ofSeconds(5), "4.3.0");
-        assertThat(nullRepo.isRepositoryUsable()).isFalse();
         assertThat(blankRepo.isRepositoryUsable()).isFalse();
         assertThat(invalidRepo.isRepositoryUsable()).isFalse();
 
-        LedgerAdminProperties.Update nullApiUrl = new LedgerAdminProperties.Update(true, "o/r",
-                null, hosts, dir, Duration.ofSeconds(5), "4.3.0");
         LedgerAdminProperties.Update blankApiUrl = new LedgerAdminProperties.Update(true, "o/r",
                 "  ", hosts, dir, Duration.ofSeconds(5), "4.3.0");
         LedgerAdminProperties.Update ftpApiUrl = new LedgerAdminProperties.Update(true, "o/r",
@@ -183,23 +166,38 @@ class AppPropertiesAndFailureAnalyzerTest {
         LedgerAdminProperties.Update userInfoApiUrl = new LedgerAdminProperties.Update(true, "o/r",
                 "https://user:secret@api.github.com", hosts, dir, Duration.ofSeconds(5), "4.3.0");
         LedgerAdminProperties.Update malformedApiUrl = new LedgerAdminProperties.Update(true, "o/r",
-                "http://[::1", hosts, dir, Duration.ofSeconds(5), "4.3.0");
-        assertThat(nullApiUrl.isApiBaseUrlUsable()).isFalse();
+                "https://[::1", hosts, dir, Duration.ofSeconds(5), "4.3.0");
         assertThat(blankApiUrl.isApiBaseUrlUsable()).isFalse();
         assertThat(ftpApiUrl.isApiBaseUrlUsable()).isFalse();
         assertThat(noHostApiUrl.isApiBaseUrlUsable()).isFalse();
         assertThat(userInfoApiUrl.isApiBaseUrlUsable()).isFalse();
         assertThat(malformedApiUrl.isApiBaseUrlUsable()).isFalse();
 
-        LedgerAdminProperties.Update nullTimeout = new LedgerAdminProperties.Update(true, "o/r",
-                "https://api.github.com", hosts, dir, null, "4.3.0");
         LedgerAdminProperties.Update zeroTimeout = new LedgerAdminProperties.Update(true, "o/r",
                 "https://api.github.com", hosts, dir, Duration.ZERO, "4.3.0");
         LedgerAdminProperties.Update negativeTimeout = new LedgerAdminProperties.Update(true, "o/r",
                 "https://api.github.com", hosts, dir, Duration.ofSeconds(-2), "4.3.0");
-        assertThat(nullTimeout.isTimeoutUsable()).isFalse();
         assertThat(zeroTimeout.isTimeoutUsable()).isFalse();
         assertThat(negativeTimeout.isTimeoutUsable()).isFalse();
+    }
+
+    @Test
+    @DisplayName("An empty max request size, update timeout, repository or API URL binds to the default, never to nothing")
+    void emptyValuesBindToTheDefaults() {
+        runner().withPropertyValues("ledger.admin.max-request-size=", "ledger.admin.update.timeout=",
+                "ledger.admin.update.repository=", "ledger.admin.update.api-base-url=").run(context -> {
+            assertThat(context).hasFailed();
+            String failure = FailureText.of(context.getStartupFailure());
+            // the empty strings stay strings (refused by their own checks); the empty size and timeout become the defaults
+            assertThat(failure).contains("ledger.admin.update.repository", "ledger.admin.update.api-base-url")
+                    .doesNotContain("ledger.admin.max-request-size", "ledger.admin.update.timeout");
+        });
+        runner().withPropertyValues("ledger.admin.max-request-size=", "ledger.admin.update.timeout=").run(context -> {
+            assertThat(context).hasNotFailed();
+            LedgerAdminProperties bound = context.getBean(LedgerAdminProperties.class);
+            assertThat(bound.maxRequestSize()).isEqualTo(DataSize.ofKilobytes(64));
+            assertThat(bound.update().timeout()).isEqualTo(Duration.ofSeconds(10));
+        });
     }
 
     @Test
@@ -213,7 +211,7 @@ class AppPropertiesAndFailureAnalyzerTest {
             assertThat(context).hasFailed();
             assertThat(FailureText.of(context.getStartupFailure())).contains("ledger.admin.update.timeout");
         });
-        runner().withPropertyValues("ledger.admin.update.api-base-url=http://[::1").run(context -> {
+        runner().withPropertyValues("ledger.admin.update.api-base-url=https://[::1").run(context -> {
             assertThat(context).hasFailed();
             assertThat(FailureText.of(context.getStartupFailure())).contains("ledger.admin.update.api-base-url");
         });

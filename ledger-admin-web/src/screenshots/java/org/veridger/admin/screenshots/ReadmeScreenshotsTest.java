@@ -11,7 +11,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.attribute.DosFileAttributeView;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.util.Comparator;
@@ -58,7 +57,7 @@ import org.veridger.testplatform.database.ClonedDatabaseInitializer;
             "ledger.admin.sign-in=token", "ledger.admin.update.enabled=false"})
 @TypeExcludeFilters(TestDatabaseScanFilter.class)
 @Import({AdminTestInfrastructure.class, DemoLedger.class})
-class ReadmeScreenshots {
+class ReadmeScreenshotsTest {
 
     /** The folder the pictures are written to: docs/screenshots of the repository, given by the Gradle task. */
     private static final String DIRECTORY_PROPERTY = "ledger.screenshots.directory";
@@ -103,7 +102,7 @@ class ReadmeScreenshots {
                       field.value = %s;
                       field.form.requestSubmit();
                       return true;
-                    })()""".formatted(quoted(TOKEN)));
+                    })()""".formatted(quotedToken()));
             assertThat(browser.evaluate("location.pathname").asString()).as("signed in").isNotEqualTo("/login");
 
             browser.open(base + "/?project=" + DemoLedger.PROJECT);
@@ -133,9 +132,10 @@ class ReadmeScreenshots {
             entries = walk.sorted(Comparator.reverseOrder()).toList();
         }
         for (Path entry : entries) {
-            DosFileAttributeView dos = Files.getFileAttributeView(entry, DosFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
-            if (dos != null && Files.isRegularFile(entry, LinkOption.NOFOLLOW_LINKS)) {
-                dos.setReadOnly(false);
+            // a read-only file of a file system with DOS attributes cannot be deleted until the attribute is cleared
+            boolean dos = entry.getFileSystem().supportedFileAttributeViews().contains("dos");
+            if (dos && Files.isRegularFile(entry, LinkOption.NOFOLLOW_LINKS)) {
+                Files.setAttribute(entry, "dos:readonly", false, LinkOption.NOFOLLOW_LINKS);
             }
             Files.deleteIfExists(entry);
         }
@@ -148,8 +148,9 @@ class ReadmeScreenshots {
         return java.util.HexFormat.of().formatHex(bytes);
     }
 
-    private static String quoted(String text) {
-        return "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+    /** {@link #TOKEN} as a JavaScript string literal. */
+    private static String quotedToken() {
+        return "\"" + TOKEN.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
     }
 
     private static Path temporaryFolder() {

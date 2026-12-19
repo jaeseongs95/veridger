@@ -15,6 +15,7 @@ import java.util.Base64;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import org.jspecify.annotations.Nullable;
 import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseCookie;
@@ -22,6 +23,7 @@ import org.springframework.security.oauth2.client.web.AuthorizationRequestReposi
 import org.springframework.security.oauth2.client.web.HttpSessionOAuth2AuthorizationRequestRepository;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
 import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
+import org.springframework.util.Assert;
 import org.springframework.stereotype.Component;
 import org.veridger.domain.value.Sha256;
 
@@ -61,7 +63,7 @@ public class CookieOAuth2AuthorizationRequestRepository
     }
 
     @Override
-    public OAuth2AuthorizationRequest loadAuthorizationRequest(HttpServletRequest request) {
+    public @Nullable OAuth2AuthorizationRequest loadAuthorizationRequest(HttpServletRequest request) {
         String state = request.getParameter(OAuth2ParameterNames.STATE);
         if (state == null || state.isBlank()) {
             return null;
@@ -77,7 +79,7 @@ public class CookieOAuth2AuthorizationRequestRepository
     }
 
     @Override
-    public void saveAuthorizationRequest(OAuth2AuthorizationRequest authorizationRequest,
+    public void saveAuthorizationRequest(@Nullable OAuth2AuthorizationRequest authorizationRequest,
             HttpServletRequest request, HttpServletResponse response) {
         if (authorizationRequest == null) {
             removeAuthorizationRequest(request, response);
@@ -93,7 +95,10 @@ public class CookieOAuth2AuthorizationRequestRepository
         if (store.size() >= MAX_ENTRIES) {
             evictOldest();
         }
-        String key = entryKey(token, authorizationRequest.getState());
+        // as the framework's own session repository requires: a request to remember has a state
+        String state = authorizationRequest.getState();
+        Assert.hasText(state, "authorizationRequest.state cannot be empty");
+        String key = entryKey(token, state);
         store.put(key, new Entry(authorizationRequest, clock.instant().plus(TTL)));
         ResponseCookie cookie = ResponseCookie.from(COOKIE_NAME, token)
                 .httpOnly(true)
@@ -107,7 +112,7 @@ public class CookieOAuth2AuthorizationRequestRepository
     }
 
     @Override
-    public OAuth2AuthorizationRequest removeAuthorizationRequest(HttpServletRequest request,
+    public @Nullable OAuth2AuthorizationRequest removeAuthorizationRequest(HttpServletRequest request,
             HttpServletResponse response) {
         String state = request.getParameter(OAuth2ParameterNames.STATE);
         OAuth2AuthorizationRequest removed = null;
@@ -139,7 +144,7 @@ public class CookieOAuth2AuthorizationRequestRepository
         return Sha256.ofText(token).hex() + ":" + state;
     }
 
-    private static String readCookie(HttpServletRequest request) {
+    private static @Nullable String readCookie(HttpServletRequest request) {
         Cookie[] cookies = request.getCookies();
         if (cookies == null) {
             return null;

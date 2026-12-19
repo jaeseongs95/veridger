@@ -15,10 +15,12 @@ import java.time.format.DateTimeParseException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.Executor;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -98,8 +100,8 @@ public final class UpdateService {
     private final Executor backgroundExecutor;
     private final ReentrantLock applyLock = new ReentrantLock();
     private final Object stagingLock = new Object();
-    private final AtomicReference<CachedRelease> latestCache = new AtomicReference<>();
-    private final AtomicReference<StagingState> stagingState = new AtomicReference<>();
+    private final AtomicReference<@Nullable CachedRelease> latestCache = new AtomicReference<>();
+    private final AtomicReference<@Nullable StagingState> stagingState = new AtomicReference<>();
 
     public UpdateService(LedgerAdminProperties properties, SchemaVersionSource schema, ReleaseClient releases,
             ChecksumVerifier verifier, UpdateQueue queue, Clock clock) {
@@ -112,7 +114,8 @@ public final class UpdateService {
     }
 
     /**
-     * The service of the application. The staging runs on the task executor of Spring ({@code applicationTaskExecutor}: with
+     * The service of the application, whose version is the one of the build (the configured version when the build
+     * information names none). The staging runs on the task executor of Spring ({@code applicationTaskExecutor}: with
      * {@code spring.threads.virtual.enabled} a virtual thread per task), whose threads and shutdown Spring owns, as for the
      * other background work of the application.
      */
@@ -120,7 +123,8 @@ public final class UpdateService {
     public UpdateService(LedgerAdminProperties properties, SchemaVersionSource schema, ReleaseClient releases,
             ChecksumVerifier verifier, UpdateQueue queue, Clock clock, BuildProperties build,
             @Qualifier("applicationTaskExecutor") Executor backgroundExecutor) {
-        this(properties, schema, releases, verifier, queue, clock, build.getVersion(), backgroundExecutor);
+        this(properties, schema, releases, verifier, queue, clock,
+                Objects.requireNonNullElse(build.getVersion(), properties.update().currentVersion()), backgroundExecutor);
     }
 
     private UpdateService(LedgerAdminProperties properties, SchemaVersionSource schema, ReleaseClient releases,
@@ -192,14 +196,10 @@ public final class UpdateService {
             if (current != null && current.active()) {
                 return new ApplyResult(false, "updates.error.alreadyPending", current.targetVersion());
             }
-            UpdateStatus fileStatus = queue.readStatus();
-            if (fileStatus.state() == UpdateStatus.State.PENDING) {
-                return new ApplyResult(false, "updates.error.alreadyPending", fileStatus.targetVersion());
+            ApplyResult queued = refusedByQueue(queue.readStatus());
+            if (queued != null) {
+                return queued;
             }
-            if (fileStatus.state() == UpdateStatus.State.RECOVERY_REQUIRED) {
-                return new ApplyResult(false, "updates.queue.RECOVERY_REQUIRED", fileStatus.targetVersion());
-            }
-            SemVer currentVer = SemVer.parse(currentVersion).orElse(new SemVer(0, 0, 0));
             ReleaseInfo latest;
             try {
                 latest = latestCached();
@@ -207,12 +207,9 @@ public final class UpdateService {
                 LOG.warn("update aborted before staging: could not check latest release", e);
                 return new ApplyResult(false, "updates.error.checkFailed", "");
             }
-            Availability availability = classify(currentVer, latest, schema.current());
-            if (availability == Availability.UP_TO_DATE) {
-                return new ApplyResult(false, "updates.error.upToDate", latest.version().text());
-            }
-            if (availability == Availability.SCHEMA_MIGRATION_REQUIRED) {
-                return new ApplyResult(false, "updates.error.schemaRequired", latest.version().text());
+            ApplyResult notNewer = refusedByRelease(latest);
+            if (notNewer != null) {
+                return notNewer;
             }
             target = latest.version().text();
             stagingState.set(new StagingState(true, target, clock.instant(), ""));
@@ -225,6 +222,25 @@ public final class UpdateService {
             return new ApplyResult(false, "updates.error.checkFailed", target);
         }
         return new ApplyResult(true, "updates.flash.started", target);
+    }
+
+    /** The refusal of an update while the host updater has one pending or needs a recovery; none otherwise. */
+    private static @Nullable ApplyResult refusedByQueue(UpdateStatus status) {
+        return switch (status.state()) {
+            case PENDING -> new ApplyResult(false, "updates.error.alreadyPending", status.targetVersion());
+            case RECOVERY_REQUIRED -> new ApplyResult(false, "updates.queue.RECOVERY_REQUIRED", status.targetVersion());
+            default -> null;
+        };
+    }
+
+    /** The refusal of {@code latest} when it is not newer or needs a schema migration first; none otherwise. */
+    private @Nullable ApplyResult refusedByRelease(ReleaseInfo latest) {
+        SemVer current = SemVer.parse(currentVersion).orElse(new SemVer(0, 0, 0));
+        return switch (classify(current, latest, schema.current())) {
+            case UP_TO_DATE -> new ApplyResult(false, "updates.error.upToDate", latest.version().text());
+            case SCHEMA_MIGRATION_REQUIRED -> new ApplyResult(false, "updates.error.schemaRequired", latest.version().text());
+            default -> null;
+        };
     }
 
     private void runBackgroundApply(OwnerIdentity actor) {
@@ -264,7 +280,7 @@ public final class UpdateService {
     }
 
     private static boolean isFileStatusNewer(UpdateStatus fileStatus, Instant stagingUpdatedAt) {
-        if (fileStatus.updatedAt() == null || fileStatus.updatedAt().isBlank()) {
+        if (fileStatus.updatedAt().isBlank()) {
             return false;
         }
         try {
@@ -302,14 +318,10 @@ public final class UpdateService {
     }
 
     private ApplyResult applyLatestLocked(OwnerIdentity actor) {
-        UpdateStatus status = queue.readStatus();
-        if (status.state() == UpdateStatus.State.PENDING) {
-            return new ApplyResult(false, "updates.error.alreadyPending", status.targetVersion());
+        ApplyResult queued = refusedByQueue(queue.readStatus());
+        if (queued != null) {
+            return queued;
         }
-        if (status.state() == UpdateStatus.State.RECOVERY_REQUIRED) {
-            return new ApplyResult(false, "updates.queue.RECOVERY_REQUIRED", status.targetVersion());
-        }
-        SemVer current = SemVer.parse(currentVersion).orElse(new SemVer(0, 0, 0));
         ReleaseInfo latest;
         try {
             latest = releases.fetchLatest();
@@ -318,12 +330,9 @@ public final class UpdateService {
             LOG.warn("update aborted: could not fetch latest release", e);
             return new ApplyResult(false, "updates.error.checkFailed", "");
         }
-        Availability availability = classify(current, latest, schema.current());
-        if (availability == Availability.UP_TO_DATE) {
-            return new ApplyResult(false, "updates.error.upToDate", latest.version().text());
-        }
-        if (availability == Availability.SCHEMA_MIGRATION_REQUIRED) {
-            return new ApplyResult(false, "updates.error.schemaRequired", latest.version().text());
+        ApplyResult notNewer = refusedByRelease(latest);
+        if (notNewer != null) {
+            return notNewer;
         }
 
         Map<String, ReleaseAsset> assetByName = new LinkedHashMap<>();
@@ -426,21 +435,21 @@ public final class UpdateService {
         return marker != null && Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS);
     }
 
-    private static void cleanupTempDir(Path dir) {
+    private static void cleanupTempDir(@Nullable Path dir) {
         if (dir == null || !Files.exists(dir, LinkOption.NOFOLLOW_LINKS)) {
             return;
         }
         for (String name : SERVER_JARS) {
             try {
                 Files.deleteIfExists(dir.resolve(name));
-            } catch (IOException ignored) {
-                LOG.debug("could not delete temp jar {}", name, ignored);
+            } catch (IOException notDeleted) {
+                LOG.debug("could not delete temp jar {}", name, notDeleted);
             }
         }
         try {
             Files.deleteIfExists(dir);
-        } catch (IOException ignored) {
-            LOG.debug("could not delete temp update directory", ignored);
+        } catch (IOException notDeleted) {
+            LOG.debug("could not delete temp update directory", notDeleted);
         }
     }
 }

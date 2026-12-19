@@ -4,6 +4,7 @@ package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ProjectAttributeScreens;
 import org.veridger.application.admin.ProjectAttributeService.DefinitionCommand;
 import org.veridger.domain.value.OwnerIdentity;
@@ -26,9 +27,9 @@ public class ProjectAttributesController {
      * The form, as texts of the wire; the service checks every value. The yes/no choices come as {@code true} or {@code false};
      * one left empty keeps the value the definition has (a new definition takes no).
      */
-    public record DefinitionForm(String name, String nameKo, String nameEn, String type, String codeGroup, Boolean multi,
-            Boolean main, Boolean required, Integer maxCount, String defaultValue, String showWhen, Integer sortOrder,
-            String state, Long version) {
+    public record DefinitionForm(@Nullable String name, @Nullable String nameKo, @Nullable String nameEn, @Nullable String type, @Nullable String codeGroup, @Nullable Boolean multi,
+            @Nullable Boolean main, @Nullable Boolean required, @Nullable Integer maxCount, @Nullable String defaultValue, @Nullable String showWhen, @Nullable Integer sortOrder,
+            @Nullable String state, @Nullable Long version) {
 
         DefinitionCommand command() {
             return new DefinitionCommand(name, nameKo, nameEn, type, codeGroup, multi, main, required, maxCount,

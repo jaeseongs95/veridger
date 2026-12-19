@@ -44,7 +44,6 @@ class ClientFingerprintTest {
     @Test
     @DisplayName("Classifies major browsers and operating systems while tolerating minor version bumps and null/oversized UAs")
     void classifiesBrowsersAndOperatingSystemsConsistently() {
-        assertThat(ClientFingerprint.classify(null)).isEqualTo("Other / Other");
         assertThat(ClientFingerprint.classifyUserAgent(null)).isEqualTo("Other / Other");
         assertThat(ClientFingerprint.classifyUserAgent("   ")).isEqualTo("Other / Other");
 
@@ -184,7 +183,7 @@ class ClientFingerprintTest {
         // Filter skips static/healthz/oauth2/POST-login paths even with a non-empty contextPath
         AdminSessionFilter filter = new AdminSessionFilter(emptyProvider, cookies, signIn);
         AtomicInteger chainCalls = new AtomicInteger();
-        FilterChain chain = (r, s) -> chainCalls.incrementAndGet();
+        FilterChain chain = (_, _) -> chainCalls.incrementAndGet();
         for (String[] pair : new String[][] { { "GET", "/admin/healthz" }, { "GET", "/admin/favicon.ico" }, { "GET", "/admin/favicon.svg" },
                 { "GET", "/admin/css/base.css" }, { "GET", "/admin/js/admin-ui.js" },
                 { "GET", "/admin/oauth2/authorization/idp" }, { "GET", "/admin/login/oauth2/code/idp" },

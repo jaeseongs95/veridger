@@ -30,7 +30,7 @@ class BundledSchemaVersionTest {
     void defaultLocation() {
         var files = MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION);
         runner.run(context -> assertThat(context.getBean(BundledSchemaVersion.class).current())
-                .isEqualTo(files.get(files.size() - 1).version()).isGreaterThanOrEqualTo(25));
+                .isEqualTo(files.getLast().version()).isGreaterThanOrEqualTo(25));
     }
 
     @Test

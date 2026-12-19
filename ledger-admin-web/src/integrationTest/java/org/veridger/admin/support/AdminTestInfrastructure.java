@@ -3,8 +3,6 @@
 package org.veridger.admin.support;
 
 import java.time.Clock;
-import java.util.List;
-import javax.sql.DataSource;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.HostKeyService;
 import org.veridger.application.gate.SignedAttestationVerifier;
@@ -22,7 +20,6 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.veridger.testing.TestOwners;
 import org.veridger.testplatform.database.ClonedDataSourceConfiguration;
 import org.veridger.testplatform.database.ClonedDatabaseInitializer;
-import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
  * What the admin tests add to the application under test: the PostgreSQL of the test PC (the {@code DataSource} of
@@ -33,10 +30,6 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 @TestConfiguration(proxyBeanMethods = false)
 @Import(ClonedDataSourceConfiguration.class)
 public class AdminTestInfrastructure {
-
-    /** Present once the schema is there (it is, in a copy of the template). */
-    public record SchemaMigrated(List<Integer> versions) {
-    }
 
     /** Present once the categories are in the database. */
     public record CategoriesSeeded() {
@@ -70,13 +63,6 @@ public class AdminTestInfrastructure {
         return new SigningAttestationVerifier(real, keys, clock, hostKeys, transactions);
     }
 
-    /** The versions of the schema files in the copied database (the template was built by them, nothing is migrated here). */
-    @Bean
-    SchemaMigrated schemaMigrated(DataSource dataSource) {
-        return new SchemaMigrated(JdbcClient.create(dataSource)
-                .sql("SELECT version FROM schema_history WHERE outcome = 'SUCCEEDED' ORDER BY version").query(Integer.class).list());
-    }
-
     /** The property that a test class sets to {@code false} for a context whose database has no live passkey (the registration). */
     public static final String OWNER_PASSKEY_PROPERTY = "admin.test.owner-passkey";
 
@@ -93,7 +79,7 @@ public class AdminTestInfrastructure {
      */
     @Bean
     @ConditionalOnProperty(name = OWNER_PASSKEY_PROPERTY, havingValue = "true", matchIfMissing = true)
-    PasskeyRegistered passkeyRegistered(PasskeyService passkeys, SchemaMigrated schema) {
+    PasskeyRegistered passkeyRegistered(PasskeyService passkeys) {
         passkeys.saveOwner(new PasskeyUser(TestPasskeys.USER_ID, "owner", "Owner"));
         passkeys.save(new NewPasskey(TestPasskeys.OWNER.credentialId(), TestPasskeys.USER_ID,
                 TestPasskeys.OWNER.publicKey(), 0, 1, 0, 0, "", TestPasskeys.OWNER.attestationObject(TestPasskeys.RP_ID),
@@ -103,12 +89,12 @@ public class AdminTestInfrastructure {
 
     /** Codes for the tests of the enrolment session in a context where the passkey of the owner is live. */
     @Bean
-    EnrolmentCodes enrolmentCodes(PasskeyCodeRepository codes, Clock clock, SchemaMigrated schema) {
+    EnrolmentCodes enrolmentCodes(PasskeyCodeRepository codes, Clock clock) {
         return new EnrolmentCodes(codes, clock);
     }
 
     @Bean
-    CategoriesSeeded categoriesSeeded(CommonCodeService codes, SchemaMigrated schema) {
+    CategoriesSeeded categoriesSeeded(CommonCodeService codes) {
         codes.set(new CodeCommand("ISSUE_CATEGORY", "ARC", "구조", "Architecture", null, null, 1, "ACTIVE"), TestOwners.OWNER);
         codes.set(new CodeCommand("ISSUE_CATEGORY", "RETIRED", "폐기", "Retired", null, null, 9, "INACTIVE"), TestOwners.OWNER);
         return new CategoriesSeeded();

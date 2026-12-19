@@ -16,7 +16,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -34,17 +33,20 @@ public final class ChecksumVerifier {
     private final ReleaseSignatureVerifier signatures;
 
     /**
-     * The verifier of the releases of Veridger: a manifest has to be signed with the pinned release key. This is the constructor
-     * of Spring, so that no other {@link ReleaseSignatureVerifier} bean of the context can replace the pinned key.
+     * The verifier of the releases of Veridger: a manifest has to be signed with the pinned release key. It is the one
+     * constructor, so that no other {@link ReleaseSignatureVerifier} bean of the context can replace the pinned key.
      */
-    @Autowired
     public ChecksumVerifier() {
         this(new ReleaseSignatureVerifier());
     }
 
-    /** A verifier that trusts the key of {@code signatures}; for tests. */
-    public ChecksumVerifier(ReleaseSignatureVerifier signatures) {
+    private ChecksumVerifier(ReleaseSignatureVerifier signatures) {
         this.signatures = signatures;
+    }
+
+    /** A verifier that trusts the key of {@code signatures}; for tests. */
+    public static ChecksumVerifier trusting(ReleaseSignatureVerifier signatures) {
+        return new ChecksumVerifier(signatures);
     }
 
     /**
@@ -64,7 +66,7 @@ public final class ChecksumVerifier {
      * @throws IOException when the line is missing or names another release
      */
     public void verifyManifestRelease(String manifest, String expectedTag) throws IOException {
-        String first = manifest == null ? "" : manifest.split("\\R", 2)[0];
+        String first = manifest.split("\\R", 2)[0];
         if (!Objects.equals(RELEASE_LINE + expectedTag, first)) {
             throw new IOException("SHA256SUMS does not name release " + expectedTag + " in its first line");
         }
@@ -73,9 +75,6 @@ public final class ChecksumVerifier {
     /** Parses a standard {@code sha256sum} manifest into a map of filename to lowercase 64-char hex digest. */
     public Map<String, String> parseManifest(String text) {
         Map<String, String> digests = new LinkedHashMap<>();
-        if (text == null) {
-            return Map.of();
-        }
         for (String raw : text.split("\\R")) {
             String line = raw.trim();
             if (line.isEmpty() || line.startsWith("#")) {
@@ -105,7 +104,7 @@ public final class ChecksumVerifier {
 
     /** Verifies {@code file} matches {@code expectedHex} in constant time; returns the verified lowercase hex digest. */
     public String verify(Path file, String expectedHex) throws IOException {
-        if (expectedHex == null || expectedHex.length() != 64) {
+        if (expectedHex.length() != 64) {
             throw new IOException("expected SHA-256 digest is missing or malformed");
         }
         String actual = sha256(file);

@@ -14,6 +14,6 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 public record GrantsUiProperties(@DefaultValue List<String> knownHosts) {
 
     public GrantsUiProperties {
-        knownHosts = knownHosts == null ? List.of() : List.copyOf(knownHosts);
+        knownHosts = List.copyOf(knownHosts);
     }
 }

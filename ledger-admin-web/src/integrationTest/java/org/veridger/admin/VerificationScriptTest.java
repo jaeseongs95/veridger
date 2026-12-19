@@ -6,27 +6,23 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.HeadlessBrowser;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.Seeds;
+import org.veridger.admin.support.StaticAssets;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectAttributeService;
@@ -340,21 +336,14 @@ class VerificationScriptTest {
     private JsonNode runHtml(String html, String scenario) throws Exception {
         // every page of a test gets its own directory: a second page must not meet the files of the first
         Path dir = Files.createTempDirectory(work, "page");
-        Files.createDirectories(dir.resolve("js"));
-        Files.createDirectories(dir.resolve("css"));
-        for (String script : SCRIPTS) {
-            copy("static/js/" + script, dir.resolve("js").resolve(script));
-        }
-        for (String style : STYLES) {
-            copy("static/css/" + style, dir.resolve("css").resolve(style));
-        }
+        StaticAssets.copy(dir, SCRIPTS, STYLES);
         Files.writeString(dir.resolve("before.js"), BEFORE);
         Files.writeString(dir.resolve("scenario.js"), "\"use strict\";\ntry {\n" + scenario + """
                 } catch (failure) {
                   window.awm.done({ scenarioError: String((failure && failure.stack) || failure) });
                 }
                 """);
-        String page = html.replace("=\"/js/", "=\"js/").replace("=\"/css/", "=\"css/")
+        String page = StaticAssets.relative(html)
                 .replaceFirst("<head>", "<head><script src=\"before.js\"></script>")
                 .replace("</body>", "<script src=\"scenario.js\" defer></script></body>");
         assertThat(page).contains("src=\"js/admin-ui.js\"", "src=\"before.js\"", "src=\"scenario.js\"");
@@ -370,29 +359,13 @@ class VerificationScriptTest {
     /**
      * Opens the page in the headless browser (its own empty profile in the temporary directory, no extension, no network
      * resource: every file is on the disk) and answers the text of the results the scenario wrote into the page. The run
-     * stops the processes of the browser and removes the profile whatever its outcome ({@link HeadlessBrowser#run}).
+     * stops the processes of the browser and removes the profile whatever its outcome ({@link HeadlessBrowser#dumpDom}).
      */
     private String results(Path dir, Path page) throws IOException, InterruptedException {
-        Path out = dir.resolve("dom.html");
-        Path err = dir.resolve("browser.log");
-        // --no-sandbox: the page is the test's own file, and the sandbox of a headless browser is not available on every
-        // runner (unprivileged user namespaces); nothing from the network is loaded.
-        HeadlessBrowser.run(List.of(HeadlessBrowser.executable(), "--headless=new", "--no-sandbox", "--disable-gpu",
-                "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-background-networking",
-                "--user-data-dir=" + dir.resolve("profile"), "--virtual-time-budget=5000", "--dump-dom",
-                page.toUri().toString()), out, err, dir.resolve("profile"), Duration.ofSeconds(120));
-        String dom = Files.readString(out, StandardCharsets.UTF_8);
-        Matcher matcher = RESULTS.matcher(dom);
-        assertThat(matcher.find()).as("the results of the scenario (log %s)", Files.readString(err, StandardCharsets.UTF_8))
-                .isTrue();
-        return matcher.group(1).replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&");
+        HeadlessBrowser.Dump dump = HeadlessBrowser.dumpDom(dir, page.toUri().toString(), null, 5000);
+        return dump.results(RESULTS, "the scenario");
     }
 
-    private static void copy(String resource, Path target) throws IOException {
-        try (InputStream in = new ClassPathResource(resource).getInputStream()) {
-            Files.copy(in, target);
-        }
-    }
 
     private static List<String> texts(JsonNode array) {
         List<String> values = new ArrayList<>();

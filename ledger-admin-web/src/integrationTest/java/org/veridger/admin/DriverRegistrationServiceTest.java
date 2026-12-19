@@ -15,6 +15,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 
 import java.io.IOException;
+import java.io.Serial;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -87,8 +88,9 @@ class DriverRegistrationServiceTest {
         return OwnerOnlyFiles.restrict(Files.createDirectories(directory.toRealPath().resolve(name))).toRealPath();
     }
 
-    /** A copy of the PostgreSQL driver jar (the one that the build resolved) in {@code directory}, as its real path. */
-    private static Path driverJarIn(Path directory, String name) throws IOException {
+    /** A copy of the PostgreSQL driver jar (the one that the build resolved) as postgresql.jar in {@code directory}, as its real path. */
+    private static Path driverJarIn(Path directory) throws IOException {
+        String name = "postgresql.jar";
         return OwnerOnlyFiles.copy(TestDriverJar.jar(), directory.resolve(name)).toRealPath();
     }
 
@@ -148,6 +150,7 @@ class DriverRegistrationServiceTest {
      */
     private static final class CommitOf extends AbstractPlatformTransactionManager {
 
+        @Serial
         private static final long serialVersionUID = 1L;
 
         private final transient Runnable atCommit;
@@ -201,16 +204,15 @@ class DriverRegistrationServiceTest {
             + "without the password, and nothing is stored")
     void theDriverMustAcceptTheUrl(@TempDir Path directory) throws Exception {
         Path file = directory.resolve("jdbc-driver.yaml");
-        Path jar = driverJarIn(realDirectory(directory, "drivers"), "postgresql.jar");
+        Path jar = driverJarIn(realDirectory(directory, "drivers"));
 
-        withService(file, jar.getParent(), "jdbc:example://db.example/ledger?password=secret-value", service -> {
-            assertThatThrownBy(() -> register(service, jar.toString(), TestDriverJar.DRIVER_CLASS))
-                    .isInstanceOfSatisfying(InfrastructureException.class, e -> {
-                        assertThat(e.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID);
-                        assertThat(e.args()).isEqualTo(List.of(REFUSED));
-                        assertThat(e.args().toString()).doesNotContain("secret-value");
-                    });
-        });
+        withService(file, jar.getParent(), "jdbc:example://db.example/ledger?password=secret-value",
+                service -> assertThatThrownBy(() -> register(service, jar.toString(), TestDriverJar.DRIVER_CLASS))
+                        .isInstanceOfSatisfying(InfrastructureException.class, e -> {
+                            assertThat(e.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID);
+                            assertThat(e.args()).isEqualTo(List.of(REFUSED));
+                            assertThat(e.args().toString()).doesNotContain("secret-value");
+                        }));
         assertThat(file).doesNotExist();
     }
 
@@ -219,13 +221,12 @@ class DriverRegistrationServiceTest {
             + "URL (the PostgreSQL jar and class are usable, the URL is the only reason): DRIVER_INVALID, no registration file")
     void anH2UrlIsRefused(@TempDir Path directory) throws Exception {
         Path file = directory.resolve("jdbc-driver.yaml");
-        Path jar = driverJarIn(realDirectory(directory, "drivers"), "postgresql.jar");
+        Path jar = driverJarIn(realDirectory(directory, "drivers"));
 
-        withService(file, jar.getParent(), "jdbc:h2:mem:not-the-ledger", service -> {
-            assertThatThrownBy(() -> register(service, jar.toString(), TestDriverJar.DRIVER_CLASS))
-                    .isInstanceOfSatisfying(InfrastructureException.class,
-                            e -> assertThat(e.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID));
-        });
+        withService(file, jar.getParent(), "jdbc:h2:mem:not-the-ledger",
+                service -> assertThatThrownBy(() -> register(service, jar.toString(), TestDriverJar.DRIVER_CLASS))
+                        .isInstanceOfSatisfying(InfrastructureException.class,
+                                e -> assertThat(e.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID)));
         assertThat(file).as("nothing is registered").doesNotExist();
     }
 
@@ -234,7 +235,7 @@ class DriverRegistrationServiceTest {
     void aSecondRegistrationReplacesTheFirst(@TempDir Path directory) throws Exception {
         Path configuration = realDirectory(directory, "config");
         Path file = configuration.resolve("jdbc-driver.yaml");
-        Path jar = driverJarIn(realDirectory(directory, "drivers"), "postgresql.jar");
+        Path jar = driverJarIn(realDirectory(directory, "drivers"));
 
         withService(file, jar.getParent(), TestDriverJar.url(), service -> {
             register(service, jar.toString(), TestDriverJar.DRIVER_CLASS);
@@ -253,7 +254,7 @@ class DriverRegistrationServiceTest {
     @DisplayName("DRV-016: the state tells that a restart is needed while the registered driver differs from the one in use")
     void restartIsNeededUntilTheDriverInUseIsTheRegisteredOne(@TempDir Path directory) throws Exception {
         Path file = directory.resolve("jdbc-driver.yaml");
-        Path jar = driverJarIn(realDirectory(directory, "drivers"), "postgresql.jar");
+        Path jar = driverJarIn(realDirectory(directory, "drivers"));
 
         withService(file, jar.getParent(), TestDriverJar.url(), service -> {
             assertThat(service.state().registered()).isInstanceOf(DriverRegistrationService.Registration.None.class);
@@ -270,7 +271,7 @@ class DriverRegistrationServiceTest {
     void adm060_aJarInsideTheAllowedDirectoryIsRegistered(@TempDir Path directory) throws Exception {
         Path file = directory.resolve("jdbc-driver.yaml");
         Path drivers = realDirectory(directory, "drivers");
-        Path jar = driverJarIn(OwnerOnlyFiles.restrict(Files.createDirectories(drivers.resolve("vendor"))), "postgresql.jar");
+        Path jar = driverJarIn(OwnerOnlyFiles.restrict(Files.createDirectories(drivers.resolve("vendor"))));
 
         withService(file, drivers, TestDriverJar.url(), service -> {
             DriverRegistration registration = register(service, jar.toString(), TestDriverJar.DRIVER_CLASS);
@@ -285,7 +286,7 @@ class DriverRegistrationServiceTest {
     void adm060_aJarOutsideTheAllowedDirectoryIsRefused(@TempDir Path directory) throws Exception {
         Path file = directory.resolve("jdbc-driver.yaml");
         Path drivers = realDirectory(directory, "drivers");
-        Path outside = driverJarIn(realDirectory(directory, "outside"), "postgresql.jar");
+        Path outside = driverJarIn(realDirectory(directory, "outside"));
 
         withService(file, drivers, TestDriverJar.url(), service -> assertRefused(
                 catchThrowable(() -> register(service, outside.toString(),
@@ -298,7 +299,7 @@ class DriverRegistrationServiceTest {
     void adm060_aSiblingWithTheSamePrefixIsOutside(@TempDir Path directory) throws Exception {
         Path file = directory.resolve("jdbc-driver.yaml");
         Path drivers = realDirectory(directory, "drivers");
-        Path sibling = driverJarIn(realDirectory(directory, "drivers-evil"), "postgresql.jar");
+        Path sibling = driverJarIn(realDirectory(directory, "drivers-evil"));
 
         withService(file, drivers, TestDriverJar.url(), service -> assertRefused(
                 catchThrowable(() -> register(service, sibling.toString(),
@@ -311,7 +312,7 @@ class DriverRegistrationServiceTest {
     void adm060_dotDotThatLeavesTheDirectoryIsRefused(@TempDir Path directory) throws Exception {
         Path file = directory.resolve("jdbc-driver.yaml");
         Path drivers = realDirectory(directory, "drivers");
-        driverJarIn(realDirectory(directory, "outside"), "postgresql.jar");
+        driverJarIn(realDirectory(directory, "outside"));
         Path escaping = drivers.resolve("..").resolve("outside").resolve("postgresql.jar");
 
         withService(file, drivers, TestDriverJar.url(), service -> assertRefused(
@@ -326,7 +327,7 @@ class DriverRegistrationServiceTest {
         Path file = directory.resolve("jdbc-driver.yaml");
         Path drivers = realDirectory(directory, "drivers");
         Path outsideDir = realDirectory(directory, "outside");
-        Path outside = driverJarIn(outsideDir, "postgresql.jar");
+        Path outside = driverJarIn(outsideDir);
         Path linkedSubdir = drivers.resolve("linked-outside");
         DirectoryLinks.createDirectoryLink(linkedSubdir, outsideDir);
         try {
@@ -351,7 +352,7 @@ class DriverRegistrationServiceTest {
     @DisplayName("ADM-060: a missing allowed directory refuses every registration with the unified text")
     void adm060_aMissingAllowedDirectoryIsRefused(@TempDir Path directory) throws Exception {
         Path file = directory.resolve("jdbc-driver.yaml");
-        Path jar = driverJarIn(realDirectory(directory, "elsewhere"), "postgresql.jar");
+        Path jar = driverJarIn(realDirectory(directory, "elsewhere"));
         Path missing = directory.toRealPath().resolve("no-such-directory");
 
         withService(file, missing, TestDriverJar.url(), service -> assertRefused(
@@ -384,16 +385,17 @@ class DriverRegistrationServiceTest {
     void adm060_anUnreadableJarIsRefused(@TempDir Path directory) throws Exception {
         Path file = directory.resolve("jdbc-driver.yaml");
         Path drivers = realDirectory(directory, "drivers");
-        Path jar = driverJarIn(drivers, "postgresql.jar");
-        Set<PosixFilePermission> savedPosix = null;
-        List<AclEntry> savedAcl = null;
+        Path jar = driverJarIn(drivers);
+        Set<String> views = directory.getFileSystem().supportedFileAttributeViews();
+        boolean posix = views.contains("posix");
+        assumeTrue(posix || views.contains("acl"), "needs POSIX or ACL file permissions");
+        Set<PosixFilePermission> savedPosix = posix ? Files.getPosixFilePermissions(jar) : Set.of();
+        // the ACL view is there when the file system names it (FileSystem#supportedFileAttributeViews)
         AclFileAttributeView acl = Files.getFileAttributeView(jar, AclFileAttributeView.class);
-        if (directory.getFileSystem().supportedFileAttributeViews().contains("posix")) {
-            savedPosix = Files.getPosixFilePermissions(jar);
+        List<AclEntry> savedAcl = posix ? List.of() : List.copyOf(acl.getAcl());
+        if (posix) {
             Files.setPosixFilePermissions(jar, PosixFilePermissions.fromString("---------"));
         } else {
-            assumeTrue(acl != null, "needs POSIX or ACL file permissions");
-            savedAcl = List.copyOf(acl.getAcl());
             List<AclEntry> denied = new ArrayList<>();
             denied.add(AclEntry.newBuilder().setType(AclEntryType.DENY).setPrincipal(acl.getOwner())
                     .setPermissions(AclEntryPermission.READ_DATA).build());
@@ -408,9 +410,9 @@ class DriverRegistrationServiceTest {
                             TestDriverJar.DRIVER_CLASS)), jar));
             assertThat(file).doesNotExist();
         } finally {
-            if (savedPosix != null) {
+            if (posix) {
                 Files.setPosixFilePermissions(jar, savedPosix);
-            } else if (savedAcl != null) {
+            } else {
                 acl.setAcl(savedAcl);
             }
         }
@@ -422,7 +424,7 @@ class DriverRegistrationServiceTest {
     void adm060_loaderFailuresHaveTheSameText(@TempDir Path directory) throws Exception {
         Path file = directory.resolve("jdbc-driver.yaml");
         Path drivers = realDirectory(directory, "drivers");
-        Path jar = driverJarIn(drivers, "postgresql.jar");
+        Path jar = driverJarIn(drivers);
         Path notAnArchive = OwnerOnlyFiles.write(drivers.resolve("text.jar"),
                     "this is text, not an archive".getBytes(java.nio.charset.StandardCharsets.UTF_8));
 
@@ -458,7 +460,7 @@ class DriverRegistrationServiceTest {
     void adm061_aPathWithAPlaceholderIsRefused(@TempDir Path directory) throws Exception {
         Path file = directory.resolve("jdbc-driver.yaml");
         Path drivers = realDirectory(directory, "drivers");
-        Path jar = driverJarIn(OwnerOnlyFiles.restrict(Files.createDirectories(drivers.resolve("${x}"))), "postgresql.jar");
+        Path jar = driverJarIn(OwnerOnlyFiles.restrict(Files.createDirectories(drivers.resolve("${x}"))));
 
         withService(file, drivers, TestDriverJar.url(), service -> assertRefused(
                 catchThrowable(() -> register(service, jar.toString(),
@@ -472,7 +474,7 @@ class DriverRegistrationServiceTest {
     void admPrn01_aRefusedCommitLeavesTheFileAlone(@TempDir Path directory) throws Exception {
         Path configuration = realDirectory(directory, "config");
         Path file = configuration.resolve("jdbc-driver.yaml");
-        Path jar = driverJarIn(realDirectory(directory, "drivers"), "postgresql.jar");
+        Path jar = driverJarIn(realDirectory(directory, "drivers"));
         OwnerAuditWriter writer = mock(OwnerAuditWriter.class);
         PlatformTransactionManager refusing = new CommitOf(() -> {
             throw new TransactionSystemException("the commit is refused");
@@ -503,13 +505,13 @@ class DriverRegistrationServiceTest {
     void admPrn03_theFileIsReplacedAfterTheCommit(@TempDir Path directory) throws Exception {
         Path configuration = realDirectory(directory, "config");
         Path file = configuration.resolve("jdbc-driver.yaml");
-        Path jar = driverJarIn(realDirectory(directory, "drivers"), "postgresql.jar");
+        Path jar = driverJarIn(realDirectory(directory, "drivers"));
         String old = "the registration that was there before\n";
         Files.writeString(file, old);
         List<String> seenAtTheRow = new java.util.ArrayList<>();
         List<String> seenAtTheCommit = new java.util.ArrayList<>();
         OwnerAuditWriter writer = mock(OwnerAuditWriter.class);
-        doAnswer(call -> {
+        doAnswer(_ -> {
             seenAtTheRow.addAll(names(configuration));
             return null;
         }).when(writer).record(any(), any(), any(), any());
@@ -539,7 +541,7 @@ class DriverRegistrationServiceTest {
         // a registration file that cannot be replaced: the name is a directory that is not empty
         Path file = Files.createDirectories(configuration.resolve("jdbc-driver.yaml"));
         Files.writeString(file.resolve("occupied"), "x");
-        Path jar = driverJarIn(realDirectory(directory, "drivers"), "postgresql.jar");
+        Path jar = driverJarIn(realDirectory(directory, "drivers"));
         OwnerAuditWriter writer = mock(OwnerAuditWriter.class);
         List<String> events = new java.util.ArrayList<>();
         PlatformTransactionManager committing = new CommitOf(() -> events.add("commit"));
@@ -561,7 +563,7 @@ class DriverRegistrationServiceTest {
     void admPrn04_setupModeReplacesTheFileAtOnce(@TempDir Path directory) throws Exception {
         Path configuration = realDirectory(directory, "config");
         Path file = configuration.resolve("jdbc-driver.yaml");
-        Path jar = driverJarIn(realDirectory(directory, "drivers"), "postgresql.jar");
+        Path jar = driverJarIn(realDirectory(directory, "drivers"));
 
         withService(file, jar.getParent(), TestDriverJar.url(), service -> {
             register(service, jar.toString(), TestDriverJar.DRIVER_CLASS);

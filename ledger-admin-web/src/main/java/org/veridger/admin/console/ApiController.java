@@ -29,9 +29,9 @@ public class ApiController {
         static SessionView of(Authentication authentication) {
             SignIn signIn = switch (authentication) {
                 case RestoredOwnerAuthentication restored -> restored.signIn();
-                case OAuth2AuthenticationToken oidc -> SignIn.OIDC;
-                case WebAuthnAuthentication passkey -> SignIn.PASSKEY;
-                case OneTimeTokenAuthentication code -> SignIn.CODE;
+                case OAuth2AuthenticationToken _ -> SignIn.OIDC;
+                case WebAuthnAuthentication _ -> SignIn.PASSKEY;
+                case OneTimeTokenAuthentication _ -> SignIn.CODE;
                 default -> SignIn.TOKEN;
             };
             return new SessionView(authentication.isAuthenticated(), authentication.getName(), signIn);

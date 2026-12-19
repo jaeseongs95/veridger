@@ -18,6 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -43,6 +44,7 @@ import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
 import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.OwnerAuditRepository;
+import org.veridger.domain.model.OwnerAuditEntry;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.OwnerAction;
@@ -226,7 +228,7 @@ class MilestoneWorkspaceTest {
                 .andExpect(status().is3xxRedirection())
                 .andExpect(flash().attribute("flashKey", "milestones.statusSaved"));
         assertThat(audits.findBySubjectOrderById(project.project()))
-                .extracting(e -> e.operation()).contains(OwnerAction.MILESTONE_CLOSED);
+                .extracting(OwnerAuditEntry::operation).contains(OwnerAction.MILESTONE_CLOSED);
         assertThat(html(browser, "/milestones?project=" + project.project() + "&status=CLOSED"))
                 .contains(active.name());
 
@@ -613,7 +615,7 @@ class MilestoneWorkspaceTest {
 
         assertThat(bulkResult(browser, csrf, project, "ARCHIVED", ids.subList(0, 2)))
                 .contains("Archived 2 milestones.");
-        milestones.changeStatuses(project.project(), List.of(ids.get(0)), MilestoneStatus.ACTIVE, true,
+        milestones.changeStatuses(project.project(), List.of(ids.getFirst()), MilestoneStatus.ACTIVE, true,
                 TestOwners.OWNER);
         assertThat(bulkResult(browser, csrf, project, "ACTIVE", ids.subList(0, 2)))
                 .contains("Activated 1 milestone (1 already active).").doesNotContain("1 milestones");
@@ -641,7 +643,7 @@ class MilestoneWorkspaceTest {
         ids.forEach(id -> form.add("milestoneIds", id));
         var sent = browser.perform(browser.form("/milestones/status/bulk", form, csrf))
                 .andExpect(status().is3xxRedirection()).andReturn();
-        return browser.perform(browser.get(sent.getResponse().getRedirectedUrl()).flashAttrs(sent.getFlashMap()))
+        return browser.perform(browser.get(Objects.requireNonNull(sent.getResponse().getRedirectedUrl())).flashAttrs(sent.getFlashMap()))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
     }
 
