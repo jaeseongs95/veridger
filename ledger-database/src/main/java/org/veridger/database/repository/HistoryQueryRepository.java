@@ -1075,7 +1075,7 @@ public class HistoryQueryRepository {
         if (milestoneId != null && filter.project() == null) {
             throw new IllegalArgumentException("milestone filter requires a project");
         }
-        if (isEmptyScope(filter)) {
+        if (ProjectScope.excludesAll(filter.project(), filter.allowedProjects())) {
             return new KeysetPage<>(List.of(), false);
         }
         StringBuilder sql = new StringBuilder("SELECT h.id, h.occurred_at ");
@@ -1093,20 +1093,12 @@ public class HistoryQueryRepository {
         }
         String limitedSql = sqlBuilder.applyLimit(sql.toString(), ":row_count");
         int limit = maxRows.value() + 1;
-        if (filter.project() == null && filter.allowedProjects() != null) {
-            List<String> allowedIds = filter.allowedProjects().stream().map(ProjectId::value).sorted().toList();
-            int occurrences = Math.max(1, countOccurrences(limitedSql, ":allowedProjects"));
-            List<List<String>> chunks = InLists.chunks(allowedIds, occurrences);
-            if (chunks.size() == 1) {
-                return KeysetPage.of(fetchPositions(limitedSql, limit, filter, dates, after, milestoneId, chunks.getFirst()),
-                        maxRows.value());
-            }
-            List<Position> merged = new ArrayList<>();
-            for (List<String> chunk : chunks) {
-                merged.addAll(fetchPositions(limitedSql, limit, filter, dates, after, milestoneId, chunk));
-            }
-            merged.sort(positionOrder(dates));
-            return KeysetPage.of(merged.size() > limit ? merged.subList(0, limit) : merged, maxRows.value());
+        if (ProjectScope.spansAllowed(filter.project(), filter.allowedProjects())) {
+            List<List<String>> chunks = ProjectScope.chunks(filter.allowedProjects(), ProjectId::value,
+                    Math.max(1, countOccurrences(limitedSql, ":allowedProjects")));
+            return KeysetPage.of(InLists.firstRows(chunks,
+                    chunk -> fetchPositions(limitedSql, limit, filter, dates, after, milestoneId, chunk),
+                    positionOrder(dates), limit), maxRows.value());
         }
         return KeysetPage.of(fetchPositions(limitedSql, limit, filter, dates, after, milestoneId, null), maxRows.value());
     }
@@ -1134,28 +1126,18 @@ public class HistoryQueryRepository {
         if (milestoneId != null && filter.project() == null) {
             throw new IllegalArgumentException("milestone filter requires a project");
         }
-        if (isEmptyScope(filter)) {
+        if (ProjectScope.excludesAll(filter.project(), filter.allowedProjects())) {
             return 0L;
         }
         StringBuilder sql = new StringBuilder("SELECT COUNT(*) ");
         appendMatching(sql, filter, dates, milestoneId);
         String countSql = sql.toString();
-        if (filter.project() == null && filter.allowedProjects() != null) {
-            List<String> allowedIds = filter.allowedProjects().stream().map(ProjectId::value).sorted().toList();
-            int occurrences = Math.max(1, countOccurrences(countSql, ":allowedProjects"));
-            long total = 0L;
-            for (List<String> chunk : InLists.chunks(allowedIds, occurrences)) {
-                total += bindMatching(jdbc.sql(countSql), filter, dates, milestoneId, chunk).query(Long.class).single();
-            }
-            return total;
+        if (ProjectScope.spansAllowed(filter.project(), filter.allowedProjects())) {
+            return InLists.sum(ProjectScope.chunks(filter.allowedProjects(), ProjectId::value,
+                    Math.max(1, countOccurrences(countSql, ":allowedProjects"))),
+                    chunk -> bindMatching(jdbc.sql(countSql), filter, dates, milestoneId, chunk).query(Long.class).single());
         }
         return bindMatching(jdbc.sql(countSql), filter, dates, milestoneId, null).query(Long.class).single();
-    }
-
-    private static boolean isEmptyScope(Filter filter) {
-        return filter.allowedProjects() != null
-                && (filter.allowedProjects().isEmpty()
-                        || (filter.project() != null && !filter.allowedProjects().contains(filter.project())));
     }
 
     /** Whether any row in {@code history} still has {@code project_id IS NULL} (pre-V30 or unresolved pre-existing rows). */

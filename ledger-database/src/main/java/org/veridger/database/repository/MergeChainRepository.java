@@ -21,8 +21,6 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class MergeChainRepository {
 
-    private static final int IN_CHUNK_SIZE = 500;
-
     private final JdbcClient jdbc;
 
     public MergeChainRepository(JdbcClient jdbc) {
@@ -78,8 +76,7 @@ public class MergeChainRepository {
     private Map<IssueId, List<IssueId>> childrenOf(Set<IssueId> parents) {
         Map<IssueId, List<IssueId>> out = new HashMap<>();
         List<String> parentIds = parents.stream().map(IssueId::value).toList();
-        for (int i = 0; i < parentIds.size(); i += IN_CHUNK_SIZE) {
-            List<String> chunk = parentIds.subList(i, Math.min(i + IN_CHUNK_SIZE, parentIds.size()));
+        for (List<String> chunk : InLists.chunks(parentIds)) {
             jdbc.sql("SELECT id, merged_into FROM issue WHERE merged_into IN (:parents) ORDER BY id")
                     .param("parents", chunk).query((rs, n) -> Map.entry(rs.getString(1), rs.getString(2))).list()
                     .forEach(row -> out.computeIfAbsent(IssueId.of(row.getValue()), key -> new ArrayList<>())

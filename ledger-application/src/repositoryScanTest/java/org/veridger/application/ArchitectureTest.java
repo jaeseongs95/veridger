@@ -5,6 +5,7 @@ package org.veridger.application;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.tngtech.archunit.base.DescribedPredicate;
@@ -98,6 +99,8 @@ class ArchitectureTest {
                                 "org.springframework.jdbc.core.JdbcTemplate")
                         .orShould().dependOnClassesThat().haveFullyQualifiedName(
                                 "org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate")),
+                // an IN list is cut by InLists of the database module (InLists.read), never with a size of its own here
+                new Rule("ARC-043 no IN-list chunk size here", noFields().should().haveNameMatching(".*IN_CHUNK.*|CHUNK_SIZE")),
                 new Rule("ARC-039 no retry of a transaction method (principle 4.4: a lost race is decided by the affected "
                         + "rows of a conditional statement, never by running the transaction again)", noClasses().should()
                         .dependOnClassesThat().resideInAnyPackage("org.springframework.resilience..",

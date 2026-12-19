@@ -159,6 +159,11 @@ class ArchitectureTest {
                         com.zaxxer.hikari.HikariDataSource.class)),
                 new Rule("ARC-027 DriverManager nowhere", noClasses().should().dependOnClassesThat()
                         .haveFullyQualifiedName("java.sql.DriverManager")),
+                // principle 3.9: an IN list is cut in one place, so every repository stays within the same portable limits
+                new Rule("ARC-043 no IN-list chunk size but InLists.CHUNK_SIZE", noFields()
+                        .that().haveNameMatching(".*IN_CHUNK.*|CHUNK_SIZE")
+                        .should().beDeclaredInClassesThat().doNotHaveFullyQualifiedName(
+                                "org.veridger.database.repository.InLists")),
                 new Rule("ARC-029 no JPA", noClasses().should().dependOnClassesThat().resideInAnyPackage(
                         "jakarta.persistence..", "org.hibernate..", "org.springframework.data.jpa..")));
     }

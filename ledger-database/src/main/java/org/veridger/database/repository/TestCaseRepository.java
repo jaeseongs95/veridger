@@ -317,18 +317,11 @@ public class TestCaseRepository {
         if (linkedIds.isEmpty()) {
             return List.of();
         }
-        if (linkedIds.size() <= BATCH) {
-            return jdbc.sql("SELECT " + CASE_COLUMNS + " FROM test_case "
-                    + "WHERE project_id = :project AND id IN (:ids) AND state = :activeState ORDER BY id")
-                    .param("project", project).param("ids", linkedIds)
-                    .param("activeState", TestCaseState.ACTIVE.token()).query(TestCaseRepository::caseRow).list();
-        }
-        java.util.Set<String> enabled = new java.util.HashSet<>(linkedIds);
-        return jdbc.sql("SELECT " + CASE_COLUMNS + " FROM test_case "
-                + "WHERE project_id = :project AND state = :activeState ORDER BY id")
-                .param("project", project).param("activeState", TestCaseState.ACTIVE.token())
-                .query(TestCaseRepository::caseRow).list().stream()
-                .filter(c -> enabled.contains(c.id())).toList();
+        // the linked ids come in case_id order and each chunk is read in id order, so the chunks follow one another
+        return InLists.read(linkedIds, chunk -> jdbc.sql("SELECT " + CASE_COLUMNS + " FROM test_case "
+                + "WHERE project_id = :project AND id IN (:ids) AND state = :activeState ORDER BY id")
+                .param("project", project).param("ids", chunk)
+                .param("activeState", TestCaseState.ACTIVE.token()).query(TestCaseRepository::caseRow).list());
     }
 
     /** Milestones linked to one case, ordered by {@code milestone_id}. */

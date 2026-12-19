@@ -7,7 +7,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashSet;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import org.veridger.database.time.UtcTime;
@@ -16,14 +15,14 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 /**
- * Finds defects, specifications, tasks, conditions and decision records by id text. The ids are bound as they come in
- * portable chunks (at most 400 per query so the 5-branch {@code UNION ALL} query stays within SQL Server's 2,100-parameter
- * limit and Oracle's 1,000-item {@code IN} limit).
+ * Finds defects, specifications, tasks, conditions and decision records by id text. The ids are bound in the portable
+ * chunks of {@link InLists}; the five-branch {@code UNION ALL} query binds them {@value #FIND_ANY_BINDINGS} times.
  */
 @Repository
 public class EntityLookupRepository {
 
-    private static final int IN_CHUNK_SIZE = 400;
+    /** How many times the {@code UNION ALL} lookup binds its id list: once per table it reads. */
+    private static final int FIND_ANY_BINDINGS = 5;
 
     /** The columns every kind has in common; {@code mergedInto} is only set for a merged defect. */
     public record Found(String id, String projectId, String state, long version, String mergedInto) {
@@ -103,7 +102,7 @@ public class EntityLookupRepository {
             sql = FIND_ANY_VARCHAR;
         }
         List<TypedFound> out = new ArrayList<>();
-        for (List<String> chunk : chunks(ids)) {
+        for (List<String> chunk : InLists.chunks(ids, FIND_ANY_BINDINGS)) {
             jdbc.sql(sql)
                     .param("ids", chunk)
                     .query((rs, n) -> new TypedFound(HistoryEntity.valueOf(rs.getString("entity")),
@@ -141,7 +140,7 @@ public class EntityLookupRepository {
         List<TargetSummaryRow> out = new ArrayList<>();
         if (issueIds != null && !issueIds.isEmpty()) {
             Set<String> asked = new HashSet<>(issueIds);
-            for (List<String> chunk : chunks(issueIds)) {
+            for (List<String> chunk : InLists.chunks(issueIds)) {
                 jdbc.sql("SELECT id, title, status, project_id FROM issue WHERE id IN (:ids)")
                         .param("ids", chunk)
                         .query((rs, n) -> new TargetSummaryRow(HistoryEntity.ISSUE, rs.getString("id"),
@@ -153,7 +152,7 @@ public class EntityLookupRepository {
         }
         if (specIds != null && !specIds.isEmpty()) {
             Set<String> asked = new HashSet<>(specIds);
-            for (List<String> chunk : chunks(specIds)) {
+            for (List<String> chunk : InLists.chunks(specIds)) {
                 jdbc.sql("SELECT id, title, status, project_id FROM spec WHERE id IN (:ids)")
                         .param("ids", chunk)
                         .query((rs, n) -> new TargetSummaryRow(HistoryEntity.SPEC, rs.getString("id"),
@@ -165,7 +164,7 @@ public class EntityLookupRepository {
         }
         if (taskIds != null && !taskIds.isEmpty()) {
             Set<String> asked = new HashSet<>(taskIds);
-            for (List<String> chunk : chunks(taskIds)) {
+            for (List<String> chunk : InLists.chunks(taskIds)) {
                 jdbc.sql("SELECT id, title, state, project_id FROM task WHERE id IN (:ids)")
                         .param("ids", chunk)
                         .query((rs, n) -> new TargetSummaryRow(HistoryEntity.TASK, rs.getString("id"),
@@ -192,7 +191,7 @@ public class EntityLookupRepository {
         List<AttentionDetailRow> out = new ArrayList<>();
         if (issueIds != null && !issueIds.isEmpty()) {
             Set<String> asked = new HashSet<>(issueIds);
-            for (List<String> chunk : chunks(issueIds)) {
+            for (List<String> chunk : InLists.chunks(issueIds)) {
                 jdbc.sql("SELECT id, title, " + ISSUE_EFFECTIVE_OWNER + " AS effective_owner, updated_at "
                         + "FROM issue WHERE id IN (:ids)")
                         .param("ids", chunk)
@@ -206,7 +205,7 @@ public class EntityLookupRepository {
         }
         if (specIds != null && !specIds.isEmpty()) {
             Set<String> asked = new HashSet<>(specIds);
-            for (List<String> chunk : chunks(specIds)) {
+            for (List<String> chunk : InLists.chunks(specIds)) {
                 jdbc.sql("SELECT id, title, owner_actor_id, updated_at FROM spec WHERE id IN (:ids)")
                         .param("ids", chunk)
                         .query((rs, n) -> new AttentionDetailRow(HistoryEntity.SPEC, rs.getString("id"),
@@ -219,7 +218,7 @@ public class EntityLookupRepository {
         }
         if (taskIds != null && !taskIds.isEmpty()) {
             Set<String> asked = new HashSet<>(taskIds);
-            for (List<String> chunk : chunks(taskIds)) {
+            for (List<String> chunk : InLists.chunks(taskIds)) {
                 jdbc.sql("SELECT id, title, owner_actor_id, updated_at FROM task WHERE id IN (:ids)")
                         .param("ids", chunk)
                         .query((rs, n) -> new AttentionDetailRow(HistoryEntity.TASK, rs.getString("id"),
@@ -232,7 +231,7 @@ public class EntityLookupRepository {
         }
         if (criterionIds != null && !criterionIds.isEmpty()) {
             Set<String> asked = new HashSet<>(criterionIds);
-            for (List<String> chunk : chunks(criterionIds)) {
+            for (List<String> chunk : InLists.chunks(criterionIds)) {
                 jdbc.sql("SELECT id, code, criterion_text, created_by FROM milestone_criterion WHERE id IN (:ids)")
                         .param("ids", chunk)
                         .query((rs, n) -> {
@@ -258,7 +257,7 @@ public class EntityLookupRepository {
         }
         Set<String> asked = new HashSet<>(ids);
         List<TaskSummaryRow> out = new ArrayList<>();
-        for (List<String> chunk : chunks(ids)) {
+        for (List<String> chunk : InLists.chunks(ids)) {
             jdbc.sql("SELECT id, state, owner_actor_id, project_id FROM task WHERE id IN (:ids) ORDER BY id")
                     .param("ids", chunk)
                     .query((rs, n) -> new TaskSummaryRow(rs.getString("id"), rs.getString("state"),
@@ -278,7 +277,7 @@ public class EntityLookupRepository {
             return List.of();
         }
         List<Found> fetched = new ArrayList<>();
-        for (List<String> chunk : chunks(ids)) {
+        for (List<String> chunk : InLists.chunks(ids)) {
             fetched.addAll(jdbc.sql("SELECT id, project_id, status, version, merged_into FROM issue WHERE id IN (:ids) "
                     + "ORDER BY id").param("ids", chunk)
                     .query((rs, n) -> new Found(rs.getString("id"), rs.getString("project_id"), rs.getString("status"),
@@ -294,7 +293,7 @@ public class EntityLookupRepository {
             return List.of();
         }
         List<Found> fetched = new ArrayList<>();
-        for (List<String> chunk : chunks(ids)) {
+        for (List<String> chunk : InLists.chunks(ids)) {
             fetched.addAll(jdbc.sql("SELECT id, project_id, status, version FROM spec WHERE id IN (:ids) ORDER BY id")
                     .param("ids", chunk)
                     .query((rs, n) -> new Found(rs.getString("id"), rs.getString("project_id"), rs.getString("status"),
@@ -310,7 +309,7 @@ public class EntityLookupRepository {
             return List.of();
         }
         List<Found> fetched = new ArrayList<>();
-        for (List<String> chunk : chunks(ids)) {
+        for (List<String> chunk : InLists.chunks(ids)) {
             fetched.addAll(jdbc.sql("SELECT id, project_id, state, version FROM task WHERE id IN (:ids) ORDER BY id")
                     .param("ids", chunk)
                     .query((rs, n) -> new Found(rs.getString("id"), rs.getString("project_id"), rs.getString("state"),
@@ -326,7 +325,7 @@ public class EntityLookupRepository {
             return List.of();
         }
         List<Found> fetched = new ArrayList<>();
-        for (List<String> chunk : chunks(ids)) {
+        for (List<String> chunk : InLists.chunks(ids)) {
             fetched.addAll(jdbc.sql("SELECT id, project_id, state, version FROM milestone_criterion WHERE id IN (:ids) "
                     + "ORDER BY id").param("ids", chunk)
                     .query((rs, n) -> new Found(rs.getString("id"), rs.getString("project_id"), rs.getString("state"),
@@ -342,12 +341,4 @@ public class EntityLookupRepository {
                 .sorted(Comparator.comparing(Found::id)).toList();
     }
 
-    private static List<List<String>> chunks(Collection<String> ids) {
-        List<String> distinct = new ArrayList<>(new LinkedHashSet<>(ids));
-        List<List<String>> out = new ArrayList<>();
-        for (int i = 0; i < distinct.size(); i += IN_CHUNK_SIZE) {
-            out.add(distinct.subList(i, Math.min(i + IN_CHUNK_SIZE, distinct.size())));
-        }
-        return out;
-    }
 }

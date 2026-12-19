@@ -43,16 +43,16 @@ public class StatsQueryRepository {
     /** Same as {@link #issueBreakdown(ProjectId, String)}, optionally narrowed to {@code allowedProjects}. */
     public IssueBreakdown issueBreakdown(ProjectId project, String milestoneId, Set<ProjectId> allowedProjects) {
         requireProjectForMilestone(project, milestoneId);
-        if (isEmptyScope(project, allowedProjects)) {
+        if (ProjectScope.excludesAll(project, allowedProjects)) {
             return new IssueBreakdown(new LinkedHashMap<>(), new LinkedHashMap<>());
         }
         StringBuilder sql = new StringBuilder("SELECT severity, status, COUNT(*) AS n FROM issue");
         appendItemScope(sql, project, milestoneId, HistoryEntity.ISSUE, allowedProjects);
         sql.append(" GROUP BY severity, status ORDER BY severity, status");
-        if (isMultiAllowed(project, allowedProjects)) {
+        if (ProjectScope.spansAllowed(project, allowedProjects)) {
             Map<String, Long> byStatus = new TreeMap<>();
             Map<String, Long> bySeverity = new TreeMap<>();
-            for (List<String> chunk : allowedChunks(allowedProjects)) {
+            for (List<String> chunk : ProjectScope.chunks(allowedProjects, ProjectId::value, 1)) {
                 bindScope(jdbc.sql(sql.toString()), null, milestoneId, chunk).query(rs -> {
                     long n = rs.getLong("n");
                     bySeverity.merge(rs.getString("severity"), n, Long::sum);
@@ -82,7 +82,7 @@ public class StatsQueryRepository {
 
     public Map<String, Long> specsByStatus(ProjectId project, String milestoneId, Set<ProjectId> allowedProjects) {
         requireProjectForMilestone(project, milestoneId);
-        if (isEmptyScope(project, allowedProjects)) {
+        if (ProjectScope.excludesAll(project, allowedProjects)) {
             return new LinkedHashMap<>();
         }
         StringBuilder sql = new StringBuilder("SELECT status AS bucket, COUNT(*) AS n FROM spec");
@@ -101,7 +101,7 @@ public class StatsQueryRepository {
 
     public Map<String, Long> tasksByState(ProjectId project, String milestoneId, Set<ProjectId> allowedProjects) {
         requireProjectForMilestone(project, milestoneId);
-        if (isEmptyScope(project, allowedProjects)) {
+        if (ProjectScope.excludesAll(project, allowedProjects)) {
             return new LinkedHashMap<>();
         }
         StringBuilder sql = new StringBuilder("SELECT state AS bucket, COUNT(*) AS n FROM task");
@@ -120,7 +120,7 @@ public class StatsQueryRepository {
 
     public Map<String, Long> criteriaByState(ProjectId project, String milestoneId, Set<ProjectId> allowedProjects) {
         requireProjectForMilestone(project, milestoneId);
-        if (isEmptyScope(project, allowedProjects)) {
+        if (ProjectScope.excludesAll(project, allowedProjects)) {
             return new LinkedHashMap<>();
         }
         StringBuilder sql = new StringBuilder("SELECT c.state AS bucket, COUNT(*) AS n FROM milestone_criterion c");
@@ -141,7 +141,7 @@ public class StatsQueryRepository {
     public Map<LocalDate, Long> issuesCreatedPerDay(ProjectId project, String milestoneId,
             Set<ProjectId> allowedProjects) {
         requireProjectForMilestone(project, milestoneId);
-        if (isEmptyScope(project, allowedProjects)) {
+        if (ProjectScope.excludesAll(project, allowedProjects)) {
             return new LinkedHashMap<>();
         }
         StringBuilder sql = new StringBuilder("SELECT CAST(created_at AS DATE) AS bucket, COUNT(*) AS n FROM issue");
@@ -162,7 +162,7 @@ public class StatsQueryRepository {
     public Map<LocalDate, Long> specsCreatedPerDay(ProjectId project, String milestoneId,
             Set<ProjectId> allowedProjects) {
         requireProjectForMilestone(project, milestoneId);
-        if (isEmptyScope(project, allowedProjects)) {
+        if (ProjectScope.excludesAll(project, allowedProjects)) {
             return new LinkedHashMap<>();
         }
         StringBuilder sql = new StringBuilder("SELECT CAST(created_at AS DATE) AS bucket, COUNT(*) AS n FROM spec");
@@ -183,7 +183,7 @@ public class StatsQueryRepository {
     public Map<LocalDate, Long> tasksCreatedPerDay(ProjectId project, String milestoneId,
             Set<ProjectId> allowedProjects) {
         requireProjectForMilestone(project, milestoneId);
-        if (isEmptyScope(project, allowedProjects)) {
+        if (ProjectScope.excludesAll(project, allowedProjects)) {
             return new LinkedHashMap<>();
         }
         StringBuilder sql = new StringBuilder("SELECT CAST(created_at AS DATE) AS bucket, COUNT(*) AS n FROM task");
@@ -203,7 +203,7 @@ public class StatsQueryRepository {
 
     public long countIssues(ProjectId project, String milestoneId, Set<ProjectId> allowedProjects) {
         requireProjectForMilestone(project, milestoneId);
-        if (isEmptyScope(project, allowedProjects)) {
+        if (ProjectScope.excludesAll(project, allowedProjects)) {
             return 0L;
         }
         StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM issue");
@@ -222,7 +222,7 @@ public class StatsQueryRepository {
 
     public long countSpecs(ProjectId project, String milestoneId, Set<ProjectId> allowedProjects) {
         requireProjectForMilestone(project, milestoneId);
-        if (isEmptyScope(project, allowedProjects)) {
+        if (ProjectScope.excludesAll(project, allowedProjects)) {
             return 0L;
         }
         StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM spec");
@@ -241,7 +241,7 @@ public class StatsQueryRepository {
 
     public long countTasks(ProjectId project, String milestoneId, Set<ProjectId> allowedProjects) {
         requireProjectForMilestone(project, milestoneId);
-        if (isEmptyScope(project, allowedProjects)) {
+        if (ProjectScope.excludesAll(project, allowedProjects)) {
             return 0L;
         }
         StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM task");
@@ -260,7 +260,7 @@ public class StatsQueryRepository {
 
     public long countCriteria(ProjectId project, String milestoneId, Set<ProjectId> allowedProjects) {
         requireProjectForMilestone(project, milestoneId);
-        if (isEmptyScope(project, allowedProjects)) {
+        if (ProjectScope.excludesAll(project, allowedProjects)) {
             return 0L;
         }
         StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM milestone_criterion c");
@@ -269,21 +269,18 @@ public class StatsQueryRepository {
     }
 
     private long singleCount(String sql, ProjectId project, String milestoneId, Set<ProjectId> allowedProjects) {
-        if (isMultiAllowed(project, allowedProjects)) {
-            long total = 0L;
-            for (List<String> chunk : allowedChunks(allowedProjects)) {
-                total += bindScope(jdbc.sql(sql), null, milestoneId, chunk).query(Long.class).single();
-            }
-            return total;
+        if (ProjectScope.spansAllowed(project, allowedProjects)) {
+            return InLists.sum(ProjectScope.chunks(allowedProjects, ProjectId::value, 1),
+                    chunk -> bindScope(jdbc.sql(sql), null, milestoneId, chunk).query(Long.class).single());
         }
         return bindScope(jdbc.sql(sql), project, milestoneId, null).query(Long.class).single();
     }
 
     private Map<String, Long> counts(String sql, ProjectId project, String milestoneId,
             Set<ProjectId> allowedProjects) {
-        if (isMultiAllowed(project, allowedProjects)) {
+        if (ProjectScope.spansAllowed(project, allowedProjects)) {
             Map<String, Long> counts = new TreeMap<>();
-            for (List<String> chunk : allowedChunks(allowedProjects)) {
+            for (List<String> chunk : ProjectScope.chunks(allowedProjects, ProjectId::value, 1)) {
                 bindScope(jdbc.sql(sql), null, milestoneId, chunk)
                         .query((rs, n) -> Map.entry(rs.getString("bucket"), rs.getLong("n"))).list()
                         .forEach(e -> counts.merge(e.getKey(), e.getValue(), Long::sum));
@@ -299,9 +296,9 @@ public class StatsQueryRepository {
 
     private Map<LocalDate, Long> perDay(String sql, ProjectId project, String milestoneId,
             Set<ProjectId> allowedProjects) {
-        if (isMultiAllowed(project, allowedProjects)) {
+        if (ProjectScope.spansAllowed(project, allowedProjects)) {
             Map<LocalDate, Long> counts = new TreeMap<>();
-            for (List<String> chunk : allowedChunks(allowedProjects)) {
+            for (List<String> chunk : ProjectScope.chunks(allowedProjects, ProjectId::value, 1)) {
                 bindScope(jdbc.sql(sql), null, milestoneId, chunk)
                         .query((rs, n) -> Map.entry(rs.getObject("bucket", LocalDate.class), rs.getLong("n"))).list()
                         .forEach(e -> counts.merge(e.getKey(), e.getValue(), Long::sum));
@@ -313,19 +310,6 @@ public class StatsQueryRepository {
                 .query((rs, n) -> Map.entry(rs.getObject("bucket", LocalDate.class), rs.getLong("n"))).list()
                 .forEach(e -> counts.put(e.getKey(), e.getValue()));
         return counts;
-    }
-
-    private static boolean isEmptyScope(ProjectId project, Set<ProjectId> allowedProjects) {
-        return allowedProjects != null
-                && (allowedProjects.isEmpty() || (project != null && !allowedProjects.contains(project)));
-    }
-
-    private static boolean isMultiAllowed(ProjectId project, Set<ProjectId> allowedProjects) {
-        return project == null && allowedProjects != null;
-    }
-
-    private static List<List<String>> allowedChunks(Set<ProjectId> allowedProjects) {
-        return InLists.chunks(allowedProjects.stream().map(ProjectId::value).sorted().toList());
     }
 
     private static void appendItemScope(StringBuilder sql, ProjectId project, String milestoneId, HistoryEntity entity,

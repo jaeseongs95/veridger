@@ -14,7 +14,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,6 +21,7 @@ import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.history.Change;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.json.LedgerJson;
+import org.veridger.database.repository.InLists;
 import org.veridger.database.repository.CriterionRepository;
 import org.veridger.database.repository.CriterionVersionArchiveRepository;
 import org.veridger.database.repository.CriterionVersionArchiveRepository.Archived;
@@ -289,12 +289,8 @@ public class CriterionVersionLinkService {
         }
         Map<String, Criterion> criteriaById = new HashMap<>();
         if (!parsedCriterionIds.isEmpty()) {
-            List<CriterionId> batch = new ArrayList<>(parsedCriterionIds);
-            for (int start = 0; start < batch.size(); start += 500) {
-                List<CriterionId> chunk = batch.subList(start, Math.min(start + 500, batch.size()));
-                for (Criterion criterion : criteria.findByIdIn(chunk)) {
-                    criteriaById.put(criterion.id().value(), criterion);
-                }
+            for (Criterion criterion : InLists.read(parsedCriterionIds, criteria::findByIdIn)) {
+                criteriaById.put(criterion.id().value(), criterion);
             }
         }
         Map<String, Map<String, MilestoneRepository.Entry>> idsByProject = new HashMap<>();

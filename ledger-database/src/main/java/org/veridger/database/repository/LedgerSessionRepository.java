@@ -6,7 +6,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -99,19 +98,8 @@ public class LedgerSessionRepository {
         if (filter.matchesNothing() || limit <= 0) {
             return List.of();
         }
-        List<SessionFilter> chunks = filterChunks(filter);
-        if (chunks.size() == 1) {
-            return listedPageSingle(chunks.getFirst(), now, sort, after, limit);
-        }
-        Map<String, ListedSession> merged = new LinkedHashMap<>();
-        for (SessionFilter chunk : chunks) {
-            for (ListedSession row : listedPageSingle(chunk, now, sort, after, limit)) {
-                merged.putIfAbsent(row.session().author(), row);
-            }
-        }
-        List<ListedSession> sorted = new ArrayList<>(merged.values());
-        sorted.sort(listedComparator(sort));
-        return sorted.size() > limit ? List.copyOf(sorted.subList(0, limit)) : List.copyOf(sorted);
+        return List.copyOf(InLists.firstRows(filterChunks(filter), chunk -> listedPageSingle(chunk, now, sort, after, limit),
+                row -> row.session().author(), listedComparator(sort), limit));
     }
 
     private List<ListedSession> listedPageSingle(SessionFilter filter, Instant now, SessionSort sort, SessionKey after,

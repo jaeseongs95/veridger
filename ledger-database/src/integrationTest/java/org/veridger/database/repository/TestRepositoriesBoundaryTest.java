@@ -351,6 +351,7 @@ class TestRepositoriesBoundaryTest {
         List<TestCaseRepository.Case> enabled = cases.enabledCasesOfMilestone(pid, msId);
         assertThat(enabled).hasSize(total - 1);
         assertThat(enabled.getFirst().id()).isEqualTo(code + "-TC-UNIT-0001");
+        assertThat(enabled).extracting(TestCaseRepository.Case::id).isSorted().doesNotHaveDuplicates();
 
         // 2. Mixed LOCAL + CI runs: non-CI state stays isolated in test_case_state and respects publish_seq > linked_seq
         String c1 = code + "-TC-UNIT-0001";

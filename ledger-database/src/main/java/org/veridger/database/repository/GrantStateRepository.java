@@ -213,8 +213,7 @@ public class GrantStateRepository {
     public List<SessionGrant> findLiveOf(List<String> authors, Instant now) {
         Set<String> wanted = new HashSet<>(authors);
         List<SessionGrant> found = new ArrayList<>();
-        for (int start = 0; start < authors.size(); start += IN_CHUNK_SIZE) {
-            List<String> batch = authors.subList(start, Math.min(start + IN_CHUNK_SIZE, authors.size()));
+        for (List<String> batch : InLists.chunks(authors)) {
             found.addAll(jdbc.sql(LIVE_COLUMNS + "WHERE author_id IN (:authors) AND revoked_at IS NULL "
                     + "AND (expires_at IS NULL OR expires_at > :now) ORDER BY author_id, project_id, grant_scope")
                     .param("authors", batch)
@@ -226,8 +225,6 @@ public class GrantStateRepository {
         }
         return found;
     }
-
-    private static final int IN_CHUNK_SIZE = 500;
 
     private static final String LIVE_COLUMNS = "SELECT id, author_id, project_id, grant_scope, granted_by, granted_at, "
             + "expires_at, revoked_at, last_used_at, note, active_key, session_no FROM session_grant ";

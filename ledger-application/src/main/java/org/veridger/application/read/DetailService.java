@@ -16,6 +16,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import org.veridger.database.repository.InLists;
 import org.veridger.database.repository.CriterionRepository;
 import org.veridger.database.repository.CriterionVersionArchiveRepository;
 import org.veridger.database.repository.DeliverableRepository;
@@ -68,7 +69,6 @@ public class DetailService {
     public static final int RECENT_CHANGES = 5;
 
     /** The most ids in one {@code IN} list of a statement; a longer list is read in chunks. */
-    private static final int IN_CHUNK_SIZE = 500;
 
     public record LastChange(Instant at, String author, String login, String assurance, String op, String reason) {
     }
@@ -238,7 +238,7 @@ public class DetailService {
     /** The details of the issues with the given distinct ids; the first id without an issue (in the order given) is refused. */
     private Map<String, IssueDetail> issuesById(List<String> rawIds, Set<ProjectId> allowedProjects) {
         List<IssueId> ids = rawIds.stream().map(IssueId::of).toList();
-        Map<String, Issue> rows = byId(readInChunks(ids, issues::findByIdIn), row -> row.id().value());
+        Map<String, Issue> rows = byId(InLists.read(ids, issues::findByIdIn), row -> row.id().value());
         filterAllowedRows(rows, Issue::projectId, allowedProjects);
         requireAll(HistoryEntity.ISSUE, rawIds, rows);
         Map<String, List<Deliverable>> delivRows = deliverablesOf(DeliverableTarget.ISSUE, rawIds);
@@ -293,7 +293,7 @@ public class DetailService {
     /** The details of the specs with the given distinct ids; the first id without a spec (in the order given) is refused. */
     private Map<String, SpecDetail> specsById(List<String> rawIds, Set<ProjectId> allowedProjects) {
         List<SpecId> ids = rawIds.stream().map(SpecId::of).toList();
-        Map<String, Spec> rows = byId(readInChunks(ids, specs::findByIdIn), row -> row.id().value());
+        Map<String, Spec> rows = byId(InLists.read(ids, specs::findByIdIn), row -> row.id().value());
         filterAllowedRows(rows, Spec::projectId, allowedProjects);
         requireAll(HistoryEntity.SPEC, rawIds, rows);
         Map<String, List<Deliverable>> delivRows = deliverablesOf(DeliverableTarget.SPEC, rawIds);
@@ -301,7 +301,7 @@ public class DetailService {
                 .transitionsOfEntities(HistoryEntity.SPEC, rawIds);
         Map<String, HistoryDigest> digests = recentDigests(HistoryEntity.SPEC, rawIds);
         Map<String, List<String>> children = new HashMap<>();
-        for (Spec child : readInChunks(ids, specs::findByParentIdIn)) {
+        for (Spec child : InLists.read(ids, specs::findByParentIdIn)) {
             if (allowedProjects == null || allowedProjects.contains(child.projectId())) {
                 children.computeIfAbsent(child.parentId().value(), key -> new ArrayList<>()).add(child.id().value());
             }
@@ -344,7 +344,7 @@ public class DetailService {
     /** The details of the tasks with the given distinct ids; the first id without a task (in the order given) is refused. */
     private Map<String, TaskDetail> tasksById(List<String> rawIds, Set<ProjectId> allowedProjects) {
         List<TaskId> ids = rawIds.stream().map(TaskId::of).toList();
-        Map<String, Task> rows = byId(readInChunks(ids, tasks::findByIdIn), row -> row.id().value());
+        Map<String, Task> rows = byId(InLists.read(ids, tasks::findByIdIn), row -> row.id().value());
         filterAllowedRows(rows, Task::projectId, allowedProjects);
         requireAll(HistoryEntity.TASK, rawIds, rows);
         Map<String, List<Deliverable>> delivRows = deliverablesOf(DeliverableTarget.TASK, rawIds);
@@ -383,7 +383,7 @@ public class DetailService {
     /** The details of the criteria with the given distinct ids; the first id without a criterion (in the order given) is refused. */
     private Map<String, CriterionDetail> criteriaById(List<String> rawIds, Set<ProjectId> allowedProjects) {
         List<CriterionId> ids = rawIds.stream().map(CriterionId::of).toList();
-        Map<String, Criterion> rows = byId(readInChunks(ids, criteria::findByIdIn), row -> row.id().value());
+        Map<String, Criterion> rows = byId(InLists.read(ids, criteria::findByIdIn), row -> row.id().value());
         filterAllowedRows(rows, Criterion::projectId, allowedProjects);
         requireAll(HistoryEntity.CRITERION, rawIds, rows);
         Map<String, List<CriterionLink>> linkRows = links.linksOfCriteria(rawIds);
@@ -522,19 +522,9 @@ public class DetailService {
         }
     }
 
-    /** One read per chunk of at most {@link #IN_CHUNK_SIZE} distinct ids; the rows of one id come from one chunk. */
-    private static <I, R> List<R> readInChunks(Collection<I> ids, Function<List<I>, List<R>> read) {
-        List<I> distinct = List.copyOf(new LinkedHashSet<>(ids));
-        List<R> out = new ArrayList<>();
-        for (int start = 0; start < distinct.size(); start += IN_CHUNK_SIZE) {
-            out.addAll(read.apply(distinct.subList(start, Math.min(start + IN_CHUNK_SIZE, distinct.size()))));
-        }
-        return out;
-    }
-
     private Map<String, List<Deliverable>> deliverablesOf(DeliverableTarget target, List<String> rawIds) {
         Map<String, List<Deliverable>> out = new HashMap<>();
-        for (Deliverable deliverable : readInChunks(rawIds,
+        for (Deliverable deliverable : InLists.read(rawIds,
                 chunk -> deliverables.findByTargetEntityAndTargetIdInOrderById(target, chunk))) {
             out.computeIfAbsent(deliverable.targetId(), key -> new ArrayList<>()).add(deliverable);
         }
@@ -629,7 +619,7 @@ public class DetailService {
         Map<IssueId, Issue> known = new HashMap<>();
         roots.forEach(root -> known.put(root.id(), root));
         List<IssueId> merged = sources.stream().filter(source -> !known.containsKey(source)).toList();
-        readInChunks(merged, issues::findByIdIn).forEach(issue -> known.put(issue.id(), issue));
+        InLists.read(merged, issues::findByIdIn).forEach(issue -> known.put(issue.id(), issue));
         if (allowedProjects != null) {
             sources.removeIf(source -> {
                 Issue issue = known.get(source);
@@ -638,7 +628,7 @@ public class DetailService {
         }
         Map<IssueId, List<IssueCase>> observations = new HashMap<>();
         List<String> caseKeys = new ArrayList<>();
-        for (IssueCase observed : readInChunks(sources, cases::findByIssueIdInOrderById)) {
+        for (IssueCase observed : InLists.read(sources, cases::findByIssueIdInOrderById)) {
             observations.computeIfAbsent(observed.issueId(), key -> new ArrayList<>()).add(observed);
             caseKeys.add(observed.issueId().value() + "|" + observed.id());
         }
