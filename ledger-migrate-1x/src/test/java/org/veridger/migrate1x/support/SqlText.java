@@ -4,7 +4,6 @@ package org.veridger.migrate1x.support;
 
 import java.util.Arrays;
 import java.util.EnumSet;
-import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -91,9 +90,5 @@ public record SqlText(String name, String raw) {
         String text = stripped();
         return Arrays.stream(Banned.values()).filter(b -> groups.contains(b.group())).filter(b -> b.foundIn(text))
                 .collect(() -> EnumSet.noneOf(Banned.class), EnumSet::add, EnumSet::addAll);
-    }
-
-    public Set<Banned> findings(Group... groups) {
-        return findings(Set.copyOf(List.of(groups)));
     }
 }

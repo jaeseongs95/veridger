@@ -26,10 +26,17 @@ public class TestCaseV17BackfillRepository {
     private static final long TEMP_NO_OFFSET = 1_000_000_000L;
     private static final String MIGRATING_PREFIX = "migrating:";
 
-    private final JdbcClient jdbc;
+    private static final List<String> SEQ_COLUMNS = List.of("project_id", "kind_code", "next_no");
 
-    public TestCaseV17BackfillRepository(JdbcClient jdbc) {
+    /** The primary key of {@code test_case_seq}, its only unique key. */
+    private static final List<String> SEQ_KEY = List.of("project_id", "kind_code");
+
+    private final JdbcClient jdbc;
+    private final SqlBuilder sqlBuilder;
+
+    public TestCaseV17BackfillRepository(JdbcClient jdbc, SqlBuilder sqlBuilder) {
         this.jdbc = jdbc;
+        this.sqlBuilder = sqlBuilder;
     }
 
     /** Projects that still contain pre-v17 test case rows where {@code id = prior_id}. */
@@ -131,12 +138,7 @@ public class TestCaseV17BackfillRepository {
 
     /** Synchronizes {@code test_case_seq} for a project after renumbering. */
     public void syncKindSeq(String projectId, String kindCode, long nextNo) {
-        int updated = jdbc.sql("UPDATE test_case_seq SET next_no = :nextNo WHERE project_id = :project "
-                + "AND kind_code = :kind")
-                .param("nextNo", nextNo).param("project", projectId).param("kind", kindCode).update();
-        if (updated == 0) {
-            jdbc.sql("INSERT INTO test_case_seq (project_id, kind_code, next_no) VALUES (:project, :kind, :nextNo)")
-                    .param("project", projectId).param("kind", kindCode).param("nextNo", nextNo).update();
-        }
+        jdbc.sql(sqlBuilder.generateUpsert("test_case_seq", SEQ_COLUMNS, SEQ_KEY, List.of("next_no")))
+                .param("project_id", projectId).param("kind_code", kindCode).param("next_no", nextNo).update();
     }
 }

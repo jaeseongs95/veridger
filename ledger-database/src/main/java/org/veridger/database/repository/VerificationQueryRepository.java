@@ -156,7 +156,7 @@ public class VerificationQueryRepository {
 
     /** A page of the rows that match, newest first, after {@code after} (none: the first page). */
     public KeysetPage<Row> page(Filter filter, MaxRows maxRows, Cursor after) {
-        if (isEmptyScope(filter)) {
+        if (ProjectScope.excludesAll(filter.project(), filter.allowedProjects())) {
             return new KeysetPage<>(List.of(), false);
         }
         List<Row> merged = new ArrayList<>();
@@ -173,7 +173,7 @@ public class VerificationQueryRepository {
 
     /** How many rows of each kind match the filter without its {@code show}: passing, failing, retracted, waived. */
     public Counts counts(Filter filter) {
-        if (isEmptyScope(filter)) {
+        if (ProjectScope.excludesAll(filter.project(), filter.allowedProjects())) {
             return new Counts(0, 0, 0, 0);
         }
         Filter all = new Filter(filter.project(), filter.targetId(), filter.targetKind(), null, filter.actor(), filter.from(),
@@ -184,11 +184,11 @@ public class VerificationQueryRepository {
                         + "COALESCE(SUM(CASE WHEN vr.verification_id IS NOT NULL THEN 1 ELSE 0 END), 0) AS retracted "
                         + "FROM verification v LEFT JOIN verification_retraction vr ON vr.verification_id = v.id");
         appendWhere(sql, recordConditions(all, null));
-        if (isMultiAllowed(all)) {
+        if (spansAllowed(all)) {
             long passed = 0;
             long failed = 0;
             long retracted = 0;
-            for (List<String> chunk : allowedChunks(all.allowedProjects())) {
+            for (List<String> chunk : allowedChunks(all)) {
                 long[] part = bindRecords(jdbc.sql(sql.toString()), all, null, chunk)
                         .query((rs, n) -> new long[] { rs.getLong("passed"), rs.getLong("failed"), rs.getLong("retracted") })
                         .single();
@@ -204,18 +204,12 @@ public class VerificationQueryRepository {
         return new Counts(recordCounts[0], recordCounts[1], recordCounts[2], countWaivers(all));
     }
 
-    private static boolean isEmptyScope(Filter filter) {
-        return filter.allowedProjects() != null
-                && (filter.allowedProjects().isEmpty()
-                        || (filter.project() != null && !filter.allowedProjects().contains(filter.project())));
+    private static boolean spansAllowed(Filter filter) {
+        return ProjectScope.spansAllowed(filter.project(), filter.allowedProjects());
     }
 
-    private static boolean isMultiAllowed(Filter filter) {
-        return filter.project() == null && filter.allowedProjects() != null;
-    }
-
-    private static List<List<String>> allowedChunks(Set<String> allowedProjects) {
-        return InLists.chunks(allowedProjects.stream().sorted().toList());
+    private static List<List<String>> allowedChunks(Filter filter) {
+        return ProjectScope.chunks(filter.allowedProjects(), id -> id, 1);
     }
 
     /** The counts of a list by kind. */
@@ -231,12 +225,9 @@ public class VerificationQueryRepository {
         appendWhere(sql, conditions);
         sql.append(" ORDER BY v.recorded_at DESC, v.id DESC");
         String limitedSql = sqlBuilder.applyLimit(sql.toString(), ":row_count");
-        if (isMultiAllowed(filter)) {
-            List<Row> out = new ArrayList<>();
-            for (List<String> chunk : allowedChunks(filter.allowedProjects())) {
-                out.addAll(fetchRecords(limitedSql, filter, maxRows, after, chunk));
-            }
-            return out;
+        if (spansAllowed(filter)) {
+            return InLists.firstRows(allowedChunks(filter), chunk -> fetchRecords(limitedSql, filter, maxRows, after, chunk),
+                    ORDER, maxRows.value() + 1);
         }
         return fetchRecords(limitedSql, filter, maxRows, after, null);
     }
@@ -256,10 +247,9 @@ public class VerificationQueryRepository {
 
     private List<Row> waivers(Filter filter, MaxRows maxRows, Cursor after) {
         List<String> conditions = waiverConditions(filter);
-        Long key = null;
+        Long key = after != null && after.waiver() ? Long.valueOf(after.key()) : null;
         if (after != null) {
             if (after.waiver()) {
-                key = Long.parseLong(after.key());
                 conditions.add("(w.waived_at < :at OR (w.waived_at = :at AND w.history_id < :key))");
             } else {
                 conditions.add("w.waived_at < :at");
@@ -269,12 +259,9 @@ public class VerificationQueryRepository {
         appendWhere(sql, conditions);
         sql.append(" ORDER BY w.waived_at DESC, w.history_id DESC");
         String limitedSql = sqlBuilder.applyLimit(sql.toString(), ":row_count");
-        if (isMultiAllowed(filter)) {
-            List<Row> out = new ArrayList<>();
-            for (List<String> chunk : allowedChunks(filter.allowedProjects())) {
-                out.addAll(fetchWaivers(limitedSql, filter, maxRows, after, key, chunk));
-            }
-            return out;
+        if (spansAllowed(filter)) {
+            return InLists.firstRows(allowedChunks(filter),
+                    chunk -> fetchWaivers(limitedSql, filter, maxRows, after, key, chunk), ORDER, maxRows.value() + 1);
         }
         return fetchWaivers(limitedSql, filter, maxRows, after, key, null);
     }
@@ -295,12 +282,9 @@ public class VerificationQueryRepository {
     private long countWaivers(Filter filter) {
         StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM verification_waiver w");
         appendWhere(sql, waiverConditions(filter));
-        if (isMultiAllowed(filter)) {
-            long total = 0;
-            for (List<String> chunk : allowedChunks(filter.allowedProjects())) {
-                total += bindWaivers(jdbc.sql(sql.toString()), filter, chunk).query(Long.class).single();
-            }
-            return total;
+        if (spansAllowed(filter)) {
+            return InLists.sum(allowedChunks(filter),
+                    chunk -> bindWaivers(jdbc.sql(sql.toString()), filter, chunk).query(Long.class).single());
         }
         return bindWaivers(jdbc.sql(sql.toString()), filter, null).query(Long.class).single();
     }

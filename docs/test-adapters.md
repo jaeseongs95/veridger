@@ -10,20 +10,38 @@ To sync a manifest or upload results to a Veridger server, pass the generated fi
 
 ## Format and hygiene rules
 
-Every adapter emits the same Veridger test manifest v2 NDJSON schema that `ledger-cli tests-convert` produces:
+Every adapter and `ledger-cli tests-scan` emit the same Veridger test manifest v2 NDJSON schema:
 
 - Every line is one compact UTF-8 JSON object with `"format_version":2` and `"kind"` (`header`, `case`, or `result`).
 - No adapter emits a `project`, `project_id`, `projectId`, or `projectID` field; the target project is selected when calling `ledger_test_sync` or `ledger_test_results`.
-- `case` lines require `case_kind` (active uppercase `TEST_CASE_KIND` code, default `UNIT`), `test_ref`, `title` (1..300 chars), and `purpose` (1..2000 chars), with optional `preconditions`, `steps`, `expected_result`, `priority` (`P1`/`P2`/`P3`), `framework`, `path`, `tags`, and `disabled`. On re-sync, omitting optional fields preserves existing stored values (use `ledger_test_case_save` with `""` or `[]` to clear them).
+- `case` lines require `case_kind` (an active uppercase `TEST_CASE_KIND` code, see [Test case kind](#test-case-kind)), `test_ref`, `title` (1..300 chars), and `purpose` (1..2000 chars), with optional `preconditions`, `steps`, `expected_result`, `priority` (`P1`/`P2`/`P3`), `framework`, `path`, `tags`, and `disabled`. On re-sync, omitting optional fields preserves existing stored values (use `ledger_test_case_save` with `""` or `[]` to clear them).
 - `test_ref` values are trimmed, normalized to Unicode NFC, bounded to 512 UTF-8 bytes, and refused if they contain control/format characters or a ledger record ID. `result` lines identify each case by `test_ref` (or `case_id` for manual/direct cases).
 - Free-text fields (`path`, `message`, `tool`, `tool_version`) mask any ledger record ID as `[id]`. Only the first non-blank line of a failure or skip message is kept (at most 2,000 code points); stack traces and test standard output are never written.
 - Tests turned off in source (`@Disabled`, `@Ignore`, `skip`, `xit`, `xtest`, `todo`, `@pytest.mark.skip`, `@pytest.mark.skipif(True, ...)`) carry `"disabled":true` on their `case` line. Runtime aborts and dynamic skips stay active in the manifest and record `"outcome":"SKIP"` in results.
+- A `test_ref` names a test, not one run of it: the parametrized, repeated, and dynamic invocations of a test fold into one case and one `result` line, whose title is the display name. A failing invocation makes the result `FAIL` or `ERROR`; it never becomes a flaky `PASS`. A test whose source is a class or a file is named by the class or by the file path.
 - Tests that fail and pass on a later attempt fold into one `result` line with `"outcome":"PASS"`, `"flaky":true`, and `"attempts"` between `2` and `100`.
 - All output files are written atomically via a temporary sibling file, refusing UNC paths, Windows device names, and symbolic links or junctions.
 
+## Test case kind
+
+Every producer gives a case the kind its test declares (`@VeridgerCase(kind)`, `veridgerCase({ kind })`, `@veridger_case(kind=)`, also inherited from an enclosing class). A case without a declared kind takes the kind that `veridger-test-kinds.txt` at the project root gives the source path of the case. The file is required: a producer that writes a manifest or results refuses to run when the file is missing, is not a regular file, is larger than 64 KiB, is not UTF-8, or has a line it cannot read.
+
+The file holds one `<glob> = <KIND>` rule per line; blank lines and lines starting with `#` are ignored:
+
+```text
+**/src/integrationTest/** = INT
+**/src/processTest/** = CLI
+**/src/test/** = UNIT
+```
+
+- A glob matches the path relative to the project root, with `/` between folders: `**` matches any number of folders, `*` any characters inside one folder, and `?` one character. Matching is case-sensitive.
+- The first rule that matches wins. A path that no rule matches is `UNIT`.
+- A kind is an uppercase code (`A`-`Z`, then up to 31 of `A`-`Z`, `0`-`9`, `_`) and must be an active `TEST_CASE_KIND` code on the server.
+- The project root is `veridger.project.root` (JUnit 5, Gradle, Maven), the reporter `projectRoot` or `VERIDGER_PROJECT_ROOT` (JS), `--veridger-project-root` (pytest), or `--root` (`tests-scan`).
+
 ## JUnit 5 adapter
 
-The JUnit 5 adapter lives in the `ledger-test-adapter` module (`ledger-test-adapter.jar`, compiled to Java 17 bytecode with Java 11-compatible sources and zero runtime dependencies).
+The JUnit 5 adapter lives in the `ledger-test-adapter` module (`ledger-test-adapter.jar`, built for Java 25, with zero runtime dependencies).
 It registers `org.veridger.adapter.junit5.VeridgerTestExecutionListener` through `META-INF/services/org.junit.platform.launcher.TestExecutionListener` and stays dormant unless an output path is set.
 
 ### Configuration properties and environment variables
@@ -32,12 +50,11 @@ It registers `org.veridger.adapter.junit5.VeridgerTestExecutionListener` through
 |---|---|---|
 | `veridger.manifest.out` | `VERIDGER_MANIFEST_OUT` | Output path for manifest v2 (`case`) NDJSON |
 | `veridger.results.out` | `VERIDGER_RESULTS_OUT` | Output path for results v2 (`result`) NDJSON |
-| `veridger.default.kind` | `VERIDGER_DEFAULT_KIND` | Default uppercase `case_kind` code (default `UNIT`) |
-| `veridger.project.root` | `VERIDGER_PROJECT_ROOT` | Project root used to relativize source paths |
+| `veridger.project.root` | `VERIDGER_PROJECT_ROOT` | Project root used to relativize source paths; holds `veridger-test-kinds.txt` |
 | `veridger.framework` | `VERIDGER_FRAMEWORK` | Framework label on `case` lines (default `junit5`) |
 | `veridger.tool.name` | `VERIDGER_TOOL_NAME` | Header `tool` value (default `veridger-junit5-adapter`) |
 | `veridger.tool.version` | `VERIDGER_TOOL_VERSION` | Header `tool_version` value (default `17.0.2`) |
-| `veridger.source.roots` | `VERIDGER_SOURCE_ROOTS` | Comma-separated test source roots for path lookup |
+| `veridger.source.roots` | `VERIDGER_SOURCE_ROOTS` | Comma-separated test source roots for path lookup, relative to the project root |
 
 ### Discovery without executing tests
 
@@ -117,7 +134,11 @@ Collect a manifest without running tests:
   -Pveridger.exclude.tags=slow
 ```
 
-`veridgerDiscoverTests` automatically forwards `includeTags` and `excludeTags` configured on the project's `test` task (`useJUnitPlatform`) and merges any comma-separated tags given via `-Pveridger.include.tags` / `-Pveridger.exclude.tags` (or `veridgerTests.includeTags` / `veridgerTests.excludeTags` in `veridger-tests.gradle`).
+Both scripts use the root project folder as the project root and pass the source folders of every source set of the project as the source roots, so the path of a case in `src/integrationTest/java` is found and gets its kind from `veridger-test-kinds.txt`. Set `-Pveridger.source.roots` (or `veridgerTests.sourceRoots`) to name the roots yourself, relative to the root project.
+
+`veridgerDiscoverTests` covers every test task of the project, not only `test`: for each one, `veridgerDiscover<Task>Cases` discovers the classes of that task (`testClassesDirs`) on its class path with the `includeTags` and `excludeTags` of its `useJUnitPlatform`, plus any comma-separated tags given via `-Pveridger.include.tags` / `-Pveridger.exclude.tags` (or `veridgerTests.includeTags` / `veridgerTests.excludeTags` in `veridger-tests.gradle`). `veridgerDiscoverTests` merges the parts into one manifest.
+
+Both scripts put the adapter on the class path of every test task. Each task that runs writes files of its own: `test` writes the named files, and every other task writes next to them under a name of its own (`<project>-<task>-<name>` with the init script, `<task>-<name>` with `veridger-tests.gradle`). In a multi-project build the init script names the files of `test` the same way.
 
 ## Maven wrapper
 
@@ -239,7 +260,7 @@ node --test --test-reporter=./adapters/js/veridger-node-reporter.js
 
 ## pytest plugin
 
-The pytest plugin lives in `adapters/pytest/` (`veridger_pytest.py` and `pyproject.toml`) and uses only the Python standard library plus pytest hooks.
+The pytest plugin lives in `adapters/pytest/` (`veridger_pytest.py`, the `veridger_sdk.py` it imports, and `pyproject.toml`) and uses only the Python standard library plus pytest hooks.
 
 ### Options and environment variables
 
@@ -247,13 +268,12 @@ The pytest plugin lives in `adapters/pytest/` (`veridger_pytest.py` and `pyproje
 |---|---|---|
 | `--veridger-manifest=<file>` | `VERIDGER_MANIFEST_OUT` | Output path for manifest v2 (`case`) NDJSON |
 | `--veridger-results=<file>` | `VERIDGER_RESULTS_OUT` | Output path for results v2 (`result`) NDJSON |
-| `--veridger-project-root=<dir>` | `VERIDGER_PROJECT_ROOT` | Project root used to relativize paths |
+| `--veridger-project-root=<dir>` | `VERIDGER_PROJECT_ROOT` | Project root used to relativize paths; holds `veridger-test-kinds.txt` (defaults to the pytest root path) |
 | `--veridger-framework=<name>` | `VERIDGER_FRAMEWORK` | Framework label on `case` lines (default `pytest`) |
-| `--veridger-default-kind=<code>` | `VERIDGER_DEFAULT_KIND` | Default uppercase `case_kind` code (default `UNIT`) |
 
 ### Usage
 
-When installed via `pip install -e adapters/pytest` (or wheel), pytest auto-loads the `veridger` entry point — do **not** pass `-p veridger_pytest` (which would register the module a second time):
+When installed via `pip install -e adapters/pytest` (or from a wheel), pytest loads the `veridger` entry point automatically — do **not** pass `-p veridger_pytest` (which would register the module a second time):
 
 ```sh
 pytest \
@@ -309,7 +329,9 @@ java -jar ledger-cli.jar tests-scan src/test adapters/pytest/tests \
   --out=veridger/scanned-manifest.ndjson
 ```
 
-Omit `--out` to preview file counts, language breakdowns, and the first extracted keys without writing any file. Pass `--ci --project=<id> [--milestone=<name>|--milestone-id=<id>]` to stage and sync the scanned manifest directly through CI credentials (`VERIDGER_CI_TOKEN` or `--oidc`). The scanner skips `.git`, `node_modules`, `build`, `target`, `dist`, `out`, `coverage`, `.venv`, `venv`, `__pycache__`, `.tox`, `.pytest_cache`, `.gradle`, `.idea`, `.next`, `.nuxt`, `.mypy_cache`, and source files larger than `2 MiB`, enforces a maximum directory walk depth of `64` and the merged tag limit when combining duplicate keys, refuses symbolic links and junctions on input, output, `--root`, `--oidc-token-file`, and all ancestor directories as well as UNC paths, drive-relative paths, and Windows reserved device names, and emits keys aligned with the language adapters above.
+Java sources are read by the scanner itself. JS/TS and Python sources are read by the parsers of their own languages: the scanner carries `adapters/js/veridger-js-discover.js` and `adapters/pytest/veridger_discover.py` (which parses with the Python `ast` module and imports nothing it reads) and runs them with `node` (18 or later) and `python3` or `python` (3.9 or later), without a shell and without the `NODE_*` and `PYTHON*` variables. The cases they write are the ones the runtime adapters write. A language with files to scan and no runtime is refused with the commands tried; leave its files out with `--lang`. A source that its language cannot parse is refused with the file and the line.
+
+The kind of each case follows [Test case kind](#test-case-kind) with `veridger-test-kinds.txt` at `--root` (the current folder when `--root` is not given). Omit `--out` to preview file counts, language breakdowns, and the first extracted keys without writing any file. Pass `--ci --project=<id> --operation-key=<key> [--milestone=<name>|--milestone-id=<id>]` to stage and sync the scanned manifest directly through CI credentials (`VERIDGER_CI_TOKEN` or `--oidc`). The operation key is yours to choose, one per run (for example the id of the CI job, at most 128 characters); the CLI never makes one up, so running the same command again with the same key after a failure replays what the server did instead of syncing twice. The scanner skips `.git`, `node_modules`, `build`, `target`, `dist`, `out`, `coverage`, `.venv`, `venv`, `__pycache__`, `.tox`, `.pytest_cache`, `.gradle`, `.idea`, `.next`, `.nuxt`, `.mypy_cache`, and source files larger than `2 MiB`. It enforces a maximum directory walk depth of `64` and the merged tag limit when combining duplicate keys. It refuses symbolic links and junctions on input, output, `--root`, `--oidc-token-file`, and all ancestor directories as well as UNC paths, drive-relative paths, and Windows reserved device names. It emits keys aligned with the language adapters above.
 
 ## Verification
 

@@ -1,6 +1,20 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(#{projects.title})}"></head>
+<!--/*@thymesVar id="activeProjectCount" type="java.lang.Long"*/-->
+<!--/*@thymesVar id="attributeFields" type="java.util.List<org.veridger.application.admin.ProjectScreens.AttributeField>"*/-->
+<!--/*@thymesVar id="attributeHeaders" type="java.util.List<org.veridger.domain.model.ProjectAttrDef>"*/-->
+<!--/*@thymesVar id="editForm" type="org.veridger.application.admin.ProjectService.EditCommand"*/-->
+<!--/*@thymesVar id="fieldErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
+<!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
+<!--/*@thymesVar id="inactiveProjectCount" type="java.lang.Long"*/-->
+<!--/*@thymesVar id="projectAttrJson" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
+<!--/*@thymesVar id="projectForm" type="org.veridger.application.admin.ProjectService.ProjectCommand"*/-->
+<!--/*@thymesVar id="projectUnackedCounts" type="java.util.Map<java.lang.String,java.lang.Integer>"*/-->
+<!--/*@thymesVar id="projects" type="java.util.List<org.veridger.application.read.CatalogService.ProjectView>"*/-->
+<!--/*@thymesVar id="typedAttrMain" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
+<!--/*@thymesVar id="typedAttrs" type="java.util.Map<java.lang.String,java.util.List<java.lang.String>>"*/-->
+<!--/*@thymesVar id="verificationOff" type="java.util.Set<java.lang.String>"*/-->
+<head th:replace="~{fragments :: head(#{projects.title})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('projects')}"></th:block>
 <main id="main" class="record-page">
@@ -167,7 +181,7 @@
   </div>
 
   <div th:if="${#lists.isEmpty(projects)}" class="empty-state">
-    <p class="results-count" th:text="#{common.rowCount(0)}">0 records</p>
+    <p class="results-count" th:text="#{common.rowCount(${0})}">0 records</p>
     <p class="empty-state-title" th:text="#{projects.none}">No project yet.</p>
     <button type="button" data-modal-open="modal-project-add" data-modal-reset="true"
             th:text="#{projects.action.add}">+ Add project</button>
@@ -197,6 +211,7 @@
 
       <form method="post" th:action="@{/projects}" class="form-wide"
             th:with="addErrors=${projectForm != null ? fieldErrors : null}">
+              <!--/*@thymesVar id="addErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
         <div class="form-grid">
           <div class="form-field">
             <label for="id" th:text="#{projects.id.label}">Project id</label>
@@ -238,7 +253,7 @@
             <p th:if="${addErrors != null and addErrors.containsKey('title')}" id="title-error"
                class="field-error" th:text="${addErrors.get('title')}">Not valid.</p>
           </div>
-          <fieldset th:replace="~{fragments :: projectAttributes('add-', ${attributeFields}, ${projectForm != null ? typedAttrs : null}, ${projectForm != null ? typedAttrMain : null})}"></fieldset>
+          <fieldset th:replace="~{fragments :: projectAttributes(prefix='add-', fields=${attributeFields}, typed=${projectForm != null ? typedAttrs : null}, typedMain=${projectForm != null ? typedAttrMain : null})}"></fieldset>
         </div>
         <div class="modal-footer">
           <span class="muted"></span>
@@ -268,6 +283,7 @@
         <input id="edit-project" name="id" type="hidden" th:value="${editForm != null} ? ${editForm.id()}">
         <input id="edit-project-version" name="version" type="hidden"
                th:value="${editForm != null} ? ${editForm.version()}">
+        <!--/*@thymesVar id="editErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
         <div class="form-field">
           <label for="edit-project-name" th:text="#{projects.name}">Project name</label>
           <input id="edit-project-name" name="displayName" type="text" required maxlength="200" autofocus
@@ -295,7 +311,7 @@
                     th:text="#{projects.inactive}">Inactive</option>
           </select>
         </div>
-        <fieldset th:replace="~{fragments :: projectAttributes('edit-', ${attributeFields}, ${editForm != null ? typedAttrs : null}, ${editForm != null ? typedAttrMain : null})}"></fieldset>
+        <fieldset th:replace="~{fragments :: projectAttributes(prefix='edit-', fields=${attributeFields}, typed=${editForm != null ? typedAttrs : null}, typedMain=${editForm != null ? typedAttrMain : null})}"></fieldset>
         <div class="modal-footer">
           <div class="modal-footer-actions">
             <button type="button" class="secondary" data-modal-close th:text="#{common.cancel}">Cancel</button>

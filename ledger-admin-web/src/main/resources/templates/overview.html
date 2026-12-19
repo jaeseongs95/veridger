@@ -1,6 +1,15 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(#{overview.title})}"></head>
+<!--/*@thymesVar id="allProjectsToken" type="java.lang.String"*/-->
+<!--/*@thymesVar id="console" type="org.veridger.admin.console.OverviewService.ConsoleOverview"*/-->
+<!--/*@thymesVar id="defaultProjectId" type="java.lang.String"*/-->
+<!--/*@thymesVar id="hiddenMilestoneCount" type="java.lang.Integer"*/-->
+<!--/*@thymesVar id="milestoneReadiness" type="java.util.List<org.veridger.application.admin.MilestoneService.Readiness>"*/-->
+<!--/*@thymesVar id="overview" type="org.veridger.admin.console.OverviewService.Overview"*/-->
+<!--/*@thymesVar id="projectNames" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
+<!--/*@thymesVar id="selectedAttentionAllHref" type="java.lang.String"*/-->
+<!--/*@thymesVar id="selectedAttentionKind" type="java.lang.String"*/-->
+<head th:replace="~{fragments :: head(#{overview.title})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('overview')}"></th:block>
 <main id="main" class="overview-page">
@@ -23,7 +32,7 @@
           <option th:each="p : ${overview.projects()}"
                   th:if="${p.active() or p.id() == overview.project()}"
                   th:value="${p.id()}"
-                  th:text="${p.active()} ? (${p.defaultProject()} ? |${p.displayName()} (#{overview.defaultTag})| : ${p.displayName()}) : |${p.displayName()} (#{projects.inactive})|"
+                  th:text="${p.active()} ? (${p.defaultProject()} ? (${p.displayName()} + ' (' + #{overview.defaultTag} + ')') : ${p.displayName()}) : (${p.displayName()} + ' (' + #{projects.inactive} + ')')"
                   th:selected="${p.id() == overview.project()}">p1</option>
         </select>
       </div>
@@ -219,7 +228,8 @@
       <div class="card-header">
         <h2 th:text="#{overview.attention}">Needs attention</h2>
         <span id="attention-row-count" class="muted" aria-live="polite"
-              th:text="#{overview.attention.rowCountPattern(${console.attentionItems().size()} + (${overview.moreAttention()} ? '+' : ''))}">25 records</span>
+              th:with="rowCount=${console.attentionItems().size()} + (${overview.moreAttention()} ? '+' : '')"
+              th:text="#{overview.attention.rowCountPattern(${rowCount})}">25 records</span>
       </div>
       <p class="vg-attention-notice" role="note">
         <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -246,7 +256,8 @@
         </span>
         <div class="vg-attention-toolbar-actions">
           <a id="attention-filter-reset" class="button secondary btn-sm"
-             th:href="@{/(project=${overview.project() != null ? overview.project() : allProjectsToken})} + '#attention'"
+             th:with="allQueueHref=@{/(project=${overview.project() != null ? overview.project() : allProjectsToken})}"
+             th:href="${allQueueHref} + '#attention'"
              th:text="#{overview.attention.showAllQueue}">Show all (top 25)</a>
           <a id="attention-filter-open-list" class="button secondary btn-sm"
              th:href="${selectedAttentionAllHref != null ? selectedAttentionAllHref : '#'}"

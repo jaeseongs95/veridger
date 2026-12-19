@@ -21,6 +21,7 @@ import org.veridger.cli.CliCommand;
 import org.veridger.cli.CliMessages;
 import org.veridger.cli.CliOptions;
 import org.veridger.cli.CliOutput;
+import org.veridger.cli.CliPaths;
 import org.veridger.cli.Command;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
@@ -72,7 +73,7 @@ public class TestsSyncCommand implements Command {
             throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
         }
         String mode = operands.getFirst();
-        Path file = Path.of(operands.get(1)).toAbsolutePath().normalize();
+        Path file = CliPaths.input(operands.get(1), ErrorCode.INVALID_OPTION_VALUE);
         if ("plan".equals(mode)) {
             if (arguments.containsOption(STAGING) || arguments.containsOption(URL)) {
                 throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);

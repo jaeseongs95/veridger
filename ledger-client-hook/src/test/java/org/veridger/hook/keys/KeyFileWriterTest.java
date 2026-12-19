@@ -62,7 +62,7 @@ class KeyFileWriterTest {
     @Test
     @DisplayName("HK-044 with the protection of this file system the new file is owner-only before its first byte is written, and the check of the protection agrees")
     void newFileIsOwnerOnly(@TempDir Path folder) throws IOException {
-        Protection protection = Protection.of(java.nio.file.FileSystems.getDefault(),
+        Protection protection = Protection.of(folder,
                 org.veridger.files.ProcessAccount.name().orElse(""));
         Path file = folder.resolve("owner.key");
         assertThat(new KeyFileWriter(protection).createNew(file, new byte[] {7, 7})).isTrue();

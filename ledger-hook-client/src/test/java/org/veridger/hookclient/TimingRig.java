@@ -8,7 +8,6 @@ import java.io.UncheckedIOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -121,7 +120,7 @@ final class TimingRig implements AutoCloseable {
         state = StateFolder.locate(environment.userHome(), environment.keyFolderText());
         jar = ResidentJar.besideClient(clientJar);
         addressFile = new AddressFile(state.addressFile());
-        files = OwnerOnlyFiles.forFileSystem(FileSystems.getDefault(), environment.userName());
+        files = OwnerOnlyFiles.forFolder(state.directory(), environment.userName());
         files.createDirectories(state.directory());
         finder = new ResidentFinder(addressFile, processes);
         launcher = new ResidentLauncher(state, environment, jar, finder, client, processes, addressFile,

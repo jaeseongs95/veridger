@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
 import org.veridger.domain.error.ConflictCode;
@@ -97,17 +98,15 @@ public class AdminProblems {
     /** The status of a code, by a complete switch over the code enums. */
     static HttpStatus status(ErrorCode code) {
         return switch (code) {
-            case TrustCode trust -> HttpStatus.FORBIDDEN;
-            case ValidationCode validation -> HttpStatus.BAD_REQUEST;
-            case TransitionCode transition -> HttpStatus.CONFLICT;
-            case ConflictCode conflict -> HttpStatus.CONFLICT;
-            case LookupCode lookup -> HttpStatus.NOT_FOUND;
+            case TrustCode _ -> HttpStatus.FORBIDDEN;
+            case ValidationCode _ -> HttpStatus.BAD_REQUEST;
+            case TransitionCode _, ConflictCode _ -> HttpStatus.CONFLICT;
+            case LookupCode _ -> HttpStatus.NOT_FOUND;
             case AdminCode admin -> switch (admin) {
-                case AGENT_TOKEN_FORBIDDEN, UNAUTHORIZED -> HttpStatus.UNAUTHORIZED;
+                case AGENT_TOKEN_FORBIDDEN, UNAUTHORIZED, PASSKEY_ASSERTION_INVALID -> HttpStatus.UNAUTHORIZED;
                 case DNS_REBINDING_BLOCKED, CSRF_REJECTED, PASSKEY_APPROVAL_REQUIRED, PASSKEY_APPROVAL_INVALID,
-                    PASSKEY_NONE_REGISTERED, PASSKEY_CODE_INVALID, REAUTH_REQUIRED, REAUTH_INVALID -> HttpStatus.FORBIDDEN;
+                    PASSKEY_NONE_REGISTERED, PASSKEY_CODE_INVALID, REAUTH_REQUIRED -> HttpStatus.FORBIDDEN;
                 case PASSKEY_HOST_MISMATCH, PASSKEY_HTTPS_REQUIRED -> HttpStatus.BAD_REQUEST;
-                case PASSKEY_ASSERTION_INVALID -> HttpStatus.UNAUTHORIZED;
                 case PASSKEY_LAST_KEY, PASSKEY_ALREADY_REGISTERED -> HttpStatus.CONFLICT;
                 case TOO_MANY_AUTH_FAILURES -> HttpStatus.TOO_MANY_REQUESTS;
                 case COMMON_CODE_DELETE_FORBIDDEN -> HttpStatus.METHOD_NOT_ALLOWED;
@@ -123,7 +122,7 @@ public class AdminProblems {
                     SCHEMA_RECORDED_FAILED, SCHEMA_OUT_OF_ORDER, SCHEMA_PENDING, SCHEMA_MIGRATION_FAILED,
                     SCHEMA_DATA_CONFLICT, SCHEMA_UPGRADE_PATH, SCHEMA_ENCODING_NOT_UTF8, SCHEMA_GRANT_FAILED, SCHEMA_TABLE_NOT_GRANTED, SCHEMA_NOT_USABLE,
                     JVM_ZONE_NOT_UTC, SESSION_ZONE_NOT_UTC,
-                    SESSION_CLOCK_UNREADABLE, DATABASE_PRODUCT_UNREADABLE, DATABASE_PRODUCT_UNSUPPORTED,
+                    SESSION_CLOCK_UNREADABLE, DATABASE_COLLATION_INSENSITIVE, DATABASE_PRODUCT_UNREADABLE, DATABASE_PRODUCT_UNSUPPORTED,
                     DATABASE_PRODUCT_MISMATCH, ARTIFACT_CORRUPTED, ARTIFACT_STORAGE_UNSAFE, ARTIFACT_KEY_MISSING,
                     ARTIFACT_STORAGE_IO_ERROR, MANAGEMENT_PORT_SEPARATE, OAUTH_SIGNING_KEY_UNUSABLE,
                     OAUTH_KEY_STORAGE_UNSAFE, OAUTH_KEY_STORAGE_IO_ERROR -> HttpStatus.INTERNAL_SERVER_ERROR;
@@ -168,7 +167,8 @@ public class AdminProblems {
 
     /** The one sentence above a form whose inputs are marked: the details are next to the inputs. */
     public String formSummary(Locale locale) {
-        return messages.getMessage("form.error.summary", new Object[0], "form.error.summary", locale);
+        return Objects.requireNonNullElse(
+                messages.getMessage("form.error.summary", new Object[0], "form.error.summary", locale), "form.error.summary");
     }
 
     /** One failed input of a form: where, why, and the allowed values of a closed set. */

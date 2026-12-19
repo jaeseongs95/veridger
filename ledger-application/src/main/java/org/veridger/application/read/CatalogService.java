@@ -36,7 +36,6 @@ import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TextRule;
 import org.veridger.domain.value.Tokens;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -136,22 +135,15 @@ public class CatalogService {
 
     public CatalogService(ProjectRepository projects, CommonCodeRepository codes, Cursors cursors,
             MilestoneRepository milestones, VerificationRepository verifications, ProjectAttrRepository attributes,
-            WorkRuleReadRepository workRules) {
-        this(projects, codes, cursors, milestones, verifications, attributes, workRules, null);
-    }
-
-    @Autowired
-    public CatalogService(ProjectRepository projects, CommonCodeRepository codes, Cursors cursors,
-            MilestoneRepository milestones, VerificationRepository verifications, ProjectAttrRepository attributes,
             WorkRuleReadRepository workRules, DefaultProjectRepository defaultProject) {
-        this.projects = projects;
-        this.codes = codes;
-        this.cursors = cursors;
-        this.milestones = milestones;
-        this.verifications = verifications;
-        this.attributes = attributes;
-        this.workRules = workRules;
-        this.defaultProject = defaultProject;
+        this.projects = Objects.requireNonNull(projects, "projects");
+        this.codes = Objects.requireNonNull(codes, "codes");
+        this.cursors = Objects.requireNonNull(cursors, "cursors");
+        this.milestones = Objects.requireNonNull(milestones, "milestones");
+        this.verifications = Objects.requireNonNull(verifications, "verifications");
+        this.attributes = Objects.requireNonNull(attributes, "attributes");
+        this.workRules = Objects.requireNonNull(workRules, "workRules");
+        this.defaultProject = Objects.requireNonNull(defaultProject, "defaultProject");
     }
 
     /** The definitions of the project attributes, in the order of display. */
@@ -247,8 +239,7 @@ public class CatalogService {
         List<ProjectAttrDef> definitions = attributes.definitions();
         Map<String, List<ProjectAttrValue>> stored = attributes.allValues();
         Map<String, HeadRow> heads = workRules.findAllHeads();
-        java.util.Optional<String> defaultId = defaultProject == null ? java.util.Optional.empty()
-                : defaultProject.findDefaultProjectId();
+        Optional<String> defaultId = defaultProject.findDefaultProjectId();
         return slice(listed, start, maxRows, PageCursor.Kind.PROJECTS, criteria, key, p -> {
             ProjectAttributes attrs = new ProjectAttributes(p.id().value(), definitions,
                     stored.getOrDefault(p.id().value(), List.of()));

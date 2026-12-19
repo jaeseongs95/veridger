@@ -6,6 +6,7 @@ import java.util.Arrays;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The host a hook invocation serves; the first command line argument of the jar. Each client carries the one vendor
@@ -36,7 +37,7 @@ public enum Client {
     }
 
     /** Parses the command line argument; only the exact spellings are accepted. */
-    public static Optional<Client> fromArgument(String argument) {
+    public static Optional<Client> fromArgument(@Nullable String argument) {
         return Arrays.stream(values()).filter(client -> Objects.equals(client.argument, argument)).findFirst();
     }
 

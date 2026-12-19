@@ -25,6 +25,8 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
+import org.veridger.cli.seed.InstallDefaults;
+import org.veridger.seed.SeedBundle;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.EnumerablePropertySource;
 import org.springframework.core.env.PropertySource;
@@ -313,8 +315,14 @@ class DeployRendererTest {
 
     // ---- INS-030 ----
 
-    /** The two properties of a Linux host that the post-processor supplies: the tool then reads /etc/<name>. */
+    /**
+     * The properties that the post-processor supplies on a Linux host: the two parts of the settings directory around the
+     * instance name, and the instance name of the seed (the one place it is written); the tool then reads /etc/<name>.
+     */
     private static String linuxHost(String placeholder) {
+        if (HostDefaults.INSTANCE.equals(placeholder)) {
+            return SeedBundle.packaged().installDefault(InstallDefaults.INSTANCE_NAME);
+        }
         Object value = HostDefaults.settingsPlaceholders(false).get(placeholder);
         return value == null ? null : value.toString();
     }

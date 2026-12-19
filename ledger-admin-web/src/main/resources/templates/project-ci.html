@@ -1,6 +1,21 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(#{ci.page.title(${projectName})})}"></head>
+<!--/*@thymesVar id="activeMilestones" type="java.util.List<org.veridger.application.admin.MilestoneService.Milestone>"*/-->
+<!--/*@thymesVar id="ciTokens" type="java.util.List<org.veridger.domain.model.CiToken>"*/-->
+<!--/*@thymesVar id="createdCiToken" type="org.veridger.application.ci.ProjectCiScreens.CreatedCiToken"*/-->
+<!--/*@thymesVar id="defaultAudience" type="java.lang.String"*/-->
+<!--/*@thymesVar id="milestoneNames" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
+<!--/*@thymesVar id="now" type="java.time.Instant"*/-->
+<!--/*@thymesVar id="oidcPolicies" type="java.util.List<org.veridger.domain.model.OidcTrustPolicy>"*/-->
+<!--/*@thymesVar id="policyForm" type="org.veridger.application.ci.ProjectCiScreens.TrustPolicyInput"*/-->
+<!--/*@thymesVar id="policyRulesText" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
+<!--/*@thymesVar id="projectId" type="java.lang.String"*/-->
+<!--/*@thymesVar id="projectName" type="java.lang.String"*/-->
+<!--/*@thymesVar id="returnTo" type="java.lang.String"*/-->
+<!--/*@thymesVar id="stepUpMethod" type="java.lang.String"*/-->
+<!--/*@thymesVar id="stepUpVerified" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="tokenForm" type="org.veridger.application.ci.ProjectCiScreens.IssueTokenInput"*/-->
+<head th:replace="~{fragments :: head(#{ci.page.title(${projectName})})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('projects')}"></th:block>
 <main id="main" class="record-page">
@@ -54,7 +69,7 @@
       <span th:unless="${stepUpVerified}" class="badge" th:text="#{reauth.requiredBadge}">Required</span>
     </div>
     <p th:if="${stepUpVerified}" class="alert alert-success" role="status" th:text="#{reauth.verifiedHelp}">
-      Recent owner verification is active for up to 5 minutes. OIDC trust policy changes are unlocked.
+      Owner verification is active for one sensitive action within 5 minutes. After that action, verify again for the next one.
     </p>
     <div th:unless="${stepUpVerified}">
       <p class="hint" th:text="#{ci.reauth.intro}">

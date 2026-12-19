@@ -2,12 +2,12 @@
 
 package org.veridger.application.oauth;
 
+import java.util.Objects;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.database.repository.OAuthAuthCodeRepository;
@@ -53,26 +53,17 @@ public class OAuthPruneService {
     private final Clock clock;
 
     public OAuthPruneService(OAuthAuthCodeRepository authCodes, OAuthTokenRepository tokens,
-            OAuthClientRepository clients) {
-        this(authCodes, tokens, clients, null, null);
-    }
-
-    @Autowired
-    public OAuthPruneService(OAuthAuthCodeRepository authCodes, OAuthTokenRepository tokens,
             OAuthClientRepository clients, OAuthPendingConsentRepository pendingConsents, Clock clock) {
-        this.authCodes = authCodes;
-        this.tokens = tokens;
-        this.clients = clients;
-        this.pendingConsents = pendingConsents;
-        this.clock = clock;
+        this.authCodes = Objects.requireNonNull(authCodes, "authCodes");
+        this.tokens = Objects.requireNonNull(tokens, "tokens");
+        this.clients = Objects.requireNonNull(clients, "clients");
+        this.pendingConsents = Objects.requireNonNull(pendingConsents, "pendingConsents");
+        this.clock = Objects.requireNonNull(clock, "clock");
     }
 
     /** One batch of expired codes, expired/consumed pending consents, and expired/revoked token families; no client is deleted. */
     public BatchPruneResult pruneCodesAndFamilies(Instant cutoff, int batchSize) {
-        if (pendingConsents != null) {
-            Instant consentCutoff = clock == null ? cutoff : clock.instant();
-            pendingConsents.pruneExpiredOrConsumed(consentCutoff, batchSize);
-        }
+        pendingConsents.pruneExpiredOrConsumed(clock.instant(), batchSize);
         int codes = authCodes.pruneExpired(cutoff, batchSize);
         PruneResult tokenPruned = tokens.pruneExpiredAndRevoked(cutoff, batchSize);
         return new BatchPruneResult(codes, tokenPruned.deletedFamilies(), tokenPruned.deletedTokens(), 0);

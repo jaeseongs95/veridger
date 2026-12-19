@@ -1,4 +1,6 @@
 plugins {
+    id("veridger.java-module")
+    id("veridger.mutation-tests")
     `java-test-fixtures`
 }
 
@@ -10,13 +12,16 @@ dependencies {
     implementation(project(":ledger-attestation"))
 
     testFixturesImplementation(platform(libs.spring.boot.bom))
-    // The shared rules (ArchitectureRules, PrincipleRules, SourceRules, CodingScan) live in the attestation test fixtures,
-    // not here: a test dependency of ledger-attestation on this module would close a project cycle with the main
-    // dependency above. These fixtures keep what needs a domain class (TestOwners, OwnerOnlyFiles) and hand the rules on.
+    // These fixtures keep what needs a domain class (TestOwners, OwnerOnlyFiles) and hand on the other attestation fixtures
+    // and the shared rules of the test platform.
     testFixturesApi(testFixtures(project(":ledger-attestation")))
+    testFixturesApi(project(":ledger-test-platform"))
     testFixturesApi("org.assertj:assertj-core")
     testFixturesApi("org.junit.jupiter:junit-jupiter")
 
-    // ArchUnit 1.5.1: see gradle/libs.versions.toml
-    testImplementation(libs.archunit)
+    // The tests by size (src/test: small, src/repositoryScanTest: the architecture and source rules and their controls) use the
+    // main part of the test platform (the rules, ArchUnit, @VeridgerCase).
+    for (suite in listOf("testImplementation", "repositoryScanTestImplementation")) {
+        suite(project(":ledger-test-platform"))
+    }
 }

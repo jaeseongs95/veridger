@@ -2,6 +2,7 @@
 
 package org.veridger.admin.console;
 
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ListScreens;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -13,8 +14,8 @@ import org.springframework.web.bind.annotation.ModelAttribute;
 public class HistoryController {
 
     /** The filters and the paging position of the history list; an absent project means every project. */
-    public record HistoryFilter(String project, String entity, String entityId, String op, String authorId,
-            String milestone, Integer limit, String cursor, String back) {
+    public record HistoryFilter(@Nullable String project, @Nullable String entity, @Nullable String entityId, @Nullable String op, @Nullable String authorId,
+            @Nullable String milestone, @Nullable Integer limit, @Nullable String cursor, @Nullable String back) {
 
         /** The narrowing and the page the screen is asked for. */
         ListScreens.HistoryRequest request() {

@@ -4,6 +4,7 @@
 <!--/* The verification card of an issue, specification or task, above its status panel. Model: verification (ForTarget). */-->
 <section th:fragment="card(state, entity, id)" id="verification-card" class="card verification-card"
          aria-labelledby="verification-card-heading">
+  <!--/*@thymesVar id="state" type="org.veridger.application.read.VerificationReadService.ForTarget"*/-->
   <h2 id="verification-card-heading" th:text="#{verificationCard.title}">Verification</h2>
   <p>
     <span id="verification-status" th:class="'badge badge-' + (${state.status() == 'PASSED'} ? 'PASS' : (${state.status() == 'NONE'} ? 'PENDING' : 'FAIL'))"
@@ -27,10 +28,12 @@
   <p th:if="${state.enforced() and !state.required()}" class="hint" th:text="#{verificationCard.notRequired}">Not required.</p>
   <p th:if="${!state.enforced()}" class="hint" th:text="#{verificationCard.spec}">Specifications need none.</p>
   <th:block th:with="earlier=${state.earlier()}">
+    <!--/*@thymesVar id="earlier" type="java.util.List<org.veridger.application.read.VerificationReadService.Summary>"*/-->
     <th:block th:if="${!#lists.isEmpty(earlier)}">
       <h3 class="verification-earlier" th:text="#{verificationCard.earlier}">Earlier records</h3>
       <ul class="plain-list">
         <li th:each="s, it : ${earlier}" th:if="${it.index < 3}">
+          <!--/*@thymesVar id="s" type="org.veridger.application.read.VerificationReadService.Summary"*/-->
           <a th:href="@{/verifications/{v}(v=${s.id()})}"><time th:replace="~{fragments :: time(${s.recordedAt()})}">t</time></a>
           <span th:class="'badge badge-' + ${s.result()}" th:text="#{${'verification.result.' + s.result()}}">Failed</span>
           <span th:if="${s.retracted()}" class="badge badge-CANCELLED" th:text="#{verification.retracted}">Retracted</span>
@@ -39,6 +42,7 @@
     </th:block>
   </th:block>
   <div th:each="w : ${state.waivers()}" class="alert alert-warning verification-waived">
+    <!--/*@thymesVar id="w" type="org.veridger.application.read.VerificationReadService.WaiverView"*/-->
     <span aria-hidden="true">&#9888; </span>
     <strong><span th:text="#{verificationCard.waived}">Completed without verification</span> (<time th:replace="~{fragments :: time(${w.waivedAt()})}">t</time>):</strong>
     <span class="pre-wrap" th:text="${w.reason()}">reason</span>

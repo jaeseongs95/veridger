@@ -3,32 +3,59 @@
 package org.veridger.application.admin;
 
 import java.time.Instant;
-import org.veridger.domain.error.ValidationException;
-import org.veridger.domain.error.ValidationReason;
+import java.util.List;
+import org.jspecify.annotations.Nullable;
+import org.veridger.domain.error.AdminCode;
+import org.veridger.domain.error.AdminException;
 
 /**
- * Outcome of step-up re-authentication resolved for the current owner session (valid within a short window and bound
- * to the owner's active sign-in method: {@code passkey}, {@code token}, or {@code oidc}).
+ * Step-up re-authentication of the current owner session, as one sensitive action sees it. {@code verified} and
+ * {@code verifiedAt} describe the session when the request started (for the page); {@link #requireAndConsume()} is the
+ * one gate of every sensitive action: it spends the session's proof, so one re-authentication authorizes exactly one
+ * sensitive action. The proof is bound to the owner's active sign-in method ({@code passkey}, {@code token}, or
+ * {@code oidc}) and is valid for a short window only.
  */
-public record StepUpState(boolean verified, String signInMethod, Instant verifiedAt) {
+public record StepUpState(boolean verified, String signInMethod, @Nullable Instant verifiedAt, Proof proof) {
 
     public static final String METHOD_PASSKEY = "passkey";
     public static final String METHOD_TOKEN = "token";
     public static final String METHOD_OIDC = "oidc";
     public static final String METHOD_UNKNOWN = "unknown";
 
-    public static StepUpState unverified(String signInMethod) {
-        return new StepUpState(false, signInMethod == null ? METHOD_UNKNOWN : signInMethod, null);
+    /** The session's proof of a step-up re-authentication. */
+    @FunctionalInterface
+    public interface Proof {
+
+        /**
+         * Removes a fresh proof of the session atomically and answers whether there was one; a second call, or a call from
+         * another request of the same session, answers {@code false}.
+         */
+        boolean spend();
     }
 
-    public static StepUpState verified(String signInMethod, Instant verifiedAt) {
-        return new StepUpState(true, signInMethod == null ? METHOD_UNKNOWN : signInMethod, verifiedAt);
+    private static final Proof NONE = () -> false;
+
+    public StepUpState {
+        signInMethod = signInMethod == null ? METHOD_UNKNOWN : signInMethod;
     }
 
-    /** Throws {@link ValidationReason#REAUTH_REQUIRED} unless fresh step-up verification succeeded for this session. */
-    public void requireVerified() {
-        if (!verified) {
-            throw ValidationException.invalid("reauth", ValidationReason.REAUTH_REQUIRED);
+    /** A session that has no proof and cannot get one in this request (no request, no owner, unknown sign-in method). */
+    public static StepUpState unverified(@Nullable String signInMethod) {
+        return new StepUpState(false, signInMethod, null, NONE);
+    }
+
+    /** A session that held a fresh proof verified at {@code verifiedAt} when the request started. */
+    public static StepUpState verified(@Nullable String signInMethod, Instant verifiedAt, Proof proof) {
+        return new StepUpState(true, signInMethod, verifiedAt, proof);
+    }
+
+    /**
+     * Spends the session's proof for one sensitive action, or throws {@link AdminCode#REAUTH_REQUIRED} when the session
+     * has no fresh proof (never re-authenticated, expired, or already spent by another sensitive action).
+     */
+    public void requireAndConsume() {
+        if (!proof.spend()) {
+            throw new AdminException(AdminCode.REAUTH_REQUIRED, List.of());
         }
     }
 }

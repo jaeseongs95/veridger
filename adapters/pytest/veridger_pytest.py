@@ -20,11 +20,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
+import veridger_sdk
+from veridger_sdk import LEDGER_ID_PATTERN, check_identifier, is_controlling
+
 FORMAT_VERSION = 2
 DEFAULT_TOOL_NAME = "veridger-pytest-plugin"
 DEFAULT_TOOL_VERSION = "17.0.2"
 DEFAULT_FRAMEWORK = "pytest"
-DEFAULT_CASE_KIND = "UNIT"
 
 MAX_KEY_BYTES = 512
 MAX_TOOL_CHARS = 100
@@ -35,21 +37,17 @@ MAX_PRECONDITIONS_CHARS = 2000
 MAX_STEPS_CHARS = 4000
 MAX_EXPECTED_RESULT_CHARS = 2000
 MAX_PATH_CHARS = 1000
-MAX_TAG_COUNT = 100
-MAX_TAGS_JOINED_CHARS = 1000
+# The tag limits are enforced by veridger_sdk.normalize_tags; they are named here for the producers that read them.
+MAX_TAG_COUNT = veridger_sdk.MAX_TAG_COUNT
+MAX_TAGS_JOINED_CHARS = veridger_sdk.MAX_TAGS_JOINED_CHARS
 MAX_MESSAGE_CHARS = 2000
 MAX_ATTEMPTS = 100
 MAX_CASES = 100_000
 
-_LEDGER_ID_RE = re.compile(
-    r"(?<![A-Za-z0-9_])[A-Z][A-Z0-9_]{0,31}-(?:I|D|S|T|ADR|VER|TP|TR|TC(?:-[A-Z][A-Z0-9_]{0,31})?)-[0-9]{1,18}(?![0-9])"
-)
 _CASE_KIND_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,31}$")
 _PRIORITIES = frozenset({"P1", "P2", "P3"})
 _ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-?]{0,32}[ -/]{0,8}[@-~]")
 _FRAMEWORK_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$")
-
-_CONTROLLING_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"})
 
 _RESERVED_WINDOWS_NAMES = frozenset(
     {
@@ -62,7 +60,7 @@ _RESERVED_WINDOWS_NAMES = frozenset(
     }
 )
 
-_BUILTIN_MARKERS = frozenset(
+BUILTIN_MARKERS = frozenset(
     {
         "parametrize",
         "skip",
@@ -87,26 +85,8 @@ _OUTCOME_RANK = {
 _FILE_ATTRIBUTE_REPARSE_POINT = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x0400)
 
 
-def _is_controlling(ch: str) -> bool:
-    return unicodedata.category(ch) in _CONTROLLING_CATEGORIES
-
-
-def check_identifier_text(raw: str, field_name: str) -> str:
-    if not isinstance(raw, str):
-        raise ValueError(f"{field_name} is required")
-    normalized = unicodedata.normalize("NFC", raw.strip())
-    if not normalized:
-        raise ValueError(f"{field_name} must not be blank")
-    for ch in normalized:
-        if _is_controlling(ch):
-            raise ValueError(f"{field_name} contains forbidden control or format code point U+{ord(ch):04X}")
-    if _LEDGER_ID_RE.search(normalized):
-        raise ValueError(f"{field_name} must not contain a ledger ID")
-    return normalized
-
-
 def normalize_test_ref(raw: str) -> str:
-    checked = check_identifier_text(raw, "test_ref")
+    checked = check_identifier(raw, "test_ref")
     if len(checked.encode("utf-8")) > MAX_KEY_BYTES:
         raise ValueError(f"test_ref exceeds {MAX_KEY_BYTES} UTF-8 bytes")
     return checked
@@ -117,11 +97,10 @@ def normalize_key(raw: str) -> str:
 
 
 def normalize_case_kind(raw: str | None) -> str:
-    if raw is None:
-        return DEFAULT_CASE_KIND
-    trimmed = str(raw).strip()
+    """A case always has a kind (declared, or from the test kind map), so a missing one is refused."""
+    trimmed = "" if raw is None else str(raw).strip()
     if not trimmed:
-        return DEFAULT_CASE_KIND
+        raise ValueError("case_kind is required")
     if not _CASE_KIND_RE.match(trimmed):
         raise ValueError(f"invalid case_kind: {trimmed}")
     return trimmed
@@ -139,19 +118,19 @@ def normalize_priority(raw: str | None) -> str | None:
 
 
 def contains_ledger_id(text: str | None) -> bool:
-    return isinstance(text, str) and bool(_LEDGER_ID_RE.search(text))
+    return isinstance(text, str) and bool(LEDGER_ID_PATTERN.search(text))
 
 
 def mask_ledger_ids(text: str | None) -> str | None:
     if text is None:
         return None
-    return _LEDGER_ID_RE.sub("[id]", text)
+    return LEDGER_ID_PATTERN.sub("[id]", text)
 
 
 def _strip_controlling(text: str, *, allow_lf_tab: bool = False) -> str:
     if allow_lf_tab:
-        return "".join(ch for ch in text if ch in ("\n", "\t") or not _is_controlling(ch)).strip()
-    return "".join(ch for ch in text if not _is_controlling(ch)).strip()
+        return "".join(ch for ch in text if ch in ("\n", "\t") or not is_controlling(ch)).strip()
+    return "".join(ch for ch in text if not is_controlling(ch)).strip()
 
 
 def sanitize_qa_single_line(raw: str | None, max_chars: int) -> str | None:
@@ -256,38 +235,18 @@ def sanitize_message(raw: str | None) -> str | None:
     return cleaned[:MAX_MESSAGE_CHARS]
 
 
-def normalize_tags(raw_tags: Iterable[str] | None) -> list[str]:
-    if raw_tags is None:
-        return []
-    unique: set[str] = set()
-    for item in raw_tags:
-        if item is None:
-            continue
-        text = str(item)
-        if not text.strip():
-            continue
-        checked = check_identifier_text(text, "tags")
-        if "," in checked:
-            raise ValueError("tag must not contain a comma")
-        unique.add(checked)
-    sorted_tags = sorted(unique)
-    if len(sorted_tags) > MAX_TAG_COUNT:
-        raise ValueError(f"more than {MAX_TAG_COUNT} tags on one case")
-    if len(",".join(sorted_tags)) > MAX_TAGS_JOINED_CHARS:
-        raise ValueError(f"joined tags exceed {MAX_TAGS_JOINED_CHARS} characters")
-    return sorted_tags
+def normalize_tags(raw_tags: Iterable[str | None] | None) -> list[str]:
+    return list(veridger_sdk.normalize_tags(raw_tags))
 
 
 def nodeid_to_key(nodeid: str) -> str:
-    """Converts a pytest nodeid into a stable Veridger test reference matching pytest --junitxml."""
+    """Converts a pytest nodeid into a stable Veridger test reference: the test function, with every parametrized
+    invocation folded into it (the parameters are part of the run, not of the case)."""
     if not isinstance(nodeid, str) or not nodeid.strip():
         raise ValueError("nodeid must not be blank")
     stripped = nodeid.strip()
     bracket = stripped.find("[")
-    if bracket >= 0 and stripped.endswith("]"):
-        head, param_suffix = stripped[:bracket], stripped[bracket:]
-    else:
-        head, param_suffix = stripped, ""
+    head = stripped[:bracket] if bracket >= 0 and stripped.endswith("]") else stripped
     parts = head.split("::")
     file_part = parts[0].replace("\\", "/")
     while file_part.startswith("./"):
@@ -295,14 +254,14 @@ def nodeid_to_key(nodeid: str) -> str:
     if file_part.endswith(".py") and len(parts) > 1:
         module_part = file_part[:-3].replace("/", ".")
         key_parts = [module_part, *parts[1:]] if module_part else parts[1:]
-        return normalize_test_ref(".".join(key_parts) + param_suffix)
-    return normalize_test_ref("::".join([file_part, *parts[1:]]) + param_suffix)
+        return normalize_test_ref(".".join(key_parts))
+    return normalize_test_ref("::".join([file_part, *parts[1:]]))
 
 
 @dataclass
 class CaseEntry:
     test_ref: str
-    case_kind: str = DEFAULT_CASE_KIND
+    case_kind: str
     title: str | None = None
     purpose: str | None = None
     preconditions: str | None = None
@@ -323,6 +282,40 @@ class ResultEntry:
     attempts: int = 1
     duration_ms: int | None = None
     message: str | None = None
+
+
+def combine_invocations(test_ref: str, invocations: list[ResultEntry]) -> ResultEntry:
+    """One result for a test_ref that several distinct tests share (parametrized invocations, or tests that declare the
+    same test_ref): a failing one is never hidden as a flaky PASS. The worst FAIL/ERROR wins; else PASS, flaky when one
+    invocation passed only on a retry; else SKIP. Attempts and durations add up (as the JUnit adapter folds them)."""
+    if len(invocations) == 1:
+        return invocations[0]
+    attempts = 0
+    duration: int | None = None
+    worst: ResultEntry | None = None
+    passed: list[ResultEntry] = []
+    skipped: list[ResultEntry] = []
+    for entry in invocations:
+        attempts = min(MAX_ATTEMPTS, attempts + entry.attempts)
+        if entry.duration_ms is not None:
+            duration = entry.duration_ms if duration is None else min((1 << 63) - 1, duration + entry.duration_ms)
+        if entry.outcome == "PASS":
+            passed.append(entry)
+        elif entry.outcome == "SKIP":
+            skipped.append(entry)
+        elif worst is None or _OUTCOME_RANK[entry.outcome] > _OUTCOME_RANK[worst.outcome]:
+            worst = entry
+    tries = max(1, attempts)
+    if worst is not None:
+        return ResultEntry(test_ref=test_ref, outcome=worst.outcome, flaky=False, attempts=tries,
+                           duration_ms=duration, message=worst.message)
+    if passed:
+        flaky = next((p for p in passed if p.flaky), None)
+        return ResultEntry(test_ref=test_ref, outcome="PASS", flaky=flaky is not None,
+                           attempts=max(2, tries) if flaky is not None else tries, duration_ms=duration,
+                           message=flaky.message if flaky is not None else None)
+    return ResultEntry(test_ref=test_ref, outcome="SKIP", flaky=False, attempts=tries, duration_ms=duration,
+                       message=next((k.message for k in skipped if k.message), None))
 
 
 class ResultFold:
@@ -387,6 +380,133 @@ class ResultFold:
             duration_ms=self.duration_ms,
             message=self.worst_message,
         )
+
+
+# Test kind map: veridger-test-kinds.txt at the project root ('<glob> = <KIND>' per line, first match wins). The same rules as
+# TestKindMap of the JUnit adapter and parseTestKindMap of the JavaScript adapter; all three are tested against
+# adapters/contract/manifest-vectors.json.
+TEST_KIND_MAP_FILE = "veridger-test-kinds.txt"
+TEST_KIND_FALLBACK = "UNIT"
+_TEST_KIND_MAP_MAX_BYTES = 65536
+_TEST_KIND_MAP_MAX_RULES = 1000
+_ANY_SEGMENTS = object()
+
+
+def _compile_kind_glob(glob: str, line_no: int) -> list[Any]:
+    segments: list[Any] = []
+    for segment in glob.split("/"):
+        if segment == "**":
+            segments.append(_ANY_SEGMENTS)
+            continue
+        if "**" in segment:
+            raise ValueError(f"line {line_no} uses '**' inside a segment; it stands for whole segments only")
+        regex = ""
+        literal = ""
+        for ch in segment:
+            if ch in "*?":
+                regex += re.escape(literal)
+                literal = ""
+                regex += "[^/]*" if ch == "*" else "[^/]"
+            else:
+                literal += ch
+        regex += re.escape(literal)
+        segments.append(re.compile(regex))
+    return segments
+
+
+def _match_kind_segments(pattern: list[Any], p: int, path_segments: list[str], s: int) -> bool:
+    if p == len(pattern):
+        return s == len(path_segments)
+    segment = pattern[p]
+    if segment is _ANY_SEGMENTS:
+        return any(_match_kind_segments(pattern, p + 1, path_segments, nxt) for nxt in range(s, len(path_segments) + 1))
+    return (
+        s < len(path_segments)
+        and segment.fullmatch(path_segments[s]) is not None
+        and _match_kind_segments(pattern, p + 1, path_segments, s + 1)
+    )
+
+
+class TestKindMap:
+    """The rules of veridger-test-kinds.txt; build it with parse_test_kind_map or load_test_kind_map."""
+
+    __test__ = False
+
+    def __init__(self, rules: list[tuple[str, list[Any], str]]) -> None:
+        self._rules = tuple(rules)
+
+    def kind_of(self, relative_path: str | None) -> str:
+        if relative_path is None:
+            return TEST_KIND_FALLBACK
+        normalized = str(relative_path).replace("\\", "/")
+        while normalized.startswith("./"):
+            normalized = normalized[2:]
+        segments = normalized.split("/") if normalized else []
+        for _glob, pattern, kind in self._rules:
+            if _match_kind_segments(pattern, 0, segments, 0):
+                return kind
+        return TEST_KIND_FALLBACK
+
+    def resolve(self, declared_kind: str | None, relative_path: str | None) -> str:
+        if declared_kind is not None and str(declared_kind).strip():
+            return normalize_case_kind(declared_kind)
+        return self.kind_of(relative_path)
+
+
+def parse_test_kind_map(text: str) -> TestKindMap:
+    """Parses the text of a kind map; raises ValueError naming the first line that is not a rule."""
+    content = text[1:] if text.startswith("\ufeff") else text
+    rules: list[tuple[str, list[Any], str]] = []
+    for index, raw_line in enumerate(re.split(r"\r\n|\r|\n", content), start=1):
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        equals = line.rfind("=")
+        if equals < 0:
+            raise ValueError(f"line {index} is not '<glob> = <KIND>'")
+        glob = line[:equals].strip()
+        kind = line[equals + 1 :].strip()
+        if not glob:
+            raise ValueError(f"line {index} has no glob")
+        if not _CASE_KIND_RE.fullmatch(kind):
+            raise ValueError(
+                f"line {index} names the kind '{kind}', which is not upper case letters, digits and '_' "
+                "starting with a letter (at most 32)"
+            )
+        if glob.startswith("/") or glob.endswith("/") or "//" in glob or "\\" in glob:
+            raise ValueError(f"line {index} has the glob '{glob}', which is not a relative path with '/' between segments")
+        if len(rules) == _TEST_KIND_MAP_MAX_RULES:
+            raise ValueError(f"more than {_TEST_KIND_MAP_MAX_RULES} rules")
+        rules.append((glob, _compile_kind_glob(glob, index), kind))
+    return TestKindMap(rules)
+
+
+def load_test_kind_map(project_root: str | os.PathLike[str]) -> TestKindMap:
+    """Reads veridger-test-kinds.txt at project_root without following a link; raises ValueError when missing or invalid."""
+    file = Path(os.path.abspath(Path(project_root))) / TEST_KIND_MAP_FILE
+    st = lstat_or_none(file)
+    if st is None:
+        raise ValueError(
+            f"the test kind map {file} is missing: create it with one '<glob> = <KIND>' rule per line "
+            "(for example '**/src/integrationTest/** = INT')"
+        )
+    if is_link_or_reparse(st) or not stat.S_ISREG(st.st_mode):
+        raise ValueError(f"the test kind map {file} is not a regular file")
+    if st.st_size > _TEST_KIND_MAP_MAX_BYTES:
+        raise ValueError(f"the test kind map {file} is larger than {_TEST_KIND_MAP_MAX_BYTES} bytes")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    with os.fdopen(os.open(file, flags), "rb") as handle:
+        data = handle.read(_TEST_KIND_MAP_MAX_BYTES + 1)
+    if len(data) > _TEST_KIND_MAP_MAX_BYTES:
+        raise ValueError(f"the test kind map {file} is larger than {_TEST_KIND_MAP_MAX_BYTES} bytes")
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as not_utf8:
+        raise ValueError(f"the test kind map {file} is not UTF-8 text") from not_utf8
+    try:
+        return parse_test_kind_map(text)
+    except ValueError as invalid:
+        raise ValueError(f"the test kind map {file}: {invalid}") from invalid
 
 
 def format_header_line(tool: str = DEFAULT_TOOL_NAME, tool_version: str = DEFAULT_TOOL_VERSION) -> str:
@@ -492,14 +612,14 @@ def _is_reserved_windows_name(segment: str) -> bool:
     return base.upper() in _RESERVED_WINDOWS_NAMES
 
 
-def _lstat_or_none(target: Path) -> os.stat_result | None:
+def lstat_or_none(target: Path) -> os.stat_result | None:
     try:
         return os.lstat(target)
     except FileNotFoundError:
         return None
 
 
-def _is_link_or_reparse(st: os.stat_result) -> bool:
+def is_link_or_reparse(st: os.stat_result) -> bool:
     if stat.S_ISLNK(st.st_mode):
         return True
     attrs = getattr(st, "st_file_attributes", 0)
@@ -534,20 +654,20 @@ def _reject_links_along_ancestors(directory: Path) -> None:
     current = Path(parts[0])
     for part in parts[1:]:
         current = current / part
-        st = _lstat_or_none(current)
+        st = lstat_or_none(current)
         if st is None:
             continue
-        if _is_link_or_reparse(st):
+        if is_link_or_reparse(st):
             raise OSError(f"refusing to traverse symlink or reparse point: {current}")
         if not stat.S_ISDIR(st.st_mode):
             raise OSError(f"ancestor is not a directory: {current}")
 
 
 def _reject_link_or_dir_target(target: Path) -> None:
-    st = _lstat_or_none(target)
+    st = lstat_or_none(target)
     if st is None:
         return
-    if _is_link_or_reparse(st):
+    if is_link_or_reparse(st):
         raise OSError(f"refusing to write through symlink or reparse point: {target}")
     if stat.S_ISDIR(st.st_mode):
         raise OSError(f"output target is a directory: {target}")
@@ -617,9 +737,23 @@ def _extract_failure_message(report: Any) -> str | None:
     return None
 
 
+def _is_unittest_item(item: Any) -> bool:
+    cls = getattr(item, "cls", None)
+    try:
+        import unittest
+
+        return isinstance(cls, type) and issubclass(cls, unittest.TestCase)
+    except ImportError:
+        return False
+
+
 def _is_item_disabled_in_source(item: Any) -> bool:
     if item.get_closest_marker("skip") is not None:
         return True
+    # unittest.skip and a skipIf whose condition held mark the method or its class with __unittest_skip__.
+    for target in (getattr(item, "obj", None), getattr(item, "cls", None)):
+        if getattr(target, "__unittest_skip__", False) is True:
+            return True
     for marker in item.iter_markers("skipif"):
         if (marker.args and marker.args[0] is True) or marker.kwargs.get("condition") is True:
             return True
@@ -631,20 +765,11 @@ def _get_sdk_meta(target: Any) -> dict[str, Any] | None:
     return meta if isinstance(meta, dict) else None
 
 
-def _item_param_suffix(nodeid: str) -> str:
-    bracket = nodeid.find("[")
-    if bracket >= 0 and nodeid.endswith("]"):
-        return nodeid[bracket:]
-    return ""
-
-
 def _resolve_item_test_ref(item: Any) -> str:
     obj = getattr(item, "obj", None)
     meta = _get_sdk_meta(obj)
     if meta and isinstance(meta.get("test_ref"), str) and meta["test_ref"].strip():
-        base = normalize_test_ref(meta["test_ref"])
-        suffix = _item_param_suffix(item.nodeid)
-        return normalize_test_ref(base + suffix) if suffix else base
+        return normalize_test_ref(meta["test_ref"])
     return nodeid_to_key(item.nodeid)
 
 
@@ -653,7 +778,8 @@ def _resolve_item_title(item: Any, fallback_ref: str) -> str:
     meta = _get_sdk_meta(obj)
     if meta and isinstance(meta.get("title"), str) and meta["title"].strip():
         return meta["title"].strip()
-    return getattr(item, "name", fallback_ref)
+    # The test, not one parametrized run of it: originalname drops the "[params]" part of name.
+    return getattr(item, "originalname", None) or getattr(item, "name", fallback_ref)
 
 
 def _resolve_item_docstring(item: Any) -> str | None:
@@ -723,7 +849,7 @@ def _collect_item_tags(item: Any) -> list[str]:
     names: list[str] = []
     for marker in item.iter_markers():
         name = getattr(marker, "name", None)
-        if isinstance(name, str) and name not in _BUILTIN_MARKERS:
+        if isinstance(name, str) and name not in BUILTIN_MARKERS:
             names.append(name)
     for target in _iter_sdk_targets(item):
         meta = _get_sdk_meta(target)
@@ -751,8 +877,8 @@ class VeridgerPytestPlugin:
         manifest_out: str | None,
         results_out: str | None,
         project_root: Path,
-        framework: str = DEFAULT_FRAMEWORK,
-        default_kind: str = DEFAULT_CASE_KIND,
+        framework: str | None = None,
+        kinds: TestKindMap | None = None,
         tool_name: str = DEFAULT_TOOL_NAME,
         tool_version: str = DEFAULT_TOOL_VERSION,
         is_xdist_worker: bool = False,
@@ -760,8 +886,11 @@ class VeridgerPytestPlugin:
         self.manifest_out = manifest_out.strip() if manifest_out and manifest_out.strip() else None
         self.results_out = results_out.strip() if results_out and results_out.strip() else None
         self.project_root = project_root.resolve()
-        self.framework = sanitize_framework(framework) or DEFAULT_FRAMEWORK
-        self.default_kind = normalize_case_kind(default_kind)
+        # A framework given by option or environment names every case; otherwise a case of a unittest.TestCase is
+        # unittest and any other is pytest, as the static discovery (veridger_discover) names them.
+        self.framework = sanitize_framework(framework) if framework else None
+        # The declared kind, else the one of veridger-test-kinds.txt at the project root, which is required.
+        self.kinds = kinds if kinds is not None else load_test_kind_map(self.project_root)
         self.tool_name = tool_name
         self.tool_version = tool_version
         self.is_xdist_worker = bool(is_xdist_worker)
@@ -806,7 +935,7 @@ class VeridgerPytestPlugin:
     def enabled(self) -> bool:
         return self.manifest_out is not None or self.results_out is not None
 
-    def pytest_collection_modifyitems(self, session: Any, config: Any, items: Sequence[Any]) -> None:
+    def pytest_collection_modifyitems(self, items: Sequence[Any]) -> None:
         if not self.enabled:
             return
         for item in items:
@@ -836,7 +965,8 @@ class VeridgerPytestPlugin:
             if item_path is None:
                 fspath = getattr(item, "fspath", None)
                 item_path = str(fspath) if fspath is not None else None
-            case_kind = normalize_case_kind(_resolve_inherited_sdk_field(item, "kind") or self.default_kind)
+            rel_path = self._sanitize_item_path(item_path)
+            case_kind = self.kinds.resolve(_resolve_inherited_sdk_field(item, "kind"), rel_path)
             title = _resolve_item_title(item, test_ref)
             purpose = _resolve_item_purpose(item, title)
             priority = normalize_priority(_resolve_inherited_sdk_field(item, "priority"))
@@ -849,8 +979,8 @@ class VeridgerPytestPlugin:
                 steps=_resolve_item_qa_field(item, "steps"),
                 expected_result=_resolve_item_qa_field(item, "expected_result"),
                 priority=priority,
-                framework=self.framework,
-                path=self._sanitize_item_path(item_path),
+                framework=self.framework or ("unittest" if _is_unittest_item(item) else DEFAULT_FRAMEWORK),
+                path=rel_path,
                 tags=_collect_item_tags(item),
                 disabled=disabled,
             )
@@ -884,14 +1014,14 @@ class VeridgerPytestPlugin:
                 raise RuntimeError(f"test case count exceeds limit {MAX_CASES}")
             self._cases[test_ref] = CaseEntry(
                 test_ref=test_ref,
-                case_kind=normalize_case_kind(data.get("case_kind") or self.default_kind),
+                case_kind=normalize_case_kind(data.get("case_kind")),
                 title=data.get("title") or test_ref,
                 purpose=data.get("purpose") or data.get("title") or test_ref,
                 preconditions=data.get("preconditions"),
                 steps=data.get("steps"),
                 expected_result=data.get("expected_result"),
                 priority=normalize_priority(data.get("priority")),
-                framework=data.get("framework") or self.framework,
+                framework=data.get("framework") or self.framework or DEFAULT_FRAMEWORK,
                 path=data.get("path"),
                 tags=normalize_tags(data.get("tags") or []),
                 disabled=disabled,
@@ -913,10 +1043,10 @@ class VeridgerPytestPlugin:
             fallback_title = parts[-1] if parts else test_ref
             self._cases[test_ref] = CaseEntry(
                 test_ref=test_ref,
-                case_kind=self.default_kind,
+                case_kind=self.kinds.kind_of(rel_path),
                 title=fallback_title,
                 purpose=fallback_title,
-                framework=self.framework,
+                framework=self.framework or DEFAULT_FRAMEWORK,
                 path=rel_path,
                 tags=[],
                 disabled=False,
@@ -968,8 +1098,8 @@ class VeridgerPytestPlugin:
     def _record_attempt(
         self, nodeid: str, test_ref: str, outcome: str, duration_ms: int | None, message: str | None
     ) -> None:
-        # Key folds by pytest nodeid so only retries of the SAME test fold to flaky PASS;
-        # distinct tests colliding on test_ref stay separate so failures are never masked as flaky PASS.
+        # Folds by pytest nodeid, so only retries of the SAME test fold to a flaky PASS; the invocations that share a
+        # test_ref are combined into one result line at the end (combine_invocations), which the server requires.
         fold = self._folds.get(nodeid)
         if fold is None:
             if len(self._folds) >= MAX_CASES:
@@ -978,7 +1108,7 @@ class VeridgerPytestPlugin:
             self._folds[nodeid] = fold
         fold.add_attempt(outcome, duration_ms=duration_ms, message=message)
 
-    def pytest_sessionfinish(self, session: Any, exitstatus: int) -> None:
+    def pytest_sessionfinish(self, session: Any) -> None:
         if not self.enabled or self.is_xdist_worker:
             return
         for nodeid, state in list(self._in_progress.items()):
@@ -995,7 +1125,10 @@ class VeridgerPytestPlugin:
 
         collect_only = bool(getattr(getattr(session, "config", None), "option", None) and session.config.option.collectonly)
         if self.results_out is not None and not collect_only:
-            lines = [header, *(format_result_line(fold.to_result()) for fold in self._folds.values())]
+            by_ref: dict[str, list[ResultEntry]] = {}
+            for fold in self._folds.values():
+                by_ref.setdefault(fold.test_ref, []).append(fold.to_result())
+            lines = [header, *(format_result_line(combine_invocations(ref, entries)) for ref, entries in by_ref.items())]
             write_ndjson_atomically(self.results_out, lines)
 
 
@@ -1029,13 +1162,6 @@ def pytest_addoption(parser: Any) -> None:
         dest="veridger_framework",
         help="Framework name recorded in manifest case lines (defaults to 'pytest').",
     )
-    group.addoption(
-        "--veridger-default-kind",
-        action="store",
-        default=None,
-        dest="veridger_default_kind",
-        help="Default uppercase test case kind code recorded when not declared by @veridger_case (defaults to 'UNIT').",
-    )
 
 
 def pytest_configure(config: Any) -> None:
@@ -1045,17 +1171,18 @@ def pytest_configure(config: Any) -> None:
         return
     root_opt = config.getoption("veridger_project_root") or os.environ.get("VERIDGER_PROJECT_ROOT")
     project_root = Path(root_opt) if root_opt else Path(str(getattr(config, "rootpath", os.getcwd())))
-    framework = config.getoption("veridger_framework") or os.environ.get("VERIDGER_FRAMEWORK") or DEFAULT_FRAMEWORK
-    default_kind = (
-        config.getoption("veridger_default_kind") or os.environ.get("VERIDGER_DEFAULT_KIND") or DEFAULT_CASE_KIND
-    )
+    framework = config.getoption("veridger_framework") or os.environ.get("VERIDGER_FRAMEWORK") or None
     is_xdist_worker = hasattr(config, "workerinput") or bool(os.environ.get("PYTEST_XDIST_WORKER"))
-    plugin = VeridgerPytestPlugin(
-        manifest_out=manifest_out,
-        results_out=results_out,
-        project_root=project_root,
-        framework=framework,
-        default_kind=default_kind,
-        is_xdist_worker=is_xdist_worker,
-    )
+    try:
+        plugin = VeridgerPytestPlugin(
+            manifest_out=manifest_out,
+            results_out=results_out,
+            project_root=project_root,
+            framework=framework,
+            is_xdist_worker=is_xdist_worker,
+        )
+    except ValueError as refused:
+        import pytest
+
+        raise pytest.UsageError(f"veridger: {refused}") from refused
     config.pluginmanager.register(plugin, name="veridger_pytest_runtime")

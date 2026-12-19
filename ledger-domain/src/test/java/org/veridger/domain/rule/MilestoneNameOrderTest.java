@@ -10,7 +10,7 @@ import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** The order of milestone names that numbers upgraded milestones without a record of their creation. */
+/** AWM-08: milestone names in release order. */
 class MilestoneNameOrderTest {
 
     @Test

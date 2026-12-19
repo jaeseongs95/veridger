@@ -9,7 +9,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.time.Duration;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.scheduling.concurrent.SimpleAsyncTaskScheduler;
@@ -40,7 +42,7 @@ class AdminSessionPruneScheduleTest {
         });
         verify(pruner, times(2)).prune(Duration.ofDays(30));
 
-        AtomicReference<ErrorHandler> poolHandler = new AtomicReference<>();
+        AtomicReference<@Nullable ErrorHandler> poolHandler = new AtomicReference<>();
         ThreadPoolTaskScheduler poolScheduler = new ThreadPoolTaskScheduler() {
             @Override
             public void setErrorHandler(ErrorHandler errorHandler) {
@@ -49,10 +51,9 @@ class AdminSessionPruneScheduleTest {
             }
         };
         schedule.scheduledSessionPruneErrorLogging().customize(poolScheduler);
-        assertThat(poolHandler.get()).isNotNull();
-        poolHandler.get().handleError(new IllegalStateException("pool cleanup failure"));
+        Objects.requireNonNull(poolHandler.get(), "the pool scheduler got an error handler").handleError(new IllegalStateException("pool cleanup failure"));
 
-        AtomicReference<ErrorHandler> virtualHandler = new AtomicReference<>();
+        AtomicReference<@Nullable ErrorHandler> virtualHandler = new AtomicReference<>();
         SimpleAsyncTaskScheduler virtualScheduler = new SimpleAsyncTaskScheduler() {
             @Override
             public void setErrorHandler(ErrorHandler errorHandler) {
@@ -61,7 +62,6 @@ class AdminSessionPruneScheduleTest {
             }
         };
         schedule.virtualScheduledSessionPruneErrorLogging().customize(virtualScheduler);
-        assertThat(virtualHandler.get()).isNotNull();
-        virtualHandler.get().handleError(new IllegalStateException("virtual cleanup failure"));
+        Objects.requireNonNull(virtualHandler.get(), "the virtual scheduler got an error handler").handleError(new IllegalStateException("virtual cleanup failure"));
     }
 }

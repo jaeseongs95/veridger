@@ -42,6 +42,12 @@ public class TestScopeRepository {
 
     private static final int BATCH = 1000;
 
+    private static final List<String> MEMBER_COLUMNS = List.of("owner_entity", "owner_id", "case_id", "project_id",
+            "milestone_id");
+
+    /** The primary key of {@code test_scope_member}, its only unique key. */
+    private static final List<String> MEMBER_KEY = List.of("owner_entity", "owner_id", "case_id");
+
     private final JdbcClient jdbc;
     private final JdbcTemplate batchJdbc;
     private final SqlBuilder sqlBuilder;
@@ -67,7 +73,7 @@ public class TestScopeRepository {
         jdbc.sql("SELECT " + SELECTOR_COLUMNS + " FROM test_selector WHERE project_id = :project AND milestone_id = :milestone "
                 + "ORDER BY owner_entity, owner_id, selector_no")
                 .param("project", project).param("milestone", milestone).query(TestScopeRepository::selectorRow).list()
-                .forEach(s -> out.computeIfAbsent(new Owner(s.ownerEntity(), s.ownerId()), k -> new ArrayList<>()).add(s));
+                .forEach(s -> out.computeIfAbsent(new Owner(s.ownerEntity(), s.ownerId()), _ -> new ArrayList<>()).add(s));
         return out;
     }
 
@@ -121,7 +127,7 @@ public class TestScopeRepository {
         return jdbc.sql(sqlBuilder.applyLimit("SELECT DISTINCT owner_entity, owner_id FROM test_scope_member "
                 + "WHERE project_id = :project AND case_id = :case ORDER BY owner_entity, owner_id", ":row_count"))
                 .param("project", project).param("case", caseId).param("row_count", limit)
-                .query((rs, n) -> new Owner(rs.getString(1), rs.getString(2))).list();
+                .query((rs, _) -> new Owner(rs.getString(1), rs.getString(2))).list();
     }
 
     /** The cases of the scopes of the owners in a milestone, by owner. */
@@ -130,8 +136,8 @@ public class TestScopeRepository {
         jdbc.sql("SELECT owner_entity, owner_id, case_id FROM test_scope_member WHERE milestone_id = :milestone "
                 + "ORDER BY owner_entity, owner_id, case_id")
                 .param("milestone", milestone)
-                .query((rs, n) -> Map.entry(new Owner(rs.getString(1), rs.getString(2)), rs.getString(3))).list()
-                .forEach(e -> out.computeIfAbsent(e.getKey(), k -> new LinkedHashSet<>()).add(e.getValue()));
+                .query((rs, _) -> Map.entry(new Owner(rs.getString(1), rs.getString(2)), rs.getString(3))).list()
+                .forEach(e -> out.computeIfAbsent(e.getKey(), _ -> new LinkedHashSet<>()).add(e.getValue()));
         return out;
     }
 
@@ -141,7 +147,7 @@ public class TestScopeRepository {
                 + "WHERE project_id = :project AND milestone_id = :milestone AND case_id = :case "
                 + "ORDER BY owner_entity, owner_id")
                 .param("project", project).param("milestone", milestone).param("case", caseId)
-                .query((rs, n) -> new Owner(rs.getString(1), rs.getString(2))).list();
+                .query((rs, _) -> new Owner(rs.getString(1), rs.getString(2))).list();
     }
 
     /** Replaces the membership of an owner with {@code caseIds} in the milestone. */
@@ -163,16 +169,9 @@ public class TestScopeRepository {
 
     /** Adds a single case to an owner's scope membership if not already present. */
     public void addMember(Owner owner, String project, String milestone, String caseId) {
-        Integer seen = jdbc.sql("SELECT COUNT(*) FROM test_scope_member WHERE owner_entity = :entity "
-                + "AND owner_id = :id AND case_id = :case")
-                .param("entity", owner.entity()).param("id", owner.id()).param("case", caseId)
-                .query(Integer.class).single();
-        if (seen == 0) {
-            jdbc.sql("INSERT INTO test_scope_member (owner_entity, owner_id, case_id, project_id, milestone_id) "
-                    + "VALUES (:entity, :id, :case, :project, :milestone)")
-                    .param("entity", owner.entity()).param("id", owner.id()).param("case", caseId)
-                    .param("project", project).param("milestone", milestone).update();
-        }
+        sqlBuilder.generateInsertUnlessKey("test_scope_member", MEMBER_COLUMNS, MEMBER_KEY).insert(jdbc, statement -> statement
+                .param("owner_entity", owner.entity()).param("owner_id", owner.id()).param("case_id", caseId)
+                .param("project_id", project).param("milestone_id", milestone));
     }
 
     /** Removes a single case from an owner's scope membership. */

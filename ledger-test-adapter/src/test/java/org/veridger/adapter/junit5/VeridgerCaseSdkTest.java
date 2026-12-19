@@ -24,6 +24,9 @@ import org.junit.platform.launcher.core.LauncherFactory;
 
 class VeridgerCaseSdkTest {
 
+    /** The test task runs classes in parallel; a nested launch runs its fixture classes one after another (a shared clock). */
+    private static final String PARALLEL_ENABLED = "junit.jupiter.execution.parallel.enabled";
+
     @Tag("veridger-fixture")
     @VeridgerCase(kind = "SEC", tags = {"suite-sdk", "core"})
     static class AnnotatedSampleSuite {
@@ -67,8 +70,10 @@ class VeridgerCaseSdkTest {
     @Test
     @DisplayName("@VeridgerCase emits v2 QA metadata, inherits class kind/tags, and runs identically in discovery and execution")
     void sdkAnnotationWorksInDiscoveryAndExecution(@TempDir Path tempDir) throws Exception {
+        java.nio.file.Files.writeString(tempDir.resolve(TestKindMap.FILE_NAME), "** = UNIT\n",
+                java.nio.charset.StandardCharsets.UTF_8);
         Launcher launcher = LauncherFactory.create();
-        LauncherDiscoveryRequest req = LauncherDiscoveryRequestBuilder.request()
+        LauncherDiscoveryRequest req = LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
                 .selectors(DiscoverySelectors.selectMethod(AnnotatedSampleSuite.class, "renamedMethodKeepsKey"),
                         DiscoverySelectors.selectMethod(AnnotatedSampleSuite.class, "parameterizedWithCustomKey",
                                 String.class.getName()))
@@ -127,7 +132,7 @@ class VeridgerCaseSdkTest {
     @Test
     @DisplayName("@VeridgerCase rejects pre-v17 and v17 TC-<KIND>-<NNNN> ledger IDs embedded in testRef")
     void rejectsLedgerIdInCustomKey() throws Exception {
-        JUnitKeyBuilder builder = new JUnitKeyBuilder(null, List.of());
+        JUnitKeyBuilder builder = new JUnitKeyBuilder(null, List.of(), TestKindMap.parse(""));
         for (String methodName : List.of("forbiddenLedgerIdKey", "forbiddenKindCodedTcKey")) {
             var method = InvalidKeyHolder.class.getDeclaredMethod(methodName);
             var descriptor = new org.junit.platform.engine.support.descriptor.AbstractTestDescriptor(

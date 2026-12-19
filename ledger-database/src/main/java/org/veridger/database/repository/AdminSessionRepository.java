@@ -135,15 +135,13 @@ public class AdminSessionRepository {
 
     public Optional<FamilyRow> findFamily(String familyId) {
         return jdbc.sql("SELECT " + FAMILY_COLUMNS + " FROM admin_session_family WHERE family_id = :id")
-                .param("id", familyId).query((rs, n) -> readFamily(rs)).list().stream()
-                .filter(found -> Objects.equals(familyId, found.familyId())).findFirst();
+                .param("id", familyId).query((rs, n) -> readFamily(rs)).optional();
     }
 
     public Optional<TokenRow> findToken(String tokenHash) {
         return jdbc.sql("SELECT token_hash, family_id, issued_at, rotated_at FROM admin_session_token "
                 + "WHERE token_hash = :hash")
-                .param("hash", tokenHash).query((rs, n) -> readToken(rs)).list().stream()
-                .filter(found -> Objects.equals(tokenHash, found.tokenHash())).findFirst();
+                .param("hash", tokenHash).query((rs, n) -> readToken(rs)).optional();
     }
 
     /**

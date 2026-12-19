@@ -408,12 +408,12 @@ class AttachmentSupportBranchTest {
         FileChannel eofChannel = mock(FileChannel.class);
         when(eofChannel.size()).thenReturn(32L);
         when(eofChannel.read(any(ByteBuffer.class))).thenReturn(-1);
-        when(mockFiles.openRead(keyDir.resolve(createdId))).thenReturn(eofChannel);
+        when(mockFiles.openKeyFile(keyDir.resolve(createdId))).thenReturn(eofChannel);
         assertThatThrownBy(() -> mockedKeys.byId(createdId))
                 .isInstanceOfSatisfying(InfrastructureException.class,
                         e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_KEY_MISSING));
 
-        when(mockFiles.openRead(keyDir.resolve(createdId))).thenThrow(new IOException("key read io"));
+        when(mockFiles.openKeyFile(keyDir.resolve(createdId))).thenThrow(new IOException("key read io"));
         assertThatThrownBy(() -> mockedKeys.byId(createdId))
                 .isInstanceOfSatisfying(InfrastructureException.class,
                         e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));

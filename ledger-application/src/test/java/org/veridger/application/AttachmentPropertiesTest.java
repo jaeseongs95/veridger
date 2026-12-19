@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -21,6 +22,7 @@ import org.veridger.application.support.AttachmentSettings;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
+import org.springframework.core.convert.ConversionService;
 import org.springframework.util.unit.DataSize;
 
 /**
@@ -43,8 +45,11 @@ class AttachmentPropertiesTest {
     }
 
     private static AttachmentProperties bind(Map<String, Object> values) {
-        return new Binder(new MapConfigurationPropertySource(values)).bind("ledger.attachments",
-                Bindable.of(AttachmentProperties.class)).get();
+        // a converter of this Binder alone (an editor initializer makes one): the shared one of Boot fills its editors
+        // lazily without a lock, test classes run concurrently, and a lost race leaves "no converter" (for example
+        // String -> Path) cached for the whole JVM
+        return new Binder(List.of(new MapConfigurationPropertySource(values)), null, (ConversionService) null, editors -> { })
+                .bind("ledger.attachments", Bindable.of(AttachmentProperties.class)).get();
     }
 
     @Test

@@ -33,17 +33,17 @@ public class LedgerRecordVerificationTool implements ToolAdapter {
     @McpTool(name = "ledger_record_verification", description = "tool.ledger_record_verification",
             generateOutputSchema = true)
     public WriteOutputs.VerificationRecorded recordVerification(
-            @McpToolParam(description = "param.verification_project_id", required = true) String project_id,
-            @McpToolParam(description = "param.verification_targets", required = true) List<VerificationTarget> targets,
-            @McpToolParam(description = "param.method_summary", required = true) String method_summary,
-            @McpToolParam(description = "param.verification_items", required = true) List<VerificationItem> items,
-            @McpToolParam(description = "param.verification_result", required = true)
+            @McpToolParam(description = "param.verification_project_id") String project_id,
+            @McpToolParam(description = "param.verification_targets") List<VerificationTarget> targets,
+            @McpToolParam(description = "param.method_summary") String method_summary,
+            @McpToolParam(description = "param.verification_items") List<VerificationItem> items,
+            @McpToolParam(description = "param.verification_result")
             @Choice(from = VerificationVerdict.class) String result,
-            @McpToolParam(description = "param.reason", required = true) String reason,
+            @McpToolParam(description = "param.reason") String reason,
             @McpToolParam(description = "param.performed_at", required = false) String performed_at,
             @McpToolParam(description = "param.environment", required = false) String environment,
             @McpToolParam(description = "param.attachment_ids", required = false) List<String> attachment_ids,
-            @McpToolParam(description = "param.operation_key", required = true) String operationKey,
+            @McpToolParam(description = "param.operation_key") String operationKey,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return WriteOutputs.verificationRecorded(recordVerification.recordVerification(_hostAttestation,
                 new RecordVerificationCommand(operationKey, project_id, VerificationTarget.inputs(targets), method_summary,

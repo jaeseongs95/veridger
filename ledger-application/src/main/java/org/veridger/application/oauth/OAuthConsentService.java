@@ -10,7 +10,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
-import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -20,7 +19,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -139,30 +137,21 @@ public class OAuthConsentService {
     public OAuthConsentService(OAuthClientRepository clients, OAuthAuthCodeRepository authCodes,
             ProjectRepository projects, ProjectPinner projectPinner, LedgerSessionRepository sessions,
             SessionGrantRepository sessionGrants, GrantStateRepository grantState, IdAllocator ids, LedgerJson json,
-            OwnerAuditWriter audit, Clock clock) {
-        this(clients, authCodes, projects, projectPinner, sessions, sessionGrants, grantState, ids, json, audit, clock,
-                null, null);
-    }
-
-    @Autowired
-    public OAuthConsentService(OAuthClientRepository clients, OAuthAuthCodeRepository authCodes,
-            ProjectRepository projects, ProjectPinner projectPinner, LedgerSessionRepository sessions,
-            SessionGrantRepository sessionGrants, GrantStateRepository grantState, IdAllocator ids, LedgerJson json,
             OwnerAuditWriter audit, Clock clock, OAuthPendingConsentRepository pendingConsents,
             OAuthSettingRepository settings) {
-        this.clients = clients;
-        this.authCodes = authCodes;
-        this.projects = projects;
-        this.projectPinner = projectPinner;
-        this.sessions = sessions;
-        this.sessionGrants = sessionGrants;
-        this.grantState = grantState;
-        this.ids = ids;
-        this.json = json;
-        this.audit = audit;
-        this.clock = clock;
-        this.pendingConsents = pendingConsents;
-        this.settings = settings;
+        this.clients = Objects.requireNonNull(clients, "clients");
+        this.authCodes = Objects.requireNonNull(authCodes, "authCodes");
+        this.projects = Objects.requireNonNull(projects, "projects");
+        this.projectPinner = Objects.requireNonNull(projectPinner, "projectPinner");
+        this.sessions = Objects.requireNonNull(sessions, "sessions");
+        this.sessionGrants = Objects.requireNonNull(sessionGrants, "sessionGrants");
+        this.grantState = Objects.requireNonNull(grantState, "grantState");
+        this.ids = Objects.requireNonNull(ids, "ids");
+        this.json = Objects.requireNonNull(json, "json");
+        this.audit = Objects.requireNonNull(audit, "audit");
+        this.clock = Objects.requireNonNull(clock, "clock");
+        this.pendingConsents = Objects.requireNonNull(pendingConsents, "pendingConsents");
+        this.settings = Objects.requireNonNull(settings, "settings");
     }
 
     /**
@@ -394,7 +383,7 @@ public class OAuthConsentService {
     public int clearPendingConsents(OwnerIdentity actor) {
         Objects.requireNonNull(actor, "actor");
         int cleared = audit.recordFirst(actor, OwnerAction.OAUTH_CONSENT_CLEAR, "oauth-pending-consent",
-                () -> pendingConsents.clearUnconsumed(),
+                pendingConsents::clearUnconsumed,
                 count -> "cleared=" + count);
         OAuthOperationsLog.pendingConsentsCleared(cleared, actor.value());
         return cleared;
@@ -402,9 +391,6 @@ public class OAuthConsentService {
 
     @Transactional(readOnly = true)
     public long countLivePendingConsents() {
-        if (pendingConsents == null) {
-            return 0L;
-        }
         return pendingConsents.countLive(clock.instant());
     }
 
@@ -415,7 +401,7 @@ public class OAuthConsentService {
     public String ensureLiveConsentId(AuthorizeQuery query, String candidateId, OwnerIdentity actor) {
         ValidatedAuthorizeRequest checked = checkAuthorize(query);
         Instant now = clock.instant();
-        if (pendingConsents != null && candidateId != null && !candidateId.isBlank()) {
+        if (candidateId != null && !candidateId.isBlank()) {
             String trimmed = candidateId.strip();
             boolean stillLive = pendingConsents.findByConsentId(trimmed)
                     .filter(row -> row.isLive(now))
@@ -436,7 +422,7 @@ public class OAuthConsentService {
 
     private String verifyPendingConsentMatches(String consentId, ValidatedAuthorizeRequest checked, OwnerIdentity actor,
             Instant now) {
-        if (pendingConsents == null || consentId == null || consentId.isBlank()) {
+        if (consentId == null || consentId.isBlank()) {
             throw new ConflictException(ConflictCode.OAUTH_CONSENT_CHANGED, List.of("oauth_pending_consent"));
         }
         String trimmed = consentId.strip();
@@ -458,9 +444,6 @@ public class OAuthConsentService {
     }
 
     private List<String> requireOAuthActive() {
-        if (settings == null) {
-            return List.of();
-        }
         OAuthSettingRepository.SettingRow row = settings.read();
         if (row.opState() == OAuthOperationalState.OFF) {
             throw new LookupException(LookupCode.NOT_FOUND, List.of("oauth", "disabled"));
@@ -590,7 +573,7 @@ public class OAuthConsentService {
         Map<ProjectId, List<Scope>> planned = new LinkedHashMap<>();
         byProject.entrySet().stream()
                 .filter(entry -> !entry.getValue().isEmpty())
-                .sorted(Comparator.comparing(Map.Entry::getKey, LockOrder.PROJECT))
+                .sorted(Map.Entry.comparingByKey(LockOrder.PROJECT))
                 .forEach(entry -> planned.put(entry.getKey(), List.copyOf(entry.getValue())));
         return planned;
     }

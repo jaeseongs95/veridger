@@ -2,13 +2,13 @@
 #
 # File-only Maven wrapper (Windows PowerShell) for the Veridger JUnit 5 test client adapter.
 # Passes Veridger system properties to Maven Surefire/Failsafe without making any network calls itself.
+# The kind of each case comes from the test or from veridger-test-kinds.txt at -ProjectRoot, which is required.
 
 [CmdletBinding()]
 param(
     [string]$ManifestOut = "",
     [string]$ResultsOut = "",
     [string]$Framework = "junit5",
-    [string]$DefaultKind = "",
     [string]$ProjectRoot = (Get-Location).Path,
     [string]$Maven = "mvn",
     [Parameter(ValueFromRemainingArguments = $true)]
@@ -31,9 +31,6 @@ if (-not [string]::IsNullOrWhiteSpace($ResultsOut)) {
 }
 $mvnArgs.Add("-Dveridger.project.root=$ProjectRoot")
 $mvnArgs.Add("-Dveridger.framework=$Framework")
-if (-not [string]::IsNullOrWhiteSpace($DefaultKind)) {
-    $mvnArgs.Add("-Dveridger.defaultKind=$DefaultKind")
-}
 $mvnArgs.Add("-Dveridger.tool.name=veridger-maven-adapter")
 foreach ($arg in $ExtraArgs) {
     $mvnArgs.Add($arg)

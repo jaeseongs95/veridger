@@ -13,11 +13,9 @@ import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
 import org.veridger.application.write.TestResultsOperation;
-import org.veridger.application.write.TestSyncOperation;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.value.TestCaseKey;
-import org.veridger.domain.value.TestCaseText;
 
 /**
  * Reads the test cases of a JUnit XML file (Maven Surefire, Gradle, jest-junit, the junit reporter of Vitest, pytest
@@ -35,9 +33,9 @@ import org.veridger.domain.value.TestCaseText;
  */
 public final class JUnitXmlReader {
 
-    /** One element {@code testcase} as read. */
-    public record XmlCase(TestCaseKey key, String name, String file, TestOutcome outcome, int failedAttempts, Long durationMs,
-            String message, long line) {
+    /** One element {@code testcase} as read: the result of a case, which is all that JUnit XML can say reliably. */
+    public record XmlCase(TestCaseKey key, TestOutcome outcome, int failedAttempts, Long durationMs, String message,
+            long line) {
     }
 
     private static final String TESTCASE = "testcase";
@@ -146,7 +144,7 @@ public final class JUnitXmlReader {
                         throw new IngestFormatException(IngestProblem.TOO_MANY_CASES, line);
                     }
                     open = new Open(depth, line, attribute(xml, "classname"), attribute(xml, "name"),
-                            attribute(xml, "file"), attribute(xml, "time"));
+                            attribute(xml, "time"));
                 }
                 return;
             }
@@ -190,7 +188,6 @@ public final class JUnitXmlReader {
         private final long line;
         private final String classname;
         private final String name;
-        private final String file;
         private final String time;
         private TestOutcome outcome = TestOutcome.PASS;
         private int failedAttempts;
@@ -200,12 +197,11 @@ public final class JUnitXmlReader {
         private boolean textForFinal;
         private StringBuilder text;
 
-        Open(int depth, long line, String classname, String name, String file, String time) {
+        Open(int depth, long line, String classname, String name, String time) {
             this.depth = depth;
             this.line = line;
             this.classname = classname;
             this.name = name;
-            this.file = file;
             this.time = time;
         }
 
@@ -278,8 +274,7 @@ public final class JUnitXmlReader {
             } catch (ValidationException | IllegalArgumentException refused) {
                 throw new IngestFormatException(IngestProblem.BAD_KEY, line);
             }
-            return new XmlCase(key, clipped(TestCaseKey.withoutLedgerIds(testName), TestCaseText.MAX_TITLE),
-                    path(file), outcome, Math.min(failedAttempts, 99), millis(time),
+            return new XmlCase(key, outcome, Math.min(failedAttempts, 99), millis(time),
                     clipped(TestCaseKey.withoutLedgerIds(message != null ? message : retryMessage),
                             TestResultsOperation.MAX_MESSAGE), line);
         }
@@ -315,11 +310,6 @@ public final class JUnitXmlReader {
         String value = text.strip();
         return value.codePointCount(0, value.length()) <= max ? value
                 : value.substring(0, value.offsetByCodePoints(0, max));
-    }
-
-    private static String path(String file) {
-        String value = clipped(TestCaseKey.withoutLedgerIds(file), Integer.MAX_VALUE);
-        return value == null || value.codePointCount(0, value.length()) > TestSyncOperation.MAX_PATH ? null : value;
     }
 
     /** The time of a case in seconds, as JUnit XML writes it (a decimal, sometimes with group commas), in milliseconds. */

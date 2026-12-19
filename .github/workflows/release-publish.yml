@@ -9,7 +9,9 @@ name: Release Publish
 #   sign:  uses the Environment "release" (its deployment branch is main), whose secret RELEASE_SIGNING_SSH_KEY is the private
 #          key. It runs no code of the repository: it takes the artifact, computes SHA256SUMS again from the files and
 #          requires it to be the same, signs it, verifies the signature with the key that the scripts pin, and drafts the release.
-# SHA256SUMS starts with the line "# veridger-release <tag>", so a signature is valid for that release only.
+# SHA256SUMS starts with the line "# veridger-release <tag>", so a signature is valid for that release only. Its second line,
+# "# veridger-required-schema V<n>", is the highest schema file (ledger-database/src/main/resources/db/V<n>__*.sql) of the tag:
+# the admin web reads the schema version that the release needs from there, after the signature, and refuses an update without it.
 #
 # Run it by hand after the release pull request is merged to main and the tag is pushed:
 #   gh workflow run release-publish.yml --ref main -f tag=v11.0.0
@@ -104,8 +106,14 @@ jobs:
              deploy/install.sh deploy/install.cmd deploy/install-hook.sh deploy/install-hook.cmd \
              deploy/veridger-updater.sh deploy/veridger-updater.cmd \
              "$dist/"
+          schema="$(ls -1 ledger-database/src/main/resources/db | sed -n 's/^V\([1-9][0-9]*\)__[a-z0-9_]*\.sql$/\1/p' | sort -n | tail -n 1)"
+          if [[ ! "$schema" =~ ^[1-9][0-9]{0,8}$ ]]; then
+            echo "No schema file V<n>__<name>.sql in ledger-database/src/main/resources/db."
+            exit 1
+          fi
           {
             echo "# veridger-release $TAG"
+            echo "# veridger-required-schema V$schema"
             (cd "$dist" && sha256sum -- \
               install-hook.cmd install-hook.sh install.cmd install.sh \
               ledger-admin-web.jar ledger-cli.jar ledger-client-hook.jar ledger-hook-resident.jar \
@@ -202,8 +210,15 @@ jobs:
           names="install-hook.cmd install-hook.sh install.cmd install.sh ledger-admin-web.jar ledger-cli.jar ledger-client-hook.jar ledger-hook-resident.jar ledger-mcp-server.jar ledger-migrate-1x.jar veridger-updater.cmd veridger-updater.sh"
           # nothing but the twelve assets and SHA256SUMS
           [[ "$(cd "$dist" && ls -A | sort | tr '\n' ' ')" == "$(printf '%s\n' $names SHA256SUMS | sort | tr '\n' ' ')" ]]
+          # the schema version is taken again from the names of the schema files of the tag (read, not run)
+          schema="$(ls -1 ledger-database/src/main/resources/db | sed -n 's/^V\([1-9][0-9]*\)__[a-z0-9_]*\.sql$/\1/p' | sort -n | tail -n 1)"
+          if [[ ! "$schema" =~ ^[1-9][0-9]{0,8}$ ]]; then
+            echo "No schema file V<n>__<name>.sql in ledger-database/src/main/resources/db."
+            exit 1
+          fi
           {
             echo "# veridger-release $TAG"
+            echo "# veridger-required-schema V$schema"
             (cd "$dist" && sha256sum -- $names)
           } > "$RUNNER_TEMP/SHA256SUMS.expected"
           cmp "$RUNNER_TEMP/SHA256SUMS.expected" "$dist/SHA256SUMS"

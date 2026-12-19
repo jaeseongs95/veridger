@@ -151,8 +151,6 @@ public class OAuthAccessTokenProvider {
                     throw metadataFailed();
                 }
                 tokenEndpoint = authorization.tokenEndpoint();
-            } catch (FailureException failure) {
-                throw failure;
             } catch (IOException | JacksonException | IllegalArgumentException unusable) {
                 LOG.warn("OAuth metadata discovery failed; exception chain (class names only): {}",
                         exceptionChain(unusable));
@@ -187,8 +185,6 @@ public class OAuthAccessTokenProvider {
                 cache.write(entry);
                 return entry.accessToken();
             }
-        } catch (FailureException failure) {
-            throw failure;
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             LOG.warn("OAuth sign-in was interrupted; exception chain (class names only): {}",
@@ -368,7 +364,7 @@ public class OAuthAccessTokenProvider {
     private TokenValues tokenValues(org.springframework.security.oauth2.core.endpoint.OAuth2AccessTokenResponse response,
             String previousRefreshToken) {
         OAuth2AccessToken access = response.getAccessToken();
-        if (access == null || blank(access.getTokenValue())) {
+        if (blank(access.getTokenValue())) {
             throw failed();
         }
         OAuth2RefreshToken refresh = response.getRefreshToken();

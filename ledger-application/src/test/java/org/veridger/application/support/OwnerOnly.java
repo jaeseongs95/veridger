@@ -39,7 +39,7 @@ public final class OwnerOnly {
     }
 
     private static FileProtection protection(Path path) throws IOException {
-        return FileProtection.select(path.getFileSystem(), fs -> new FileProtection.Acl(ProcessAccount.principal(fs)))
+        return FileProtection.select(path, fs -> new FileProtection.Acl(ProcessAccount.principal(fs)))
                 .orElseGet(FileProtection.Unprotected::new);
     }
 }

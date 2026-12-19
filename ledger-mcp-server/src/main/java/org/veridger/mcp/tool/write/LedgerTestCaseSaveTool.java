@@ -33,7 +33,7 @@ public class LedgerTestCaseSaveTool implements ToolAdapter {
 
     @McpTool(name = "ledger_test_case_save", description = "tool.ledger_test_case_save", generateOutputSchema = true)
     public WriteOutputs.TestCaseSaved saveTestCase(
-            @McpToolParam(description = "param.tc_project_id", required = true) String project_id,
+            @McpToolParam(description = "param.tc_project_id") String project_id,
             @McpToolParam(description = "param.tc_id", required = false) String id,
             @McpToolParam(description = "param.save_expected_version", required = false) Long expected_version,
             @McpToolParam(description = "param.tc_kind", required = false)
@@ -53,8 +53,8 @@ public class LedgerTestCaseSaveTool implements ToolAdapter {
             @Choice(from = TestCaseState.class) String state,
             @McpToolParam(description = "param.tc_milestone_ids", required = false) List<String> milestone_ids,
             @McpToolParam(description = "param.tc_milestones", required = false) List<String> milestones,
-            @McpToolParam(description = "param.reason", required = true) String reason,
-            @McpToolParam(description = "param.operation_key", required = true) String operationKey,
+            @McpToolParam(description = "param.reason") String reason,
+            @McpToolParam(description = "param.operation_key") String operationKey,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return WriteOutputs.testCaseSaved(tests.saveCase(_hostAttestation, new TestCaseSaveCommand(operationKey,
                 project_id, id, expected_version, kind, title, purpose, preconditions, steps, expected_result,

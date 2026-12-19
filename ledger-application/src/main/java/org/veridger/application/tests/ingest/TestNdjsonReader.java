@@ -22,7 +22,6 @@ import org.veridger.application.tests.ingest.TestRecord.CaseLine;
 import org.veridger.application.tests.ingest.TestRecord.Header;
 import org.veridger.application.tests.ingest.TestRecord.ResultLine;
 import org.veridger.application.write.TestResultsOperation;
-import org.veridger.application.write.TestSyncOperation;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestOutcome;
@@ -71,12 +70,8 @@ public final class TestNdjsonReader {
     static final String DURATION_MS = "duration_ms";
     static final String MESSAGE = "message";
 
-    static final String HEADER = "header";
-    static final String CASE = "case";
-    static final String RESULT = "result";
-
     private static final int MAX_TOOL = 100;
-    private static final int MAX_TAG_COUNT = 100;
+    private static final int MAX_TOKEN = 16;
 
     /** The fields that would name a project: the project is the argument of the call, never a field of the file. */
     private static final Set<String> PROJECT_FIELDS = Set.of("project", "project_id", "projectId", "projectID");
@@ -146,31 +141,27 @@ public final class TestNdjsonReader {
         if (!(version instanceof Long number) || number != FORMAT_VERSION) {
             throw new IngestFormatException(IngestProblem.UNKNOWN_FORMAT_VERSION, line);
         }
-        String kind = text(fields, KIND, line, 16);
-        if (HEADER.equals(kind)) {
-            return new Header(free(fields, TOOL, line, MAX_TOOL), free(fields, TOOL_VERSION, line, MAX_TOOL), line);
-        }
-        if (CASE.equals(kind)) {
-            return caseLine(fields, line);
-        }
-        if (RESULT.equals(kind)) {
-            return result(fields, line);
-        }
-        throw new IngestFormatException(IngestProblem.UNKNOWN_KIND, line, KIND);
+        LineKind kind = LineKind.ofToken(token(fields, KIND, line))
+                .orElseThrow(() -> new IngestFormatException(IngestProblem.UNKNOWN_KIND, line, KIND));
+        return switch (kind) {
+            case HEADER -> new Header(free(fields, TOOL, line, MAX_TOOL), free(fields, TOOL_VERSION, line, MAX_TOOL), line);
+            case CASE -> caseLine(fields, line);
+            case RESULT -> result(fields, line);
+        };
     }
 
     private static CaseLine caseLine(Map<String, Object> fields, long line) {
         String caseKind = caseKind(fields, line);
         TestCaseKey ref = testRef(fields, line);
-        String title = requiredQaSingleLine(fields, TITLE, line);
-        String purpose = requiredQaProse(fields, PURPOSE, line);
+        String title = title(fields, line);
+        String purpose = purpose(fields, line);
         String preconditions = optionalQaProse(fields, PRECONDITIONS, TestCaseText.MAX_PRECONDITIONS, line);
         String steps = optionalQaProse(fields, STEPS, TestCaseText.MAX_STEPS, line);
         String expectedResult = optionalQaProse(fields, EXPECTED_RESULT, TestCaseText.MAX_EXPECTED_RESULT, line);
         TestCasePriority priority = priority(fields, line);
         return new CaseLine(caseKind, ref, title, purpose, preconditions, steps, expectedResult, priority,
-                free(fields, FRAMEWORK, line, TestSyncOperation.MAX_FRAMEWORK),
-                free(fields, PATH, line, TestSyncOperation.MAX_PATH),
+                free(fields, FRAMEWORK, line, TestCaseText.MAX_FRAMEWORK),
+                free(fields, PATH, line, TestCaseText.MAX_PATH),
                 tags(fields, line), flag(fields, DISABLED, line), line);
     }
 
@@ -197,13 +188,13 @@ public final class TestNdjsonReader {
                 throw new IngestFormatException(IngestProblem.BAD_KEY, line, CASE_ID);
             }
         }
-        TestOutcome outcome = outcome(text(fields, OUTCOME, line, 16), line);
+        TestOutcome outcome = outcome(token(fields, OUTCOME, line), line);
         boolean flaky = flag(fields, FLAKY, line);
         if (flaky && outcome != TestOutcome.PASS) {
             throw new IngestFormatException(IngestProblem.BAD_FIELD, line, FLAKY);
         }
         Long attempts = number(fields, ATTEMPTS, line);
-        int tries = attempts == null ? (flaky ? 2 : 1) : (int) Math.max(0, Math.min(attempts, 1000));
+        int tries = attempts == null ? (flaky ? 2 : 1) : Math.clamp(attempts, 0, 1000);
         if (tries < (flaky ? 2 : 1) || tries > 100) {
             throw new IngestFormatException(IngestProblem.BAD_FIELD, line, ATTEMPTS);
         }
@@ -239,21 +230,21 @@ public final class TestNdjsonReader {
         throw new IngestFormatException(IngestProblem.BAD_FIELD, line, PRIORITY);
     }
 
-    private static String requiredQaSingleLine(Map<String, Object> fields, String name, long line) {
-        String raw = optionalText(fields, name, line);
+    private static String title(Map<String, Object> fields, long line) {
+        String raw = optionalText(fields, TITLE, line);
         try {
-            return TestCaseText.requiredTitle(raw, name);
+            return TestCaseText.requiredTitle(raw, TITLE);
         } catch (ValidationException refused) {
-            throw new IngestFormatException(IngestProblem.BAD_FIELD, line, name);
+            throw new IngestFormatException(IngestProblem.BAD_FIELD, line, TITLE);
         }
     }
 
-    private static String requiredQaProse(Map<String, Object> fields, String name, long line) {
-        String raw = optionalText(fields, name, line);
+    private static String purpose(Map<String, Object> fields, long line) {
+        String raw = optionalText(fields, PURPOSE, line);
         try {
-            return TestCaseText.requiredPurpose(raw, name);
+            return TestCaseText.requiredPurpose(raw, PURPOSE);
         } catch (ValidationException refused) {
-            throw new IngestFormatException(IngestProblem.BAD_FIELD, line, name);
+            throw new IngestFormatException(IngestProblem.BAD_FIELD, line, PURPOSE);
         }
     }
 
@@ -289,7 +280,7 @@ public final class TestNdjsonReader {
         if (value == null) {
             return List.of();
         }
-        if (!(value instanceof List<?> list) || list.size() > MAX_TAG_COUNT) {
+        if (!(value instanceof List<?> list) || list.size() > TestCaseText.MAX_TAG_COUNT) {
             throw new IngestFormatException(IngestProblem.BAD_FIELD, line, TAGS);
         }
         List<String> tags = new ArrayList<>(list.size());
@@ -306,9 +297,10 @@ public final class TestNdjsonReader {
         return tags;
     }
 
-    private static String text(Map<String, Object> fields, String name, long line, int max) {
+    /** A required short token (a kind or an outcome): present, not blank and at most {@link #MAX_TOKEN} chars. */
+    private static String token(Map<String, Object> fields, String name, long line) {
         String value = optionalText(fields, name, line);
-        if (value == null || value.isBlank() || value.length() > max) {
+        if (value == null || value.isBlank() || value.length() > MAX_TOKEN) {
             throw new IngestFormatException(IngestProblem.BAD_FIELD, line, name);
         }
         return value;

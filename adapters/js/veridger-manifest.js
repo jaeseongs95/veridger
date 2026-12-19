@@ -7,7 +7,6 @@ const path = require('path');
 
 const FORMAT_VERSION = 2;
 const DEFAULT_TOOL_VERSION = '17.0.2';
-const DEFAULT_CASE_KIND = 'UNIT';
 const MAX_KEY_BYTES = 512;
 const MAX_TOOL_CHARS = 100;
 const MAX_FRAMEWORK_CHARS = 32;
@@ -70,17 +69,11 @@ function normalizeTestRef(raw) {
   return checked;
 }
 
-function normalizeKey(raw) {
-  return normalizeTestRef(raw);
-}
-
+/** A case always has a kind (declared, or from the test kind map), so a missing one is refused. */
 function normalizeCaseKind(raw) {
-  if (raw == null) {
-    return DEFAULT_CASE_KIND;
-  }
-  const trimmed = String(raw).trim();
+  const trimmed = raw == null ? '' : String(raw).trim();
   if (trimmed.length === 0) {
-    return DEFAULT_CASE_KIND;
+    throw new Error('case_kind is required');
   }
   if (!CASE_KIND_RE.test(trimmed)) {
     throw new Error(`invalid case_kind: ${trimmed}`);
@@ -100,10 +93,6 @@ function normalizePriority(raw) {
     throw new Error(`invalid priority: ${trimmed}`);
   }
   return trimmed;
-}
-
-function containsLedgerId(text) {
-  return typeof text === 'string' && LEDGER_ID_TEST_RE.test(text);
 }
 
 function maskLedgerIds(text) {
@@ -362,6 +351,71 @@ function finalizeFold(fold) {
   };
 }
 
+/**
+ * One result per test_ref, in the order the refs came first. Several results share a ref when distinct tests do (the
+ * invocations of a `.each` test, or tests that declare the same testRef); the server refuses a ref listed twice, and a
+ * failing one is never hidden as a flaky PASS: the worst FAIL/ERROR wins, else PASS (flaky when one passed only on a
+ * retry), else SKIP. Attempts and durations add up, as the JUnit and pytest adapters fold them.
+ */
+function combineResultsByRef(results) {
+  const byRef = new Map();
+  for (const r of results) {
+    const list = byRef.get(r.testRef);
+    if (list) {
+      list.push(r);
+    } else {
+      byRef.set(r.testRef, [r]);
+    }
+  }
+  const out = [];
+  for (const [testRef, list] of byRef) {
+    if (list.length === 1) {
+      out.push(list[0]);
+      continue;
+    }
+    let attempts = 0;
+    let durationMs = null;
+    let worst = null;
+    let flaky = null;
+    let passed = false;
+    let skipMessage = null;
+    for (const r of list) {
+      attempts = Math.min(MAX_ATTEMPTS, attempts + r.attempts);
+      if (typeof r.durationMs === 'number') {
+        durationMs = durationMs === null ? r.durationMs : Math.min(Number.MAX_SAFE_INTEGER, durationMs + r.durationMs);
+      }
+      if (r.outcome === 'PASS') {
+        passed = true;
+        if (r.flaky && flaky === null) {
+          flaky = r;
+        }
+      } else if (r.outcome === 'SKIP') {
+        if (skipMessage === null && r.message) {
+          skipMessage = r.message;
+        }
+      } else if (worst === null || OUTCOME_RANK[r.outcome] > OUTCOME_RANK[worst.outcome]) {
+        worst = r;
+      }
+    }
+    const tries = Math.max(1, attempts);
+    if (worst !== null) {
+      out.push({ testRef, outcome: worst.outcome, flaky: false, attempts: tries, durationMs, message: worst.message });
+    } else if (passed) {
+      out.push({
+        testRef,
+        outcome: 'PASS',
+        flaky: flaky !== null,
+        attempts: flaky !== null ? Math.max(2, tries) : tries,
+        durationMs,
+        message: flaky !== null ? flaky.message : null
+      });
+    } else {
+      out.push({ testRef, outcome: 'SKIP', flaky: false, attempts: tries, durationMs, message: skipMessage });
+    }
+  }
+  return out;
+}
+
 function formatHeaderLine(tool, toolVersion) {
   const obj = {
     format_version: FORMAT_VERSION,
@@ -510,7 +564,7 @@ function validateSafePath(rawPath, label) {
   if (isDriveRelativePath(rawPath) || isDriveRelativePath(raw)) {
     throw new Error(`drive-relative ${kind}s are not permitted`);
   }
-  const rawSegments = rawPath.split(/[\\/]+/).filter(Boolean);
+  const rawSegments = rawPath.split(/[\\/]+/).filter((segment) => segment.length > 0);
   for (const seg of rawSegments) {
     if (isReservedWindowsName(seg)) {
       throw new Error(`reserved device name in ${kind}: ${seg}`);
@@ -522,7 +576,7 @@ function validateSafePath(rawPath, label) {
     throw new Error(`UNC root ${kind}s are not permitted`);
   }
   const withoutRoot = resolved.slice(parsed.root.length);
-  const segments = withoutRoot.split(/[\\/]+/).filter(Boolean);
+  const segments = withoutRoot.split(/[\\/]+/).filter((segment) => segment.length > 0);
   for (const seg of segments) {
     if (isReservedWindowsName(seg)) {
       throw new Error(`reserved device name in ${kind}: ${seg}`);
@@ -551,10 +605,29 @@ function lstatOrNull(target) {
   }
 }
 
+/** Creates a file that must not exist yet, readable by the owner only, with the text; it is closed whatever happens. */
+function writeNewFile(file, text) {
+  const fd = fs.openSync(file, 'wx', 0o600);
+  try {
+    fs.writeFileSync(fd, text, 'utf8');
+  } catch (err) {
+    try {
+      fs.closeSync(fd);
+    } catch (closeErr) {
+      attachSuppressed(err, closeErr);
+    }
+    throw err;
+  }
+  fs.closeSync(fd);
+}
+
+/**
+ * @param {string} dirPath absolute directory path whose existing components must be real directories
+ */
 function rejectLinksAlongAncestors(dirPath) {
   const parsed = path.parse(dirPath);
   const remainder = dirPath.slice(parsed.root.length);
-  const segments = remainder.split(/[\\/]+/).filter(Boolean);
+  const segments = remainder.split(/[\\/]+/).filter((segment) => segment.length > 0);
   let current = parsed.root;
   for (const seg of segments) {
     current = path.join(current, seg);
@@ -571,10 +644,13 @@ function rejectLinksAlongAncestors(dirPath) {
   }
 }
 
+/**
+ * @param {string} targetPath absolute path whose existing components must not be links
+ */
 function rejectLinksAlongPath(targetPath) {
   const parsed = path.parse(targetPath);
   const remainder = targetPath.slice(parsed.root.length);
-  const segments = remainder.split(/[\\/]+/).filter(Boolean);
+  const segments = remainder.split(/[\\/]+/).filter((segment) => segment.length > 0);
   let current = parsed.root;
   for (let idx = 0; idx < segments.length; idx++) {
     current = path.join(current, segments[idx]);
@@ -645,56 +721,241 @@ function writeNdjsonAtomically(rawPath, lines) {
   rejectLinksAlongAncestors(parent);
   rejectSymlinkOrDirectory(target);
 
-  const unique = `${process.pid}-${crypto.randomBytes(8).toString('hex')}`;
+  const unique = `${process.pid}-${crypto.randomUUID()}`;
   const tempPath = path.join(parent, `.veridger-adapter-${unique}.tmp`);
   const payload = lines.join('\n') + '\n';
-  let fd = null;
-  let moved = false;
-  let primaryError = null;
   try {
-    fd = fs.openSync(tempPath, 'wx', 0o600);
-    fs.writeFileSync(fd, payload, 'utf8');
-    fs.closeSync(fd);
-    fd = null;
+    writeNewFile(tempPath, payload);
     rejectSymlinkOrDirectory(target);
     fs.renameSync(tempPath, target);
-    moved = true;
     return target;
   } catch (err) {
-    primaryError = err;
+    // the temporary file is never left behind; a failure of the cleanup is attached to the error that caused it
+    try {
+      fs.unlinkSync(tempPath);
+    } catch (cleanupErr) {
+      if (!cleanupErr || cleanupErr.code !== 'ENOENT') {
+        attachSuppressed(err, cleanupErr);
+      }
+    }
     throw err;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Test kind map: veridger-test-kinds.txt at the project root ('<glob> = <KIND>' per line, first match wins). The same rules
+// as TestKindMap of the JUnit adapter and of the pytest adapter; all three are tested against
+// adapters/contract/manifest-vectors.json.
+const TEST_KIND_MAP_FILE = 'veridger-test-kinds.txt';
+const TEST_KIND_FALLBACK = 'UNIT';
+const TEST_KIND_MAP_MAX_BYTES = 65536;
+const TEST_KIND_MAP_MAX_RULES = 1000;
+const TEST_KIND_RE = /^[A-Z][A-Z0-9_]{0,31}$/;
+const ANY_SEGMENTS = Symbol('anySegments');
+
+function escapeRegexLiteral(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function compileKindGlob(glob, lineNo) {
+  return glob.split('/').map((segment) => {
+    if (segment === '**') {
+      return ANY_SEGMENTS;
+    }
+    if (segment.includes('**')) {
+      throw new Error(`line ${lineNo} uses '**' inside a segment; it stands for whole segments only`);
+    }
+    let regex = '';
+    let literal = '';
+    for (const ch of segment) {
+      if (ch === '*' || ch === '?') {
+        regex += escapeRegexLiteral(literal);
+        literal = '';
+        regex += ch === '*' ? '[^/]*' : '[^/]';
+      } else {
+        literal += ch;
+      }
+    }
+    regex += escapeRegexLiteral(literal);
+    return new RegExp(`^${regex}$`, 'u');
+  });
+}
+
+function matchKindSegments(pattern, p, pathSegments, s) {
+  if (p === pattern.length) {
+    return s === pathSegments.length;
+  }
+  const segment = pattern[p];
+  if (segment === ANY_SEGMENTS) {
+    for (let next = s; next <= pathSegments.length; next++) {
+      if (matchKindSegments(pattern, p + 1, pathSegments, next)) {
+        return true;
+      }
+    }
+    return false;
+  }
+  return s < pathSegments.length && segment.test(pathSegments[s]) && matchKindSegments(pattern, p + 1, pathSegments, s + 1);
+}
+
+/** Parses the text of a kind map; throws naming the first line that is not a rule. */
+function parseTestKindMap(text) {
+  let content = String(text);
+  if (content.startsWith('\uFEFF')) {
+    content = content.slice(1);
+  }
+  const rules = [];
+  const lines = content.split(/\r\n|\r|\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (line.length === 0 || line.startsWith('#')) {
+      continue;
+    }
+    const equals = line.lastIndexOf('=');
+    if (equals < 0) {
+      throw new Error(`line ${i + 1} is not '<glob> = <KIND>'`);
+    }
+    const glob = line.slice(0, equals).trim();
+    const kind = line.slice(equals + 1).trim();
+    if (glob.length === 0) {
+      throw new Error(`line ${i + 1} has no glob`);
+    }
+    if (!TEST_KIND_RE.test(kind)) {
+      throw new Error(`line ${i + 1} names the kind '${kind}', which is not upper case letters, digits and '_' starting with a letter (at most 32)`);
+    }
+    if (glob.startsWith('/') || glob.endsWith('/') || glob.includes('//') || glob.includes('\\')) {
+      throw new Error(`line ${i + 1} has the glob '${glob}', which is not a relative path with '/' between segments`);
+    }
+    if (rules.length === TEST_KIND_MAP_MAX_RULES) {
+      throw new Error(`more than ${TEST_KIND_MAP_MAX_RULES} rules`);
+    }
+    rules.push({ glob, segments: compileKindGlob(glob, i + 1), kind });
+  }
+  return Object.freeze({
+    rules,
+    kindOf(relativePath) {
+      if (relativePath == null) {
+        return TEST_KIND_FALLBACK;
+      }
+      let normalized = String(relativePath).replace(/\\/g, '/');
+      while (normalized.startsWith('./')) {
+        normalized = normalized.slice(2);
+      }
+      const segments = normalized.length === 0 ? [] : normalized.split('/');
+      for (const rule of rules) {
+        if (matchKindSegments(rule.segments, 0, segments, 0)) {
+          return rule.kind;
+        }
+      }
+      return TEST_KIND_FALLBACK;
+    },
+    resolve(declaredKind, relativePath) {
+      if (declaredKind != null && String(declaredKind).trim().length > 0) {
+        return normalizeCaseKind(declaredKind);
+      }
+      return this.kindOf(relativePath);
+    }
+  });
+}
+
+/** Reads veridger-test-kinds.txt at projectRoot without following a link; throws when it is missing or invalid. */
+function loadTestKindMap(projectRoot) {
+  const file = path.join(path.resolve(projectRoot), TEST_KIND_MAP_FILE);
+  let stat;
+  try {
+    stat = fs.lstatSync(file);
+  } catch (e) {
+    if (e && e.code === 'ENOENT') {
+      throw new Error(`the test kind map ${file} is missing: create it with one '<glob> = <KIND>' rule per line (for example '**/src/integrationTest/** = INT')`);
+    }
+    throw new Error(`the test kind map ${file} cannot be read: ${e && e.message}`);
+  }
+  if (!stat.isFile() || stat.isSymbolicLink()) {
+    throw new Error(`the test kind map ${file} is not a regular file`);
+  }
+  if (stat.size > TEST_KIND_MAP_MAX_BYTES) {
+    throw new Error(`the test kind map ${file} is larger than ${TEST_KIND_MAP_MAX_BYTES} bytes`);
+  }
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+  let bytes;
+  try {
+    const buffer = Buffer.alloc(TEST_KIND_MAP_MAX_BYTES + 1);
+    const read = fs.readSync(fd, buffer, 0, buffer.length, 0);
+    bytes = buffer.subarray(0, read);
   } finally {
-    if (fd !== null) {
-      try {
-        fs.closeSync(fd);
-      } catch (closeErr) {
-        if (primaryError) {
-          attachSuppressed(primaryError, closeErr);
-        } else {
-          throw closeErr;
-        }
-      }
+    fs.closeSync(fd);
+  }
+  if (bytes.length > TEST_KIND_MAP_MAX_BYTES) {
+    throw new Error(`the test kind map ${file} is larger than ${TEST_KIND_MAP_MAX_BYTES} bytes`);
+  }
+  let text;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch (_notUtf8) {
+    throw new Error(`the test kind map ${file} is not UTF-8 text`);
+  }
+  try {
+    return parseTestKindMap(text);
+  } catch (e) {
+    throw new Error(`the test kind map ${file}: ${e.message}`);
+  }
+}
+
+/**
+ * Adds a case to `cases` (a Map by test_ref). A test_ref that is seen again keeps its first entry: it turns disabled when the new
+ * one is, and it takes the tags of the new one.
+ */
+function recordCase(cases, entry, framework) {
+  const existing = cases.get(entry.testRef);
+  if (!existing) {
+    if (cases.size >= MAX_CASES) {
+      throw new Error(`test case count exceeds limit ${MAX_CASES}`);
     }
-    if (!moved) {
-      try {
-        fs.unlinkSync(tempPath);
-      } catch (cleanupErr) {
-        if (primaryError) {
-          if (!cleanupErr || cleanupErr.code !== 'ENOENT') {
-            attachSuppressed(primaryError, cleanupErr);
-          }
-        } else if (!cleanupErr || cleanupErr.code !== 'ENOENT') {
-          throw cleanupErr;
-        }
-      }
+    cases.set(entry.testRef, {
+      caseKind: entry.caseKind,
+      testRef: entry.testRef,
+      title: entry.title,
+      purpose: entry.purpose,
+      preconditions: entry.preconditions,
+      steps: entry.steps,
+      expectedResult: entry.expectedResult,
+      priority: entry.priority,
+      framework,
+      path: entry.path,
+      tags: entry.tags,
+      disabled: entry.disabled
+    });
+    return;
+  }
+  if (entry.disabled && !existing.disabled) {
+    existing.disabled = true;
+  }
+  if (Array.isArray(entry.tags) && entry.tags.length > 0) {
+    existing.tags = normalizeTags([...(existing.tags || []), ...entry.tags]);
+  }
+}
+
+/** Writes the manifest of `cases` to `manifestOut` and the folded `results` to `resultsOut`; an absent path writes nothing. */
+function writeOutputs({ toolName, toolVersion, manifestOut, resultsOut, cases, results }) {
+  const header = formatHeaderLine(toolName, toolVersion);
+  if (manifestOut) {
+    const lines = [header];
+    for (const entry of cases.values()) {
+      lines.push(formatCaseLine(entry));
     }
+    writeNdjsonAtomically(manifestOut, lines);
+  }
+  if (resultsOut) {
+    const lines = [header];
+    for (const res of combineResultsByRef(results)) {
+      lines.push(formatResultLine(res));
+    }
+    writeNdjsonAtomically(resultsOut, lines);
   }
 }
 
 module.exports = {
   FORMAT_VERSION,
   DEFAULT_TOOL_VERSION,
-  DEFAULT_CASE_KIND,
   MAX_KEY_BYTES,
   MAX_TOOL_CHARS,
   MAX_FRAMEWORK_CHARS,
@@ -709,18 +970,15 @@ module.exports = {
   MAX_MESSAGE_CHARS,
   MAX_ATTEMPTS,
   MAX_CASES,
-  checkIdentifierText,
   normalizeTestRef,
   normalizeDerivedTestRef,
-  normalizeKey,
   normalizeCaseKind,
+  combineResultsByRef,
   normalizePriority,
-  containsLedgerId,
   maskLedgerIds,
   sanitizeQaSingleLine,
   sanitizeQaMultiLine,
   sanitizeFramework,
-  sanitizeFreeText,
   sanitizePath,
   sanitizeMessage,
   normalizeTags,
@@ -731,8 +989,13 @@ module.exports = {
   formatCaseLine,
   formatResultLine,
   validateSafePath,
-  rejectLinksAlongAncestors,
   rejectLinksAlongPath,
   validateOutputPath,
-  writeNdjsonAtomically
+  writeNdjsonAtomically,
+  recordCase,
+  writeOutputs,
+  TEST_KIND_MAP_FILE,
+  TEST_KIND_FALLBACK,
+  parseTestKindMap,
+  loadTestKindMap
 };

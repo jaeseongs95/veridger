@@ -7,6 +7,8 @@ import com.sun.net.httpserver.HttpHandler;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import org.veridger.hookclient.HookAnswer;
 import org.veridger.hookclient.HookCall;
 import org.veridger.hookclient.Wire;
@@ -24,12 +26,22 @@ final class CallHandler implements HttpHandler {
     private static final int LENGTH_REQUIRED = 411;
     private static final int TOO_LARGE = 413;
 
+    /** How long a call waits for its share of the memory while other calls hold it. */
+    static final Duration MEMORY_WAIT = Duration.ofSeconds(10);
+    private static final byte[] BUSY =
+            "ledger: the resident hook program is busy with other large calls; try the call again\n".getBytes(StandardCharsets.UTF_8);
+    private static final int EXIT_FAILED = 2;
+
     private final HookService service;
     private final Wire wire;
+    private final CallMemory memory;
+    private final Duration memoryWait;
 
-    CallHandler(HookService service, Wire wire) {
+    CallHandler(HookService service, Wire wire, CallMemory memory, Duration memoryWait) {
         this.service = service;
         this.wire = wire;
+        this.memory = memory;
+        this.memoryWait = memoryWait;
     }
 
     @Override
@@ -48,15 +60,32 @@ final class CallHandler implements HttpHandler {
                 reply(exchange, TOO_LARGE, new byte[0]);
                 return;
             }
-            HookCall call;
-            try (InputStream body = exchange.getRequestBody()) {
-                call = wire.decodeCall(body);
-            } catch (IOException malformed) {
-                reply(exchange, BAD_REQUEST, new byte[0]);
+            int share = memory.shareOf(Long.parseLong(declared.strip()));
+            boolean entered;
+            try {
+                entered = memory.enter(share, memoryWait);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                reply(exchange, OK, wire.encode(new HookAnswer(EXIT_FAILED, new byte[0], BUSY)));
                 return;
             }
-            HookAnswer answer = service.answer(call);
-            reply(exchange, OK, wire.encode(answer));
+            if (!entered) {
+                reply(exchange, OK, wire.encode(new HookAnswer(EXIT_FAILED, new byte[0], BUSY)));
+                return;
+            }
+            try {
+                HookCall call;
+                try (InputStream body = exchange.getRequestBody()) {
+                    call = wire.decodeCall(body);
+                } catch (IOException malformed) {
+                    reply(exchange, BAD_REQUEST, new byte[0]);
+                    return;
+                }
+                HookAnswer answer = service.answer(call);
+                reply(exchange, OK, wire.encode(answer));
+            } finally {
+                memory.leave(share);
+            }
         }
     }
 

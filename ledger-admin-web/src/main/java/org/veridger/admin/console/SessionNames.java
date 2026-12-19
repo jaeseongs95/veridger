@@ -4,22 +4,29 @@ package org.veridger.admin.console;
 
 import java.time.Instant;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.SessionAliasService;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.value.AuthorId;
 import org.springframework.stereotype.Component;
 import org.springframework.web.context.annotation.RequestScope;
 
-/** Keeps session display names consistent within a rendered page. */
+/**
+ * Keeps session display names consistent within a rendered page. The generations come from the page when it read them
+ * ({@link #use(List)}); a page that read none has the generations of an author read when a template first asks for that author,
+ * once per author and request, so the cost follows the authors the page shows, never the number of sessions.
+ */
 @Component
 @RequestScope
 public class SessionNames {
 
     private final SessionAliasService service;
-    private Map<String, List<LedgerSession>> sessions;
+    private @Nullable Map<String, List<LedgerSession>> pageSessions;
+    private final Map<String, List<LedgerSession>> readOnDemand = new HashMap<>();
 
     public SessionNames(SessionAliasService service) {
         this.service = service;
@@ -27,15 +34,15 @@ public class SessionNames {
 
     /**
      * Takes the generations of the session authors that the page displays, which the screen of the page read with it. A page that
-     * read none ({@code null}) labels the authors from every session when a template asks for a label.
+     * read none ({@code null}) leaves the generations to be read per author when a template asks for a label.
      */
-    public void use(List<LedgerSession> pageSessions) {
-        if (pageSessions != null) {
-            sessions = pageSessions.stream().collect(Collectors.groupingBy(LedgerSession::author));
+    public void use(@Nullable List<LedgerSession> sessions) {
+        if (sessions != null) {
+            pageSessions = sessions.stream().collect(Collectors.groupingBy(LedgerSession::author));
         }
     }
 
-    public String alias(String author) {
+    public @Nullable String alias(String author) {
         LedgerSession session = current(author);
         return session == null ? null : session.alias();
     }
@@ -45,7 +52,7 @@ public class SessionNames {
         return alias == null ? author : alias;
     }
 
-    public String label(String author, Instant at) {
+    public String label(String author, @Nullable Instant at) {
         if (at == null) {
             return label(author);
         }
@@ -59,24 +66,19 @@ public class SessionNames {
                 .max(Comparator.comparingLong(LedgerSession::number)).map(LedgerSession::alias).orElse(author);
     }
 
-    public LedgerSession current(String author) {
+    public @Nullable LedgerSession current(String author) {
         List<LedgerSession> found = generations(author);
         return found.isEmpty() ? null : found.getLast();
     }
 
-    public List<String> visibleAuthors() {
-        return sessions().keySet().stream().filter(AuthorId::isSessionId)
-                .filter(author -> !current(author).deleted()).toList();
-    }
-
     private List<LedgerSession> generations(String author) {
-        return AuthorId.isSessionId(author) ? sessions().getOrDefault(author, List.of()) : List.of();
-    }
-
-    private Map<String, List<LedgerSession>> sessions() {
-        if (sessions == null) {
-            sessions = service.sessions().stream().collect(Collectors.groupingBy(LedgerSession::author));
+        if (!AuthorId.isSessionId(author)) {
+            return List.of();
         }
-        return sessions;
+        Map<String, List<LedgerSession>> page = pageSessions;
+        if (page != null) {
+            return page.getOrDefault(author, List.of());
+        }
+        return readOnDemand.computeIfAbsent(author, one -> service.sessionsFor(List.of(one)));
     }
 }

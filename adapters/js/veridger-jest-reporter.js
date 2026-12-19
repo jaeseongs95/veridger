@@ -66,9 +66,9 @@ class VeridgerJestReporter {
       || (globalConfig && globalConfig.rootDir)
       || process.cwd();
     this._framework = manifest.sanitizeFramework(opts.framework || process.env.VERIDGER_FRAMEWORK || DEFAULT_FRAMEWORK);
-    this._defaultKind = manifest.normalizeCaseKind(
-      opts.defaultKind || process.env.VERIDGER_DEFAULT_KIND || manifest.DEFAULT_CASE_KIND
-    );
+    // A case's kind is the declared one, else the one of veridger-test-kinds.txt at the project root, which a
+    // reporter that writes anything requires.
+    this._kinds = this._manifestOut || this._resultsOut ? manifest.loadTestKindMap(this._projectRoot) : null;
     this._toolName = opts.toolName || DEFAULT_TOOL;
     this._toolVersion = opts.toolVersion || manifest.DEFAULT_TOOL_VERSION;
     this._cases = new Map();
@@ -91,7 +91,7 @@ class VeridgerJestReporter {
       cached = discover.loadFileCaseMetadata(rawFile, {
         projectRoot: this._projectRoot,
         framework: this._framework,
-        defaultKind: this._defaultKind
+        kinds: this._kinds
       });
       this._fileMetaCache.set(rawFile, cached);
     }
@@ -113,7 +113,7 @@ class VeridgerJestReporter {
       const defaultRef = buildAssertionTestRef(assertion, relPath);
       const sdkMeta = fileMeta ? fileMeta.get(defaultRef) : null;
       const testRef = sdkMeta && sdkMeta.testRef ? sdkMeta.testRef : defaultRef;
-      const caseKind = manifest.normalizeCaseKind((sdkMeta && sdkMeta.kind) || this._defaultKind);
+      const caseKind = this._kinds.resolve(sdkMeta && sdkMeta.kind, relPath);
       const status = assertion.status;
       const disabled = isDisabledStatus(status);
       const title = (sdkMeta && sdkMeta.title) || assertion.title || assertion.fullName || testRef;
@@ -176,14 +176,14 @@ class VeridgerJestReporter {
       }
     }
 
-    // Always record file/suite-level hook or execution errors (e.g. afterAll/beforeAll throwing)
+    // Always record file/suite-level hook or execution errors (e.g. a throwing `afterAll`/`beforeAll` hook)
     // even when leaf assertions passed, so a failing Jest suite can never report 100% PASS.
     if (testResult.testExecError) {
       const baseRef = relPath || 'jest-file-error';
       const testRef = manifest.normalizeTestRef(this._cases.has(baseRef) ? `${baseRef}#hook` : baseRef);
       const fallbackTitle = relPath || testRef;
       this._recordCase({
-        caseKind: this._defaultKind,
+        caseKind: this._kinds.kindOf(relPath),
         testRef,
         title: fallbackTitle,
         purpose: fallbackTitle,
@@ -210,51 +210,18 @@ class VeridgerJestReporter {
     if (!this._manifestOut && !this._resultsOut) {
       return;
     }
-    const header = manifest.formatHeaderLine(this._toolName, this._toolVersion);
-    if (this._manifestOut) {
-      const lines = [header];
-      for (const entry of this._cases.values()) {
-        lines.push(manifest.formatCaseLine(entry));
-      }
-      manifest.writeNdjsonAtomically(this._manifestOut, lines);
-    }
-    if (this._resultsOut) {
-      const lines = [header];
-      for (const res of this._results) {
-        lines.push(manifest.formatResultLine(res));
-      }
-      manifest.writeNdjsonAtomically(this._resultsOut, lines);
-    }
+    manifest.writeOutputs({
+      toolName: this._toolName,
+      toolVersion: this._toolVersion,
+      manifestOut: this._manifestOut,
+      resultsOut: this._resultsOut,
+      cases: this._cases,
+      results: this._results
+    });
   }
 
   _recordCase(entry) {
-    const existing = this._cases.get(entry.testRef);
-    if (!existing) {
-      if (this._cases.size >= manifest.MAX_CASES) {
-        throw new Error(`test case count exceeds limit ${manifest.MAX_CASES}`);
-      }
-      this._cases.set(entry.testRef, {
-        caseKind: entry.caseKind,
-        testRef: entry.testRef,
-        title: entry.title,
-        purpose: entry.purpose,
-        preconditions: entry.preconditions,
-        steps: entry.steps,
-        expectedResult: entry.expectedResult,
-        priority: entry.priority,
-        framework: this._framework,
-        path: entry.path,
-        tags: entry.tags,
-        disabled: entry.disabled
-      });
-    } else {
-      if (entry.disabled && !existing.disabled) {
-        existing.disabled = true;
-      }
-      if (Array.isArray(entry.tags) && entry.tags.length > 0) {
-        existing.tags = manifest.normalizeTags([...(existing.tags || []), ...entry.tags]);
-      }
-    }
+    manifest.recordCase(this._cases, entry, this._framework);
   }
 
   _recordAttempt(testRef, attempt) {

@@ -6,7 +6,6 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.OwnerPasskey;
@@ -18,8 +17,8 @@ import org.springframework.stereotype.Repository;
  * The passkeys of the owner and the owner as the user entity of WebAuthn, as plain ANSI statements. The credential
  * definition table {@code owner_passkey} is append-only (never changed; closing a passkey inserts a row into
  * {@code owner_passkey_revocation}), while monotonic WebAuthn {@code signature_count} updates are tracked separately in
- * {@code owner_passkey_counter} so clone/rollback detection holds across restarts. All identifier lookups verify exact
- * character case in Java so case-insensitive DBMS collations cannot alias credentials.
+ * {@code owner_passkey_counter} so clone/rollback detection holds across restarts. Identifiers are compared exactly by the
+ * database ({@code IdentifierComparison}).
  */
 @Repository
 public class PasskeyRepository {
@@ -96,24 +95,20 @@ public class PasskeyRepository {
 
     /** Whether a passkey row (live or closed) has this exact credential id: a credential id is never registered twice. */
     public boolean exists(String credentialId) {
-        return jdbc.sql("SELECT credential_id FROM owner_passkey WHERE credential_id = :id").param("id", credentialId)
-                .query(String.class).list().stream().anyMatch(found -> Objects.equals(credentialId, found));
+        return !jdbc.sql("SELECT credential_id FROM owner_passkey WHERE credential_id = :id").param("id", credentialId)
+                .query(String.class).list().isEmpty();
     }
 
     /** The passkey with this exact credential id, live or closed. */
     public Optional<OwnerPasskey> find(String credentialId) {
         return jdbc.sql("SELECT " + COLUMNS + " " + FROM_WITH_COUNTER + "WHERE p.credential_id = :id")
-                .param("id", credentialId).query((rs, n) -> read(rs)).list().stream()
-                .filter(found -> Objects.equals(credentialId, found.credentialId()))
-                .findFirst();
+                .param("id", credentialId).query((rs, n) -> read(rs)).optional();
     }
 
     /** The live passkey with this exact credential id. */
     public Optional<OwnerPasskey> findLive(String credentialId) {
         return jdbc.sql("SELECT " + COLUMNS + " " + FROM_WITH_COUNTER + "WHERE p.credential_id = :id AND" + LIVE)
-                .param("id", credentialId).query((rs, n) -> read(rs)).list().stream()
-                .filter(found -> Objects.equals(credentialId, found.credentialId()))
-                .findFirst();
+                .param("id", credentialId).query((rs, n) -> read(rs)).optional();
     }
 
     /** Every live passkey, oldest first. */
@@ -149,9 +144,7 @@ public class PasskeyRepository {
     /** The user entity with this exact handle. */
     public Optional<PasskeyUser> findUserById(String userId) {
         return jdbc.sql("SELECT user_id, user_name, display_name FROM owner_passkey_user WHERE user_id = :id")
-                .param("id", userId).query((rs, n) -> readUser(rs)).list().stream()
-                .filter(found -> Objects.equals(userId, found.userId()))
-                .findFirst();
+                .param("id", userId).query((rs, n) -> readUser(rs)).optional();
     }
 
     /** Inserts the one owner as the user entity. */

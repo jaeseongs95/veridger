@@ -14,7 +14,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -91,27 +90,32 @@ public class TestScreens {
             String steps, String expectedResult, String priority, String testRef, String framework, String sourcePath,
             String tags, List<String> milestoneIds, String operationKey) {
 
-        public NewCaseForm(String project, String kind, String title, String purpose, String preconditions,
-                String steps, String expectedResult, String priority, String testRef, String framework,
-                String sourcePath, String tags, List<String> milestoneIds) {
-            this(project, kind, title, purpose, preconditions, steps, expectedResult, priority, testRef, framework,
-                    sourcePath, tags, milestoneIds, null);
-        }
-
         public NewCaseForm {
             milestoneIds = milestoneIds == null ? List.of() : List.copyOf(milestoneIds);
+        }
+
+        /** The same form with another operation key: the one its page shows again after a refusal. */
+        NewCaseForm withOperationKey(String key) {
+            return new NewCaseForm(project, kind, title, purpose, preconditions, steps, expectedResult, priority,
+                    testRef, framework, sourcePath, tags, milestoneIds, key);
         }
     }
 
     /** Submitted form values for {@code POST /tests/{id}/edit}. */
     public record EditCaseForm(String projectId, String id, Long expectedVersion, String title, String purpose,
             String preconditions, String steps, String expectedResult, String priority, String testRef, String framework,
-            String sourcePath, String tags, String state, String reason) {
+            String sourcePath, String tags, String state, String reason, String operationKey) {
     }
 
     /** Submitted form values for {@code POST /tests/waivers/{id}/decision}. */
     public record WaiverDecisionForm(String waiverId, String decision, Long expectedVersion, String reason,
             String operationKey, String returnProject, String returnMilestoneId) {
+
+        /** The same form with another operation key: the one its page shows again after a refusal. */
+        WaiverDecisionForm withOperationKey(String key) {
+            return new WaiverDecisionForm(waiverId, decision, expectedVersion, reason, key, returnProject,
+                    returnMilestoneId);
+        }
     }
 
     /** Result counts and authoritative target returned by bulk-link or carry-over actions on {@code /tests/waivers}. */
@@ -291,7 +295,7 @@ public class TestScreens {
     @Transactional(readOnly = true)
     public CaseDetailResult caseDetail(String id, int limit, String cursor) {
         String raw = id == null ? null : id.strip();
-        if (raw != null && TestCaseId.isPreV17Format(raw)) {
+        if (TestCaseId.isPreV17Format(raw)) {
             Optional<TestCaseRepository.Case> migrated = caseRepo.findByPriorId(raw);
             if (migrated.isPresent()) {
                 TestCaseRepository.Case found = migrated.orElseThrow();
@@ -310,18 +314,20 @@ public class TestScreens {
     public String editCase(OwnerIdentity owner, EditCaseForm form, FailurePage<PageModel> failure) {
         String canonical = TestCaseId.of(form.id() == null ? null : form.id().strip()).value();
         failure.show(() -> caseDetailModel(canonical, DETAIL_LIST_LIMIT, null, form));
+        String key = FormOperationKey.required(form.operationKey());
         return consoleTests.editCase(owner, new EditCaseCommand(form.projectId(), canonical, form.expectedVersion(),
                 form.title(), form.purpose(), form.preconditions(), form.steps(), form.expectedResult(),
                 form.priority(), form.testRef(), form.framework(), form.sourcePath(), form.tags(), form.state(),
-                form.reason())).id();
+                form.reason(), key)).id();
     }
 
     /** Links or unlinks a single case and milestone from the detail page sidebar. */
     public void changeCaseMilestone(OwnerIdentity owner, String caseId, String milestoneId, boolean remove,
-            FailurePage<PageModel> failure) {
+            String operationKey, FailurePage<PageModel> failure) {
         String canonical = TestCaseId.of(caseId == null ? null : caseId.strip()).value();
         failure.show(() -> caseDetailModel(canonical, DETAIL_LIST_LIMIT, null, null));
-        consoleTests.changeCaseMilestone(owner, canonical, milestoneId, remove);
+        consoleTests.changeCaseMilestone(owner, canonical, milestoneId, remove,
+                FormOperationKey.required(operationKey));
     }
 
     private PageModel caseDetailModel(String canonical, int limit, String cursor, EditCaseForm failedEdit) {
@@ -378,11 +384,14 @@ public class TestScreens {
                 ? new EditCaseForm(project, found.id(), found.version(), failedEdit.title(), failedEdit.purpose(),
                         failedEdit.preconditions(), failedEdit.steps(), failedEdit.expectedResult(),
                         failedEdit.priority(), failedEdit.testRef(), failedEdit.framework(),
-                        failedEdit.sourcePath(), failedEdit.tags(), failedEdit.state(), failedEdit.reason())
+                        failedEdit.sourcePath(), failedEdit.tags(), failedEdit.state(), failedEdit.reason(),
+                        FormOperationKey.forForm(failedEdit.operationKey()))
                 : new EditCaseForm(project, found.id(), found.version(), found.title(), found.purpose(),
                         found.preconditions(), found.steps(), found.expectedResult(),
                         found.priority() == null ? "" : found.priority().token(), found.testRef(), found.framework(),
-                        found.sourcePath(), found.tags(), found.state().token(), "");
+                        found.sourcePath(), found.tags(), found.state().token(), "", FormOperationKey.fresh());
+        Map<String, String> unlinkKeys = new LinkedHashMap<>();
+        rawMilestones.forEach(m -> unlinkKeys.put(m.milestoneId(), FormOperationKey.fresh()));
 
         Map<String, Object> model = new LinkedHashMap<>();
         model.put("testCase", caseView);
@@ -390,6 +399,8 @@ public class TestScreens {
         model.put("editFormFailed", failedEdit != null);
         model.put("projectName", choices.projectName(project));
         model.put("availableMilestones", availableMilestones);
+        model.put("milestoneLinkOperationKey", FormOperationKey.fresh());
+        model.put("milestoneUnlinkOperationKeys", unlinkKeys);
         model.put("priorities", List.of(TestCasePriority.values()));
         model.put("caseStates", List.of(TestCaseState.values()));
         model.put("aliases", aliasViews);
@@ -413,16 +424,12 @@ public class TestScreens {
 
     /** Creates a test case ({@code POST /tests}); on error re-renders the form with submitted values. */
     public String createCase(OwnerIdentity owner, NewCaseForm form, FailurePage<PageModel> failure) {
-        String opKey = form.operationKey() != null && !form.operationKey().isBlank()
-                ? form.operationKey().strip() : java.util.UUID.randomUUID().toString();
-        NewCaseForm keyed = new NewCaseForm(form.project(), form.kind(), form.title(), form.purpose(),
-                form.preconditions(), form.steps(), form.expectedResult(), form.priority(), form.testRef(),
-                form.framework(), form.sourcePath(), form.tags(), form.milestoneIds(), opKey);
-        failure.show(() -> newCaseFormModel(keyed.project(), keyed));
-        return consoleTests.createCase(owner, new CreateCaseCommand(keyed.project(), keyed.kind(), keyed.title(),
-                keyed.purpose(), keyed.preconditions(), keyed.steps(), keyed.expectedResult(), keyed.priority(),
-                keyed.testRef(), keyed.framework(), keyed.sourcePath(), keyed.tags(), keyed.milestoneIds(), opKey))
-                .id();
+        failure.show(() -> newCaseFormModel(form.project(),
+                form.withOperationKey(FormOperationKey.forForm(form.operationKey()))));
+        String key = FormOperationKey.required(form.operationKey());
+        return consoleTests.createCase(owner, new CreateCaseCommand(form.project(), form.kind(), form.title(),
+                form.purpose(), form.preconditions(), form.steps(), form.expectedResult(), form.priority(),
+                form.testRef(), form.framework(), form.sourcePath(), form.tags(), form.milestoneIds(), key)).id();
     }
 
     private PageModel newCaseFormModel(String requestedProject, NewCaseForm submitted) {
@@ -441,7 +448,7 @@ public class TestScreens {
         model.put("priorities", List.of(TestCasePriority.values()));
         model.put("caseForm", submitted != null ? submitted
                 : new NewCaseForm(choice.selected(), "MANUAL", "", "", "", "", "", "", "", "", "", "", List.of(),
-                        java.util.UUID.randomUUID().toString()));
+                        FormOperationKey.fresh()));
         putNav(model, choice, enabled);
         return PageModel.of(model);
     }
@@ -461,10 +468,10 @@ public class TestScreens {
                     .map(TestWaiverRepository.Waiver::projectId)
                     .orElse(form.returnProject());
             return waiversView(new WaiversListRequest(fallbackProject, rawReturnMs, null, limit, null),
-                    form.waiverId(), form);
+                    form.waiverId(), form.withOperationKey(FormOperationKey.forForm(form.operationKey())));
         });
-        var applied = consoleTests.decideWaiver(owner, form.operationKey(), form.waiverId(), form.decision(),
-                form.expectedVersion(), form.reason());
+        var applied = consoleTests.decideWaiver(owner, FormOperationKey.required(form.operationKey()),
+                form.waiverId(), form.decision(), form.expectedVersion(), form.reason());
         Optional<String> decidedProject = waivers.find(form.waiverId())
                 .map(TestWaiverRepository.Waiver::projectId);
         String authoritativeProject = decidedProject.orElse("");
@@ -535,8 +542,7 @@ public class TestScreens {
             String opKey = null;
             if (w.state() == TestWaiverState.REQUESTED) {
                 opKey = Objects.equals(failedWaiverId, w.id()) && failedWaiverForm != null
-                        && failedWaiverForm.operationKey() != null && !failedWaiverForm.operationKey().isBlank()
-                        ? failedWaiverForm.operationKey() : UUID.randomUUID().toString();
+                        ? failedWaiverForm.operationKey() : FormOperationKey.fresh();
             }
             return waiverView(w, milestoneNames, w.caseId(), c == null ? w.caseId() : c.title(),
                     c == null ? null : c.testRef(), opKey);

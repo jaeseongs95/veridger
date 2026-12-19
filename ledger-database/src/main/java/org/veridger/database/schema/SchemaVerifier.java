@@ -77,6 +77,7 @@ public class SchemaVerifier {
                 }
             }
             requireGrantedTables();
+            IdentifierComparison.require(repository);
         } catch (CannotGetJdbcConnectionException e) {
             throw new InfrastructureException(InfrastructureCode.SCHEMA_DATABASE_UNREACHABLE, List.of(), e);
         }

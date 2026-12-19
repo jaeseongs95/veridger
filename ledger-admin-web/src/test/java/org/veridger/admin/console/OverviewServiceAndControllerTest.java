@@ -3,10 +3,12 @@
 package org.veridger.admin.console;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Instant;
@@ -42,7 +44,7 @@ import org.veridger.domain.rule.MilestoneStatus;
 
 /**
  * Verifies {@link OverviewService} (M-2 stats-derived attention counts, empty attention skip, H-1 scoped page sessions)
- * and {@link OverviewController} (backward-compatible 1-arg constructor and scoped 2-arg constructor).
+ * and {@link OverviewController} (scoped page sessions).
  */
 class OverviewServiceAndControllerTest {
 
@@ -64,7 +66,7 @@ class OverviewServiceAndControllerTest {
         MilestoneService milestones = mock(MilestoneService.class);
         StatsService stats = mock(StatsService.class);
         AttentionService attention = mock(AttentionService.class);
-        OverviewService service = new OverviewService(mcp, choices, milestones, stats, attention);
+        OverviewService service = service(mcp, choices, milestones, stats, attention, mock(PageSessions.class));
 
         when(mcp.status()).thenReturn(new McpStatus(McpStatus.State.UP, McpStatus.Reason.NONE));
         when(choices.orderedProjects()).thenReturn(
@@ -121,8 +123,8 @@ class OverviewServiceAndControllerTest {
     }
 
     @Test
-    @DisplayName("OverviewService.page and OverviewController populate scoped PageSessions so SessionNames never calls all()")
-    void overviewControllerUsesScopedPageSessionsAndKeepsCompatibility() {
+    @DisplayName("OverviewService.page and OverviewController populate scoped PageSessions so SessionNames reads no session itself")
+    void overviewControllerUsesScopedPageSessions() {
         McpHealthClient mcp = mock(McpHealthClient.class);
         ChoiceLists choices = mock(ChoiceLists.class);
         MilestoneService milestones = mock(MilestoneService.class);
@@ -150,13 +152,8 @@ class OverviewServiceAndControllerTest {
         LedgerSession session = new LedgerSession("claude:s1", 1L, "Worker One", Flag.YES, Flag.NO, 0L, NOW);
         when(pageSessions.of(any())).thenReturn(List.of(session));
 
-        // 5-arg constructor preserves pageModel() and returns null sessions on page()
-        OverviewService legacyService = new OverviewService(mcp, choices, milestones, stats, attention);
-        assertThat(legacyService.pageModel("p1")).containsKeys("console", "overview", "projectNames", "milestoneReadiness");
-        assertThat(legacyService.page("p1").sessions()).isNull();
-
-        // 6-arg constructor + OverviewController + Pages populates SessionNames without calling aliasService.sessions()
-        OverviewService scopedService = new OverviewService(mcp, choices, milestones, stats, attention, pageSessions);
+        // the page of the service, through the controller and Pages, fills SessionNames, which then reads no session itself
+        OverviewService scopedService = service(mcp, choices, milestones, stats, attention, pageSessions);
         PageModel pageModel = scopedService.page("p1");
         assertThat(pageModel.sessions()).containsExactly(session);
 
@@ -166,13 +163,12 @@ class OverviewServiceAndControllerTest {
         assertThat(controller.page("p1", null, model)).isEqualTo("overview");
         assertThat(model.asMap()).containsKeys("console", "overview", "projectNames", "milestoneReadiness");
         assertThat(sessionNames.label("claude:s1")).isEqualTo("Worker One");
-        verify(aliasService, never()).sessions();
+        verifyNoInteractions(aliasService);
 
-        // 1-arg backward-compatible OverviewController constructor still works
-        OverviewController legacyController = new OverviewController(scopedService);
-        ExtendedModelMap legacyModel = new ExtendedModelMap();
-        assertThat(legacyController.page(null, null, legacyModel)).isEqualTo("overview");
-        assertThat(legacyModel.asMap()).containsEntry("milestoneReadiness", List.of());
+        // all projects: no readiness of versions
+        ExtendedModelMap allModel = new ExtendedModelMap();
+        assertThat(controller.page(null, null, allModel)).isEqualTo("overview");
+        assertThat(allModel.asMap()).containsEntry("milestoneReadiness", List.of());
     }
 
     @Test
@@ -190,9 +186,10 @@ class OverviewServiceAndControllerTest {
         when(attention.counts("p1", 1000, QUERIED_KINDS)).thenReturn(Map.of());
         // sort orders that a name order would contradict: 1.0.10 is newer than 10.0.0 here
         when(milestones.readiness("p1", false)).thenReturn(List.of(ready("9.0.0", 1), ready("1.0.9", 2),
-                ready("10.0.0", 3), ready("v1.0.9", 4), blocked("b-blocked", 5), ready("1.0.10", 6), ready("v1.0.10", 7)));
+                ready("10.0.0", 3), ready("v1.0.9", 4), blocked(), ready("1.0.10", 6), ready("v1.0.10", 7)));
 
-        Map<String, Object> model = new OverviewService(mcp, choices, milestones, stats, attention).pageModel("p1");
+        Map<String, Object> model = service(mcp, choices, milestones, stats, attention, mock(PageSessions.class))
+                .page("p1").attributes();
 
         assertThat((List<?>) model.get("milestoneReadiness")).extracting(m -> ((MilestoneService.Readiness) m).name())
                 .containsExactly("b-blocked", "v1.0.10", "1.0.10", "v1.0.9", "10.0.0", "1.0.9");
@@ -303,13 +300,67 @@ class OverviewServiceAndControllerTest {
         }
     }
 
+    @Test
+    @DisplayName("OverviewService and OverviewController refuse to be made without any of their collaborators")
+    void overviewRefusesAMissingCollaborator() {
+        McpHealthClient mcp = mock(McpHealthClient.class);
+        ChoiceLists choices = mock(ChoiceLists.class);
+        MilestoneService milestones = mock(MilestoneService.class);
+        StatsService stats = mock(StatsService.class);
+        AttentionService attention = mock(AttentionService.class);
+        PageSessions pageSessions = mock(PageSessions.class);
+        ResourceBundleMessageSource bundle = new ResourceBundleMessageSource();
+        Labels labels = new Labels(bundle, choices);
+        Links links = new Links();
+        SessionNames names = new SessionNames(mock(SessionAliasService.class));
+
+        assertThatThrownBy(() -> new OverviewService(null, choices, milestones, stats, attention, pageSessions, labels,
+                links, names, bundle)).isInstanceOf(NullPointerException.class).hasMessage("mcp");
+        assertThatThrownBy(() -> new OverviewService(mcp, null, milestones, stats, attention, pageSessions, labels,
+                links, names, bundle)).isInstanceOf(NullPointerException.class).hasMessage("choices");
+        assertThatThrownBy(() -> new OverviewService(mcp, choices, null, stats, attention, pageSessions, labels,
+                links, names, bundle)).isInstanceOf(NullPointerException.class).hasMessage("milestones");
+        assertThatThrownBy(() -> new OverviewService(mcp, choices, milestones, null, attention, pageSessions, labels,
+                links, names, bundle)).isInstanceOf(NullPointerException.class).hasMessage("stats");
+        assertThatThrownBy(() -> new OverviewService(mcp, choices, milestones, stats, null, pageSessions, labels,
+                links, names, bundle)).isInstanceOf(NullPointerException.class).hasMessage("attention");
+        assertThatThrownBy(() -> new OverviewService(mcp, choices, milestones, stats, attention, null, labels,
+                links, names, bundle)).isInstanceOf(NullPointerException.class).hasMessage("pageSessions");
+        assertThatThrownBy(() -> new OverviewService(mcp, choices, milestones, stats, attention, pageSessions, null,
+                links, names, bundle)).isInstanceOf(NullPointerException.class).hasMessage("labels");
+        assertThatThrownBy(() -> new OverviewService(mcp, choices, milestones, stats, attention, pageSessions, labels,
+                null, names, bundle)).isInstanceOf(NullPointerException.class).hasMessage("links");
+        assertThatThrownBy(() -> new OverviewService(mcp, choices, milestones, stats, attention, pageSessions, labels,
+                links, null, bundle)).isInstanceOf(NullPointerException.class).hasMessage("sessionNames");
+        assertThatThrownBy(() -> new OverviewService(mcp, choices, milestones, stats, attention, pageSessions, labels,
+                links, names, null)).isInstanceOf(NullPointerException.class).hasMessage("messages");
+
+        OverviewService service = new OverviewService(mcp, choices, milestones, stats, attention, pageSessions, labels,
+                links, names, bundle);
+        Pages pages = new Pages(names, new SafeMarkdown());
+        assertThatThrownBy(() -> new OverviewController(null, pages))
+                .isInstanceOf(NullPointerException.class).hasMessage("overview");
+        assertThatThrownBy(() -> new OverviewController(service, null))
+                .isInstanceOf(NullPointerException.class).hasMessage("pages");
+    }
+
+    /** The service with real labels, links and names over the message bundles of the admin web. */
+    private static OverviewService service(McpHealthClient mcp, ChoiceLists choices, MilestoneService milestones,
+            StatsService stats, AttentionService attention, PageSessions pageSessions) {
+        ResourceBundleMessageSource bundle = new ResourceBundleMessageSource();
+        bundle.setBasename("messages/admin");
+        bundle.setDefaultEncoding("UTF-8");
+        return new OverviewService(mcp, choices, milestones, stats, attention, pageSessions, new Labels(bundle, choices),
+                new Links(), new SessionNames(mock(SessionAliasService.class)), bundle);
+    }
+
     private static MilestoneService.Readiness ready(String name, long sortOrder) {
         return new MilestoneService.Readiness(name, name, null, MilestoneStatus.ACTIVE, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0,
                 MilestoneReadinessState.READY_TO_CLOSE, sortOrder);
     }
 
-    private static MilestoneService.Readiness blocked(String name, long sortOrder) {
-        return new MilestoneService.Readiness(name, name, null, MilestoneStatus.ACTIVE, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-                MilestoneReadinessState.BLOCKED, sortOrder);
+    private static MilestoneService.Readiness blocked() {
+        return new MilestoneService.Readiness("b-blocked", "b-blocked", null, MilestoneStatus.ACTIVE, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                MilestoneReadinessState.BLOCKED, 5);
     }
 }

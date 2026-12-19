@@ -156,7 +156,7 @@ public class OAuthTokenController {
             throw new OAuthProtocolException(OAuthErrorCode.INVALID_REQUEST);
         }
         for (List<String> values : form.values()) {
-            if (values != null && values.size() > 1) {
+            if (values.size() > 1) {
                 LOG.info("oauth endpoint rejected: error=invalid_request reason=duplicate_form_parameter");
                 throw new OAuthProtocolException(OAuthErrorCode.INVALID_REQUEST);
             }

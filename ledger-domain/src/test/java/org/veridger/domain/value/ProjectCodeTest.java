@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.domain.value;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.List;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.domain.Expect;
+
+/** DOM-004: the code and the id of a project. */
+class ProjectCodeTest {
+
+    @DisplayName("DOM-004: project codes")
+    @Test
+    @VeridgerCase(testRef = "org.veridger.domain.IdentityTest.dom004_projectCodes()")
+    void dom004_projectCodes() {
+        for (String ok : List.of("E2E", "A", "A" + "B".repeat(31))) {
+            assertThat(ProjectCode.of(ok).value()).isEqualTo(ok);
+        }
+        for (String bad : List.of("A" + "B".repeat(32), "e2e", "1AB", "A-B", "", " A")) {
+            Expect.invalid(() -> ProjectCode.of(bad));
+        }
+        assertThat(ProjectId.of("e2e").value()).isEqualTo("e2e");
+        Expect.invalid(() -> ProjectId.of("a b"));
+        Expect.invalid(() -> ProjectId.of("x".repeat(65)));
+    }
+}

@@ -72,7 +72,7 @@ public class WorkRuleSetService {
     private final OwnerAuditWriter audit;
     private final Clock clock;
 
-    public WorkRuleSetService(WorkRuleReadRepository read, WorkRuleMutationRepository mut, WorkRulePlanner planner,
+    WorkRuleSetService(WorkRuleReadRepository read, WorkRuleMutationRepository mut, WorkRulePlanner planner,
             ProjectRepository projects, OwnerAuditWriter audit, Clock clock) {
         this.read = read;
         this.mut = mut;

@@ -10,6 +10,7 @@ import java.util.List;
 import org.veridger.hook.keys.HostKeyException;
 import org.veridger.hook.keys.HostKeyStore;
 import org.veridger.hook.keys.KeyInfo;
+import org.veridger.hookclient.Wire;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -36,8 +37,6 @@ public final class HookCli {
     static final String HOST_KEY_COMMAND = "host-key";
 
     private static final Logger LOG = LoggerFactory.getLogger(HookCli.class);
-    /** Upper bound on stdin bytes accepted from the host process to prevent unbounded heap allocation. */
-    static final int MAX_STDIN_BYTES = 32 * 1024 * 1024;
     private static final int EXIT_OK = 0;
     private static final int EXIT_BLOCK_OR_USAGE = 2;
     private static final String USAGE = "usage: java -jar ledger-client-hook.jar <" + Client.choices() + "> | "
@@ -51,8 +50,8 @@ public final class HookCli {
     private final int maxStdinBytes;
 
     @org.springframework.beans.factory.annotation.Autowired
-    public HookCli(JsonCodec codec, LedgerHook hook, HostKeyStore keys) {
-        this(codec, hook, keys, MAX_STDIN_BYTES);
+    HookCli(JsonCodec codec, LedgerHook hook, HostKeyStore keys) {
+        this(codec, hook, keys, Wire.MAX_STDIN_BYTES);
     }
 
     HookCli(JsonCodec codec, LedgerHook hook, HostKeyStore keys, int maxStdinBytes) {
@@ -100,7 +99,7 @@ public final class HookCli {
 
     /** The public half of the key of this PC for the server: three lines, nothing of the private key. */
     private Response hostKey(String server) {
-        if (!McpToolName.isServerName(server)) {
+        if (McpToolName.notServerName(server)) {
             return new Response.Failure(SERVER_INVALID);
         }
         try {
@@ -115,7 +114,7 @@ public final class HookCli {
 
     private int render(Response response, OutputStream out, OutputStream err) throws IOException {
         return switch (response) {
-            case Response.Silent silent -> EXIT_OK;
+            case Response.Silent _ -> EXIT_OK;
             case Response.Document document -> {
                 out.write(codec.write(document.body()));
                 out.write('\n');

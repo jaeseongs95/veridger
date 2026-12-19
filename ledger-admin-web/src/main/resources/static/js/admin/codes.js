@@ -1,0 +1,346 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+// The common codes and project attribute definitions pages: the code editor (the direction of a RELATION_KIND, the labels
+// of the attribute slots of the group, the confirmation of a change to an operational attribute and of a reactivation), the
+// deactivate/reactivate confirmation, the attribute definition editor, and the search with group and state filters.
+
+import { formatCount, onSettledInput, setField, setText } from "./dom.js";
+import { onModalOpen, setDialogTitle } from "./modal.js";
+import { applyWrapFilter, hasWrap, redrawWrap } from "./grid.js";
+
+const byId = (id) => document.getElementById(id);
+
+// The object of a JSON data attribute (an absent one is empty); a text that is no JSON object is an error, never empty.
+function parseJsonObjectStrict(raw) {
+  if (!raw) { return { ok: true, value: {} }; }
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      return { ok: true, value: parsed };
+    }
+    return { ok: false, error: new SyntaxError("Expected JSON object") };
+  } catch (err) {
+    if (err instanceof SyntaxError) {
+      console.error("Failed to parse JSON object attribute", err);
+      return { ok: false, error: err };
+    }
+    throw err;
+  }
+}
+
+// Metadata that cannot be read blocks the save: saving would replace the stored attributes.
+function setCodeEditorCorrupt(corrupt) {
+  const codeEditorForm = byId("code-editor-form");
+  if (!codeEditorForm) { return; }
+  const dialog = codeEditorForm.closest("dialog");
+  const status = dialog ? dialog.querySelector("[data-modal-status]") : null;
+  const submitBtn = codeEditorForm.querySelector('button[type="submit"]');
+  if (submitBtn) { submitBtn.disabled = corrupt; }
+  if (status) {
+    if (corrupt) {
+      status.textContent = codeEditorForm.dataset.corruptError || "Corrupted attribute metadata; reload the page before saving.";
+      status.hidden = false;
+    } else {
+      status.hidden = true;
+      status.textContent = "";
+    }
+  }
+}
+
+function syncCodeSlotLabels(codeGroupSelect) {
+  document.querySelectorAll("[data-code-slot]").forEach((slot) => {
+    let named = false;
+    slot.querySelectorAll("[data-slot-label]").forEach((label) => {
+      const mine = label.dataset.group === codeGroupSelect.value;
+      label.hidden = !mine;
+      named = named || mine;
+    });
+    const plain = slot.querySelector("[data-slot-default]");
+    if (plain) { plain.hidden = named; }
+  });
+}
+
+function fillCodeAttributes(json) {
+  const parsed = parseJsonObjectStrict(json);
+  if (!parsed.ok) {
+    setCodeEditorCorrupt(true);
+    return;
+  }
+  setCodeEditorCorrupt(false);
+  const values = parsed.value;
+  document.querySelectorAll("[data-code-slot] input[data-slot-column]").forEach((input) => {
+    const value = values[input.dataset.slotColumn];
+    input.value = typeof value === "string" ? value : "";
+  });
+}
+
+// Whether an operational attribute slot of the group differs from the stored value.
+function operationalChanged(codeEditorForm, opSlots, origAttrs) {
+  return opSlots.some((col) => {
+    const input = codeEditorForm.querySelector(`input[data-slot-column="${col}"]`);
+    if (!input) { return false; }
+    const orig = typeof origAttrs[col] === "string" ? origAttrs[col].trim() : "";
+    return (input.value || "").trim() !== orig;
+  });
+}
+
+function syncCodeFormState() {
+  const codeGroupSelect = byId("group");
+  if (!codeGroupSelect) { return; }
+  const codeDirectionWrap = byId("direction-field");
+  const codeDirectionSelect = byId("direction");
+  const codeStateSelect = byId("state");
+  const codeReactivationWrap = byId("reactivation-field");
+  const codeImpactWrap = byId("impact-confirm-field");
+  const codeImpactSummary = byId("impact-confirm-summary");
+  const codeImpactBox = byId("confirmImpact");
+  const codeAffectedNotice = byId("code-affected-notice");
+  const codeEditorForm = byId("code-editor-form");
+
+  syncCodeSlotLabels(codeGroupSelect);
+  if (codeDirectionWrap) {
+    const isRelation = codeGroupSelect.value === "RELATION_KIND";
+    codeDirectionWrap.classList.toggle("form-field-muted", !isRelation);
+    if (!isRelation && codeDirectionSelect) {
+      codeDirectionSelect.value = "";
+    }
+  }
+  if (codeStateSelect && codeReactivationWrap && codeEditorForm) {
+    const wasInactive = codeEditorForm.dataset.originalState === "INACTIVE";
+    const reactivating = wasInactive && codeStateSelect.value === "ACTIVE";
+    codeReactivationWrap.classList.toggle("alert-warning", reactivating);
+    codeReactivationWrap.hidden = !wasInactive;
+  }
+  if (!codeEditorForm) { return; }
+  const opSlotsParsed = parseJsonObjectStrict(codeEditorForm.dataset.operationalSlots);
+  const origAttrsParsed = parseJsonObjectStrict(codeEditorForm.dataset.originalAttrs);
+  if (!opSlotsParsed.ok || !origAttrsParsed.ok) {
+    setCodeEditorCorrupt(true);
+    return;
+  }
+  setCodeEditorCorrupt(false);
+  const opSlotsByGroup = opSlotsParsed.value;
+  const opSlots = Array.isArray(opSlotsByGroup[codeGroupSelect.value]) ? opSlotsByGroup[codeGroupSelect.value] : [];
+  const isEdit = codeEditorForm.dataset.codeAction === "edit";
+  const affected = codeEditorForm.dataset.affectedProjects || "0";
+  if (codeAffectedNotice) {
+    const showNotice = isEdit && opSlots.length > 0;
+    codeAffectedNotice.hidden = !showNotice;
+    if (showNotice && codeAffectedNotice.dataset.noticePattern) {
+      codeAffectedNotice.textContent = codeAffectedNotice.dataset.noticePattern.replace("{0}", affected);
+    }
+  }
+  if (codeImpactWrap && codeImpactBox) {
+    const opChanged = isEdit && opSlots.length > 0 && operationalChanged(codeEditorForm, opSlots, origAttrsParsed.value);
+    const showImpact = opChanged || Boolean(byId("confirm-impact-error"));
+    codeImpactWrap.hidden = !showImpact;
+    codeImpactBox.required = showImpact;
+    if (!showImpact) { codeImpactBox.checked = false; }
+    if (showImpact && codeImpactSummary && codeImpactSummary.dataset.summaryPattern) {
+      codeImpactSummary.textContent = codeImpactSummary.dataset.summaryPattern.replace("{0}", affected);
+    }
+  }
+}
+
+onModalOpen("modal-code-editor", (trigger) => {
+  const codeEditorForm = byId("code-editor-form");
+  const edit = (trigger.dataset.codeAction || "add") !== "add";
+  setDialogTitle("modal-code-editor-title", edit);
+  if (!edit) {
+    if (codeEditorForm) {
+      codeEditorForm.reset();
+      codeEditorForm.dataset.originalState = "ACTIVE";
+      codeEditorForm.dataset.codeAction = "add";
+      codeEditorForm.dataset.originalAttrs = "{}";
+      codeEditorForm.dataset.affectedProjects = "0";
+    }
+    setField("state", "ACTIVE");
+    setField("direction", "");
+    fillCodeAttributes("");
+  } else {
+    setField("group", trigger.dataset.group || "");
+    setField("code", trigger.dataset.code || "");
+    setField("nameKo", trigger.dataset.nameKo || "");
+    setField("nameEn", trigger.dataset.nameEn || "");
+    setField("descriptionKo", trigger.dataset.descriptionKo || "");
+    setField("descriptionEn", trigger.dataset.descriptionEn || "");
+    setField("sortOrder", trigger.dataset.sortOrder || "");
+    setField("state", trigger.dataset.state || "ACTIVE");
+    setField("direction", trigger.dataset.direction || "");
+    fillCodeAttributes(trigger.dataset.attrs || "");
+    if (codeEditorForm) {
+      codeEditorForm.dataset.originalState = trigger.dataset.state || "ACTIVE";
+      codeEditorForm.dataset.codeAction = "edit";
+      codeEditorForm.dataset.originalAttrs = trigger.dataset.attrs || "{}";
+      codeEditorForm.dataset.affectedProjects = trigger.dataset.affectedProjects || "0";
+    }
+  }
+  const confirmBox = byId("confirmReactivation");
+  if (confirmBox) { confirmBox.checked = false; }
+  const codeImpactBox = byId("confirmImpact");
+  if (codeImpactBox) { codeImpactBox.checked = false; }
+  syncCodeFormState();
+});
+
+// A system attribute keeps its name, format and code group.
+onModalOpen("modal-attr-def", (trigger) => {
+  const editing = (trigger.dataset.attrDefAction || "add") === "edit";
+  const form = byId("attr-def-form");
+  setDialogTitle("modal-attr-def-title", editing);
+  const d = trigger.dataset;
+  if (!editing && form) { form.reset(); }
+  const value = (stored, fallback) => (editing ? (stored || fallback) : fallback);
+  setField("attr-def-version", value(d.version, ""));
+  setField("attr-def-name", value(d.name, ""));
+  setField("attr-def-nameKo", value(d.nameKo, ""));
+  setField("attr-def-nameEn", value(d.nameEn, ""));
+  setField("attr-def-type", value(d.type, "TEXT"));
+  setField("attr-def-codeGroup", value(d.codeGroup, ""));
+  setField("attr-def-multi", value(d.multi, "false"));
+  setField("attr-def-main", value(d.main, "false"));
+  setField("attr-def-required", value(d.required, "false"));
+  setField("attr-def-maxCount", value(d.maxCount, ""));
+  setField("attr-def-defaultValue", value(d.defaultValue, ""));
+  setField("attr-def-showWhen", value(d.showWhen, ""));
+  setField("attr-def-sortOrder", value(d.sortOrder, ""));
+  setField("attr-def-state", value(d.state, "ACTIVE"));
+  const fixed = editing && d.system === "true";
+  ["attr-def-type", "attr-def-codeGroup"].forEach((id) => {
+    const el = byId(id);
+    if (el) { el.toggleAttribute("data-locked", fixed); el.setAttribute("aria-disabled", fixed ? "true" : "false"); }
+  });
+  const nameInput = byId("attr-def-name");
+  if (nameInput) { nameInput.readOnly = editing; }
+});
+
+// The quick confirmation of a deactivation or a reactivation.
+onModalOpen("modal-code-state", (trigger, dialog) => {
+  const isDeactivate = (trigger.dataset.codeStateAction || "deactivate") === "deactivate";
+  const pick = (el, deactivate, reactivate) => (isDeactivate ? (deactivate || el.textContent) : (reactivate || el.textContent));
+  const titleEl = byId("modal-code-state-title");
+  const descEl = byId("modal-code-state-desc");
+  const submitEl = byId("code-state-submit");
+  const summaryBox = byId("code-state-summary");
+  const reactivateWrap = byId("code-state-reactivate-wrap");
+  const reactivateCheck = byId("code-state-confirm-reactivation");
+
+  dialog.classList.toggle("modal-dialog-danger", isDeactivate);
+  if (summaryBox) { summaryBox.classList.toggle("is-danger", isDeactivate); }
+  if (titleEl) { titleEl.textContent = pick(titleEl, titleEl.dataset.titleDeactivate, titleEl.dataset.titleReactivate); }
+  if (descEl) { descEl.textContent = pick(descEl, descEl.dataset.descDeactivate, descEl.dataset.descReactivate); }
+  if (submitEl) {
+    submitEl.textContent = pick(submitEl, submitEl.dataset.labelDeactivate, submitEl.dataset.labelReactivate);
+    submitEl.classList.toggle("danger", isDeactivate);
+  }
+  setField("code-state-group", trigger.dataset.group || "");
+  setField("code-state-code", trigger.dataset.code || "");
+  setField("code-state-nameKo", trigger.dataset.nameKo || "");
+  setField("code-state-nameEn", trigger.dataset.nameEn || "");
+  setField("code-state-descriptionKo", trigger.dataset.descriptionKo || "");
+  setField("code-state-descriptionEn", trigger.dataset.descriptionEn || "");
+  setField("code-state-sortOrder", trigger.dataset.sortOrder || "");
+  setField("code-state-direction", trigger.dataset.direction || "");
+  setField("code-state-target", isDeactivate ? "INACTIVE" : "ACTIVE");
+
+  setText("code-state-summary-group", trigger.dataset.groupLabel || trigger.dataset.group || "—");
+  setText("code-state-summary-code", trigger.dataset.code || "—");
+  setText("code-state-summary-name", trigger.dataset.displayName || trigger.dataset.nameKo || "—");
+
+  if (reactivateWrap) { reactivateWrap.hidden = isDeactivate; }
+  if (reactivateCheck) {
+    reactivateCheck.checked = false;
+    reactivateCheck.required = !isDeactivate;
+  }
+});
+
+/** Connects the code editor of the page: its state follows the group, the state and the attribute slots. */
+export function connectCodeEditor() {
+  const codeGroupSelect = byId("group");
+  if (!codeGroupSelect) { return; }
+  codeGroupSelect.addEventListener("change", syncCodeFormState);
+  byId("state")?.addEventListener("change", syncCodeFormState);
+  byId("code-editor-form")?.querySelectorAll("[data-code-slot] input[data-slot-column]").forEach((input) => {
+    input.addEventListener("input", syncCodeFormState);
+    input.addEventListener("change", syncCodeFormState);
+  });
+  syncCodeFormState();
+}
+
+/** Connects the search and the group and state filters of the codes list (Korean IME-safe). */
+export function connectCodeFilters() {
+  const codeToolbar = document.querySelector("[data-code-toolbar]");
+  if (!codeToolbar) { return; }
+  const searchInput = byId("code-search");
+  const groupButtons = Array.from(codeToolbar.querySelectorAll("[data-filter-group]"));
+  const stateButtons = Array.from(codeToolbar.querySelectorAll("[data-filter-state]"));
+  const rows = Array.from(document.querySelectorAll("tr[data-code-row]"));
+  const tableWrap = byId("codes-table-wrap");
+  const hasCodeGrid = Boolean(tableWrap && hasWrap(tableWrap));
+  const emptyNotice = byId("code-filter-empty");
+  const resetBtn = byId("code-filter-reset");
+  const countEl = byId("code-filter-count");
+  let activeGroup = "ALL";
+  let activeState = "ALL";
+
+  const matches = (text, group, state, q) => (!q || text.includes(q))
+    && (activeGroup === "ALL" || group === activeGroup)
+    && (activeState === "ALL" || state === activeState);
+
+  function applyCodeFilters() {
+    const q = (searchInput ? searchInput.value : "").trim().toLowerCase();
+    let visible = 0;
+    let total = rows.length;
+    if (hasCodeGrid) {
+      const res = applyWrapFilter(tableWrap, (meta) => matches(meta.searchText || "", meta.codeGroup, meta.codeState, q));
+      if (res) {
+        visible = res.visible;
+        total = res.total;
+      }
+    } else {
+      rows.forEach((row) => {
+        const text = (row.dataset.searchText || row.textContent || "").toLowerCase();
+        const show = matches(text, row.dataset.codeGroup, row.dataset.codeState, q);
+        row.hidden = !show;
+        if (show) { visible += 1; }
+      });
+    }
+    formatCount(countEl, visible, total);
+    if (tableWrap) {
+      const wasHidden = tableWrap.hidden;
+      tableWrap.hidden = visible === 0 && total > 0;
+      if (hasCodeGrid && wasHidden && !tableWrap.hidden) {
+        redrawWrap(tableWrap);
+      }
+    }
+    if (emptyNotice) { emptyNotice.hidden = visible > 0 || total === 0; }
+  }
+
+  const press = (buttons, chosen, attribute) => buttons.forEach((b) =>
+    b.setAttribute("aria-pressed", (chosen ? b === chosen : b.dataset[attribute] === "ALL") ? "true" : "false"));
+  if (searchInput) { onSettledInput(searchInput, applyCodeFilters); }
+  groupButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      activeGroup = btn.dataset.filterGroup || "ALL";
+      press(groupButtons, btn, "filterGroup");
+      applyCodeFilters();
+    });
+  });
+  stateButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      activeState = btn.dataset.filterState || "ALL";
+      press(stateButtons, btn, "filterState");
+      applyCodeFilters();
+    });
+  });
+  if (resetBtn) {
+    resetBtn.addEventListener("click", () => {
+      if (searchInput) { searchInput.value = ""; }
+      activeGroup = "ALL";
+      activeState = "ALL";
+      press(groupButtons, null, "filterGroup");
+      press(stateButtons, null, "filterState");
+      applyCodeFilters();
+      if (searchInput) { searchInput.focus(); }
+    });
+  }
+}

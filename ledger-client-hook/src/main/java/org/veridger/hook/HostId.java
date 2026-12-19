@@ -4,6 +4,7 @@ package org.veridger.hook;
 
 import java.util.Objects;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A host session or conversation id: 1 to 128 characters of {@code [A-Za-z0-9._-]}, the session part of the author
@@ -22,7 +23,7 @@ record HostId(String value) implements HostIdentity {
     }
 
     /** Whether the text is of the allowed form; null (absent or not a JSON string) is not. */
-    static boolean accepts(String text) {
+    static boolean accepts(@Nullable String text) {
         return text != null && FORMAT.matcher(text).matches();
     }
 }

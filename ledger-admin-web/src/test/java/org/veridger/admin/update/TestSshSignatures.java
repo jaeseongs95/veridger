@@ -14,6 +14,8 @@ import java.security.MessageDigest;
 import java.security.Signature;
 import java.security.interfaces.EdECPublicKey;
 import java.util.Base64;
+import org.mockito.ArgumentMatchers;
+import org.mockito.Mockito;
 
 /**
  * Makes OpenSSH signatures ({@code PROTOCOL.sshsig}) with a key of the test, for the tests of the release signature.
@@ -32,6 +34,26 @@ public final class TestSshSignatures {
         } catch (GeneralSecurityException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    /**
+     * The checksum verifier of the application whose signature check trusts {@code key} instead of the pinned release key,
+     * because the private release key is not in any test. Everything else (the release line, the manifest, the SHA-256 of
+     * the artifacts) is the real code; the signature is checked for real too, with a {@link ReleaseSignatureVerifier} of
+     * the key of the test.
+     */
+    public static ChecksumVerifier checksumsTrusting(KeyPair key) {
+        ReleaseSignatureVerifier trusted = new ReleaseSignatureVerifier(authorizedKey(key));
+        ChecksumVerifier checksums = Mockito.spy(new ChecksumVerifier());
+        try {
+            Mockito.doAnswer(call -> {
+                trusted.verify(call.getArgument(0), call.getArgument(1));
+                return null;
+            }).when(checksums).verifyManifestSignature(ArgumentMatchers.any(), ArgumentMatchers.any());
+        } catch (IOException notThrownWhileStubbing) {
+            throw new UncheckedIOException(notThrownWhileStubbing);
+        }
+        return checksums;
     }
 
     /** The public key as a line of {@code authorized_keys}. */

@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.CodeRevisionRepository;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.LinkRepository;
@@ -59,13 +60,15 @@ public class CommonCodeService {
      * value clears it; without the list every slot is kept. The slots that the group declares are checked by their format.
      */
     public record CodeCommand(String group, String code, String nameKo, String nameEn, String descriptionKo,
-            String descriptionEn, Integer sortOrder, String state, String direction, List<String> attributes) {
+            String descriptionEn, Integer sortOrder, String state, String direction,
+            @Nullable List<@Nullable String> attributes) {
 
         public CodeCommand {
             if (attributes != null && attributes.size() > CodeAttributeSlot.SLOTS) {
                 throw ValidationException.invalid("attributes", ValidationReason.MUST_HOLD_ITEMS, "0",
                         Integer.toString(CodeAttributeSlot.SLOTS));
             }
+            // a null element is a value here (it keeps its slot), which List.copyOf refuses
             attributes = attributes == null ? null : java.util.Collections.unmodifiableList(new java.util.ArrayList<>(attributes));
         }
 

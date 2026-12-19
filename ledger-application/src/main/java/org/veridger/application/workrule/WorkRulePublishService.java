@@ -73,7 +73,7 @@ public class WorkRulePublishService {
     private final HistoryWriter history;
     private final Clock clock;
 
-    public WorkRulePublishService(WorkRuleReadRepository read, WorkRuleMutationRepository mut, WorkRulePlanner planner,
+    WorkRulePublishService(WorkRuleReadRepository read, WorkRuleMutationRepository mut, WorkRulePlanner planner,
             WorkRuleSetService sets, OwnerAuditWriter audit, HistoryWriter history, Clock clock) {
         this.read = read;
         this.mut = mut;

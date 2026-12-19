@@ -1,6 +1,18 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(${run.id()})}"></head>
+<!--/*@thymesVar id="backHref" type="java.lang.String"*/-->
+<!--/*@thymesVar id="filter" type="org.veridger.admin.console.TestsController.RunResultsFilter"*/-->
+<!--/*@thymesVar id="hasFilters" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="outcomes" type="java.util.List<org.veridger.domain.rule.TestOutcome>"*/-->
+<!--/*@thymesVar id="paging" type="org.veridger.admin.console.Paging"*/-->
+<!--/*@thymesVar id="projectId" type="java.lang.String"*/-->
+<!--/*@thymesVar id="projectName" type="java.lang.String"*/-->
+<!--/*@thymesVar id="resetHref" type="java.lang.String"*/-->
+<!--/*@thymesVar id="resultsPage" type="org.veridger.application.read.Page<org.veridger.application.admin.TestScreens.RunResultView>"*/-->
+<!--/*@thymesVar id="run" type="org.veridger.application.admin.TestScreens.RunItemView"*/-->
+<!--/*@thymesVar id="shards" type="java.util.List<org.veridger.application.admin.TestScreens.ShardView>"*/-->
+<!--/*@thymesVar id="sizes" type="java.util.List<java.lang.Integer>"*/-->
+<head th:replace="~{fragments :: head(${run.id()})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('verifications')}"></th:block>
 <main id="main">
@@ -128,6 +140,7 @@
             </thead>
             <tbody role="rowgroup">
               <tr th:each="res : ${resultsPage.items()}" role="row">
+                <!--/*@thymesVar id="res" type="org.veridger.application.admin.TestScreens.RunResultView"*/-->
                 <td class="cell-title col-p1" role="cell">
                   <span class="cell-label" th:text="#{col.title}">Title</span>
                   <div>
@@ -163,7 +176,7 @@
           <th:block th:replace="~{fragments :: emptyState(${hasFilters}, ${resetHref})}"></th:block>
         </th:block>
         <th:block th:if="${!#lists.isEmpty(resultsPage.items()) or paging.hasPrevious() or paging.hasNext()}">
-          <nav th:replace="~{fragments :: pager(${paging})}"></nav>
+          <nav th:replace="~{fragments :: pager(pages=${paging})}"></nav>
         </th:block>
       </section>
     </div>

@@ -29,6 +29,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
@@ -53,12 +54,14 @@ import org.veridger.application.oauth.OAuthTokenService.TokenPolicy;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.mcp.config.BoundedStreamableServerTransportProvider;
 import org.veridger.mcp.security.AgentTokenProvider;
+import org.veridger.mcp.support.TestMcpProperties;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Verifies that MCP bearer authentication, 401 challenges, OAuth token rejections, and 404 session rejections
  * emit concise reason-code logs without leaking raw tokens, secrets, or session IDs.
  */
+@Isolated("captures the shared logs of the bearer authentication, the OAuth entry point, the token endpoint and the transport")
 class McpRejectionLoggingTest {
 
     private final List<Logger> loggers = List.of(
@@ -213,10 +216,11 @@ class McpRejectionLoggingTest {
         JsonMapper rawMapper = JsonMapper.builder().build();
         McpServerStreamableHttpProperties streamable = new McpServerStreamableHttpProperties();
         streamable.setMcpEndpoint("/mcp");
-        LedgerMcpProperties mcpProps = new LedgerMcpProperties("test-token-0123456789", List.of("127.0.0.1"),
+        LedgerMcpProperties mcpProps = TestMcpProperties.of("test-token-0123456789", List.of("127.0.0.1"),
                 List.of(), DataSize.ofMegabytes(1), Duration.ofSeconds(5), Duration.ofSeconds(30), 2L, Duration.ZERO);
         BoundedStreamableServerTransportProvider transport = new BoundedStreamableServerTransportProvider(
-                rawMapper, streamable, mcpProps, Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC));
+                rawMapper, streamable, mcpProps, Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC),
+                mock(OAuthTokenService.class), mock(OAuthEndpointPolicy.class));
         try {
             String rawSessionId = "secret-session-id-99887766";
             MockHttpServletRequest request = new MockHttpServletRequest(HttpMethod.POST.name(), "/mcp");

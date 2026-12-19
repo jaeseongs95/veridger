@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -88,8 +89,8 @@ record AntigravityDialect(JsonCodec codec) implements HostDialect {
     }
 
     /** {@code call_mcp_tool}: the {@code ServerName} and the {@code ToolName} of the envelope. */
-    private static Optional<McpToolName> envelopeName(String serverName, String toolName) {
-        if (!McpToolName.isServerName(serverName) || toolName == null) {
+    private static Optional<McpToolName> envelopeName(@Nullable String serverName, @Nullable String toolName) {
+        if (McpToolName.notServerName(serverName) || toolName == null) {
             return Optional.empty();
         }
         Matcher matcher = ENVELOPE_TOOL_NAME.matcher(toolName);
@@ -100,7 +101,7 @@ record AntigravityDialect(JsonCodec codec) implements HostDialect {
         return McpToolName.ofName(serverName, matcher.group(2));
     }
 
-    private Intake readWrapped(JsonNode args, HostIdentity host) {
+    private Intake readWrapped(@Nullable JsonNode args, HostIdentity host) {
         if (args == null || !args.isObject()) {
             return new Intake.Skip();
         }
@@ -111,7 +112,7 @@ record AntigravityDialect(JsonCodec codec) implements HostDialect {
             return new Intake.Skip();
         }
         return envelopeName(serverNode.stringValue(), toolNode.stringValue())
-                .flatMap(called -> codec.bindObject(args, WrapperCall.class)
+                .flatMap(called -> codec.bindWrapper(args)
                         .map(wrapper -> attestEnvelope(wrapper, called, host)))
                 .orElseGet(Intake.Skip::new);
     }

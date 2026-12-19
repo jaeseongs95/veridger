@@ -3,6 +3,8 @@
 package org.veridger.mcp.diagnostics;
 
 import java.util.Locale;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.springframework.boot.diagnostics.AbstractFailureAnalyzer;
@@ -15,10 +17,11 @@ import org.springframework.context.support.ResourceBundleMessageSource;
  * the reason and what to do, in English, instead of a stack trace. The text comes from the message bundle of the
  * error codes.
  */
+@NullMarked
 public class DriverFailureAnalyzer extends AbstractFailureAnalyzer<InfrastructureException> {
 
     @Override
-    protected FailureAnalysis analyze(Throwable rootFailure, InfrastructureException cause) {
+    protected @Nullable FailureAnalysis analyze(Throwable rootFailure, InfrastructureException cause) {
         boolean managementPort = cause.code() == InfrastructureCode.MANAGEMENT_PORT_SEPARATE;
         if (cause.code() != InfrastructureCode.DRIVER_NOT_CONFIGURED && cause.code() != InfrastructureCode.DRIVER_INVALID
                 && !managementPort) {

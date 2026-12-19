@@ -20,11 +20,23 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/heads/release/') }}
 
 jobs:
-  ubuntu:
+  ubuntu-group:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    name: check (ubuntu-latest, JDK 25, PostgreSQL 18)
+    name: check group ${{ matrix.group }} (ubuntu-latest, JDK 25, PostgreSQL 18)
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      # The modules are checked in three groups at once, each on a runner of its own with its own test database: the core
+      # modules and the server, the command line with the client hook, and the admin web with the packaged system test.
+      matrix:
+        include:
+          - group: core
+            modules: "ledger-domain ledger-attestation ledger-files ledger-web ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-database ledger-application ledger-mcp-server ledger-migrate-1x ledger-test-platform"
+          - group: cli
+            modules: "ledger-cli ledger-client-hook"
+          - group: web
+            modules: "ledger-admin-web ledger-system-test"
     env:
       NEXUS_MIRROR_URL: ${{ secrets.NEXUS_MIRROR_URL }}
       NEXUS_MIRROR_USER: ${{ secrets.NEXUS_MIRROR_USER }}
@@ -56,6 +68,7 @@ jobs:
         uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
 
       - name: Check Public Commit Message Hygiene
+        if: matrix.group == 'core'
         env:
           EVENT_NAME: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -99,40 +112,58 @@ jobs:
           ALTER SYSTEM SET timezone = 'UTC';
           ALTER SYSTEM SET synchronous_commit = 'off';
           SELECT pg_reload_conf();
-          CREATE ROLE ledger_test LOGIN PASSWORD '${OWNER_PW}';
+          CREATE ROLE ledger_test LOGIN CREATEDB PASSWORD '${OWNER_PW}';
           CREATE ROLE ledger_test_app LOGIN PASSWORD '${APP_PW}';
           CREATE DATABASE ledger_test OWNER ledger_test ENCODING 'UTF8' TEMPLATE template0 LC_COLLATE 'C' LC_CTYPE 'C';
           ALTER ROLE ledger_test SET timezone = 'UTC';
           ALTER ROLE ledger_test_app SET timezone = 'UTC';
           SQL
 
-      - name: Check Third-Party Dependency Licenses
+      - name: Run the checks of the group
+        env:
+          GROUP: ${{ matrix.group }}
+          MODULES: ${{ matrix.modules }}
         run: |
-          ./gradlew --no-daemon --no-configuration-cache --no-parallel --max-workers=1 checkLicense
-
-      - name: Run Spotless, Third-Party Notices, and Full Check
-        run: |
+          set -euo pipefail
+          tasks=()
+          # the checks of the root project (Spotless, the third-party notices) run once, in the core group
+          if [[ "$GROUP" == "core" ]]; then tasks+=(":check"); fi
+          for module in $MODULES; do tasks+=(":$module:check" ":$module:jacocoTestReport"); done
           ./gradlew --no-daemon --parallel --max-workers=3 \
             -Pledger.test.forks=2 \
             -Pledger.test.maxHeapSize=1g \
             -Pledger.test.jdbc-password-file="$RUNNER_TEMP/owner.pw" \
             -Pledger.test.app-password-file="$RUNNER_TEMP/app.pw" \
-            spotlessCheck check jacocoTestReport
+            "${tasks[@]}"
 
       - name: Upload JaCoCo execution data (Ubuntu)
         if: inputs.coverage-artifacts || (github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' && (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/')))
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: jacoco-exec-ubuntu
+          name: jacoco-exec-ubuntu-${{ matrix.group }}
           path: "**/build/jacoco/*.exec"
           retention-days: 1
           if-no-files-found: error
 
-  windows:
+  windows-group:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
-    name: check (windows-latest, JDK 25, PostgreSQL 18)
+    name: check group ${{ matrix.group }} (windows-latest, JDK 25, PostgreSQL 18)
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      # The modules are checked in three groups at once, each on a runner of its own with its own test database: the core
+      # modules and the server, the command line with the client hook, and the admin web with the packaged system test.
+      matrix:
+        include:
+          - group: core
+            modules: "ledger-domain ledger-attestation ledger-files ledger-web ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-database ledger-application ledger-mcp-server ledger-migrate-1x ledger-test-platform"
+          - group: cli
+            modules: "ledger-cli ledger-client-hook"
+          - group: web
+            modules: "ledger-admin-web ledger-system-test"
+            # the browser tests of the admin web run in one test JVM on a Windows runner (its memory)
+            forks: "1"
     env:
       NEXUS_MIRROR_URL: ${{ secrets.NEXUS_MIRROR_URL }}
       NEXUS_MIRROR_USER: ${{ secrets.NEXUS_MIRROR_USER }}
@@ -244,11 +275,8 @@ jobs:
           $pgLog = "$env:RUNNER_TEMP\pg.log"
           $pgCtlArgs = "start -D `"$pgData`" -l `"$pgLog`" -w -t 30"
           $pgCtlProc = Start-Process -FilePath "$pgBin\pg_ctl.exe" -ArgumentList $pgCtlArgs -WindowStyle Hidden -PassThru
-          $deadline = [DateTime]::UtcNow.AddSeconds(45)
-          while (-not $pgCtlProc.HasExited -and [DateTime]::UtcNow -lt $deadline) {
-            Start-Sleep -Milliseconds 200
-          }
-          if (-not $pgCtlProc.HasExited) {
+          # waits for the exit of pg_ctl itself (it returns once the server accepts connections, -w), not in a sleep loop
+          if (-not $pgCtlProc.WaitForExit(45000)) {
             if (Test-Path $pgLog) { Get-Content $pgLog }
             throw "pg_ctl start timed out after 45s"
           }
@@ -259,7 +287,7 @@ jobs:
           & "$pgBin\pg_isready.exe" -h 127.0.0.1 -p 55432 -U postgres
           if ($LASTEXITCODE -ne 0) { throw "pg_isready found no PostgreSQL on 127.0.0.1:55432 (exit code $LASTEXITCODE)" }
           $env:PGPASSWORD = $rootPw
-          & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE ledger_test LOGIN PASSWORD '$ownerPw';"
+          & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE ledger_test LOGIN CREATEDB PASSWORD '$ownerPw';"
           if ($LASTEXITCODE -ne 0) { throw "psql failed to create the role ledger_test with exit code $LASTEXITCODE" }
           & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE ledger_test_app LOGIN PASSWORD '$appPw';"
           if ($LASTEXITCODE -ne 0) { throw "psql failed to create the role ledger_test_app with exit code $LASTEXITCODE" }
@@ -270,13 +298,12 @@ jobs:
           & "$pgBin\psql.exe" -h 127.0.0.1 -p 55432 -U postgres -v ON_ERROR_STOP=1 -c "ALTER ROLE ledger_test_app SET timezone = 'UTC';"
           if ($LASTEXITCODE -ne 0) { throw "psql failed to set the time zone of ledger_test_app with exit code $LASTEXITCODE" }
 
-      - name: Check Third-Party Dependency Licenses
+      - name: Run the checks of the group
         shell: pwsh
-        run: |
-          .\gradlew.bat --no-daemon --no-configuration-cache --no-parallel --max-workers=1 checkLicense
-
-      - name: Run Spotless, Third-Party Notices, and Core/Server Checks (Phase 1)
-        shell: pwsh
+        env:
+          GROUP: ${{ matrix.group }}
+          MODULES: ${{ matrix.modules }}
+          FORKS: ${{ matrix.forks || '2' }}
         run: |
           $testTmp = "$env:RUNNER_TEMP\ledger-tmp"
           New-Item -ItemType Directory -Force -Path $testTmp | Out-Null
@@ -285,89 +312,104 @@ jobs:
           $ownerPwFile = ("$env:RUNNER_TEMP\owner.pw" -replace '\\', '/')
           $appPwFile = ("$env:RUNNER_TEMP\app.pw" -replace '\\', '/')
           $testTmpSlash = ($testTmp -replace '\\', '/')
+          $tasks = @()
+          # Spotless runs once, in the core group
+          if ($env:GROUP -eq 'core') { $tasks += 'spotlessCheck' }
+          foreach ($module in ($env:MODULES -split ' ')) { $tasks += ":${module}:check" }
           Get-CimInstance Win32_OperatingSystem | ForEach-Object {
-            Write-Host ("Before Phase 1: RAM free={0:N2}GB/{1:N2}GB VirtualFree={2:N2}GB" -f ($_.FreePhysicalMemory / 1MB), ($_.TotalVisibleMemorySize / 1MB), ($_.FreeVirtualMemory / 1MB))
-          }
-          Get-PSDrive C,D -ErrorAction SilentlyContinue | ForEach-Object {
-            Write-Host ("Drive {0}: free={1:N2}GB used={2:N2}GB" -f $_.Name, ($_.Free / 1GB), ($_.Used / 1GB))
+            Write-Host ("Before the checks: RAM free={0:N2}GB/{1:N2}GB VirtualFree={2:N2}GB" -f ($_.FreePhysicalMemory / 1MB), ($_.TotalVisibleMemorySize / 1MB), ($_.FreeVirtualMemory / 1MB))
           }
           .\gradlew.bat --no-daemon --parallel --max-workers=2 `
-            "-Pledger.test.forks=2" `
+            "-Pledger.test.forks=$env:FORKS" `
             "-Pledger.test.maxHeapSize=1g" `
             "-Pledger.test.jdbc-password-file=$ownerPwFile" `
             "-Pledger.test.app-password-file=$appPwFile" `
             "-Djava.io.tmpdir=$testTmpSlash" `
-            spotlessCheck `
-            :ledger-domain:check :ledger-attestation:check :ledger-files:check :ledger-seed:check `
-            :ledger-hook-client:check :ledger-test-adapter:check :ledger-arch-checks:check `
-            :ledger-database:check :ledger-application:check :ledger-mcp-server:check `
-            :ledger-migrate-1x:check
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Run Admin Web Browser Checks (Phase 1b)
-        shell: pwsh
-        run: |
-          $testTmp = "$env:RUNNER_TEMP\ledger-tmp"
-          New-Item -ItemType Directory -Force -Path $testTmp | Out-Null
-          $env:TEMP = $testTmp
-          $env:TMP = $testTmp
-          $ownerPwFile = ("$env:RUNNER_TEMP\owner.pw" -replace '\\', '/')
-          $appPwFile = ("$env:RUNNER_TEMP\app.pw" -replace '\\', '/')
-          $testTmpSlash = ($testTmp -replace '\\', '/')
-          Get-CimInstance Win32_OperatingSystem | ForEach-Object {
-            Write-Host ("Before Phase 1b: RAM free={0:N2}GB/{1:N2}GB VirtualFree={2:N2}GB" -f ($_.FreePhysicalMemory / 1MB), ($_.TotalVisibleMemorySize / 1MB), ($_.FreeVirtualMemory / 1MB))
-          }
-          Get-PSDrive C,D -ErrorAction SilentlyContinue | ForEach-Object {
-            Write-Host ("Drive {0}: free={1:N2}GB used={2:N2}GB" -f $_.Name, ($_.Free / 1GB), ($_.Used / 1GB))
-          }
-          .\gradlew.bat --no-daemon --no-parallel --max-workers=1 `
-            "-Pledger.test.forks=1" `
-            "-Pledger.test.maxHeapSize=1g" `
-            "-Pledger.test.jdbc-password-file=$ownerPwFile" `
-            "-Pledger.test.app-password-file=$appPwFile" `
-            "-Djava.io.tmpdir=$testTmpSlash" `
-            :ledger-admin-web:check
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-
-      - name: Run Client Hook, CLI, and Packaged System Checks (Phase 2)
-        shell: pwsh
-        run: |
-          $testTmp = "$env:RUNNER_TEMP\ledger-tmp"
-          New-Item -ItemType Directory -Force -Path $testTmp | Out-Null
-          $env:TEMP = $testTmp
-          $env:TMP = $testTmp
-          $ownerPwFile = ("$env:RUNNER_TEMP\owner.pw" -replace '\\', '/')
-          $appPwFile = ("$env:RUNNER_TEMP\app.pw" -replace '\\', '/')
-          $testTmpSlash = ($testTmp -replace '\\', '/')
-          Get-CimInstance Win32_OperatingSystem | ForEach-Object {
-            Write-Host ("Before Phase 2: RAM free={0:N2}GB/{1:N2}GB VirtualFree={2:N2}GB" -f ($_.FreePhysicalMemory / 1MB), ($_.TotalVisibleMemorySize / 1MB), ($_.FreeVirtualMemory / 1MB))
-          }
-          Get-PSDrive C,D -ErrorAction SilentlyContinue | ForEach-Object {
-            Write-Host ("Drive {0}: free={1:N2}GB used={2:N2}GB" -f $_.Name, ($_.Free / 1GB), ($_.Used / 1GB))
-          }
-          .\gradlew.bat --no-daemon --parallel --max-workers=2 `
-            "-Pledger.test.forks=2" `
-            "-Pledger.test.maxHeapSize=1g" `
-            "-Pledger.test.jdbc-password-file=$ownerPwFile" `
-            "-Pledger.test.app-password-file=$appPwFile" `
-            "-Djava.io.tmpdir=$testTmpSlash" `
-            :ledger-client-hook:check :ledger-cli:check :ledger-system-test:check
+            @tasks
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-CimInstance Win32_OperatingSystem | ForEach-Object {
-            Write-Host ("After Phase 2: RAM free={0:N2}GB/{1:N2}GB VirtualFree={2:N2}GB" -f ($_.FreePhysicalMemory / 1MB), ($_.TotalVisibleMemorySize / 1MB), ($_.FreeVirtualMemory / 1MB))
-          }
-          Get-PSDrive C,D -ErrorAction SilentlyContinue | ForEach-Object {
-            Write-Host ("Drive {0}: free={1:N2}GB used={2:N2}GB" -f $_.Name, ($_.Free / 1GB), ($_.Used / 1GB))
+            Write-Host ("After the checks: RAM free={0:N2}GB/{1:N2}GB VirtualFree={2:N2}GB" -f ($_.FreePhysicalMemory / 1MB), ($_.TotalVisibleMemorySize / 1MB), ($_.FreeVirtualMemory / 1MB))
           }
 
       - name: Upload JaCoCo execution data (Windows)
         if: inputs.coverage-artifacts || (github.event_name == 'pull_request' && !github.event.pull_request.draft && github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' && (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/')))
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: jacoco-exec-windows
+          name: jacoco-exec-windows-${{ matrix.group }}
           path: "**/build/jacoco/*.exec"
           retention-days: 1
           if-no-files-found: error
+
+  # The licenses of the dependencies do not depend on the operating system: they are checked once, on a runner of their own
+  # beside the groups. The license report plugin resolves the classpaths of every project from the root project. A parallel build
+  # refuses that and the configuration cache cannot hold it, so the report runs in a build of its own, off the path of the groups.
+  licenses:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    name: third-party licenses
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXUS_MIRROR_URL: ${{ secrets.NEXUS_MIRROR_URL }}
+      NEXUS_MIRROR_USER: ${{ secrets.NEXUS_MIRROR_USER }}
+      NEXUS_MIRROR_PASSWORD: ${{ secrets.NEXUS_MIRROR_PASSWORD }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - name: Validate the Gradle wrapper
+        uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+
+      - name: Set up JDK 25 (Temurin)
+        uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v5.0.0
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Configure Gradle Nexus mirror
+        shell: bash
+        run: bash .github/scripts/configure-nexus-gradle-mirror.sh
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+        with:
+          cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+
+      - name: Check Third-Party Dependency Licenses
+        run: |
+          ./gradlew --no-daemon --no-configuration-cache --no-parallel checkLicense
+
+  # The required checks of the protected branches: each passes when every group of its runner passed (the Linux one also needs
+  # the license check).
+  ubuntu:
+    if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    name: check (ubuntu-latest, JDK 25, PostgreSQL 18)
+    needs: [ubuntu-group, licenses]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every group to pass
+        env:
+          RESULT: ${{ needs.ubuntu-group.result }}
+          LICENSES: ${{ needs.licenses.result }}
+        run: |
+          echo "The groups ended: $RESULT; the license check ended: $LICENSES"
+          [[ "$RESULT" == "success" && "$LICENSES" == "success" ]]
+
+  windows:
+    if: always() && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
+    name: check (windows-latest, JDK 25, PostgreSQL 18)
+    needs: [windows-group]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every group to pass
+        env:
+          RESULT: ${{ needs.windows-group.result }}
+        run: |
+          echo "The groups ended: $RESULT"
+          [[ "$RESULT" == "success" ]]
 
   sonar:
     name: sonarqube (dual-OS aggregated coverage)
@@ -416,13 +458,15 @@ jobs:
       - name: Download Ubuntu JaCoCo execution data
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: jacoco-exec-ubuntu
+          pattern: jacoco-exec-ubuntu-*
+          merge-multiple: true
           path: build/jacoco-ci/ubuntu
 
       - name: Download Windows JaCoCo execution data
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: jacoco-exec-windows
+          pattern: jacoco-exec-windows-*
+          merge-multiple: true
           path: build/jacoco-ci/windows
 
       - name: Generate Dual-OS Aggregated JaCoCo Report

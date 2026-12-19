@@ -11,6 +11,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -68,30 +69,14 @@ class LabelsAndPasskeyUnitTest {
     @Test
     @DisplayName("ADM-LBL-01 Labels resolves every enum, history entity/state, locale fallback, and request code cache")
     void labelsCoversAllEnumAndCodeBranches() {
-        StaticMessageSource messages = new StaticMessageSource();
-        messages.addMessage("issue.status.OPEN", Locale.ENGLISH, "Open");
-        messages.addMessage("spec.status.DRAFT", Locale.ENGLISH, "Draft");
-        messages.addMessage("task.state.PLANNED", Locale.ENGLISH, "Planned");
-        messages.addMessage("criterion.state.NOT_MET", Locale.ENGLISH, "Not Met");
-        messages.addMessage("entity.issue", Locale.ENGLISH, "Issue");
-        messages.addMessage("history.op.CREATE", Locale.ENGLISH, "Created");
-        messages.addMessage("codes.group.ISSUE_SEVERITY", Locale.ENGLISH, "Severity");
-        messages.addMessage("codes.state.ACTIVE", Locale.ENGLISH, "Active");
-        messages.addMessage("deliverable.checkResult.passed", Locale.ENGLISH, "Passed");
-        messages.addMessage("grants.scope.issue", Locale.ENGLISH, "Issue Scope");
-        messages.addMessage("criteria.detail.archivedSource.BACKUP", Locale.ENGLISH, "from the backup");
+        StaticMessageSource messages = englishMessages();
 
         List<CodeView> sampleCodes = List.of(
                 new CodeView("PRIORITY", "P1", "긴급", "Urgent", null, null, 1, CodeState.ACTIVE, null),
                 new CodeView("PRIORITY", "P2", "높음", "", null, null, 2, CodeState.ACTIVE, null),
                 new CodeView("PRIORITY", "P3", "", "Low", null, null, 3, CodeState.ACTIVE, null),
                 new CodeView("PRIORITY", "P4", "", "", null, null, 4, CodeState.ACTIVE, null));
-        ChoiceLists choices = new ChoiceLists(null, null) {
-            @Override
-            public List<CodeView> allCodes() {
-                return sampleCodes;
-            }
-        };
+        ChoiceLists choices = choicesOf(sampleCodes);
         Labels labels = new Labels(messages, choices);
 
         LocaleContextHolder.setLocale(Locale.ENGLISH);
@@ -272,20 +257,12 @@ class LabelsAndPasskeyUnitTest {
     @Test
     @DisplayName("Labels localizes attribute formats, Y/N flags, code attributes, hosts, test frameworks, OAuth scopes, CI permissions, and audit operations in English and Korean")
     void labelsCoversCodeNamesHostsFrameworksOAuthCiAndAudit() {
-        ResourceBundleMessageSource bundle = new ResourceBundleMessageSource();
-        bundle.setBasename("messages/admin");
-        bundle.setDefaultEncoding("UTF-8");
-        bundle.setFallbackToSystemLocale(false);
+        ResourceBundleMessageSource bundle = adminMessages();
 
         List<CodeView> sampleCodes = List.of(
                 new CodeView("PROJECT_KIND", "SOFTWARE", "소프트웨어", "Software", null, null, 1, CodeState.ACTIVE, null),
                 new CodeView("PROJECT_KIND", "TRANSLATION", "번역", "Translation", null, null, 2, CodeState.ACTIVE, null));
-        ChoiceLists choices = new ChoiceLists(null, null) {
-            @Override
-            public List<CodeView> allCodes() {
-                return sampleCodes;
-            }
-        };
+        ChoiceLists choices = choicesOf(sampleCodes);
         Labels labels = new Labels(bundle, choices);
 
         ProjectAttrDef kindDef = new ProjectAttrDef("kind", "구분", "Kind", AttributeFormat.CODE,
@@ -417,7 +394,7 @@ class LabelsAndPasskeyUnitTest {
         }
     }
 
-    private static LedgerAdminProperties adminProps(List<String> allowedHosts, String rpId, List<String> origins) {
+    private static LedgerAdminProperties adminProps(List<String> allowedHosts, @Nullable String rpId, List<String> origins) {
         return new LedgerAdminProperties(
                 "admin-token-0123456789",
                 "agent-token-0123456789",
@@ -431,6 +408,42 @@ class LabelsAndPasskeyUnitTest {
                 SignInMethod.PASSKEY,
                 new LedgerAdminProperties.Passkey(rpId, origins, "Ledger admin"),
                 new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", "https://api.github.com",
-                        List.of("github.com"), Path.of("/tmp/update"), Duration.ofSeconds(10), "4.3.1"));
+                        List.of("github.com"), Path.of("/tmp/update"), Duration.ofSeconds(10), "4.3.1", null));
+    }
+
+    /** English messages for one value of each kind of label. */
+    private static StaticMessageSource englishMessages() {
+        StaticMessageSource messages = new StaticMessageSource();
+        messages.addMessage("issue.status.OPEN", Locale.ENGLISH, "Open");
+        messages.addMessage("spec.status.DRAFT", Locale.ENGLISH, "Draft");
+        messages.addMessage("task.state.PLANNED", Locale.ENGLISH, "Planned");
+        messages.addMessage("criterion.state.NOT_MET", Locale.ENGLISH, "Not Met");
+        messages.addMessage("entity.issue", Locale.ENGLISH, "Issue");
+        messages.addMessage("history.op.CREATE", Locale.ENGLISH, "Created");
+        messages.addMessage("codes.group.ISSUE_SEVERITY", Locale.ENGLISH, "Severity");
+        messages.addMessage("codes.state.ACTIVE", Locale.ENGLISH, "Active");
+        messages.addMessage("deliverable.checkResult.passed", Locale.ENGLISH, "Passed");
+        messages.addMessage("grants.scope.issue", Locale.ENGLISH, "Issue Scope");
+        messages.addMessage("criteria.detail.archivedSource.BACKUP", Locale.ENGLISH, "from the backup");
+        return messages;
+    }
+
+    /** Choice lists whose codes are {@code codes}. */
+    private static ChoiceLists choicesOf(List<CodeView> codes) {
+        return new ChoiceLists(null, null) {
+            @Override
+            public List<CodeView> allCodes() {
+                return codes;
+            }
+        };
+    }
+
+    /** The messages of the admin web, without the locale of the system as a fallback. */
+    private static ResourceBundleMessageSource adminMessages() {
+        ResourceBundleMessageSource bundle = new ResourceBundleMessageSource();
+        bundle.setBasename("messages/admin");
+        bundle.setDefaultEncoding("UTF-8");
+        bundle.setFallbackToSystemLocale(false);
+        return bundle;
     }
 }

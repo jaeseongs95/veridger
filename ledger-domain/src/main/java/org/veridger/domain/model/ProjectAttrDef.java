@@ -53,7 +53,7 @@ public record ProjectAttrDef(String name, String nameKo, String nameEn, Attribut
         nameKo = TextRule.ATTRIBUTE_NAME.required("name_ko", nameKo);
         nameEn = nameEn == null || nameEn.isBlank() ? nameKo : TextRule.ATTRIBUTE_NAME.required("name_en", nameEn);
         Objects.requireNonNull(type, "type");
-        if ((type == AttributeFormat.CODE) != (codeGroup != null)) {
+        if ((type == AttributeFormat.CODE) == (codeGroup == null)) {
             throw ValidationException.invalid("code_group", ValidationReason.EXISTS_ONLY_FOR, AttributeFormat.CODE.name());
         }
         if (multi && type != AttributeFormat.CODE) {
@@ -100,7 +100,7 @@ public record ProjectAttrDef(String name, String nameKo, String nameEn, Attribut
     }
 
     /** Whether one of its codes is marked main. */
-    public boolean main() {
+    public boolean marksMainCode() {
         return mainUse == 1;
     }
 

@@ -2,6 +2,7 @@
 
 package org.veridger.cli;
 
+import org.jspecify.annotations.NonNull;
 import org.springframework.boot.ExitCodeExceptionMapper;
 import org.springframework.stereotype.Component;
 
@@ -16,7 +17,7 @@ public class CliExitCodeMapper implements ExitCodeExceptionMapper {
     }
 
     @Override
-    public int getExitCode(Throwable exception) {
+    public int getExitCode(@NonNull Throwable exception) {
         for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
             if (cause instanceof CliException refusal) {
                 return translator.translate(refusal).status().code();

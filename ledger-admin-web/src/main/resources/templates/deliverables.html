@@ -1,6 +1,19 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(#{deliverables.title})}"></head>
+<!--/*@thymesVar id="attachmentChoices" type="java.util.List<java.lang.String>"*/-->
+<!--/*@thymesVar id="checks" type="java.util.List<java.lang.String>"*/-->
+<!--/*@thymesVar id="choice" type="org.veridger.application.admin.ChoiceLists.ProjectChoice"*/-->
+<!--/*@thymesVar id="filter" type="org.veridger.admin.console.DeliverablesController.DeliverableFilter"*/-->
+<!--/*@thymesVar id="hasFilters" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="kinds" type="java.util.List<org.veridger.application.read.CatalogService.CodeView>"*/-->
+<!--/*@thymesVar id="listHref" type="java.lang.String"*/-->
+<!--/*@thymesVar id="page" type="org.veridger.application.read.Page<org.veridger.application.read.DeliverableService.DeliverableItem>"*/-->
+<!--/*@thymesVar id="paging" type="org.veridger.admin.console.Paging"*/-->
+<!--/*@thymesVar id="projectNames" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
+<!--/*@thymesVar id="resetHref" type="java.lang.String"*/-->
+<!--/*@thymesVar id="sizes" type="java.util.List<java.lang.Integer>"*/-->
+<!--/*@thymesVar id="targets" type="java.util.List<java.lang.String>"*/-->
+<head th:replace="~{fragments :: head(#{deliverables.title})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('deliverables')}"></th:block>
 <main id="main" class="record-page">
@@ -19,10 +32,10 @@
           <option value="" th:text="#{common.allProjects}">All projects</option>
           <option th:if="${filter.project() != null and !filter.project().isBlank() and !choice.listed()}"
                   th:value="${filter.project()}"
-                  th:text="${choice.selectedInactive()} ? |${choice.selectedLabel()} (#{projects.inactive})| : ${projectNames.getOrDefault(filter.project(), choice.selectedLabel())}"
+                  th:text="${choice.selectedInactive()} ? (${choice.selectedLabel()} + ' (' + #{projects.inactive} + ')') : ${projectNames.getOrDefault(filter.project(), choice.selectedLabel())}"
                   selected>p1</option>
           <option th:each="p : ${choice.projects()}" th:value="${p.id()}"
-                  th:text="${p.defaultProject()} ? |${p.displayName()} (#{overview.defaultTag})| : ${p.displayName()}"
+                  th:text="${p.defaultProject()} ? (${p.displayName()} + ' (' + #{overview.defaultTag} + ')') : ${p.displayName()}"
                   th:selected="${p.id() == filter.project()}">p1</option>
         </select>
       </div>
@@ -81,7 +94,7 @@
     </div>
   </form>
 
-  <p th:replace="~{fragments :: listTotals(${page})}"></p>
+  <p th:replace="~{fragments :: listTotals(page=${page})}"></p>
   <div th:if="${!#lists.isEmpty(page.items())}" class="table-wrap results-table" role="region" tabindex="0" th:attr="aria-label=#{deliverables.title}">
     <table class="deliverables-table adaptive-table" role="table">
       <caption class="sr-only" th:text="#{deliverables.title}">Deliverables</caption>
@@ -100,6 +113,7 @@
       <tbody role="rowgroup">
         <tr th:each="d : ${page.items()}" th:attr="data-deliverable-id=${d.id()}" role="row"
             th:with="detailHref=@{/deliverables/{id}(id=${d.id()}, from=${listHref})}, targetHref=${@links.historyItemHref(d.target(), d.targetId())}">
+          <!--/*@thymesVar id="d" type="org.veridger.application.read.DeliverableService.DeliverableItem"*/-->
           <td class="cell-deliverable-target col-p1" role="cell">
             <span class="cell-label" th:text="#{deliverables.target}">Target</span>
             <span>
@@ -164,7 +178,7 @@
     </table>
   </div>
   <th:block th:if="${#lists.isEmpty(page.items())}"><th:block th:replace="~{fragments :: emptyState(${hasFilters}, ${resetHref})}"></th:block></th:block>
-  <nav th:replace="~{fragments :: pager(${paging})}"></nav>
+  <nav th:replace="~{fragments :: pager(pages=${paging})}"></nav>
 
   <dialog id="modal-history-attachment" class="modal-dialog modal-dialog-wide"
           aria-labelledby="history-attachment-title"

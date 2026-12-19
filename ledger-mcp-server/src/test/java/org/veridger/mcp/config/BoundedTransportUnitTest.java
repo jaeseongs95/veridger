@@ -5,7 +5,6 @@ package org.veridger.mcp.config;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.server.McpServer;
 import io.modelcontextprotocol.server.McpServerFeatures.SyncToolSpecification;
 import io.modelcontextprotocol.server.McpSyncServer;
@@ -45,6 +44,7 @@ import tools.jackson.databind.json.JsonMapper;
  */
 class BoundedTransportUnitTest {
 
+    private final TransportFixture fixture = new TransportFixture(JsonMapper.builder().build());
     private BoundedStreamableServerTransportProvider transport;
 
     @AfterEach
@@ -66,11 +66,9 @@ class BoundedTransportUnitTest {
     @Test
     @DisplayName("TRN-01 constructor rejects non-positive maxSessions and computeSweepInterval clamps to [50ms, 60s]")
     void constructorValidationAndSweepIntervalClamping() {
-        JacksonMcpJsonMapper mapper = new JacksonMcpJsonMapper(JsonMapper.builder().build());
         Clock clock = Clock.fixed(Instant.parse("2026-11-27T00:00:00Z"), ZoneOffset.UTC);
 
-        assertThatThrownBy(() -> new BoundedStreamableServerTransportProvider(
-                mapper, "/mcp", false, null, Duration.ofSeconds(30), 0L, clock))
+        assertThatThrownBy(() -> fixture.create("/mcp", false, null, Duration.ofSeconds(30), 0L, clock))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("positive");
 
@@ -85,10 +83,8 @@ class BoundedTransportUnitTest {
     @Test
     @DisplayName("TRN-02 GET/POST/DELETE validate Accept, session IDs, disallowDelete, JSON-RPC parsing, and shutdown 503")
     void handlerErrorAndLifecycleBranches() throws Exception {
-        JacksonMcpJsonMapper mapper = new JacksonMcpJsonMapper(JsonMapper.builder().build());
         Clock clock = Clock.fixed(Instant.parse("2026-11-27T00:00:00Z"), ZoneOffset.UTC);
-        transport = new BoundedStreamableServerTransportProvider(
-                mapper, "/mcp", false, null, Duration.ofSeconds(30), 2L, clock);
+        transport = fixture.create("/mcp", false, null, Duration.ofSeconds(30), 2L, clock);
 
         assertThat(transport.protocolVersions()).hasSize(4);
         assertThat(transport.activeSessionCount()).isZero();
@@ -154,8 +150,8 @@ class BoundedTransportUnitTest {
         assertThat(dispatch(transport, delNoSession).statusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
 
         // disallowDelete=true -> DELETE returns 405
-        BoundedStreamableServerTransportProvider noDelete = new BoundedStreamableServerTransportProvider(
-                mapper, "/mcp", true, null, Duration.ofSeconds(30), 2L, clock);
+        BoundedStreamableServerTransportProvider noDelete = fixture.create("/mcp", true, null,
+                Duration.ofSeconds(30), 2L, clock);
         try {
             assertThat(dispatch(noDelete, delNoSession).statusCode()).isEqualTo(HttpStatus.METHOD_NOT_ALLOWED);
         } finally {
@@ -167,10 +163,9 @@ class BoundedTransportUnitTest {
     @DisplayName("TRN-03 full session lifecycle: init, cap 503, parse error, factory failures, notifications, responses, SSE requests, eviction, delete, and shutdown")
     void fullSessionLifecycleAndFailurePaths() throws Exception {
         JsonMapper rawMapper = JsonMapper.builder().build();
-        JacksonMcpJsonMapper mapper = new JacksonMcpJsonMapper(rawMapper);
         AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-11-27T00:00:00Z"));
-        transport = new BoundedStreamableServerTransportProvider(
-                mapper, "/mcp", false, Duration.ofSeconds(5), Duration.ofSeconds(30), 2L, mutableClock(now));
+        transport = fixture.create("/mcp", false, Duration.ofSeconds(5), Duration.ofSeconds(30), 2L,
+                mutableClock(now));
 
         // Invalid JSON body -> 400 PARSE_ERROR
         MockHttpServletRequest badJson = postRequest("{not-valid-json", null);
@@ -288,10 +283,8 @@ class BoundedTransportUnitTest {
     @DisplayName("TRN-04: full capacity reclaims disconnected sessions and preserves in-flight requests and open streams")
     void admitsNewSessionByReclaimingOnlyIdleDisconnectedSession() throws Exception {
         JsonMapper rawMapper = JsonMapper.builder().build();
-        JacksonMcpJsonMapper mapper = new JacksonMcpJsonMapper(rawMapper);
         AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-11-27T00:00:00Z"));
-        transport = new BoundedStreamableServerTransportProvider(
-                mapper, "/mcp", false, null, Duration.ofMinutes(30), 3L, mutableClock(now));
+        transport = fixture.create("/mcp", false, null, Duration.ofMinutes(30), 3L, mutableClock(now));
         CountDownLatch inFlightStarted = new CountDownLatch(1);
         CountDownLatch releaseInFlight = new CountDownLatch(1);
         McpSchema.Tool holdTool = McpSchema.Tool.builder("hold",

@@ -16,19 +16,14 @@ import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.write.WriteResult.TestCaseSaveResult;
-import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestRunRepository;
-import org.veridger.database.repository.TestWaiverRepository;
-import org.veridger.domain.error.TransitionCode;
-import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
-import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Evidence;
 import org.veridger.domain.value.MilestoneIds;
@@ -36,7 +31,6 @@ import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Reason;
-import org.veridger.domain.value.TestCaseId;
 
 /**
  * Owner console mutations for project-owned test cases and their multi-milestone links: single creation/editing,
@@ -56,19 +50,12 @@ public class ConsoleTestCaseOperation {
     public record CreateCaseCommand(String projectId, String kind, String title, String purpose, String preconditions,
             String steps, String expectedResult, String priority, String testRef, String framework, String sourcePath,
             String tagsCsv, List<String> milestoneIds, String operationKey) {
-
-        public CreateCaseCommand(String projectId, String kind, String title, String purpose, String preconditions,
-                String steps, String expectedResult, String priority, String testRef, String framework,
-                String sourcePath, String tagsCsv, List<String> milestoneIds) {
-            this(projectId, kind, title, purpose, preconditions, steps, expectedResult, priority, testRef, framework,
-                    sourcePath, tagsCsv, milestoneIds, null);
-        }
     }
 
     /** Input for editing a test case from {@code /tests/{id}}. */
     public record EditCaseCommand(String projectId, String id, Long expectedVersion, String title, String purpose,
             String preconditions, String steps, String expectedResult, String priority, String testRef, String framework,
-            String sourcePath, String tagsCsv, String state, String reason) {
+            String sourcePath, String tagsCsv, String state, String reason, String operationKey) {
     }
 
     /** Outcome of a bulk link or carry-over action. */
@@ -79,28 +66,24 @@ public class ConsoleTestCaseOperation {
     private final TestCaseSaveOperation saveOp;
     private final LinkOperation linkOp;
     private final TestMilestones testMilestones;
-    private final MilestoneRepository milestoneRepo;
     private final TestCaseRepository caseRepo;
     private final TestRunRepository runs;
-    private final TestWaiverRepository waivers;
     private final TestMilestonePin milestonePin;
     private final TestScopes scopes;
     private final TestStandings standings;
     private final HistoryWriter history;
     private final Clock clock;
 
-    public ConsoleTestCaseOperation(Rows rows, TestCaseSaveOperation saveOp, LinkOperation linkOp,
-            TestMilestones testMilestones, MilestoneRepository milestoneRepo, TestCaseRepository caseRepo,
-            TestRunRepository runs, TestWaiverRepository waivers, TestMilestonePin milestonePin, TestScopes scopes,
+    ConsoleTestCaseOperation(Rows rows, TestCaseSaveOperation saveOp, LinkOperation linkOp,
+            TestMilestones testMilestones, TestCaseRepository caseRepo,
+            TestRunRepository runs, TestMilestonePin milestonePin, TestScopes scopes,
             TestStandings standings, HistoryWriter history, Clock clock) {
         this.rows = rows;
         this.saveOp = saveOp;
         this.linkOp = linkOp;
         this.testMilestones = testMilestones;
-        this.milestoneRepo = milestoneRepo;
         this.caseRepo = caseRepo;
         this.runs = runs;
-        this.waivers = waivers;
         this.milestonePin = milestonePin;
         this.scopes = scopes;
         this.standings = standings;
@@ -116,9 +99,7 @@ public class ConsoleTestCaseOperation {
         List<String> msIds = cmd.milestoneIds() == null ? List.of()
                 : cmd.milestoneIds().stream().filter(s -> s != null && !s.isBlank()).map(String::strip).distinct()
                         .toList();
-        String opKey = cmd.operationKey() != null && !cmd.operationKey().isBlank()
-                ? cmd.operationKey().strip() : UUID.randomUUID().toString();
-        return saveOp.runAsConsole(new TestCaseSaveCommand(opKey, cmd.projectId(), null, null,
+        return saveOp.runAsConsole(new TestCaseSaveCommand(cmd.operationKey(), cmd.projectId(), null, null,
                 cmd.kind(), cmd.title(), cmd.purpose(), blankToNull(cmd.preconditions()), blankToNull(cmd.steps()),
                 blankToNull(cmd.expectedResult()), blankToNull(cmd.priority()), blankToNull(cmd.testRef()),
                 blankToNull(cmd.framework()), blankToNull(cmd.sourcePath()), tags.isEmpty() ? null : tags, null,
@@ -131,7 +112,7 @@ public class ConsoleTestCaseOperation {
         Objects.requireNonNull(cmd);
         String reason = cmd.reason() == null || cmd.reason().isBlank() ? REASON_EDIT : cmd.reason().strip();
         List<String> tags = cmd.tagsCsv() == null ? List.of() : splitTags(cmd.tagsCsv());
-        return saveOp.runAsConsole(new TestCaseSaveCommand(UUID.randomUUID().toString(), cmd.projectId(), cmd.id(),
+        return saveOp.runAsConsole(new TestCaseSaveCommand(cmd.operationKey(), cmd.projectId(), cmd.id(),
                 cmd.expectedVersion(), null, cmd.title(), cmd.purpose(),
                 cmd.preconditions() == null ? "" : cmd.preconditions(),
                 cmd.steps() == null ? "" : cmd.steps(),
@@ -144,9 +125,10 @@ public class ConsoleTestCaseOperation {
     }
 
     /** Links or unlinks a single case and milestone from the owner console via {@link LinkOperation#runAsConsole}. */
-    public void changeMilestoneLink(OwnerIdentity owner, String rawCaseId, String rawMilestoneId, boolean remove) {
+    public void changeMilestoneLink(OwnerIdentity owner, String rawCaseId, String rawMilestoneId, boolean remove,
+            String operationKey) {
         Objects.requireNonNull(owner);
-        linkOp.runAsConsole(owner, new LinkCommand(UUID.randomUUID().toString(), "test_case_milestone",
+        linkOp.runAsConsole(owner, new LinkCommand(operationKey, "test_case_milestone",
                 rawCaseId == null ? null : rawCaseId.strip(),
                 rawMilestoneId == null ? null : rawMilestoneId.strip(),
                 REASON_LINK, remove));

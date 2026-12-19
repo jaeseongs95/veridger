@@ -3,7 +3,6 @@
 package org.veridger.application.write;
 
 import java.util.Objects;
-import java.util.UUID;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.write.ConsoleTestCaseOperation.BulkLinkResult;
@@ -35,8 +34,7 @@ public class ConsoleTestService {
             Long expectedVersion, String reason) {
         Objects.requireNonNull(owner);
         requireDecisionInputs(decision, reason);
-        String key = keyOf(operationKey);
-        return review.runAsConsole(new TransitionCommand(key, TestReviewOperation.WAIVER, waiverId, expectedVersion,
+        return review.runAsConsole(new TransitionCommand(operationKey, TestReviewOperation.WAIVER, waiverId, expectedVersion,
                 decision, reason, ConsoleTransitionService.EVIDENCE_PREFIX + owner.value(), null, null, null));
     }
 
@@ -51,8 +49,9 @@ public class ConsoleTestService {
     }
 
     /** Links or unlinks a test case and a milestone. */
-    public void changeCaseMilestone(OwnerIdentity owner, String caseId, String milestoneId, boolean remove) {
-        cases.changeMilestoneLink(owner, caseId, milestoneId, remove);
+    public void changeCaseMilestone(OwnerIdentity owner, String caseId, String milestoneId, boolean remove,
+            String operationKey) {
+        cases.changeMilestoneLink(owner, caseId, milestoneId, remove, operationKey);
     }
 
     /** Links all active test cases of a project to an active milestone. */
@@ -73,9 +72,5 @@ public class ConsoleTestService {
         if (reason == null || reason.isBlank()) {
             throw ValidationException.invalid("reason", ValidationReason.REQUIRED);
         }
-    }
-
-    private static String keyOf(String operationKey) {
-        return operationKey == null || operationKey.isBlank() ? UUID.randomUUID().toString() : operationKey;
     }
 }

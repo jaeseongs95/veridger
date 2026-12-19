@@ -56,6 +56,11 @@ class HookClientFallbackAndRuntimeBoundaryTest {
             public void sleep(long millis) throws InterruptedException {
                 throw new InterruptedException("stop backoff");
             }
+
+            @Override
+            public java.io.Closeable awaitLock(Path file, long millis) {
+                throw new AssertionError("the prune of other builds takes no lock");
+            }
         };
         ResidentRuntime runtime = new ResidentRuntime(
                 fs.wrap(home), new OwnerOnlyFiles(new FileProtection.Unprotected()), interruptingTicker, 500L);

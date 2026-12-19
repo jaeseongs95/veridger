@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(#{nav.rule-sets})}"></head>
+<!--/*@thymesVar id="createSetForm" type="org.veridger.application.admin.WorkRuleScreens.CreateSetForm"*/-->
+<!--/*@thymesVar id="sharedSets" type="java.util.List<org.veridger.application.workrule.WorkRuleModels.RuleSetView>"*/-->
+<head th:replace="~{fragments :: head(#{nav.rule-sets})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('rule-sets')}"></th:block>
 <main id="main" class="record-page">

@@ -4,11 +4,13 @@ package org.veridger.application.validation;
 
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.Validator;
+import java.io.Serial;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
 import org.aopalliance.aop.Advice;
 import org.aopalliance.intercept.MethodInterceptor;
+import org.jspecify.annotations.NullMarked;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -49,8 +51,10 @@ public class LedgerValidationConfiguration {
     }
 
     /** The post processor of Spring's method validation whose advice raises the domain's failure. */
+    @NullMarked
     static final class TranslatingPostProcessor extends MethodValidationPostProcessor {
 
+        @Serial
         private static final long serialVersionUID = 1L;
 
         private final transient List<MethodValidationExcludeFilter> excludeFilters;

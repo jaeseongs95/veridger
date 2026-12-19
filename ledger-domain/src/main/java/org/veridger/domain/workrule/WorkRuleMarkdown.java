@@ -10,6 +10,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.regex.Pattern;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
@@ -60,6 +61,22 @@ public final class WorkRuleMarkdown {
         throw ValidationException.invalid("lang", ValidationReason.UNKNOWN_VALUE, trimmed);
     }
 
+    /** A heading of the levels that give this document its structure (the document, a set, a rule): one to three {@code #}. */
+    private static final Pattern STRUCTURE_HEADING = Pattern.compile("(?m)^( {0,3})(#{1,3})(?=[ \\t]|$)");
+
+    /** A title on one line: a title stored before titles had to be one line keeps its line breaks out of the heading. */
+    private static String oneLine(String title) {
+        return WorkRuleText.normalize(title).replace('\n', ' ');
+    }
+
+    /**
+     * The body with its headings of the structure levels escaped ({@code \\#}), so that a body cannot start a rule, a set or a
+     * document of its own in the rendered text; deeper headings stay headings.
+     */
+    static String withoutStructureHeadings(String body) {
+        return STRUCTURE_HEADING.matcher(body).replaceAll("$1\\\\$2");
+    }
+
     /** Renders the effective rules snapshot to deterministic Markdown text (LF, single trailing newline). */
     public static String render(Snapshot snapshot, String lang) {
         String resolvedLang = parseLang(lang);
@@ -96,7 +113,7 @@ public final class WorkRuleMarkdown {
             }
             out.append('\n');
             out.append("### ").append(rule.ruleId()).append(" (v").append(rule.verNo()).append("): ")
-                    .append(rule.title()).append('\n');
+                    .append(oneLine(rule.title())).append('\n');
             out.append('\n');
             out.append("- ").append(ko ? "강도" : "Level").append(": `").append(rule.level().name()).append("`\n");
             out.append("- ").append(ko ? "시점" : "Phases").append(": `")
@@ -111,7 +128,7 @@ public final class WorkRuleMarkdown {
                         .append(rule.overridesRuleId()).append("`\n");
             }
             out.append('\n');
-            out.append(WorkRuleText.normalize(rule.body())).append('\n');
+            out.append(withoutStructureHeadings(WorkRuleText.normalize(rule.body()))).append('\n');
             if (rule.sourceQuote() != null) {
                 out.append('\n');
                 out.append(ko ? "#### 출처 인용\n\n" : "#### Source Quote\n\n");

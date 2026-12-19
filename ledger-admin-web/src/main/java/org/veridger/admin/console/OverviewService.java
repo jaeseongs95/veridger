@@ -12,6 +12,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ChoiceLists;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.PageModel;
@@ -30,7 +31,6 @@ import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.MilestoneReadinessState;
 import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Service;
@@ -91,7 +91,7 @@ public class OverviewService {
     public record BoundedTotal(int count, boolean atLeast) {
     }
 
-    public record Overview(McpStatus mcp, List<ProjectView> projects, String project, Stats stats,
+    public record Overview(McpStatus mcp, List<ProjectView> projects, @Nullable String project, Stats stats,
             List<AttentionCount> attentionCounts, List<AttentionService.Item> attention, boolean moreAttention) {
     }
 
@@ -113,8 +113,8 @@ public class OverviewService {
     }
 
     /** Inline attention drilldown payload for {@code GET /api/overview/attention}. */
-    public record AttentionDrilldown(String project, String kind, String kindLabel, List<AttentionRow> items,
-            boolean truncated, String allHref) {
+    public record AttentionDrilldown(@Nullable String project, @Nullable String kind, @Nullable String kindLabel,
+            List<AttentionRow> items, boolean truncated, @Nullable String allHref) {
     }
 
     private final McpHealthClient mcp;
@@ -129,38 +129,27 @@ public class OverviewService {
     private final MessageSource messages;
 
     public OverviewService(McpHealthClient mcp, ChoiceLists choices, MilestoneService milestones, StatsService stats,
-            AttentionService attention) {
-        this(mcp, choices, milestones, stats, attention, null, null, new Links(), null, null);
-    }
-
-    public OverviewService(McpHealthClient mcp, ChoiceLists choices, MilestoneService milestones, StatsService stats,
-            AttentionService attention, PageSessions pageSessions) {
-        this(mcp, choices, milestones, stats, attention, pageSessions, null, new Links(), null, null);
-    }
-
-    @Autowired
-    public OverviewService(McpHealthClient mcp, ChoiceLists choices, MilestoneService milestones, StatsService stats,
             AttentionService attention, PageSessions pageSessions, Labels labels, Links links,
             SessionNames sessionNames, MessageSource messages) {
-        this.mcp = mcp;
-        this.choices = choices;
-        this.milestones = milestones;
-        this.stats = stats;
-        this.attention = attention;
-        this.pageSessions = pageSessions;
-        this.labels = labels;
-        this.links = links;
-        this.sessionNames = sessionNames;
-        this.messages = messages;
+        this.mcp = Objects.requireNonNull(mcp, "mcp");
+        this.choices = Objects.requireNonNull(choices, "choices");
+        this.milestones = Objects.requireNonNull(milestones, "milestones");
+        this.stats = Objects.requireNonNull(stats, "stats");
+        this.attention = Objects.requireNonNull(attention, "attention");
+        this.pageSessions = Objects.requireNonNull(pageSessions, "pageSessions");
+        this.labels = Objects.requireNonNull(labels, "labels");
+        this.links = Objects.requireNonNull(links, "links");
+        this.sessionNames = Objects.requireNonNull(sessionNames, "sessionNames");
+        this.messages = Objects.requireNonNull(messages, "messages");
     }
 
     /** The overview of a project, or of the whole ledger when {@code project} is blank or {@link #ALL_PROJECTS}. */
-    public Overview overview(String project) {
+    public Overview overview(@Nullable String project) {
         String scope = normalizeScope(project);
         return buildOverview(scope, choices.orderedProjects(), true);
     }
 
-    private Overview buildOverview(String scope, List<ProjectView> orderedProjects, boolean loadDefaultQueue) {
+    private Overview buildOverview(@Nullable String scope, List<ProjectView> orderedProjects, boolean loadDefaultQueue) {
         Stats currentStats = stats.stats(new StatsQuery(scope, null));
         Map<AttentionKind, AttentionService.BoundedCount> queriedCounts = attention.counts(scope, COUNTED,
                 QUERIED_ATTENTION_KINDS);
@@ -195,7 +184,7 @@ public class OverviewService {
                 first.items(), first.truncated());
     }
 
-    private static String normalizeScope(String project) {
+    private static @Nullable String normalizeScope(@Nullable String project) {
         return StringUtils.hasText(project) && !ALL_PROJECTS.equals(project) ? project : null;
     }
 
@@ -204,22 +193,10 @@ public class OverviewService {
     }
 
     /**
-     * The model of the overview page: the cockpit, the overview beside it, the display names of the projects and, for one project, the
-     * readiness of its versions.
-     */
-    public Map<String, Object> pageModel(String project) {
-        List<ProjectView> ordered = choices.orderedProjects();
-        String defaultProjectId = defaultProjectIdOf(ordered);
-        String resolvedProject = resolveConsoleProject(project, defaultProjectId);
-        return buildPageAttributes(buildConsoleOverview(resolvedProject, ordered, null), null, resolvedProject,
-                defaultProjectId);
-    }
-
-    /**
      * The model and scoped page sessions of the overview page so {@link SessionNames} never loads every session in the
      * ledger when rendering {@code overview.html}.
      */
-    public PageModel page(String project) {
+    public PageModel page(@Nullable String project) {
         return page(project, null);
     }
 
@@ -227,15 +204,14 @@ public class OverviewService {
      * Overview page with optional inline {@code attentionKind} filter (also serves as the no-JS fallback when an
      * attention chip is clicked).
      */
-    public PageModel page(String project, String attentionKind) {
+    public PageModel page(@Nullable String project, @Nullable String attentionKind) {
         List<ProjectView> ordered = choices.orderedProjects();
         String defaultProjectId = defaultProjectIdOf(ordered);
         String resolvedProject = resolveConsoleProject(project, defaultProjectId);
         AttentionKind selectedKind = parseAttentionKind(attentionKind);
         ConsoleOverview effective = buildConsoleOverview(resolvedProject, ordered, selectedKind);
-        Map<String, Object> model = buildPageAttributes(effective, selectedKind, resolvedProject, defaultProjectId);
-        List<LedgerSession> sessions = pageSessions == null ? null
-                : pageSessions.of(effective.attentionItems().stream().map(AttentionService.HydratedItem::owner));
+        Map<String, @Nullable Object> model = buildPageAttributes(effective, selectedKind, resolvedProject, defaultProjectId);
+        List<LedgerSession> sessions = pageSessions.of(effective.attentionItems().stream().map(AttentionService.HydratedItem::owner));
         return new PageModel(model, sessions);
     }
 
@@ -244,7 +220,7 @@ public class OverviewService {
      * attention queue; when {@code kind} names an {@link AttentionKind}, returns up to {@value #DRILLDOWN_LIMIT} rows of
      * that kind without navigating away from the overview.
      */
-    public AttentionDrilldown attentionDrilldown(String project, String kind) {
+    public AttentionDrilldown attentionDrilldown(@Nullable String project, @Nullable String kind) {
         List<ProjectView> ordered = choices.orderedProjects();
         String scope = resolveConsoleProject(project, defaultProjectIdOf(ordered));
         AttentionKind parsed = parseAttentionKind(kind);
@@ -253,36 +229,32 @@ public class OverviewService {
                 new AttentionQuery(scope, parsed == null ? null : parsed.name(), limit, null));
         List<AttentionService.HydratedItem> hydrated = attention.hydrate(page.items());
         Map<String, String> names = projectNames(ordered);
-        if (sessionNames != null && pageSessions != null) {
-            sessionNames.use(pageSessions.of(hydrated.stream().map(AttentionService.HydratedItem::owner)));
-        }
+        sessionNames.use(pageSessions.of(hydrated.stream().map(AttentionService.HydratedItem::owner)));
         Locale locale = LocaleContextHolder.getLocale();
-        String none = messages == null ? "—" : messages.getMessage("common.noneValue", null, "—", locale);
+        String none = message("common.noneValue", "—", locale);
         List<AttentionRow> rows = new ArrayList<>(hydrated.size());
         for (AttentionService.HydratedItem item : hydrated) {
-            String kLabel = messages == null ? item.kind()
-                    : messages.getMessage("attention." + item.kind(), null, item.kind(), locale);
-            String eLabel = labels == null ? item.entity() : labels.entity(item.entity());
-            String href = links == null ? "" : Objects.toString(links.historyItemHref(item.entity(), item.id()), "");
-            String owner = item.owner() == null ? none
-                    : (sessionNames == null ? item.owner() : sessionNames.label(item.owner()));
+            String kLabel = message("attention." + item.kind(), item.kind(), locale);
+            String eLabel = labels.entity(item.entity());
+            String href = Objects.toString(links.historyItemHref(item.entity(), item.id()), "");
+            String owner = item.owner() == null ? none : sessionNames.label(item.owner());
             String updatedIso = item.updatedAt() == null ? "" : item.updatedAt().toString();
             String projName = names.getOrDefault(item.projectId(), item.projectId());
             rows.add(new AttentionRow(item.kind(), kLabel, item.entity(), eLabel, item.id(), href,
                     item.title(), owner, updatedIso, item.projectId(), projName));
         }
-        String kindLabel = parsed == null ? null
-                : (messages == null ? parsed.name()
-                        : messages.getMessage("attention." + parsed.name(), null, parsed.name(), locale));
-        String allHref = parsed == null || links == null ? null : links.attentionHref(scope, parsed);
+        String kindLabel = parsed == null ? null : message("attention." + parsed.name(), parsed.name(), locale);
+        String allHref = parsed == null ? null : links.attentionHref(scope, parsed);
         return new AttentionDrilldown(scope, parsed == null ? null : parsed.name(), kindLabel, rows,
                 page.truncated(), allHref);
     }
 
-    private static String defaultProjectIdOf(List<ProjectView> orderedProjects) {
-        if (orderedProjects == null) {
-            return null;
-        }
+    /** The text of {@code code}, or {@code fallback} when the bundles have none. */
+    private String message(String code, String fallback, Locale locale) {
+        return Objects.requireNonNullElse(messages.getMessage(code, null, fallback, locale), fallback);
+    }
+
+    private static @Nullable String defaultProjectIdOf(List<ProjectView> orderedProjects) {
         for (ProjectView project : orderedProjects) {
             if (project.active() && project.defaultProject()) {
                 return project.id();
@@ -291,7 +263,7 @@ public class OverviewService {
         return null;
     }
 
-    private static String resolveConsoleProject(String requested, String defaultProjectId) {
+    private static @Nullable String resolveConsoleProject(@Nullable String requested, @Nullable String defaultProjectId) {
         if (ALL_PROJECTS.equals(requested)) {
             return null;
         }
@@ -301,7 +273,7 @@ public class OverviewService {
         return defaultProjectId;
     }
 
-    private static AttentionKind parseAttentionKind(String raw) {
+    private static @Nullable AttentionKind parseAttentionKind(@Nullable String raw) {
         if (!StringUtils.hasText(raw)) {
             return null;
         }
@@ -314,16 +286,16 @@ public class OverviewService {
         return null;
     }
 
-    private Map<String, Object> buildPageAttributes(ConsoleOverview console, AttentionKind selectedKind,
-            String resolvedProject, String defaultProjectId) {
-        Map<String, Object> model = new LinkedHashMap<>();
+    private Map<String, @Nullable Object> buildPageAttributes(ConsoleOverview console, @Nullable AttentionKind selectedKind,
+            @Nullable String resolvedProject, @Nullable String defaultProjectId) {
+        Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("console", console);
         model.put("overview", console.base());
         model.put("projectNames", projectNames(console.base().projects()));
         model.put("allProjectsToken", ALL_PROJECTS);
         model.put("defaultProjectId", defaultProjectId);
         model.put("selectedAttentionKind", selectedKind == null ? null : selectedKind.name());
-        model.put("selectedAttentionAllHref", selectedKind == null || links == null ? null
+        model.put("selectedAttentionAllHref", selectedKind == null ? null
                 : links.attentionHref(resolvedProject, selectedKind));
         String scope = console.base().project();
         List<MilestoneService.Readiness> sorted = scope == null ? List.of()
@@ -358,13 +330,8 @@ public class OverviewService {
         return names;
     }
 
-    /** Enriched cockpit model for {@code GET /}, hydrating the shown attention rows and computing live action tiles. */
-    public ConsoleOverview consoleOverview(String project) {
-        return buildConsoleOverview(normalizeScope(project), choices.orderedProjects(), null);
-    }
-
-    private ConsoleOverview buildConsoleOverview(String scope, List<ProjectView> orderedProjects,
-            AttentionKind selectedKind) {
+    private ConsoleOverview buildConsoleOverview(@Nullable String scope, List<ProjectView> orderedProjects,
+            @Nullable AttentionKind selectedKind) {
         Overview base = buildOverview(scope, orderedProjects, selectedKind == null);
         Stats s = base.stats();
         Map<AttentionKind, AttentionCount> byKind = new EnumMap<>(AttentionKind.class);
@@ -423,16 +390,14 @@ public class OverviewService {
     }
 
     private static long countOf(Map<String, Long> map, Enum<?> key) {
-        return map == null ? 0L : map.getOrDefault(key.name(), 0L);
+        return map.getOrDefault(key.name(), 0L);
     }
 
     private static Map<String, Long> nonZero(Map<String, Long> map) {
         Map<String, Long> out = new LinkedHashMap<>();
-        if (map != null) {
-            for (Map.Entry<String, Long> e : map.entrySet()) {
-                if (e.getValue() != null && e.getValue() > 0L) {
-                    out.put(e.getKey(), e.getValue());
-                }
+        for (Map.Entry<String, Long> e : map.entrySet()) {
+            if (e.getValue() > 0L) {
+                out.put(e.getKey(), e.getValue());
             }
         }
         return out;

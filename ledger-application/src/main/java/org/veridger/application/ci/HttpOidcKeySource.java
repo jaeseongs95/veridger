@@ -10,9 +10,6 @@ import java.net.InetAddress;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.UnknownHostException;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.AlgorithmParameters;
@@ -34,6 +31,18 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.LongSupplier;
+import org.apache.hc.client5.http.DnsResolver;
+import org.apache.hc.client5.http.classic.methods.HttpGet;
+import org.apache.hc.client5.http.config.ConnectionConfig;
+import org.apache.hc.client5.http.config.RequestConfig;
+import org.apache.hc.client5.http.impl.classic.CloseableHttpClient;
+import org.apache.hc.client5.http.impl.classic.HttpClients;
+import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManager;
+import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuilder;
+import org.apache.hc.core5.http.Header;
+import org.apache.hc.core5.http.HttpEntity;
+import org.apache.hc.core5.util.Timeout;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -138,9 +147,10 @@ public class HttpOidcKeySource implements OidcKeySource {
 
     private CachedKeys fetchFresh(String issuer, boolean allowPrivateJwks, Instant now) {
         URI issuerUri = parseHttpsUri(issuer);
-        checkHostAllowed(issuerUri.getHost(), allowPrivateJwks);
+        // looked up once and checked: both requests go to these addresses, never to a second answer of the DNS
+        List<InetAddress> addresses = checkedAddresses(issuerUri.getHost(), allowPrivateJwks);
         URI discoveryUri = buildDiscoveryUri(issuerUri);
-        OidcHttpTransport.Response discoveryResp = performGet(discoveryUri);
+        OidcHttpTransport.Response discoveryResp = performGet(discoveryUri, addresses);
         DiscoveryDocument doc = decodeJson(discoveryResp.body(), DiscoveryDocument.class);
         if (doc == null || doc.jwksUri() == null || doc.jwksUri().isBlank()) {
             throw rejected();
@@ -153,8 +163,7 @@ public class HttpOidcKeySource implements OidcKeySource {
             LOG.warn("OIDC JWKS URI host mismatch for issuer {}", issuer);
             throw rejected();
         }
-        checkHostAllowed(jwksUri.getHost(), allowPrivateJwks);
-        OidcHttpTransport.Response jwksResp = performGet(jwksUri);
+        OidcHttpTransport.Response jwksResp = performGet(jwksUri, addresses);
         JwksDocument jwks = decodeJson(jwksResp.body(), JwksDocument.class);
         if (jwks == null || jwks.keys() == null || jwks.keys().isEmpty()) {
             throw rejected();
@@ -167,9 +176,9 @@ public class HttpOidcKeySource implements OidcKeySource {
         return new CachedKeys(List.copyOf(parsed), now, now.plus(ttl));
     }
 
-    private OidcHttpTransport.Response performGet(URI uri) {
+    private OidcHttpTransport.Response performGet(URI uri, List<InetAddress> addresses) {
         try {
-            OidcHttpTransport.Response resp = transport.get(uri, REQUEST_TIMEOUT, MAX_RESPONSE_BYTES);
+            OidcHttpTransport.Response resp = transport.get(uri, addresses, REQUEST_TIMEOUT, MAX_RESPONSE_BYTES);
             if (resp == null || resp.statusCode() != 200 || resp.body() == null || resp.body().isBlank()) {
                 throw rejected();
             }
@@ -229,10 +238,11 @@ public class HttpOidcKeySource implements OidcKeySource {
         return p1 == p2;
     }
 
-    private void checkHostAllowed(String host, boolean allowPrivateJwks) {
-        if (allowPrivateJwks) {
-            return;
-        }
+    /**
+     * The addresses of the host, looked up once; each must be public unless the policy allows private JWKS. The requests are
+     * made to exactly these addresses.
+     */
+    private List<InetAddress> checkedAddresses(String host, boolean allowPrivateJwks) {
         InetAddress[] addresses;
         try {
             addresses = hostResolver.resolve(host);
@@ -243,11 +253,12 @@ public class HttpOidcKeySource implements OidcKeySource {
             throw rejected();
         }
         for (InetAddress address : addresses) {
-            if (isNonPublicAddress(address)) {
+            if (!allowPrivateJwks && isNonPublicAddress(address)) {
                 LOG.warn("OIDC JWKS target host {} resolved to non-public address", host);
                 throw rejected();
             }
         }
+        return List.of(addresses);
     }
 
     static boolean isNonPublicAddress(InetAddress address) {
@@ -365,32 +376,84 @@ public class HttpOidcKeySource implements OidcKeySource {
         }
     }
 
+    /**
+     * The transport of the server: Apache HttpClient with a resolver that answers the host of the request with the checked
+     * addresses only (the HTTP client of the JDK always looks the host up itself). TLS is verified against the host name of the
+     * URI with the trust store of the JVM; no redirect, retry, cookie or proxy of the system is used. Connecting and each read
+     * wait at most the timeout, and a body still arriving once the timeout has passed is refused.
+     */
     static OidcHttpTransport defaultTransport() {
-        HttpClient client = HttpClient.newBuilder()
-                .followRedirects(HttpClient.Redirect.NEVER)
-                .connectTimeout(REQUEST_TIMEOUT)
-                .build();
-        return (uri, timeout, maxBytes) -> {
-            HttpRequest request = HttpRequest.newBuilder(uri)
-                    .GET()
-                    .timeout(timeout)
-                    .header("Accept", "application/json")
+        return defaultTransport(System::nanoTime);
+    }
+
+    /**
+     * {@link #defaultTransport()} measuring the time limit of the exchange with the nanosecond clock {@code nanoClock}; a test
+     * that is not about the time limit gives a clock that does not advance, so the load of the machine cannot fail it.
+     */
+    static OidcHttpTransport defaultTransport(LongSupplier nanoClock) {
+        return (uri, addresses, timeout, maxBytes) -> {
+            Timeout limit = Timeout.of(timeout);
+            PoolingHttpClientConnectionManager connections = PoolingHttpClientConnectionManagerBuilder.create()
+                    .setDnsResolver(new PinnedAddresses(uri.getHost(), addresses))
+                    .setDefaultConnectionConfig(ConnectionConfig.custom().setConnectTimeout(limit).setSocketTimeout(limit).build())
                     .build();
-            HttpResponse<InputStream> response = client.send(request, HttpResponse.BodyHandlers.ofInputStream());
-            int status = response.statusCode();
-            String cacheControl = response.headers().firstValue("Cache-Control").orElse("");
-            try (InputStream in = response.body()) {
-                if (status != 200) {
-                    return new OidcHttpTransport.Response(status, "", cacheControl);
-                }
-                byte[] bytes = readBounded(in, maxBytes);
-                String body = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(bytes)).toString();
-                return new OidcHttpTransport.Response(status, body, cacheControl);
+            RequestConfig request = RequestConfig.custom().setRedirectsEnabled(false).setResponseTimeout(limit).build();
+            try (CloseableHttpClient client = HttpClients.custom().setConnectionManager(connections)
+                    .setDefaultRequestConfig(request).disableRedirectHandling().disableAutomaticRetries()
+                    .disableCookieManagement().build()) {
+                HttpGet get = new HttpGet(uri);
+                get.setHeader("Accept", "application/json");
+                // the limit is the time of the exchange with the issuer: it starts when the request goes out, after the
+                // client is built, so that building it never counts against the issuer
+                long deadline = nanoClock.getAsLong() + timeout.toNanos();
+                return client.execute(get, response -> {
+                    int status = response.getCode();
+                    Header cacheHeader = response.getFirstHeader("Cache-Control");
+                    String cacheControl = cacheHeader == null ? "" : cacheHeader.getValue();
+                    HttpEntity entity = response.getEntity();
+                    if (status != 200 || entity == null) {
+                        return new OidcHttpTransport.Response(status, "", cacheControl);
+                    }
+                    try (InputStream in = entity.getContent()) {
+                        byte[] bytes = readBounded(in, maxBytes, deadline, nanoClock);
+                        String body = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(bytes)).toString();
+                        return new OidcHttpTransport.Response(status, body, cacheControl);
+                    }
+                });
             }
         };
     }
 
-    private static byte[] readBounded(InputStream in, int maxBytes) throws IOException {
+    /** Answers the host of one request with the addresses that were checked, and any other name with no address. */
+    static final class PinnedAddresses implements DnsResolver {
+        private final String host;
+        private final List<InetAddress> addresses;
+
+        PinnedAddresses(String host, List<InetAddress> addresses) {
+            if (addresses.isEmpty()) {
+                throw new IllegalArgumentException("no address to connect to");
+            }
+            this.host = host;
+            this.addresses = List.copyOf(addresses);
+        }
+
+        @Override
+        public InetAddress[] resolve(String name) throws UnknownHostException {
+            if (!host.equalsIgnoreCase(name)) {
+                throw new UnknownHostException(name);
+            }
+            return addresses.toArray(InetAddress[]::new);
+        }
+
+        @Override
+        public String resolveCanonicalHostname(String name) throws UnknownHostException {
+            resolve(name);
+            return name;
+        }
+    }
+
+    /** The body up to {@code maxBytes}, read before {@code deadline} of the nanosecond clock {@code now}. */
+    static byte[] readBounded(InputStream in, int maxBytes, long deadline, LongSupplier now) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] buffer = new byte[4096];
         int total = 0;
@@ -399,6 +462,9 @@ public class HttpOidcKeySource implements OidcKeySource {
             total += read;
             if (total > maxBytes) {
                 throw new IOException("OIDC response exceeded " + maxBytes + " bytes");
+            }
+            if (now.getAsLong() - deadline > 0) {
+                throw new IOException("OIDC response did not end within its time limit");
             }
             out.write(buffer, 0, read);
         }

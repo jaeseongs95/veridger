@@ -14,6 +14,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.io.ByteArrayInputStream;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
@@ -43,8 +44,14 @@ class ImportSecretsPartialTest {
     private static final SecretName ADMIN_TOKEN = new SecretName("ledger.admin.token");
 
     private static ImportSecrets1xCommand command(SecretVault store, String environment, RecordingOutput output) {
-        return new ImportSecrets1xCommand(store, new StandardInput(new ByteArrayInputStream(
-                environment.getBytes(StandardCharsets.UTF_8))), output, mock(CliMessages.class));
+        InputStream played = new ByteArrayInputStream(environment.getBytes(StandardCharsets.UTF_8));
+        StandardInput input = new StandardInput() {
+            @Override
+            public InputStream stream() {
+                return played;
+            }
+        };
+        return new ImportSecrets1xCommand(store, input, output, mock(CliMessages.class));
     }
 
     private static final String ENVIRONMENT = "DBHUB_AUTH_TOKEN=" + AGENT + "\nPGLEDGER_ADMIN_TOKEN=" + ADMIN + "\n";

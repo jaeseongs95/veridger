@@ -3,6 +3,7 @@
 package org.veridger.hookclient;
 
 import java.nio.file.Path;
+import org.jspecify.annotations.Nullable;
 import org.veridger.files.ProcessAccount;
 
 /**
@@ -19,8 +20,17 @@ import org.veridger.files.ProcessAccount;
  *                      program never holds a folder that somebody wants to delete (a started process holds its working folder)
  * @param clientJar     the jar the client runs from; the resident program lies next to it
  */
-public record ClientEnvironment(String userHome, String userName, String keyFolderText, Path java, Path temporary,
+public record ClientEnvironment(@Nullable String userHome, @Nullable String userName, @Nullable String keyFolderText, Path java,
+        Path temporary,
         Path clientJar) {
+
+    /** The home folder of the account: a client that has none cannot start the resident program. */
+    public Path home() {
+        if (userHome == null) {
+            throw new IllegalStateException("the home folder of the account is not known");
+        }
+        return Path.of(userHome);
+    }
 
     @Override
     public String userName() {

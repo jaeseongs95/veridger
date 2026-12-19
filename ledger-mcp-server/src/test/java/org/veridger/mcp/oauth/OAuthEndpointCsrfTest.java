@@ -17,8 +17,8 @@ import org.springframework.security.web.csrf.CsrfFilter;
 import org.springframework.util.unit.DataSize;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
-import org.veridger.mcp.config.LedgerMcpProperties;
 import org.veridger.mcp.security.TransportOriginAuthorization;
+import org.veridger.mcp.support.TestMcpProperties;
 
 /**
  * The CSRF and CORS parts of the OAuth endpoint chain, run with the filter of Spring Security itself: the CSRF filter stays
@@ -33,7 +33,7 @@ class OAuthEndpointCsrfTest {
     }
 
     private static Outcome run(MockHttpServletRequest request) throws Exception {
-        TransportOriginAuthorization origin = new TransportOriginAuthorization(new LedgerMcpProperties(
+        TransportOriginAuthorization origin = new TransportOriginAuthorization(TestMcpProperties.of(
                 "secret-bearer-token-0123456789", List.of("127.0.0.1"), List.of(ALLOWED), DataSize.ofMegabytes(1),
                 Duration.ofSeconds(5)));
         CsrfFilter filter = new CsrfFilter(OAuthEndpointCsrf.repository());

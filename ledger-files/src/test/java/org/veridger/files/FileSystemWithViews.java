@@ -31,13 +31,7 @@ final class FileSystemWithViews extends FileSystem {
     private final Set<String> views;
     private final UserPrincipalLookupService lookup;
 
-    FileSystemWithViews(FileSystem delegate, Set<String> views) {
-        this.delegate = delegate;
-        this.views = views;
-        this.lookup = delegate.getUserPrincipalLookupService();
-    }
-
-    /** As above, and the accounts of this file system are these (by name): the lookup of any other name is refused. */
+    /** The accounts of this file system are these (by name): the lookup of any other name is refused. */
     FileSystemWithViews(FileSystem delegate, Set<String> views, Map<String, UserPrincipal> accounts) {
         this.delegate = delegate;
         this.views = views;

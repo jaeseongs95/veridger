@@ -115,8 +115,8 @@ public class WriteGate {
     }
 
     private static boolean needsVerification(Resolution resolution) {
-        return resolution instanceof Resolution.Resolved resolved
-                && resolved.targets().stream().anyMatch(t -> t.scope() == Scope.VERIFY);
+        return resolution instanceof Resolution.Resolved(List<Target> targets)
+                && targets.stream().anyMatch(t -> t.scope() == Scope.VERIFY);
     }
 
     /**
@@ -201,7 +201,7 @@ public class WriteGate {
                     List.of(author.value(), "any", project.value()),
                     Map.of("author", List.of(author.value()), "project", List.of(project.value())));
         }
-        Scope chosen = live.stream().map(SessionGrant::scope).sorted(LockOrder.SCOPE).findFirst().orElseThrow();
+        Scope chosen = live.stream().map(SessionGrant::scope).min(LockOrder.SCOPE).orElseThrow();
         authorize(author, new Target(project, chosen));
     }
 
@@ -288,7 +288,7 @@ public class WriteGate {
             return;
         }
         List<ProjectId> projectIds = targets.stream().map(Target::project).distinct().toList();
-        workRuleAckGate.requireAcknowledged(author, channel, console, projectIds, cache);
+        workRuleAckGate.requireAcknowledged(author, channel, false, projectIds, cache);
     }
 
     private Optional<Target> liveGrantTarget(AuthorId author, Target requested) {

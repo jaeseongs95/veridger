@@ -19,7 +19,7 @@ import java.util.regex.Pattern;
  * was sent.
  *
  * <p>SHA-256 is {@code MessageDigest} of the JDK (FIPS 180-4); the canonical form is RFC 8785
- * (https://www.rfc-editor.org/rfc/rfc8785).
+ * (<a href="https://www.rfc-editor.org/rfc/rfc8785">RFC 8785</a>).
  */
 public final class ArgumentsDigest {
 
@@ -42,7 +42,7 @@ public final class ArgumentsDigest {
         if (arguments == null) {
             throw new IllegalArgumentException("the arguments of a call must be an object");
         }
-        byte[] canonical = JsonCanonicalizer.canonicalizeArguments(arguments, ATTESTATION_MEMBER)
+        byte[] canonical = JsonCanonicalizer.canonicalizeArguments(arguments)
                 .getBytes(StandardCharsets.UTF_8);
         return Sha256Hex.of(canonical);
     }

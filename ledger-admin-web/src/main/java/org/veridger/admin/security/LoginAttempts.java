@@ -37,8 +37,8 @@ import org.springframework.stereotype.Component;
  *
  * <p>Why this is ours (principle 2.1): Spring Security publishes authentication events
  * ({@code AuthenticationFailureBadCredentialsEvent} and the others) but has no lockout or throttle feature, see
- * https://docs.spring.io/spring-security/reference/servlet/authentication/events.html . The budget is one
- * {@link AtomicReference#updateAndGet} (https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/util/concurrent/atomic/AtomicReference.html).
+ * <a href="https://docs.spring.io/spring-security/reference/servlet/authentication/events.html">Authentication Events</a>.
+ * The budget is one {@link AtomicReference#updateAndGet}.
  * The check runs in {@link AdminTokenProvider} (every way of presenting the token: login form, bearer),
  * {@code EnrollmentTokenService} (the one-time code) and {@code PasskeyLoginGuard} (the passkey sign-in).
  */

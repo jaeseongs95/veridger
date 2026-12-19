@@ -20,6 +20,13 @@ class AdapterBoundaryCoverageTest {
     @TempDir
     Path tmp;
 
+    /** Every producer needs the kind map at the project root; these tests use the temporary folder as the root. */
+    @org.junit.jupiter.api.BeforeEach
+    void writeKindMap() throws java.io.IOException {
+        java.nio.file.Files.writeString(tmp.resolve(TestKindMap.FILE_NAME), "** = UNIT\n",
+                java.nio.charset.StandardCharsets.UTF_8);
+    }
+
     @Test
     @DisplayName("ResultFold folds sub-buckets across flaky PASS, SKIP, FAIL, ERROR, root failures, and duration saturation")
     void resultFoldSubBucketBoundaries() {
@@ -195,7 +202,7 @@ class AdapterBoundaryCoverageTest {
     @Test
     @DisplayName("JUnitKeyBuilder resolves parameterized method titles from @DisplayName or signature fallback and handles unresolvable methods")
     void keyBuilderParameterizedTitleAndUnresolvableMethodBoundaries() {
-        JUnitKeyBuilder kb = new JUnitKeyBuilder(tmp, List.of());
+        JUnitKeyBuilder kb = new JUnitKeyBuilder(tmp, List.of(), TestKindMap.parse(""));
 
         org.junit.platform.engine.UniqueId uidWithDisp = org.junit.platform.engine.UniqueId.forEngine("junit-jupiter")
                 .append("class", ParamTitleSamples.class.getName())

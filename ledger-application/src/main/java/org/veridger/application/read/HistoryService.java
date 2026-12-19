@@ -80,12 +80,14 @@ public class HistoryService {
      * One history row as the tools show it. {@code beforeData} is null unless asked for and present; it is the JSON
      * text as the row stores it (written by the ledger mapper, snake_case), which is passed on and not parsed; so is
      * {@code changes}, the stored JSON object of field to [before, after]. {@code attachmentId} is the id of the attachment
-     * the row points to, or null.
+     * the row points to, or null. {@code ownerKey} is the {@code owner_key} the row stores (the id its composite
+     * {@code entityId} starts with), or null for a row without one; a page reads the owner of a composite row from it
+     * ({@code HistoryKey}), not from the key alone.
      */
     public record HistoryView(long id, Instant at, String authorId, String vendor, String login,
             String actorAssurance, String entity, String entityId, String op, String fromState, String toState,
             JsonDocument changes, JsonDocument beforeData, String reason, String evidenceUri, Long correctsId,
-            String operationKey, String sourceRef, String attachmentId) {
+            String operationKey, String sourceRef, String attachmentId, String ownerKey) {
     }
 
     /**
@@ -157,7 +159,7 @@ public class HistoryService {
                 .orElseGet(() -> queries.positions(filter, maxRows, dates, null, selectedMilestoneId));
         Long matchingCount = null;
         if (countMatches) {
-            matchingCount = after.isEmpty() && !positions.truncated() ? Long.valueOf(positions.rows().size())
+            matchingCount = after.isEmpty() && !positions.truncated() ? positions.rows().size()
                     : queries.count(filter, dates, milestoneId);
         }
         if (positions.rows().isEmpty()) {
@@ -224,6 +226,6 @@ public class HistoryService {
                 row.login(), row.actorAssurance().name(), row.entity().token(), row.entityId(), row.op().name(),
                 row.fromState(), row.toState(), row.changes(), before, row.reason(),
                 row.evidenceUri(), row.correctsId(), row.operationKey().toString(), row.sourceRef(),
-                row.attachmentId());
+                row.attachmentId(), row.ownerKey());
     }
 }

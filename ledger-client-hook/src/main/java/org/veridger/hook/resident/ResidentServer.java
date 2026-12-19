@@ -5,21 +5,21 @@ package org.veridger.hook.resident;
 import com.sun.net.httpserver.HttpContext;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
+import java.lang.management.ManagementFactory;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
-import java.nio.file.FileSystems;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Component;
 import org.veridger.hookclient.AddressFile;
 import org.veridger.hookclient.OwnerOnlyFiles;
 import org.veridger.hookclient.ResidentAddress;
 import org.veridger.hookclient.ResidentProcess;
 import org.veridger.hookclient.StateFolder;
 import org.veridger.hookclient.Wire;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.stereotype.Component;
 
 /**
  * The life of the resident program: the instance lock, the server on the loopback, the address file, and the end.
@@ -55,7 +55,7 @@ public final class ResidentServer {
      */
     public void run(StateFolder state, String build) throws IOException, InterruptedException {
         LOG.info("the resident hook program starts: pid {}, build {}", ProcessHandle.current().pid(), build);
-        OwnerOnlyFiles files = OwnerOnlyFiles.forFileSystem(FileSystems.getDefault(), account.userName());
+        OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(state.directory(), account.userName());
         files.createDirectories(state.directory());
         try (InstanceLock instance = InstanceLock.take(state.instanceLock(), files)) {
             if (!instance.held()) {
@@ -73,7 +73,8 @@ public final class ResidentServer {
         AddressFile addressFile = new AddressFile(state.addressFile());
         ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
         HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getByAddress(LOOPBACK), 0), 0);
-        HttpContext call = server.createContext("/call", new CallHandler(service, new Wire()));
+        CallMemory memory = new CallMemory(largestHeap());
+        HttpContext call = server.createContext("/call", new CallHandler(service, new Wire(), memory, CallHandler.MEMORY_WAIT));
         call.setAuthenticator(authenticator);
         HttpContext stop = server.createContext("/stop", new StopHandler(stopRequested));
         stop.setAuthenticator(authenticator);
@@ -92,5 +93,17 @@ public final class ResidentServer {
             server.stop(FINISH_CALLS_SECONDS);
             executor.shutdown();
         }
+    }
+
+    /**
+     * The largest heap of the program, from the memory system of the JVM ({@link java.lang.management.MemoryUsage#getMax}, which is
+     * -1 when the JVM sets no largest heap): the budget of the calls cannot be made without it.
+     */
+    private static long largestHeap() {
+        long largest = ManagementFactory.getMemoryMXBean().getHeapMemoryUsage().getMax();
+        if (largest < 0) {
+            throw new IllegalStateException("the JVM sets no largest heap, which the budget of the calls is made from");
+        }
+        return largest;
     }
 }

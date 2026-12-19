@@ -60,9 +60,8 @@ public enum HistoryEntity implements Token {
             case MILESTONE -> Scope.MILESTONE_CREATE;
             case ADR -> Scope.ADR_CREATE;
             case VERIFICATION -> Scope.VERIFICATION_REC;
-            case TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE -> updateScope();
-            case ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, ADR_LINK,
-                    ISSUE_RULE_LINK -> updateScope();
+            case TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION,
+                    CRITERION_LINK, ISSUE_CASE, ADR_LINK, ISSUE_RULE_LINK -> updateScope();
             case RULE -> Scope.RULE_PUBLISH;
             case RULE_PROPOSAL, RULE_ACK -> Scope.RULE_PROPOSE;
         };

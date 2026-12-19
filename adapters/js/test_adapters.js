@@ -2,7 +2,7 @@
 'use strict';
 
 const assert = require('assert');
-const childProcess = require('child_process');
+const childProcess = require('node:child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -22,6 +22,14 @@ function test(name, fn) {
   fn();
   passed++;
   process.stdout.write(`PASS: ${name}\n`);
+}
+
+/** A project folder under the temporary root with a kind map (by default every path is UNIT). */
+function kindRoot(name, mapText) {
+  const dir = path.join(tmpRoot, name);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, manifest.TEST_KIND_MAP_FILE), mapText || '** = UNIT\n', 'utf8');
+  return dir;
 }
 
 function readNdjson(filePath) {
@@ -57,7 +65,8 @@ try {
     assert.strictEqual(Array.from(manifest.sanitizeMessage(longEmoji)).length, 2000);
 
     // case_kind and priority validation
-    assert.strictEqual(manifest.normalizeCaseKind(null), 'UNIT');
+    assert.throws(() => manifest.normalizeCaseKind(null), /case_kind is required/);
+    assert.throws(() => manifest.normalizeCaseKind('  '), /case_kind is required/);
     assert.strictEqual(manifest.normalizeCaseKind(' IT_DB '), 'IT_DB');
     assert.throws(() => manifest.normalizeCaseKind('unit'));
     assert.strictEqual(manifest.normalizePriority(null), null);
@@ -134,7 +143,7 @@ try {
     ]));
   });
 
-  test('safe atomic writer preserves primary error when cleanup unlinkSync fails in finally', () => {
+  test('safe atomic writer preserves primary error when cleanup unlinkSync fails after a failed write', () => {
     const outPath = path.join(tmpRoot, 'cleanup-mask', 'results.ndjson');
     const origRename = fs.renameSync;
     const origUnlink = fs.unlinkSync;
@@ -166,7 +175,7 @@ try {
   });
 
   test('Jest reporter writes v2 manifest and results with flaky retries, disabled tests, QA prose preservation, and masked failure messages', () => {
-    const projectRoot = path.join(tmpRoot, 'jest-proj');
+    const projectRoot = kindRoot('jest-proj');
     const manifestOut = path.join(projectRoot, 'out', 'jest-manifest.ndjson');
     const resultsOut = path.join(projectRoot, 'out', 'jest-results.ndjson');
 
@@ -292,7 +301,7 @@ try {
   });
 
   test('Vitest reporter handles both v1/v2 onFinished and v3/v4 onTestRunEnd APIs in NDJSON v2', () => {
-    const projectRoot = path.join(tmpRoot, 'vitest-proj');
+    const projectRoot = kindRoot('vitest-proj');
     const m1 = path.join(projectRoot, 'out', 'v2-manifest.ndjson');
     const r1 = path.join(projectRoot, 'out', 'v2-results.ndjson');
 
@@ -394,7 +403,7 @@ try {
   });
 
   test('Static JS/TS test discovery collects nested suites, JSDoc purposes, skip/xit/todo, and never executes user code', () => {
-    const projectRoot = path.join(tmpRoot, 'discover-proj');
+    const projectRoot = kindRoot('discover-proj', 'src/** = IT\n');
     const srcDir = path.join(projectRoot, 'src');
     fs.mkdirSync(srcDir, { recursive: true });
     const fixtureFile = path.join(srcDir, 'cart.test.ts');
@@ -426,7 +435,7 @@ try {
     );
 
     const out = path.join(projectRoot, 'manifest.ndjson');
-    const count = discover.runCli([`--out=${out}`, `--root=${projectRoot}`, '--default-kind=IT', srcDir], 'jest');
+    const count = discover.runCli([`--out=${out}`, `--root=${projectRoot}`, srcDir], 'jest');
     assert.strictEqual(count, 7);
 
     const lines = readNdjson(out);
@@ -502,10 +511,10 @@ try {
       tags: ['safe']
     });
 
-    const nonExt = Object.preventExtensions(() => 'nonext-ok');
-    const registeredNonExt = sdk.veridgerCase({ testRef: 'nonext.case' }, nonExt);
-    assert.strictEqual(registeredNonExt(), 'nonext-ok');
-    assert.strictEqual(sdk.getVeridgerCaseMeta(registeredNonExt).testRef, 'nonext.case');
+    const nonExt = Object.preventExtensions(() => 'non-extensible-ok');
+    const registeredNonExt = sdk.veridgerCase({ testRef: 'non_extensible.case' }, nonExt);
+    assert.strictEqual(registeredNonExt(), 'non-extensible-ok');
+    assert.strictEqual(sdk.getVeridgerCaseMeta(registeredNonExt).testRef, 'non_extensible.case');
 
     assert.throws(() => sdk.veridgerCase({ testRef: 'PRJ-I-0001' }, () => {}), /ledger ID/i);
     assert.throws(() => sdk.veridgerCase({ testRef: 'PRJ-TC-UNIT-0001' }, () => {}), /ledger ID/i);
@@ -514,8 +523,8 @@ try {
     assert.throws(() => sdk.veridgerCase({ testRef: 'valid' }, 'not-a-fn'), TypeError);
   });
 
-  test('discoverInSource extracts v17 veridgerCase QA metadata and node:test { skip: true } / { todo: true } options', () => {
-    const projectRoot = path.join(tmpRoot, 'sdk-discover');
+  test('Static discovery extracts v17 veridgerCase QA metadata and node:test { skip: true } / { todo: true } options', () => {
+    const projectRoot = kindRoot('sdk-discover');
     const srcDir = path.join(projectRoot, 'test');
     fs.mkdirSync(srcDir, { recursive: true });
     const file = path.join(srcDir, 'auth.test.js');
@@ -551,7 +560,7 @@ try {
   });
 
   test('node:test custom reporter collects leaf events and skips parent suite wrappers', () => {
-    const projectRoot = path.join(tmpRoot, 'node-rep');
+    const projectRoot = kindRoot('node-rep');
     const testFile = path.join(projectRoot, 'test', 'math.test.js');
     const events = [
       { type: 'test:start', data: { name: 'Math', nesting: 0, file: testFile } },
@@ -599,7 +608,7 @@ try {
   });
 
   test('JS static parser handles options, arrow bodies, nested objects, templates, subtests, and tag merges accurately', () => {
-    const projectRoot = path.join(tmpRoot, 'lexer-edge-proj');
+    const projectRoot = kindRoot('lexer-edge-proj');
     const srcDir = path.join(projectRoot, 'tests');
     fs.mkdirSync(srcDir, { recursive: true });
     const f1 = path.join(srcDir, 'edge_test.js');
@@ -648,7 +657,7 @@ try {
   });
 
   test('Jest and Vitest reporters honor v17 veridgerCase metadata and JSDoc from source files', () => {
-    const projectRoot = path.join(tmpRoot, 'sdk-reporters');
+    const projectRoot = kindRoot('sdk-reporters');
     const srcFile = path.join(projectRoot, 'src', 'auth.test.js');
     fs.mkdirSync(path.dirname(srcFile), { recursive: true });
     fs.writeFileSync(
@@ -734,7 +743,7 @@ try {
   });
 
   test('Real node --test with veridger-node-reporter matches veridgerCase, nested subtests, hook failures, and 2nd-file crashes', () => {
-    const projectRoot = path.join(tmpRoot, 'real-node-test');
+    const projectRoot = kindRoot('real-node-test');
     const testDir = path.join(projectRoot, 'test');
     fs.mkdirSync(testDir, { recursive: true });
     const sdkPath = path.resolve(__dirname, 'veridger-sdk.js').replace(/\\/g, '/');
@@ -782,18 +791,20 @@ try {
 
     const reporterUrl = url.pathToFileURL(reporterPath).href;
 
+    /** @type {import('node:child_process').SpawnSyncOptionsWithStringEncoding} */
+    const runOptions = {
+      cwd: projectRoot,
+      env: Object.assign({}, process.env, {
+        VERIDGER_MANIFEST_OUT: manifestOut,
+        VERIDGER_RESULTS_OUT: resultsOut,
+        VERIDGER_PROJECT_ROOT: projectRoot
+      }),
+      encoding: 'utf8'
+    };
     const proc = childProcess.spawnSync(
       process.execPath,
       ['--test', `--test-reporter=${reporterUrl}`, okAndSubFile, hookFailFile, secondFileCrash],
-      {
-        cwd: projectRoot,
-        env: Object.assign({}, process.env, {
-          VERIDGER_MANIFEST_OUT: manifestOut,
-          VERIDGER_RESULTS_OUT: resultsOut,
-          VERIDGER_PROJECT_ROOT: projectRoot
-        }),
-        encoding: 'utf8'
-      }
+      runOptions
     );
     assert.notStrictEqual(proc.status, 0, 'node --test must exit non-zero on hook/file failures');
     assert.strictEqual(fs.existsSync(manifestOut), true, `manifest missing; stderr=${proc.stderr}`);
@@ -824,8 +835,8 @@ try {
     assert.notStrictEqual(rByRef.get('test/03_crash.test.js').outcome, 'PASS');
   });
 
-  test('Distinct tests sharing test_ref never fold to flaky PASS and Jest/Vitest/node hook failures are always recorded', () => {
-    const projectRoot = path.join(tmpRoot, 'hook-and-dup-proj');
+  test('Distinct tests sharing test_ref give one result that never hides a failure, and Jest/Vitest/node hook failures are always recorded', () => {
+    const projectRoot = kindRoot('hook-and-dup-proj');
 
     // 1) node:test: distinct files with same test name (PASS + FAIL) must NOT fold to flaky PASS,
     //    and a suite with BOTH a failing leaf AND a failing after() hook must still record the hook ERROR.
@@ -841,15 +852,15 @@ try {
       { type: 'test:fail', data: { name: 'leaf fails', nesting: 1, file: fileB, details: { error: { code: 'ERR_ASSERTION', message: 'leaf bad' } } } },
       { type: 'test:fail', data: { name: 'BothFail', nesting: 0, file: fileB, details: { error: { failureType: 'hookFailed', message: 'after hook boom' } } } }
     ], { projectRoot });
+    // One result per test_ref (the server refuses a ref listed twice); the failing one makes it FAIL, not flaky PASS
     const renderOutcomes = dupNodeOut.results.filter((r) => r.testRef === 'renders');
-    assert.deepStrictEqual(renderOutcomes.map((r) => r.outcome), ['PASS', 'FAIL']);
-    assert.strictEqual(renderOutcomes.some((r) => r.flaky), false);
+    assert.deepStrictEqual(renderOutcomes.map((r) => [r.outcome, r.flaky, r.attempts]), [['FAIL', false, 2]]);
     const hookRow = dupNodeOut.results.find((r) => r.testRef === 'BothFail');
     assert.ok(hookRow, 'suite hook failure must be recorded even when a child leaf also failed');
     assert.strictEqual(hookRow.outcome, 'ERROR');
     assert.strictEqual(hookRow.message, 'after hook boom');
 
-    // 2) Jest: afterAll testExecError WITH passing assertions must record ERROR, and duplicate test_refs must not fold to flaky PASS
+    // 2) Jest: `afterAll` testExecError WITH passing assertions must record ERROR, and duplicate test_refs must not fold to flaky PASS
     const jRes = path.join(projectRoot, 'out', 'jest-hook-dup.ndjson');
     const jRep = new VeridgerJestReporter({ rootDir: projectRoot }, { resultsOut: jRes, projectRoot });
     jRep.onRunStart();
@@ -865,14 +876,14 @@ try {
     jRep.onRunComplete();
     const jRows = readNdjson(jRes).slice(1);
     const jDup = jRows.filter((r) => r.test_ref === 'dup.case');
-    assert.deepStrictEqual(jDup.map((r) => r.outcome), ['PASS', 'FAIL']);
-    assert.strictEqual(jDup.some((r) => r.flaky), false);
+    assert.deepStrictEqual(jDup.map((r) => [r.outcome, r.flaky === true, r.attempts]), [['FAIL', false, 2]]);
+    assert.strictEqual(new Set(jRows.map((r) => r.test_ref)).size, jRows.length, 'one result line per test_ref');
     const jHook = jRows.find((r) => r.test_ref === 'src/hooky.test.js');
     assert.ok(jHook, 'Jest testExecError must be recorded even when assertions.length > 0');
     assert.strictEqual(jHook.outcome, 'ERROR');
     assert.strictEqual(jHook.message, 'afterAll teardown failed');
 
-    // 3) Vitest v2: suite afterAll/beforeAll errors with child tasks must record ERROR
+    // 3) Vitest v2: suite `afterAll`/`beforeAll` errors with child tasks must record ERROR
     const v2Res = path.join(projectRoot, 'out', 'vitest-v2-hook.ndjson');
     const v2Rep = new VeridgerVitestReporter({ resultsOut: v2Res, projectRoot });
     v2Rep.onInit({ config: { root: projectRoot } });
@@ -929,10 +940,27 @@ try {
     const v3Rows = readNdjson(v3Res).slice(1);
     assert.strictEqual(v3Rows.find((r) => r.test_ref === 'src/v3hook.test.js').outcome, 'ERROR');
     assert.strictEqual(v3Rows.find((r) => r.test_ref === 'Suite').outcome, 'ERROR');
+
+    // 5) Vitest v3: a module that failed before any test was collected (an import error) is an ERROR, not nothing
+    const v3Empty = path.join(projectRoot, 'out', 'vitest-v3-empty.ndjson');
+    const v3EmptyRep = new VeridgerVitestReporter({ resultsOut: v3Empty, projectRoot });
+    v3EmptyRep.onInit({ config: { root: projectRoot } });
+    v3EmptyRep.onTestRunEnd([
+      {
+        relativeModuleId: 'src/broken.test.js',
+        errors: () => [{ message: 'Cannot find module ./missing' }],
+        children: { allTests: () => [], allSuites: () => [] }
+      }
+    ]);
+    const emptyRows = readNdjson(v3Empty).slice(1);
+    assert.strictEqual(emptyRows.length, 1);
+    assert.strictEqual(emptyRows[0].test_ref, 'src/broken.test.js');
+    assert.strictEqual(emptyRows[0].outcome, 'ERROR');
+    assert.strictEqual(emptyRows[0].message, 'Cannot find module ./missing');
   });
 
   test('Vitest 3/4 TestCase fullName with " > " aligns with static discovery, preserves ">" in titles, and applies veridgerCase metadata', () => {
-    const projectRoot = path.join(tmpRoot, 'vitest34-parity');
+    const projectRoot = kindRoot('vitest34-parity');
     const srcDir = path.join(projectRoot, 'src');
     fs.mkdirSync(srcDir, { recursive: true });
     const specFile = path.join(srcDir, 'auth.spec.ts');
@@ -1016,18 +1044,151 @@ try {
     assert.throws(() => sdk.veridgerCase({ key: 'old.ref', testRef: 'new.ref' }, () => {}), /legacy v16 field 'key'/);
     assert.throws(() => sdk.veridgerCase({ unknownProp: 'x' }, () => {}), /unknown metadata field 'unknownProp'/);
 
-    const scanDir = path.join(tmpRoot, 'legacy-scan');
+    const scanDir = kindRoot('legacy-scan');
     fs.mkdirSync(scanDir, { recursive: true });
-    for (const [fname, snippet, expectedRe] of [
-      ['legacy-key.test.js', "test('a', veridgerCase({ key: 'old.ref' }, () => {}));", /legacy v16 field 'key'/],
-      ['legacy-name.test.js', "test('a', veridgerCase({ name: 'old' }, () => {}));", /legacy v16 field 'name'/],
-      ['unknown.test.js', "test('a', veridgerCase({ bogus: '1' }, () => {}));", /unknown metadata field 'bogus'/],
-      ['spread.test.js', "test('a', veridgerCase({ ...baseMeta, kind: 'UNIT' }, () => {}));", /object spread/]
+    for (const refused of [
+      { file: 'legacy-key.test.js', snippet: "test('a', veridgerCase({ key: 'old.ref' }, () => {}));", error: /legacy v16 field 'key'/ },
+      { file: 'legacy-name.test.js', snippet: "test('a', veridgerCase({ name: 'old' }, () => {}));", error: /legacy v16 field 'name'/ },
+      { file: 'unknown.test.js', snippet: "test('a', veridgerCase({ bogus: '1' }, () => {}));", error: /unknown metadata field 'bogus'/ },
+      { file: 'spread.test.js', snippet: "test('a', veridgerCase({ ...baseMeta, kind: 'UNIT' }, () => {}));", error: /object spread/ }
     ]) {
-      const f = path.join(scanDir, fname);
-      fs.writeFileSync(f, snippet, 'utf8');
-      assert.throws(() => discover.discoverFiles([f], { projectRoot: scanDir, framework: 'jest' }), expectedRe);
+      const f = path.join(scanDir, refused.file);
+      fs.writeFileSync(f, refused.snippet, 'utf8');
+      assert.throws(() => discover.discoverFiles([f], { projectRoot: scanDir, framework: 'jest' }), refused.error);
     }
+  });
+
+  test('the rows of a .each test fold into the case static discovery writes, with one result that keeps a failing row', () => {
+    const projectRoot = kindRoot('each-fold');
+    const specFile = path.join(projectRoot, 'src', 'cart.test.js');
+    fs.mkdirSync(path.dirname(specFile), { recursive: true });
+    fs.writeFileSync(specFile, [
+      "describe('Cart', () => {",
+      "  it.each([1, 2])('handles %i', (n) => {});",
+      "  test.each([[1, 2]])('adds $a + $b', ({ a, b }) => {});",
+      "  it('stays plain', () => {});",
+      '});',
+      "describe.each(['eu', 'us'])('Region %s', (r) => {",
+      "  it('ships', () => {});",
+      '});'
+    ].join('\n'), 'utf8');
+    const statics = discover.discoverFiles([specFile], { projectRoot, framework: 'jest' }).map((c) => c.testRef).sort();
+    assert.deepStrictEqual(statics, ['Cart adds $a + $b', 'Cart handles %i', 'Cart stays plain', 'Region %s ships']);
+
+    const out = path.join(projectRoot, 'out', 'each.ndjson');
+    const manifestOut = path.join(projectRoot, 'out', 'each-manifest.ndjson');
+    const rep = new VeridgerJestReporter({ rootDir: projectRoot }, { resultsOut: out, manifestOut, projectRoot });
+    rep.onRunStart();
+    const row = (title, ancestors, status) => ({
+      fullName: [...ancestors, title].join(' '), ancestorTitles: ancestors, title, status, duration: 1,
+      failureMessages: status === 'failed' ? ['row 2 broke'] : []
+    });
+    rep.onTestFileResult(null, {
+      testFilePath: specFile,
+      testResults: [
+        row('handles 1', ['Cart'], 'passed'),
+        row('handles 2', ['Cart'], 'failed'),
+        row('adds 1 + 2', ['Cart'], 'passed'),
+        row('stays plain', ['Cart'], 'passed'),
+        row('ships', ['Region eu'], 'passed'),
+        row('ships', ['Region us'], 'passed')
+      ]
+    });
+    rep.onRunComplete();
+    const cases = readNdjson(manifestOut).slice(1).map((c) => c.test_ref).sort();
+    assert.deepStrictEqual(cases, statics, 'runtime cases are the statically discovered ones');
+    const results = new Map(readNdjson(out).slice(1).map((r) => [r.test_ref, r]));
+    assert.strictEqual(results.size, 4);
+    assert.strictEqual(results.get('Cart handles %i').outcome, 'FAIL');
+    assert.strictEqual(results.get('Cart handles %i').message, 'row 2 broke');
+    assert.strictEqual(results.get('Cart handles %i').attempts, 2);
+    assert.strictEqual(results.get('Region %s ships').outcome, 'PASS');
+    assert.strictEqual(results.get('Cart adds $a + $b').outcome, 'PASS');
+    assert.strictEqual(results.get('Cart stays plain').outcome, 'PASS');
+  });
+
+  test('the shared contract vectors: kind map rules and manifest limits agree with the Java and Python producers', () => {
+    /**
+     * @type {{
+     *   kindMap: {
+     *     fileName: string, fallback: string,
+     *     valid: {name: string, text: string, cases: {path: string, kind: string}[]}[],
+     *     invalid: {text: string, why: string}[]
+     *   },
+     *   limits: {
+     *     formatVersion: number, maxKeyBytes: number, maxTitleChars: number, maxPurposeChars: number,
+     *     maxPreconditionsChars: number, maxStepsChars: number, maxExpectedResultChars: number, maxPathChars: number,
+     *     maxTagCount: number, maxTagsJoinedChars: number, maxFrameworkChars: number, maxMessageChars: number
+     *   }
+     * }}
+     */
+    const vectors = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'contract', 'manifest-vectors.json'), 'utf8'));
+    assert.strictEqual(manifest.TEST_KIND_MAP_FILE, vectors.kindMap.fileName);
+    let checked = 0;
+    for (const map of vectors.kindMap.valid) {
+      const kinds = manifest.parseTestKindMap(map.text);
+      for (const c of map.cases) {
+        assert.strictEqual(kinds.kindOf(c.path), c.kind, `${map.name}: ${c.path}`);
+        checked++;
+      }
+    }
+    for (const bad of vectors.kindMap.invalid) {
+      assert.throws(() => manifest.parseTestKindMap(bad.text), Error, bad.why);
+      checked++;
+    }
+    assert.ok(checked >= 29);
+    assert.strictEqual(manifest.parseTestKindMap('** = INT\n').kindOf(null), vectors.kindMap.fallback);
+
+    const limits = vectors.limits;
+    assert.strictEqual(manifest.FORMAT_VERSION, limits.formatVersion);
+    assert.strictEqual(manifest.MAX_KEY_BYTES, limits.maxKeyBytes);
+    assert.strictEqual(manifest.MAX_TITLE_CHARS, limits.maxTitleChars);
+    assert.strictEqual(manifest.MAX_PURPOSE_CHARS, limits.maxPurposeChars);
+    assert.strictEqual(manifest.MAX_PRECONDITIONS_CHARS, limits.maxPreconditionsChars);
+    assert.strictEqual(manifest.MAX_STEPS_CHARS, limits.maxStepsChars);
+    assert.strictEqual(manifest.MAX_EXPECTED_RESULT_CHARS, limits.maxExpectedResultChars);
+    assert.strictEqual(manifest.MAX_PATH_CHARS, limits.maxPathChars);
+    assert.strictEqual(manifest.MAX_TAG_COUNT, limits.maxTagCount);
+    assert.strictEqual(manifest.MAX_TAGS_JOINED_CHARS, limits.maxTagsJoinedChars);
+    assert.strictEqual(manifest.MAX_FRAMEWORK_CHARS, limits.maxFrameworkChars);
+    assert.strictEqual(manifest.MAX_MESSAGE_CHARS, limits.maxMessageChars);
+    assert.strictEqual(manifest.normalizeTestRef('k'.repeat(limits.maxKeyBytes)).length, limits.maxKeyBytes);
+    assert.throws(() => manifest.normalizeTestRef('k'.repeat(limits.maxKeyBytes + 1)));
+  });
+
+  test('the kind map is read at the project root without following a link, and a producer that writes refuses to run without it', () => {
+    const declared = manifest.parseTestKindMap('** = UNIT\n');
+    assert.strictEqual(declared.resolve(' SEC ', 'src/a.test.js'), 'SEC');
+    assert.strictEqual(declared.resolve(null, 'src/a.test.js'), 'UNIT');
+
+    const bare = path.join(tmpRoot, 'no-kind-map');
+    fs.mkdirSync(bare, { recursive: true });
+    assert.throws(() => manifest.loadTestKindMap(bare), /is missing/);
+    fs.mkdirSync(path.join(bare, manifest.TEST_KIND_MAP_FILE));
+    assert.throws(() => manifest.loadTestKindMap(bare), /not a regular file/);
+    fs.rmdirSync(path.join(bare, manifest.TEST_KIND_MAP_FILE));
+    fs.writeFileSync(path.join(bare, manifest.TEST_KIND_MAP_FILE), Buffer.from([0x2a, 0x2a, 0x20, 0x3d, 0x20, 0xff, 0x0a]));
+    assert.throws(() => manifest.loadTestKindMap(bare), /UTF-8/);
+    fs.writeFileSync(path.join(bare, manifest.TEST_KIND_MAP_FILE), '#'.repeat(65537), 'utf8');
+    assert.throws(() => manifest.loadTestKindMap(bare), /larger than/);
+    fs.writeFileSync(path.join(bare, manifest.TEST_KIND_MAP_FILE), '** = bad\n', 'utf8');
+    assert.throws(() => manifest.loadTestKindMap(bare), /line 1/);
+    fs.unlinkSync(path.join(bare, manifest.TEST_KIND_MAP_FILE));
+
+    // A map that is not a regular file (here a directory junction) is refused.
+    const elsewhere = kindRoot('kind-map-elsewhere');
+    fs.symlinkSync(elsewhere, path.join(bare, manifest.TEST_KIND_MAP_FILE), 'junction');
+    assert.throws(() => manifest.loadTestKindMap(bare), /not a regular file/);
+    fs.unlinkSync(path.join(bare, manifest.TEST_KIND_MAP_FILE));
+
+    const out = path.join(tmpRoot, 'no-map-out', 'm.ndjson');
+    assert.throws(() => new VeridgerJestReporter({ rootDir: bare }, { manifestOut: out, projectRoot: bare }), /is missing/);
+    assert.doesNotThrow(() => new VeridgerJestReporter({ rootDir: bare }, { projectRoot: bare }));
+    assert.throws(() => nodeReporter.collectNodeTestEvents([], { projectRoot: bare }), /is missing/);
+    const src = path.join(bare, 'a.test.js');
+    fs.writeFileSync(src, "test('a', () => {});\n", 'utf8');
+    assert.throws(() => discover.discoverFiles([src], { projectRoot: bare, framework: 'jest' }), /is missing/);
+    assert.ok(!fs.existsSync(out));
   });
 
   process.stdout.write(`ALL ${passed} JS ADAPTER TESTS PASSED\n`);

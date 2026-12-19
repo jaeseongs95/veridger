@@ -41,7 +41,6 @@ import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestCompletionWaiverRepository;
-import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.database.repository.VersionedCode;
@@ -297,7 +296,6 @@ class AdminScreensAndServicesBoundaryTest {
         ChoiceLists choices = mock(ChoiceLists.class);
         MilestoneService milestones = mock(MilestoneService.class);
         ProjectAttributeService attributes = mock(ProjectAttributeService.class);
-        TestRunRepository testRuns = mock(TestRunRepository.class);
         TestStandings testStandings = mock(TestStandings.class);
 
         when(choices.projectName("P1")).thenReturn("Project 1");
@@ -308,7 +306,7 @@ class AdminScreensAndServicesBoundaryTest {
         when(milestones.readiness("P1", true)).thenReturn(List.of());
 
         // 5-arg constructor sets workRules = null, attributes.of returns null
-        MilestoneScreens screens = new MilestoneScreens(choices, milestones, attributes, testRuns, testStandings);
+        MilestoneScreens screens = new MilestoneScreens(choices, milestones, attributes, testStandings);
         when(attributes.of("P1")).thenReturn(null);
         PageModel noAttrsPage = screens.workspace("P1", "m-1", HistoryEntity.TASK, null);
         assertThat(noAttrsPage.attributes().get("beforeReleaseRules")).isEqualTo(List.of());

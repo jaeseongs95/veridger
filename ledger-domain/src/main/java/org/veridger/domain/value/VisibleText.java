@@ -3,8 +3,8 @@
 package org.veridger.domain.value;
 
 /**
- * Shared Unicode visibility and whitespace rules for human-entered ledger text fields (test case prose,
- * test references, and grant preset names).
+ * Shared Unicode visibility and whitespace rules for every human-entered ledger text field (the fields of
+ * {@link TextRule}, test case prose and references, work rules, and grant preset names).
  *
  * <p>Treats all Unicode whitespace, Unicode space separators ({@code Zs}, including NBSP {@code U+00A0},
  * figure space {@code U+2007}, and narrow NBSP {@code U+202F}), Hangul filler characters ({@code U+115F},
@@ -104,6 +104,26 @@ public final class VisibleText {
         return type == Character.CONTROL || type == Character.FORMAT || type == Character.SURROGATE
                 || type == Character.UNASSIGNED || type == Character.PRIVATE_USE
                 || type == Character.LINE_SEPARATOR || type == Character.PARAGRAPH_SEPARATOR;
+    }
+
+    /**
+     * The first code point of {@code text} that a field of this kind may not hold ({@link #isDisallowedSingleLine} or
+     * {@link #isDisallowedMultiLine}), or {@code -1} when there is none.
+     */
+    public static int firstDisallowed(String text, boolean multiLine) {
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            if (multiLine ? isDisallowedMultiLine(cp) : isDisallowedSingleLine(cp)) {
+                return cp;
+            }
+            i += Character.charCount(cp);
+        }
+        return -1;
+    }
+
+    /** The code point as {@code U+XXXX}, the argument of the reasons that name a character a field may not hold. */
+    public static String codePointName(int cp) {
+        return String.format(java.util.Locale.ROOT, "U+%04X", cp);
     }
 
     /** Same as {@link #isDisallowedSingleLine(int)} except LF ({@code \n}) and TAB ({@code \t}) are permitted. */

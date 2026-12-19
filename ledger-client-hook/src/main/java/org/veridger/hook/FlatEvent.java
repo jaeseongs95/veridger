@@ -3,6 +3,7 @@
 package org.veridger.hook;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.annotation.JsonDeserialize;
 
@@ -15,7 +16,7 @@ import tools.jackson.databind.annotation.JsonDeserialize;
  *                  the field is missing, a {@code NullNode} if it is JSON null
  */
 record FlatEvent(
-        @JsonProperty("tool_name") @JsonDeserialize(using = LenientTextDeserializer.class) String toolName,
-        @JsonProperty("tool_input") JsonNode toolInput,
-        @JsonProperty("session_id") @JsonDeserialize(using = LenientTextDeserializer.class) String sessionId) {
+        @JsonProperty("tool_name") @JsonDeserialize(using = LenientTextDeserializer.class) @Nullable String toolName,
+        @JsonProperty("tool_input") @Nullable JsonNode toolInput,
+        @JsonProperty("session_id") @JsonDeserialize(using = LenientTextDeserializer.class) @Nullable String sessionId) {
 }

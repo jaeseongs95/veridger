@@ -3,6 +3,7 @@
 package org.veridger.application.write;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -118,8 +119,9 @@ class TestOperationsBoundaryTest {
                 AUTHOR.value(), NOW, AUTHOR.value(), NOW);
     }
 
-    private static CaseInput caseInput(String testRef, List<String> tags, boolean disabled) {
-        return new CaseInput("UNIT", testRef, "Title", "Purpose", null, null, null, null, null, null, tags, disabled);
+    /** The case pkg.A.t1() with the tags given. */
+    private static CaseInput caseInput(List<String> tags) {
+        return new CaseInput("UNIT", "pkg.A.t1()", "Title", "Purpose", null, null, null, null, null, null, tags, false);
     }
 
     @Test
@@ -138,16 +140,6 @@ class TestOperationsBoundaryTest {
         java.util.concurrent.atomic.AtomicReference<TestIngestStore> storeRef = new java.util.concurrent.atomic.AtomicReference<>();
         ObjectProvider<TestIngestStore> store = new ObjectProvider<>() {
             @Override
-            public TestIngestStore getObject() {
-                return storeRef.get();
-            }
-
-            @Override
-            public TestIngestStore getObject(Object... args) {
-                return storeRef.get();
-            }
-
-            @Override
             public TestIngestStore getIfAvailable() {
                 return storeRef.get();
             }
@@ -161,7 +153,8 @@ class TestOperationsBoundaryTest {
         WorkRuleAckGate ackGate = mock(WorkRuleAckGate.class);
 
         TestResultsOperation op = new TestResultsOperation(gate, receipts, rows, ids, milestones, cases, runs,
-                milestonePin, standings, history, CLOCK, ingests, store, TestIngestProperties.defaults(), room, ackGate);
+                milestonePin, standings, history, CLOCK, ingests, store, TestIngestProperties.defaults(), room, ackGate,
+                new TestResultRows(cases));
 
         // Static upload() validation bounds.
         assertThatThrownBy(() -> TestResultsOperation.upload(new UploadInput(null, SHA, "JUNIT_XML")))
@@ -576,7 +569,7 @@ class TestOperationsBoundaryTest {
                 .isInstanceOf(ValidationException.class);
         assertThatThrownBy(() -> syncOp.prepare(new TestSyncCommand("op", "P1", "M1", null, null, null, null,
                 Collections.singletonList(null), null, null, "r"))).isInstanceOf(ValidationException.class);
-        List<CaseInput> oneCase = List.of(caseInput("pkg.A.t1()", List.of(), false));
+        List<CaseInput> oneCase = List.of(caseInput(List.of()));
         List<RenameInput> tooManyRenames = Collections.nCopies(TestSyncOperation.MAX_RENAMES + 1,
                 new RenameInput("old", "pkg.A.t1()"));
         assertThatThrownBy(() -> syncOp.prepare(new TestSyncCommand("op", "P1", "M1", null, null, null, null,
@@ -590,25 +583,23 @@ class TestOperationsBoundaryTest {
                     assertThat(e.issues().getFirst().path()).isEqualTo("renames[1].from");
                     assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.LISTED_TWICE);
                 });
-        assertThatThrownBy(() -> syncOp.prepare(new TestSyncCommand("op", "P1", "M1", null, null, null, null, oneCase,
+        // the runs of a parameterized test folded into one case: two old keys may name the same new key
+        assertThatCode(() -> syncOp.prepare(new TestSyncCommand("op", "P1", "M1", null, null, null, null, oneCase,
                 List.of(new RenameInput("old1", "pkg.A.t1()"), new RenameInput("old2", "pkg.A.t1()")), null, "r")))
-                .isInstanceOfSatisfying(ValidationException.class, e -> {
-                    assertThat(e.issues().getFirst().path()).isEqualTo("renames[1].to");
-                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.LISTED_TWICE);
-                });
-        List<CaseInput> nfcCase = List.of(caseInput("pkg.caf\u00e9()", List.of(), false));
-        assertThatThrownBy(() -> syncOp.prepare(new TestSyncCommand("op", "P1", "M1", null, null, null, null, nfcCase,
-                List.of(new RenameInput("old1", "pkg.caf\u00e9()"), new RenameInput("old2", "pkg.cafe\u0301()")),
+                .doesNotThrowAnyException();
+        // an old key is compared after NFC normalization: its composed and decomposed forms are the same key
+        assertThatThrownBy(() -> syncOp.prepare(new TestSyncCommand("op", "P1", "M1", null, null, null, null, oneCase,
+                List.of(new RenameInput("pkg.café()", "pkg.A.t1()"), new RenameInput("pkg.cafe\u0301()", "pkg.A.t1()")),
                 null, "r")))
                 .isInstanceOfSatisfying(ValidationException.class, e -> {
-                    assertThat(e.issues().getFirst().path()).isEqualTo("renames[1].to");
+                    assertThat(e.issues().getFirst().path()).isEqualTo("renames[1].from");
                     assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.LISTED_TWICE);
                 });
         assertThatThrownBy(() -> syncOp.prepare(new TestSyncCommand("op", "P1", "M1", null, null, null, null,
-                List.of(caseInput("pkg.A.t1()", List.of("a,b"), false)), null, null, "r")))
+                List.of(caseInput(List.of("a,b"))), null, null, "r")))
                 .isInstanceOf(ValidationException.class);
         assertThatThrownBy(() -> syncOp.prepare(new TestSyncCommand("op", "P1", "M1", null, null, null, null,
-                List.of(caseInput("pkg.A.t1()", List.of("t".repeat(1001)), false)), null, null, "r")))
+                List.of(caseInput(List.of("t".repeat(1001)))), null, null, "r")))
                 .isInstanceOf(ValidationException.class);
         assertThatThrownBy(() -> TestSyncOperation.limited("source_ref", "x".repeat(5), 3))
                 .isInstanceOf(ValidationException.class);
@@ -734,8 +725,8 @@ class TestOperationsBoundaryTest {
         TestCaseSaveOperation saveOp = mock(TestCaseSaveOperation.class);
         LinkOperation linkOp = mock(LinkOperation.class);
         MilestoneRepository msRepo = mock(MilestoneRepository.class);
-        ConsoleTestCaseOperation consoleCases = new ConsoleTestCaseOperation(rows, saveOp, linkOp, milestones, msRepo,
-                cases, runs, waivers, milestonePin, scopes, standings, history, CLOCK);
+        ConsoleTestCaseOperation consoleCases = new ConsoleTestCaseOperation(rows, saveOp, linkOp, milestones,
+                cases, runs, milestonePin, scopes, standings, history, CLOCK);
         ConsoleTestService consoleSvc = new ConsoleTestService(reviewOp, consoleCases);
         OwnerIdentity ownerId = OwnerIdentity.of("admin");
         assertThatThrownBy(() -> consoleSvc.decideWaiver(ownerId, null, wUuid, null, 0L, "r"))
@@ -764,7 +755,7 @@ class TestOperationsBoundaryTest {
                 "MANUAL", "T1", "ACTIVE", 0L, List.of(), 1L, "owner", "owner");
         when(saveOp.runAsConsole(any())).thenReturn(createdRes);
         assertThat(consoleCases.create(ownerId, new CreateCaseCommand("P1", "MANUAL", "T1", "Purpose", null, null, null,
-                null, null, null, null, " , , ", List.of())).id()).isEqualTo("ACME-TC-MANUAL-0001");
+                null, null, null, null, " , , ", List.of(), "op-create-1")).id()).isEqualTo("ACME-TC-MANUAL-0001");
         assertThatThrownBy(() -> consoleCases.carryOverCases(ownerId, "P1", "M1", "M1"))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_DIFFER_FROM));

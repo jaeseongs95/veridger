@@ -2,9 +2,18 @@
 
 package org.veridger.hookclient;
 
+import java.io.Closeable;
+import java.io.IOException;
+import java.nio.channels.FileChannel;
+import java.nio.channels.OverlappingFileLockException;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.veridger.files.FileLocks;
+import org.veridger.testing.Waits;
 
 /**
  * A clock whose time moves only when a wait pauses ({@link #sleep}), by exactly the length of the pause; it never sleeps for real.
@@ -15,6 +24,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 final class FakeTicker implements Ticker {
 
     private static final long NANOS_PER_MILLI = 1_000_000L;
+    /** How long, in real time, a lock wait looks for a holder on another thread of the test to let go after each step. */
+    private static final Duration HOLDER_LOOK = Duration.ofMillis(20);
 
     /** Called by every pause before the clock moves: a test can hold the pauses of other threads until something happened. */
     interface BeforePause {
@@ -40,6 +51,49 @@ final class FakeTicker implements Ticker {
         pauses.incrementAndGet();
         beforePause.run();
         advance(millis);
+    }
+
+    /**
+     * The lock wait on this clock: a holder in this JVM (a test that plays another call) is seen through {@code tryLock}, and the
+     * clock moves in steps of {@link ResidentLauncher#POLL_MILLIS} until the holder lets go or {@code millis} have passed, so that
+     * a test decides by the times it gives when the holder lets go. The system ticker blocks instead ({@link FileLocks}); a
+     * blocked wait leaves the holder its real time, so after each step a holder that runs on a thread of the test gets a short
+     * look in real time ({@link #HOLDER_LOOK}) to let go, instead of this wait running through its whole limit on this clock first.
+     */
+    @Override
+    public Closeable awaitLock(Path file, long millis) throws IOException {
+        FileChannel channel = FileChannel.open(file, StandardOpenOption.WRITE);
+        long waited = 0;
+        try {
+            while (true) {
+                if (tryLock(channel)) {
+                    return channel::close;
+                }
+                if (waited >= millis) {
+                    channel.close();
+                    throw new FileLocks.Busy(file, Duration.ofMillis(millis));
+                }
+                long step = Math.min(ResidentLauncher.POLL_MILLIS, millis - waited);
+                sleep(step);
+                waited += step;
+                // the real wait leaves a holder on another thread of the test its time: a short look in real time
+                if (Waits.until(HOLDER_LOOK, () -> tryLock(channel))) {
+                    return channel::close;
+                }
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            channel.close();
+            throw new IOException("interrupted", interrupted);
+        }
+    }
+
+    private static boolean tryLock(FileChannel channel) throws IOException {
+        try {
+            return channel.tryLock() != null;
+        } catch (OverlappingFileLockException heldInThisJvm) {
+            return false;
+        }
     }
 
     /** Moves the clock by {@code millis} and runs the actions whose time has come, in the order of their times. */

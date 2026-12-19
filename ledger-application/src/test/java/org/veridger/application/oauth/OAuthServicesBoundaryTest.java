@@ -6,10 +6,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -98,7 +96,7 @@ class OAuthServicesBoundaryTest {
     }
 
     @Test
-    @DisplayName("OAuthConsentService enforces pending consent caps, lock races, field binding mismatches, and fallback constructors")
+    @DisplayName("OAuthConsentService requires every collaborator, always applies the operational state, and enforces pending consent caps, lock races and field binding mismatches")
     void oauthConsentServiceBoundaries() {
         OAuthClientRepository clients = mock(OAuthClientRepository.class);
         OAuthAuthCodeRepository authCodes = mock(OAuthAuthCodeRepository.class);
@@ -117,17 +115,13 @@ class OAuthServicesBoundaryTest {
                 NOW, ACTOR.value(), null, null);
         when(clients.findByClientId("oc_1")).thenReturn(Optional.of(liveClient));
 
-        // 11-arg constructor (pendingConsents=null, settings=null)
-        OAuthConsentService legacyCtor = new OAuthConsentService(clients, authCodes, projects, pinner, sessions,
-                sessionGrants, grantState, ids, JSON, audit, FIXED_CLOCK);
-        assertThat(legacyCtor.countLivePendingConsents()).isZero();
-        assertThat(legacyCtor.validateAuthorizeRequest(sampleQuery("st1", CHALLENGE, RESOURCE, "mcp:tools")).client()
-                .clientId()).isEqualTo("oc_1");
-        assertThatThrownBy(() -> legacyCtor.approveWithConsent(
-                new ApproveCommand(sampleQuery("st1", CHALLENGE, RESOURCE, "mcp:tools"), null, List.of(), null),
-                "ocn_1", ACTOR))
-                .isInstanceOf(ConflictException.class)
-                .extracting(e -> ((ConflictException) e).code()).isEqualTo(ConflictCode.OAUTH_CONSENT_CHANGED);
+        // every collaborator is required: no constructor leaves the operational state or pending consents unchecked
+        assertThatThrownBy(() -> new OAuthConsentService(clients, authCodes, projects, pinner, sessions, sessionGrants,
+                grantState, ids, JSON, audit, FIXED_CLOCK, pending, null))
+                .isInstanceOf(NullPointerException.class).hasMessage("settings");
+        assertThatThrownBy(() -> new OAuthConsentService(clients, authCodes, projects, pinner, sessions, sessionGrants,
+                grantState, ids, JSON, audit, FIXED_CLOCK, null, settings))
+                .isInstanceOf(NullPointerException.class).hasMessage("pendingConsents");
 
         // Full constructor with settings returning blank and "null" hostsJson
         OAuthConsentService service = new OAuthConsentService(clients, authCodes, projects, pinner, sessions,
@@ -142,6 +136,16 @@ class OAuthServicesBoundaryTest {
                 .clientId()).isEqualTo("oc_1");
 
         AuthorizeQuery query = sampleQuery("st1", CHALLENGE, RESOURCE, "mcp:tools");
+
+        // the operational state is always read: OFF hides the flow, PAUSED refuses it
+        when(settings.read()).thenReturn(new SettingRow(OAuthOperationalState.OFF, null, null, null, null, null, null));
+        assertThatThrownBy(() -> service.validateAuthorizeRequest(query)).isInstanceOf(LookupException.class);
+        when(settings.read()).thenReturn(new SettingRow(OAuthOperationalState.PAUSED, null, null, null, null, null, null));
+        assertThatThrownBy(() -> service.validateAuthorizeRequest(query)).isInstanceOf(ValidationException.class);
+        when(settings.read()).thenReturn(new SettingRow(OAuthOperationalState.ON, null, null, null, null, null, null));
+        assertThatThrownBy(() -> service.approveWithConsent(new ApproveCommand(query, null, List.of(), null), null, ACTOR))
+                .isInstanceOf(ConflictException.class)
+                .extracting(e -> ((ConflictException) e).code()).isEqualTo(ConflictCode.OAUTH_CONSENT_CHANGED);
 
         // createPendingConsent: global cap before lock, global/per-client cap AFTER lock, lockLive=false race
         when(pending.countLive(NOW)).thenReturn((long) OAuthConsentService.MAX_PENDING_CONSENTS_GLOBAL);
@@ -284,14 +288,15 @@ class OAuthServicesBoundaryTest {
         IdAllocator ids = mock(IdAllocator.class);
         OwnerAuditWriter audit = auditWriter(ids);
 
-        // 5-arg constructor: settings=null, auditQuery=null
-        OAuthAdminService minimal = new OAuthAdminService(clients, tokens, JSON, audit, FIXED_CLOCK);
-        assertThat(minimal.auditPage(null, 20).rows()).isEmpty();
+        // every collaborator is required: the audit page and the allowed DCR hosts are always read
+        assertThatThrownBy(() -> new OAuthAdminService(clients, tokens, JSON, audit, FIXED_CLOCK, null, auditQuery))
+                .isInstanceOf(NullPointerException.class).hasMessage("settings");
+        assertThatThrownBy(() -> new OAuthAdminService(clients, tokens, JSON, audit, FIXED_CLOCK, settings, null))
+                .isInstanceOf(NullPointerException.class).hasMessage("auditQuery");
         DcrRequest loopbackReq = new DcrRequest("App", List.of(REDIRECT), List.of("authorization_code"), List.of("code"), "none");
         when(clients.countLiveDynamic()).thenReturn(0L);
-        assertThat(minimal.registerDynamicClient(loopbackReq, 10)).isInstanceOf(OAuthAdminService.DcrOutcome.Registered.class);
 
-        // Full constructor: settings with null, blank, and "null" hostsJson
+        // settings with null and "null" hostsJson
         OAuthAdminService full = new OAuthAdminService(clients, tokens, JSON, audit, FIXED_CLOCK, settings, auditQuery);
         for (JsonDocument hostsDoc : new JsonDocument[] { null, JsonDocument.of("null") }) {
             when(settings.read()).thenReturn(new SettingRow(OAuthOperationalState.ON, 1, 10, null, hostsDoc, null, null));
@@ -345,30 +350,31 @@ class OAuthServicesBoundaryTest {
     }
 
     @Test
-    @DisplayName("OAuthKeyBootstrapService, OAuthKeyAdminService, and OAuthPruneService cover fallback constructors and rotation boundaries")
+    @DisplayName("OAuthKeyBootstrapService, OAuthKeyAdminService, and OAuthPruneService require every collaborator and cover rotation boundaries")
     void keyBootstrapAdminAndPruneBoundaries() {
         OAuthSigningKeyRepository signingKeys = mock(OAuthSigningKeyRepository.class);
         OAuthKeyRequestRepository keyRequests = mock(OAuthKeyRequestRepository.class);
         IdAllocator ids = mock(IdAllocator.class);
         when(ids.next(Counter.OAUTH_SIGNING_KEY)).thenReturn(1L, 2L, 3L, 4L);
 
-        // 3-arg OAuthKeyBootstrapService (keyRequests=null)
-        OAuthKeyBootstrapService noReqBootstrap = new OAuthKeyBootstrapService(signingKeys, ids, FIXED_CLOCK);
-        assertThat(noReqBootstrap.hasPendingRotationRequest()).isFalse();
+        assertThatThrownBy(() -> new OAuthKeyBootstrapService(signingKeys, null, ids, FIXED_CLOCK))
+                .isInstanceOf(NullPointerException.class).hasMessage("keyRequests");
+        OAuthKeyBootstrapService bootstrap = new OAuthKeyBootstrapService(signingKeys, keyRequests, ids, FIXED_CLOCK);
 
-        // Forced rotation promoting an existing VERIFY_ONLY key to ACTIVE when keyRequests=null
+        // Forced rotation promoting an existing VERIFY_ONLY key to ACTIVE fulfils the queued requests with it
         OAuthSigningKey activeOld = new OAuthSigningKey("k_old", "pub1", OAuthKeyState.ACTIVE, NOW.minusSeconds(100), null);
         OAuthSigningKey verifyCandidate = new OAuthSigningKey("k_v", "pub2", OAuthKeyState.VERIFY_ONLY, NOW.minusSeconds(50), null);
         when(signingKeys.findAllOrdered()).thenReturn(List.of(activeOld, verifyCandidate));
-        OAuthSigningKey promoted = noReqBootstrap.reconcileDatabase(
+        OAuthSigningKey promoted = bootstrap.reconcileDatabase(
                 List.of(new LoadedKey("k_old", "pub1"), new LoadedKey("k_v", "pub2")), "k_v");
         assertThat(promoted.keyId()).isEqualTo("k_v");
         assertThat(promoted.state()).isEqualTo(OAuthKeyState.ACTIVE);
         verify(signingKeys).transitionState("k_old", OAuthKeyState.ACTIVE, OAuthKeyState.VERIFY_ONLY, null);
         verify(signingKeys).transitionState("k_v", OAuthKeyState.VERIFY_ONLY, OAuthKeyState.ACTIVE, null);
+        verify(keyRequests).fulfillAllPending(NOW, "k_v");
 
         // Forced rotation where forcedActiveKeyId is already ACTIVE or not on disk or RETIRED
-        OAuthKeyBootstrapService withReqBootstrap = new OAuthKeyBootstrapService(signingKeys, keyRequests, ids, FIXED_CLOCK);
+        OAuthKeyBootstrapService withReqBootstrap = bootstrap;
         when(keyRequests.findPending()).thenReturn(List.of());
         assertThat(withReqBootstrap.hasPendingRotationRequest()).isFalse();
         when(keyRequests.findPending()).thenReturn(List.of(new OAuthKeyRequest("kr_1", ACTOR.value(), NOW, null, null, null)));
@@ -389,11 +395,10 @@ class OAuthServicesBoundaryTest {
         assertThatThrownBy(() -> withReqBootstrap.reconcileDatabase(List.of(new LoadedKey("k_ret", "pub3")), "k_ret"))
                 .isInstanceOf(InfrastructureException.class);
 
-        // OAuthKeyAdminService 4-arg ctor (keyRequests=null) & requestRotation note bounds
+        // OAuthKeyAdminService requires the request queue; requestRotation note bounds
         OwnerAuditWriter audit = auditWriter(ids);
-        OAuthKeyAdminService noReqAdmin = new OAuthKeyAdminService(signingKeys, ids, audit, FIXED_CLOCK);
-        assertThat(noReqAdmin.listRecentRequests(10)).isEmpty();
-        assertThat(noReqAdmin.listPendingRequests()).isEmpty();
+        assertThatThrownBy(() -> new OAuthKeyAdminService(signingKeys, null, ids, audit, FIXED_CLOCK))
+                .isInstanceOf(NullPointerException.class).hasMessage("keyRequests");
 
         OAuthKeyAdminService fullAdmin = new OAuthKeyAdminService(signingKeys, keyRequests, ids, audit, FIXED_CLOCK);
         assertThatThrownBy(() -> fullAdmin.requestRotation("n".repeat(401), ACTOR)).isInstanceOf(ValidationException.class);
@@ -406,19 +411,20 @@ class OAuthServicesBoundaryTest {
         assertThat(fullAdmin.listRecentRequests(10)).isEmpty();
         assertThat(fullAdmin.listPendingRequests()).isEmpty();
 
-        // OAuthPruneService 3-arg ctor (pendingConsents=null, clock=null) & 5-arg ctor with clock=null
+        // OAuthPruneService always prunes the pending consents, against the time of its clock
         OAuthAuthCodeRepository authCodes = mock(OAuthAuthCodeRepository.class);
         OAuthTokenRepository tokens = mock(OAuthTokenRepository.class);
         OAuthClientRepository clients = mock(OAuthClientRepository.class);
         OAuthPendingConsentRepository pending = mock(OAuthPendingConsentRepository.class);
         when(tokens.pruneExpiredAndRevoked(any(), anyInt())).thenReturn(new PruneResult(0, 0));
 
-        OAuthPruneService threeArg = new OAuthPruneService(authCodes, tokens, clients);
-        threeArg.pruneCodesAndFamilies(NOW, 50);
-        verify(pending, never()).pruneExpiredOrConsumed(any(), anyInt());
-
-        OAuthPruneService nullClockPrune = new OAuthPruneService(authCodes, tokens, clients, pending, null);
-        nullClockPrune.pruneCodesAndFamilies(NOW, 50);
+        assertThatThrownBy(() -> new OAuthPruneService(authCodes, tokens, clients, null, FIXED_CLOCK))
+                .isInstanceOf(NullPointerException.class).hasMessage("pendingConsents");
+        assertThatThrownBy(() -> new OAuthPruneService(authCodes, tokens, clients, pending, null))
+                .isInstanceOf(NullPointerException.class).hasMessage("clock");
+        OAuthPruneService prune = new OAuthPruneService(authCodes, tokens, clients, pending, FIXED_CLOCK);
+        prune.pruneCodesAndFamilies(NOW.minusSeconds(3600), 50);
         verify(pending).pruneExpiredOrConsumed(NOW, 50);
+        verify(authCodes).pruneExpired(NOW.minusSeconds(3600), 50);
     }
 }

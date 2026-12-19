@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
 import java.lang.reflect.RecordComponent;
@@ -18,17 +19,18 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.PropertyResourceBundle;
 import java.util.ResourceBundle;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.beans.factory.config.YamlPropertiesFactoryBean;
 import org.springframework.boot.context.properties.bind.Binder;
@@ -47,7 +49,6 @@ import org.veridger.domain.rule.SpecStatus;
 import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.rule.ToolContract;
 import org.veridger.domain.value.TextRule;
-import org.veridger.mcp.catalog.DescriptionVersions;
 import org.veridger.mcp.catalog.ToolCatalog;
 import org.veridger.mcp.support.ToolNames;
 import org.veridger.mcp.tool.AttachmentOutputs;
@@ -66,7 +67,7 @@ class ToolDescriptionsTest {
     private static final Pattern TOOL_NAME = Pattern.compile("\\b(?:ledger|artifact)_[a-z][a-z0-9_]*");
 
     private static ResourceBundle bundle(String path) {
-        try (InputStream stream = ToolDescriptionsTest.class.getResourceAsStream(path)) {
+        try (InputStream stream = Objects.requireNonNull(ToolDescriptionsTest.class.getResourceAsStream(path), path)) {
             return new PropertyResourceBundle(stream);
         } catch (IOException unreadable) {
             throw new IllegalStateException(path, unreadable);
@@ -75,6 +76,13 @@ class ToolDescriptionsTest {
 
     private static String utf8(byte[] bytes) {
         return StandardCharsets.UTF_8.decode(java.nio.ByteBuffer.wrap(bytes)).toString();
+    }
+
+    /** The text of a resource of the class path, which must exist. */
+    private static String resource(String path) throws IOException {
+        try (InputStream stream = Objects.requireNonNull(ToolDescriptionsTest.class.getResourceAsStream(path), path)) {
+            return utf8(stream.readAllBytes());
+        }
     }
 
     private static String en(String key) {
@@ -171,8 +179,7 @@ class ToolDescriptionsTest {
         assertThat(en("tool.ledger_batch")).contains("details.op_index", "1-based", "0-based ops[i]");
         assertThat(ko("tool.ledger_batch")).contains("details.op_index", "1부터", "0부터", "ops[i]");
         for (String ops : List.of(en("param.ops"), ko("param.ops"))) {
-            assertThat(ops).contains(Arrays.stream(BatchOpKind.values()).map(BatchOpKind::token).toList()
-                    .toArray(new String[0]));
+            assertThat(ops).contains(Arrays.stream(BatchOpKind.values()).map(BatchOpKind::token).toArray(String[]::new));
             assertThat(ops).contains("milestone_id", "description", "milestone_update", "milestone_create",
                     "move_before_id", "move_after_id", "move_to").doesNotContain("original_name");
             assertThat(ops).contains(Integer.toString(BatchOpKind.MAX_OPS_PER_BATCH), "1000");
@@ -467,7 +474,7 @@ class ToolDescriptionsTest {
         assertThat(instructions).contains("ledger-cli attachments-upload plan", "ledger-cli attachments-upload send",
                 "--url=<server address>", "ledger-cli attachments-download", "attachment_id", "attachmentId",
                 "fields argument", "save, transition, record, link and correct tools", "ledger_batch", "ledger_review");
-        assertThat(TOOL_NAME.matcher(instructions).results().map(result -> result.group()).distinct().toList())
+        assertThat(TOOL_NAME.matcher(instructions).results().map(MatchResult::group).distinct().toList())
                 .isSubsetOf(ToolNames.all());
     }
 
@@ -475,7 +482,7 @@ class ToolDescriptionsTest {
     @DisplayName("VER-43: the tool map of the server instructions names every tool of the server, so a tool added by a later "
             + "feature is not left out of the map")
     void instructionsNameEveryTool() {
-        List<String> named = TOOL_NAME.matcher(instructions()).results().map(result -> result.group()).distinct().toList();
+        List<String> named = TOOL_NAME.matcher(instructions()).results().map(MatchResult::group).distinct().toList();
 
         assertThat(named).containsAll(ToolNames.all());
     }
@@ -483,7 +490,7 @@ class ToolDescriptionsTest {
     private static String instructions() {
         YamlPropertiesFactoryBean yaml = new YamlPropertiesFactoryBean();
         yaml.setResources(new ClassPathResource("application.yml"));
-        return yaml.getObject().getProperty("spring.ai.mcp.server.instructions");
+        return Objects.requireNonNull(yaml.getObject(), "application.yml").getProperty("spring.ai.mcp.server.instructions");
     }
 
     @Test
@@ -510,8 +517,11 @@ class ToolDescriptionsTest {
     private static long uploadTtlMinutes() {
         Map<String, String> source = Map.of("ledger.attachments.directory", Path.of("data", "files").toAbsolutePath().toString(),
                 "ledger.attachments.key-directory", Path.of("keys").toAbsolutePath().toString());
-        AttachmentProperties properties = new Binder(new MapConfigurationPropertySource(source))
-                .bind("ledger.attachments", AttachmentProperties.class).get();
+        // a converter of this Binder alone (an editor initializer makes one): the shared one of Boot fills its editors
+        // lazily without a lock, test classes run concurrently, and a lost race leaves "no converter" (for example
+        // String -> Path) cached for the whole JVM
+        AttachmentProperties properties = new Binder(List.of(new MapConfigurationPropertySource(source)), null,
+                null, _ -> { }).bind("ledger.attachments", AttachmentProperties.class).get();
         return properties.uploadTtl().toMinutes();
     }
 
@@ -634,10 +644,7 @@ class ToolDescriptionsTest {
     @Test
     @DisplayName("MCC-029: the limit of a field that has a bounded column is the width of the column (title, priority, origin_quote, milestone_name, goal_label, criterion code)")
     void fieldLimitsAreTheWidthOfTheColumns() throws IOException {
-        String schema;
-        try (InputStream stream = ToolDescriptionsTest.class.getResourceAsStream("/db/V1__core_tables.sql")) {
-            schema = utf8(stream.readAllBytes());
-        }
+        String schema = resource("/db/V1__core_tables.sql");
         assertThat(width(schema, "issue", "title")).isEqualTo(TextRule.TITLE.max());
         assertThat(width(schema, "spec", "title")).isEqualTo(TextRule.TITLE.max());
         assertThat(width(schema, "task", "title")).isEqualTo(TextRule.TITLE.max());
@@ -660,11 +667,8 @@ class ToolDescriptionsTest {
     @Test
     @DisplayName("MCC-029: the header counts of the bundles are the tools of the server: 50 in all, 23 write, 6 attachment, 21 read tools, and each section holds exactly those tools")
     void headerAndSectionCountsAreTheToolCounts() throws IOException {
-        List<String> lines = new ArrayList<>();
-        try (InputStream stream = ToolDescriptionsTest.class.getResourceAsStream("/messages/mcp.properties")) {
-            lines.addAll(Arrays.asList(utf8(stream.readAllBytes()).split("\\R")));
-        }
-        Matcher header = Pattern.compile("descriptions of all (\\d+) tools").matcher(lines.get(0));
+        List<String> lines = Arrays.asList(resource("/messages/mcp.properties").split("\\R"));
+        Matcher header = Pattern.compile("descriptions of all (\\d+) tools").matcher(lines.getFirst());
         assertThat(header.find()).isTrue();
         assertThat(Integer.parseInt(header.group(1))).isEqualTo(ToolNames.all().size()).isEqualTo(50);
 
@@ -683,10 +687,7 @@ class ToolDescriptionsTest {
 
     /** The tool keys under each heading "---- name (count)", checked against the count of the heading. */
     private static Map<String, List<String>> sectionTools(String path, String heading) throws IOException {
-        String text;
-        try (InputStream stream = ToolDescriptionsTest.class.getResourceAsStream(path)) {
-            text = utf8(stream.readAllBytes());
-        }
+        String text = resource(path);
         Map<String, List<String>> sections = new LinkedHashMap<>();
         Pattern title = Pattern.compile(heading);
         List<String> current = null;
@@ -720,7 +721,7 @@ class ToolDescriptionsTest {
         assertThat(en("catalog.directed")).isEqualTo("[directed: a->b]");
         assertThat(en("catalog.undirected")).isEqualTo("[undirected]");
         assertThat(Arrays.stream(ToolCatalog.class.getDeclaredFields()).filter(field -> field.getType() == String.class)
-                .map(field -> field.getName()).toList()).noneMatch(name -> name.endsWith("_NOTE"));
+                .map(Field::getName).toList()).noneMatch(name -> name.endsWith("_NOTE"));
     }
 
     @Test
@@ -747,14 +748,9 @@ class ToolDescriptionsTest {
         assertThat(differences).isEmpty();
     }
 
-    /**
-     * The keys that are texts. The SHA-256 fingerprint of a tool is not text: it stands in the English bundle only, so that
-     * each fingerprint is written in one place.
-     */
+    /** The keys of the bundle: every one of them is a text. */
     private static Set<String> texts(ResourceBundle bundle) {
-        return bundle.keySet().stream()
-                .filter(key -> !key.endsWith(DescriptionVersions.SHA256_KEY_SUFFIX))
-                .collect(Collectors.toCollection(TreeSet::new));
+        return new TreeSet<>(bundle.keySet());
     }
 
     @Test

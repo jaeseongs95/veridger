@@ -17,15 +17,48 @@ JDK 25와 Gradle 래퍼만 있으면 되며, 래퍼가 Gradle을 직접 내려�
 
 `ledger-system-test`의 시스템 시험에도 같은 로컬 PostgreSQL과 빌드된 jar가 필요합니다. 이 시험은 설치 명령, `ledger-cli.jar`,
 `ledger-mcp-server.jar`, 훅(가벼운 클라이언트와 상주 프로그램)을 각각 별도의 Java 프로세스로 시험 데이터베이스에 대해 실행하므로, 빌드가 시험 전에 jar를 먼저 만듭니다.
-`./gradlew build`에 포함되며, `./gradlew :ledger-system-test:test`로 단독 실행할 수 있습니다.
+`./gradlew build`에 포함되며, `./gradlew :ledger-system-test:systemTest`로 단독 실행할 수 있습니다.
+
+### 시험 묶음
+
+모듈의 시험은 크기별 시험 묶음(suite)으로 나뉩니다. 묶음마다 자기 소스 세트(`src/<suite>/java`)와 같은 이름의 시험 태스크가 있습니다.
+`./gradlew check`와 `./gradlew build`는 모든 묶음을 실행하고, `./gradlew test`는 데이터베이스도 다른 프로세스도 쓰지 않는 모든 모듈의 소형 시험만 실행합니다.
+
+| 묶음 | 시험이 쓸 수 있는 것 | 실행 방식 |
+|---|---|---|
+| `test` | 시험의 JVM과 임시 디렉터리 아래의 파일 | 한 JVM에서 시험 클래스를 동시에 실행합니다. JVM 전체 상태(시스템 속성, 기본 로캘, 루트 로거)를 바꾸는 시험은 `@Isolated`로 표시해 혼자 실행합니다 |
+| `integrationTest` | 시험 데이터베이스, Spring 컨텍스트, 루프백 HTTP | 시험 JVM 두 개가 동시에 돌며, 시험 클래스나 Spring 컨텍스트마다 자기 데이터베이스를 씁니다 |
+| `processTest` | 자식 프로세스: Java 프로그램, 셸, 헤드리스 브라우저 | 시험 JVM 두 개가 동시에 돕니다. 시간을 재는 시험이 있는 모듈은 하나만 씁니다. 이 태스크는 혼자 돕니다. 이번 실행의 다른 시험 태스크가 모두 끝난 뒤에 시작하고, 한 번에 한 모듈씩 돕니다. 시험이 제품의 실제 시간 제한을 그대로 지키게 하기 때문입니다 |
+| `repositoryScanTest` | 텍스트로 읽는 저장소 파일(소스, 빌드 파일, 문서) | 읽는 파일이 바뀔 때만 다시 실행합니다 |
+| `systemTest` | 시험 데이터베이스 위에 설치해 프로세스로 띄운 제품의 패키지 jar(`ledger-system-test`) | 시험 클래스 두 개가 동시에 돌며, 클래스마다 자기 설치본을 씁니다 |
+
+`ledger-arch-checks`의 시험은 모든 모듈의 시험 코드가 다음 세 규칙을 지키는지 검사합니다.
+
+- 시험은 정해진 시간 대신 조건을 기다립니다. `Thread.sleep` 대신 `ledger-test-platform`의 `Waits`(`until`, `untilOrFail`,
+  `holdsFor`, 시험이 흉내 내는 프로그램용 `hang`)를 씁니다.
+- JVM 전체 상태(시스템 속성, 기본 시간대나 로캘, 표준 스트림, 보안 제공자, 로거)를 바꾸는 소형 시험은 `@Isolated`나
+  `@ResourceLock`으로 표시합니다.
+- ArchUnit 규칙에 쓸 클래스는 `ledger-test-platform`의 `ArchitectureRules`(`productionClasses`, `classesWithTests`,
+  `classesOf`)에서 가져옵니다. 패키지 트리는 시험 JVM마다 한 번만 읽습니다.
+
+`./gradlew check testTimeSummary`는 시험을 실행한 뒤 모듈·묶음별 시간과 가장 느린 시험 클래스를 출력합니다
+(`build/reports/test-times/summary.txt`에도 씁니다). 시험을 실행한 뒤에는 `./gradlew testTimeSummary`만 실행해도 그 실행이 남긴 결과를 요약합니다.
 
 ### 시험 데이터베이스
 
 모듈 시험에는 이미 설치되어 실행 중인 PostgreSQL 18 이상이 필요합니다. 기본값으로 `127.0.0.1:55432`의 `ledger_test` 데이터베이스에 그 데이터베이스의 소유자 계정으로 접속하며,
-두 번째 로그인인 최소 권한 응용 계정은 계정 권한을 다루는 시험이 사용합니다. 각 시험은 자기만의 스키마를 만들어 쓰고 끝나면 삭제하므로 그 데이터베이스 밖에는 아무것도 남지 않으며,
+두 번째 로그인인 최소 권한 응용 계정은 계정 권한을 다루는 시험이 사용합니다. 각 시험은 자기만의 데이터베이스나 스키마를 만들어 쓰고 끝나면 삭제하므로 그 데이터베이스 서버 밖에는 아무것도 남지 않으며,
 시험 JVM 하나는 연결을 최대 10개까지만 유지합니다. 데이터베이스에 접속할 수 없는 시험은 접속 오류로 실패하며, 건너뛰지도 않고 다른 데이터베이스로 대체하지도 않습니다.
 
-접속 정보는 명령줄 또는 `gradle.properties`의 Gradle 속성으로 지정합니다. 아래 JDBC URL과 계정 이름은 기본값이며, 두 비밀번호 파일 속성에는 저장소 기본값이 없습니다(`build.gradle.kts`에 특정 기기 경로를 하드코딩하지 않습니다).
+데이터베이스 시험은 스키마 파일을 digest로 이름 지은 템플릿 데이터베이스(`<database>_tpl_<digest>`)에 한 번만 적용하고,
+시험·시험 클래스·Spring 컨텍스트마다 그 템플릿에서 복제한 자기만의 데이터베이스(`<database>_c<time>_<random>`)를 줍니다. 스키마 파일을 다시 적용하는 것보다 몇 배 빠릅니다.
+업그레이드 시험은 그 대신 이전 스키마 버전의 템플릿(`<database>_tpv<version>_<digest>`, 그 버전을 처음 요청할 때 만듦)에서 복제한 데이터베이스를 받습니다.
+템플릿은 다음 실행에도 남고 스키마 파일이 바뀌면 새로 만들어집니다. 복제본은 시험이 끝나면 삭제하고, 중단된 실행이 남긴 것은 다음 실행이 삭제합니다.
+표를 직접 만드는 시험(마이그레이션, `setup`, 마이그레이션 도구의 1.x 장부, 시스템 시험)은 그 대신 자기만의 빈 스키마에서 동작합니다.
+그래서 소유자 계정에는 데이터베이스 생성 권한(`CREATEDB`)이 필요합니다. 모듈의 통합 시험은 시험 JVM 두 개에서 동시에 돌며, JVM마다 자기 복제본을 씁니다.
+연결 수가 적은 인스턴스에서는 `-Pledger.test.forks=1`로 JVM 하나에서 돌립니다.
+
+접속 정보는 명령줄 또는 `gradle.properties`의 Gradle 속성으로 지정합니다. 아래 JDBC URL과 계정 이름은 기본값이며, 두 비밀번호 파일 속성에는 저장소 기본값이 없습니다(빌드(`build-logic/`)에 특정 기기 경로를 하드코딩하지 않습니다).
 
 ```sh
 ./gradlew test \
@@ -52,17 +85,18 @@ JVM이 인식하는 프로세서 수(`-Pledger.test.activeProcessorCount`)를 �
 ### 빌드 속도
 
 `gradle.properties`는 Gradle 구성 캐시, 빌드 캐시, 병렬 실행을 켭니다(`org.gradle.configuration-cache`, `org.gradle.caching`,
-`org.gradle.parallel`). Gradle 데몬과 파일 감시는 기본값을 그대로 씁니다. 아무것도 바꾸지 않고 `./gradlew build`를 두 번째로 실행하면
+`org.gradle.parallel`). IDE 동기화의 모델 생성도 병렬로 합니다(`org.gradle.tooling.parallel`). Gradle 데몬과 파일 감시는 기본값을 그대로 씁니다. 아무것도 바꾸지 않고 `./gradlew build`를 두 번째로 실행하면
 구성을 다시 쓰고, 입력이 바뀐 태스크만 실행합니다. 시험 데이터베이스를 쓰는 모듈(`ledger-database`, `ledger-application`, `ledger-mcp-server`,
-`ledger-admin-web`, `ledger-cli`, `ledger-migrate-1x`, `ledger-system-test`)의 시험은 예외입니다. 데이터베이스의 상태는 Gradle이 볼 수 없는 입력이므로 이 시험은
-매번 실행하며, 빌드 캐시에서 가져오지도 않고 캐시에 저장하지도 않습니다. 각 시험 클래스와 Spring 컨텍스트는 독립 PostgreSQL 스키마로 격리되고 JVM당 연결을 10개 이내로 유지하므로, 기본값으로 최대 2개의 데이터베이스 시험 태스크가 동시에 실행되며(역할 연결 수 제한이 좁은 환경에서는 `-Pledger.test.dbParallel=1`로 제한), 테스트 연결은 세션 수준 `synchronous_commit = off`로 빠른 DDL·쓰기 검증을 수행합니다. 데이터베이스를 쓰지 않는 태스크(`scriptTest`, `serverTest` 및 기타 모듈)는 함께 병렬 실행되며 빌드 캐시에서 가져올 수 있습니다. 기계의 제한(워커 수,
+`ledger-admin-web`, `ledger-cli`, `ledger-migrate-1x`, `ledger-system-test`, `ledger-test-platform`)의 시험은 예외입니다. 데이터베이스의 상태는 Gradle이 볼 수 없는 입력이므로 이 시험은
+매번 실행하며, 빌드 캐시에서 가져오지도 않고 캐시에 저장하지도 않습니다. 각 시험 클래스와 Spring 컨텍스트는 자기만의 데이터베이스나 스키마로 격리되고 JVM당 연결을 10개 이내로 유지하므로, 기본값으로 최대 2개의 데이터베이스 시험 태스크가 동시에 실행되며(역할 연결 수 제한이 좁은 환경에서는 `-Pledger.test.dbParallel=1`로 제한), 테스트 연결은 세션 수준 `synchronous_commit = off`로 빠른 DDL·쓰기 검증을 수행합니다. 데이터베이스를 쓰지 않는 태스크(모든 모듈의 소형 시험, `repositoryScanTest`, `ledger-cli`의 `serverTest`, 데이터베이스 시험이 없는 모듈)는 함께 병렬 실행되며 빌드 캐시에서 가져올 수 있습니다. `processTest`도 데이터베이스를 쓰지 않고 빌드 캐시에서 가져올 수 있지만, 이번 실행의 다른 시험 태스크가 모두 끝날 때까지 기다렸다가 한 번에 한 모듈씩 돕니다. 기계의 제한(워커 수,
 시험 JVM, 힙, 프로세서)은 저장소 설정이 아니므로, 위 속성과 함께 예를 들어 `--max-workers=1`처럼 명령 인자로 줍니다.
 
 ### 의존성 검증
 
 `gradle/verification-metadata.xml`은 Gradle 의존성 검증을 켭니다. 빌드가 해석하는 모든 jar, POM, 모듈 파일은 기록된 SHA-256 체크섬과
-일치해야 하며, 일치하지 않으면 빌드가 실패합니다. 소스 jar(`*-sources.jar`)만 신뢰 예외입니다. IntelliJ IDEA 같은 IDE는 라이브러리 코드를
-열람할 수 있도록 Gradle 동기화 때 소스 jar를 받으며, 소스 jar는 컴파일·런타임 클래스패스와 릴리스 산출물에 들어가지 않습니다. Javadoc jar와
+일치해야 하며, 일치하지 않으면 빌드가 실패합니다. 두 종류의 파일만 이름으로 신뢰합니다. 소스 jar(`*-sources.jar`)와 Gradle 배포판의 소스 압축 파일
+(`gradle-<version>-src.zip`)입니다. IntelliJ IDEA 같은 IDE는 라이브러리와 Gradle 코드를 열람할 수 있도록 Gradle 동기화 때 이 파일을 받으며,
+이 파일은 컴파일·런타임 클래스패스와 릴리스 산출물에 들어가지 않습니다. Javadoc jar와
 그 밖의 모든 산출물은 계속 검증합니다. Gradle은 신뢰 규칙을 파일 이름만으로 판단하므로, `./gradlew check`는 `verifyTrustedArtifactsOffClasspath`를
 실행합니다. 이 태스크는 신뢰 규칙에 해당하는 파일이 모듈의 어떤 구성이나 빌드 스크립트 클래스패스에서 해석되면 실패하며, 빌드는 파일 이름 기준
 신뢰 규칙만 받아들입니다.
@@ -75,6 +109,11 @@ JVM이 인식하는 프로세서 수(`-Pledger.test.activeProcessorCount`)를 �
 
 커밋하기 전에 `gradle/verification-metadata.xml`의 변경을 검토합니다. 바꾼 의존성의 산출물만 추가되어야 하며, 더 이상 쓰지 않는 버전의 항목은
 지울 수 있습니다.
+
+IDE 동기화는 이 명령보다 많은 파일을 해석합니다. 예를 들어 Kotlin 스크립트 모델과 Gradle API 모델이 읽는 POM과 모듈 파일입니다. 이 명령은
+그 파일을 기록하지 않으므로, 빌드는 통과해도 IDE 동기화가 `Dependency verification failed`로 실패할 수 있습니다. 의존성이나 Gradle을 올린 뒤에는
+IDE에서 프로젝트를 한 번 동기화합니다. 동기화가 체크섬 없는 파일을 알리면, 그 파일을 저장소가 공개한 체크섬과 비교한 뒤 SHA-256을
+`gradle/verification-metadata.xml`에 기록합니다. 그 파일에 신뢰 규칙을 더하지 않습니다. 신뢰 규칙은 위의 소스 파일에만 씁니다.
 
 ### README 스크린숏
 
@@ -89,29 +128,29 @@ README의 관리자 화면 이미지(`docs/screenshots/*.png`)는 Gradle 태스�
   -Pledger.test.app-password-file=<app-password-file>
 ```
 
-이 태스크는 관리자 웹을 루프백 포트로 띄우고 시험 데이터베이스의 새 스키마에 연결합니다. 스키마는 모듈 시험과 같이 제품의 스키마 파일이 만듭니다.
+이 태스크는 관리자 웹을 루프백 포트로 띄우고, 모듈 시험의 템플릿에서 복제한 자기만의 데이터베이스에 연결합니다. 템플릿은 제품의 스키마 파일이 만든 것입니다.
 그다음 가상의 데모 프로젝트 "Harbor Response Drill"을 제품의 서비스로 기록합니다. 소유자가 프로젝트, 분류, 권한, 마일스톤 두 개를 추가하고,
 훅과 같은 방식으로 호출에 서명하는 에이전트 세션 두 개가 이슈, 명세, 작업, 출시 기준, 검증 기록, 산출물, 결정 기록을 씁니다. 상태 규칙, 권한,
-독립 검토 규칙은 평소와 같이 적용됩니다. 이어서 헤드리스 Chrome 또는 Edge(스크립트 시험이 쓰는 브라우저)가 이번 실행에서 만든 관리자 토큰으로
+독립 검토 규칙은 평소와 같이 적용됩니다. 이어서 헤드리스 Chrome 또는 Edge(브라우저 시험이 쓰는 브라우저)가 이번 실행에서 만든 관리자 토큰으로
 로그인 화면에서 로그인한 뒤 `project-overview.png`, `issue-detail.png`, `release-criteria.png`(너비 1440픽셀)와
 `project-overview-mobile.png`, `issue-detail-mobile.png`(너비 390픽셀, 모바일 터치 에뮬레이션)를 저장합니다. 이미지는 높이가
 화면 전체이며, 밝은 색 구성, 영어, UTC로 찍습니다. 실행하는 동안 응용 프로그램의 시계가 멈춰 있으므로 같은 기계에서 다시 실행하면 같은 이미지가
 나옵니다. 글꼴은 운영체제의 글꼴을 쓰므로 다른 기계에서는 글자 모양이 조금 다를 수 있습니다.
 
 태스크는 다섯 파일을 덮어씁니다. `check`에는 들어 있지 않고, `check`는 컴파일만 합니다. 데모 데이터는 `DemoLedger.java`, 찍는 화면은
-`ReadmeScreenshots.java`에 있으며 둘 다 `ledger-admin-web/src/screenshots` 아래에 있습니다. 커밋하기 전에 모든 이미지를 직접 열어 보고,
+`ReadmeScreenshotsTest.java`에 있으며 둘 다 `ledger-admin-web/src/screenshots` 아래에 있습니다. 커밋하기 전에 모든 이미지를 직접 열어 보고,
 토큰, 경로, 전자우편 주소, 실명이 보이지 않는지 확인합니다. `README.md`와 `README.ko.md`의 각 이미지 대체 텍스트와 설명은 `ledger-cli`의 문서 시험
 (`MilestoneTermsDocsTest`)이 확인합니다.
 
 ## 구성
 
-- `ledger-domain`, `ledger-attestation`, `ledger-files`, `ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`,
-  `ledger-cli`, `ledger-seed`, `ledger-hook-client`, `ledger-client-hook`, `ledger-migrate-1x`, `ledger-test-adapter`: 위의 모듈이며 각각 `src/main`과 `src/test`를 가집니다. `ledger-system-test`와 `ledger-arch-checks`는 `src/test`만 가집니다.
+- `ledger-domain`, `ledger-attestation`, `ledger-files`, `ledger-web`, `ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`,
+  `ledger-cli`, `ledger-seed`, `ledger-hook-client`, `ledger-client-hook`, `ledger-migrate-1x`, `ledger-test-adapter`: 위의 모듈이며 각각 `src/main`과 `src/test`를 가집니다. `ledger-system-test`와 `ledger-arch-checks`는 `src/test`만 가집니다. `ledger-test-platform`은 시험 코드 전용으로, 모든 모듈의 시험이 함께 쓰는 지원 코드를 담습니다. 기본 부분은 제품 모듈에 의존하지 않으며 공유 아키텍처·소스 규칙과, 다시 쓴 시험을 장부 시험 사례에 계속 연결하는 `ledger-test-adapter`의 `@VeridgerCase` 표지를 제공합니다. 기능 `database`는 템플릿 시험 데이터베이스와 그 복제본을 담으며 통합 시험만 사용합니다. 어떤 main 코드도 이 모듈에 의존하지 않습니다.
 - `adapters/`: Gradle(`adapters/gradle`), Maven(`adapters/maven`), Jest·Vitest(`adapters/js`), pytest(`adapters/pytest`)용 파일 전용 테스트 클라이언트 어댑터 래퍼와 플러그인입니다.
 - `clients/claude`, `clients/codex`, `clients/antigravity`: 클라이언트별 플러그인의 매니페스트와 README이며, 빌드가 훅의 두 jar와 함께
   `ledger-client-hook/build/client-plugins`에 모읍니다.
 - `docs/`: 가이드, 릴리스 노트 형식, 릴리스 노트.
-- `gradle/`, `build.gradle.kts`, `settings.gradle.kts`: 빌드.
+- `gradle/`, `build.gradle.kts`, `settings.gradle.kts`: 빌드. `build-logic/`: 모든 모듈이 id로 적용하는 convention plugin(`veridger.java-module`, `veridger.database-tests`, `veridger.mutation-tests`). 모든 모듈에는 `test`(소형 시험) 외에 `integrationTest`(시험 DB, Spring 컨텍스트), `processTest`(자식 프로세스), `repositoryScanTest`(저장소 파일을 텍스트로 읽는 시험), `systemTest`(패키지된 제품) 시험 묶음이 있으며, 각각 `src/<suite>/java`에 두고 `check`가 실행합니다([시험 묶음](#시험-묶음) 참고).
 - `deploy/`: 설치기(`install.sh`, `install.cmd`, `install-hook.sh`, `install-hook.cmd`)와 호스트 업데이터(`veridger-updater.sh`, `veridger-updater.cmd`)입니다.
 - 1.x 구현(DBHub, Node, PostgreSQL 함수)은 2.x 이상의 일부가 아니며 더 이상 저장소에 없습니다. 소스는 태그 `v1.1.0`에서 볼 수 있습니다.
 
@@ -158,7 +197,8 @@ README는 직전 릴리스의 분석을 보여 줍니다.
    않으므로 풀 리퀘스트의 필수 검사가 다시 실행되지 않습니다.
 3. `main`에서 태그만 입력으로 워크플로를 실행합니다. `gh workflow run release-publish.yml --ref main -f tag=vX.Y.Z`.
    `main`에 없는 태그, 빌드와 설치기 네 개의 버전과 다른 태그, 릴리스 노트가 없는 태그는 거부합니다. 잡 두 개가 돕니다. `build`는
-   비밀이 없고 `./gradlew assemble`을 실행해 `SHA256SUMS`(첫 줄은 `# veridger-release vX.Y.Z`, 이어서 jar 여섯 개와 스크립트 여섯 개)를
+   비밀이 없고 `./gradlew assemble`을 실행해 `SHA256SUMS`(첫 줄은 `# veridger-release vX.Y.Z`, 둘째 줄은 태그의 가장 높은 스키마 파일 `V<n>__*.sql`을 적은
+   `# veridger-required-schema V<n>`, 이어서 jar 여섯 개와 스크립트 여섯 개)를
    만들어 아티팩트로 넘깁니다. `sign`은 Environment `release`를 쓰며 저장소 코드를 실행하지 않습니다. 파일에서 `SHA256SUMS`를 다시
    계산해 같은 바이트인지 확인하고, `ssh-keygen -Y sign -n veridger-release`로 서명하고, 스크립트가 내장한 키로 서명을 확인한 뒤 모든
    자산과 `SHA256SUMS.sig`를 담은 초안 릴리스를 만듭니다.

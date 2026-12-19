@@ -72,6 +72,12 @@ public enum InfrastructureCode implements ErrorCode {
     SESSION_ZONE_NOT_UTC,
     /** The session clock of the database cannot be read. */
     SESSION_CLOCK_UNREADABLE,
+    /**
+     * The database compares the text of an identifier column without telling case or accents apart (its collation is
+     * case- or accent-insensitive), so two different authors or keys would be the same row; {0} = the text that it found equal to
+     * a stored one.
+     */
+    DATABASE_COLLATION_INSENSITIVE,
     /** The product name of the connected database cannot be read from the connection. */
     DATABASE_PRODUCT_UNREADABLE,
     /** The database product is none that the ledger has SQL for; {0} = the product as the connection or the URL names it. */

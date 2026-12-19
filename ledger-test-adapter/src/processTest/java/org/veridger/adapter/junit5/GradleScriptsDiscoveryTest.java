@@ -1,0 +1,246 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.adapter.junit5;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Objects;
+import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+
+/**
+ * The Gradle scripts of the adapter (adapters/gradle) run by a real Gradle build on a project with two test tasks: {@code test}
+ * (src/test, tag {@code slow} excluded) and {@code integrationTest} (src/integrationTest, its own classes and class path, tag
+ * {@code fixture} excluded), whose runtime does not inherit {@code testRuntimeOnly}. Each task is discovered with its own classes,
+ * class path and tags, and each task that runs writes its own manifest and results with the adapter on its class path.
+ *
+ * <p>The build is a child process of the Gradle installation of this build, without a daemon, offline and with a Gradle user home
+ * of its own under the temporary folder, so nothing outlives the test and holds its files.
+ */
+class GradleScriptsDiscoveryTest {
+
+    private static final Path REPOSITORY = Path.of(System.getProperty("veridger.repo.root"));
+    private static final Pattern TEST_REF = Pattern.compile("\"test_ref\":\"([^\"]+)\"");
+    private static final long BUILD_MINUTES = 5;
+
+    /** How a script is applied, and where it writes for the task {@code test}, for another task and for the discovery. */
+    enum Script {
+        INIT("veridger-init.gradle") {
+            @Override
+            String buildScriptLine(Path script) {
+                return "";
+            }
+
+            @Override
+            List<String> arguments(Path script) {
+                return List.of("--init-script", script.toString(),
+                        "-Pveridger.manifest.out=build/veridger/manifest.ndjson",
+                        "-Pveridger.results.out=build/veridger/results.ndjson");
+            }
+
+            @Override
+            String output(String task, String file) {
+                return "build/veridger/" + (task.equals("test") ? file : "root-" + task + "-" + file);
+            }
+        },
+        APPLY_FROM("veridger-tests.gradle") {
+            @Override
+            String buildScriptLine(Path script) {
+                return "apply from: '" + slashes(script) + "'\n";
+            }
+
+            @Override
+            List<String> arguments(Path script) {
+                return List.of();
+            }
+
+            @Override
+            String output(String task, String file) {
+                return "build/veridger/" + (task.equals("test") ? file : task + "-" + file);
+            }
+        };
+
+        final String fileName;
+
+        Script(String fileName) {
+            this.fileName = fileName;
+        }
+
+        abstract String buildScriptLine(Path script);
+
+        abstract List<String> arguments(Path script);
+
+        /** The path, relative to the project, of the file named {@code file} that the task writes. */
+        abstract String output(String task, String file);
+    }
+
+    @ParameterizedTest
+    @EnumSource(Script.class)
+    @DisplayName("veridgerDiscoverTests discovers the cases of every test task with the classes, class path and tags of that task")
+    void discoveryCoversEveryTestTask(Script script, @TempDir Path project) throws IOException, InterruptedException {
+        Path scriptFile = fixture(project, script);
+
+        run(project, script, scriptFile, "veridgerDiscoverTests");
+
+        assertThat(refs(project.resolve(script.output("test", "manifest.ndjson"))))
+                .containsExactlyInAnyOrder("p.SmallTest.small()", "p.WideTest.wide()");
+    }
+
+    @ParameterizedTest
+    @EnumSource(Script.class)
+    @DisplayName("every test task that runs carries the adapter and writes its own manifest and results")
+    void everyTestTaskWritesItsOwnFiles(Script script, @TempDir Path project) throws IOException, InterruptedException {
+        Path scriptFile = fixture(project, script);
+
+        run(project, script, scriptFile, "test", "integrationTest");
+
+        for (String file : List.of("manifest.ndjson", "results.ndjson")) {
+            assertThat(refs(project.resolve(script.output("test", file)))).as("test %s", file)
+                    .containsExactly("p.SmallTest.small()");
+            assertThat(refs(project.resolve(script.output("integrationTest", file)))).as("integrationTest %s", file)
+                    .containsExactly("p.WideTest.wide()");
+        }
+    }
+
+    @Test
+    @DisplayName("the init script also takes a project that a lazily configured task of another project makes Gradle evaluate")
+    void initScriptTakesAProjectEvaluatedFromALazyAction(@TempDir Path project) throws IOException, InterruptedException {
+        Path scriptFile = project.resolve("scripts").resolve(Script.INIT.fileName);
+        Files.createDirectories(scriptFile.getParent());
+        Files.copy(REPOSITORY.resolve("adapters/gradle").resolve(Script.INIT.fileName), scriptFile);
+        write(project.resolve("settings.gradle"), "rootProject.name = 'fixture'\ninclude 'lib'\n");
+        write(project.resolve("veridger-test-kinds.txt"), "**/src/test/** = UNIT\n");
+        // The task of the root project is realized while the root is configured, and its configuration reads the files of a
+        // configuration that depends on lib: Gradle evaluates lib inside that lazy action.
+        write(project.resolve("build.gradle"), """
+                configurations { libs }
+                dependencies { libs project(path: ':lib') }
+                def reading = tasks.register('reading') { inputs.files(configurations.libs.files) }
+                reading.get()
+                """);
+        write(project.resolve("lib/build.gradle"), "plugins { id 'java' }\ndependencies { testImplementation files("
+                + junitLibraries() + ") }\n");
+        write(project.resolve("lib/src/test/java/p/LibTest.java"), "package p;\nclass LibTest { }\n");
+
+        run(project, Script.INIT, scriptFile, ":lib:veridgerDiscoverTests");
+
+        assertThat(project.resolve("build/veridger/lib-discover-manifest.ndjson")).isRegularFile();
+    }
+
+    private static void run(Path project, Script script, Path scriptFile, String... tasks)
+            throws IOException, InterruptedException {
+        Path launcher;
+        try (Stream<Path> libraries = Files.list(Path.of(System.getProperty("veridger.gradle.home"), "lib"))) {
+            launcher = libraries.filter(file -> file.getFileName().toString().matches("gradle-gradle-cli-main-.+\\.jar"))
+                    .findFirst().orElseThrow();
+        }
+        List<String> arguments = new ArrayList<>(List.of(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-jar", launcher.toString(), "--no-daemon", "--offline", "--no-watch-fs", "--stacktrace",
+                "--gradle-user-home", project.resolve(".gradle-home").toString(),
+                "--project-dir", project.toString()));
+        arguments.addAll(List.of(tasks));
+        arguments.addAll(script.arguments(scriptFile));
+        arguments.add("-Pveridger.adapter.jar=" + slashes(Path.of(System.getProperty("veridger.adapter.jar"))));
+        Path log = project.resolve("gradle.log");
+        Process build = new ProcessBuilder(arguments).directory(project.toFile()).redirectErrorStream(true)
+                .redirectOutput(log.toFile()).start();
+        if (!build.waitFor(BUILD_MINUTES, TimeUnit.MINUTES)) {
+            build.descendants().forEach(ProcessHandle::destroyForcibly);
+            build.destroyForcibly().waitFor();
+            throw new AssertionError("the fixture build did not end in " + BUILD_MINUTES + " minutes:\n"
+                    + Files.readString(log, StandardCharsets.UTF_8));
+        }
+        assertThat(build.exitValue()).as("exit of the fixture build:%n%s", Files.readString(log, StandardCharsets.UTF_8))
+                .isZero();
+    }
+
+    /** Writes the project and a copy of the script under test; returns the copy. */
+    private static Path fixture(Path project, Script script) throws IOException {
+        Path scriptFile = project.resolve("scripts").resolve(script.fileName);
+        Files.createDirectories(scriptFile.getParent());
+        Files.copy(REPOSITORY.resolve("adapters/gradle").resolve(script.fileName), scriptFile);
+        String libraries = junitLibraries();
+        write(project.resolve("settings.gradle"), "rootProject.name = 'fixture'\n");
+        write(project.resolve("veridger-test-kinds.txt"), "**/src/integrationTest/** = INT\n**/src/test/** = UNIT\n");
+        write(project.resolve("build.gradle"), """
+                plugins { id 'java' }
+                def junit = files(%s)
+                dependencies { testImplementation junit }
+                sourceSets {
+                    integrationTest {
+                        compileClasspath += sourceSets.main.output + junit
+                        runtimeClasspath += sourceSets.main.output + junit
+                    }
+                }
+                tasks.register('integrationTest', Test) {
+                    testClassesDirs = sourceSets.integrationTest.output.classesDirs
+                    classpath = sourceSets.integrationTest.runtimeClasspath
+                    useJUnitPlatform { excludeTags 'fixture' }
+                }
+                test { useJUnitPlatform { excludeTags 'slow' } }
+                """.formatted(libraries) + script.buildScriptLine(scriptFile));
+        write(project.resolve("src/test/java/p/SmallTest.java"), """
+                package p;
+                import org.junit.jupiter.api.Tag;
+                import org.junit.jupiter.api.Test;
+                class SmallTest {
+                    @Test void small() { }
+                    @Tag("slow") @Test void slow() { }
+                }
+                """);
+        write(project.resolve("src/integrationTest/java/p/WideTest.java"), """
+                package p;
+                import org.junit.jupiter.api.Tag;
+                import org.junit.jupiter.api.Test;
+                class WideTest {
+                    @Test void wide() { }
+                    @Tag("fixture") @Test void excluded() { }
+                }
+                """);
+        return scriptFile;
+    }
+
+    /** The JUnit jars of the test JVM, as the arguments of a Groovy files(...) call. */
+    private static String junitLibraries() {
+        return Arrays.stream(System.getProperty("java.class.path").split(Pattern.quote(File.pathSeparator)))
+                .filter(entry -> {
+                    String name = Path.of(entry).getFileName().toString();
+                    return name.endsWith(".jar") && (name.startsWith("junit-") || name.startsWith("opentest4j-")
+                            || name.startsWith("apiguardian-"));
+                })
+                .map(entry -> "'" + slashes(Path.of(entry)) + "'")
+                .collect(Collectors.joining(", "));
+    }
+
+    /** The test_ref of every line of an NDJSON file, which must exist. */
+    private static List<String> refs(Path file) throws IOException {
+        assertThat(file).as("written file").isRegularFile();
+        return Files.readAllLines(file, StandardCharsets.UTF_8).stream().map(TEST_REF::matcher).filter(Matcher::find)
+                .map(matcher -> matcher.group(1)).toList();
+    }
+
+    private static void write(Path file, String text) throws IOException {
+        Files.createDirectories(Objects.requireNonNull(file.getParent()));
+        Files.writeString(file, text, StandardCharsets.UTF_8);
+    }
+
+    private static String slashes(Path path) {
+        return path.toAbsolutePath().toString().replace('\\', '/');
+    }
+}

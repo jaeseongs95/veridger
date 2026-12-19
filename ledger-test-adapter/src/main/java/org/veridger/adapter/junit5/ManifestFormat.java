@@ -4,7 +4,6 @@ package org.veridger.adapter.junit5;
 
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -26,9 +25,6 @@ public final class ManifestFormat {
 
     /** Default tool version reported in the header line when none is configured. */
     public static final String DEFAULT_TOOL_VERSION = "17.0.2";
-
-    /** Default test case kind code when none is declared. */
-    public static final String DEFAULT_CASE_KIND = "UNIT";
 
     /** Maximum UTF-8 bytes allowed for a normalized test reference. */
     public static final int MAX_KEY_BYTES = 512;
@@ -93,105 +89,36 @@ public final class ManifestFormat {
     }
 
     /** Normalized manifest v2 case entry. */
-    public static final class CaseEntry {
-        private final String caseKind;
-        private final String testRef;
-        private final String title;
-        private final String purpose;
-        private final String preconditions;
-        private final String steps;
-        private final String expectedResult;
-        private final String priority;
-        private final String framework;
-        private final String path;
-        private final List<String> tags;
-        private final boolean disabled;
+    public record CaseEntry(String caseKind, String testRef, String title, String purpose, String preconditions, String steps,
+            String expectedResult, String priority, String framework, String path, List<String> tags, boolean disabled) {
 
-        public CaseEntry(String caseKind, String testRef, String title, String purpose, String preconditions,
-                String steps, String expectedResult, String priority, String framework, String path,
-                List<String> tags, boolean disabled) {
-            this.caseKind = normalizeCaseKind(caseKind);
-            this.testRef = normalizeTestRef(testRef);
+        public CaseEntry {
+            caseKind = normalizeCaseKind(caseKind);
+            testRef = normalizeTestRef(testRef);
             String cleanTitle = sanitizeQaSingleLine(title, MAX_TITLE_CHARS);
-            this.title = cleanTitle != null ? cleanTitle : sanitizeQaSingleLine(this.testRef, MAX_TITLE_CHARS);
+            title = cleanTitle != null ? cleanTitle : sanitizeQaSingleLine(testRef, MAX_TITLE_CHARS);
             String cleanPurpose = sanitizeQaMultiLine(purpose, MAX_PURPOSE_CHARS);
-            this.purpose = cleanPurpose != null ? cleanPurpose : this.title;
-            this.preconditions = sanitizeQaMultiLine(preconditions, MAX_PRECONDITIONS_CHARS);
-            this.steps = sanitizeQaMultiLine(steps, MAX_STEPS_CHARS);
-            this.expectedResult = sanitizeQaMultiLine(expectedResult, MAX_EXPECTED_RESULT_CHARS);
-            this.priority = normalizePriority(priority);
-            this.framework = sanitizeFramework(framework);
-            this.path = sanitizePath(path);
-            this.tags = normalizeTags(tags);
-            this.disabled = disabled;
+            purpose = cleanPurpose != null ? cleanPurpose : title;
+            preconditions = sanitizeQaMultiLine(preconditions, MAX_PRECONDITIONS_CHARS);
+            steps = sanitizeQaMultiLine(steps, MAX_STEPS_CHARS);
+            expectedResult = sanitizeQaMultiLine(expectedResult, MAX_EXPECTED_RESULT_CHARS);
+            priority = normalizePriority(priority);
+            framework = sanitizeFramework(framework);
+            path = sanitizePath(path);
+            tags = normalizeTags(tags);
         }
 
         public CaseEntry(String caseKind, String testRef, String title, String purpose, String framework,
                 String path, List<String> tags, boolean disabled) {
             this(caseKind, testRef, title, purpose, null, null, null, null, framework, path, tags, disabled);
         }
-
-        public String caseKind() {
-            return caseKind;
-        }
-
-        public String testRef() {
-            return testRef;
-        }
-
-        public String title() {
-            return title;
-        }
-
-        public String purpose() {
-            return purpose;
-        }
-
-        public String preconditions() {
-            return preconditions;
-        }
-
-        public String steps() {
-            return steps;
-        }
-
-        public String expectedResult() {
-            return expectedResult;
-        }
-
-        public String priority() {
-            return priority;
-        }
-
-        public String framework() {
-            return framework;
-        }
-
-        public String path() {
-            return path;
-        }
-
-        public List<String> tags() {
-            return tags;
-        }
-
-        public boolean disabled() {
-            return disabled;
-        }
     }
 
     /** Normalized test result entry (v2). */
-    public static final class ResultEntry {
-        private final String testRef;
-        private final Outcome outcome;
-        private final boolean flaky;
-        private final int attempts;
-        private final Long durationMs;
-        private final String message;
+    public record ResultEntry(String testRef, Outcome outcome, boolean flaky, int attempts, Long durationMs, String message) {
 
-        public ResultEntry(String testRef, Outcome outcome, boolean flaky, int attempts, Long durationMs,
-                String message) {
-            this.testRef = normalizeTestRef(testRef);
+        public ResultEntry {
+            testRef = normalizeTestRef(testRef);
             if (outcome == null) {
                 throw new IllegalArgumentException("outcome is required");
             }
@@ -202,38 +129,10 @@ public final class ManifestFormat {
             if (attempts < minAttempts || attempts > MAX_ATTEMPTS) {
                 throw new IllegalArgumentException("attempts out of range: " + attempts);
             }
-            if (durationMs != null && durationMs.longValue() < 0L) {
+            if (durationMs != null && durationMs < 0L) {
                 throw new IllegalArgumentException("duration_ms must not be negative");
             }
-            this.outcome = outcome;
-            this.flaky = flaky;
-            this.attempts = attempts;
-            this.durationMs = durationMs;
-            this.message = sanitizeMessage(message);
-        }
-
-        public String testRef() {
-            return testRef;
-        }
-
-        public Outcome outcome() {
-            return outcome;
-        }
-
-        public boolean flaky() {
-            return flaky;
-        }
-
-        public int attempts() {
-            return attempts;
-        }
-
-        public Long durationMs() {
-            return durationMs;
-        }
-
-        public String message() {
-            return message;
+            message = sanitizeMessage(message);
         }
     }
 
@@ -284,7 +183,7 @@ public final class ManifestFormat {
             if (outcome == null) {
                 throw new IllegalArgumentException("outcome is required");
             }
-            int count = Math.max(1, Math.min(attemptCount, MAX_ATTEMPTS));
+            int count = Math.clamp(attemptCount, 1, MAX_ATTEMPTS);
             attempts = Math.min(MAX_ATTEMPTS, attempts + count);
             String msg = sanitizeMessage(rawMessage);
             if (wasFlaky) {
@@ -318,22 +217,22 @@ public final class ManifestFormat {
         }
 
         private void accumulateDuration(Long attemptDurationMs) {
-            if (attemptDurationMs == null || attemptDurationMs.longValue() < 0L) {
+            if (attemptDurationMs == null || attemptDurationMs < 0L) {
                 return;
             }
             if (durationMs == null) {
                 durationMs = attemptDurationMs;
                 return;
             }
-            long sum = durationMs.longValue() + attemptDurationMs.longValue();
-            durationMs = Long.valueOf(sum < 0L ? Long.MAX_VALUE : sum);
+            long sum = durationMs + attemptDurationMs;
+            durationMs = sum < 0L ? Long.MAX_VALUE : sum;
         }
 
         public ResultEntry toResult() {
             if (subFolds != null && !subFolds.isEmpty()) {
                 return foldSubInvocations();
             }
-            int tries = Math.max(1, Math.min(attempts, MAX_ATTEMPTS));
+            int tries = Math.clamp(attempts, 1, MAX_ATTEMPTS);
             if (passed) {
                 boolean flaky = failed;
                 int finalTries = flaky ? Math.max(2, tries) : tries;
@@ -360,8 +259,8 @@ public final class ManifestFormat {
                     if (totalDuration == null) {
                         totalDuration = r.durationMs();
                     } else {
-                        long sum = totalDuration.longValue() + r.durationMs().longValue();
-                        totalDuration = Long.valueOf(sum < 0L ? Long.MAX_VALUE : sum);
+                        long sum = totalDuration + r.durationMs();
+                        totalDuration = sum < 0L ? Long.MAX_VALUE : sum;
                     }
                 }
                 if (r.outcome() == Outcome.PASS) {
@@ -394,7 +293,7 @@ public final class ManifestFormat {
                     }
                 }
             }
-            int tries = Math.max(1, Math.min(totalAttempts, MAX_ATTEMPTS));
+            int tries = Math.clamp(totalAttempts, 1, MAX_ATTEMPTS);
             if (worstBucket != null) {
                 return new ResultEntry(testRef, worstBucket, false, tries, totalDuration, worstBucketMsg);
             }
@@ -407,7 +306,7 @@ public final class ManifestFormat {
         }
 
         private ResultEntry toRootResult() {
-            int tries = Math.max(1, Math.min(attempts, MAX_ATTEMPTS));
+            int tries = Math.clamp(attempts, 1, MAX_ATTEMPTS);
             if (passed) {
                 boolean flaky = failed;
                 int finalTries = flaky ? Math.max(2, tries) : tries;
@@ -418,31 +317,23 @@ public final class ManifestFormat {
         }
 
         private static int rank(Outcome outcome) {
-            switch (outcome) {
-                case ERROR:
-                    return 3;
-                case FAIL:
-                    return 2;
-                case SKIP:
-                    return 1;
-                case PASS:
-                default:
-                    return 0;
-            }
+            return switch (outcome) {
+                case ERROR -> 3;
+                case FAIL -> 2;
+                case SKIP -> 1;
+                case PASS -> 0;
+            };
         }
     }
 
     /**
-     * Validates an uppercase {@code case_kind} code ({@code ^[A-Z][A-Z0-9_]{0,31}$}), defaulting to
-     * {@value #DEFAULT_CASE_KIND} when null or blank.
+     * Validates an uppercase {@code case_kind} code ({@code ^[A-Z][A-Z0-9_]{0,31}$}); a case always has one (declared, or
+     * from {@link TestKindMap}), so a missing kind is refused.
      */
     public static String normalizeCaseKind(String raw) {
-        if (raw == null) {
-            return DEFAULT_CASE_KIND;
-        }
-        String trimmed = raw.strip();
+        String trimmed = raw == null ? "" : raw.strip();
         if (trimmed.isEmpty()) {
-            return DEFAULT_CASE_KIND;
+            throw new IllegalArgumentException("case_kind is required");
         }
         if (!CASE_KIND_PATTERN.matcher(trimmed).matches()) {
             throw new IllegalArgumentException("invalid case_kind: " + trimmed);
@@ -664,7 +555,7 @@ public final class ManifestFormat {
         if (joinedLength > MAX_TAGS_JOINED_CHARS) {
             throw new IllegalArgumentException("joined tags exceed " + MAX_TAGS_JOINED_CHARS + " characters");
         }
-        return Collections.unmodifiableList(new ArrayList<>(sorted));
+        return List.copyOf(sorted);
     }
 
     /** Formats a Veridger test manifest v2 header line matching {@code TestNdjsonWriter} field order. */
@@ -768,7 +659,7 @@ public final class ManifestFormat {
                     break;
                 default:
                     if (c < 0x20) {
-                        sb.append(String.format("\\u%04x", Integer.valueOf(c)));
+                        sb.append(String.format("\\u%04x", (int) c));
                     } else {
                         sb.append(c);
                     }

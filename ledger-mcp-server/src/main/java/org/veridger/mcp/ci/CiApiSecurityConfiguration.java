@@ -4,6 +4,8 @@ package org.veridger.mcp.ci;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.function.Predicate;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
@@ -23,6 +25,7 @@ import org.veridger.mcp.security.TransportOriginAuthorization;
  * global firewall, and binds stateless CSRF checks to {@link TransportOriginAuthorization}.
  */
 @Configuration(proxyBeanMethods = false)
+@NullMarked
 public class CiApiSecurityConfiguration {
 
     public static final String OIDC_EXCHANGE_PATH = "/api/ci/oidc/exchange";
@@ -50,7 +53,7 @@ public class CiApiSecurityConfiguration {
     private static CsrfTokenRequestHandler originBoundCsrf(Predicate<HttpServletRequest> allowedOrigin) {
         return new CsrfTokenRequestAttributeHandler() {
             @Override
-            public String resolveCsrfTokenValue(HttpServletRequest request, CsrfToken csrfToken) {
+            public @Nullable String resolveCsrfTokenValue(HttpServletRequest request, CsrfToken csrfToken) {
                 return allowedOrigin.test(request) ? csrfToken.getToken() : null;
             }
         };

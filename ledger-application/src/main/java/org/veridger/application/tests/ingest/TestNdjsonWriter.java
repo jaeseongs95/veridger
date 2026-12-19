@@ -33,12 +33,12 @@ public final class TestNdjsonWriter {
             json.writeNumberProperty(TestNdjsonReader.FORMAT_VERSION_FIELD, TestNdjsonReader.FORMAT_VERSION);
             switch (record) {
                 case Header header -> {
-                    json.writeStringProperty(TestNdjsonReader.KIND, TestNdjsonReader.HEADER);
+                    json.writeStringProperty(TestNdjsonReader.KIND, LineKind.HEADER.token());
                     text(json, TestNdjsonReader.TOOL, header.tool());
                     text(json, TestNdjsonReader.TOOL_VERSION, header.toolVersion());
                 }
                 case CaseLine c -> {
-                    json.writeStringProperty(TestNdjsonReader.KIND, TestNdjsonReader.CASE);
+                    json.writeStringProperty(TestNdjsonReader.KIND, LineKind.CASE.token());
                     json.writeStringProperty(TestNdjsonReader.CASE_KIND, c.caseKind());
                     json.writeStringProperty(TestNdjsonReader.TEST_REF, c.testRef().value());
                     json.writeStringProperty(TestNdjsonReader.TITLE, c.title());
@@ -61,7 +61,7 @@ public final class TestNdjsonWriter {
                     }
                 }
                 case ResultLine r -> {
-                    json.writeStringProperty(TestNdjsonReader.KIND, TestNdjsonReader.RESULT);
+                    json.writeStringProperty(TestNdjsonReader.KIND, LineKind.RESULT.token());
                     if (r.caseId() != null) {
                         json.writeStringProperty(TestNdjsonReader.CASE_ID, r.caseId());
                     } else {
@@ -75,14 +75,14 @@ public final class TestNdjsonWriter {
                         json.writeNumberProperty(TestNdjsonReader.ATTEMPTS, r.attempts());
                     }
                     if (r.durationMs() != null) {
-                        json.writeNumberProperty(TestNdjsonReader.DURATION_MS, r.durationMs().longValue());
+                        json.writeNumberProperty(TestNdjsonReader.DURATION_MS, r.durationMs());
                     }
                     text(json, TestNdjsonReader.MESSAGE, r.message());
                 }
             }
             json.writeEndObject();
         }
-        out.write(line.toString());
+        out.append(line.getBuffer());
         out.write('\n');
     }
 

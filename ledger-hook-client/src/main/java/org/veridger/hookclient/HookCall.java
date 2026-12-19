@@ -42,9 +42,9 @@ public record HookCall(List<String> arguments, byte[] stdin) {
 
     @Override
     public boolean equals(Object o) {
-        return this == o || (o instanceof HookCall other
-                && Objects.equals(arguments, other.arguments)
-                && Arrays.equals(stdin, other.stdin));
+        return this == o || (o instanceof HookCall(List<String> otherArguments, byte[] otherStdin)
+                && Objects.equals(arguments, otherArguments)
+                && Arrays.equals(stdin, otherStdin));
     }
 
     @Override

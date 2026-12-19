@@ -5,9 +5,9 @@ package org.veridger.mcp.config;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.spec.HttpHeaders;
 import io.modelcontextprotocol.spec.McpSchema;
 import io.modelcontextprotocol.spec.McpStreamableServerSession;
@@ -29,13 +29,11 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.StringHttpMessageConverter;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.util.unit.DataSize;
 import org.springframework.web.servlet.function.HandlerFunction;
 import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
@@ -62,7 +60,7 @@ class BoundedTransportRecoveryEdgeBoundaryTest {
     private static final String SHARED_SECRET = "edge-boundary-test-secret-value";
 
     private final JsonMapper rawMapper = JsonMapper.builder().build();
-    private final JacksonMcpJsonMapper mcpMapper = new JacksonMcpJsonMapper(rawMapper);
+    private final TransportFixture fixture = new TransportFixture(rawMapper);
     private final List<BoundedStreamableServerTransportProvider> transports = new ArrayList<>();
 
     @AfterEach
@@ -75,47 +73,40 @@ class BoundedTransportRecoveryEdgeBoundaryTest {
     }
 
     @Test
-    @DisplayName("OAuth OFF policy rejects session recovery via useOAuthTokens, and null factory or overlong session IDs return 404")
+    @DisplayName("OAuth OFF policy rejects session recovery without asking the token service, and null factory or overlong session IDs return 404")
     void oauthOffNullFactoryAndOverlongSessionIdRejectRecovery() throws Exception {
         OAuthCallerAuthentication caller = oauthAuth("oauth:aaaa1111bbbb", "client-a", "fam-1");
         Clock fixed = Clock.fixed(Instant.parse("2026-12-13T10:00:00Z"), ZoneOffset.UTC);
 
-        BoundedStreamableServerTransportProvider issuer = newTransport(4L, 2L, SHARED_SECRET, fixed);
+        BoundedStreamableServerTransportProvider issuer = newTransport(4L, SHARED_SECRET, fixed);
         issuer.setSessionFactory(mockFactory());
         String validSignedId = initializeSession(issuer, caller);
 
         // 1. Overlong (>128 chars) and non-printable session IDs fail isValidRecoverableSessionId -> 404
-        BoundedStreamableServerTransportProvider checker = newTransport(4L, 2L, SHARED_SECRET, fixed);
+        BoundedStreamableServerTransportProvider checker = newTransport(4L, SHARED_SECRET, fixed);
         checker.setSessionFactory(mockFactory());
-        checker.useLiveFamilies(f -> true);
+        fixture.liveFamilies(checker, f -> true);
         assertThat(sendPost(checker, "a".repeat(129), NOTIFICATION, caller).statusCode().value()).isEqualTo(404);
         assertThat(sendPost(checker, "bad\u007fid.tag", NOTIFICATION, caller).statusCode().value()).isEqualTo(404);
 
         // 2. Recovery when sessionFactory == null returns 404
-        BoundedStreamableServerTransportProvider noFactory = newTransport(4L, 2L, SHARED_SECRET, fixed);
-        noFactory.useLiveFamilies(f -> true);
+        BoundedStreamableServerTransportProvider noFactory = newTransport(4L, SHARED_SECRET, fixed);
+        fixture.liveFamilies(noFactory, f -> true);
         assertThat(sendPost(noFactory, validSignedId, NOTIFICATION, caller).statusCode().value()).isEqualTo(404);
 
-        // 3. Recovery with useOAuthTokens when OAuthEndpointPolicy reports OFF returns 404 without calling isFamilyLive
-        BoundedStreamableServerTransportProvider offPolicyTransport = newTransport(4L, 2L, SHARED_SECRET, fixed);
-        offPolicyTransport.setSessionFactory(mockFactory());
+        // 3. Recovery when OAuthEndpointPolicy reports OFF returns 404 without calling isFamilyLive
         OAuthTokenService tokenService = mock(OAuthTokenService.class);
+        when(tokenService.isFamilyLive(any(), any())).thenReturn(true);
         OAuthEndpointPolicy offPolicy = mock(OAuthEndpointPolicy.class);
         when(offPolicy.effectiveState()).thenReturn(OAuthOperationalState.OFF);
-        ObjectProvider<OAuthEndpointPolicy> policyProvider = new ObjectProvider<>() {
-            @Override
-            public OAuthEndpointPolicy getIfAvailable() {
-                return offPolicy;
-            }
-        };
-        LedgerMcpProperties mcpProps = new LedgerMcpProperties(
-                "mcp-agent-token-123456", List.of("127.0.0.1"), List.of(), DataSize.ofKilobytes(64),
-                Duration.ofSeconds(5), Duration.ofMinutes(10), 10L, Duration.ofSeconds(30),
-                new LedgerMcpProperties.OAuth(false, null, null, null, false, 10,
-                        Duration.ofMinutes(15), Duration.ofDays(30), Duration.ofMinutes(5), Duration.ofDays(90)));
-        offPolicyTransport.useOAuthTokens(tokenService, mcpProps, policyProvider);
+        BoundedStreamableServerTransportProvider offPolicyTransport = new BoundedStreamableServerTransportProvider(
+                rawMapper, TransportFixture.streamable("/mcp", false, null),
+                TransportFixture.settings(SHARED_SECRET, Duration.ofMinutes(5), 4L), fixed, tokenService, offPolicy);
+        transports.add(offPolicyTransport);
+        offPolicyTransport.setSessionFactory(mockFactory());
 
         assertThat(sendPost(offPolicyTransport, validSignedId, NOTIFICATION, caller).statusCode().value()).isEqualTo(404);
+        verifyNoInteractions(tokenService);
     }
 
     @Test
@@ -140,8 +131,8 @@ class BoundedTransportRecoveryEdgeBoundaryTest {
             }
         };
 
-        // Allow up to 2 sessions per principal: create s1 at T0, s2 at T0+10s, touch s1 at T0+20s, create s3 at T0+30s
-        BoundedStreamableServerTransportProvider transport = newTransport(6L, 2L, SHARED_SECRET, mutableClock);
+        // 4 sessions allow 2 per principal: create s1 at T0, s2 at T0+10s, touch s1 at T0+20s, create s3 at T0+30s
+        BoundedStreamableServerTransportProvider transport = newTransport(4L, SHARED_SECRET, mutableClock);
         transport.setSessionFactory(mockFactory());
 
         String s1 = initializeSession(transport, caller);
@@ -155,7 +146,8 @@ class BoundedTransportRecoveryEdgeBoundaryTest {
         assertThat(transport.activeSessionCount()).isEqualTo(2);
 
         // Concurrent initializations for the same principal bump pendingByPrincipal to 2 and decrement cleanly 2 -> 1 -> removed
-        BoundedStreamableServerTransportProvider concurrent = newTransport(6L, 3L, SHARED_SECRET, mutableClock);
+        // 6 sessions allow 3 per principal
+        BoundedStreamableServerTransportProvider concurrent = newTransport(6L, SHARED_SECRET, mutableClock);
         CountDownLatch twoEntered = new CountDownLatch(2);
         CountDownLatch release = new CountDownLatch(1);
         AtomicInteger seq = new AtomicInteger();
@@ -188,10 +180,10 @@ class BoundedTransportRecoveryEdgeBoundaryTest {
         }
     }
 
-    private BoundedStreamableServerTransportProvider newTransport(long maxSessions, long perPrincipal, String secret,
-            Clock clock) {
-        BoundedStreamableServerTransportProvider provider = new BoundedStreamableServerTransportProvider(
-                mcpMapper, "/mcp", false, null, Duration.ofMinutes(5), maxSessions, perPrincipal, secret, clock);
+    /** A transport for {@code maxSessions} sessions, half of them (at most 16) per principal. */
+    private BoundedStreamableServerTransportProvider newTransport(long maxSessions, String secret, Clock clock) {
+        BoundedStreamableServerTransportProvider provider = fixture.create("/mcp", false, null, Duration.ofMinutes(5),
+                maxSessions, secret, clock);
         transports.add(provider);
         return provider;
     }

@@ -6,10 +6,8 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import org.veridger.database.time.UtcTime;
@@ -44,11 +42,6 @@ public class LedgerSessionRepository {
 
     /** How many listed sessions an author host holds, in one row per host. */
     private record HostCount(String host, int total) {
-    }
-
-    public List<LedgerSession> all() {
-        return jdbc.sql("SELECT " + COLUMNS + " FROM ledger_session ORDER BY author_id, session_no")
-                .query(ROW).list();
     }
 
     /**
@@ -100,19 +93,8 @@ public class LedgerSessionRepository {
         if (filter.matchesNothing() || limit <= 0) {
             return List.of();
         }
-        List<SessionFilter> chunks = filterChunks(filter);
-        if (chunks.size() == 1) {
-            return listedPageSingle(chunks.getFirst(), now, sort, after, limit);
-        }
-        Map<String, ListedSession> merged = new LinkedHashMap<>();
-        for (SessionFilter chunk : chunks) {
-            for (ListedSession row : listedPageSingle(chunk, now, sort, after, limit)) {
-                merged.putIfAbsent(row.session().author(), row);
-            }
-        }
-        List<ListedSession> sorted = new ArrayList<>(merged.values());
-        sorted.sort(listedComparator(sort));
-        return sorted.size() > limit ? List.copyOf(sorted.subList(0, limit)) : List.copyOf(sorted);
+        return List.copyOf(InLists.firstRows(filterChunks(filter), chunk -> listedPageSingle(chunk, now, sort, after, limit),
+                row -> row.session().author(), listedComparator(sort), limit));
     }
 
     private List<ListedSession> listedPageSingle(SessionFilter filter, Instant now, SessionSort sort, SessionKey after,
@@ -327,8 +309,7 @@ public class LedgerSessionRepository {
                 .param("author", author.value()).update();
         List<LedgerSession> matching = jdbc.sql("SELECT " + COLUMNS + " FROM ledger_session s WHERE s.author_id = :author "
                 + "AND s.session_no = (SELECT MAX(m.session_no) FROM ledger_session m WHERE m.author_id = :author)")
-                .param("author", author.value()).query(ROW).list().stream()
-                .filter(row -> Objects.equals(row.author(), author.value())).toList();
+                .param("author", author.value()).query(ROW).list();
         return matching.isEmpty() ? null : matching.getFirst();
     }
 

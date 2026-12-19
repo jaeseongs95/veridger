@@ -50,18 +50,21 @@ public class AttachmentsDownloadCommand implements Command {
     private static final int BUFFER_BYTES = 65_536;
 
     private final TransferEndpoint endpoint;
+    private final TransferHttp transfer;
     private final JsonMapper json;
     private final CliOutput output;
     private final Duration idleTimeout;
 
     @Autowired
-    AttachmentsDownloadCommand(TransferEndpoint endpoint, JsonMapper json, CliOutput output) {
-        this(endpoint, json, output, IDLE);
+    AttachmentsDownloadCommand(TransferEndpoint endpoint, TransferHttp transfer, JsonMapper json, CliOutput output) {
+        this(endpoint, transfer, json, output, IDLE);
     }
 
     /** @param idleTimeout how long the body may deliver nothing before the transfer is given up ({@link #IDLE}) */
-    AttachmentsDownloadCommand(TransferEndpoint endpoint, JsonMapper json, CliOutput output, Duration idleTimeout) {
+    AttachmentsDownloadCommand(TransferEndpoint endpoint, TransferHttp transfer, JsonMapper json, CliOutput output,
+            Duration idleTimeout) {
         this.endpoint = endpoint;
+        this.transfer = transfer;
         this.json = json;
         this.output = output;
         this.idleTimeout = idleTimeout;
@@ -131,7 +134,7 @@ public class AttachmentsDownloadCommand implements Command {
         HttpRequest request = TransferHttp.request(TransferHttp.at(base, TransferHttp.DOWNLOAD_PATH)).timeout(TIMEOUT)
                 .header(TransferHttp.DOWNLOAD_HEADER, plan.downloadTicket()).GET().build();
         try (HttpClient client = TransferHttp.client();
-                InputStream body = TransferHttp.send(client, request, base).body();
+                InputStream body = transfer.send(client, request, base).body();
                 IdleInput input = new IdleInput(body, idleTimeout);
                 var sink = Files.newOutputStream(temporary, StandardOpenOption.TRUNCATE_EXISTING)) {
             byte[] buffer = new byte[BUFFER_BYTES];

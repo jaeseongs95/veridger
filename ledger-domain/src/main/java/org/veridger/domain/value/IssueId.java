@@ -5,6 +5,7 @@ package org.veridger.domain.value;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
@@ -30,7 +31,7 @@ public record IssueId(String value) {
     }
 
     /** The id of a text, or empty when the text is not an issue id; nothing is thrown. */
-    public static Optional<IssueId> parse(String value) {
+    public static Optional<IssueId> parse(@Nullable String value) {
         return value != null && FORMAT.matcher(value).matches() ? Optional.of(new IssueId(value)) : Optional.empty();
     }
 

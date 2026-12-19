@@ -10,7 +10,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -127,7 +126,7 @@ public class CiTokenService {
 
     @Transactional(readOnly = true)
     public List<CiToken> listAll(int limit) {
-        return tokens.listAll(Math.max(1, Math.min(limit, 500)));
+        return tokens.listAll(Math.clamp(limit, 1, 500));
     }
 
     @Transactional(readOnly = true)

@@ -2,7 +2,7 @@
 
 package org.veridger.admin.console;
 
-import org.springframework.beans.factory.annotation.Autowired;
+import java.util.Objects;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -15,14 +15,9 @@ public class OverviewController {
     private final OverviewService overview;
     private final Pages pages;
 
-    public OverviewController(OverviewService overview) {
-        this(overview, new Pages(new SessionNames(null), new SafeMarkdown()));
-    }
-
-    @Autowired
     public OverviewController(OverviewService overview, Pages pages) {
-        this.overview = overview;
-        this.pages = pages;
+        this.overview = Objects.requireNonNull(overview, "overview");
+        this.pages = Objects.requireNonNull(pages, "pages");
     }
 
     @GetMapping("/")

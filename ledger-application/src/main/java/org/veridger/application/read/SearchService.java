@@ -212,7 +212,7 @@ public class SearchService {
 
     private static String encodeSortKey(SearchQueryRepository.Hit hit) {
         Instant sortAt = hit.createdAt() == null ? Instant.EPOCH : hit.createdAt();
-        return new UtcInstant(sortAt).toString() + "|" + kindToken(hit.kind());
+        return new UtcInstant(sortAt) + "|" + kindToken(hit.kind());
     }
 
     private static SearchQueryRepository.Position toPosition(Cursors.Position pos) {

@@ -44,7 +44,6 @@ class ClientFingerprintTest {
     @Test
     @DisplayName("Classifies major browsers and operating systems while tolerating minor version bumps and null/oversized UAs")
     void classifiesBrowsersAndOperatingSystemsConsistently() {
-        assertThat(ClientFingerprint.classify(null)).isEqualTo("Other / Other");
         assertThat(ClientFingerprint.classifyUserAgent(null)).isEqualTo("Other / Other");
         assertThat(ClientFingerprint.classifyUserAgent("   ")).isEqualTo("Other / Other");
 
@@ -162,9 +161,10 @@ class ClientFingerprintTest {
         assertThat(logoutResp.getHeader(HttpHeaders.SET_COOKIE)).contains("LEDGER_ADMIN_AUTH=").contains("Max-Age=0");
 
         // Context repository with unavailable service saves nothing persistent
-        SessionSignIn signIn = new SessionSignIn(SessionSignInTest.properties(SignInMethod.PASSKEY, null, null), () -> {
-            throw new AssertionError("a passkey sign-in asks for no salt");
-        });
+        SessionSignIn signIn = new SessionSignIn(SessionSignInTest.properties(SignInMethod.PASSKEY, null, null),
+                SessionSignInTest.sessions(() -> {
+                    throw new AssertionError("a passkey sign-in asks for no salt");
+                }));
         AdminSessionContextRepository repo = new AdminSessionContextRepository(emptyProvider, new OwnerActorResolver(),
                 cookies, signIn);
         MockHttpServletRequest req = new MockHttpServletRequest();
@@ -184,9 +184,9 @@ class ClientFingerprintTest {
         // Filter skips static/healthz/oauth2/POST-login paths even with a non-empty contextPath
         AdminSessionFilter filter = new AdminSessionFilter(emptyProvider, cookies, signIn);
         AtomicInteger chainCalls = new AtomicInteger();
-        FilterChain chain = (r, s) -> chainCalls.incrementAndGet();
+        FilterChain chain = (_, _) -> chainCalls.incrementAndGet();
         for (String[] pair : new String[][] { { "GET", "/admin/healthz" }, { "GET", "/admin/favicon.ico" }, { "GET", "/admin/favicon.svg" },
-                { "GET", "/admin/css/base.css" }, { "GET", "/admin/js/admin-ui.js" },
+                { "GET", "/admin/css/base.css" }, { "GET", "/admin/js/admin/main.js" },
                 { "GET", "/admin/oauth2/authorization/idp" }, { "GET", "/admin/login/oauth2/code/idp" },
                 { "POST", "/admin/login" } }) {
             MockHttpServletRequest assetReq = new MockHttpServletRequest(pair[0], pair[1]);

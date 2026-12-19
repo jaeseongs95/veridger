@@ -18,9 +18,9 @@ import org.springframework.core.env.MapPropertySource;
  * name the PostgreSQL driver jar (a copy that only its owner can write, as {@code driver-register} leaves it: the product
  * refuses any other), its class and its digest. The product's own condition ({@code DriverRegisteredCondition}) then
  * opens the jar with the product's loader and holds, so the beans of the console and of the command line tool exist by the
- * production path and not by a profile. The context still brings its own {@code DataSource} ({@link
- * TestDataSourceConfiguration}); {@link TestDatabaseScanFilter} leaves the product's own out. Used as {@code initializers} of
- * {@code @SpringBootTest}, next to {@link TestSchemaInitializer}. The copy is made once per test JVM.
+ * production path and not by a profile. The context still brings its own {@code DataSource} (a configuration of the test);
+ * {@link TestDatabaseScanFilter} leaves the product's own out. Used as {@code initializers} of {@code @SpringBootTest}, next to the
+ * initializer of the test database. The copy is made once per test JVM.
  */
 public final class TestDriverRegistration implements ApplicationContextInitializer<ConfigurableApplicationContext> {
 
@@ -39,11 +39,11 @@ public final class TestDriverRegistration implements ApplicationContextInitializ
     private static final class Copy {
 
         static final Path JAR = OwnerOnlyFiles.copyToNewDirectory(PostgresDriver.jar());
-        static final String SHA256 = digest(JAR);
+        static final String SHA256 = digestOfJar();
 
-        private static String digest(Path jar) {
+        private static String digestOfJar() {
             try {
-                return Sha256.ofBytes(Files.readAllBytes(jar)).hex();
+                return Sha256.ofBytes(Files.readAllBytes(JAR)).hex();
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }

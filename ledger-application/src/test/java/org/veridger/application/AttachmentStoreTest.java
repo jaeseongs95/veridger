@@ -32,7 +32,7 @@ import org.veridger.application.attachment.SegmentCipher;
 import org.veridger.application.support.StoreFixture;
 import org.veridger.application.support.StoreFixture.Written;
 import org.veridger.application.support.StoredFiles;
-import org.veridger.application.support.Uploads;
+import org.veridger.application.support.UploadBodies;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.InfrastructureCode;
@@ -65,7 +65,7 @@ class AttachmentStoreTest {
     }
 
     private Written threeChunks() {
-        return fixture.write(fixture.keyId(), Uploads.body(100, 1), Uploads.body(200, 2), Uploads.body(50, 3));
+        return fixture.write(fixture.keyId(), UploadBodies.body(100, 1), UploadBodies.body(200, 2), UploadBodies.body(50, 3));
     }
 
     private void assertCorrupted(Written written) {
@@ -134,7 +134,7 @@ class AttachmentStoreTest {
         StoredFiles.replace(fixture.fileOf(different.key()), joined(segments, 1, 0, 2, 3));
         assertCorrupted(different);
 
-        Written same = fixture.write(fixture.keyId(), Uploads.body(100, 4), Uploads.body(100, 5), Uploads.body(50, 6));
+        Written same = fixture.write(fixture.keyId(), UploadBodies.body(100, 4), UploadBodies.body(100, 5), UploadBodies.body(50, 6));
         List<byte[]> equal = StoredFiles.segments(StoredFiles.readAll(fixture.fileOf(same.key())));
         assertThat(equal.get(0)).hasSameSizeAs(equal.get(1));
         StoredFiles.replace(fixture.fileOf(same.key()), joined(equal, 1, 0, 2, 3));
@@ -181,8 +181,8 @@ class AttachmentStoreTest {
     @Test
     @DisplayName("ATA-005: the file of another attachment put under the name fails the tag (the storage key is in the AAD)")
     void ata005_theFileOfAnotherAttachmentUnderTheNameIsCorrupted() {
-        Written a = fixture.write(fixture.keyId(), Uploads.body(100, 10), Uploads.body(100, 11));
-        Written b = fixture.write(fixture.keyId(), Uploads.body(100, 12), Uploads.body(100, 13));
+        Written a = fixture.write(fixture.keyId(), UploadBodies.body(100, 10), UploadBodies.body(100, 11));
+        Written b = fixture.write(fixture.keyId(), UploadBodies.body(100, 12), UploadBodies.body(100, 13));
         byte[] fileOfB = StoredFiles.readAll(fixture.fileOf(b.key()));
 
         StoredFiles.replace(fixture.fileOf(a.key()), fileOfB);
@@ -219,7 +219,7 @@ class AttachmentStoreTest {
             byte[] run = Arrays.copyOfRange(sentence, start, start + 8);
             assertThat(StoredFiles.indexOf(raw, run)).as("run at %d is not in the file", start).isEqualTo(-1);
         }
-        assertThat(StoredFiles.indexOf(raw, Uploads.NAME.getBytes(StandardCharsets.UTF_8))).isEqualTo(-1);
+        assertThat(StoredFiles.indexOf(raw, UploadBodies.NAME.getBytes(StandardCharsets.UTF_8))).isEqualTo(-1);
     }
 
     // ------------------------------------------------------------------------------------------------ ATA-027
@@ -227,7 +227,7 @@ class AttachmentStoreTest {
     @Test
     @DisplayName("ATA-027: chunks of 10, 300 and 7 bytes are three segments of 4 + 12 + n + 16 bytes and the end mark; the 4-byte prefix is the length of what follows")
     void ata027_theSegmentsHaveTheirLengthPrefix() {
-        Written written = fixture.write(fixture.keyId(), Uploads.body(10, 21), Uploads.body(300, 22), Uploads.body(7, 23));
+        Written written = fixture.write(fixture.keyId(), UploadBodies.body(10, 21), UploadBodies.body(300, 22), UploadBodies.body(7, 23));
 
         byte[] raw = StoredFiles.readAll(fixture.fileOf(written.key()));
         List<byte[]> segments = StoredFiles.segments(raw);
@@ -244,7 +244,7 @@ class AttachmentStoreTest {
     @Test
     @DisplayName("ATA-027: the body is read back in pages of other sizes than the chunks, and from offsets inside and on the boundaries of the segments")
     void ata027_anyPageSizeReadsTheBodyBack() {
-        Written written = fixture.write(fixture.keyId(), Uploads.body(10, 21), Uploads.body(300, 22), Uploads.body(7, 23));
+        Written written = fixture.write(fixture.keyId(), UploadBodies.body(10, 21), UploadBodies.body(300, 22), UploadBodies.body(7, 23));
         byte[] plain = written.plain();
 
         for (int pageBytes : new int[] {1, 7, 10, 13, 64, 100, 310, 317, 1000, PAGE}) {
@@ -273,8 +273,8 @@ class AttachmentStoreTest {
     @DisplayName("ATA-029: while the byte past the end is locked by another channel the append answers ARTIFACT_BUSY at once; after the lock is released the same chunk is appended")
     void ata029_aHeldLockMakesTheAppendBusy() throws IOException {
         StorageKey key = fixture.storageKeys().next();
-        byte[] first = Uploads.body(100, 31);
-        byte[] second = Uploads.body(100, 32);
+        byte[] first = UploadBodies.body(100, 31);
+        byte[] second = UploadBodies.body(100, 32);
         long stored = store.append(key, fixture.keyId(), 0, 0, first, Sha256.ofBytes(first));
         Path file = fixture.fileOf(key);
 
@@ -295,7 +295,7 @@ class AttachmentStoreTest {
     @Test
     @DisplayName("ATA-031: a body written with key A is written again with key B under a new name; it reads with the same plain SHA-256 and the old file is untouched")
     void ata031_rekeyWritesANewFile() throws IOException {
-        Written old = fixture.write(fixture.keyId(), Uploads.body(100, 41), Uploads.body(250, 42), Uploads.body(9, 43));
+        Written old = fixture.write(fixture.keyId(), UploadBodies.body(100, 41), UploadBodies.body(250, 42), UploadBodies.body(9, 43));
         String keyB = fixture.newKey();
         StorageKey fresh = fixture.storageKeys().next();
         byte[] oldBytes = StoredFiles.readAll(fixture.fileOf(old.key()));
@@ -316,7 +316,7 @@ class AttachmentStoreTest {
     @Test
     @DisplayName("ATA-031: a rekey of a file that does not pass leaves no new file behind")
     void ata031_aRekeyOfADamagedFileLeavesNothing() {
-        Written old = fixture.write(fixture.keyId(), Uploads.body(100, 44), Uploads.body(50, 45));
+        Written old = fixture.write(fixture.keyId(), UploadBodies.body(100, 44), UploadBodies.body(50, 45));
         String keyB = fixture.newKey();
         StorageKey fresh = fixture.storageKeys().next();
         List<byte[]> segments = StoredFiles.segments(StoredFiles.readAll(fixture.fileOf(old.key())));

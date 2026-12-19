@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
@@ -48,7 +49,16 @@ import org.veridger.files.ProcessAccount;
  */
 class OAuthKeyStoreFaultTest {
 
-    private static final boolean ACL_HOST = FileKind.of(FileSystems.getDefault()) == FileKind.ACL;
+    /** Whether the volume of the temporary folder of the tests has ACLs (else it has POSIX modes). */
+    private static final boolean ACL_HOST = aclVolume(Path.of(System.getProperty("java.io.tmpdir")));
+
+    private static boolean aclVolume(Path folder) {
+        try {
+            return FileKind.of(folder) == FileKind.ACL;
+        } catch (IOException unknown) {
+            throw new UncheckedIOException(unknown);
+        }
+    }
 
     @TempDir
     Path temp;

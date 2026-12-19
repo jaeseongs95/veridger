@@ -8,7 +8,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
@@ -35,7 +37,8 @@ class WireTest {
                 .isEmpty();
 
         HookAnswer answer = new HookAnswer(2, "{\"a\":\"한글\"}\n".getBytes(StandardCharsets.UTF_8), everyByte);
-        HookAnswer back = wire.decodeAnswer(new ByteArrayInputStream(wire.encode(answer)));
+        byte[] encoded = wire.encode(answer);
+        HookAnswer back = wire.decodeAnswer(new ByteArrayInputStream(encoded), encoded.length);
         assertThat(back.exit()).isEqualTo(2);
         assertThat(back.stdout()).isEqualTo(answer.stdout());
         assertThat(back.stderr()).isEqualTo(everyByte);
@@ -82,7 +85,68 @@ class WireTest {
     void limitsAreSane() {
         assertThat(Wire.MAX_STDIN_BYTES).isGreaterThan(50 * 349_528);
         assertThat(Wire.MAX_REQUEST_BYTES).isGreaterThan(Wire.MAX_STDIN_BYTES);
-        assertThat(Wire.MAX_ANSWER_BYTES).isGreaterThanOrEqualTo(Wire.MAX_STDIN_BYTES);
+        assertThat(Wire.MAX_ANSWER_STREAM_BYTES).isGreaterThanOrEqualTo(Wire.MAX_STDIN_BYTES);
+    }
+
+    @Test
+    @DisplayName("the limit of the answer body is what an answer whose standard output and standard error are both at their limit encodes to: the size of an encoded answer is the exit code, two lengths and the two outputs")
+    void answerBodyLimitIsTheLargestAnswer() throws IOException {
+        for (int[] sizes : new int[][] {{0, 0}, {5, 0}, {0, 7}, {300, 40}}) {
+            byte[] body = wire.encode(new HookAnswer(1, new byte[sizes[0]], new byte[sizes[1]]));
+            assertThat(body).hasSize(Integer.BYTES + Integer.BYTES + sizes[0] + Integer.BYTES + sizes[1]);
+        }
+        assertThat((long) Wire.MAX_ANSWER_BODY_BYTES)
+                .isEqualTo(Integer.BYTES + Integer.BYTES + (long) Wire.MAX_ANSWER_STREAM_BYTES + Integer.BYTES
+                        + Wire.MAX_ANSWER_STREAM_BYTES);
+    }
+
+    /** The start of an answer body: the exit code and the length of the standard output, with no content after them. */
+    private static byte[] answerHead(int stdoutLength) throws IOException {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(bytes);
+        out.writeInt(0);
+        out.writeInt(stdoutLength);
+        return bytes.toByteArray();
+    }
+
+    /** A body that fails the test when it is read: a refusal by the declared length reads nothing. */
+    private static InputStream unreadable() {
+        return new InputStream() {
+            @Override
+            public int read() {
+                throw new AssertionError("the body was read");
+            }
+        };
+    }
+
+    @Test
+    @DisplayName("an answer body declared at the limit is read, one byte over it is refused as too large before a byte is read; a body of unknown length is read")
+    void answerBodyAtAndOverTheLimit() throws IOException {
+        byte[] small = wire.encode(new HookAnswer(0, new byte[] {1}, new byte[] {2}));
+        assertThat(wire.decodeAnswer(new ByteArrayInputStream(small), Wire.MAX_ANSWER_BODY_BYTES).stdout()).containsExactly(1);
+        assertThat(wire.decodeAnswer(new ByteArrayInputStream(small), -1).stderr()).containsExactly(2);
+
+        assertThatThrownBy(() -> wire.decodeAnswer(unreadable(), Wire.MAX_ANSWER_BODY_BYTES + 1L))
+                .isInstanceOf(Wire.LimitExceededException.class)
+                .hasMessageContaining(String.valueOf(Wire.MAX_ANSWER_BODY_BYTES + 1L))
+                .hasMessageContaining(String.valueOf(Wire.MAX_ANSWER_BODY_BYTES));
+    }
+
+    @Test
+    @DisplayName("a standard output one byte over its limit, in a body whose declared length holds it, is refused as too large before its content is read; an output longer than the rest of the declared body is a malformed answer, not a large one")
+    void answerOutputOverTheLimit() {
+        int over = Wire.MAX_ANSWER_STREAM_BYTES + 1;
+        long holdsIt = Integer.BYTES + Integer.BYTES + (long) over + Integer.BYTES;
+        assertThatThrownBy(() -> wire.decodeAnswer(new ByteArrayInputStream(answerHead(over)), holdsIt))
+                .isInstanceOf(Wire.LimitExceededException.class)
+                .hasMessageContaining("standard output")
+                .hasMessageContaining(String.valueOf(Wire.MAX_ANSWER_STREAM_BYTES));
+        assertThatThrownBy(() -> wire.decodeAnswer(new ByteArrayInputStream(answerHead(over)), -1))
+                .isInstanceOf(Wire.LimitExceededException.class);
+
+        assertThatThrownBy(() -> wire.decodeAnswer(new ByteArrayInputStream(answerHead(100)), 20))
+                .isInstanceOf(EOFException.class)
+                .isNotInstanceOf(Wire.LimitExceededException.class);
     }
 
     @Test

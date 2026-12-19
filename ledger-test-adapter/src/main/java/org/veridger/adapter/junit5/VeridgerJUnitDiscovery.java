@@ -8,7 +8,6 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -45,7 +44,7 @@ public final class VeridgerJUnitDiscovery {
 
     /**
      * CLI entry point:
-     * {@code --out=<file> [--root=<dir>] [--framework=<name>] [--default-kind=<code>] [--tool=<name>]
+     * {@code --out=<file> [--root=<dir>] [--framework=<name>] [--tool=<name>]
      * [--tool-version=<ver>] [--source-roots=<dir1,dir2>] [--select-package=<pkg>...] [--select-class=<fqcn>...]
      * [--classpath-root=<path>...] [--include-tag=<tag>...] [--exclude-tag=<tag>...]}.
      */
@@ -58,7 +57,6 @@ public final class VeridgerJUnitDiscovery {
         String out = null;
         Path projectRoot = Path.of("").toAbsolutePath().normalize();
         String framework = VeridgerTestExecutionListener.DEFAULT_FRAMEWORK;
-        String defaultKind = VeridgerTestExecutionListener.Config.resolveDefaultKindFromEnvironment();
         String tool = DEFAULT_TOOL_NAME;
         String toolVersion = ManifestFormat.DEFAULT_TOOL_VERSION;
         List<String> sourceRoots = null;
@@ -76,8 +74,6 @@ public final class VeridgerJUnitDiscovery {
                 projectRoot = Path.of(arg.substring("--root=".length())).toAbsolutePath().normalize();
             } else if (arg.startsWith("--framework=")) {
                 framework = arg.substring("--framework=".length());
-            } else if (arg.startsWith("--default-kind=")) {
-                defaultKind = ManifestFormat.normalizeCaseKind(arg.substring("--default-kind=".length()));
             } else if (arg.startsWith("--tool=")) {
                 tool = arg.substring("--tool=".length());
             } else if (arg.startsWith("--tool-version=")) {
@@ -132,38 +128,35 @@ public final class VeridgerJUnitDiscovery {
             requestBuilder.filters(TagFilter.excludeTags(excludeTags));
         }
         LauncherDiscoveryRequest request = requestBuilder.build();
-        List<ManifestFormat.CaseEntry> cases = discover(request, projectRoot, framework, defaultKind, sourceRoots);
+        List<ManifestFormat.CaseEntry> cases = discover(request, projectRoot, framework, sourceRoots);
         writeManifest(out, tool, toolVersion, cases);
         return cases.size();
     }
 
-    /** Discovers test cases for {@code request} without executing any test, using {@code UNIT} as default kind. */
+    /**
+     * Discovers test cases for {@code request} without executing any test; the kind of each case is the declared one or the
+     * one of {@link TestKindMap} at {@code projectRoot}, which is required.
+     */
     public static List<ManifestFormat.CaseEntry> discover(LauncherDiscoveryRequest request, Path projectRoot,
             String framework, List<String> sourceRoots) {
-        return discover(request, projectRoot, framework, ManifestFormat.DEFAULT_CASE_KIND, sourceRoots);
-    }
-
-    /** Discovers test cases for {@code request} without executing any test. */
-    public static List<ManifestFormat.CaseEntry> discover(LauncherDiscoveryRequest request, Path projectRoot,
-            String framework, String defaultKind, List<String> sourceRoots) {
+        TestKindMap kinds = TestKindMap.load(projectRoot);
         Launcher launcher = LauncherFactory.create();
         TestPlan plan = launcher.discover(request);
-        JUnitKeyBuilder keyBuilder = new JUnitKeyBuilder(projectRoot, sourceRoots);
+        JUnitKeyBuilder keyBuilder = new JUnitKeyBuilder(projectRoot, sourceRoots, kinds);
         String safeFramework = ManifestFormat.sanitizeFramework(
                 framework == null || framework.isBlank() ? VeridgerTestExecutionListener.DEFAULT_FRAMEWORK : framework);
-        String safeDefaultKind = ManifestFormat.normalizeCaseKind(defaultKind);
 
         Map<String, ManifestFormat.CaseEntry> byRef = new LinkedHashMap<>();
         for (TestIdentifier root : plan.getRoots()) {
             for (TestIdentifier id : plan.getDescendants(root)) {
                 if (id.isTest()) {
-                    addCase(byRef, id, plan, keyBuilder, safeFramework, safeDefaultKind);
+                    addCase(byRef, id, plan, keyBuilder, safeFramework);
                 } else if (id.isContainer() && hasMethodSource(id) && hasNoTestDescendants(plan, id)) {
-                    addCase(byRef, id, plan, keyBuilder, safeFramework, safeDefaultKind);
+                    addCase(byRef, id, plan, keyBuilder, safeFramework);
                 }
             }
         }
-        return Collections.unmodifiableList(new ArrayList<>(byRef.values()));
+        return List.copyOf(byRef.values());
     }
 
     /** Writes discovered cases as a Veridger test manifest v2 NDJSON file atomically. */
@@ -178,12 +171,12 @@ public final class VeridgerJUnitDiscovery {
     }
 
     private static void addCase(Map<String, ManifestFormat.CaseEntry> byRef, TestIdentifier id, TestPlan plan,
-            JUnitKeyBuilder keyBuilder, String framework, String defaultKind) {
+            JUnitKeyBuilder keyBuilder, String framework) {
         String testRef = keyBuilder.keyOf(id);
         boolean disabled = keyBuilder.isDisabledInSource(id, plan);
         ManifestFormat.CaseEntry existing = byRef.get(testRef);
         if (existing == null) {
-            byRef.put(testRef, keyBuilder.buildCaseEntry(id, plan, framework, defaultKind, disabled));
+            byRef.put(testRef, keyBuilder.buildCaseEntry(id, plan, framework, disabled));
         }
     }
 
@@ -275,10 +268,9 @@ public final class VeridgerJUnitDiscovery {
             String pomExcluded = null;
             for (int i = 0; i < plugins.getLength(); i++) {
                 Node node = plugins.item(i);
-                if (!(node instanceof Element)) {
+                if (!(node instanceof Element plugin)) {
                     continue;
                 }
-                Element plugin = (Element) node;
                 if (!"maven-surefire-plugin".equals(directChildText(plugin, "artifactId"))) {
                     continue;
                 }

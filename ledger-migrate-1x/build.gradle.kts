@@ -4,6 +4,8 @@
 // of the jars of the 2.0 services holds a class of it.
 
 plugins {
+    // the tests use the test PostgreSQL instance
+    id("veridger.database-tests")
     // Spring Boot Gradle plugin: bootJar builds the one executable jar (java -jar ledger-migrate-1x.jar); version managed at the root.
     id("org.springframework.boot")
 }
@@ -23,21 +25,43 @@ dependencies {
     implementation(project(":ledger-cli")) {
         isTransitive = false
     }
+    // The reader of the seed, for the instance name that the post-processor of ledger-cli takes from it (the seed resources come in the
+    // plain jar of ledger-cli).
+    implementation(project(":ledger-seed"))
 
-    testImplementation("org.springframework.boot:spring-boot-starter-test")
-    // ArchUnit 1.5.1: see gradle/libs.versions.toml
-    testImplementation(libs.archunit)
-    // The shared architecture and source rules (no operating system detection) live in the attestation test fixtures.
-    testImplementation(testFixtures(project(":ledger-attestation")))
-    // OwnerOnlyFiles (owner-only file rights) needs a domain class, so it stays in the domain test fixtures.
-    testImplementation(testFixtures(project(":ledger-domain")))
-    // The test database support (the PostgreSQL of the test PC: settings, pools, schema per test, PostgreSQL driver).
-    testImplementation(testFixtures(project(":ledger-database")))
+    // The tests by size, each suite with what it needs:
+    //  - src/test (small): the row mappers, the plans and the messages on plain values, mocks and temporary folders, and the
+    //    scripted boundaries (input, output, service manager) the other suites share;
+    //  - src/integrationTest: the real tool (ToolExtension) and the services of the application module on the test PostgreSQL:
+    //    the 2.0 ledger copied from the migrated template, the 1.x ledger a schema of its own;
+    //  - src/processTest: the help of the jar's entry point and the service manager, which start Java processes;
+    //  - src/repositoryScanTest: the architecture rules and the layout of the repository.
+    for (testConfiguration in listOf("testImplementation", "integrationTestImplementation", "processTestImplementation",
+        "repositoryScanTestImplementation")) {
+        testConfiguration("org.springframework.boot:spring-boot-starter-test")
+        // The shared architecture and source rules (package org.veridger.testing) of the test platform.
+        testConfiguration(project(":ledger-test-platform"))
+        // The child JVM fixtures.
+        testConfiguration(testFixtures(project(":ledger-attestation")))
+        // OwnerOnlyFiles (owner-only file rights) needs a domain class, so it stays in the domain test fixtures.
+        testConfiguration(testFixtures(project(":ledger-domain")))
+        // JSON test data is read with Jackson 3 (Boot BOM)
+        testConfiguration("tools.jackson.core:jackson-databind")
+    }
+    // The databases of the test platform: a copy of the migrated template per test.
+    integrationTestImplementation(project(":ledger-test-platform")) {
+        capabilities {
+            requireCapability("org.veridger:ledger-test-platform-database")
+        }
+    }
+    // The test database support (the PostgreSQL of the test PC: settings, pools, schema per test, PostgreSQL driver), for the 1.x
+    // ledger and the empty schemas.
+    integrationTestImplementation(testFixtures(project(":ledger-database")))
     // The context of the service tests of the application module (LedgerAppContext, Scenario, the key ring): the import is tested
     // in a context of the real services. The configuration is offered by ledger-application for this purpose.
-    testImplementation(project(path = ":ledger-application", configuration = "testSupport"))
-    // JSON test data is read with Jackson 3 (Boot BOM)
-    testImplementation("tools.jackson.core:jackson-databind")
+    integrationTestImplementation(project(path = ":ledger-application", configuration = "testSupport"))
+    // ArchUnit 1.5.1: see gradle/libs.versions.toml
+    repositoryScanTestImplementation(libs.archunit)
 }
 
 tasks.bootJar {
@@ -50,14 +74,34 @@ tasks.bootJar {
     }
 }
 
-// The source scans of this module read the build scripts and the sources of the other modules as text. The root of the
-// repository is passed in, never guessed, and the files are inputs, so a change of them runs the tests again.
-tasks.test {
-    // Tests reach the Windows well-known account SID boundary via JNA, which Java 25 restricts unless native access is
-    // enabled; the executable jar allows it via manifest, while a test JVM receives the flag explicitly.
+// The scripted boundaries of the small tests are used by the other suites too.
+for (suite in listOf("integrationTest", "processTest", "repositoryScanTest")) {
+    sourceSets.named(suite) {
+        compileClasspath += sourceSets.test.get().output
+        runtimeClasspath += sourceSets.test.get().output
+    }
+}
+
+// Tests reach the Windows well-known account SID boundary via JNA, which Java 25 restricts unless native access is enabled; the
+// executable jar allows it via manifest, while a test JVM receives the flag explicitly.
+tasks.withType<Test>().configureEach {
     jvmArgs("--enable-native-access=ALL-UNNAMED")
+}
+
+// The source scans of this module read the build scripts and the sources of the other modules as text, and the tool's own check
+// without a driver reads the list of commands of the documentation. The root of the repository is passed in, never guessed, and
+// the files are inputs, so a change of them runs the tests again.
+tasks.withType<Test>().matching { it.name == "repositoryScanTest" || it.name == "integrationTest" }.configureEach {
     systemProperty("ledger.docs.root", rootProject.layout.projectDirectory.asFile.absolutePath)
+}
+tasks.named<Test>("integrationTest") {
+    // The check without a driver reads the sources of ledger-cli and of this tool for the one place that refuses.
+    inputs.files(rootProject.fileTree(rootProject.layout.projectDirectory) {
+        include("ledger-cli/src/main/java/**/*.java", "ledger-migrate-1x/src/main/java/**/*.java")
+    }).withPropertyName("commandSources").withPathSensitivity(PathSensitivity.RELATIVE)
+}
+tasks.named<Test>("repositoryScanTest") {
     inputs.files(rootProject.fileTree(rootProject.layout.projectDirectory) {
         include("settings.gradle.kts", "ledger-*/build.gradle.kts", "ledger-*/src/main/java/**/*.java")
-    }).withPropertyName("repositorySources")
+    }).withPropertyName("repositorySources").withPathSensitivity(PathSensitivity.RELATIVE)
 }

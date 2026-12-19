@@ -4,9 +4,11 @@ package org.veridger.admin.update;
 
 import java.io.IOException;
 import java.io.Reader;
+import java.io.StringReader;
 import java.io.Writer;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -20,6 +22,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -47,33 +50,56 @@ public final class FileUpdateQueue implements UpdateQueue {
         this.directory = properties.update().directory().toAbsolutePath().normalize();
     }
 
+    /**
+     * What one state file holds: nothing ({@link #ABSENT}), its properties, or a content that cannot be read
+     * ({@link #UNREADABLE}: not a plain file, outside the update directory, too large, unreadable or malformed).
+     */
+    private record StateFile(@Nullable Properties values, boolean readable) {
+        static final StateFile ABSENT = new StateFile(null, true);
+        static final StateFile UNREADABLE = new StateFile(null, false);
+    }
+
+    /**
+     * The state recorded in the update directory. Only a directory or a state file that does not exist means that nothing
+     * was recorded ({@code IDLE}); a directory or a state file that is there but cannot be read, or a status without a
+     * state of this version, is {@code UNKNOWN}, never a default that would let an update start.
+     */
     @Override
     public UpdateStatus readStatus() {
         Path realDirectory;
         try {
-            if (!isPlainDirectory(directory) || hasLinkOrReparseAncestor(directory)) {
+            if (!exists(directory)) {
                 return UpdateStatus.idle();
+            }
+            if (notPlainDirectory(directory) || hasLinkOrReparseAncestor(directory)) {
+                LOG.warn("refusing update directory {} that is not a plain directory", directory.getFileName());
+                return UpdateStatus.unknown();
             }
             realDirectory = requireCanonicalDirectChild(directory);
         } catch (IOException unreadable) {
             LOG.warn("could not verify update directory {}", directory.getFileName(), unreadable);
+            return UpdateStatus.unknown();
+        }
+        StateFile request = readStateFile(directory.resolve(REQUEST_FILE), realDirectory);
+        if (!request.readable()) {
+            return UpdateStatus.unknown();
+        }
+        Properties requested = request.values();
+        if (requested != null) {
+            return new UpdateStatus(UpdateStatus.State.PENDING, requested.getProperty("targetVersion", ""),
+                    requested.getProperty("requestedAt", ""), "");
+        }
+        StateFile status = readStateFile(directory.resolve(STATUS_FILE), realDirectory);
+        if (!status.readable()) {
+            return UpdateStatus.unknown();
+        }
+        Properties recorded = status.values();
+        if (recorded == null) {
             return UpdateStatus.idle();
         }
-        Path request = directory.resolve(REQUEST_FILE);
-        if (isSafeStateFile(request, realDirectory)) {
-            Properties props = loadProperties(request);
-            return new UpdateStatus(UpdateStatus.State.PENDING, props.getProperty("targetVersion", ""),
-                    props.getProperty("requestedAt", ""), "");
-        }
-        Path status = directory.resolve(STATUS_FILE);
-        if (isSafeStateFile(status, realDirectory)) {
-            Properties props = loadProperties(status);
-            UpdateStatus.State state = UpdateStatus.State.parse(
-                    props.getProperty("state", UpdateStatus.State.IDLE.name()));
-            return new UpdateStatus(state, props.getProperty("targetVersion", ""),
-                    props.getProperty("updatedAt", ""), props.getProperty("detail", ""));
-        }
-        return UpdateStatus.idle();
+        return new UpdateStatus(UpdateStatus.State.parse(recorded.getProperty("state")),
+                recorded.getProperty("targetVersion", ""), recorded.getProperty("updatedAt", ""),
+                recorded.getProperty("detail", ""));
     }
 
     @Override
@@ -146,7 +172,7 @@ public final class FileUpdateQueue implements UpdateQueue {
         rejectLinkOrReparse(directory);
         Files.createDirectories(directory);
         rejectAncestorLinks(directory);
-        if (!isPlainDirectory(directory)) {
+        if (notPlainDirectory(directory)) {
             throw new IOException("update directory is not a real directory");
         }
         return requireCanonicalDirectChild(directory);
@@ -163,7 +189,7 @@ public final class FileUpdateQueue implements UpdateQueue {
 
     private static Path requirePlainChildDirectory(Path realParent, Path child, String label) throws IOException {
         rejectLinkOrReparse(child);
-        if (!isPlainDirectory(child)) {
+        if (notPlainDirectory(child)) {
             throw new IOException(label + " directory is not a real directory");
         }
         Path realChild = child.toRealPath();
@@ -173,14 +199,35 @@ public final class FileUpdateQueue implements UpdateQueue {
         return realChild;
     }
 
-    private static boolean isSafeStateFile(Path file, Path realDirectory) {
+    /**
+     * Reads one state file of the update directory. A file that does not exist, or that disappears while it is read (the
+     * host updater consumed it), is {@link StateFile#ABSENT}; any other failure is {@link StateFile#UNREADABLE}.
+     */
+    private static StateFile readStateFile(Path file, Path realDirectory) {
         try {
-            if (!isPlainRegularFile(file)) {
-                return false;
+            if (notPlainRegularFile(file)) {
+                LOG.warn("refusing update state file {} that is not a plain file", file.getFileName());
+                return StateFile.UNREADABLE;
             }
-            return Objects.equals(file.toRealPath(), realDirectory.resolve(file.getFileName()));
-        } catch (IOException unreadable) {
-            LOG.warn("could not verify update state file {}", file.getFileName(), unreadable);
+            if (!Objects.equals(file.toRealPath(), realDirectory.resolve(file.getFileName()))) {
+                LOG.warn("refusing update state file {} that resolves outside the update directory", file.getFileName());
+                return StateFile.UNREADABLE;
+            }
+            return new StateFile(loadProperties(file), true);
+        } catch (NoSuchFileException missing) {
+            return StateFile.ABSENT;
+        } catch (IOException | IllegalArgumentException unreadable) {
+            LOG.warn("could not read update state file {}", file.getFileName(), unreadable);
+            return StateFile.UNREADABLE;
+        }
+    }
+
+    /** Whether anything (a link included, followed or not) is at {@code path}. */
+    private static boolean exists(Path path) throws IOException {
+        try {
+            Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            return true;
+        } catch (NoSuchFileException missing) {
             return false;
         }
     }
@@ -210,24 +257,25 @@ public final class FileUpdateQueue implements UpdateQueue {
         }
     }
 
-    private static boolean isPlainDirectory(Path path) throws IOException {
+    /** Whether {@code path} is anything but a plain directory: missing, a link, a reparse point or not a directory. */
+    private static boolean notPlainDirectory(Path path) throws IOException {
         try {
             BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class,
                     LinkOption.NOFOLLOW_LINKS);
-            return attributes.isDirectory() && !attributes.isSymbolicLink() && !attributes.isOther();
+            return !attributes.isDirectory() || attributes.isSymbolicLink() || attributes.isOther();
         } catch (NoSuchFileException missing) {
-            return false;
+            return true;
         }
     }
 
-    private static boolean isPlainRegularFile(Path path) throws IOException {
-        try {
-            BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class,
-                    LinkOption.NOFOLLOW_LINKS);
-            return attributes.isRegularFile() && !attributes.isSymbolicLink() && !attributes.isOther();
-        } catch (NoSuchFileException missing) {
-            return false;
-        }
+    /**
+     * Whether {@code path} is anything but a plain file: a link, a reparse point or not a regular file.
+     *
+     * @throws NoSuchFileException when nothing is at {@code path}
+     */
+    private static boolean notPlainRegularFile(Path path) throws IOException {
+        BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+        return !attributes.isRegularFile() || attributes.isSymbolicLink() || attributes.isOther();
     }
 
     private static void rejectLinkOrReparse(Path path) throws IOException {
@@ -237,47 +285,45 @@ public final class FileUpdateQueue implements UpdateQueue {
     }
 
     private static void writeUtf8NoFollow(Path file, String text) throws IOException {
-        byte[] bytes = text.getBytes(StandardCharsets.UTF_8);
-        try (FileChannel channel = FileChannel.open(file, StandardOpenOption.CREATE,
-                StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
-            ByteBuffer buffer = ByteBuffer.wrap(bytes);
-            while (buffer.hasRemaining()) {
-                channel.write(buffer);
-            }
-        }
+        // Files.writeString writes every byte (UTF-8); NOFOLLOW_LINKS is an open option of it as well
+        Files.writeString(file, text, StandardOpenOption.CREATE,
+                StandardOpenOption.TRUNCATE_EXISTING, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
     }
 
-    private static Properties loadProperties(Path file) {
-        try {
-            if (!isPlainRegularFile(file) || Files.size(file) > MAX_STATE_FILE_BYTES) {
-                LOG.warn("refusing oversized or non-regular update state file {}", file.getFileName());
-                return new Properties();
+    /**
+     * The properties of a state file that was checked to be a plain file in the update directory.
+     *
+     * @throws IOException when it is larger than {@link #MAX_STATE_FILE_BYTES}, cannot be read or is not UTF-8
+     * @throws IllegalArgumentException when it is not in the format of {@link Properties#load(Reader)}
+     */
+    private static Properties loadProperties(Path file) throws IOException {
+        String raw;
+        try (FileChannel channel = FileChannel.open(file, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
+            long size = channel.size();
+            if (size > MAX_STATE_FILE_BYTES) {
+                throw new IOException("update state file " + file.getFileName() + " is larger than "
+                        + MAX_STATE_FILE_BYTES + " bytes");
             }
-            String raw;
-            try (FileChannel channel = FileChannel.open(file, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
-                long size = channel.size();
-                if (size < 0 || size > MAX_STATE_FILE_BYTES) {
-                    LOG.warn("refusing oversized update state file {}", file.getFileName());
-                    return new Properties();
+            ByteBuffer buffer = ByteBuffer.allocate((int) size);
+            // read until the end of the file or the validated size
+            while (buffer.hasRemaining()) {
+                if (channel.read(buffer) < 0) {
+                    break;
                 }
-                ByteBuffer buffer = ByteBuffer.allocate((int) size);
-                while (buffer.hasRemaining() && channel.read(buffer) >= 0) {
-                    // Read until EOF or the validated size.
-                }
-                buffer.flip();
-                raw = StandardCharsets.UTF_8.decode(buffer).toString();
             }
-            if (!raw.isEmpty() && raw.charAt(0) == '\uFEFF') {
-                raw = raw.substring(1);
-            }
-            Properties parsed = new Properties();
-            try (Reader reader = new java.io.StringReader(raw)) {
-                parsed.load(reader);
-            }
-            return parsed;
-        } catch (IOException | IllegalArgumentException e) {
-            LOG.warn("could not read update state file {}", file.getFileName(), e);
-            return new Properties();
+            buffer.flip();
+            raw = StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(buffer).toString();
         }
+        if (!raw.isEmpty() && raw.charAt(0) == '\uFEFF') {
+            raw = raw.substring(1);
+        }
+        Properties parsed = new Properties();
+        try (Reader reader = new StringReader(raw)) {
+            parsed.load(reader);
+        }
+        return parsed;
     }
 }

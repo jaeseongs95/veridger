@@ -3,11 +3,14 @@
 package org.veridger.admin.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.beans.PropertyEditor;
+import java.net.URI;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -16,6 +19,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.context.support.StaticMessageSource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
@@ -24,11 +28,14 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.ErrorResponseException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.servlet.DispatcherServlet;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.i18n.AcceptHeaderLocaleResolver;
+import org.thymeleaf.spring6.SpringTemplateEngine;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.LookupCode;
@@ -52,15 +59,30 @@ class HttpErrorAndExceptionAdviceTest {
         AdminProblems problems = new AdminProblems(messages, () -> FIXED_TRACE);
         AcceptHeaderLocaleResolver locales = new AcceptHeaderLocaleResolver();
         locales.setDefaultLocale(Locale.ENGLISH);
-        return new AdminHttpExceptionAdvice(problems, locales);
+        return new AdminHttpExceptionAdvice(problems, locales,
+                new SecurityErrorPages(new SpringTemplateEngine(), messages, locales));
+    }
+
+    @Test
+    @DisplayName("the advice refuses to be made without its problems, its locale resolver or its security pages")
+    void adviceRefusesAMissingCollaborator() {
+        StaticMessageSource messages = new StaticMessageSource();
+        AdminProblems problems = new AdminProblems(messages, () -> FIXED_TRACE);
+        AcceptHeaderLocaleResolver locales = new AcceptHeaderLocaleResolver();
+        SecurityErrorPages pages = new SecurityErrorPages(new SpringTemplateEngine(), messages, locales);
+
+        assertThatThrownBy(() -> new AdminHttpExceptionAdvice(null, locales, pages))
+                .isInstanceOf(NullPointerException.class).hasMessage("problems");
+        assertThatThrownBy(() -> new AdminHttpExceptionAdvice(problems, null, pages))
+                .isInstanceOf(NullPointerException.class).hasMessage("localeResolver");
+        assertThatThrownBy(() -> new AdminHttpExceptionAdvice(problems, locales, null))
+                .isInstanceOf(NullPointerException.class).hasMessage("securityPages");
     }
 
     private static MockHttpServletRequest dispatcherRequest(String accept) {
         MockHttpServletRequest request = new MockHttpServletRequest();
         request.setAttribute(DispatcherServlet.WEB_APPLICATION_CONTEXT_ATTRIBUTE, Boolean.TRUE);
-        if (accept != null) {
-            request.addHeader(HttpHeaders.ACCEPT, accept);
-        }
+        request.addHeader(HttpHeaders.ACCEPT, accept);
         return request;
     }
 
@@ -108,14 +130,14 @@ class HttpErrorAndExceptionAdviceTest {
         ResponseEntity<?> driverInvalid = (ResponseEntity<?>) advice.ledger(
                 new InfrastructureException(InfrastructureCode.DRIVER_INVALID, List.of("bad")), jsonRequest);
         assertThat(driverInvalid.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-        assertThat(((ProblemDetail) driverInvalid.getBody()).getProperties())
+        assertThat(((ProblemDetail) Objects.requireNonNull(driverInvalid.getBody())).getProperties())
                 .containsEntry("code", "DRIVER_INVALID")
                 .doesNotContainKey("traceId");
 
         ResponseEntity<?> driverMissing = (ResponseEntity<?>) advice.ledger(
                 new InfrastructureException(InfrastructureCode.DRIVER_NOT_CONFIGURED, List.of()), jsonRequest);
         assertThat(driverMissing.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
-        assertThat(((ProblemDetail) driverMissing.getBody()).getProperties())
+        assertThat(((ProblemDetail) Objects.requireNonNull(driverMissing.getBody())).getProperties())
                 .containsEntry("code", "DRIVER_NOT_CONFIGURED")
                 .doesNotContainKey("traceId");
 
@@ -123,14 +145,14 @@ class HttpErrorAndExceptionAdviceTest {
                 new DataIntegrityViolationException("duplicate key"), jsonRequest);
         assertThat(integrity.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(integrity.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
-        assertThat(((ProblemDetail) integrity.getBody()).getProperties())
+        assertThat(((ProblemDetail) Objects.requireNonNull(integrity.getBody())).getProperties())
                 .containsEntry("code", "INTEGRITY_VIOLATION")
                 .containsEntry("traceId", FIXED_TRACE.toString());
 
         ResponseEntity<?> unexpected = (ResponseEntity<?>) advice.unexpected(
                 new IllegalStateException("internal boom"), jsonRequest);
         assertThat(unexpected.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
-        assertThat(((ProblemDetail) unexpected.getBody()).getProperties())
+        assertThat(((ProblemDetail) Objects.requireNonNull(unexpected.getBody())).getProperties())
                 .containsEntry("code", "INTERNAL_ERROR")
                 .containsEntry("traceId", FIXED_TRACE.toString());
     }
@@ -148,7 +170,7 @@ class HttpErrorAndExceptionAdviceTest {
         assertThat(created).isNotNull();
         assertThat(created.getStatusCode()).isEqualTo(HttpStatus.METHOD_NOT_ALLOWED);
         assertThat(created.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
-        assertThat(((ProblemDetail) created.getBody()).getProperties()).containsEntry("code", "HTTP_405");
+        assertThat(((ProblemDetail) Objects.requireNonNull(created.getBody())).getProperties()).containsEntry("code", "HTTP_405");
 
         // ProblemDetail that already carries properties is not overwritten
         ProblemDetail existing = ProblemDetail.forStatus(HttpStatus.CONTENT_TOO_LARGE);
@@ -158,7 +180,7 @@ class HttpErrorAndExceptionAdviceTest {
                 HttpStatus.CONTENT_TOO_LARGE, webRequest);
         assertThat(preserved).isNotNull();
         assertThat(preserved.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
-        assertThat(((ProblemDetail) preserved.getBody()).getProperties()).containsEntry("code", "PAYLOAD_TOO_LARGE");
+        assertThat(((ProblemDetail) Objects.requireNonNull(preserved.getBody())).getProperties()).containsEntry("code", "PAYLOAD_TOO_LARGE");
 
         // Non-ProblemDetail body is returned as-is
         ResponseEntity<Object> plain = advice.handleExceptionInternal(
@@ -173,6 +195,39 @@ class HttpErrorAndExceptionAdviceTest {
         assertThat(advice.handleExceptionInternal(new ErrorResponseException(HttpStatus.NOT_FOUND), null,
                 new HttpHeaders(), HttpStatus.NOT_FOUND,
                 new ServletWebRequest(dispatcherRequest(MediaType.TEXT_HTML_VALUE), committed))).isNull();
+    }
+
+    @Test
+    @DisplayName("Exception advice keeps Allow on a 405 and Accept on a 415 and forwards no other header of the base response")
+    void adviceForwardsOnlyTheHeadersAProblemCarries() throws Exception {
+        AdminHttpExceptionAdvice advice = advice();
+        ServletWebRequest webRequest = new ServletWebRequest(dispatcherRequest(MediaType.APPLICATION_JSON_VALUE));
+
+        ResponseEntity<Object> notAllowed = advice.handleException(
+                new HttpRequestMethodNotSupportedException("DELETE", List.of("GET", "POST")), webRequest);
+        assertThat(notAllowed).isNotNull();
+        assertThat(notAllowed.getStatusCode()).isEqualTo(HttpStatus.METHOD_NOT_ALLOWED);
+        assertThat(notAllowed.getHeaders().getOrEmpty(HttpHeaders.ALLOW)).containsExactly("GET, POST");
+        assertThat(notAllowed.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
+
+        ResponseEntity<Object> unsupported = advice.handleException(new HttpMediaTypeNotSupportedException(
+                MediaType.TEXT_PLAIN, List.of(MediaType.APPLICATION_JSON), HttpMethod.PATCH), webRequest);
+        assertThat(unsupported).isNotNull();
+        assertThat(unsupported.getStatusCode()).isEqualTo(HttpStatus.UNSUPPORTED_MEDIA_TYPE);
+        assertThat(unsupported.getHeaders().getAccept()).containsExactly(MediaType.APPLICATION_JSON);
+        assertThat(unsupported.getHeaders().getOrEmpty(HttpHeaders.ACCEPT_PATCH))
+                .containsExactly(MediaType.APPLICATION_JSON_VALUE);
+        assertThat(unsupported.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
+
+        ErrorResponseException withLocation = new ErrorResponseException(HttpStatus.BAD_REQUEST);
+        withLocation.getHeaders().setLocation(URI.create("https://elsewhere.invalid/"));
+        withLocation.getHeaders().add(HttpHeaders.ALLOW, "GET");
+        ResponseEntity<Object> filtered = advice.handleException(withLocation, webRequest);
+        assertThat(filtered).isNotNull();
+        assertThat(filtered.getHeaders().containsHeader(HttpHeaders.LOCATION)).isFalse();
+        assertThat(filtered.getHeaders().getOrEmpty(HttpHeaders.ALLOW)).containsExactly("GET");
+        assertThat(filtered.getHeaders().headerNames())
+                .containsExactlyInAnyOrder(HttpHeaders.ALLOW, HttpHeaders.CONTENT_TYPE);
     }
 
     @Test
@@ -234,14 +289,14 @@ class HttpErrorAndExceptionAdviceTest {
 
         // 4-arg recoverHtml leaves fieldErrors absent when ValidationException has empty issues or unmapped path
         MockHttpServletRequest emptyIssuesReq = dispatcherRequest(MediaType.TEXT_HTML_VALUE);
-        AdminHttpExceptionAdvice.recoverHtml(emptyIssuesReq, "projects", () -> Map.of(), Map.of("code", "projectCode"));
+        AdminHttpExceptionAdvice.recoverHtml(emptyIssuesReq, "projects", Map::of, Map.of("code", "projectCode"));
         ModelAndView emptyIssuesView = (ModelAndView) advice.ledger(
                 new ValidationException(ValidationCode.REASON_INVALID, List.of(), List.of(), Map.of()), emptyIssuesReq);
         assertThat(emptyIssuesView.getViewName()).isEqualTo("projects");
         assertThat(emptyIssuesView.getModel()).doesNotContainKey("fieldErrors");
 
         MockHttpServletRequest unmappedPathReq = dispatcherRequest(MediaType.TEXT_HTML_VALUE);
-        AdminHttpExceptionAdvice.recoverHtml(unmappedPathReq, "projects", () -> Map.of(), Map.of("code", "projectCode"));
+        AdminHttpExceptionAdvice.recoverHtml(unmappedPathReq, "projects", Map::of, Map.of("code", "projectCode"));
         ModelAndView unmappedPathView = (ModelAndView) advice.ledger(
                 ValidationException.invalid("otherField", ValidationReason.REQUIRED), unmappedPathReq);
         assertThat(unmappedPathView.getViewName()).isEqualTo("projects");
@@ -249,7 +304,7 @@ class HttpErrorAndExceptionAdviceTest {
 
         // 5xx failure ignores registered 4xx HTML recovery and renders error view
         MockHttpServletRequest serverErrorWithRecovery = dispatcherRequest(MediaType.TEXT_HTML_VALUE);
-        AdminHttpExceptionAdvice.recoverHtml(serverErrorWithRecovery, "projects", () -> Map.of(),
+        AdminHttpExceptionAdvice.recoverHtml(serverErrorWithRecovery, "projects", Map::of,
                 Map.of("code", "projectCode"));
         ModelAndView serverErrorView = (ModelAndView) advice.ledger(
                 new InfrastructureException(InfrastructureCode.INTERNAL_ERROR, List.of()), serverErrorWithRecovery);

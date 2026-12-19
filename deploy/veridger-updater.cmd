@@ -553,6 +553,69 @@ function Invoke-HttpsDownload($url, $dest, $maxBytes) {
 # and nothing can replace it: no option, no environment variable.
 $releaseSigningKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKpQs7Sib1tZF0cO9jINTPO3bWnHDCak/LqT6kH97Qr veridger-release-signing'
 
+# --- begin child process ---
+# Invoke-ChildProcess <program> <arguments> <stdin file or $null> <stdout file> <stderr file> <seconds>: runs the program without a
+# shell and returns its exit code once it has exited; its output goes to the two files. The wait is the exit of the process itself
+# (WaitForExit), never a poll: Start-Process -Wait checks the process tree once a second. A program that outlives <seconds> is
+# ended and the call throws. The same block is in install.cmd, install-hook.cmd and veridger-updater.cmd.
+function Invoke-ChildProcess($program, $arguments, $stdinFile, $stdoutFile, $stderrFile, $seconds) {
+  $utf8 = New-Object System.Text.UTF8Encoding($false)
+  $info = New-Object System.Diagnostics.ProcessStartInfo
+  $info.FileName = $program
+  $info.Arguments = $arguments
+  $info.UseShellExecute = $false
+  $info.CreateNoWindow = $true
+  $info.RedirectStandardInput = $true
+  $info.RedirectStandardOutput = $true
+  $info.RedirectStandardError = $true
+  $info.StandardOutputEncoding = $utf8
+  $info.StandardErrorEncoding = $utf8
+  # Windows PowerShell writes the standard input through a writer of the console input encoding, which puts its preamble (the
+  # UTF-8 byte order mark under code page 65001) into the pipe as it starts the process: the child is started under the same code
+  # page without a preamble, so the bytes of the file reach it unchanged
+  $consoleInput = [Console]::InputEncoding
+  if ($consoleInput.GetPreamble().Length -gt 0) { [Console]::InputEncoding = $utf8 }
+  try {
+    $process = [System.Diagnostics.Process]::Start($info)
+  } finally {
+    if ($consoleInput.GetPreamble().Length -gt 0) { [Console]::InputEncoding = $consoleInput }
+  }
+  try {
+    $out = $process.StandardOutput.ReadToEndAsync()
+    $err = $process.StandardError.ReadToEndAsync()
+    try {
+      if ($stdinFile) {
+        $bytes = [System.IO.File]::ReadAllBytes($stdinFile)
+        $process.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
+      }
+      $process.StandardInput.Close()
+    } catch [System.IO.IOException] {
+      # the program closed its input before reading all of it; its exit code says what it made of that
+      $null = $_
+    }
+    if (-not $process.WaitForExit([int]$seconds * 1000)) {
+      # the whole tree: Kill($true) where the runtime has it (PowerShell 7), else taskkill /T (Windows PowerShell 5.1)
+      try {
+        $process.Kill($true)
+      } catch [System.Management.Automation.MethodException] {
+        $null = & (Join-Path ([Environment]::SystemDirectory) 'taskkill.exe') /PID $process.Id /T /F 2>&1
+      } catch [System.InvalidOperationException] {
+        # it exited in the meantime
+        $null = $_
+      }
+      $null = $process.WaitForExit(10000)
+      throw ((Split-Path -Leaf $program) + ' did not finish within ' + $seconds + ' seconds and was ended')
+    }
+    $process.WaitForExit()
+    [System.IO.File]::WriteAllText($stdoutFile, $out.Result, $utf8)
+    [System.IO.File]::WriteAllText($stderrFile, $err.Result, $utf8)
+    return $process.ExitCode
+  } finally {
+    $process.Dispose()
+  }
+}
+# --- end child process ---
+
 # Test-ReleaseSignature <SHA256SUMS> <SHA256SUMS.sig>: returns only when the file is signed by the release key in the namespace
 # veridger-release; otherwise it throws the reason. No signature, a damaged or forged one, the signature of another key or
 # namespace, a changed SHA256SUMS, or no ssh-keygen.exe all fail, and nothing is installed after a failure. ssh-keygen.exe is
@@ -575,8 +638,8 @@ function Test-ReleaseSignature($sumsFile, $sigFile) {
   try {
     [System.IO.File]::WriteAllText($allowed, ('veridger-release namespaces="veridger-release" ' + $releaseSigningKey + [char]10), [System.Text.UTF8Encoding]::new($false))
     $arguments = '-Y verify -f "' + $allowed + '" -I veridger-release -n veridger-release -s "' + $sigFile + '"'
-    $run = Start-Process -FilePath $sshKeygen -ArgumentList $arguments -RedirectStandardInput $sumsFile -RedirectStandardOutput $stdout -RedirectStandardError $stderr -NoNewWindow -Wait -PassThru
-    if ($run.ExitCode -ne 0) {
+    $exitCode = Invoke-ChildProcess $sshKeygen $arguments $sumsFile $stdout $stderr 120
+    if ($exitCode -ne 0) {
       $detail = ''
       foreach ($file in @($stderr, $stdout)) {
         if (-not $detail) { $first = Get-Content -LiteralPath $file -TotalCount 1 -ErrorAction SilentlyContinue; if ($first) { $detail = [string]$first } }
@@ -650,8 +713,8 @@ function Format-PreflightFailure($errFile) {
     if ($line.Length -eq 0 -or $line -eq 'host-update:') { continue }
     if ($first.Length -eq 0) { $first = $line }
     if ($pref.Length -eq 0 -and $line.StartsWith('host-update: ', [System.StringComparison]::Ordinal)) {
-      $cand = $line.Substring(13).Trim()
-      if ($cand.Length -gt 0) { $pref = $cand }
+      $candidate = $line.Substring(13).Trim()
+      if ($candidate.Length -gt 0) { $pref = $candidate }
     }
   }
   $detail = if ($pref.Length -gt 0) { $pref } else { $first }
@@ -664,9 +727,9 @@ function Invoke-SchemaPreflight($javaPath, $cliJar, $libDir, $workDir, $etcPath)
   $planOut = Join-Path $workDir 'plan.out'
   $planErr = Join-Path $workDir 'plan.err'
   $quote = { param($v) '"' + [regex]::Replace([string]$v, '(\\*)$', '$1$1') + '"' }
-  $arguments = '-jar ' + (& $quote $cliJar) + ' host-update plan ' + (& $quote $libDir) + ' ' + (& $quote $workDir) + ' ' + (& $quote $etcPath)
+  $arguments = '-jar ' + (& $quote $cliJar) + ' host-update plan ' + (& $quote ('--lib=' + $libDir)) + ' ' + (& $quote ('--candidate=' + $workDir)) + ' ' + (& $quote ('--etc=' + $etcPath))
   try {
-    $run = Start-Process -FilePath $javaPath -ArgumentList $arguments -RedirectStandardOutput $planOut -RedirectStandardError $planErr -NoNewWindow -Wait -PassThru
+    $exitCode = Invoke-ChildProcess $javaPath $arguments $null $planOut $planErr 600
     if (Test-Path -LiteralPath $planErr -PathType Leaf) {
       $errText = [System.IO.File]::ReadAllText($planErr, [System.Text.UTF8Encoding]::new($false))
       if ($errText.Length -gt 0) { [Console]::Error.Write($errText) }
@@ -675,7 +738,7 @@ function Invoke-SchemaPreflight($javaPath, $cliJar, $libDir, $workDir, $etcPath)
     if (Test-Path -LiteralPath $planOut -PathType Leaf) {
       $outText = [System.IO.File]::ReadAllText($planOut, [System.Text.UTF8Encoding]::new($false)).Trim()
     }
-    if ($run.ExitCode -ne 0) {
+    if ($exitCode -ne 0) {
       throw (Format-PreflightFailure $planErr)
     }
     if ($outText -notin @('JARS_ONLY', 'MIGRATE')) {
@@ -789,7 +852,7 @@ try {
     }
     $recoveryCli = Join-Path $backup 'ledger-cli.jar'
     if ($plan -eq 'MIGRATE') {
-      & $java -jar $recoveryCli host-update backup $lib $backup
+      & $java -jar $recoveryCli host-update backup "--lib=$lib" "--backup=$backup"
       if ($LASTEXITCODE -ne 0) { throw "Database backup failed; see $backup\backup.log" }
       [System.IO.File]::WriteAllLines($recovery, @("target=$targetVer", "backup=$backup"))
     }
@@ -797,7 +860,7 @@ try {
     foreach ($j in $jars) { Copy-Item -LiteralPath (Join-Path $work $j) -Destination (Join-Path $lib $j) -Force }
     if ($plan -eq 'MIGRATE') {
       $schemaStarted = $true
-      & $java -jar $recoveryCli host-update migrate $lib $lib $backup
+      & $java -jar $recoveryCli host-update migrate "--lib=$lib" "--candidate=$lib" "--backup=$backup"
       if ($LASTEXITCODE -ne 0) { throw 'Database migration failed' }
     }
     & $svcExe start | Out-Null

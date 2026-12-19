@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.migrate1x.database.LegacyRow;
 
 /**
@@ -22,16 +23,16 @@ import org.veridger.migrate1x.database.LegacyRow;
 record DefectOrder(List<LegacyRow> ordered, List<String> loops) {
 
     static DefectOrder of(List<LegacyRow> defects) {
-        Map<String, LegacyRow> byId = new LinkedHashMap<>();
+        Map<@Nullable String, LegacyRow> byId = new LinkedHashMap<>();
         for (LegacyRow defect : defects) {
             byId.put(defect.text("id"), defect);
         }
         List<LegacyRow> ordered = new ArrayList<>();
         List<String> loops = new ArrayList<>();
-        Set<String> settled = new HashSet<>();
+        Set<@Nullable String> settled = new HashSet<>();
         for (LegacyRow start : defects) {
             List<LegacyRow> chain = new ArrayList<>();
-            Set<String> inChain = new HashSet<>();
+            Set<@Nullable String> inChain = new HashSet<>();
             LegacyRow cursor = start;
             boolean loop = false;
             while (cursor != null && !settled.contains(cursor.text("id"))) {
@@ -45,7 +46,7 @@ record DefectOrder(List<LegacyRow> ordered, List<String> loops) {
             }
             if (loop) {
                 for (LegacyRow member : chain) {
-                    loops.add(member.text("id"));
+                    loops.add(String.valueOf(member.text("id")));
                     settled.add(member.text("id"));
                 }
             } else {

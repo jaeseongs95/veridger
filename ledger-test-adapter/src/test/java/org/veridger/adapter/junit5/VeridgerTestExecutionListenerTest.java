@@ -5,7 +5,7 @@ package org.veridger.adapter.junit5;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.fail;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
+import static org.junit.jupiter.api.Assumptions.abort;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -38,6 +38,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.platform.engine.ConfigurationParameters;
@@ -67,13 +68,24 @@ import org.veridger.application.tests.ingest.TestRecord.Header;
 import org.veridger.application.tests.ingest.TestRecord.ResultLine;
 import org.veridger.domain.rule.TestOutcome;
 
+@Isolated("sets the system properties of the listener, which the whole JVM reads")
 class VeridgerTestExecutionListenerTest {
+
+    /** The test task runs classes in parallel; a nested launch runs its fixture classes one after another (a shared clock). */
+    private static final String PARALLEL_ENABLED = "junit.jupiter.execution.parallel.enabled";
 
     private static final String STDOUT_MARKER = "secret-stdout-must-not-appear";
     private static final AtomicInteger RETRY_COUNTER = new AtomicInteger();
 
     @TempDir
     Path tmp;
+
+    /** Every producer needs the kind map at the project root; these tests use the temporary folder as the root. */
+    @org.junit.jupiter.api.BeforeEach
+    void writeKindMap() throws java.io.IOException {
+        java.nio.file.Files.writeString(tmp.resolve(TestKindMap.FILE_NAME), "** = UNIT\n",
+                java.nio.charset.StandardCharsets.UTF_8);
+    }
 
     @Tag("veridger-fixture")
     @Tag("suite-tag")
@@ -109,7 +121,7 @@ class VeridgerTestExecutionListenerTest {
         void abortedAtRuntime() {
             String reason = "no local db";
             assertThat(reason).isNotBlank();
-            assumeTrue(false, reason);
+            abort(reason);
         }
 
         @ParameterizedTest
@@ -177,7 +189,7 @@ class VeridgerTestExecutionListenerTest {
     static class AbortedBeforeAllSuite {
         @BeforeAll
         static void abortSetup() {
-            assumeTrue(false, "env skipped");
+            abort("env skipped");
         }
 
         @Test
@@ -197,6 +209,35 @@ class VeridgerTestExecutionListenerTest {
     }
 
     @Test
+    @DisplayName("The kind of a case is the one of the kind map for its source path; without the map no output is written")
+    void theKindComesFromTheKindMapOfTheProjectRoot() throws Exception {
+        Path root = Files.createDirectory(tmp.resolve("project"));
+        Path source = root.resolve("src/integrationTest/java/" + SampleSuite.class.getName().replace('.', '/')
+                .replaceAll("\\$.*", "") + ".java");
+        Files.createDirectories(source.getParent());
+        Files.writeString(source, "// the source of the suite\n", StandardCharsets.UTF_8);
+        Files.writeString(root.resolve(TestKindMap.FILE_NAME), "**/src/integrationTest/** = INT\n", StandardCharsets.UTF_8);
+        Path manifestOut = tmp.resolve("kind-manifest.ndjson");
+        VeridgerTestExecutionListener.Config config = new VeridgerTestExecutionListener.Config(manifestOut.toString(), null,
+                root, "junit5", null, null, List.of("src/integrationTest/java"));
+        LauncherFactory.create().execute(LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
+                .selectors(DiscoverySelectors.selectClass(SampleSuite.class)).build(),
+                new VeridgerTestExecutionListener(config, () -> 0L));
+        List<TestRecord> manifest = parseWithVeridger(manifestOut);
+        assertThat(manifest.subList(1, manifest.size())).isNotEmpty()
+                .allSatisfy(line -> assertThat(((CaseLine) line).caseKind()).isEqualTo("INT"));
+
+        Files.delete(root.resolve(TestKindMap.FILE_NAME));
+        Path noMapOut = tmp.resolve("no-map-manifest.ndjson");
+        VeridgerTestExecutionListener.Config noMap = new VeridgerTestExecutionListener.Config(noMapOut.toString(), null,
+                root, "junit5", null, null, List.of("src/integrationTest/java"));
+        LauncherFactory.create().execute(LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
+                .selectors(DiscoverySelectors.selectClass(SampleSuite.class)).build(),
+                new VeridgerTestExecutionListener(noMap, () -> 0L));
+        assertThat(noMapOut).doesNotExist();
+    }
+
+    @Test
     @DisplayName("Listener writes manifest and results v2 NDJSON that round-trip cleanly through Veridger TestNdjsonReader")
     void executesSuiteAndCrossParsesWithVeridgerReader() throws Exception {
         Path manifestOut = tmp.resolve("manifest.ndjson");
@@ -205,15 +246,15 @@ class VeridgerTestExecutionListenerTest {
         VeridgerTestExecutionListener.Config config = new VeridgerTestExecutionListener.Config(
                 manifestOut.toString(),
                 resultsOut.toString(),
-                Path.of("").toAbsolutePath(),
+                RepoRoot.path(),
                 "junit5",
                 "veridger-junit5-adapter",
                 "17.0.0",
-                List.of("src/test/java"));
+                List.of(RepoRoot.TEST_SOURCES));
         VeridgerTestExecutionListener listener = new VeridgerTestExecutionListener(config,
                 () -> fakeClock.addAndGet(5_000_000L));
 
-        LauncherDiscoveryRequest request = LauncherDiscoveryRequestBuilder.request()
+        LauncherDiscoveryRequest request = LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
                 .selectors(
                         DiscoverySelectors.selectClass(SampleSuite.class),
                         DiscoverySelectors.selectClass(DisabledClassSuite.class),
@@ -303,8 +344,9 @@ class VeridgerTestExecutionListenerTest {
     }
 
     @Test
-    @DisplayName("Default constructor reads system properties (including veridger.defaultKind) and resets accumulated state when output path changes")
+    @DisplayName("Default constructor reads system properties, takes the kind from the kind map of the project root, and resets accumulated state when output path changes")
     void defaultConstructorReadsPropertiesAndResetsOnOutputChange() throws Exception {
+        Files.writeString(tmp.resolve(TestKindMap.FILE_NAME), "** = INT\n", StandardCharsets.UTF_8);
         Path manifest1 = tmp.resolve("env-manifest-1.ndjson");
         Path out1 = tmp.resolve("env-out-1.ndjson");
         Path out2 = tmp.resolve("env-out-2.ndjson");
@@ -314,14 +356,13 @@ class VeridgerTestExecutionListenerTest {
             System.setProperty(VeridgerTestExecutionListener.PROP_RESULTS_OUT, out1.toString());
             System.setProperty(VeridgerTestExecutionListener.PROP_PROJECT_ROOT, tmp.toString());
             System.setProperty(VeridgerTestExecutionListener.PROP_FRAMEWORK, "junit5");
-            System.setProperty(VeridgerTestExecutionListener.PROP_DEFAULT_KIND, "INT");
             System.setProperty(VeridgerTestExecutionListener.PROP_TOOL_NAME, "custom-tool");
             System.setProperty(VeridgerTestExecutionListener.PROP_TOOL_VERSION, "17.0.0");
-            System.setProperty(VeridgerTestExecutionListener.PROP_SOURCE_ROOTS, "src/test/java");
+            System.setProperty(VeridgerTestExecutionListener.PROP_SOURCE_ROOTS, RepoRoot.TEST_SOURCES);
 
             RETRY_COUNTER.set(10);
             LauncherFactory.create().execute(
-                    LauncherDiscoveryRequestBuilder.request()
+                    LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
                             .selectors(DiscoverySelectors.selectClass(FlakySuite.class))
                             .build(),
                     listener);
@@ -330,11 +371,9 @@ class VeridgerTestExecutionListenerTest {
             assertThat(parseWithVeridger(out1)).hasSize(2);
 
             System.clearProperty(VeridgerTestExecutionListener.PROP_MANIFEST_OUT);
-            System.clearProperty(VeridgerTestExecutionListener.PROP_DEFAULT_KIND);
-            System.setProperty(VeridgerTestExecutionListener.PROP_DEFAULT_KIND_ALT, "E2E");
             System.setProperty(VeridgerTestExecutionListener.PROP_RESULTS_OUT, out2.toString());
             LauncherFactory.create().execute(
-                    LauncherDiscoveryRequestBuilder.request()
+                    LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
                             .selectors(DiscoverySelectors.selectClass(NullMessageErrorSuite.class))
                             .build(),
                     listener);
@@ -347,8 +386,6 @@ class VeridgerTestExecutionListenerTest {
             System.clearProperty(VeridgerTestExecutionListener.PROP_MANIFEST_OUT);
             System.clearProperty(VeridgerTestExecutionListener.PROP_PROJECT_ROOT);
             System.clearProperty(VeridgerTestExecutionListener.PROP_FRAMEWORK);
-            System.clearProperty(VeridgerTestExecutionListener.PROP_DEFAULT_KIND);
-            System.clearProperty(VeridgerTestExecutionListener.PROP_DEFAULT_KIND_ALT);
             System.clearProperty(VeridgerTestExecutionListener.PROP_TOOL_NAME);
             System.clearProperty(VeridgerTestExecutionListener.PROP_TOOL_VERSION);
             System.clearProperty(VeridgerTestExecutionListener.PROP_SOURCE_ROOTS);
@@ -364,15 +401,15 @@ class VeridgerTestExecutionListenerTest {
         VeridgerTestExecutionListener.Config config = new VeridgerTestExecutionListener.Config(
                 null,
                 resultsOut.toString(),
-                Path.of("").toAbsolutePath(),
+                RepoRoot.path(),
                 "junit5",
                 "veridger-maven-adapter",
                 "17.0.0",
-                List.of("src/test/java"));
+                List.of(RepoRoot.TEST_SOURCES));
         VeridgerTestExecutionListener listener = new VeridgerTestExecutionListener(config,
                 () -> fakeClock.addAndGet(10_000_000L));
 
-        LauncherDiscoveryRequest request = LauncherDiscoveryRequestBuilder.request()
+        LauncherDiscoveryRequest request = LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
                 .selectors(DiscoverySelectors.selectClass(FlakySuite.class))
                 .build();
         Launcher launcher = LauncherFactory.create();
@@ -399,19 +436,19 @@ class VeridgerTestExecutionListenerTest {
         VeridgerTestExecutionListener dormant = new VeridgerTestExecutionListener(
                 new VeridgerTestExecutionListener.Config(null, null, tmp, null, null, null, null),
                 () -> 0L);
-        LauncherDiscoveryRequest req = LauncherDiscoveryRequestBuilder.request()
+        LauncherDiscoveryRequest req = LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
                 .selectors(DiscoverySelectors.selectClass(SampleSuite.class))
                 .build();
         LauncherFactory.create().execute(req, dormant);
         try (var list = Files.list(tmp)) {
-            assertThat(list.toList()).isEmpty();
+            assertThat(list.filter(p -> !p.getFileName().toString().equals(TestKindMap.FILE_NAME)).toList()).isEmpty();
         }
 
         VeridgerTestExecutionListener brokenOut = new VeridgerTestExecutionListener(
                 new VeridgerTestExecutionListener.Config(tmp.toString(), null, tmp, "junit5", null, null, null),
                 () -> 0L);
         TestPlan brokenPlan = LauncherFactory.create().discover(
-                LauncherDiscoveryRequestBuilder.request()
+                LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
                         .selectors(DiscoverySelectors.selectClass(FlakySuite.class))
                         .build());
         brokenOut.testPlanExecutionStarted(brokenPlan);
@@ -423,7 +460,7 @@ class VeridgerTestExecutionListenerTest {
                 new VeridgerTestExecutionListener.Config(null, resultsOut.toString(), tmp, "junit5", null, null, null),
                 System::nanoTime);
         TestPlan plan = LauncherFactory.create().discover(
-                LauncherDiscoveryRequestBuilder.request()
+                LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
                         .selectors(DiscoverySelectors.selectClass(SampleSuite.class))
                         .build());
         List<TestIdentifier> tests = plan.getRoots().stream()
@@ -517,7 +554,7 @@ class VeridgerTestExecutionListenerTest {
         Path manifestOut = tmp.resolve("disabled-upgrade-manifest.ndjson");
         Path resultsOut = tmp.resolve("disabled-upgrade-results.ndjson");
         VeridgerTestExecutionListener.Config upgradeConfig = new VeridgerTestExecutionListener.Config(
-                manifestOut.toString(), resultsOut.toString(), tmp, "junit5", null, null, List.of("src/test/java"));
+                manifestOut.toString(), resultsOut.toString(), tmp, "junit5", null, null, List.of(RepoRoot.TEST_SOURCES));
         VeridgerTestExecutionListener upgradeListener = new VeridgerTestExecutionListener(upgradeConfig, () -> 0L);
 
         MethodSource sharedMethod = MethodSource.from(FlakySuite.class.getName(), "stabilizesOnSecondAttempt");
@@ -621,6 +658,7 @@ class VeridgerTestExecutionListenerTest {
 
         int discovered = VeridgerJUnitDiscovery.run(new String[] {
                 "--out=" + discoveredOut,
+                "--root=" + RepoRoot.path(),
                 "--select-class=" + MixedParameterizedSuite.class.getName()
         });
         assertThat(discovered).isEqualTo(1);
@@ -629,7 +667,7 @@ class VeridgerTestExecutionListenerTest {
                 manifestOut.toString(), resultsOut.toString(), tmp, "junit5", "veridger-junit5-adapter", "17.0.0",
                 List.of());
         LauncherFactory.create().execute(
-                LauncherDiscoveryRequestBuilder.request()
+                LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
                         .selectors(DiscoverySelectors.selectClass(MixedParameterizedSuite.class))
                         .build(),
                 new VeridgerTestExecutionListener(cfg, () -> 0L));
@@ -680,24 +718,26 @@ class VeridgerTestExecutionListenerTest {
         assertThat(m1).doesNotExist();
         assertThat(r1).doesNotExist();
 
-        // 2) Invalid defaultKind via system properties through real LauncherFactory
+        // 2) An invalid kind map at the project root through real LauncherFactory
         Path m2 = tmp.resolve("bad-def-m.ndjson");
         Path r2 = tmp.resolve("bad-def-r.ndjson");
         Files.writeString(m2, staleContent, StandardCharsets.UTF_8);
         Files.writeString(r2, staleContent, StandardCharsets.UTF_8);
+        Path badRoot = Files.createDirectory(tmp.resolve("bad-kind-root"));
+        Files.writeString(badRoot.resolve(TestKindMap.FILE_NAME), "** = bad-kind\n", StandardCharsets.UTF_8);
         try {
             System.setProperty(VeridgerTestExecutionListener.PROP_MANIFEST_OUT, m2.toString());
             System.setProperty(VeridgerTestExecutionListener.PROP_RESULTS_OUT, r2.toString());
-            System.setProperty(VeridgerTestExecutionListener.PROP_DEFAULT_KIND, "bad-kind");
+            System.setProperty(VeridgerTestExecutionListener.PROP_PROJECT_ROOT, badRoot.toString());
             LauncherFactory.create().execute(
-                    LauncherDiscoveryRequestBuilder.request()
+                    LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
                             .selectors(DiscoverySelectors.selectClass(FlakySuite.class))
                             .build(),
                     new VeridgerTestExecutionListener());
         } finally {
             System.clearProperty(VeridgerTestExecutionListener.PROP_MANIFEST_OUT);
             System.clearProperty(VeridgerTestExecutionListener.PROP_RESULTS_OUT);
-            System.clearProperty(VeridgerTestExecutionListener.PROP_DEFAULT_KIND);
+            System.clearProperty(VeridgerTestExecutionListener.PROP_PROJECT_ROOT);
         }
         assertThat(m2).doesNotExist();
         assertThat(r2).doesNotExist();
@@ -709,7 +749,7 @@ class VeridgerTestExecutionListenerTest {
         VeridgerTestExecutionListener.Config cfg3 = new VeridgerTestExecutionListener.Config(
                 dirAsManifest.toString(), r3.toString(), tmp, "junit5", "t", "17.0.0", List.of());
         LauncherFactory.create().execute(
-                LauncherDiscoveryRequestBuilder.request()
+                LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
                         .selectors(DiscoverySelectors.selectClass(FlakySuite.class))
                         .build(),
                 new VeridgerTestExecutionListener(cfg3, () -> 0L));
@@ -723,7 +763,7 @@ class VeridgerTestExecutionListenerTest {
         VeridgerTestExecutionListener.Config cfg4 = new VeridgerTestExecutionListener.Config(
                 m4.toString(), r4.toString(), tmp, "junit5", "t", "17.0.0", List.of());
         LauncherFactory.create().execute(
-                LauncherDiscoveryRequestBuilder.request()
+                LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
                         .selectors(DiscoverySelectors.selectClass(SampleSuite.class))
                         .build(),
                 new VeridgerTestExecutionListener(cfg4, () -> 0L, 1));

@@ -205,7 +205,7 @@ def server_suppressions(sonar, branch):
     return found
 
 
-def stored_exclusion_settings(sonar):
+def stored_exclusion_settings(sonar) -> list[str] | None:
     """The exclusion settings that the server stores for the project or inherits for it, or None when the answer is unusable.
 
     Only the names of the settings are returned: their values (paths of the project) are never printed.
@@ -214,13 +214,14 @@ def stored_exclusion_settings(sonar):
     settings = answer.get("settings") if isinstance(answer, dict) else None
     if not isinstance(settings, list):
         return None
-    names = []
+    names: set[str] = set()
     for setting in settings:
-        if not isinstance(setting, dict) or not isinstance(setting.get("key"), str):
+        key = setting.get("key") if isinstance(setting, dict) else None
+        if not isinstance(key, str):
             return None
-        if setting["key"] in EXCLUSION_SETTINGS and any(setting.get(field) for field in ("value", "values", "fieldValues")):
-            names.append(setting["key"])
-    return sorted(set(names))
+        if key in EXCLUSION_SETTINGS and any(setting.get(field) for field in ("value", "values", "fieldValues")):
+            names.add(key)
+    return sorted(names)
 
 
 def token_file(path):

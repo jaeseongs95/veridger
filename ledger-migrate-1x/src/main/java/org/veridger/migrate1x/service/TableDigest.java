@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.Sha256;
 import org.veridger.migrate1x.database.LegacyColumn;
 import org.veridger.migrate1x.database.LegacyRow;
@@ -30,13 +31,12 @@ final class TableDigest {
 
     private static final String VERSION = "version";
 
-    private final LegacyTable table;
     private final List<LegacyColumn> compared;
     private final List<LegacyColumn> keyColumns;
     private final boolean versioned;
     private final List<Entry> entries = new ArrayList<>();
     private final Set<String> keys = new HashSet<>();
-    private final Map<String, Long> versions = new HashMap<>();
+    private final Map<String, @Nullable Long> versions = new HashMap<>();
 
     /** A digest over all columns of the new table. */
     TableDigest(LegacyTable table) {
@@ -44,7 +44,6 @@ final class TableDigest {
     }
 
     private TableDigest(LegacyTable table, List<LegacyColumn> compared) {
-        this.table = table;
         this.compared = compared;
         this.keyColumns = table.targetColumns().stream().filter(column -> table.targetKey().contains(column.name()))
                 .toList();
@@ -93,7 +92,7 @@ final class TableDigest {
     }
 
     /** The version of the row with the key, null when the table has no version or the key is not here. */
-    Long versionOf(String key) {
+    @Nullable Long versionOf(String key) {
         return versions.get(key);
     }
 

@@ -23,7 +23,7 @@ public final class ScriptedServiceControl implements ServiceControl {
 
     /** Answers every call with this exit code and no output. */
     public ScriptedServiceControl(int exitCode) {
-        this(command -> new Result(exitCode, ""));
+        this(_ -> new Result(exitCode, ""));
     }
 
     public ScriptedServiceControl(Function<List<String>, Result> answers) {

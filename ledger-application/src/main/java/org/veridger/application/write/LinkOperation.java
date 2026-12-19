@@ -17,6 +17,7 @@ import org.veridger.application.gate.Lookup;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.ChangeSet;
+import org.veridger.application.history.HistoryKey;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.history.Snapshot;
 import org.veridger.application.receipt.ReceiptService;
@@ -103,7 +104,7 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
     private final Clock clock;
 
     @Autowired
-    public LinkOperation(WriteGate gate, ReceiptService receipts, Rows rows, CommonCodeRepository codes,
+    LinkOperation(WriteGate gate, ReceiptService receipts, Rows rows, CommonCodeRepository codes,
             LinkRepository links, MilestoneRepository milestones, WorkRuleReadRepository workRules,
             WorkRuleAckGate ackGate, HistoryRepository historyRows, HistoryWriter history,
             TestCaseRepository testCases, TestRunRepository testRuns, TestWaiverRepository testWaivers,
@@ -392,10 +393,11 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
             case TEST_CASE_MILESTONE -> throw new IllegalStateException("handled before switch");
         };
         Link link = prepared.link();
-        HistoryWriter.Entry entry = HistoryWriter.Entry.of(link.historyEntity(), link.historyId(),
+        String historyKey = HistoryKey.entityId(link);
+        HistoryWriter.Entry entry = HistoryWriter.Entry.of(link.historyEntity(), historyKey,
                 remove ? HistoryOp.UNLINK : HistoryOp.LINK,
                 remove ? ChangeSet.empty().with("kind", token, null) : ChangeSet.empty().with("kind", null, token))
-                .withOwner(link.historyOwner())
+                .withOwner(HistoryKey.owner(link))
                 .withProject(prepared.ownerProject().value());
         try {
             if (remove) {
@@ -412,7 +414,7 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
             throw new TransitionException(TransitionCode.NOTHING_CHANGES, List.of(), e);
         }
         long historyId = ctx.appendHistory(history, entry);
-        return new LinkResult(WriteStatus.COMMITTED, link.historyEntity().token(), link.historyId(), remove,
+        return new LinkResult(WriteStatus.COMMITTED, link.historyEntity().token(), historyKey, remove,
                 historyId, author.value(), ctx.login());
     }
 
@@ -541,25 +543,25 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
         return switch (link) {
             case IssueTaskLink l -> links.tasksOf(l.issueId()).stream()
                     .filter(x -> Objects.equals(x.taskId(), l.taskId()))
-                    .findFirst().<Snapshot>map(Snapshot.IssueTaskRow::of);
+                    .findFirst().map(Snapshot.IssueTaskRow::of);
             case IssueSpecLink l -> links.specsOfIssue(l.issueId()).contains(l.specId().value())
                     ? Optional.of(new Snapshot.IssueSpecRow(l.issueId().value(), l.specId().value(),
-                            latestCreator(ctx, HistoryEntity.ISSUE_SPEC, l.historyId())))
+                            latestCreator(ctx, HistoryEntity.ISSUE_SPEC, HistoryKey.entityId(l))))
                     : Optional.empty();
             case SpecTaskLink l -> links.tasksOfSpec(l.specId()).contains(l.taskId().value())
                     ? Optional.of(new Snapshot.SpecTaskRow(l.specId().value(), l.taskId().value(),
-                            latestCreator(ctx, HistoryEntity.SPEC_TASK, l.historyId())))
+                            latestCreator(ctx, HistoryEntity.SPEC_TASK, HistoryKey.entityId(l))))
                     : Optional.empty();
             case IssueRelation l -> links.relationsOf(l.a()).stream()
                     .filter(x -> Objects.equals(x.a(), l.a()) && Objects.equals(x.b(), l.b())
                             && Objects.equals(x.relation(), l.relation()))
-                    .findFirst().<Snapshot>map(Snapshot.IssueRelationRow::of);
+                    .findFirst().map(Snapshot.IssueRelationRow::of);
             case CriterionLink l -> links.linksOf(l.criterionId()).stream()
                     .filter(x -> Objects.equals(x.linkKey(), l.linkKey()))
-                    .findFirst().<Snapshot>map(Snapshot.CriterionLinkRow::of);
+                    .findFirst().map(Snapshot.CriterionLinkRow::of);
             case IssueRuleLink l -> links.rulesOfIssue(l.issueId()).stream()
                     .filter(x -> Objects.equals(x.ruleId(), l.ruleId()))
-                    .findFirst().<Snapshot>map(Snapshot.IssueRuleRow::of);
+                    .findFirst().map(Snapshot.IssueRuleRow::of);
         };
     }
 

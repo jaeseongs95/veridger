@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.migrate1x.secret.OneXEnvironment;
 
 /**
@@ -54,7 +55,7 @@ public final class Hosts1x {
      * @param adminHost the name given with {@code --admin-host}, if any
      * @throws org.veridger.cli.FailureException ENV_FILE_FAILED when the file cannot be read
      */
-    public static List<NotAccepted> notAccepted(Path file, String mcpHost, String adminHost) {
+    public static List<NotAccepted> notAccepted(Path file, @Nullable String mcpHost, @Nullable String adminHost) {
         OneXEnvironment environment = OneXEnvironment.read(file);
         List<NotAccepted> result = new ArrayList<>();
         add(result, MCP_OPTION, dropped(environment, MCP_KEY, mcpHost));
@@ -74,7 +75,7 @@ public final class Hosts1x {
      * empty setting give nothing. A value that is no plain host name (a port, a wildcard) is named as it stands, so that it is
      * never lost without a word.
      */
-    static List<String> dropped(OneXEnvironment environment, String key, String given) {
+    static List<String> dropped(OneXEnvironment environment, String key, @Nullable String given) {
         String carried = given == null ? "" : given.toLowerCase(Locale.ROOT);
         Set<String> dropped = new LinkedHashSet<>();
         for (String entry : environment.value(key).orElse("").split(",")) {

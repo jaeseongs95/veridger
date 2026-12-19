@@ -17,7 +17,8 @@ import java.util.Optional;
 /**
  * The address file of the state folder ({@link StateFolder#addressFile}): the resident program writes it when it is ready to
  * answer and removes it when it ends; the light client reads it for every call. Five lines, {@code name=value}. A file that is
- * missing, cut or not in this form is no address at all: the reader treats it as a stale file and never fails on it.
+ * missing, cut or not in this form is no address at all: the reader treats it as a stale file and never fails on it. A file that
+ * Windows refuses to open for a moment, while the resident program moves a new file over it, is read again after a short wait.
  *
  * <p>The write is atomic: the content goes to a file of its own in the same folder (created owner-only, before any byte of the
  * secret is written) and is moved over the address file in one step, so a reader sees the old file or the new one and never half
@@ -50,6 +51,7 @@ public final class AddressFile {
     private final long moveWaitLimitMillis;
     private final Move move;
     private final Ticker ticker;
+    private final Load load;
 
     public AddressFile(Path file) {
         this(file, MOVE_WAIT_LIMIT_MILLIS, AddressFile::replace);
@@ -59,12 +61,18 @@ public final class AddressFile {
         this(file, moveWaitLimitMillis, move, Ticker.SYSTEM);
     }
 
-    /** @param ticker the pause between the tries of a replacement */
+    /** @param ticker the pause between the tries of a replacement or of a read */
     AddressFile(Path file, long moveWaitLimitMillis, Move move, Ticker ticker) {
+        this(file, moveWaitLimitMillis, move, ticker, new FileText());
+    }
+
+    /** @param load what reads the text of the file; a seam for the tests of the read of a file that is being replaced */
+    AddressFile(Path file, long moveWaitLimitMillis, Move move, Ticker ticker, Load load) {
         this.file = file;
         this.moveWaitLimitMillis = moveWaitLimitMillis;
         this.move = move;
         this.ticker = ticker;
+        this.load = load;
     }
 
     /** The one step that puts the new file over the old one; a seam for the tests of the wait. */
@@ -77,16 +85,45 @@ public final class AddressFile {
         Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
     }
 
-    /** The address in the file, or empty if there is none or the file is not an address file. */
-    public Optional<ResidentAddress> read() throws IOException {
-        String text;
-        try {
-            text = Files.readString(file, StandardCharsets.UTF_8);
-        } catch (NoSuchFileException | CharacterCodingException unusable) {
-            // no file, or bytes that are no text: no address
-            return Optional.empty();
+    /** Reads the whole text of a file; a seam for the tests of the read of a file that is being replaced. */
+    @FunctionalInterface
+    interface Load {
+        String text(Path file) throws IOException;
+    }
+
+    /** The text of the file as UTF-8 (a class of its own, not a method reference: no bootstrap in the cold path of a call). */
+    private static final class FileText implements Load {
+        @Override
+        public String text(Path file) throws IOException {
+            return Files.readString(file, StandardCharsets.UTF_8);
         }
-        return parse(text);
+    }
+
+    /**
+     * The address in the file, or empty if there is none or the file is not an address file. Windows refuses to open the file
+     * ({@link AccessDeniedException}) for the moment in which the resident program moves a new file over it; the read is then
+     * tried again, with the waits of a replacement, for at most the wait limit of a replacement. A refusal that lasts longer (a
+     * file that is not ours) is the failure of the read.
+     */
+    public Optional<ResidentAddress> read() throws IOException {
+        long waited = 0;
+        long wait = MOVE_FIRST_WAIT_MILLIS;
+        while (true) {
+            try {
+                return parse(load.text(file));
+            } catch (NoSuchFileException | CharacterCodingException unusable) {
+                // no file, or bytes that are no text: no address
+                return Optional.empty();
+            } catch (AccessDeniedException transientBusy) {
+                long pause = Math.min(wait, moveWaitLimitMillis - waited);
+                if (pause <= 0) {
+                    throw transientBusy;
+                }
+                pauseBeforeRetry(pause, transientBusy);
+                waited += pause;
+                wait = Math.min(wait * 2, MOVE_LONGEST_WAIT_MILLIS);
+            }
+        }
     }
 
     /** Writes the address, replacing the file that was there; the new file is made with the protection of {@code files}. */
@@ -163,17 +200,15 @@ public final class AddressFile {
             if (at >= lineStart && at < lineEnd) {
                 String name = text.substring(lineStart, at);
                 String value = text.substring(at + 1, lineEnd).strip();
-                // a line of a later version that is not named here is ignored
-                if (PORT.equals(name)) {
-                    port = value;
-                } else if (PID.equals(name)) {
-                    pid = value;
-                } else if (PROCESS_START.equals(name)) {
-                    start = value;
-                } else if (BUILD.equals(name)) {
-                    build = value;
-                } else if (SECRET.equals(name)) {
-                    secret = value;
+                switch (name) {
+                    case PORT -> port = value;
+                    case PID -> pid = value;
+                    case PROCESS_START -> start = value;
+                    case BUILD -> build = value;
+                    case SECRET -> secret = value;
+                    default -> {
+                        // a line of a later version that is not named here is ignored
+                    }
                 }
             }
             if (nl < 0) {

@@ -16,6 +16,7 @@ import java.util.TreeSet;
 import java.util.stream.Stream;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
+import org.veridger.files.PathGuards;
 
 /**
  * The files that the operands of a {@code tests-} command name: a path names one regular file, and a word with {@code *},
@@ -92,7 +93,7 @@ public final class TestFileSet {
 
     private static Path parse(String raw) {
         try {
-            return Path.of(raw);
+            return PathGuards.userPath(raw);
         } catch (InvalidPathException invalid) {
             throw new UsageException(ErrorCode.TESTS_NO_FILES, invalid, raw);
         }

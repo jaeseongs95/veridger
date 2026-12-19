@@ -10,7 +10,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.PropertyResourceBundle;
 import java.util.ResourceBundle;
-import org.veridger.mcp.catalog.DescriptionVersions;
 
 /**
  * Single-tool review inspector invoked via {@code ./gradlew :ledger-mcp-server:inspectToolDescription -Ptool=<name>}.
@@ -29,10 +28,11 @@ public final class ToolDescriptionInspector {
             throw new IllegalArgumentException(
                     "Provide exactly one MCP tool name (e.g. ./gradlew :ledger-mcp-server:inspectToolDescription -Ptool=ledger_stats)");
         }
-        System.out.println(formatReviewReport(args[0].strip(), ToolDescriptionFingerprints.MAIN_JAVA));
+        System.out.println(formatReviewReport(args[0].strip()));
     }
 
-    static String formatReviewReport(String toolName, Path sourceRoot) throws IOException {
+    static String formatReviewReport(String toolName) throws IOException {
+        Path sourceRoot = ToolDescriptionFingerprints.MAIN_JAVA;
         Map<String, Class<?>> tools = ToolDescriptionFingerprints.productionTools();
         Class<?> adapterClass = tools.get(toolName);
         if (adapterClass == null) {
@@ -41,8 +41,7 @@ public final class ToolDescriptionInspector {
         ResourceBundle en = bundle("/messages/mcp.properties");
         ResourceBundle ko = bundle("/messages/mcp_ko.properties");
         List<String> keys = ToolDescriptionFingerprints.messageKeys(adapterClass);
-        String shaKey = toolName + DescriptionVersions.SHA256_KEY_SUFFIX;
-        String recorded = en.containsKey(shaKey) ? en.getString(shaKey) : "<missing>";
+        String recorded = ToolDescriptionFingerprints.recorded().getProperty(toolName, "<missing>");
         String current = ToolDescriptionFingerprints.compute(adapterClass, sourceRoot);
         String status = Objects.equals(recorded, current) ? "MATCH" : "CHANGED";
 
@@ -67,7 +66,8 @@ public final class ToolDescriptionInspector {
         out.append(ToolDescriptionFingerprints.canonicalContract(adapterClass));
         out.append('\n');
         out.append("[Fingerprint]\n");
-        out.append("  key     : ").append(shaKey).append('\n');
+        out.append("  key     : ").append(toolName).append(" in ").append(ToolDescriptionFingerprints.RECORDED.substring(1))
+                .append('\n');
         out.append("  recorded: ").append(recorded).append('\n');
         out.append("  current : ").append(current).append('\n');
         out.append("  status  : ").append(status).append('\n');

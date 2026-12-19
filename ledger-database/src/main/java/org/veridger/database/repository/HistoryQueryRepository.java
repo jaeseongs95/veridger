@@ -16,10 +16,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 import org.veridger.database.time.UtcTime;
-import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.ActorAssurance;
 import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.DeliverableTarget;
@@ -33,10 +31,17 @@ import org.springframework.stereotype.Repository;
 
 /**
  * History lists. The ids come in order from a keyset query ({@code id > ?}, ascending); the rows are read through
- * {@link HistoryRepository}. A history row has no project column: the project of a row is the project of the entity
- * it is about (a fix, case or link row belongs to the defect or condition its id starts with). A spec_task, criterion_link or
- * spec or task deliverable row that stores its owner ({@code history.owner_key}) is read by that id (migration V28 and every
- * write since); the rows that store none are read by the key as before.
+ * {@link HistoryRepository}. The project of a row is the one it stores ({@code history.project_id}, which the writes
+ * store); a row without one (written before migration V30, or whose owner V30 could not find) is of the project of the
+ * entity it is about. A case, link or deliverable row belongs to the entity whose id it stores as its owner
+ * ({@code history.owner_key}): each write of such a row stores it from its command, and migration V28 (with the import
+ * of an older ledger, {@code HistoryOwnerKeyFill}) stored it in the rows written before, wherever exactly one entity can
+ * be the owner. A row without an owner is read from its key only where the key names its owner one way, as
+ * {@code HistoryKey} reads it: the id of an issue has a fixed syntax without {@code |} or {@code @}, so the text before
+ * the first separator is the issue. The id of a spec, task or criterion is free text, so a spec_task, criterion_link or
+ * spec or task deliverable row without an owner is one that two entities could own (or none): it belongs to no project,
+ * and only a read that is not limited to projects lists it. Its key is never compared with the ids of the entities to
+ * pick one.
  */
 @Repository
 public class HistoryQueryRepository {
@@ -67,30 +72,6 @@ public class HistoryQueryRepository {
         }
     }
 
-    /** Rows whose entity id starts with the id of the entity {@code alias}, then a separator (the id of a case or link row). */
-    private static String childOf(String alias) {
-        return "(SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(" + alias + ".id)) = " + alias + ".id "
-                + "AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(" + alias + ".id) + 1 FOR 1) IN ('@', '|'))";
-    }
-
-    /**
-     * The history row belongs to an entity of {@code table} in the project, and to no other entity of the table that has the
-     * longer id. The id of a spec, task or criterion is free text (it may hold {@code |} and {@code @}), so the id of one entity
-     * can continue the id of another and the row of a link or deliverable of the longer one also starts with the shorter one:
-     * the row is the one of the entity whose id is the longest that it starts with.
-     *
-     * @param owns the condition that the row of the entity named by the alias given belongs to it
-     */
-    private static String ownedInProject(String table, UnaryOperator<String> owns) {
-        return ownedBy(table, "p.project_id = :project", owns);
-    }
-
-    private static String ownedBy(String table, String scope, UnaryOperator<String> owns) {
-        return "EXISTS (SELECT 1 FROM " + table + " p WHERE " + scope + " AND " + owns.apply("p")
-                + ("issue".equals(table) ? "" : " AND NOT EXISTS (SELECT 1 FROM " + table
-                        + " q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id) AND " + owns.apply("q") + ")") + ")";
-    }
-
     /**
      * The text of {@code key} before its first {@code @} or {@code |} (empty when it holds neither). An issue ID has the fixed
      * {@code <CODE>-<TYPE>-<NUM>} syntax and never contains {@code @} or {@code |}, so the issue that a key of the form
@@ -119,54 +100,28 @@ public class HistoryQueryRepository {
     }
 
     /**
-     * The row is of an entity of {@code table} in the project. A row that stores its owner ({@code owner_key}, written by the
-     * application from the command) is read by that id, with no reading of the key: the ids of the entities of the project are
-     * looked up in the index of {@code (entity, owner_key, id)}. A row that does not store it (a row written before the column,
-     * an imported row, a row whose owner the migration could not tell for sure) is read as before by {@code byKey}, the rule that
-     * reads the owner from the key.
-     *
-     * @param byKey the condition that reads the owner of the row from its key
+     * The row stores as its owner ({@code owner_key}, written by the application from the command) an entity of {@code table}
+     * in the project: the ids of the entities of the project are looked up in the index of {@code (entity, owner_key, id)}.
      */
-    private static String ownedByStoredOwner(String table, String byKey) {
-        return "(h.owner_key IN (SELECT p.id FROM " + table + " p WHERE p.project_id = :project) "
-                + "OR (h.owner_key IS NULL AND " + byKey + "))";
+    private static String storedOwnerInProject(String table) {
+        return "h.owner_key IN (SELECT p.id FROM " + table + " p WHERE p.project_id = :project)";
     }
-
-    /** Prefixed deliverable condition gated on the literal prefix before evaluating the table EXISTS subquery. */
-    private static String deliverableOf(String prefixLiteral, String existsPredicate) {
-        int length = prefixLiteral.length() - 2;
-        return "(SUBSTRING(h.entity_id FROM 1 FOR " + length + ") = " + prefixLiteral + " AND " + existsPredicate + ")";
-    }
-
-    /** The {@code #} and the SHA-256 hex that end the key of a deliverable whose key is longer than the column. */
-    private static final int DIGEST_TAIL_LENGTH = 65;
 
     /**
-     * The history key of a deliverable of the spec or task {@code id}: the row is the one of a deliverable that the
-     * spec or task has, so its key is that of the deliverable ({@code HistoryKey.deliverableEntityId}: {@code <token>:<id>@<kind>:<ref>},
-     * and for a key longer than the column the first characters, {@code #} and the digest of the reference). The id
-     * and the reference are free text with {@code @} in them, so the key cannot be read by its prefix alone: the id
-     * of another spec that continues the id with {@code @<kind>:<text>} would take the key of this one.
+     * The row is of an issue of the project: by the owner it stores, or, for a row that stores none, by {@code byKey}, which
+     * reads the issue from the key by the fixed syntax of an issue id. Only an issue is read so: the owner of a row whose
+     * owner is a spec, task or criterion is never read from the key ({@link #storedOwnerInProject}).
      *
-     * @param id the SQL text of the id of the spec or task
-     * @param deliverable the alias that the deliverable table gets
-     * @param target the literal of the target entity of the deliverable table ({@code 'SPEC'}, {@code 'TASK'})
-     * @param token the literal of the prefix of the key, with the {@code :} ({@code 'spec:'})
+     * @param byKey the condition that reads the issue of the row from its key
      */
-    private static String deliverableKeyOf(String id, String deliverable, String target, String token) {
-        String key = "(" + token + " || " + id + " || '@' || " + deliverable + ".kind || ':' || " + deliverable
-                + ".deliverable_ref)";
-        int kept = HistoryEntry.MAX_ENTITY_ID_LENGTH - DIGEST_TAIL_LENGTH;
-        int from = token.length() - 1;
-        // the key starts with <token><id>@ in any case: that is read first, the deliverables only of the keys that do
-        return "(SUBSTRING(h.entity_id FROM " + from + " FOR CHAR_LENGTH(" + id + ")) = " + id
-                + " AND SUBSTRING(h.entity_id FROM " + from + " + CHAR_LENGTH(" + id + ") FOR 1) = '@' "
-                + "AND EXISTS (SELECT 1 FROM deliverable " + deliverable + " WHERE " + deliverable + ".target_entity = "
-                + target + " AND " + deliverable + ".target_id = " + id + " AND (h.entity_id = " + key
-                + " OR (CHAR_LENGTH(" + key + ") > " + HistoryEntry.MAX_ENTITY_ID_LENGTH
-                + " AND CHAR_LENGTH(h.entity_id) = " + HistoryEntry.MAX_ENTITY_ID_LENGTH
-                + " AND SUBSTRING(h.entity_id FROM " + (kept + 1) + " FOR 1) = '#' AND SUBSTRING(h.entity_id FROM 1 FOR "
-                + kept + ") = SUBSTRING(" + key + " FROM 1 FOR " + kept + ")))))";
+    private static String ownedByIssueInProject(String byKey) {
+        return "(" + storedOwnerInProject("issue") + " OR (h.owner_key IS NULL AND " + byKey + "))";
+    }
+
+    /** Prefixed deliverable condition gated on the literal prefix before evaluating the table subquery. */
+    private static String deliverableOf(String prefixLiteral, String predicate) {
+        int length = prefixLiteral.length() - 2;
+        return "(SUBSTRING(h.entity_id FROM 1 FOR " + length + ") = " + prefixLiteral + " AND " + predicate + ")";
     }
 
     private static final String ISSUE_DIRECT = "h.entity_id IN (SELECT i.id FROM issue i WHERE i.project_id = :project)";
@@ -191,31 +146,21 @@ public class HistoryQueryRepository {
      * historical pre-17.0.0 plan entry) is always written with the project of its record, and those records never move.
      */
     private static final String TEST_IN_PROJECT = "h.project_id = :project";
-    private static final String ISSUE_CHILD = ownedByStoredOwner("issue",
-            issueOfInProject(beforeFirstSeparator("h.entity_id")));
-    private static final String SPEC_CHILD = ownedByStoredOwner("spec",
-            ownedInProject("spec", HistoryQueryRepository::childOf));
-    private static final String CRITERION_CHILD = ownedByStoredOwner("milestone_criterion",
-            ownedInProject("milestone_criterion", HistoryQueryRepository::childOf));
+    private static final String ISSUE_CHILD = ownedByIssueInProject(issueOfInProject(beforeFirstSeparator("h.entity_id")));
+    private static final String SPEC_CHILD = storedOwnerInProject("spec");
+    private static final String CRITERION_CHILD = storedOwnerInProject("milestone_criterion");
     /**
-     * A deliverable row of a spec or task is owned by its key {@code <target>:<id>@<kind>:<ref>} alone, never by the
-     * {@code childOf} reading of a link or case row: the id of a spec or task is free text, so a spec of another project
-     * whose id is {@code spec:<id>} would otherwise take the key {@code spec:<id>@...} of the deliverable of the spec
-     * {@code <id>} as its own child. The key is also not read by its prefix {@code <target>:<id>@} alone: the id and the
-     * reference both hold {@code @}, so a spec of another project whose id continues {@code <id>} with
-     * {@code @<kind>:<text>} would take the key of a deliverable of {@code <id>} whose reference reads on from there.
-     * A spec or task owns the key of a deliverable that it has ({@link #deliverableKeyOf}). An issue id has the fixed {@code <CODE>-<TYPE>-<NUM>} syntax without {@code :},
-     * so the {@code childOf} reading of an issue (a row {@code <issue id>@...} without the prefix) cannot take the key of
-     * a deliverable of another entity and stays.
+     * A deliverable row of a spec or task belongs to the spec or task it stores as its owner, and to nothing else: its key
+     * {@code <target>:<id>@<kind>:<ref>} holds two free texts with {@code @} in them (the id and the reference), so the key
+     * alone does not tell where the id ends. A deliverable row of an issue (a key {@code issue:<issue id>@...}, or
+     * {@code <issue id>@...} without the prefix) is read by the fixed syntax of the issue id when it stores no owner.
      */
     private static final String DELIVERABLE_IN_PROJECT = "("
-            + deliverableOf("'issue:'", ownedByStoredOwner("issue", issueOfInProject(afterPrefixBeforeAt("h.entity_id", 6))))
+            + deliverableOf("'issue:'", ownedByIssueInProject(issueOfInProject(afterPrefixBeforeAt("h.entity_id", 6))))
             + " "
             + "OR " + ISSUE_CHILD + " "
-            + "OR " + deliverableOf("'spec:'", ownedByStoredOwner("spec",
-                    ownedInProject("spec", alias -> deliverableKeyOf(alias + ".id", "dv" + alias, "'SPEC'", "'spec:'")))) + " "
-            + "OR " + deliverableOf("'task:'", ownedByStoredOwner("task",
-                    ownedInProject("task", alias -> deliverableKeyOf(alias + ".id", "dv" + alias, "'TASK'", "'task:'"))))
+            + "OR " + deliverableOf("'spec:'", storedOwnerInProject("spec")) + " "
+            + "OR " + deliverableOf("'task:'", storedOwnerInProject("task"))
             + ")";
 
     private static final String IN_PROJECT = "("
@@ -234,10 +179,10 @@ public class HistoryQueryRepository {
             + "OR (h.entity IN ('TEST_CASE', 'TEST_PLAN', 'TEST_RUN', 'TEST_SCOPE', 'RULE', 'RULE_PROPOSAL', 'RULE_ACK') AND " + TEST_IN_PROJECT + "))";
 
     /**
-     * The first history row that carries the attachment and is about an entity of one of the projects (a row of a spec or
-     * criterion child still reads the longest id that the key starts with; a row about an issue is read by the primary key
-     * of the issue, {@link #beforeFirstSeparator}). The answer is whether a row exists: the query stops at the first one in
-     * the order of the id instead of counting them all.
+     * The first history row that carries the attachment and is about an entity of one of the projects: by the project the
+     * row stores, else by the owner it stores, else, for a row of an issue, by the issue that the key names
+     * ({@link #beforeFirstSeparator}); a spec_task or criterion_link row without an owner is about no project. The answer is
+     * whether a row exists: the query stops at the first one in the order of the id instead of counting them all.
      */
     private static final String ATTACHMENT_IN_PROJECTS = """
             SELECT 1 FROM history h
@@ -253,32 +198,8 @@ public class HistoryQueryRepository {
                       WHEN 'SPEC' THEN (SELECT p.project_id FROM spec p WHERE p.id = h.entity_id)
                       WHEN 'TASK' THEN (SELECT p.project_id FROM task p WHERE p.id = h.entity_id)
                       WHEN 'CRITERION' THEN (SELECT p.project_id FROM milestone_criterion p WHERE p.id = h.entity_id)
-                      WHEN 'SPEC_TASK' THEN CASE
-                        WHEN h.owner_key IS NOT NULL THEN (SELECT p.project_id FROM spec p WHERE p.id = h.owner_key)
-                        ELSE (
-                          SELECT p.project_id FROM spec p
-                          WHERE SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(p.id)) = p.id
-                            AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(p.id) + 1 FOR 1) IN ('@', '|')
-                            AND NOT EXISTS (
-                              SELECT 1 FROM spec q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id)
-                                AND SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(q.id)) = q.id
-                                AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(q.id) + 1 FOR 1) IN ('@', '|')
-                            )
-                        )
-                      END
-                      WHEN 'CRITERION_LINK' THEN CASE
-                        WHEN h.owner_key IS NOT NULL THEN (SELECT p.project_id FROM milestone_criterion p WHERE p.id = h.owner_key)
-                        ELSE (
-                          SELECT p.project_id FROM milestone_criterion p
-                          WHERE SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(p.id)) = p.id
-                            AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(p.id) + 1 FOR 1) IN ('@', '|')
-                            AND NOT EXISTS (
-                              SELECT 1 FROM milestone_criterion q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id)
-                                AND SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(q.id)) = q.id
-                                AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(q.id) + 1 FOR 1) IN ('@', '|')
-                            )
-                        )
-                      END
+                      WHEN 'SPEC_TASK' THEN (SELECT p.project_id FROM spec p WHERE p.id = h.owner_key)
+                      WHEN 'CRITERION_LINK' THEN (SELECT p.project_id FROM milestone_criterion p WHERE p.id = h.owner_key)
                       ELSE CASE WHEN h.entity IN ('ISSUE_CASE', 'ISSUE_TASK', 'ISSUE_RELATION', 'ISSUE_SPEC', 'ISSUE_RULE_LINK') THEN (
                         SELECT p.project_id FROM issue p WHERE p.id = COALESCE(h.owner_key, %s)
                       ) END
@@ -380,162 +301,48 @@ public class HistoryQueryRepository {
         return Map.copyOf(out);
     }
 
-    // Direct rows match the linked id. Composite rows belong to the longest matching id,
-    // including when that owner is in a different project or has no milestone link. A deliverable row of a spec or task
-    // is the one of a deliverable that the spec or task has (deliverableKeyOf; never as the child of an id: a spec
-    // named spec:<id> would take it, and never by the prefix alone: an id that continues the id with @<kind>:<text>
-    // would take it); an issue id has the fixed syntax without ':', '@' or '|', so a row about an issue is read by the
-    // id before the first separator of its key (the primary key of the issue and the item of the milestone).
-    // Every linkable kind (issue, spec, task) has its direct row and the arms of its composite rows on the alias ref of
-    // milestone_item, while criterion reads milestone_id directly from milestone_criterion.
-    //
-    // The statements MILESTONES and CRITERION_MILESTONES are compile-time constants so their text is fixed in source.
-
-    /** The position of the first {@code @} and of the first {@code |} in the key of the history row. */
-    private static final String KEY_AT = "POSITION('@' IN h.entity_id)";
-    private static final String KEY_BAR = "POSITION('|' IN h.entity_id)";
-
-    /** The key of the history row before its first {@code @} or {@code |}, as {@link #beforeFirstSeparator} reads it. */
-    private static final String KEY_BEFORE_SEPARATOR = "SUBSTRING(h.entity_id FROM 1 FOR CASE WHEN " + KEY_AT
-            + " = 0 THEN (CASE WHEN " + KEY_BAR + " = 0 THEN 0 ELSE " + KEY_BAR + " - 1 END) WHEN " + KEY_BAR
-            + " = 0 OR " + KEY_AT + " < " + KEY_BAR + " THEN " + KEY_AT + " - 1 ELSE " + KEY_BAR + " - 1 END)";
-
-    /** The key of the history row after the first 6 characters ({@code issue:}). */
-    private static final String KEY_AFTER_ISSUE_PREFIX = "SUBSTRING(h.entity_id FROM 7)";
-
-    /** The text of the key after {@code issue:} and before the next {@code @}, as {@link #afterPrefixBeforeAt} reads it. */
-    private static final String ISSUE_OF_DELIVERABLE_KEY = "SUBSTRING(" + KEY_AFTER_ISSUE_PREFIX
-            + " FROM 1 FOR CASE WHEN POSITION('@' IN " + KEY_AFTER_ISSUE_PREFIX + ") = 0 THEN 0 ELSE POSITION('@' IN "
-            + KEY_AFTER_ISSUE_PREFIX + ") - 1 END)";
+    // A row of the milestone filter is a direct row of an item or criterion of the milestone, or a case, link or deliverable
+    // row whose stored owner is one: the issue, spec or task (on the alias ref of milestone_item) or the criterion (whose
+    // milestone_id is in milestone_criterion). An issue id has the fixed syntax without ':', '@' or '|', so the issue of a
+    // row of an issue is also read by the id before the first separator of its key (the primary key of the issue and the
+    // item of the milestone); the owner of a row of a spec, task or criterion is never read from the key.
 
     private static final String MILESTONE_ISSUE_ARMS = "(h.entity IN ('ISSUE_CASE', 'ISSUE_TASK', 'ISSUE_RELATION', "
-            + "'ISSUE_SPEC', 'DELIVERABLE') AND ref.item_id = " + KEY_BEFORE_SEPARATOR
+            + "'ISSUE_SPEC', 'DELIVERABLE') AND ref.item_id = " + beforeFirstSeparator("h.entity_id")
             + " AND EXISTS (SELECT 1 FROM issue p WHERE p.id = ref.item_id AND p.project_id = ref.project_id)) "
             + "OR (h.entity = 'DELIVERABLE' AND SUBSTRING(h.entity_id FROM 1 FOR 6) = 'issue:' AND ref.item_id = "
-            + ISSUE_OF_DELIVERABLE_KEY
+            + afterPrefixBeforeAt("h.entity_id", 6)
             + " AND EXISTS (SELECT 1 FROM issue p WHERE p.id = ref.item_id AND p.project_id = ref.project_id))";
 
-    /** The id of the item {@code ref} is a prefix of the key of the history row, followed by one of the separators. */
-    private static final String ITEM_PREFIXES_KEY = "SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(ref.item_id)) = ref.item_id "
-            + "AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(ref.item_id) + 1 FOR 1) IN ('@', '|')";
-
-    /** The item {@code ref} is a spec of its project, and no longer id of the specs prefixes the key. */
-    private static final String SPEC_WITHOUT_LONGER_OWNER = "EXISTS (SELECT 1 FROM spec p WHERE p.id = ref.item_id "
-            + "AND p.project_id = ref.project_id) "
-            + "AND NOT EXISTS (SELECT 1 FROM spec q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(ref.item_id) "
-            + "AND SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(q.id)) = q.id "
-            + "AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(q.id) + 1 FOR 1) IN ('@', '|'))";
-
-    /** The characters of the key of a deliverable that are kept when the key is longer than the column ({@link #deliverableKeyOf}). */
-    private static final int KEPT_OF_LONG_KEY = HistoryEntry.MAX_ENTITY_ID_LENGTH - DIGEST_TAIL_LENGTH;
-
-    /** The key of a deliverable of a spec or task, {@code <token><id>@<kind>:<ref>}, for the ids and aliases below. */
-    private static final String KEY_OF_REF_SPEC_DELIVERABLE =
-            "('spec:' || ref.item_id || '@' || dvp.kind || ':' || dvp.deliverable_ref)";
-    private static final String KEY_OF_REF_TASK_DELIVERABLE =
-            "('task:' || ref.item_id || '@' || dvp.kind || ':' || dvp.deliverable_ref)";
-    private static final String KEY_OF_LONGER_SPEC_DELIVERABLE =
-            "('spec:' || q.id || '@' || dvq.kind || ':' || dvq.deliverable_ref)";
-    private static final String KEY_OF_LONGER_TASK_DELIVERABLE =
-            "('task:' || q.id || '@' || dvq.kind || ':' || dvq.deliverable_ref)";
-
-    /** The key of the row is that of a deliverable of the spec {@code ref.item_id} ({@code deliverableKeyOf("ref.item_id", "dvp", "'SPEC'", "'spec:'")}). */
-    private static final String ROW_IS_DELIVERABLE_OF_REF_SPEC =
-            "(SUBSTRING(h.entity_id FROM 6 FOR CHAR_LENGTH(ref.item_id)) = ref.item_id "
-            + "AND SUBSTRING(h.entity_id FROM 6 + CHAR_LENGTH(ref.item_id) FOR 1) = '@' "
-            + "AND EXISTS (SELECT 1 FROM deliverable dvp WHERE dvp.target_entity = 'SPEC' "
-            + "AND dvp.target_id = ref.item_id AND (h.entity_id = " + KEY_OF_REF_SPEC_DELIVERABLE
-            + " OR (CHAR_LENGTH(" + KEY_OF_REF_SPEC_DELIVERABLE + ") > " + HistoryEntry.MAX_ENTITY_ID_LENGTH
-            + " AND CHAR_LENGTH(h.entity_id) = " + HistoryEntry.MAX_ENTITY_ID_LENGTH
-            + " AND SUBSTRING(h.entity_id FROM " + (KEPT_OF_LONG_KEY + 1) + " FOR 1) = '#' "
-            + "AND SUBSTRING(h.entity_id FROM 1 FOR " + KEPT_OF_LONG_KEY + ") = SUBSTRING("
-            + KEY_OF_REF_SPEC_DELIVERABLE + " FROM 1 FOR " + KEPT_OF_LONG_KEY + ")))))";
-
-    /** As {@link #ROW_IS_DELIVERABLE_OF_REF_SPEC}, for the task {@code ref.item_id}. */
-    private static final String ROW_IS_DELIVERABLE_OF_REF_TASK =
-            "(SUBSTRING(h.entity_id FROM 6 FOR CHAR_LENGTH(ref.item_id)) = ref.item_id "
-            + "AND SUBSTRING(h.entity_id FROM 6 + CHAR_LENGTH(ref.item_id) FOR 1) = '@' "
-            + "AND EXISTS (SELECT 1 FROM deliverable dvp WHERE dvp.target_entity = 'TASK' "
-            + "AND dvp.target_id = ref.item_id AND (h.entity_id = " + KEY_OF_REF_TASK_DELIVERABLE
-            + " OR (CHAR_LENGTH(" + KEY_OF_REF_TASK_DELIVERABLE + ") > " + HistoryEntry.MAX_ENTITY_ID_LENGTH
-            + " AND CHAR_LENGTH(h.entity_id) = " + HistoryEntry.MAX_ENTITY_ID_LENGTH
-            + " AND SUBSTRING(h.entity_id FROM " + (KEPT_OF_LONG_KEY + 1) + " FOR 1) = '#' "
-            + "AND SUBSTRING(h.entity_id FROM 1 FOR " + KEPT_OF_LONG_KEY + ") = SUBSTRING("
-            + KEY_OF_REF_TASK_DELIVERABLE + " FROM 1 FOR " + KEPT_OF_LONG_KEY + ")))))";
-
-    /** The key of the row is that of a deliverable of a spec {@code q.id} ({@code deliverableKeyOf("q.id", "dvq", "'SPEC'", "'spec:'")}). */
-    private static final String ROW_IS_DELIVERABLE_OF_LONGER_SPEC =
-            "(SUBSTRING(h.entity_id FROM 6 FOR CHAR_LENGTH(q.id)) = q.id "
-            + "AND SUBSTRING(h.entity_id FROM 6 + CHAR_LENGTH(q.id) FOR 1) = '@' "
-            + "AND EXISTS (SELECT 1 FROM deliverable dvq WHERE dvq.target_entity = 'SPEC' "
-            + "AND dvq.target_id = q.id AND (h.entity_id = " + KEY_OF_LONGER_SPEC_DELIVERABLE
-            + " OR (CHAR_LENGTH(" + KEY_OF_LONGER_SPEC_DELIVERABLE + ") > " + HistoryEntry.MAX_ENTITY_ID_LENGTH
-            + " AND CHAR_LENGTH(h.entity_id) = " + HistoryEntry.MAX_ENTITY_ID_LENGTH
-            + " AND SUBSTRING(h.entity_id FROM " + (KEPT_OF_LONG_KEY + 1) + " FOR 1) = '#' "
-            + "AND SUBSTRING(h.entity_id FROM 1 FOR " + KEPT_OF_LONG_KEY + ") = SUBSTRING("
-            + KEY_OF_LONGER_SPEC_DELIVERABLE + " FROM 1 FOR " + KEPT_OF_LONG_KEY + ")))))";
-
-    /** As {@link #ROW_IS_DELIVERABLE_OF_LONGER_SPEC}, for a task {@code q.id}. */
-    private static final String ROW_IS_DELIVERABLE_OF_LONGER_TASK =
-            "(SUBSTRING(h.entity_id FROM 6 FOR CHAR_LENGTH(q.id)) = q.id "
-            + "AND SUBSTRING(h.entity_id FROM 6 + CHAR_LENGTH(q.id) FOR 1) = '@' "
-            + "AND EXISTS (SELECT 1 FROM deliverable dvq WHERE dvq.target_entity = 'TASK' "
-            + "AND dvq.target_id = q.id AND (h.entity_id = " + KEY_OF_LONGER_TASK_DELIVERABLE
-            + " OR (CHAR_LENGTH(" + KEY_OF_LONGER_TASK_DELIVERABLE + ") > " + HistoryEntry.MAX_ENTITY_ID_LENGTH
-            + " AND CHAR_LENGTH(h.entity_id) = " + HistoryEntry.MAX_ENTITY_ID_LENGTH
-            + " AND SUBSTRING(h.entity_id FROM " + (KEPT_OF_LONG_KEY + 1) + " FOR 1) = '#' "
-            + "AND SUBSTRING(h.entity_id FROM 1 FOR " + KEPT_OF_LONG_KEY + ") = SUBSTRING("
-            + KEY_OF_LONGER_TASK_DELIVERABLE + " FROM 1 FOR " + KEPT_OF_LONG_KEY + ")))))";
-
-    private static final String MILESTONE_SPEC_ARMS = "(h.entity = 'SPEC_TASK' AND " + ITEM_PREFIXES_KEY + " AND "
-            + SPEC_WITHOUT_LONGER_OWNER + ") OR (h.entity = 'DELIVERABLE' AND SUBSTRING(h.entity_id FROM 1 FOR 5) = 'spec:' AND "
-            + ROW_IS_DELIVERABLE_OF_REF_SPEC + " AND "
-            + "EXISTS (SELECT 1 FROM spec p WHERE p.id = ref.item_id AND p.project_id = ref.project_id) "
-            + "AND NOT EXISTS (SELECT 1 FROM spec q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(ref.item_id) AND "
-            + ROW_IS_DELIVERABLE_OF_LONGER_SPEC + "))";
-
-    private static final String MILESTONE_TASK_ARMS = "(h.entity = 'DELIVERABLE' AND SUBSTRING(h.entity_id FROM 1 FOR 5) = 'task:' AND "
-            + ROW_IS_DELIVERABLE_OF_REF_TASK + " AND "
-            + "EXISTS (SELECT 1 FROM task p WHERE p.id = ref.item_id AND p.project_id = ref.project_id) "
-            + "AND NOT EXISTS (SELECT 1 FROM task q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(ref.item_id) AND "
-            + ROW_IS_DELIVERABLE_OF_LONGER_TASK + "))";
-
-    private static final String CRITERION_ROWS = "h.entity = 'CRITERION_LINK'";
-
-    private static final String MILESTONE_CRITERION_UNKEYED_ARMS = "(SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(p.id)) = p.id "
-            + "AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(p.id) + 1 FOR 1) IN ('@', '|') "
-            + "AND NOT EXISTS (SELECT 1 FROM milestone_criterion q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id) "
-            + "AND SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(q.id)) = q.id "
-            + "AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(q.id) + 1 FOR 1) IN ('@', '|')))";
-
-    private static String inMilestone(String kindLiteral, String directEntityLiteral, String arms, String gate,
-            String ownerTable) {
+    /** The rows of the issues of the milestone: their own rows, and the rows that name one of them by the key. */
+    private static String inIssueMilestone() {
         String items = "SELECT 1 FROM milestone_item ref WHERE ref.project_id = :project "
-                + "AND ref.milestone_id = :milestoneId AND ref.item_kind = " + kindLiteral;
-        if (ownerTable == null) {
-            String direct = "(h.entity = " + directEntityLiteral + " AND h.entity_id IN (SELECT ref.item_id FROM "
-                    + "milestone_item ref WHERE ref.project_id = :project AND ref.milestone_id = :milestoneId "
-                    + "AND ref.item_kind = " + kindLiteral + "))";
-            return "(" + direct + " OR (" + gate + " AND EXISTS (" + items + " AND (" + arms + "))))";
-        }
+                + "AND ref.milestone_id = :milestoneId AND ref.item_kind = 'issue'";
+        String direct = "(h.entity = 'ISSUE' AND h.entity_id IN (SELECT ref.item_id FROM milestone_item ref "
+                + "WHERE ref.project_id = :project AND ref.milestone_id = :milestoneId AND ref.item_kind = 'issue'))";
+        return "(" + direct + " OR (" + ISSUE_ROWS + " AND EXISTS (" + items + " AND (" + MILESTONE_ISSUE_ARMS + "))))";
+    }
+
+    /**
+     * The rows of the specs or tasks of the milestone: their own rows, and the {@code rows} that store one of them as their
+     * owner.
+     */
+    private static String inOwnerMilestone(String kindLiteral, String directEntityLiteral, String rows, String ownerTable) {
         String owners = "SELECT ref.item_id FROM milestone_item ref JOIN " + ownerTable
                 + " p ON p.id = ref.item_id AND p.project_id = ref.project_id WHERE ref.project_id = :project "
                 + "AND ref.milestone_id = :milestoneId AND ref.item_kind = " + kindLiteral;
         String direct = "(h.entity = " + directEntityLiteral + " AND h.entity_id IN (" + owners + "))";
-        return "(" + direct + " OR (" + gate + " AND (h.owner_key IN (" + owners + ") OR (h.owner_key IS NULL AND EXISTS ("
-                + items + " AND (" + arms + "))))))";
+        return "(" + direct + " OR (" + rows + " AND h.owner_key IN (" + owners + ")))";
     }
 
+    /** The rows of the criteria of the milestone: their own rows, and the link rows that store one of them as their owner. */
     private static String inCriterionMilestone() {
         String ids = "SELECT c.id FROM milestone_criterion c WHERE c.project_id = :project AND c.milestone_id = :milestoneId";
-        String direct = "(h.entity = 'CRITERION' AND h.entity_id IN (" + ids + "))";
-        String unkeyed = "EXISTS (SELECT 1 FROM milestone_criterion p WHERE p.project_id = :project "
-                + "AND p.milestone_id = :milestoneId AND " + MILESTONE_CRITERION_UNKEYED_ARMS + ")";
-        return "(" + direct + " OR (" + CRITERION_ROWS + " AND (h.owner_key IN (" + ids
-                + ") OR (h.owner_key IS NULL AND " + unkeyed + "))))";
+        return "((h.entity = 'CRITERION' AND h.entity_id IN (" + ids + ")) OR (h.entity = 'CRITERION_LINK' "
+                + "AND h.owner_key IN (" + ids + ")))";
     }
 
-    /** The rows of an issue that are read by the key (issue rows store no owner for the milestone filter). */
+    /** The rows of an issue: the milestone filter reads the issue from the key by the fixed syntax of its id. */
     private static final String ISSUE_ROWS = "h.entity IN ('ISSUE_CASE', 'ISSUE_TASK', 'ISSUE_RELATION', 'ISSUE_SPEC', "
             + "'DELIVERABLE')";
     /** The rows that store a spec as their owner: its links to tasks and its deliverables. */
@@ -543,21 +350,6 @@ public class HistoryQueryRepository {
             + "AND SUBSTRING(h.entity_id FROM 1 FOR 5) = 'spec:'))";
     /** The rows that store a task as their owner: its deliverables. */
     private static final String TASK_ROWS = "(h.entity = 'DELIVERABLE' AND SUBSTRING(h.entity_id FROM 1 FOR 5) = 'task:')";
-
-    private static final String MILESTONE_OWNER_OF_ISSUE = "(ref.item_kind = 'issue' AND ((h.entity = 'ISSUE' "
-            + "AND h.entity_id = ref.item_id) OR " + MILESTONE_ISSUE_ARMS + "))";
-    private static final String MILESTONE_OWNER_OF_SPEC = "(ref.item_kind = 'spec' AND ((h.entity = 'SPEC' "
-            + "AND h.entity_id = ref.item_id) OR (h.owner_key IS NULL AND (" + MILESTONE_SPEC_ARMS + "))"
-            + " OR (" + SPEC_ROWS + " AND h.owner_key = ref.item_id AND EXISTS "
-            + "(SELECT 1 FROM spec p WHERE p.id = ref.item_id AND p.project_id = ref.project_id))))";
-    private static final String MILESTONE_OWNER_OF_TASK = "(ref.item_kind = 'task' AND ((h.entity = 'TASK' "
-            + "AND h.entity_id = ref.item_id) OR (h.owner_key IS NULL AND (" + MILESTONE_TASK_ARMS + "))"
-            + " OR (" + TASK_ROWS + " AND h.owner_key = ref.item_id AND EXISTS "
-            + "(SELECT 1 FROM task p WHERE p.id = ref.item_id AND p.project_id = ref.project_id))))";
-
-    /** The history row belongs to a linkable item of the row {@code ref} of milestone_item. */
-    private static final String MILESTONE_OWNER = "(" + MILESTONE_OWNER_OF_ISSUE + " OR " + MILESTONE_OWNER_OF_SPEC
-            + " OR " + MILESTONE_OWNER_OF_TASK + ")";
 
     /** The rows of an architecture decision record of the milestone: its own rows and the rows of its links (by their owner). */
     private static final String IN_ADR_MILESTONE = "((h.entity = 'ADR' AND h.entity_id IN (SELECT ref.item_id FROM "
@@ -593,27 +385,14 @@ public class HistoryQueryRepository {
      * row of its test cases.
      */
     static final String IN_MILESTONE = "("
-            + inMilestone("'issue'", "'ISSUE'", MILESTONE_ISSUE_ARMS, ISSUE_ROWS, null) + " OR "
-            + inMilestone("'spec'", "'SPEC'", MILESTONE_SPEC_ARMS, SPEC_ROWS, "spec") + " OR "
-            + inMilestone("'task'", "'TASK'", MILESTONE_TASK_ARMS, TASK_ROWS, "task") + " OR "
+            + inIssueMilestone() + " OR "
+            + inOwnerMilestone("'spec'", "'SPEC'", SPEC_ROWS, "spec") + " OR "
+            + inOwnerMilestone("'task'", "'TASK'", TASK_ROWS, "task") + " OR "
             + inCriterionMilestone() + " OR "
             + "(h.entity = 'MILESTONE' AND h.project_id = :project AND h.entity_id = :milestoneId) OR "
             + IN_ADR_MILESTONE + " OR "
             + IN_TEST_MILESTONE
             + ")";
-
-    /** Compile-time constant statement resolving milestones for unkeyed history rows backed by {@code milestone_item}. */
-    static final String MILESTONES = "SELECT DISTINCT h.id, m.name FROM history h "
-            + "JOIN milestone_item ref ON " + MILESTONE_OWNER
-            + " JOIN milestone m ON m.project_id = ref.project_id AND m.id = ref.milestone_id"
-            + " WHERE h.id IN (:ids) ORDER BY h.id, m.name";
-
-    /** Compile-time constant statement resolving milestones for unkeyed {@code CRITERION_LINK} history rows. */
-    static final String CRITERION_MILESTONES = "SELECT DISTINCT h.id, m.name FROM history h "
-            + "JOIN milestone_criterion p ON h.owner_key IS NULL AND " + CRITERION_ROWS
-            + " AND " + MILESTONE_CRITERION_UNKEYED_ARMS
-            + " JOIN milestone m ON m.id = p.milestone_id"
-            + " WHERE h.id IN (:ids) ORDER BY h.id, m.name";
 
     /**
      * Resolved project IDs and assigned milestone names for a page of history rows, keyed by {@code history.id}.
@@ -626,58 +405,6 @@ public class HistoryQueryRepository {
 
     private record OwnerTarget(HistoryEntity kind, String itemId) {}
 
-    private static final String CHILD_OF_P = "(SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(p.id)) = p.id "
-            + "AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(p.id) + 1 FOR 1) IN ('@', '|'))";
-    private static final String CHILD_OF_Q = "(SUBSTRING(h.entity_id FROM 1 FOR CHAR_LENGTH(q.id)) = q.id "
-            + "AND SUBSTRING(h.entity_id FROM CHAR_LENGTH(q.id) + 1 FOR 1) IN ('@', '|'))";
-    private static final String KEY_OF_P_SPEC_DELIVERABLE =
-            "('spec:' || p.id || '@' || dvp.kind || ':' || dvp.deliverable_ref)";
-    private static final String KEY_OF_P_TASK_DELIVERABLE =
-            "('task:' || p.id || '@' || dvp.kind || ':' || dvp.deliverable_ref)";
-    private static final String ROW_IS_DELIVERABLE_OF_P_SPEC =
-            "(SUBSTRING(h.entity_id FROM 6 FOR CHAR_LENGTH(p.id)) = p.id "
-            + "AND SUBSTRING(h.entity_id FROM 6 + CHAR_LENGTH(p.id) FOR 1) = '@' "
-            + "AND EXISTS (SELECT 1 FROM deliverable dvp WHERE dvp.target_entity = 'SPEC' "
-            + "AND dvp.target_id = p.id AND (h.entity_id = " + KEY_OF_P_SPEC_DELIVERABLE
-            + " OR (CHAR_LENGTH(" + KEY_OF_P_SPEC_DELIVERABLE + ") > " + HistoryEntry.MAX_ENTITY_ID_LENGTH
-            + " AND CHAR_LENGTH(h.entity_id) = " + HistoryEntry.MAX_ENTITY_ID_LENGTH
-            + " AND SUBSTRING(h.entity_id FROM " + (KEPT_OF_LONG_KEY + 1) + " FOR 1) = '#' "
-            + "AND SUBSTRING(h.entity_id FROM 1 FOR " + KEPT_OF_LONG_KEY + ") = SUBSTRING("
-            + KEY_OF_P_SPEC_DELIVERABLE + " FROM 1 FOR " + KEPT_OF_LONG_KEY + ")))))";
-    private static final String ROW_IS_DELIVERABLE_OF_P_TASK =
-            "(SUBSTRING(h.entity_id FROM 6 FOR CHAR_LENGTH(p.id)) = p.id "
-            + "AND SUBSTRING(h.entity_id FROM 6 + CHAR_LENGTH(p.id) FOR 1) = '@' "
-            + "AND EXISTS (SELECT 1 FROM deliverable dvp WHERE dvp.target_entity = 'TASK' "
-            + "AND dvp.target_id = p.id AND (h.entity_id = " + KEY_OF_P_TASK_DELIVERABLE
-            + " OR (CHAR_LENGTH(" + KEY_OF_P_TASK_DELIVERABLE + ") > " + HistoryEntry.MAX_ENTITY_ID_LENGTH
-            + " AND CHAR_LENGTH(h.entity_id) = " + HistoryEntry.MAX_ENTITY_ID_LENGTH
-            + " AND SUBSTRING(h.entity_id FROM " + (KEPT_OF_LONG_KEY + 1) + " FOR 1) = '#' "
-            + "AND SUBSTRING(h.entity_id FROM 1 FOR " + KEPT_OF_LONG_KEY + ") = SUBSTRING("
-            + KEY_OF_P_TASK_DELIVERABLE + " FROM 1 FOR " + KEPT_OF_LONG_KEY + ")))))";
-    private static final String UNKEYED_SPEC_TASK_PROJECT = "SELECT p.project_id FROM spec p WHERE "
-            + CHILD_OF_P + " AND NOT EXISTS (SELECT 1 FROM spec q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id) AND "
-            + CHILD_OF_Q + ")";
-    private static final String UNKEYED_CRITERION_LINK_PROJECT = "SELECT p.project_id FROM milestone_criterion p WHERE "
-            + CHILD_OF_P
-            + " AND NOT EXISTS (SELECT 1 FROM milestone_criterion q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id) AND "
-            + CHILD_OF_Q + ")";
-    private static final String UNKEYED_DELIVERABLE_SPEC_PROJECT = "SELECT p.project_id FROM spec p WHERE "
-            + ROW_IS_DELIVERABLE_OF_P_SPEC
-            + " AND NOT EXISTS (SELECT 1 FROM spec q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id) AND "
-            + ROW_IS_DELIVERABLE_OF_LONGER_SPEC + ")";
-    private static final String UNKEYED_DELIVERABLE_TASK_PROJECT = "SELECT p.project_id FROM task p WHERE "
-            + ROW_IS_DELIVERABLE_OF_P_TASK
-            + " AND NOT EXISTS (SELECT 1 FROM task q WHERE CHAR_LENGTH(q.id) > CHAR_LENGTH(p.id) AND "
-            + ROW_IS_DELIVERABLE_OF_LONGER_TASK + ")";
-    static final String UNKEYED_PROJECTS = "SELECT h.id, CASE "
-            + "WHEN h.entity = 'SPEC_TASK' THEN (" + UNKEYED_SPEC_TASK_PROJECT + ") "
-            + "WHEN h.entity = 'CRITERION_LINK' THEN (" + UNKEYED_CRITERION_LINK_PROJECT + ") "
-            + "WHEN h.entity = 'DELIVERABLE' AND SUBSTRING(h.entity_id FROM 1 FOR 5) = 'spec:' THEN ("
-            + UNKEYED_DELIVERABLE_SPEC_PROJECT + ") "
-            + "WHEN h.entity = 'DELIVERABLE' AND SUBSTRING(h.entity_id FROM 1 FOR 5) = 'task:' THEN ("
-            + UNKEYED_DELIVERABLE_TASK_PROJECT + ") "
-            + "END AS project_id FROM history h WHERE h.id IN (:ids)";
-
     /** Current milestones of a page of history targets, including the owners of related records. */
     public Map<Long, List<String>> milestones(List<Long> historyIds) {
         return pageMeta(historyIds).milestones();
@@ -685,7 +412,8 @@ public class HistoryQueryRepository {
 
     /**
      * Resolves both the owning project ID and current milestones for a page of history rows via indexed primary-key and
-     * {@code ix_ms_item_by_item} batch lookups, falling back to prefix SQL only for rows without {@code owner_key}.
+     * {@code ix_ms_item_by_item} batch lookups of the entity each row is about. A spec_task, criterion_link or spec or task
+     * deliverable row without {@code owner_key} is about no entity (its key does not name one), so it has neither.
      */
     public PageMeta pageMeta(List<Long> historyIds) {
         if (historyIds == null || historyIds.isEmpty()) {
@@ -697,7 +425,6 @@ public class HistoryQueryRepository {
         }
         Map<HistoryMetaRow, OwnerTarget> directTargets = new HashMap<>();
         Map<HistoryEntity, Set<String>> idsByKind = new EnumMap<>(HistoryEntity.class);
-        List<Long> unkeyedIds = new ArrayList<>();
         Map<Long, String> milestoneRows = new HashMap<>();
         Map<Long, String> verificationRows = new HashMap<>();
         Map<Long, String> projects = new HashMap<>();
@@ -713,8 +440,6 @@ public class HistoryQueryRepository {
                     } else {
                         verificationRows.put(row.id(), row.entityId());
                     }
-                } else if (needsUnkeyedOwnerFallback(row)) {
-                    unkeyedIds.add(row.id());
                 }
             } else {
                 directTargets.put(row, target);
@@ -722,7 +447,6 @@ public class HistoryQueryRepository {
             }
         }
         resolveDirectMeta(directTargets, idsByKind, projects, milestones);
-        resolveUnkeyedMeta(unkeyedIds, projects, milestones);
         resolveMilestoneMeta(milestoneRows, projects, milestones);
         resolveVerificationMeta(verificationRows, projects);
         return new PageMeta(Map.copyOf(projects), milestones.entrySet().stream()
@@ -816,35 +540,6 @@ public class HistoryQueryRepository {
             if (rowMilestones != null && !rowMilestones.isEmpty()) {
                 milestonesOut.put(row.id(), rowMilestones);
             }
-        }
-    }
-
-    private void resolveUnkeyedMeta(List<Long> unkeyedIds, Map<Long, String> projectsOut,
-            Map<Long, List<String>> milestonesOut) {
-        if (unkeyedIds.isEmpty()) {
-            return;
-        }
-        for (List<Long> chunk : InLists.chunks(unkeyedIds)) {
-            jdbc.sql(UNKEYED_PROJECTS).param("ids", chunk)
-                    .query((rs, n) -> Map.entry(rs.getLong(1), Objects.requireNonNullElse(rs.getString(2), "")))
-                    .list().forEach(e -> {
-                        if (!e.getValue().isEmpty()) {
-                            projectsOut.put(e.getKey(), e.getValue());
-                        }
-                    });
-            jdbc.sql(MILESTONES).param("ids", chunk)
-                    .query((rs, n) -> Map.entry(rs.getLong(1), rs.getString(2)))
-                    .list().forEach(e -> appendUniqueName(milestonesOut, e.getKey(), e.getValue()));
-            jdbc.sql(CRITERION_MILESTONES).param("ids", chunk)
-                    .query((rs, n) -> Map.entry(rs.getLong(1), rs.getString(2)))
-                    .list().forEach(e -> appendUniqueName(milestonesOut, e.getKey(), e.getValue()));
-        }
-    }
-
-    private static void appendUniqueName(Map<Long, List<String>> target, long id, String name) {
-        List<String> names = target.computeIfAbsent(id, ignored -> new ArrayList<>());
-        if (!names.contains(name)) {
-            names.add(name);
         }
     }
 
@@ -950,17 +645,6 @@ public class HistoryQueryRepository {
 
     private static OwnerTarget issueTarget(String issueId) {
         return issueId.isEmpty() ? null : new OwnerTarget(HistoryEntity.ISSUE, issueId);
-    }
-
-    private static boolean needsUnkeyedOwnerFallback(HistoryMetaRow row) {
-        if (row.ownerKey() != null) {
-            return false;
-        }
-        return switch (row.entity()) {
-            case SPEC_TASK, CRITERION_LINK -> true;
-            case DELIVERABLE -> row.entityId().startsWith("spec:") || row.entityId().startsWith("task:");
-            default -> false;
-        };
     }
 
     private static String beforeFirstSeparatorText(String key) {
@@ -1075,7 +759,7 @@ public class HistoryQueryRepository {
         if (milestoneId != null && filter.project() == null) {
             throw new IllegalArgumentException("milestone filter requires a project");
         }
-        if (isEmptyScope(filter)) {
+        if (ProjectScope.excludesAll(filter.project(), filter.allowedProjects())) {
             return new KeysetPage<>(List.of(), false);
         }
         StringBuilder sql = new StringBuilder("SELECT h.id, h.occurred_at ");
@@ -1093,20 +777,13 @@ public class HistoryQueryRepository {
         }
         String limitedSql = sqlBuilder.applyLimit(sql.toString(), ":row_count");
         int limit = maxRows.value() + 1;
-        if (filter.project() == null && filter.allowedProjects() != null) {
-            List<String> allowedIds = filter.allowedProjects().stream().map(ProjectId::value).sorted().toList();
-            int occurrences = Math.max(1, countOccurrences(limitedSql, ":allowedProjects"));
-            List<List<String>> chunks = InLists.chunks(allowedIds, occurrences);
-            if (chunks.size() == 1) {
-                return KeysetPage.of(fetchPositions(limitedSql, limit, filter, dates, after, milestoneId, chunks.getFirst()),
-                        maxRows.value());
-            }
-            List<Position> merged = new ArrayList<>();
-            for (List<String> chunk : chunks) {
-                merged.addAll(fetchPositions(limitedSql, limit, filter, dates, after, milestoneId, chunk));
-            }
-            merged.sort(positionOrder(dates));
-            return KeysetPage.of(merged.size() > limit ? merged.subList(0, limit) : merged, maxRows.value());
+        if (ProjectScope.spansAllowed(filter.project(), filter.allowedProjects())) {
+            // across the allowed projects there is no project, and a milestone filter needs one (refused above)
+            List<List<String>> chunks = ProjectScope.chunks(filter.allowedProjects(), ProjectId::value,
+                    Math.max(1, countOccurrences(limitedSql, ":allowedProjects")));
+            return KeysetPage.of(InLists.firstRows(chunks,
+                    chunk -> fetchPositions(limitedSql, limit, filter, dates, after, null, chunk),
+                    positionOrder(dates), limit), maxRows.value());
         }
         return KeysetPage.of(fetchPositions(limitedSql, limit, filter, dates, after, milestoneId, null), maxRows.value());
     }
@@ -1134,28 +811,19 @@ public class HistoryQueryRepository {
         if (milestoneId != null && filter.project() == null) {
             throw new IllegalArgumentException("milestone filter requires a project");
         }
-        if (isEmptyScope(filter)) {
+        if (ProjectScope.excludesAll(filter.project(), filter.allowedProjects())) {
             return 0L;
         }
         StringBuilder sql = new StringBuilder("SELECT COUNT(*) ");
         appendMatching(sql, filter, dates, milestoneId);
         String countSql = sql.toString();
-        if (filter.project() == null && filter.allowedProjects() != null) {
-            List<String> allowedIds = filter.allowedProjects().stream().map(ProjectId::value).sorted().toList();
-            int occurrences = Math.max(1, countOccurrences(countSql, ":allowedProjects"));
-            long total = 0L;
-            for (List<String> chunk : InLists.chunks(allowedIds, occurrences)) {
-                total += bindMatching(jdbc.sql(countSql), filter, dates, milestoneId, chunk).query(Long.class).single();
-            }
-            return total;
+        if (ProjectScope.spansAllowed(filter.project(), filter.allowedProjects())) {
+            // across the allowed projects there is no project, and a milestone filter needs one (refused above)
+            return InLists.sum(ProjectScope.chunks(filter.allowedProjects(), ProjectId::value,
+                    Math.max(1, countOccurrences(countSql, ":allowedProjects"))),
+                    chunk -> bindMatching(jdbc.sql(countSql), filter, dates, null, chunk).query(Long.class).single());
         }
         return bindMatching(jdbc.sql(countSql), filter, dates, milestoneId, null).query(Long.class).single();
-    }
-
-    private static boolean isEmptyScope(Filter filter) {
-        return filter.allowedProjects() != null
-                && (filter.allowedProjects().isEmpty()
-                        || (filter.project() != null && !filter.allowedProjects().contains(filter.project())));
     }
 
     /** Whether any row in {@code history} still has {@code project_id IS NULL} (pre-V30 or unresolved pre-existing rows). */
@@ -1389,12 +1057,11 @@ public class HistoryQueryRepository {
         }
         List<ActorId> authors = new ArrayList<>();
         for (List<String> chunk : InLists.chunks(entityIds)) {
-            jdbc.sql("SELECT DISTINCT author_id FROM history WHERE entity = :entity AND entity_id IN (:entityIds)")
+            authors.addAll(jdbc.sql("SELECT DISTINCT author_id FROM history WHERE entity = :entity AND entity_id IN (:entityIds)")
                     .param("entity", entity.name())
                     .param("entityIds", chunk)
                     .query((rs, n) -> ActorId.ofStored(rs.getString("author_id")))
-                    .list()
-                    .forEach(authors::add);
+                    .list());
         }
         return List.copyOf(authors);
     }

@@ -11,6 +11,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -74,7 +75,7 @@ class OidcReauthSupportBoundaryTest {
         pendingSession.setAttribute(ReauthSession.OIDC_PENDING_ATTR, Boolean.TRUE);
         normalReq.setSession(pendingSession);
         OAuth2AuthorizationRequest stepUpResolved = resolver.resolve(normalReq, "corp");
-        assertThat(stepUpResolved.getAdditionalParameters()).containsEntry("max_age", "0").containsEntry("prompt", "login");
+        assertThat(Objects.requireNonNull(stepUpResolved).getAdditionalParameters()).containsEntry("max_age", "0").containsEntry("prompt", "login");
     }
 
     @Test
@@ -156,19 +157,11 @@ class OidcReauthSupportBoundaryTest {
     }
 
     @Test
-    @DisplayName("hasFreshAuthTime rejects null auth, non-OIDC principal, null ID token, future clock-skew auth_time, and enforces startedAt floor")
+    @DisplayName("hasFreshAuthTime rejects a non-OIDC principal and a future clock-skew auth_time, and enforces the startedAt floor")
     void hasFreshAuthTimeBoundaries() {
-        assertThat(OidcReauthSupport.hasFreshAuthTime(null, NOW, NOW)).isFalse();
         Authentication nonOidc = mock(Authentication.class);
         when(nonOidc.getPrincipal()).thenReturn("plain-user");
         assertThat(OidcReauthSupport.hasFreshAuthTime(nonOidc, NOW, NOW)).isFalse();
-
-        org.springframework.security.oauth2.core.oidc.user.OidcUser nullTokenUser =
-                mock(org.springframework.security.oauth2.core.oidc.user.OidcUser.class);
-        when(nullTokenUser.getIdToken()).thenReturn(null);
-        Authentication nullIdTokenAuth = mock(Authentication.class);
-        when(nullIdTokenAuth.getPrincipal()).thenReturn(nullTokenUser);
-        assertThat(OidcReauthSupport.hasFreshAuthTime(nullIdTokenAuth, NOW, NOW)).isFalse();
 
         OidcIdToken futureToken = new OidcIdToken("tok", NOW, NOW.plusSeconds(300),
                 Map.of("iss", "https://idp.example", "sub", "alice", "auth_time", NOW.plusSeconds(120)));

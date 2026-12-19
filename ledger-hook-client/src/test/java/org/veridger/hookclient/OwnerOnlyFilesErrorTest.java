@@ -4,6 +4,7 @@ package org.veridger.hookclient;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.fail;
 
 import java.io.IOException;
 import java.net.URI;
@@ -42,6 +43,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -90,7 +92,7 @@ class OwnerOnlyFilesErrorTest {
         FaultFileSystem fs = new FaultFileSystem(FileSystems.getDefault(), faults);
         OwnerOnlyFiles ownerFiles = new OwnerOnlyFiles(new FileProtection.Unprotected());
 
-        ownerFiles.createIfMissing(fs.wrap(realTarget));
+        assertThat(ownerFiles.createIfMissing(fs.wrap(realTarget))).as("the other process made it").isFalse();
         assertThat(realTarget).isRegularFile();
     }
 
@@ -129,8 +131,8 @@ class OwnerOnlyFilesErrorTest {
     @Test
     @DisplayName("openLockFile closes and deletes the created channel when protection verification fails, recording suppressed close and delete failures")
     void openLockFileClosesAndDeletesWhenSettleFails() throws IOException {
-        OwnerOnlyFiles hostProtection = OwnerOnlyFiles.forFileSystem(
-                FileSystems.getDefault(), ProcessAccount.name().orElse(""));
+        OwnerOnlyFiles hostProtection = OwnerOnlyFiles.forFolder(
+                root, ProcessAccount.name().orElse(""));
         if (hostProtection.protection() instanceof FileProtection.Unprotected) {
             return;
         }
@@ -141,7 +143,7 @@ class OwnerOnlyFilesErrorTest {
         cleanCloseFaults.redirectChannelTo = backingOne;
         FaultFileSystem fsOne = new FaultFileSystem(FileSystems.getDefault(), cleanCloseFaults);
 
-        assertThatThrownBy(() -> hostProtection.openLockFile(fsOne.wrap(phantomOne)))
+        assertThatThrownBy(() -> openAndClose(hostProtection, fsOne.wrap(phantomOne)))
                 .isInstanceOf(NoSuchFileException.class)
                 .satisfies(failure -> assertThat(failure.getSuppressed()).isEmpty());
         assertThat(cleanCloseFaults.channelClosed).isTrue();
@@ -155,13 +157,20 @@ class OwnerOnlyFilesErrorTest {
         failingCleanupFaults.failDelete = true;
         FaultFileSystem fsTwo = new FaultFileSystem(FileSystems.getDefault(), failingCleanupFaults);
 
-        assertThatThrownBy(() -> hostProtection.openLockFile(fsTwo.wrap(phantomTwo)))
+        assertThatThrownBy(() -> openAndClose(hostProtection, fsTwo.wrap(phantomTwo)))
                 .isInstanceOf(NoSuchFileException.class)
                 .satisfies(failure -> {
                     assertThat(failure.getSuppressed()).hasSize(2);
                     assertThat(failure.getSuppressed()[0]).hasMessageContaining("simulated close failure");
                     assertThat(failure.getSuppressed()[1]).hasMessageContaining("simulated delete failure");
                 });
+    }
+
+    /** Opens the lock file and closes it again; the cases expect the open to fail, so a lock file that opens fails them. */
+    private static void openAndClose(OwnerOnlyFiles files, Path lockFile) throws IOException {
+        try (FileChannel _ = files.openLockFile(lockFile)) {
+            fail("the lock file %s opened", lockFile);
+        }
     }
 
     static final class FaultConfig {
@@ -172,10 +181,11 @@ class OwnerOnlyFilesErrorTest {
         boolean failChannelClose;
         boolean failDelete;
         boolean simulateConcurrentMoveRace;
-        Path redirectChannelTo;
-        Predicate<Path> reportSymbolicLink = p -> false;
-        Predicate<Path> reportOther = p -> false;
-        Predicate<Path> reportMissingOnReadAttributes = p -> false;
+        /** The file a new channel opens instead of the asked one; none opens the asked file. */
+        @Nullable Path redirectChannelTo;
+        Predicate<Path> reportSymbolicLink = _ -> false;
+        Predicate<Path> reportOther = _ -> false;
+        Predicate<Path> reportMissingOnReadAttributes = _ -> false;
         final AtomicBoolean channelClosed = new AtomicBoolean();
     }
 
@@ -189,7 +199,7 @@ class OwnerOnlyFilesErrorTest {
         }
 
         Path wrap(Path realPath) {
-            return realPath == null ? null : new FaultPath(this, realPath);
+            return new FaultPath(this, realPath);
         }
 
         @Override
@@ -296,7 +306,8 @@ class OwnerOnlyFilesErrorTest {
                 Files.writeString(real, "", StandardCharsets.UTF_8);
                 throw new FileAlreadyExistsException(real.toString());
             }
-            Path openTarget = faults.redirectChannelTo != null ? faults.redirectChannelTo : real;
+            Path redirect = faults.redirectChannelTo;
+            Path openTarget = redirect != null ? redirect : real;
             FileChannel inner = delegate.newFileChannel(openTarget, options, attrs);
             return new FaultFileChannel(inner, faults);
         }
@@ -310,29 +321,8 @@ class OwnerOnlyFilesErrorTest {
         @Override
         public DirectoryStream<Path> newDirectoryStream(Path dir, DirectoryStream.Filter<? super Path> filter)
                 throws IOException {
-            DirectoryStream<Path> inner = delegate.newDirectoryStream(unwrap(dir), entry -> filter.accept(fs.wrap(entry)));
-            return new DirectoryStream<>() {
-                @Override
-                public Iterator<Path> iterator() {
-                    Iterator<Path> it = inner.iterator();
-                    return new Iterator<>() {
-                        @Override
-                        public boolean hasNext() {
-                            return it.hasNext();
-                        }
-
-                        @Override
-                        public Path next() {
-                            return fs.wrap(it.next());
-                        }
-                    };
-                }
-
-                @Override
-                public void close() throws IOException {
-                    inner.close();
-                }
-            };
+            return new FaultDirectoryStream(
+                    delegate.newDirectoryStream(unwrap(dir), entry -> filter.accept(fs.wrap(entry))), fs);
         }
 
         @Override
@@ -483,14 +473,31 @@ class OwnerOnlyFilesErrorTest {
         }
     }
 
-    private static final class FaultPath implements Path {
-        private final FaultFileSystem fs;
-        private final Path delegate;
+    /** The entries of a real directory as paths of the fault file system; closing it closes the real stream. */
+    private record FaultDirectoryStream(DirectoryStream<Path> inner, FaultFileSystem fs) implements DirectoryStream<Path> {
+        @Override
+        public Iterator<Path> iterator() {
+            Iterator<Path> it = inner.iterator();
+            return new Iterator<>() {
+                @Override
+                public boolean hasNext() {
+                    return it.hasNext();
+                }
 
-        FaultPath(FaultFileSystem fs, Path delegate) {
-            this.fs = fs;
-            this.delegate = delegate;
+                @Override
+                public Path next() {
+                    return fs.wrap(it.next());
+                }
+            };
         }
+
+        @Override
+        public void close() throws IOException {
+            inner.close();
+        }
+    }
+
+    private record FaultPath(FaultFileSystem fs, Path delegate) implements Path {
 
         private static Path unwrap(Path other) {
             return other instanceof FaultPath fp ? fp.delegate : other;
@@ -589,7 +596,8 @@ class OwnerOnlyFilesErrorTest {
 
         @Override
         public boolean equals(Object other) {
-            return other instanceof FaultPath fp && fs == fp.fs && delegate.equals(fp.delegate);
+            return other instanceof FaultPath(FaultFileSystem thatFs, Path thatDelegate) && fs == thatFs
+                    && delegate.equals(thatDelegate);
         }
 
         @Override

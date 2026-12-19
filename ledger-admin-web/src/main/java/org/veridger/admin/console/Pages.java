@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
+import org.jspecify.annotations.Nullable;
 import org.veridger.admin.web.AdminHttpExceptionAdvice;
 import org.veridger.application.admin.FailurePage;
 import org.veridger.application.admin.PageModel;
@@ -76,7 +77,7 @@ public class Pages {
      * As {@link #failure(HttpServletRequest, String, Map)} for a screen whose page {@code present} completes with what the
      * console adds to it.
      */
-    public FailurePage<PageModel> failure(HttpServletRequest request, String view, Map<String, String> inputs,
+    public FailurePage<PageModel> failure(HttpServletRequest request, String view, @Nullable Map<String, String> inputs,
             UnaryOperator<PageModel> present) {
         return failure(request, view, inputs, NO_PENDING_FAILURE, present);
     }
@@ -92,7 +93,7 @@ public class Pages {
         return failure(request, view, inputs, NO_PENDING_FAILURE, present);
     }
 
-    private <T> FailurePage<T> failure(HttpServletRequest request, String view, Map<String, String> inputs,
+    private <T> FailurePage<T> failure(HttpServletRequest request, String view, @Nullable Map<String, String> inputs,
             Runnable pending, Function<T, PageModel> present) {
         return page -> {
             Supplier<Map<String, Object>> model = () -> {

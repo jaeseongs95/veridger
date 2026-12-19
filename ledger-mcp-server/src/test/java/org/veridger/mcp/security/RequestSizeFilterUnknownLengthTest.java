@@ -3,16 +3,13 @@
 package org.veridger.mcp.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import jakarta.servlet.FilterChain;
-import jakarta.servlet.http.HttpServletRequest;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
@@ -25,6 +22,7 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.util.unit.DataSize;
 import org.springframework.web.servlet.HandlerExceptionResolver;
+import org.veridger.mcp.support.TestMcpProperties;
 
 /**
  * RequestSizeFilter enforces maxRequestSize on unknown-length bodies even without Transfer-Encoding (e.g. HTTP/2).
@@ -34,7 +32,7 @@ class RequestSizeFilterUnknownLengthTest {
     @Test
     @DisplayName("unknown Content-Length without Transfer-Encoding exceeding maxBytes is refused with RequestTooLargeException")
     void unknownLengthWithoutTransferEncodingRefused() throws Exception {
-        LedgerMcpProperties props = new LedgerMcpProperties("0123456789abcdef", List.of("127.0.0.1"), List.of(),
+        LedgerMcpProperties props = TestMcpProperties.of("0123456789abcdef", List.of("127.0.0.1"), List.of(),
                 DataSize.ofBytes(16), Duration.ofSeconds(5));
         AtomicReference<Exception> resolved = new AtomicReference<>();
         HandlerExceptionResolver resolver = (req, res, handler, ex) -> {
@@ -61,7 +59,7 @@ class RequestSizeFilterUnknownLengthTest {
     @Test
     @DisplayName("RequestSizeFilter scales default 1 MiB ceiling when attachment manifest limit exceeds 1024 KiB")
     void scalesDefaultLimitForLargeManifestPolicy() throws Exception {
-        LedgerMcpProperties props = new LedgerMcpProperties("0123456789abcdef", List.of("127.0.0.1"), List.of(),
+        LedgerMcpProperties props = TestMcpProperties.of("0123456789abcdef", List.of("127.0.0.1"), List.of(),
                 DataSize.ofMegabytes(1), Duration.ofSeconds(5));
         AtomicReference<Exception> resolved = new AtomicReference<>();
         HandlerExceptionResolver resolver = (req, res, handler, ex) -> {
@@ -97,41 +95,18 @@ class RequestSizeFilterUnknownLengthTest {
     }
 
     @Test
-    @DisplayName("BufferedBodyRequest exposes buffered application/x-www-form-urlencoded parameters and content length after unknown-length buffering")
-    void bufferedFormRequestExposesParametersAndContentLength() throws Exception {
-        LedgerMcpProperties props = new LedgerMcpProperties("0123456789abcdef", List.of("127.0.0.1"), List.of(),
-                DataSize.ofKilobytes(4), Duration.ofSeconds(5));
-        RequestSizeFilter filter = new RequestSizeFilter(props, (req, res, handler, ex) -> null);
+    @DisplayName("RequestSizeFilter refuses a limit of 2 GiB or more when it is made instead of failing a request without a length")
+    void refusesALimitItCannotEnforce() {
+        HandlerExceptionResolver resolver = (req, res, handler, ex) -> null;
+        ObjectProvider<AttachmentUploadPolicy> noAttachments =
+                new StaticListableBeanFactory().getBeanProvider(AttachmentUploadPolicy.class);
+        for (DataSize tooLarge : List.of(DataSize.ofGigabytes(2), DataSize.ofGigabytes(3), DataSize.ofBytes(Integer.MAX_VALUE))) {
+            LedgerMcpProperties props = TestMcpProperties.of("0123456789abcdef", List.of("127.0.0.1"), List.of(), tooLarge,
+                    Duration.ofSeconds(5));
 
-        byte[] formBytes = "grant_type=authorization_code&scope=mcp%3Atools+offline_access&flag&dup=a&dup=b&"
-                .getBytes(StandardCharsets.UTF_8);
-        MockHttpServletRequest formReq = unknownLengthRequest(formBytes);
-        formReq.setContentType("application/x-www-form-urlencoded; charset=UTF-8");
-        AtomicReference<HttpServletRequest> seen = new AtomicReference<>();
-        filter.doFilter(formReq, new MockHttpServletResponse(), (req, res) -> seen.set((HttpServletRequest) req));
-
-        HttpServletRequest wrapped = seen.get();
-        assertThat(wrapped).isNotNull();
-        assertThat(wrapped.getContentLength()).isEqualTo(formBytes.length);
-        assertThat(wrapped.getContentLengthLong()).isEqualTo(formBytes.length);
-        assertThat(wrapped.getParameter("grant_type")).isEqualTo("authorization_code");
-        assertThat(wrapped.getParameter("scope")).isEqualTo("mcp:tools offline_access");
-        assertThat(wrapped.getParameter("flag")).isEmpty();
-        assertThat(wrapped.getParameterValues("dup")).containsExactly("a", "b");
-        assertThat(wrapped.getParameter("missing")).isNull();
-        assertThat(wrapped.getParameterValues("missing")).isNull();
-        assertThat(Collections.list(wrapped.getParameterNames()))
-                .containsExactly("grant_type", "scope", "flag", "dup");
-        Map<String, String[]> map = wrapped.getParameterMap();
-        assertThat(map).containsKeys("grant_type", "scope", "flag", "dup");
-
-        MockHttpServletRequest jsonReq = unknownLengthRequest("{\"k\":\"v\"}".getBytes(StandardCharsets.UTF_8));
-        jsonReq.setContentType("application/json");
-        jsonReq.addParameter("q", "1");
-        AtomicReference<HttpServletRequest> seenJson = new AtomicReference<>();
-        filter.doFilter(jsonReq, new MockHttpServletResponse(), (req, res) -> seenJson.set((HttpServletRequest) req));
-        assertThat(seenJson.get().getParameter("q")).isEqualTo("1");
-        assertThat(seenJson.get().getParameter("k")).isNull();
+            assertThatThrownBy(() -> new RequestSizeFilter(props, resolver, noAttachments))
+                    .as("%s", tooLarge).isInstanceOf(IllegalArgumentException.class);
+        }
     }
 
     private static MockHttpServletRequest unknownLengthRequest(byte[] body) {

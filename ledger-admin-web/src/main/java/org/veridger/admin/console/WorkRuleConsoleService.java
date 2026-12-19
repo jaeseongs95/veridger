@@ -6,9 +6,14 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
+import org.veridger.admin.reauth.ReauthService;
+import org.veridger.admin.reauth.StepUpReauthResolver;
 import org.veridger.application.admin.FailurePage;
 import org.veridger.application.admin.PageModel;
+import org.veridger.application.admin.StepUpState;
 import org.veridger.application.admin.WorkRuleScreens;
 import org.veridger.application.admin.WorkRuleScreens.CreateSetForm;
 import org.veridger.application.admin.WorkRuleScreens.DraftForm;
@@ -16,27 +21,29 @@ import org.veridger.application.admin.WorkRuleScreens.RuleFilter;
 import org.veridger.application.workrule.WorkRuleModels.AffectedProjectRev;
 import org.veridger.application.workrule.WorkRuleModels.PublishResult;
 import org.veridger.application.workrule.WorkRuleModels.RevertResult;
-import org.veridger.application.workrule.WorkRuleModels.RuleSetView;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
  * Console screen coordinator for project work rules ({@code /projects/{id}/rules}) and shared rule sets
- * ({@code /rule-sets}, {@code /rule-sets/{code}}). Combines {@link WorkRuleScreens} with {@link OwnerReauthService}
- * so global-impact operations enforce per-sign-in-method re-authentication while {@link WorkRulesController} handlers
- * remain single-call and branchless ({@code ARC-021}).
+ * ({@code /rule-sets}, {@code /rule-sets/{code}}). Combines {@link WorkRuleScreens} with the step-up state of the session
+ * ({@link StepUpState}) so global-impact operations spend one per-sign-in-method re-authentication, like every other
+ * sensitive action, while {@link WorkRulesController} handlers remain single-call and branchless ({@code ARC-021}).
  */
 @Service
 public class WorkRuleConsoleService {
 
     private final WorkRuleScreens screens;
-    private final OwnerReauthService reauth;
+    private final StepUpReauthResolver stepUps;
+    private final ReauthService reauth;
 
-    public WorkRuleConsoleService(WorkRuleScreens screens, OwnerReauthService reauth) {
+    public WorkRuleConsoleService(WorkRuleScreens screens, StepUpReauthResolver stepUps, ReauthService reauth) {
         this.screens = screens;
+        this.stepUps = stepUps;
         this.reauth = reauth;
     }
 
-    public PageModel projectRulesPage(String projectId, String tab, RuleFilter filter, Long fromRev, Long toRev) {
+    public PageModel projectRulesPage(String projectId, @Nullable String tab, RuleFilter filter, @Nullable Long fromRev,
+            @Nullable Long toRev) {
         return screens.projectRulesPage(projectId, tab, filter, fromRev, toRev);
     }
 
@@ -44,7 +51,8 @@ public class WorkRuleConsoleService {
         return withReauthModel(screens.sharedSetsPage(), request, "/rule-sets");
     }
 
-    public PageModel sharedSetDetailPage(String setCode, String tab, RuleFilter filter, Long fromRev, Long toRev,
+    public PageModel sharedSetDetailPage(String setCode, @Nullable String tab, RuleFilter filter, @Nullable Long fromRev,
+            @Nullable Long toRev,
             HttpServletRequest request) {
         String safeReturn = "/rule-sets/" + setCode + (tab == null || tab.isBlank() ? "" : "?tab=" + tab);
         return withReauthModel(screens.sharedSetDetailPage(setCode, tab, filter, fromRev, toRev), request, safeReturn);
@@ -60,7 +68,8 @@ public class WorkRuleConsoleService {
         screens.deleteProjectDraft(projectId, ruleId, actor, failure);
     }
 
-    public PublishResult publishProjectSet(String projectId, Long expectedDraftRev, String reason, OwnerIdentity actor,
+    public PublishResult publishProjectSet(String projectId, @Nullable Long expectedDraftRev, @Nullable String reason,
+            OwnerIdentity actor,
             FailurePage<PageModel> failure) {
         return screens.publishProjectSet(projectId, expectedDraftRev, reason, actor, failure);
     }
@@ -70,12 +79,12 @@ public class WorkRuleConsoleService {
         return screens.revertProjectDrafts(projectId, revNo, actor, failure);
     }
 
-    public long decideProjectProposal(String projectId, String proposalId, String decision, String reason,
+    public void decideProjectProposal(String projectId, String proposalId, String decision, @Nullable String reason,
             long expectedVersion, OwnerIdentity actor, FailurePage<PageModel> failure) {
-        return screens.decideProjectProposal(projectId, proposalId, decision, reason, expectedVersion, actor, failure);
+        screens.decideProjectProposal(projectId, proposalId, decision, reason, expectedVersion, actor, failure);
     }
 
-    public void linkSetToProject(String projectId, String setCode, Integer sortOrder, OwnerIdentity actor,
+    public void linkSetToProject(String projectId, String setCode, @Nullable Integer sortOrder, OwnerIdentity actor,
             FailurePage<PageModel> failure) {
         screens.linkSetToProject(projectId, setCode, sortOrder, actor, failure);
     }
@@ -90,10 +99,10 @@ public class WorkRuleConsoleService {
         screens.reorderProjectSets(projectId, orderedCsv, actor, failure);
     }
 
-    public RuleSetView createSharedSet(CreateSetForm form, OwnerIdentity actor, HttpServletRequest request,
+    public void createSharedSet(CreateSetForm form, OwnerIdentity actor, HttpServletRequest request,
             FailurePage<PageModel> failure) {
         FailurePage<PageModel> wrapped = wrapReauth(failure, request, "/rule-sets");
-        return screens.createSharedSet(form, actor, wrapped);
+        screens.createSharedSet(form, actor, wrapped);
     }
 
     public void renameSharedSet(String setCode, String name, OwnerIdentity actor, HttpServletRequest request,
@@ -108,12 +117,12 @@ public class WorkRuleConsoleService {
         screens.retireSharedSet(setCode, actor, wrapped);
     }
 
-    /** Toggles {@code all_projects} on a shared set after enforcing per-sign-in-method owner re-authentication. */
-    public List<AffectedProjectRev> toggleAllProjects(String setCode, boolean allProjects, String reason,
-            String reauthToken, OwnerIdentity actor, HttpServletRequest request, FailurePage<PageModel> failure) {
+    /** Toggles {@code all_projects} on a shared set after spending one per-sign-in-method owner re-authentication. */
+    public List<AffectedProjectRev> toggleAllProjects(String setCode, boolean allProjects, @Nullable String reason,
+            @Nullable String reauthToken, OwnerIdentity actor, HttpServletRequest request, FailurePage<PageModel> failure) {
         FailurePage<PageModel> wrapped = wrapReauth(failure, request, "/rule-sets/" + setCode);
         wrapped.show(() -> screens.sharedSetDetailPage(setCode, "rules", RuleFilter.EMPTY, null, null));
-        reauth.requireAndConsume(request, reauthToken);
+        requireReauth(reauthToken, actor, request);
         return screens.toggleAllProjects(setCode, allProjects, reason, actor, wrapped);
     }
 
@@ -130,15 +139,16 @@ public class WorkRuleConsoleService {
     }
 
     /**
-     * Publishes a shared rule set; when {@code all_projects} is currently enabled on that set, requires fresh owner
+     * Publishes a shared rule set; when {@code all_projects} is currently enabled on that set, spends one owner
      * re-authentication first.
      */
-    public PublishResult publishSharedSet(String setCode, Long expectedDraftRev, String reason, String reauthToken,
+    public PublishResult publishSharedSet(String setCode, @Nullable Long expectedDraftRev, @Nullable String reason,
+            @Nullable String reauthToken,
             OwnerIdentity actor, HttpServletRequest request, FailurePage<PageModel> failure) {
         FailurePage<PageModel> wrapped = wrapReauth(failure, request, "/rule-sets/" + setCode + "?tab=publish");
         wrapped.show(() -> screens.sharedSetDetailPage(setCode, "publish", RuleFilter.EMPTY, null, null));
         if (screens.isGlobalSet(setCode)) {
-            reauth.requireAndConsume(request, reauthToken);
+            requireReauth(reauthToken, actor, request);
         }
         return screens.publishSharedSet(setCode, expectedDraftRev, reason, actor, wrapped);
     }
@@ -149,10 +159,23 @@ public class WorkRuleConsoleService {
         return screens.revertSharedDrafts(setCode, revNo, actor, wrapped);
     }
 
-    public long decideSharedProposal(String setCode, String proposalId, String decision, String reason,
+    public void decideSharedProposal(String setCode, String proposalId, String decision, @Nullable String reason,
             long expectedVersion, OwnerIdentity actor, HttpServletRequest request, FailurePage<PageModel> failure) {
         FailurePage<PageModel> wrapped = wrapReauth(failure, request, "/rule-sets/" + setCode + "?tab=proposals");
-        return screens.decideSharedProposal(setCode, proposalId, decision, reason, expectedVersion, actor, wrapped);
+        screens.decideSharedProposal(setCode, proposalId, decision, reason, expectedVersion, actor, wrapped);
+    }
+
+    /**
+     * Spends the session's step-up proof ({@link StepUpState#requireAndConsume()}). A token-signed-in owner may type the
+     * admin token into the form instead of re-authenticating first: it is checked by {@link ReauthService#verifyToken}
+     * (the check of {@code /reauth/token}), which stores the proof that is spent right after.
+     */
+    private void requireReauth(@Nullable String reauthToken, OwnerIdentity actor, HttpServletRequest request) {
+        StepUpState stepUp = stepUps.resolve(request);
+        if (reauthToken != null && Objects.equals(StepUpState.METHOD_TOKEN, stepUp.signInMethod())) {
+            reauth.verifyToken(reauthToken, null, actor, request);
+        }
+        stepUp.requireAndConsume();
     }
 
     private FailurePage<PageModel> wrapReauth(FailurePage<PageModel> failure, HttpServletRequest request,
@@ -162,8 +185,9 @@ public class WorkRuleConsoleService {
 
     private PageModel withReauthModel(PageModel base, HttpServletRequest request, String returnTo) {
         Map<String, Object> merged = new LinkedHashMap<>(base.attributes());
-        merged.put("reauthMethod", reauth.activeMethod().name());
-        merged.put("reauthFresh", reauth.hasFreshReauth(request));
+        StepUpState stepUp = stepUps.resolve(request);
+        merged.put("reauthMethod", stepUp.signInMethod());
+        merged.put("reauthFresh", stepUp.verified());
         merged.put("reauthReturnTo", returnTo);
         return new PageModel(merged, base.sessions());
     }

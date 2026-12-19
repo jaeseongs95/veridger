@@ -5,6 +5,17 @@
 //   apply from: 'path/to/adapters/gradle/veridger-tests.gradle'
 //
 // Produces Veridger test manifest v2 (NDJSON) and result files locally with zero network calls.
+// The kind of each case is the one its test declares, else the one that veridger-test-kinds.txt at the root project gives
+// its source path; the file is required. The source roots are those of the project's source sets unless sourceRoots names
+// them (comma-separated, relative to the root project).
+//
+// Every test task carries the adapter on its class path and writes files of its own: the task test writes manifestFile and
+// resultsFile, every other task <task>-<file> next to them. veridgerDiscoverTests discovers each test task with its own
+// classes, class path and JUnit Platform tags (veridgerDiscover<Task>Cases) and merges them into manifestFile.
+
+import org.gradle.api.tasks.SourceSet
+import org.gradle.api.tasks.SourceSetContainer
+import org.gradle.api.tasks.testing.junitplatform.JUnitPlatformOptions
 
 class VeridgerTestsExtension {
     boolean enabled = true
@@ -13,7 +24,6 @@ class VeridgerTestsExtension {
     String manifestFile = 'manifest.ndjson'
     String resultsFile = 'results.ndjson'
     String framework = 'junit5'
-    String defaultKind = null
     String sourceRoots = null
     String includeTags = null
     String excludeTags = null
@@ -26,98 +36,104 @@ afterEvaluate {
         return
     }
     def adapterPath = veridgerExt.adapterJar ?: findProperty('veridger.adapter.jar')?.toString()?.trim()
-    if (adapterPath) {
-        dependencies.add('testRuntimeOnly', files(file(adapterPath)))
-    }
+    def adapterFiles = adapterPath ? files(file(adapterPath)) : files()
     def baseOut = veridgerExt.outputDir
             ? file(veridgerExt.outputDir)
             : layout.buildDirectory.dir('veridger').get().asFile
     def manifestTarget = new File(baseOut, veridgerExt.manifestFile)
     def resultsTarget = new File(baseOut, veridgerExt.resultsFile)
+    // The named file for the task test; a file of its own for every other task.
+    def targetOf = { File named, String taskName ->
+        return taskName == 'test' ? named : new File(named.parentFile, "${taskName}-${named.name}")
+    }
     def rootPath = rootProject.projectDir.absolutePath
+    def sourceSets = extensions.getByType(SourceSetContainer)
+    def sourceRoots = veridgerExt.sourceRoots
+    if (!sourceRoots) {
+        def rootDirPath = rootProject.projectDir.toPath().toAbsolutePath().normalize()
+        def roots = new LinkedHashSet<String>()
+        sourceSets.each { SourceSet sourceSet ->
+            sourceSet.allJava.srcDirs.each { File dir ->
+                def path = dir.toPath().toAbsolutePath().normalize()
+                if (path.startsWith(rootDirPath) && path != rootDirPath) {
+                    roots.add(rootDirPath.relativize(path).toString().replace(File.separatorChar, '/' as char))
+                }
+            }
+        }
+        sourceRoots = roots.join(',')
+    }
 
-    tasks.withType(Test).configureEach { testTask ->
-        testTask.systemProperty('veridger.manifest.out', manifestTarget.absolutePath)
-        testTask.systemProperty('veridger.results.out', resultsTarget.absolutePath)
+    def tagsOf = { String value ->
+        return value ? value.split(',').collect { it.trim() }.findAll { !it.isEmpty() } : []
+    }
+    def incProp = veridgerExt.includeTags ?: findProperty('veridger.include.tags')?.toString()?.trim()
+    def excProp = veridgerExt.excludeTags ?: findProperty('veridger.exclude.tags')?.toString()?.trim()
+    def outDir = layout.buildDirectory.dir('veridger').get().asFile
+    def parts = []
+    // The test tasks are realized here: their classes, class path and JUnit Platform tags are read once the build script has
+    // configured them.
+    tasks.withType(Test).toList().each { Test testTask ->
+        testTask.classpath = testTask.classpath.plus(adapterFiles)
+        testTask.systemProperty('veridger.manifest.out', targetOf(manifestTarget, testTask.name).absolutePath)
+        testTask.systemProperty('veridger.results.out', targetOf(resultsTarget, testTask.name).absolutePath)
         testTask.systemProperty('veridger.project.root', rootPath)
         testTask.systemProperty('veridger.framework', veridgerExt.framework)
         testTask.systemProperty('veridger.tool.name', 'veridger-gradle-adapter')
-        def defaultKindProp = veridgerExt.defaultKind ?: findProperty('veridger.defaultKind')?.toString()?.trim()
-        if (defaultKindProp) {
-            testTask.systemProperty('veridger.defaultKind', defaultKindProp)
+        if (sourceRoots) {
+            testTask.systemProperty('veridger.source.roots', sourceRoots)
         }
-        if (veridgerExt.sourceRoots) {
-            testTask.systemProperty('veridger.source.roots', veridgerExt.sourceRoots)
+        def includeTags = new LinkedHashSet<String>()
+        def excludeTags = new LinkedHashSet<String>()
+        def options = testTask.options
+        if (options instanceof JUnitPlatformOptions) {
+            options.includeTags.findAll { it != null && !it.trim().isEmpty() }.sort().each { includeTags.add(it.trim()) }
+            options.excludeTags.findAll { it != null && !it.trim().isEmpty() }.sort().each { excludeTags.add(it.trim()) }
         }
-    }
-
-    tasks.register('veridgerDiscoverTests', JavaExec) { discoverTask ->
-        discoverTask.group = 'verification'
-        discoverTask.description = 'Discovers JUnit 5 tests without running them and writes a Veridger manifest v2 NDJSON file.'
-        discoverTask.dependsOn(tasks.named('testClasses'))
-        discoverTask.mainClass.set('org.veridger.adapter.junit5.VeridgerJUnitDiscovery')
-        def testSourceSet = sourceSets.named('test').get()
-        discoverTask.classpath = testSourceSet.runtimeClasspath
+        includeTags.addAll(tagsOf(incProp))
+        excludeTags.addAll(tagsOf(excProp))
+        def partFile = new File(outDir, "discover/${testTask.name}.ndjson")
         def cliArgs = [
-            "--out=${manifestTarget.absolutePath}",
+            "--out=${partFile.absolutePath}",
             "--root=${rootPath}",
             "--framework=${veridgerExt.framework}",
             "--tool=veridger-gradle-discovery"
         ]
-        def discoverDefaultKind = veridgerExt.defaultKind ?: findProperty('veridger.defaultKind')?.toString()?.trim()
-        if (discoverDefaultKind) {
-            cliArgs.add("--default-kind=${discoverDefaultKind}")
+        if (sourceRoots) {
+            cliArgs.add("--source-roots=${sourceRoots}")
         }
-        if (veridgerExt.sourceRoots) {
-            cliArgs.add("--source-roots=${veridgerExt.sourceRoots}")
-        }
-        testSourceSet.output.classesDirs.files.each { dir ->
-            cliArgs.add("--classpath-root=${dir.absolutePath}")
-        }
-        def includeTags = new LinkedHashSet<String>()
-        def excludeTags = new LinkedHashSet<String>()
-        def testTask = tasks.findByName('test')
-        if (testTask != null && testTask.options != null) {
-            def opts = testTask.options
-            if (opts.metaClass.respondsTo(opts, 'getIncludeTags')) {
-                def inc = opts.includeTags
-                if (inc != null) {
-                    inc.findAll { it != null && !it.toString().trim().isEmpty() }.sort().each { tag ->
-                        includeTags.add(tag.toString().trim())
-                    }
-                }
-            }
-            if (opts.metaClass.respondsTo(opts, 'getExcludeTags')) {
-                def exc = opts.excludeTags
-                if (exc != null) {
-                    exc.findAll { it != null && !it.toString().trim().isEmpty() }.sort().each { tag ->
-                        excludeTags.add(tag.toString().trim())
-                    }
-                }
-            }
-        }
-        def incProp = veridgerExt.includeTags ?: findProperty('veridger.include.tags')?.toString()?.trim()
-        def excProp = veridgerExt.excludeTags ?: findProperty('veridger.exclude.tags')?.toString()?.trim()
-        if (incProp) {
-            incProp.split(',').collect { it.trim() }.findAll { !it.isEmpty() }.each { tag ->
-                includeTags.add(tag)
-            }
-        }
-        if (excProp) {
-            excProp.split(',').collect { it.trim() }.findAll { !it.isEmpty() }.each { tag ->
-                excludeTags.add(tag)
-            }
-        }
+        testTask.testClassesDirs.files.each { File dir -> cliArgs.add("--classpath-root=${dir.absolutePath}") }
         includeTags.each { tag -> cliArgs.add("--include-tag=${tag}") }
         excludeTags.each { tag -> cliArgs.add("--exclude-tag=${tag}") }
-        discoverTask.args(cliArgs)
+        def taskClasspath = testTask.classpath
+        def classesDirs = testTask.testClassesDirs
+        def part = tasks.register("veridgerDiscover${testTask.name.capitalize()}Cases", JavaExec) { JavaExec discoverTask ->
+            discoverTask.group = 'verification'
+            discoverTask.description = "Discovers the JUnit 5 tests of the task ${testTask.name} without running them."
+            discoverTask.mainClass.set('org.veridger.adapter.junit5.VeridgerJUnitDiscovery')
+            discoverTask.classpath = taskClasspath
+            discoverTask.inputs.files(classesDirs)
+            discoverTask.outputs.file(partFile)
+            discoverTask.args(cliArgs)
+        }
+        parts.add([task: part, file: partFile, classpath: taskClasspath])
+    }
+
+    tasks.register('veridgerDiscoverTests', JavaExec) { mergeTask ->
+        mergeTask.group = 'verification'
+        mergeTask.description = 'Discovers the JUnit 5 tests of every test task without running them and writes one Veridger manifest v2 NDJSON file.'
+        mergeTask.mainClass.set('org.veridger.adapter.junit5.VeridgerNdjsonMerger')
+        mergeTask.dependsOn(parts.collect { it.task })
+        mergeTask.classpath = files(parts.collect { it.classpath })
+        mergeTask.outputs.file(manifestTarget)
+        mergeTask.args(["--mode=manifest", "--out=${manifestTarget.absolutePath}", "--tool=veridger-gradle-discovery"]
+                + parts.collect { it.file.absolutePath })
     }
 
     tasks.register('veridgerMergeTestResults', JavaExec) { mergeTask ->
         mergeTask.group = 'verification'
         mergeTask.description = 'Merges multiple Veridger results v2 NDJSON files into a single folded results file.'
         mergeTask.mainClass.set('org.veridger.adapter.junit5.VeridgerNdjsonMerger')
-        mergeTask.classpath = sourceSets.named('test').get().runtimeClasspath
+        mergeTask.classpath = sourceSets.named(SourceSet.TEST_SOURCE_SET_NAME).get().runtimeClasspath.plus(adapterFiles)
         def inputsProp = findProperty('veridger.merge.inputs')?.toString()?.trim()
         def modeProp = findProperty('veridger.merge.mode')?.toString()?.trim() ?: 'results'
         def targetOut = modeProp == 'manifest' ? manifestTarget : resultsTarget

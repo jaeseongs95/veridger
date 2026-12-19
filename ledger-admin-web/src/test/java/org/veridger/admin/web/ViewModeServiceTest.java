@@ -4,6 +4,7 @@ package org.veridger.admin.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import org.jspecify.annotations.Nullable;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -20,7 +21,7 @@ import org.veridger.admin.console.OAuthUiProperties;
 
 class ViewModeServiceTest {
 
-    private static ViewModeService service(Boolean secureCookie) {
+    private static ViewModeService service(@Nullable Boolean secureCookie) {
         ServerProperties props = new ServerProperties();
         props.getServlet().getSession().getCookie().setSecure(secureCookie);
         return new ViewModeService(props);
@@ -30,8 +31,6 @@ class ViewModeServiceTest {
     @DisplayName("ViewModeService prioritizes cookie override over Sec-CH-UA-Mobile and User-Agent mobile tokens")
     void resolvesPriorityOrder() {
         ViewModeService svc = service(Boolean.TRUE);
-
-        assertThat(svc.resolve(null)).isEqualTo(new ViewModeService.Resolution(ViewMode.DESKTOP, false));
 
         MockHttpServletRequest desktopUa = new MockHttpServletRequest("GET", "/issues");
         desktopUa.addHeader(HttpHeaders.USER_AGENT, "Mozilla/5.0 Chrome/131.0.0.0 Safari/537.36");

@@ -22,7 +22,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 @Import({LedgerApplicationConfiguration.class, LedgerDatabaseConfiguration.class})
 public class LedgerMcpServerApplication {
 
-    public static void main(String[] arguments) {
+    static void main(String[] arguments) {
         JvmZone.pinUtc();
         SpringApplication.run(LedgerMcpServerApplication.class, arguments);
     }

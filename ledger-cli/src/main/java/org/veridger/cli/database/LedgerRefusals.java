@@ -90,8 +90,11 @@ public final class LedgerRefusals {
         return generic(refused);
     }
 
-    /** LEDGER_REFUSED with the code and, for a validation failure, the first path and reason (never an input value). */
-    private static FailureException generic(LedgerException refused) {
+    /**
+     * LEDGER_REFUSED with the code and, for a validation failure, the first path and reason (never an input value): the answer to a
+     * refusal that means nothing more to the operator; public so that the migration tool answers such a refusal the same way.
+     */
+    public static FailureException generic(LedgerException refused) {
         String detail = refused.code().token();
         if (refused instanceof ValidationException invalid && !invalid.issues().isEmpty()) {
             ValidationIssue first = invalid.issues().getFirst();

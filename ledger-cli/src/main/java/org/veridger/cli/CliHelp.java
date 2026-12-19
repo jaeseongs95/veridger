@@ -4,15 +4,11 @@ package org.veridger.cli;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
-
-import org.springframework.context.i18n.LocaleContextHolder;
-import org.springframework.context.support.ResourceBundleMessageSource;
 
 /**
  * The answer to a command line that asks for help or for the version, given by the main method before the application starts:
@@ -83,12 +79,8 @@ public final class CliHelp {
         if (!version && shown.isEmpty()) {
             return false;
         }
-        ResourceBundleMessageSource source = new ResourceBundleMessageSource();
-        source.setBasenames(program.basenames().toArray(String[]::new));
-        source.setDefaultEncoding("UTF-8");
-        source.setFallbackToSystemLocale(false);
-        Locale locale = LocaleContextHolder.getLocale();
-        UnaryOperator<String> messages = key -> source.getMessage(key, null, locale);
+        CliMessages bundle = CliMessages.of(program.basenames());
+        UnaryOperator<String> messages = bundle::get;
         if (version) {
             out.accept(program.name() + " " + Optional.ofNullable(program.version()).orElseGet(() -> messages.apply("version.unknown")));
         } else {

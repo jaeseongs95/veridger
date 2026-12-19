@@ -2,6 +2,7 @@
 
 package org.veridger.application.attachment;
 
+import java.io.Serial;
 import java.util.Locale;
 import java.util.ResourceBundle;
 
@@ -12,6 +13,7 @@ import java.util.ResourceBundle;
  */
 public final class AttachmentSettingsException extends IllegalArgumentException {
 
+    @Serial
     private static final long serialVersionUID = 1L;
     private static final String BUNDLE = "messages/attachment-settings";
 

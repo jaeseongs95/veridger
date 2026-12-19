@@ -5,6 +5,7 @@ package org.veridger.admin.update;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /** Strict {@code MAJOR.MINOR.PATCH} semantic version parsed from a release tag ({@code v4.1.0} or {@code 4.1.0}). */
 public record SemVer(int major, int minor, int patch) implements Comparable<SemVer> {
@@ -12,7 +13,7 @@ public record SemVer(int major, int minor, int patch) implements Comparable<SemV
     private static final Pattern PATTERN = Pattern.compile("^v?(\\d+)\\.(\\d+)\\.(\\d+)$");
 
     /** Parses a release version or tag; pre-releases and malformed texts return empty so unstable builds are skipped. */
-    public static Optional<SemVer> parse(String raw) {
+    public static Optional<SemVer> parse(@Nullable String raw) {
         if (raw == null) {
             return Optional.empty();
         }

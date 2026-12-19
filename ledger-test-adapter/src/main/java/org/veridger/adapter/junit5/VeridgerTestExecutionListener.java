@@ -6,7 +6,6 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -16,6 +15,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
+import org.jspecify.annotations.NonNull;
 import org.junit.platform.engine.TestExecutionResult;
 import org.junit.platform.engine.support.descriptor.MethodSource;
 import org.junit.platform.launcher.TestExecutionListener;
@@ -47,9 +47,6 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     public static final String PROP_FRAMEWORK = "veridger.framework";
     public static final String ENV_FRAMEWORK = "VERIDGER_FRAMEWORK";
 
-    public static final String PROP_DEFAULT_KIND = "veridger.defaultKind";
-    public static final String PROP_DEFAULT_KIND_ALT = "veridger.default.kind";
-    public static final String ENV_DEFAULT_KIND = "VERIDGER_DEFAULT_KIND";
 
     public static final String PROP_TOOL_NAME = "veridger.tool.name";
     public static final String ENV_TOOL_NAME = "VERIDGER_TOOL_NAME";
@@ -64,37 +61,21 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     public static final String DEFAULT_TOOL_NAME = "veridger-junit5-adapter";
 
     /** Immutable configuration for one listener session. */
-    public static final class Config {
-        private final String manifestOut;
-        private final String resultsOut;
-        private final Path projectRoot;
-        private final String framework;
-        private final String defaultKind;
-        private final String toolName;
-        private final String toolVersion;
-        private final List<String> sourceRoots;
+    public record Config(String manifestOut, String resultsOut, Path projectRoot, String framework, String toolName,
+            String toolVersion, List<String> sourceRoots) {
 
-        public Config(String manifestOut, String resultsOut, Path projectRoot, String framework,
-                String toolName, String toolVersion, List<String> sourceRoots) {
-            this(manifestOut, resultsOut, projectRoot, framework, toolName, toolVersion, sourceRoots,
-                    ManifestFormat.DEFAULT_CASE_KIND);
-        }
-
-        public Config(String manifestOut, String resultsOut, Path projectRoot, String framework,
-                String toolName, String toolVersion, List<String> sourceRoots, String defaultKind) {
-            this.manifestOut = blankToNull(manifestOut);
-            this.resultsOut = blankToNull(resultsOut);
-            this.projectRoot = projectRoot == null ? Path.of("").toAbsolutePath().normalize()
+        public Config {
+            manifestOut = blankToNull(manifestOut);
+            resultsOut = blankToNull(resultsOut);
+            projectRoot = projectRoot == null ? Path.of("").toAbsolutePath().normalize()
                     : projectRoot.toAbsolutePath().normalize();
             String fw = blankToNull(framework);
-            this.framework = ManifestFormat.sanitizeFramework(fw == null ? DEFAULT_FRAMEWORK : fw);
-            this.defaultKind = ManifestFormat.normalizeCaseKind(defaultKind);
+            framework = ManifestFormat.sanitizeFramework(fw == null ? DEFAULT_FRAMEWORK : fw);
             String tool = blankToNull(toolName);
-            this.toolName = tool == null ? DEFAULT_TOOL_NAME : tool;
+            toolName = tool == null ? DEFAULT_TOOL_NAME : tool;
             String ver = blankToNull(toolVersion);
-            this.toolVersion = ver == null ? ManifestFormat.DEFAULT_TOOL_VERSION : ver;
-            this.sourceRoots = sourceRoots == null ? Collections.emptyList()
-                    : Collections.unmodifiableList(new ArrayList<>(sourceRoots));
+            toolVersion = ver == null ? ManifestFormat.DEFAULT_TOOL_VERSION : ver;
+            sourceRoots = sourceRoots == null ? List.of() : List.copyOf(sourceRoots);
         }
 
         public static Config fromEnvironment() {
@@ -102,61 +83,16 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
             String results = setting(PROP_RESULTS_OUT, ENV_RESULTS_OUT);
             String root = setting(PROP_PROJECT_ROOT, ENV_PROJECT_ROOT);
             String framework = setting(PROP_FRAMEWORK, ENV_FRAMEWORK);
-            String defaultKind = resolveDefaultKindFromEnvironment();
             String tool = setting(PROP_TOOL_NAME, ENV_TOOL_NAME);
             String version = setting(PROP_TOOL_VERSION, ENV_TOOL_VERSION);
             String roots = setting(PROP_SOURCE_ROOTS, ENV_SOURCE_ROOTS);
             Path rootPath = root == null ? Path.of("").toAbsolutePath().normalize() : Path.of(root);
             return new Config(manifest, results, rootPath, framework, tool, version,
-                    JUnitKeyBuilder.parseSourceRoots(roots), defaultKind);
-        }
-
-        static String resolveDefaultKindFromEnvironment() {
-            String primary = blankToNull(System.getProperty(PROP_DEFAULT_KIND));
-            if (primary != null) {
-                return ManifestFormat.normalizeCaseKind(primary);
-            }
-            String alt = blankToNull(System.getProperty(PROP_DEFAULT_KIND_ALT));
-            if (alt != null) {
-                return ManifestFormat.normalizeCaseKind(alt);
-            }
-            return ManifestFormat.normalizeCaseKind(blankToNull(System.getenv(ENV_DEFAULT_KIND)));
+                    JUnitKeyBuilder.parseSourceRoots(roots));
         }
 
         public boolean enabled() {
             return manifestOut != null || resultsOut != null;
-        }
-
-        public String manifestOut() {
-            return manifestOut;
-        }
-
-        public String resultsOut() {
-            return resultsOut;
-        }
-
-        public Path projectRoot() {
-            return projectRoot;
-        }
-
-        public String framework() {
-            return framework;
-        }
-
-        public String defaultKind() {
-            return defaultKind;
-        }
-
-        public String toolName() {
-            return toolName;
-        }
-
-        public String toolVersion() {
-            return toolVersion;
-        }
-
-        public List<String> sourceRoots() {
-            return sourceRoots;
         }
 
         boolean sameOutputs(Config other) {
@@ -215,7 +151,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     }
 
     @Override
-    public void testPlanExecutionStarted(TestPlan testPlan) {
+    public void testPlanExecutionStarted(@NonNull TestPlan testPlan) {
         synchronized (lock) {
             String rawManifest = fixedConfig != null
                     ? fixedConfig.manifestOut()
@@ -260,7 +196,14 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
                 casesByRef.clear();
                 foldsByRef.clear();
             }
-            keyBuilder = new JUnitKeyBuilder(resolved.projectRoot(), resolved.sourceRoots());
+            TestKindMap kinds;
+            try {
+                kinds = TestKindMap.load(resolved.projectRoot());
+            } catch (RuntimeException noKindMap) {
+                recordFatalLocked(noKindMap, rawManifest, rawResults);
+                throw noKindMap;
+            }
+            keyBuilder = new JUnitKeyBuilder(resolved.projectRoot(), resolved.sourceRoots(), kinds);
             currentPlan = testPlan;
             recordedRefsInCurrentPlan.clear();
             startNanosByUniqueId.clear();
@@ -285,7 +228,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     }
 
     @Override
-    public void dynamicTestRegistered(TestIdentifier testIdentifier) {
+    public void dynamicTestRegistered(@NonNull TestIdentifier testIdentifier) {
         synchronized (lock) {
             if (activeConfig == null || fatalError != null) {
                 return;
@@ -302,17 +245,17 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     }
 
     @Override
-    public void executionStarted(TestIdentifier testIdentifier) {
+    public void executionStarted(@NonNull TestIdentifier testIdentifier) {
         if (activeConfig == null || fatalError != null) {
             return;
         }
         if (testIdentifier.isTest()) {
-            startNanosByUniqueId.put(testIdentifier.getUniqueId(), Long.valueOf(nanoClock.getAsLong()));
+            startNanosByUniqueId.put(testIdentifier.getUniqueId(), nanoClock.getAsLong());
         }
     }
 
     @Override
-    public void executionSkipped(TestIdentifier testIdentifier, String reason) {
+    public void executionSkipped(@NonNull TestIdentifier testIdentifier, @NonNull String reason) {
         synchronized (lock) {
             if (activeConfig == null || fatalError != null) {
                 return;
@@ -349,7 +292,8 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     }
 
     @Override
-    public void executionFinished(TestIdentifier testIdentifier, TestExecutionResult testExecutionResult) {
+    public void executionFinished(@NonNull TestIdentifier testIdentifier,
+            @NonNull TestExecutionResult testExecutionResult) {
         Long durationMs = elapsedMillis(testIdentifier);
         synchronized (lock) {
             if (activeConfig == null || fatalError != null) {
@@ -377,8 +321,8 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
         if (startedAt == null) {
             return null;
         }
-        long elapsedNanos = nanoClock.getAsLong() - startedAt.longValue();
-        return Long.valueOf(elapsedNanos <= 0L ? 0L : elapsedNanos / 1_000_000L);
+        long elapsedNanos = nanoClock.getAsLong() - startedAt;
+        return elapsedNanos <= 0L ? 0L : elapsedNanos / 1_000_000L;
     }
 
     private void recordFinishedTestLocked(TestIdentifier id, TestExecutionResult result, Long durationMs) {
@@ -425,7 +369,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     }
 
     @Override
-    public void testPlanExecutionFinished(TestPlan testPlan) {
+    public void testPlanExecutionFinished(@NonNull TestPlan testPlan) {
         Config configToWrite;
         RuntimeException recordedFatal;
         String failedManifestOut;
@@ -538,7 +482,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
                 throw new IllegalStateException("test case count exceeds limit " + maxCases);
             }
             ManifestFormat.CaseEntry entry = keyBuilder.buildCaseEntry(
-                    identifier, currentPlan, activeConfig.framework(), activeConfig.defaultKind(), disabled);
+                    identifier, currentPlan, activeConfig.framework(), disabled);
             casesByRef.put(testRef, entry);
         } else if (disabled && !existing.disabled()) {
             casesByRef.put(testRef, new ManifestFormat.CaseEntry(

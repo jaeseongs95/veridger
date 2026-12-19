@@ -19,12 +19,12 @@ import org.veridger.database.time.UtcTime;
 @Repository
 public class MilestoneEvidenceRepository {
 
-    /** The stored answer of a batch write that names a milestone id, and when it was reserved. */
-    public record Receipt(String response, Instant createdAt) {
+    /** The stored answer of a batch write that names a milestone id, and when it was reserved; author and key name the row. */
+    public record Receipt(String authorId, String operationKey, String response, Instant createdAt) {
     }
 
-    /** A history row of an issue, specification, task or criterion that names a milestone in its changes. */
-    public record Mention(String entity, String entityId, String op, String changes, Instant occurredAt) {
+    /** A history row (by its id) of an issue, specification, task or criterion that names a milestone in its changes. */
+    public record Mention(long id, String entity, String entityId, String op, String changes, Instant occurredAt) {
     }
 
     private final JdbcClient jdbc;
@@ -35,19 +35,20 @@ public class MilestoneEvidenceRepository {
 
     /** The answers of batch writes that name a milestone id (the caller reads which milestone each created). */
     public List<Receipt> milestoneReceipts() {
-        return jdbc.sql("SELECT response, created_at FROM request_receipt WHERE operation = 'BATCH' "
-                + "AND response LIKE '%\"milestone_id\"%'")
-                .query((rs, row) -> new Receipt(rs.getString("response"), UtcTime.read(rs, "created_at"))).list();
+        return jdbc.sql("SELECT author_id, operation_key, response, created_at FROM request_receipt "
+                + "WHERE operation = 'BATCH' AND response LIKE '%\"milestone_id\"%'")
+                .query((rs, row) -> new Receipt(rs.getString("author_id"), rs.getString("operation_key"),
+                        rs.getString("response"), UtcTime.read(rs, "created_at"))).list();
     }
 
     /** The creation and link rows of the items and criteria of {@code project} whose changes name a milestone. */
     public List<Mention> mentions(String project) {
         return jdbc.sql("""
-                SELECT entity, entity_id, op, changes, occurred_at FROM history
+                SELECT id, entity, entity_id, op, changes, occurred_at FROM history
                 WHERE project_id = :project AND entity IN ('ISSUE', 'SPEC', 'TASK', 'CRITERION')
                   AND op IN ('CREATE', 'LINK') AND changes LIKE '%"milestone"%'
                 """).param("project", project)
-                .query((rs, row) -> new Mention(rs.getString("entity"), rs.getString("entity_id"),
+                .query((rs, row) -> new Mention(rs.getLong("id"), rs.getString("entity"), rs.getString("entity_id"),
                         rs.getString("op"), rs.getString("changes"), UtcTime.read(rs, "occurred_at"))).list();
     }
 

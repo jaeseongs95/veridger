@@ -8,6 +8,8 @@ import jakarta.validation.constraints.NotNull;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
+import org.jspecify.annotations.NonNull;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.ConstructorBinding;
 import org.springframework.boot.context.properties.bind.DefaultValue;
@@ -15,6 +17,7 @@ import org.springframework.util.unit.DataSize;
 import org.springframework.validation.annotation.Validated;
 import org.veridger.application.oauth.OAuthPruneService;
 import org.veridger.application.oauth.OAuthUriPolicy;
+import org.veridger.web.RequestBodyLimit;
 
 /**
  * Settings of the MCP server ({@code ledger.mcp.*}). The token is not part of any configuration file: in a
@@ -42,10 +45,6 @@ public record LedgerMcpProperties(String token,
         @DefaultValue("1000") long maxSessions,
         @DefaultValue("30s") @NotNull Duration keepAliveInterval,
         @DefaultValue OAuth oauth) {
-
-    public static final Duration DEFAULT_SESSION_IDLE_TIMEOUT = Duration.ofMinutes(30);
-    public static final long DEFAULT_MAX_SESSIONS = 1000L;
-    public static final Duration DEFAULT_KEEP_ALIVE_INTERVAL = Duration.ofSeconds(30);
 
     /**
      * Standard OAuth 2.1 settings ({@code ledger.mcp.oauth.*}).
@@ -79,38 +78,23 @@ public record LedgerMcpProperties(String token,
         public static final int DEFAULT_DCR_MAX_CLIENTS = 100;
         /** The highest {@code ledger.mcp.oauth.dcr-max-clients}: the clients are listed in full on the owner's screens. */
         public static final int MAX_DCR_CLIENTS = 10_000;
-
-        public static OAuth disabled() {
-            return new OAuth(false, null, null, null, false, DEFAULT_DCR_MAX_CLIENTS, Duration.ofMinutes(15),
-                    Duration.ofDays(30), Duration.ofMinutes(15), Duration.ofDays(7));
-        }
     }
 
     @ConstructorBinding
     public LedgerMcpProperties {
         allowedHosts = List.copyOf(allowedHosts);
         allowedOrigins = List.copyOf(allowedOrigins);
-        oauth = oauth == null ? OAuth.disabled() : oauth;
+        Objects.requireNonNull(oauth, "oauth");
     }
 
-    public LedgerMcpProperties(String token, List<String> allowedHosts, List<String> allowedOrigins,
-            DataSize maxRequestSize, Duration codePollInterval) {
-        this(token, allowedHosts, allowedOrigins, maxRequestSize, codePollInterval, DEFAULT_SESSION_IDLE_TIMEOUT,
-                DEFAULT_MAX_SESSIONS, DEFAULT_KEEP_ALIVE_INTERVAL, OAuth.disabled());
-    }
-
-    public LedgerMcpProperties(String token, List<String> allowedHosts, List<String> allowedOrigins,
-            DataSize maxRequestSize, Duration codePollInterval, Duration sessionIdleTimeout, long maxSessions,
-            Duration keepAliveInterval) {
-        this(token, allowedHosts, allowedOrigins, maxRequestSize, codePollInterval, sessionIdleTimeout, maxSessions,
-                keepAliveInterval, OAuth.disabled());
-    }
-
-    /** The maximum request size must be at least 1 byte and fit in an in-memory buffer check ({@code maxBytes + 1}). */
-    @AssertTrue(message = "ledger.mcp.max-request-size must be between 1B and 2147483646B")
+    /**
+     * The maximum request size is in the range that the request size filter can enforce ({@link RequestBodyLimit}), so a larger
+     * value stops the start instead of failing requests.
+     */
+    @AssertTrue(message = "ledger.mcp.max-request-size must be between " + RequestBodyLimit.MIN_BYTES + "B and "
+            + RequestBodyLimit.MAX_BYTES + "B")
     public boolean isMaxRequestSizeUsable() {
-        return maxRequestSize != null && maxRequestSize.toBytes() >= 1L
-                && maxRequestSize.toBytes() < Integer.MAX_VALUE;
+        return maxRequestSize != null && RequestBodyLimit.isUsable(maxRequestSize.toBytes());
     }
 
     /** The common-code poll interval must be strictly positive. */
@@ -192,7 +176,7 @@ public record LedgerMcpProperties(String token,
 
     /** The token is a secret: it never appears in a log line or a failure text made from this record. */
     @Override
-    public String toString() {
+    public @NonNull String toString() {
         return "LedgerMcpProperties[token=<hidden>, allowedHosts=" + allowedHosts + ", allowedOrigins="
                 + allowedOrigins + ", maxRequestSize=" + maxRequestSize + ", codePollInterval=" + codePollInterval
                 + ", sessionIdleTimeout=" + sessionIdleTimeout + ", maxSessions=" + maxSessions

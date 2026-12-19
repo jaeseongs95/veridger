@@ -67,7 +67,7 @@ public final class ReleaseSignatureVerifier {
         Reader blob = new Reader(publicKeyBlob);
         String type = text(blob.string(), StandardCharsets.US_ASCII);
         byte[] raw = blob.string();
-        if (!KEY_TYPE.equals(type) || raw.length != ED25519_KEY_BYTES || !blob.done()) {
+        if (!KEY_TYPE.equals(type) || raw.length != ED25519_KEY_BYTES || blob.hasMore()) {
             throw new IllegalArgumentException("the signing key is not an ssh-ed25519 public key");
         }
         this.publicKey = decodePoint(raw);
@@ -80,7 +80,7 @@ public final class ReleaseSignatureVerifier {
      * @throws IOException when the signature is missing, malformed, from another key or namespace, or does not match
      */
     public void verify(byte[] message, byte[] armoredSignature) throws IOException {
-        if (armoredSignature == null || armoredSignature.length == 0 || armoredSignature.length > MAX_SIGNATURE_BYTES) {
+        if (armoredSignature.length == 0 || armoredSignature.length > MAX_SIGNATURE_BYTES) {
             throw new IOException("release signature is missing or has an unusable size");
         }
         try {
@@ -100,7 +100,7 @@ public final class ReleaseSignatureVerifier {
         in.string();
         String hashAlgorithm = text(in.string(), StandardCharsets.US_ASCII);
         byte[] signature = in.string();
-        if (!in.done()) {
+        if (in.hasMore()) {
             throw new IOException("release signature has data after the signature");
         }
         if (!MessageDigest.isEqual(publicKeyBlob, signer)) {
@@ -113,7 +113,7 @@ public final class ReleaseSignatureVerifier {
         Reader inner = new Reader(signature);
         String type = text(inner.string(), StandardCharsets.US_ASCII);
         byte[] raw = inner.string();
-        if (!KEY_TYPE.equals(type) || raw.length != ED25519_SIGNATURE_BYTES || !inner.done()) {
+        if (!KEY_TYPE.equals(type) || raw.length != ED25519_SIGNATURE_BYTES || inner.hasMore()) {
             throw new IOException("release signature is not an Ed25519 signature");
         }
         byte[] signed = signedData(namespace, hashAlgorithm, digest.digest(message));
@@ -185,11 +185,10 @@ public final class ReleaseSignatureVerifier {
     }
 
     /** Reads the SSH wire types of a signature: a big-endian {@code uint32} and a {@code string} that a {@code uint32} length leads. */
-    private static final class Reader {
-        private final ByteBuffer in;
+    private record Reader(ByteBuffer in) {
 
         Reader(byte[] bytes) {
-            this.in = ByteBuffer.wrap(bytes);
+            this(ByteBuffer.wrap(bytes));
         }
 
         byte[] fixed(int length) {
@@ -216,8 +215,8 @@ public final class ReleaseSignatureVerifier {
             return fixed(length);
         }
 
-        boolean done() {
-            return !in.hasRemaining();
+        boolean hasMore() {
+            return in.hasRemaining();
         }
     }
 }

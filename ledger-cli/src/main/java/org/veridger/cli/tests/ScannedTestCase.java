@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
+import org.veridger.adapter.junit5.TestKindMap;
 import org.veridger.application.tests.ingest.TestRecord.CaseLine;
 import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.value.TestCaseKey;
@@ -30,9 +31,9 @@ record ScannedTestCase(
         List<String> tags,
         boolean disabled) {
 
-    static final int MAX_PATH_CHARS = 1000;
-    static final int MAX_TAG_COUNT = 100;
-    static final int MAX_TAGS_JOINED_CHARS = 1000;
+    static final int MAX_PATH_CHARS = TestCaseText.MAX_PATH;
+    static final int MAX_TAG_COUNT = TestCaseText.MAX_TAG_COUNT;
+    static final int MAX_TAGS_JOINED_CHARS = TestCaseText.MAX_TAGS;
     private static final Set<Integer> CONTROLLING_TYPES = Set.of(
             (int) Character.CONTROL,
             (int) Character.FORMAT,
@@ -79,7 +80,7 @@ record ScannedTestCase(
     }
 
     /** Converts this statically scanned case into a validated Veridger test manifest v2 {@link CaseLine}. */
-    CaseLine toCaseLine(String frameworkOverride, String defaultKindOverride, long lineNumber) {
+    CaseLine toCaseLine(String frameworkOverride, TestKindMap kinds, long lineNumber) {
         TestCaseKey ref = TestCaseKey.of(rawTestRef, "test_ref");
         String effectiveFramework = frameworkOverride != null ? frameworkOverride : framework;
         String safePath = sanitizePath(relativePath);
@@ -100,19 +101,9 @@ record ScannedTestCase(
         String safeExpected = sanitizeMultiLineProse(expectedResult, TestCaseText.MAX_EXPECTED_RESULT);
         TestCasePriority parsedPriority = TestCaseText.optionalPriority(priority, "priority");
 
-        String kind = resolveKind(explicitKind, defaultKindOverride);
+        String kind = TestCaseText.requiredKindCode(kinds.resolve(explicitKind, safePath), "kind");
         return new CaseLine(kind, ref, safeTitle, safePurpose, safePre, safeSteps, safeExpected, parsedPriority,
                 effectiveFramework, safePath, safeTags, disabled, lineNumber);
-    }
-
-    private static String resolveKind(String explicitKind, String defaultKindOverride) {
-        if (explicitKind != null && !explicitKind.isBlank()) {
-            return TestCaseText.requiredKindCode(explicitKind, "kind");
-        }
-        if (defaultKindOverride != null && !defaultKindOverride.isBlank()) {
-            return TestCaseText.requiredKindCode(defaultKindOverride, "default_kind");
-        }
-        return "UNIT";
     }
 
     /** Sanitizes single-line QA prose (preserves ledger IDs for requirement traceability; strips control/Bidi). */

@@ -999,6 +999,12 @@
 
   /* Adaptive Tables (Single <table>: Compact stacked row cards -> Medium+ semantic table) */
   .table-wrap {
+    /* The most a column of a data grid asks for, in widths of "0" of its cells: to keep a word or a badge whole, an id on
+       one line, a row of action buttons side by side; and the narrowest a column of a crowded desktop grid gets (grid.js). */
+    --vg-word-max-ch: 23;
+    --vg-token-max-ch: 20;
+    --vg-actions-max-ch: 48;
+    --vg-col-min-ch: 5;
     position: relative;
     width: 100%;
     min-width: 0;

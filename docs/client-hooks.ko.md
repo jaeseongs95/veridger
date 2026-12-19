@@ -20,7 +20,7 @@
 
 설치기는 호스트 설정을 쓴 뒤에 네 가지를 더 합니다.
 
-- **로그인 때 시작.** 상주 프로그램은 PC를 다시 시작하면 사라집니다. 설치기는 이를 다시 띄우도록 등록합니다. Windows에서는 현재 사용자의 작업 스케줄러 작업 `Veridger Hook Resident`(로그온 트리거, 최소 권한, 숨김, 시간 제한 없음, 인스턴스 하나이며 `javaw.exe -jar ledger-client-hook.jar start`를 실행), Linux에서는 systemd 사용자 서비스 `veridger-hook-resident`(`~/.config/systemd/user/`, `systemctl --user enable`로 활성화. `KillMode=process`이므로 `start`가 실패해도 아직 시작 중인 프로그램은 함께 끝나지 않음. 사용자 서비스는 사용자의 첫 로그인 때 시작하며 `loginctl enable-linger <user>`를 실행하면 부팅 때 시작), macOS에서는 launchd 에이전트 `org.veridger.hook-resident`(`~/Library/LaunchAgents/`, `RunAtLoad`)입니다. 등록에는 이번 설치의 jar가 적히므로 설치나 갱신마다 다시 씁니다. 등록에 실패하면 경고만 하고 설치는 계속하며, PC를 다시 시작한 뒤 호스트의 첫 호출이 이전처럼 프로그램을 띄웁니다. `--no-autostart`는 아무것도 등록하지 않고 이전 설치의 등록을 지웁니다.
+- **로그인 때 시작.** 상주 프로그램은 PC를 다시 시작하면 사라집니다. 설치기는 이를 다시 띄우도록 등록합니다. Windows에서는 현재 사용자의 작업 스케줄러 작업 `Veridger Hook Resident`(로그온 트리거, 실행 수준 `LeastPrivilege`, 숨김, 시간 제한 없음, 인스턴스 하나이며 `javaw.exe -jar ledger-client-hook.jar start`를 실행), Linux에서는 systemd 사용자 서비스 `veridger-hook-resident`(`~/.config/systemd/user/`, `systemctl --user enable`로 활성화. `KillMode=process`이므로 `start`가 실패해도 아직 시작 중인 프로그램은 함께 끝나지 않음. 사용자 서비스는 사용자의 첫 로그인 때 시작하며 `loginctl enable-linger <user>`를 실행하면 부팅 때 시작), macOS에서는 launchd 에이전트 `org.veridger.hook-resident`(`~/Library/LaunchAgents/`, `RunAtLoad`)입니다. 등록에는 이번 설치의 jar가 적히므로 설치나 갱신마다 다시 씁니다. 등록에 실패하면 경고만 하고 설치는 계속하며, PC를 다시 시작한 뒤 호스트의 첫 호출이 이전처럼 프로그램을 띄웁니다. `--no-autostart`는 아무것도 등록하지 않고 이전 설치의 등록을 지웁니다.
 - **`ledger-cli` 명령 설치.** 첨부 파일은 `ledger-cli attachments-upload`와 `attachments-download`로 전송하므로, 설치기는 릴리스의 `ledger-cli.jar`도 훅 jar처럼 검증해 `~/.local/share/veridger-cli/<version>`(Windows: `%LOCALAPPDATA%\Programs\veridger-cli\<version>`)에 두고, 설치에 쓴 Java로 그 jar를 실행하는 `ledger-cli` 명령을 씁니다. `~/.local/bin`의 스크립트이거나, 모든 사용자의 `PATH`에 있는 `%LOCALAPPDATA%\Microsoft\WindowsApps`의 `ledger-cli.cmd`입니다(`PATH`는 고치지 않습니다). `--cli-bin=<dir>`은 명령을 다른 폴더에 쓰며, 그 폴더가 `PATH`에 없으면 설치기가 경고합니다. 설치기가 쓰지 않은 같은 이름의 파일은 `ledger-cli.backup`(`ledger-cli.cmd.backup`)으로 보관합니다. 직접 만든 jar 폴더(`--jars`)에 `ledger-cli.jar`가 없으면 명령을 설치하지 않습니다. 전송할 서버 주소는 `artifact_begin`과 `artifact_read` 데이터의 `transferUrl`로 오므로, 소유자가 설정한 서버에서는 명령에 `--url`이 필요 없습니다.
 - **저장한 명령을 실행.** 스모크 테스트는 Java를 직접 호출하지 않습니다. 각 호스트의 설정에 저장한 명령을 그 호스트가 쓰는 셸에서 실행하므로, 호스트가 실행하지 못하는 명령은 사용자의 첫 쓰기가 아니라 설치에서 실패합니다. Codex는 세션의 셸로 명령을 실행합니다. Windows에서는 PowerShell(`pwsh`, 없으면 `powershell`을 `-NoProfile -Command`로 시작하며, Codex가 PowerShell을 찾지 못할 때만 `cmd.exe`)이고 그 밖에서는 사용자의 셸입니다. 그래서 설치기는 Windows에서 Codex가 시작하는 방식의 PowerShell과 `cmd.exe`에서 실행합니다. Claude Code는 Windows에서 Git Bash(Git Bash가 없으면 PowerShell, 쓰는 Git Bash는 `CLAUDE_CODE_GIT_BASH_PATH`가 가리키며, 그 값이 `bash.exe`, `sh.exe`, `bash`, `sh` 이름의 기존 파일일 때만 쓰고 다른 값은 무시해 변수가 없는 것처럼 Git Bash를 찾습니다. 설치기도 같게 하며 경고를 냅니다. Claude Code v2.1.219 전에는 그런 변수가 Claude Code를 시작할 때 멈추게 합니다)로, 그 밖에서는 `sh`로 실행합니다. 설치기는 Git Bash가 있으면 따옴표를 쓴 명령을, 없으면 명시적인 `powershell.exe -EncodedCommand` 명령을 저장하고 그 셸에서 실행합니다. Antigravity 문서는 훅 명령을 어느 셸이 실행하는지 밝히지 않으므로, 설치기는 저장한 명령을 Windows에서는 `cmd.exe`로, 그 밖에서는 `sh -c`로 실행합니다. 호스트의 셸이 문법으로 읽는 경로(예: `cmd.exe`에게 `%PATH%`라는 이름의 폴더)는 셸의 이름과 함께 설치를 실패시킵니다.
 - **안내.** 소유자에게 줄 키 명령을 이전처럼 출력합니다.
@@ -75,6 +75,12 @@
   시스템이 고른 포트에서 `127.0.0.1`로만 연결을 받습니다. 모든 요청은 주소 파일의 비밀 값을 가져야 하고, 값은 상수 시간으로 비교하며
   없으면 401로 거절하므로 같은 PC의 다른 계정은 프로그램을 부를 수 없습니다. 폴더와 파일은 소유자 전용입니다(POSIX 권한, 또는 파일
   시스템이 지원하는 경우 소유자만 허용하는 ACL).
+- 프로그램은 `WARN` 수준부터 `resident.log`에 기록하므로, 잘 동작하는 프로그램은 그곳에 아무것도 쓰지 않습니다. 장애를 찾으며 더 보려면
+  프로그램을 띄우는 프로세스의 환경에 `LOGGING_LEVEL_<LOGGER>`를 설정합니다. 예를 들어 훅 자체의 로거는
+  `LOGGING_LEVEL_ORG_VERIDGER_HOOK=DEBUG`, 모든 로거는 `LOGGING_LEVEL_ROOT=DEBUG`입니다. 그 환경에서
+  `java -jar ledger-client-hook.jar stop`과 `java -jar ledger-client-hook.jar start`를 실행합니다. 값은 `TRACE`, `DEBUG`, `INFO`, `WARN`,
+  `ERROR`, `OFF`, `ALL` 중 하나이며 대소문자를 가리지 않습니다. 다른 값이면 시작이 멈춥니다. `start`는 실패하고, `resident.log`에 그 변수와
+  값, 허용되는 수준이 적힙니다. 프로그램은 로깅 설정 파일을 읽지 않습니다.
 - 프로그램은 `~/.veridger/resident-runtime/<build>/`의 복사본에서 실행되므로 실행 중인 프로그램이 플러그인 폴더의 jar를 잠그지 않습니다.
   플러그인은 언제든 갱신하거나 삭제할 수 있습니다. 프로그램 파일의 판이 다른 클라이언트(갱신된 플러그인)는 실행 중인 프로그램에 끝내 달라고
   요청하고, 끝나지 않으면 끝내며, 옛 프로세스가 옛 판의 복사본을 놓은 뒤에 그 복사본을 지우고(Windows는 끝난 프로세스의 파일을 잠시 더

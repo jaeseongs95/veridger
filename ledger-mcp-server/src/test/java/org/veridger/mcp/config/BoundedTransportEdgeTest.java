@@ -11,11 +11,11 @@ import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import io.modelcontextprotocol.json.TypeRef;
-import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.spec.HttpHeaders;
 import io.modelcontextprotocol.spec.McpError;
 import io.modelcontextprotocol.spec.McpSchema;
@@ -40,6 +40,7 @@ import java.util.Map;
 import java.util.Queue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.AfterEach;
@@ -59,6 +60,9 @@ import org.springframework.util.unit.DataSize;
 import org.springframework.web.servlet.function.HandlerFunction;
 import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
+import org.veridger.application.oauth.OAuthTokenService;
+import org.veridger.mcp.oauth.OAuthEndpointPolicy;
+import org.veridger.mcp.support.TestMcpProperties;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import tools.jackson.databind.json.JsonMapper;
@@ -70,7 +74,7 @@ import tools.jackson.databind.json.JsonMapper;
 class BoundedTransportEdgeTest {
 
     private final JsonMapper rawMapper = JsonMapper.builder().build();
-    private final JacksonMcpJsonMapper mcpMapper = new JacksonMcpJsonMapper(rawMapper);
+    private final TransportFixture fixture = new TransportFixture(rawMapper);
     private final ServerResponse.Context sseContext = () -> List.of(new JacksonJsonHttpMessageConverter(rawMapper));
 
     private BoundedStreamableServerTransportProvider transport;
@@ -84,22 +88,23 @@ class BoundedTransportEdgeTest {
     }
 
     @Test
-    @DisplayName("public Spring constructor wires properties and router function, and package constructor rejects null arguments")
+    @DisplayName("the constructor wires the settings and the router function, and refuses a missing collaborator or unusable session settings")
     void constructorValidationAndSpringWiring() {
         Clock clock = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
-        McpServerStreamableHttpProperties streamable = new McpServerStreamableHttpProperties();
-        streamable.setMcpEndpoint("/mcp");
-        streamable.setDisallowDelete(true);
-        LedgerMcpProperties mcpProps = new LedgerMcpProperties("test-token-0123456789", List.of("127.0.0.1"),
+        McpServerStreamableHttpProperties streamable = TransportFixture.streamable("/mcp", true, null);
+        LedgerMcpProperties mcpProps = TestMcpProperties.of("test-token-0123456789", List.of("127.0.0.1"),
                 List.of(), DataSize.ofMegabytes(1), Duration.ofSeconds(5), Duration.ofMinutes(10), 25L,
                 Duration.ZERO);
+        OAuthTokenService tokens = mock(OAuthTokenService.class);
+        OAuthEndpointPolicy policy = TransportFixture.oauthOn();
 
-        transport = new BoundedStreamableServerTransportProvider(rawMapper, streamable, mcpProps, clock);
+        transport = new BoundedStreamableServerTransportProvider(rawMapper, streamable, mcpProps, clock, tokens,
+                policy);
         McpTransportConfiguration config = new McpTransportConfiguration();
         assertThat(config.webMvcStreamableServerRouterFunction(transport)).isSameAs(transport.getRouterFunction());
         assertThat(transport.activeSessionCount()).isZero();
 
-        LedgerMcpProperties equalTimeoutAndKeepAlive = new LedgerMcpProperties("test-token-0123456789",
+        LedgerMcpProperties equalTimeoutAndKeepAlive = TestMcpProperties.of("test-token-0123456789",
                 List.of("127.0.0.1"), List.of(), DataSize.ofMegabytes(1), Duration.ofSeconds(5),
                 Duration.ofSeconds(30), 10L, Duration.ofSeconds(30));
         assertThatThrownBy(() -> McpTransportConfiguration.resolveKeepAlive(null, equalTimeoutAndKeepAlive))
@@ -107,33 +112,36 @@ class BoundedTransportEdgeTest {
                 .hasMessageContaining("session-idle-timeout");
 
         assertThatThrownBy(() -> new BoundedStreamableServerTransportProvider(
-                null, "/mcp", false, null, Duration.ofSeconds(30), 1L, clock))
-                .isInstanceOf(NullPointerException.class)
-                .hasMessageContaining("jsonMapper");
+                null, streamable, mcpProps, clock, tokens, policy))
+                .isInstanceOf(NullPointerException.class).hasMessage("jsonMapper");
         assertThatThrownBy(() -> new BoundedStreamableServerTransportProvider(
-                mcpMapper, null, false, null, Duration.ofSeconds(30), 1L, clock))
-                .isInstanceOf(NullPointerException.class)
-                .hasMessageContaining("mcpEndpoint");
+                rawMapper, null, mcpProps, clock, tokens, policy))
+                .isInstanceOf(NullPointerException.class).hasMessage("streamableProperties");
         assertThatThrownBy(() -> new BoundedStreamableServerTransportProvider(
-                mcpMapper, "/mcp", false, null, null, 1L, clock))
-                .isInstanceOf(NullPointerException.class)
-                .hasMessageContaining("sessionIdleTimeout");
+                rawMapper, streamable, null, clock, tokens, policy))
+                .isInstanceOf(NullPointerException.class).hasMessage("mcpProperties");
         assertThatThrownBy(() -> new BoundedStreamableServerTransportProvider(
-                mcpMapper, "/mcp", false, null, Duration.ofSeconds(30), -1L, clock))
+                rawMapper, streamable, mcpProps, null, tokens, policy))
+                .isInstanceOf(NullPointerException.class).hasMessage("clock");
+        assertThatThrownBy(() -> new BoundedStreamableServerTransportProvider(
+                rawMapper, streamable, mcpProps, clock, null, policy))
+                .isInstanceOf(NullPointerException.class).hasMessage("oauthTokens");
+        assertThatThrownBy(() -> new BoundedStreamableServerTransportProvider(
+                rawMapper, streamable, mcpProps, clock, tokens, null))
+                .isInstanceOf(NullPointerException.class).hasMessage("endpointPolicy");
+        assertThatThrownBy(() -> fixture.create("/mcp", false, null, null, 1L, clock))
+                .isInstanceOf(NullPointerException.class)
+                .hasMessage("sessionIdleTimeout");
+        assertThatThrownBy(() -> fixture.create("/mcp", false, null, Duration.ofSeconds(30), -1L, clock))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("positive");
-        assertThatThrownBy(() -> new BoundedStreamableServerTransportProvider(
-                mcpMapper, "/mcp", false, null, Duration.ofSeconds(30), 1L, null))
-                .isInstanceOf(NullPointerException.class)
-                .hasMessageContaining("clock");
     }
 
     @Test
     @DisplayName("GET, POST, and DELETE reject blank session IDs and POST rejects Accept missing application/json")
     void rejectsBlankSessionIdsAndIncompletePostAccept() throws Exception {
         Clock clock = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
-        transport = new BoundedStreamableServerTransportProvider(
-                mcpMapper, "/mcp", false, null, Duration.ofSeconds(30), 2L, clock);
+        transport = fixture.create("/mcp", false, null, Duration.ofSeconds(30), 2L, clock);
 
         MockHttpServletRequest getBlankSession = new MockHttpServletRequest(HttpMethod.GET.name(), "/mcp");
         getBlankSession.addHeader("Accept", MediaType.TEXT_EVENT_STREAM_VALUE);
@@ -157,8 +165,7 @@ class BoundedTransportEdgeTest {
     @DisplayName("notifyClients delivers to listening sessions and isolates IllegalStateException and McpError failures")
     void notifyClientsDeliversAndIsolatesFailures() throws Exception {
         Clock clock = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
-        transport = new BoundedStreamableServerTransportProvider(
-                mcpMapper, "/mcp", false, null, Duration.ofSeconds(30), 4L, clock);
+        transport = fixture.create("/mcp", false, null, Duration.ofSeconds(30), 4L, clock);
 
         McpStreamableServerSession postOnly = stubMockSession("s-post-only");
         when(postOnly.hasListeningStream()).thenReturn(false);
@@ -194,8 +201,7 @@ class BoundedTransportEdgeTest {
     @DisplayName("closeGracefully isolates session close failures and closes remaining active sessions")
     void closeGracefullyIsolatesSessionCloseFailures() throws Exception {
         Clock clock = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
-        transport = new BoundedStreamableServerTransportProvider(
-                mcpMapper, "/mcp", false, null, Duration.ofSeconds(30), 3L, clock);
+        transport = fixture.create("/mcp", false, null, Duration.ofSeconds(30), 3L, clock);
 
         McpStreamableServerSession failIse = stubMockSession("c-ise");
         when(failIse.closeGracefully()).thenReturn(Mono.error(new IllegalStateException("already closed")));
@@ -225,8 +231,7 @@ class BoundedTransportEdgeTest {
     @DisplayName("evictIdleSessions keeps fresh and in-flight sessions and handles close errors on evicted sessions")
     void evictIdleSessionsPreservesInFlightAndHandlesCloseErrors() throws Exception {
         AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-12-01T00:00:00Z"));
-        transport = new BoundedStreamableServerTransportProvider(
-                mcpMapper, "/mcp", false, null, Duration.ofSeconds(30), 3L, mutableClock(now));
+        transport = fixture.create("/mcp", false, null, Duration.ofSeconds(30), 3L, mutableClock(now));
 
         McpStreamableServerSession expiredFailingClose = stubMockSession("s-expired");
         when(expiredFailingClose.closeGracefully()).thenReturn(Mono.error(new IllegalStateException("evict close error")));
@@ -296,8 +301,7 @@ class BoundedTransportEdgeTest {
     @DisplayName("reclaimCapacity evicts oldest disconnected candidate and also reclaims idle-expired open streams")
     void reclaimCapacitySelectsOldestAndReclaimsIdleExpiredOpenStreams() throws Exception {
         AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-12-01T00:00:00Z"));
-        transport = new BoundedStreamableServerTransportProvider(
-                mcpMapper, "/mcp", false, null, Duration.ofMinutes(5), 2L, mutableClock(now));
+        transport = fixture.create("/mcp", false, null, Duration.ofMinutes(5), 2L, mutableClock(now));
 
         McpStreamableServerSession newerDisconnected = stubMockSession("s-newer");
         when(newerDisconnected.hasOpenStream()).thenReturn(false);
@@ -348,8 +352,7 @@ class BoundedTransportEdgeTest {
     @DisplayName("initialize racing with closeGracefully closes newly created session and returns 503")
     void initializeRacingWithShutdownClosesSessionAndReturns503() throws Exception {
         Clock clock = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
-        transport = new BoundedStreamableServerTransportProvider(
-                mcpMapper, "/mcp", false, null, Duration.ofSeconds(30), 2L, clock);
+        transport = fixture.create("/mcp", false, null, Duration.ofSeconds(30), 2L, clock);
 
         McpStreamableServerSession racingSession = stubMockSession("s-racing");
         transport.setSessionFactory(initReq -> {
@@ -368,8 +371,7 @@ class BoundedTransportEdgeTest {
     @DisplayName("GET SSE replays events for Last-Event-ID, skips blank Last-Event-ID, and closes stream on complete, timeout, and error")
     void getSseReplayAndAsyncLifecycleCallbacks() throws Exception {
         Clock clock = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
-        transport = new BoundedStreamableServerTransportProvider(
-                mcpMapper, "/mcp", false, null, Duration.ofSeconds(30), 2L, clock);
+        transport = fixture.create("/mcp", false, null, Duration.ofSeconds(30), 2L, clock);
 
         AtomicInteger replayCalls = new AtomicInteger();
         AtomicReference<McpStreamableServerTransport> capturedTransport = new AtomicReference<>();
@@ -427,8 +429,7 @@ class BoundedTransportEdgeTest {
     @DisplayName("POST handles JSONRPCResponse 202, SSE error frames with and without jsonRpcError, message IDs, unmarshalFrom, closeGracefully, IOException, and async error")
     void postResponseAndSseTransportErrorAndHelperPaths() throws Exception {
         Clock clock = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
-        transport = new BoundedStreamableServerTransportProvider(
-                mcpMapper, "/mcp", false, null, Duration.ofSeconds(30), 2L, clock);
+        transport = fixture.create("/mcp", false, null, Duration.ofSeconds(30), 2L, clock);
 
         McpStreamableServerSession session = stubMockSession("s-post");
         installSequenceFactory(transport, session);
@@ -518,8 +519,7 @@ class BoundedTransportEdgeTest {
     @DisplayName("keepAlive scheduler pings only listening SSE sessions and releases the stream when ping fails")
     void keepAliveSchedulerPingsListeningSessionAndReleasesOnFailure() throws Exception {
         Clock clock = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
-        transport = new BoundedStreamableServerTransportProvider(
-                mcpMapper, "/mcp", false, Duration.ofMillis(25), Duration.ofSeconds(30), 2L, clock);
+        transport = fixture.create("/mcp", false, Duration.ofMillis(25), Duration.ofSeconds(30), 2L, clock);
 
         CountDownLatch released = new CountDownLatch(1);
         McpStreamableServerSession listening = stubMockSession("s-listening");
@@ -634,7 +634,9 @@ class BoundedTransportEdgeTest {
     @DisplayName("idle sweep continues after a transient exception and an unstarted SSE POST does not leak inFlight")
     void idleSweepSurvivesExceptionAndUnstartedSseDoesNotLeakInFlight() throws Exception {
         AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-12-01T00:00:00Z"));
-        AtomicInteger clockCalls = new AtomicInteger();
+        // The first reading of the clock by the idle sweep (a thread of the transport, never the thread of this test) fails once.
+        Thread testThread = Thread.currentThread();
+        AtomicBoolean sweepFaulted = new AtomicBoolean();
         Clock flakyClock = new Clock() {
             @Override
             public ZoneId getZone() {
@@ -648,14 +650,13 @@ class BoundedTransportEdgeTest {
 
             @Override
             public Instant instant() {
-                int call = clockCalls.incrementAndGet();
-                if (call == 3) {
+                if (Thread.currentThread() != testThread && sweepFaulted.compareAndSet(false, true)) {
                     throw new IllegalStateException("transient clock fault");
                 }
                 return now.get();
             }
         };
-        transport = new BoundedStreamableServerTransportProvider(mcpMapper, "/mcp", false, null,
+        transport = fixture.create("/mcp", false, null,
                 Duration.ofMillis(200), 2L, flakyClock);
         McpStreamableServerSession session = mock(McpStreamableServerSession.class);
         when(session.getId()).thenReturn("s-unstarted-sse");
@@ -679,6 +680,7 @@ class BoundedTransportEdgeTest {
 
         now.set(now.get().plusSeconds(10));
         assertThat(evicted.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(sweepFaulted).isTrue();
         assertThat(transport.activeSessionCount()).isZero();
     }
 
@@ -686,8 +688,7 @@ class BoundedTransportEdgeTest {
     @DisplayName("evictIdleSessions isolates synchronous closeGracefully RuntimeException and closes remaining expired sessions")
     void evictIdleSessionsIsolatesSynchronousCloseRuntimeException() throws Exception {
         AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-12-01T00:00:00Z"));
-        transport = new BoundedStreamableServerTransportProvider(
-                mcpMapper, "/mcp", false, null, Duration.ofSeconds(30), 2L, mutableClock(now));
+        transport = fixture.create("/mcp", false, null, Duration.ofSeconds(30), 2L, mutableClock(now));
 
         McpStreamableServerSession syncThrow = stubMockSession("s-sync-throw");
         when(syncThrow.closeGracefully()).thenThrow(new IllegalStateException("sync close exploded"));
@@ -712,8 +713,7 @@ class BoundedTransportEdgeTest {
     @DisplayName("POST SSE callback completes cleanly without invoking session when session is closed before stream starts")
     void postSseCompletesCleanlyWhenSessionClosedBeforeStreamStarts() throws Exception {
         Clock clock = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
-        transport = new BoundedStreamableServerTransportProvider(
-                mcpMapper, "/mcp", false, null, Duration.ofSeconds(30), 2L, clock);
+        transport = fixture.create("/mcp", false, null, Duration.ofSeconds(30), 2L, clock);
 
         McpStreamableServerSession session = stubMockSession("s-gone-before-sse");
         installSequenceFactory(transport, session);
@@ -738,8 +738,8 @@ class BoundedTransportEdgeTest {
     }
 
     @Test
-    @DisplayName("awaitKeepAliveTicks reports true when reached, false on timeout, and computeSweepInterval clamps bounds")
-    void awaitKeepAliveTicksAndSweepIntervalBounds() throws Exception {
+    @DisplayName("the keep-alive scheduler pings a listening session at every interval, computeSweepInterval clamps bounds, a disallowed DELETE is 405 and a closed transport refuses every method")
+    void keepAliveRepeatsAndSweepIntervalBounds() throws Exception {
         assertThat(BoundedStreamableServerTransportProvider.computeSweepInterval(Duration.ofMillis(100)))
                 .isEqualTo(Duration.ofMillis(50));
         assertThat(BoundedStreamableServerTransportProvider.computeSweepInterval(Duration.ofSeconds(40)))
@@ -748,16 +748,24 @@ class BoundedTransportEdgeTest {
                 .isEqualTo(Duration.ofMinutes(1));
 
         Clock clock = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
-        transport = new BoundedStreamableServerTransportProvider(
-                mcpMapper, "/mcp", true, Duration.ofMillis(20), Duration.ofSeconds(30), 2L, clock);
+        // the scheduler of the SDK gives each ping one interval to be answered, measured on a timer that is armed before the
+        // answer is seen: an interval of a few milliseconds lets a pause of the JVM (a collection, a busy machine) between the
+        // two count as an unanswered ping and release the stream, so the interval is long enough for no pause to reach it
+        transport = fixture.create("/mcp", true, Duration.ofMillis(250), Duration.ofSeconds(30), 2L, clock);
 
         assertThat(transport.hasListeningStream(null)).isFalse();
         assertThat(transport.hasListeningStream("unknown")).isFalse();
 
-        // Wait for at least 1 tick, then verify timeout returns false when target cannot be reached
-        assertThat(transport.awaitKeepAliveTicks(1L, Duration.ofSeconds(2))).isTrue();
-        assertThat(transport.keepAliveTickCount()).isGreaterThanOrEqualTo(1L);
-        assertThat(transport.awaitKeepAliveTicks(Long.MAX_VALUE, Duration.ofMillis(10))).isFalse();
+        // The scheduler keeps ticking: a listening session that answers its pings is pinged again and again
+        McpStreamableServerSession listening = stubMockSession("s-pinged");
+        when(listening.hasListeningStream()).thenReturn(true);
+        when(listening.sendRequest(eq("ping"), isNull(), ArgumentMatchers.<TypeRef<Object>>any()))
+                .thenReturn(Mono.empty());
+        installSequenceFactory(transport, listening);
+        assertThat(dispatch(transport, initRequest(1)).statusCode()).isEqualTo(HttpStatus.OK);
+        verify(listening, timeout(10_000).atLeast(3))
+                .sendRequest(eq("ping"), isNull(), ArgumentMatchers.<TypeRef<Object>>any());
+        verify(listening, never()).releaseListeningStream();
 
         // Disallowed DELETE returns 405 Method Not Allowed
         MockHttpServletRequest delReq = new MockHttpServletRequest(HttpMethod.DELETE.name(), "/mcp");

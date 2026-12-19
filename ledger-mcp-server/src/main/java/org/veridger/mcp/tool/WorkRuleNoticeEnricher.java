@@ -29,13 +29,12 @@ public class WorkRuleNoticeEnricher {
         if (!(output instanceof WorkRuleOutputs.Noticeable<?>)) {
             return output;
         }
-        String author = null;
         Set<String> projects = new LinkedHashSet<>();
         List<Long> historyIds = new ArrayList<>();
         Set<String> entities = new LinkedHashSet<>();
 
         extractFromOutput(output, projects, historyIds, entities);
-        author = authorOf(output);
+        String author = authorOf(output);
         extractExtraTargets(arguments, projects, entities);
 
         List<WorkRuleModels.RuleNotice> notices = noticeService.forHints(author, projects, historyIds, entities);

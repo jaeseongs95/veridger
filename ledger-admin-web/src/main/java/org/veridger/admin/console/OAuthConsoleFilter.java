@@ -5,6 +5,7 @@ package org.veridger.admin.console;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.springframework.util.StringUtils;
 import org.veridger.application.oauth.OAuthScreens.ConsoleQuery;
 
@@ -15,9 +16,9 @@ import org.veridger.application.oauth.OAuthScreens.ConsoleQuery;
  * the optional active tab ({@code tab}), server-side connection filters ({@code clientId}, {@code authorId},
  * {@code projectId}, {@code refreshed}), and the audit keyset cursor ({@code auditAfter}).
  */
-public record OAuthConsoleFilter(String clients, String cursor, String back, String connections, String ccursor,
-        String cback, Integer limit, String tab, String clientId, String authorId, String projectId, String refreshed,
-        String auditAfter) {
+public record OAuthConsoleFilter(@Nullable String clients, @Nullable String cursor, @Nullable String back, @Nullable String connections, @Nullable String ccursor,
+        @Nullable String cback, @Nullable Integer limit, @Nullable String tab, @Nullable String clientId, @Nullable String authorId, @Nullable String projectId, @Nullable String refreshed,
+        @Nullable String auditAfter) {
 
     /** The path of the console. */
     static final String PATH = "/oauth";
@@ -26,25 +27,20 @@ public record OAuthConsoleFilter(String clients, String cursor, String back, Str
     static final Set<String> VALID_TABS = Set.of("status", "clients", "connections", "keys", "settings", "ci", "audit");
 
     /** Both lists of live rows, on their first pages. */
-    static final OAuthConsoleFilter NONE = new OAuthConsoleFilter(null, null, null, null, null, null, null);
+    static final OAuthConsoleFilter NONE = new OAuthConsoleFilter(null, null, null, null, null, null, null, null, null,
+            null, null, null, null);
 
     private static final String ALL = "all";
     private static final Set<String> PARAMETERS = Set.of("clients", "cursor", "back", "connections", "ccursor", "cback",
             "limit", "tab", "clientId", "authorId", "projectId", "refreshed", "auditAfter");
 
-    /** Backward-compatible 7-parameter constructor preserving default values for extended tabs and filters. */
-    public OAuthConsoleFilter(String clients, String cursor, String back, String connections, String ccursor,
-            String cback, Integer limit) {
-        this(clients, cursor, back, connections, ccursor, cback, limit, null, null, null, null, null, null);
-    }
-
     /** The console page a form goes back to: the address it carried when it is a page of the console, else the first. */
-    static OAuthConsoleFilter returnedTo(String returnTo) {
+    static OAuthConsoleFilter returnedTo(@Nullable String returnTo) {
         return ReturnTo.parameters(returnTo, PATH, PARAMETERS).map(parameters -> new OAuthConsoleFilter(
                 ReturnTo.first(parameters, "clients"), ReturnTo.first(parameters, "cursor"),
                 ReturnTo.first(parameters, "back"), ReturnTo.first(parameters, "connections"),
                 ReturnTo.first(parameters, "ccursor"), ReturnTo.first(parameters, "cback"),
-                ReturnTo.number(parameters, "limit"), ReturnTo.first(parameters, "tab"),
+                ReturnTo.limit(parameters), ReturnTo.first(parameters, "tab"),
                 ReturnTo.first(parameters, "clientId"), ReturnTo.first(parameters, "authorId"),
                 ReturnTo.first(parameters, "projectId"), ReturnTo.first(parameters, "refreshed"),
                 ReturnTo.first(parameters, "auditAfter"))).orElse(NONE);
@@ -59,7 +55,7 @@ public record OAuthConsoleFilter(String clients, String cursor, String back, Str
     }
 
     /** Returns the normalized active tab name when valid, or {@code null} to render all sections together. */
-    public String normalizedTab() {
+    public @Nullable String normalizedTab() {
         if (!StringUtils.hasText(tab)) {
             return null;
         }
@@ -75,23 +71,23 @@ public record OAuthConsoleFilter(String clients, String cursor, String back, Str
     }
 
     /** The parameters the links of the page of the clients keep: the choices of both lists and the place of the connections. */
-    Map<String, String> clientLinkParameters() {
-        Map<String, String> parameters = choices();
+    Map<String, @Nullable String> clientLinkParameters() {
+        Map<String, @Nullable String> parameters = choices();
         parameters.put("ccursor", ccursor);
         parameters.put("cback", cback);
         return parameters;
     }
 
     /** The parameters the links of the page of the connections keep: the choices of both lists and the place of the clients. */
-    Map<String, String> connectionLinkParameters() {
-        Map<String, String> parameters = choices();
+    Map<String, @Nullable String> connectionLinkParameters() {
+        Map<String, @Nullable String> parameters = choices();
         parameters.put("cursor", cursor);
         parameters.put("back", back);
         return parameters;
     }
 
-    private Map<String, String> choices() {
-        Map<String, String> parameters = new LinkedHashMap<>();
+    private Map<String, @Nullable String> choices() {
+        Map<String, @Nullable String> parameters = new LinkedHashMap<>();
         parameters.put("clients", allClients() ? ALL : null);
         parameters.put("connections", allConnections() ? ALL : null);
         parameters.put("tab", normalizedTab());
@@ -109,28 +105,28 @@ public record OAuthConsoleFilter(String clients, String cursor, String back, Str
     }
 
     /** Builds a console href switching to {@code targetTab} (or overview when {@code null}). */
-    public String tabHref(String targetTab) {
-        Map<String, String> parameters = new LinkedHashMap<>();
+    public String tabHref(@Nullable String targetTab) {
+        Map<String, @Nullable String> parameters = new LinkedHashMap<>();
         parameters.put("tab", targetTab);
         return Paging.currentHref(PATH, parameters, limit, null, null);
     }
 
     /** Builds a console href pointing to the next keyset page of the audit tab. */
-    public String auditNextHref(Long nextAfterId) {
+    public @Nullable String auditNextHref(@Nullable Long nextAfterId) {
         if (nextAfterId == null) {
             return null;
         }
-        Map<String, String> parameters = new LinkedHashMap<>();
+        Map<String, @Nullable String> parameters = new LinkedHashMap<>();
         parameters.put("tab", "audit");
         parameters.put("auditAfter", Long.toString(nextAfterId));
         return Paging.currentHref(PATH, parameters, limit, null, null);
     }
 
-    private static String blankless(String value) {
+    private static @Nullable String blankless(@Nullable String value) {
         return StringUtils.hasText(value) ? value : null;
     }
 
-    private static Long parseLong(String value) {
+    private static @Nullable Long parseLong(@Nullable String value) {
         if (!StringUtils.hasText(value)) {
             return null;
         }

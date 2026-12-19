@@ -31,17 +31,13 @@ import org.springframework.stereotype.Service;
  * placeholder when the registration file is read back through the configuration.
  *
  * <p>Every refusal about the jar or the class (not in the allowed directory, missing, unreadable, not an archive, wrong
- * class, any failure of the loader) is the one {@link #REFUSED_REASON}, so that the web client learns nothing about
+ * class, any failure of the loader) is the one {@link DriverRegistrar#REFUSED_REASON}, so that the web client learns nothing about
  * which files exist or why one is refused. The specific reason goes to the server log only.
  *
- * <p>Standard API: {@link Path#toRealPath} and {@link Path#startsWith}
- * (https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/file/Path.html).
+ * <p>Standard API: {@link Path#toRealPath} and {@link Path#startsWith}.
  */
 @Service
 public class DriverRegistrationService {
-
-    /** The one reason the client gets for a jar or class that cannot be used, whatever the cause is. */
-    public static final String REFUSED_REASON = DriverRegistrar.REFUSED_REASON;
 
     private static final Logger LOG = LoggerFactory.getLogger(DriverRegistrationService.class);
 
@@ -93,7 +89,7 @@ public class DriverRegistrationService {
      *
      * @param actor the owner who registers it ({@code token:owner}, or the OpenID Connect identity)
      * @throws InfrastructureException DRIVER_INVALID with the jar or the class missing from the form (naming the
-     *         field), or with {@link #REFUSED_REASON} when the jar or the class cannot be used; INTERNAL_ERROR when the
+     *         field), or with {@link DriverRegistrar#REFUSED_REASON} when the jar or the class cannot be used; INTERNAL_ERROR when the
      *         file cannot be written or cannot replace the old one
      */
     public DriverRegistration register(String jar, String className, OwnerIdentity actor) {
@@ -116,7 +112,7 @@ public class DriverRegistrationService {
         DriverRegistration effective = jdbc.driver();
         boolean restartRequired = switch (registered) {
             case Registration.Present present -> !sameDriver(present.entry(), effective);
-            case Registration.None none -> false;
+            case Registration.None _ -> false;
         };
         return new State(effective, registered, restartRequired);
     }

@@ -2,6 +2,7 @@
 
 package org.veridger.admin;
 
+import java.nio.file.Path;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -10,8 +11,10 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
 import org.veridger.admin.security.OwnerOidcUserService;
@@ -30,18 +33,20 @@ import org.springframework.util.unit.DataSize;
  * refused, an address the provider did not verify is refused, and the comparison does not depend on the default locale of the
  * JVM.
  */
+@Isolated("changes the default locale of the JVM")
 class OwnerOidcUserServiceTest {
 
     private static final String ISSUER_A = "https://issuer-a.example";
     private static final String ISSUER_B = "https://issuer-b.example";
     private static final String OWNER = "Owner@Example.Test";
 
-    private static LedgerAdminProperties properties(String issuer, String email) {
+    private static LedgerAdminProperties properties(@Nullable String issuer, @Nullable String email) {
         return new LedgerAdminProperties("a-token-of-sixteen-chars", "an-agent-token-of-sixteen", List.of("localhost"),
                 DataSize.ofKilobytes(64), java.nio.file.Path.of("/unused"), java.nio.file.Path.of("/unused-drivers"),
                 new LedgerAdminProperties.Lockout(Duration.ofSeconds(60), 50, Duration.ofSeconds(1)),
                 new LedgerAdminProperties.Oidc(issuer, email), new LedgerAdminProperties.Mcp(null, Duration.ofSeconds(2)),
-                SignInMethod.OIDC, new LedgerAdminProperties.Passkey(null, List.of(), "Ledger admin"), null);
+                SignInMethod.OIDC, new LedgerAdminProperties.Passkey(null, List.of(), "Ledger admin"), new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", "https://api.github.com", List.of("github.com"),
+                Path.of("update"), Duration.ofSeconds(10), "0.0.0", null));
     }
 
     private static OidcUserRequest request(String issuer, String subject, Consumer<OidcIdToken.Builder> tweak) {
@@ -89,7 +94,7 @@ class OwnerOidcUserServiceTest {
 
         assertThatThrownBy(() -> service.loadUser(request(ISSUER_A, "subject-1", id -> email(id, "other@example.test"))))
                 .isInstanceOf(OAuth2AuthenticationException.class);
-        assertThatThrownBy(() -> service.loadUser(request(ISSUER_A, "subject-1", id -> { })))
+        assertThatThrownBy(() -> service.loadUser(request(ISSUER_A, "subject-1", _ -> { })))
                 .isInstanceOf(OAuth2AuthenticationException.class);
     }
 
@@ -102,7 +107,7 @@ class OwnerOidcUserServiceTest {
             email(id, OWNER);
             id.claim("email_verified", false);
         }))).isInstanceOf(OAuth2AuthenticationException.class);
-        assertThatThrownBy(() -> service.loadUser(request(ISSUER_A, "s", id -> { })))
+        assertThatThrownBy(() -> service.loadUser(request(ISSUER_A, "s", _ -> { })))
                 .isInstanceOf(OAuth2AuthenticationException.class);
     }
 

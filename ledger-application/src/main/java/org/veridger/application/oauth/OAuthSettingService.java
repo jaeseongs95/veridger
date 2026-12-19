@@ -90,7 +90,7 @@ public class OAuthSettingService {
                 && (stored.dcrEnabledFlag() == null || stored.dcrEnabledFlag() == 1);
         int effectiveMax = stored.dcrMaxClients() == null
                 ? ceiling.dcrMaxClients()
-                : Math.max(1, Math.min(stored.dcrMaxClients(), ceiling.dcrMaxClients()));
+                : Math.clamp(stored.dcrMaxClients(), 1, ceiling.dcrMaxClients());
         Duration storedRetention = stored.pruneRetentionSec() == null
                 ? null
                 : Duration.ofSeconds(stored.pruneRetentionSec());

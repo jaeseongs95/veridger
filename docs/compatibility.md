@@ -2,9 +2,9 @@
 
 [한국어](compatibility.ko.md)
 
-This reference states what Veridger keeps compatible between releases, how far an installation can upgrade in one step, which
-clients work with which server, how a part of the contract is retired, which releases get fixes, and on which platforms the product
-runs. The rules apply from 15.0.0 on.
+This reference states what Veridger keeps compatible between releases, how far an installation can upgrade in one step, and which
+clients work with which server. It also states how a part of the contract is retired, which releases get fixes, and on which
+platforms the product runs. The rules apply from 15.0.0 on.
 
 ## Version numbers
 
@@ -53,7 +53,7 @@ Upgrade step by step:
 4. Update the client hook and `ledger-cli` on every client PC to 17.x and start a new agent session so read, write and attachment
    calls carry 17.x `_hostAttestation` tokens.
 
-A database below `V55` without a project holds nothing that the upgrade could carry wrongly, and its history looks the same as the one
+A database below `V55` without a project holds nothing that the upgrade could carry wrongly. Its history looks the same as the one
 of a new installation that `migrate` is still building (for example while a second `migrate` runs at the same time, or after a first
 run that stopped early). It is migrated like a new installation, by the same files in the same order.
 
@@ -116,10 +116,10 @@ that gets security fixes is listed in [the security policy](../SECURITY.md#suppo
 | Area | Supported | Notes |
 |---|---|---|
 | Java | Java 25 | The jars are compiled for Java 25 (Gradle toolchain); the build needs JDK 25, the server host and every client PC need a Java 25 runtime. |
-| Database | PostgreSQL 18 or later | PostgreSQL 18 or later is the sole supported and tested database. All CI suites, schema migrations (`V1`–`V56` using standard `BIGINT` and `TIMESTAMP` types), and host-updater automatic schema updates are verified on PostgreSQL 18. |
+| Database | PostgreSQL 18 or later | PostgreSQL 18 or later is the sole supported and tested database. All CI suites, schema migrations (`V1`–`V58` using standard `BIGINT` and `TIMESTAMP` types), and host-updater automatic schema updates are verified on PostgreSQL 18. |
 | Server OS | Linux with systemd, Windows (services through WinSW) | The CI runs the tests on Ubuntu and Windows. macOS is not supported as a server. |
 | Client PC | Linux, macOS and Windows | The client hook and `ledger-cli` run on the client PC with Java 25; the hook installers cover the three systems (a systemd user service, a launchd agent, a Scheduled Task). |
 
 See [Installation and configuration](installation.md#installation) for the steps on each platform.
 
-> **Note on MVCC `READ COMMITTED` work-rule enforcement:** `ledger_rules_ack` and write-path work-rule gates read the project's effective rule head without row locks. Enforcement provides project-level serializability while allowing concurrent publishes on disjoint projects; a write that races a publish on the same project can commit against the prior revision under MVCC `READ COMMITTED`.
+> **Note on MVCC `READ COMMITTED` work-rule enforcement:** `ledger_rules_ack` and write-path work-rule gates read the project's effective rule head without row locks. Enforcement provides project-level serializability while allowing concurrent publication on disjoint projects; a write operation that races the publication of a revision on the same project can commit against the prior revision under MVCC `READ COMMITTED`.

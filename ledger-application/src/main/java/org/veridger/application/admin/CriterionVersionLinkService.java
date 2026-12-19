@@ -14,7 +14,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,6 +21,7 @@ import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.history.Change;
 import org.veridger.application.history.ChangeSet;
 import org.veridger.application.json.LedgerJson;
+import org.veridger.database.repository.InLists;
 import org.veridger.database.repository.CriterionRepository;
 import org.veridger.database.repository.CriterionVersionArchiveRepository;
 import org.veridger.database.repository.CriterionVersionArchiveRepository.Archived;
@@ -29,7 +29,6 @@ import org.veridger.database.repository.CriterionVersionArchiveRepository.LinkHi
 import org.veridger.database.repository.CriterionVersionArchiveRepository.SourceKind;
 import org.veridger.database.repository.CriterionVersionBackupRepository;
 import org.veridger.database.repository.MilestoneRepository;
-import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.model.Criterion;
 import org.veridger.domain.rule.LockOrder;
 import org.veridger.domain.rule.OwnerAction;
@@ -164,13 +163,16 @@ public class CriterionVersionLinkService {
     /**
      * The links that the history of the ledger holds, of one project or of all ({@code project} null), in the order of project,
      * criterion and version name: for each criterion and version name, the last row that linked it, unless a later row
-     * unlinked it. A row whose changes cannot be read, or that names no version, is not a link of this kind.
+     * unlinked it. A row that names no version is not a link of this kind. A row whose changes cannot be read is a damaged row:
+     * leaving it out could drop a link or keep one that a later row undid, so nothing is returned and the call fails with
+     * INTEGRITY_VIOLATION naming the row.
      */
     @Transactional(readOnly = true)
     public List<Link> historyLinks(String project) {
         Map<String, Link> latest = new HashMap<>();
         for (LinkHistoryRow row : archive.linkHistory(project)) {
-            Map<String, Change> changes = changes(row.changes()).entries();
+            Map<String, Change> changes = json.readStored(row.changes(), ChangeSet.class, "history row " + row.id())
+                    .entries();
             Change version = changes.get(VERSION_FIELD);
             if (row.projectId() == null || version == null) {
                 continue;
@@ -289,14 +291,8 @@ public class CriterionVersionLinkService {
         }
         Map<String, Criterion> criteriaById = new HashMap<>();
         if (!parsedCriterionIds.isEmpty()) {
-            List<CriterionId> batch = new ArrayList<>(parsedCriterionIds);
-            for (int start = 0; start < batch.size(); start += 500) {
-                List<CriterionId> chunk = batch.subList(start, Math.min(start + 500, batch.size()));
-                for (Criterion criterion : criteria.findByIdIn(chunk)) {
-                    if (parsedCriterionIds.contains(criterion.id())) {
-                        criteriaById.put(criterion.id().value(), criterion);
-                    }
-                }
+            for (Criterion criterion : InLists.read(parsedCriterionIds, criteria::findByIdIn)) {
+                criteriaById.put(criterion.id().value(), criterion);
             }
         }
         Map<String, Map<String, MilestoneRepository.Entry>> idsByProject = new HashMap<>();
@@ -354,15 +350,6 @@ public class CriterionVersionLinkService {
             status = Status.RESTORABLE;
         }
         return new Entry(link, milestone.id(), milestone.name(), match, status, discarded);
-    }
-
-    /** The changes of a history row; a row whose changes cannot be read has none here (it names no version). */
-    private ChangeSet changes(String text) {
-        try {
-            return json.read(text, ChangeSet.class);
-        } catch (InfrastructureException unreadable) {
-            return ChangeSet.empty();
-        }
     }
 
     private static String detail(Entry entry) {

@@ -7,7 +7,6 @@ import java.io.IOException;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.application.attachment.UploadService.FileView;
-import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.value.AuthorId;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -17,7 +16,11 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
-/** Streams a single authorized original to the local attachment client. */
+/**
+ * Streams a single authorized original to the local attachment client. A refusal of the application (an attachment that is
+ * not there or not readable for the author of the ticket is not found, a grant that is gone is forbidden) is answered by
+ * {@link org.veridger.mcp.security.McpHttpExceptionAdvice} before any byte is written, as on every HTTP endpoint of the server.
+ */
 @RestController
 @ConditionalOnAttachments
 public class AttachmentDownloadController {
@@ -37,18 +40,8 @@ public class AttachmentDownloadController {
         var authorization = tickets.verify(ticket)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN));
         TransferClientVersion.require(clientVersion);
-        FileView view;
-        try {
-            view = flow.authorizeDownload(AuthorId.of(authorization.author()), authorization.attachmentId(),
-                    authorization.seq());
-        } catch (LedgerException denied) {
-            HttpStatus status = switch (denied.category()) {
-                case LOOKUP -> HttpStatus.NOT_FOUND;
-                case TRUST, VALIDATION -> HttpStatus.FORBIDDEN;
-                case CONFLICT, TRANSITION, ADMIN, INFRASTRUCTURE -> HttpStatus.SERVICE_UNAVAILABLE;
-            };
-            throw new ResponseStatusException(status);
-        }
+        FileView view = flow.authorizeDownload(AuthorId.of(authorization.author()), authorization.attachmentId(),
+                authorization.seq());
         response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
         response.setHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment");
         response.setContentType(MediaType.APPLICATION_OCTET_STREAM_VALUE);

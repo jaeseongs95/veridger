@@ -3,7 +3,8 @@
 package org.veridger.cli.tests;
 
 /**
- * Shared lexical primitives used by the pure-JDK static source test scanners (Java, JS/TS, Python).
+ * Lexical primitives of the static Java source test scanner ({@link JavaSourceTestScanner}). JS/TS and Python sources are
+ * read by the parsers of their own languages ({@link LanguageDiscovery}).
  */
 final class SourceScanLex {
 
@@ -66,17 +67,8 @@ final class SourceScanLex {
         return index + 1;
     }
 
-    static boolean isAsciiLetter(char c) {
-        int lower = c | 0x20;
-        return lower >= 'a' && lower <= 'z';
-    }
-
-    static boolean isAsciiDigit(char c) {
-        return c >= '0' && c <= '9';
-    }
-
     /**
-     * Extracts plain prose from a Javadoc/JSDoc block comment body (without opening {@code /**} and closing
+     * Extracts plain prose from a Javadoc block comment body (without opening {@code /**} and closing
      * {@code *\/}), stopping at block tags such as {@code @param}/{@code @return}.
      */
     static String cleanDocComment(String rawBody) {

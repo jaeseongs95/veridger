@@ -4,6 +4,7 @@ package org.veridger.admin.reauth;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.Clock;
+import org.jspecify.annotations.Nullable;
 import org.springframework.core.MethodParameter;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
@@ -17,7 +18,8 @@ import org.veridger.domain.value.OwnerIdentity;
 
 /**
  * Resolves {@link StepUpState} controller arguments from the active owner session so console controllers stay branchless
- * and delegate directly to a single application screen service method ({@code ARC-021}).
+ * and delegate directly to a single application screen service method ({@code ARC-021}); console services that need the
+ * state outside an argument use {@link #resolve(HttpServletRequest)}.
  */
 @Component
 public final class StepUpReauthResolver implements HandlerMethodArgumentResolver {
@@ -36,10 +38,18 @@ public final class StepUpReauthResolver implements HandlerMethodArgumentResolver
     }
 
     @Override
-    public StepUpState resolveArgument(MethodParameter parameter, ModelAndViewContainer container,
-            NativeWebRequest webRequest, WebDataBinderFactory binders) {
+    public StepUpState resolveArgument(MethodParameter parameter, @Nullable ModelAndViewContainer container,
+            NativeWebRequest webRequest, @Nullable WebDataBinderFactory binders) {
         HttpServletRequest request = webRequest.getNativeRequest(HttpServletRequest.class);
-        if (!(webRequest.getUserPrincipal() instanceof Authentication authentication)) {
+        if (request == null) {
+            return StepUpState.unverified(StepUpState.METHOD_UNKNOWN);
+        }
+        return resolve(request);
+    }
+
+    /** The step-up state of {@code request} for its signed-in owner ({@link ReauthSession#resolve}). */
+    public StepUpState resolve(HttpServletRequest request) {
+        if (!(request.getUserPrincipal() instanceof Authentication authentication)) {
             return StepUpState.unverified(StepUpState.METHOD_UNKNOWN);
         }
         OwnerIdentity actor = owners.of(authentication);

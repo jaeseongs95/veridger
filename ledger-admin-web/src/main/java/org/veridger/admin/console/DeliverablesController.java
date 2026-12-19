@@ -2,6 +2,7 @@
 
 package org.veridger.admin.console;
 
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.DeliverableScreens;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -15,8 +16,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 public class DeliverablesController {
 
     /** The filters and the paging position of the deliverable list; an absent project means every project. */
-    public record DeliverableFilter(String project, String milestone, String target, String kind, String check,
-            String attachment, String targetId, Integer limit, String cursor, String back) {
+    public record DeliverableFilter(@Nullable String project, @Nullable String milestone, @Nullable String target, @Nullable String kind, @Nullable String check,
+            @Nullable String attachment, @Nullable String targetId, @Nullable Integer limit, @Nullable String cursor, @Nullable String back) {
 
         /** The narrowing and the page the screen is asked for. */
         DeliverableScreens.DeliverableRequest request() {

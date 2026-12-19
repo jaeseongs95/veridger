@@ -22,13 +22,13 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.value.Sha256;
 import org.veridger.files.FileModes;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -50,12 +50,18 @@ import org.springframework.stereotype.Component;
  * documentation says may be more restrictive than {@code File.createTempFile} but does not fix), and the class loader
  * opens the copy. A swap of the
  * registered file between the check and the load (a time-of-check to time-of-use race) therefore cannot change what
- * runs. The copy is deleted when the {@link RegisteredDriver} is closed (and, as a fallback, when the JVM ends). A
- * {@link URLClassLoader} opens an URL, not a byte array, so the copy is the file it opens.
+ * runs. The copy is deleted when the {@link RegisteredDriver} is closed, and only then: it is not handed to
+ * {@link java.io.File#deleteOnExit}, whose list the JDK keeps until the JVM ends and offers no way to shorten, so a process
+ * that loads and closes a driver again and again (a read of a backup copy, a check of a registration) would grow that list
+ * by one path for every load. A {@link URLClassLoader} opens an URL, not a byte array, so the copy is the file it opens.
  *
- * <p>Standard API used: {@link Files#newByteChannel(Path, Set, java.nio.file.attribute.FileAttribute[])}, {@link Channels#newInputStream} (https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/channels/Channels.html) and {@link Files#createTempFile(String, String,
- * java.nio.file.attribute.FileAttribute[])} (https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/file/Files.html),
- * and {@link URLClassLoader} (https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/net/URLClassLoader.html).
+ * <p>Standard API used: {@link Files#newByteChannel(Path, Set, java.nio.file.attribute.FileAttribute[])},
+ * {@link Channels#newInputStream}
+ * (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/channels/Channels.html">Channels</a>) and
+ * {@link Files#createTempFile(String, String, java.nio.file.attribute.FileAttribute[])}
+ * (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/file/Files.html">Files</a>), and
+ * {@link URLClassLoader}
+ * (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/net/URLClassLoader.html">URLClassLoader</a>).
  *
  * <p>Why this is code of ours and not Spring Boot's (principle 8.2, "a reflection that must be written is confined to
  * one place"): Boot's {@code DataSource} auto-configuration creates the driver by class name from the application class
@@ -67,7 +73,7 @@ import org.springframework.stereotype.Component;
  * made with an injected loader; a {@code Condition}, which runs before any bean exists, makes one with {@code new}.
  */
 @Component
-public final class DriverLoader {
+public class DriverLoader {
 
     private static final Logger LOG = LoggerFactory.getLogger(DriverLoader.class);
 
@@ -82,25 +88,15 @@ public final class DriverLoader {
     private record Opened(RegisteredDriver driver, Sha256 digest) {
     }
 
-    /** The folder of the private copies; {@code null} is the default temporary-file directory of the JVM. */
-    private final Path copyDirectory;
-
     /**
-     * The loader of the product, and the constructor Spring uses: the private copies go to the default temporary-file
-     * directory of the JVM.
+     * The folder of the private copies; {@code null}, the answer of the loader of the product, is the default
+     * temporary-file directory of the JVM. Only a test of this package answers a folder of its own: a test that counts the
+     * copies of its own loader cannot count them in the temporary-file directory, which every test JVM of a build and
+     * every other process of the account share. The method is package-private, so no class outside this package changes
+     * where the copies go.
      */
-    @Autowired
-    public DriverLoader() {
-        this(null);
-    }
-
-    /**
-     * A loader that makes its private copies in {@code copyDirectory}. Only the tests of this module use it: a test that
-     * counts the copies of its own loader cannot count them in the temporary-file directory, which every test JVM of a
-     * build and every other process of the account share.
-     */
-    DriverLoader(Path copyDirectory) {
-        this.copyDirectory = copyDirectory;
+    @Nullable Path copyDirectory() {
+        return null;
     }
 
     /**
@@ -224,14 +220,13 @@ public final class DriverLoader {
      * after the checks.
      */
     private Path createPrivateCopy() {
+        Path copyDirectory = copyDirectory();
         try {
-            Path copy = copyDirectory == null
+            return copyDirectory == null
                     ? Files.createTempFile(COPY_PREFIX, COPY_SUFFIX,
                             FileModes.creation(defaultTempDirectory(), FileModes.PRIVATE))
                     : Files.createTempFile(copyDirectory, COPY_PREFIX, COPY_SUFFIX,
                             FileModes.creation(copyDirectory, FileModes.PRIVATE));
-            copy.toFile().deleteOnExit();
-            return copy;
         } catch (IOException e) {
             throw new InfrastructureException(InfrastructureCode.DRIVER_INVALID,
                     List.of("cannot make a private copy of the jar"), e);
@@ -301,7 +296,7 @@ public final class DriverLoader {
         try {
             Files.deleteIfExists(copy);
         } catch (IOException e) {
-            LOG.warn("cannot delete the private copy {} of a driver jar; it is removed when the process ends", copy,
+            LOG.warn("cannot delete the private copy {} of a driver jar; it is left in the temporary-file directory", copy,
                     e);
         }
     }

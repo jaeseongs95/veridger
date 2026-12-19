@@ -39,7 +39,7 @@ public record OperationKey(String value) {
     }
 
     private static boolean inRange(String text) {
-        return text.length() >= MIN_LENGTH && text.length() <= MAX_LENGTH && !text.isBlank();
+        return text.length() <= MAX_LENGTH && !text.isBlank();
     }
 
     /** The key of operation {@code index} of a batch: deterministic, different per index and per batch key. */

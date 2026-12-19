@@ -5,6 +5,9 @@ package org.veridger.admin.security;
 import jakarta.servlet.DispatcherType;
 import java.util.List;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
+import org.springframework.security.config.annotation.web.configurers.HeadersConfigurer;
+import org.springframework.security.config.annotation.web.configurers.SessionManagementConfigurer;
 import org.veridger.admin.app.AdminMode;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
@@ -78,9 +81,6 @@ public class AdminSecurityConfiguration {
     /** How long the sign-in with a one-time code lasts: the time to register a passkey. */
     private static final int ENROLLMENT_SECONDS = 900;
 
-    /** Session attribute recording the UTC {@link java.time.Instant} of the latest explicit owner re-authentication. */
-    public static final String REAUTH_AT_ATTR = "veridger.reauth.at";
-
     /**
      * No inline script or style: the pages load their script and style from the application itself. Nobody may frame the
      * pages, and forms post only back to the application.
@@ -109,7 +109,7 @@ public class AdminSecurityConfiguration {
     @Bean
     RequestRejectedHandler requestRejectedHandler(AllowedHosts hosts,
             @Qualifier("handlerExceptionResolver") HandlerExceptionResolver resolver) {
-        return (request, response, rejected) -> resolver.resolveException(request, response, null,
+        return (request, response, _) -> resolver.resolveException(request, response, null,
                 hosts.allows(request.getServerName()) ? new ErrorResponseException(HttpStatus.BAD_REQUEST)
                         : new AdminException(AdminCode.DNS_REBINDING_BLOCKED, List.of()));
     }
@@ -122,7 +122,7 @@ public class AdminSecurityConfiguration {
             ObjectProvider<EnrollmentTokenService> codes, AdminSessionContextRepository sessionContextRepository,
             AdminSessionFilter sessionFilter, AdminSessionLogoutHandler sessionLogoutHandler,
             OAuthUiProperties oauth, OidcReauthSupport oidcReauth,
-            CookieOAuth2AuthorizationRequestRepository oauth2AuthRequests) throws Exception {
+            CorrelatedAuthorizationRequestRepository oauth2AuthRequests) {
         AuthenticationManager bearer = new ProviderManager(tokens);
         boolean console = mode == AdminMode.CONSOLE;
         // off (the default), the OAuth surface does not exist and nothing of it is open; setup mode has no OAuth surface at all
@@ -176,7 +176,7 @@ public class AdminSecurityConfiguration {
                     logout.addLogoutHandler(sessionLogoutHandler);
                 })
                 .securityContext(context -> context.securityContextRepository(sessionContextRepository))
-                .sessionManagement(session -> session.sessionFixation(fixation -> fixation.changeSessionId()))
+                .sessionManagement(session -> session.sessionFixation(SessionManagementConfigurer.SessionFixationConfigurer::changeSessionId))
                 // a request of nobody signed in makes no session: the page asked for before the sign-in is kept only in a
                 // session the browser already has, and a CSRF token gets a new session only for a page that shows a form
                 .requestCache(cache -> cache.requestCache(pagesAskedFor()))
@@ -186,11 +186,11 @@ public class AdminSecurityConfiguration {
                                 PathPatternRequestMatcher.withDefaults().matcher("/api/**"))
                         .defaultAuthenticationEntryPointFor(new LoginUrlAuthenticationEntryPoint("/login"),
                                 browserPages()))
-                .oauth2ResourceServer(resource -> resource.authenticationManagerResolver(request -> bearer)
+                .oauth2ResourceServer(resource -> resource.authenticationManagerResolver(_ -> bearer)
                         .authenticationEntryPoint(failures))
                 .headers(headers -> headers
                         .contentSecurityPolicy(csp -> csp.policyDirectives(CONTENT_SECURITY_POLICY))
-                        .frameOptions(frame -> frame.deny())
+                        .frameOptions(HeadersConfigurer.FrameOptionsConfig::deny)
                         .referrerPolicy(referrer -> referrer.policy(ReferrerPolicy.NO_REFERRER))
                         .permissionsPolicyHeader(policy -> policy.policy("camera=(), microphone=(), geolocation=()")));
         if (console) {
@@ -218,7 +218,7 @@ public class AdminSecurityConfiguration {
     }
 
     /** The client registrations of the OpenID Connect sign-in, which cannot start without one. */
-    static ClientRegistrationRepository oidcRegistrations(ClientRegistrationRepository registrations) {
+    static ClientRegistrationRepository oidcRegistrations(@Nullable ClientRegistrationRepository registrations) {
         if (registrations == null) {
             throw new IllegalStateException("ledger.admin.sign-in=oidc needs a client registration "
                     + "(spring.security.oauth2.client.registration.*)");
@@ -260,7 +260,7 @@ public class AdminSecurityConfiguration {
      */
     private static void passkeys(HttpSecurity http, SecurityFailures failures, PasskeyRelyingParty party,
             PasskeyLoginGuard guard, PasskeyEndpointGate gate, EnrollmentTokenService codes,
-            AdminSessionContextRepository sessionContextRepository) throws Exception {
+            AdminSessionContextRepository sessionContextRepository) {
         RedirectStrategy redirects = new DefaultRedirectStrategy();
         // the gate stands in front of the guard: a refused sign-in is not a check that counts against the budget
         http.addFilterBefore(guard, LogoutFilter.class).addFilterBefore(gate, PasskeyLoginGuard.class)
@@ -276,9 +276,9 @@ public class AdminSecurityConfiguration {
                 // loginPage: the application's own page, so Spring Security generates no default login page (which would also
                 // take over GET /login and add its own passkey script, forbidden by the content security policy)
                 .oneTimeTokenLogin(ott -> ott.tokenService(codes).loginPage("/login").loginProcessingUrl("/login/ott")
-                        .showDefaultSubmitPage(false).tokenGenerationSuccessHandler((request, response, token) -> { })
+                        .showDefaultSubmitPage(false).tokenGenerationSuccessHandler((_, _, _) -> { })
                         .failureHandler(failures)
-                        .successHandler((request, response, authentication) -> {
+                        .successHandler((request, response, _) -> {
                             request.getSession().setMaxInactiveInterval(ENROLLMENT_SECONDS);
                             redirects.sendRedirect(request, response, "/passkeys");
                         }));

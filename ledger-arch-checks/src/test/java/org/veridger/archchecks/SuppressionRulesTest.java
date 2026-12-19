@@ -211,9 +211,9 @@ class SuppressionRulesTest {
                 class A {
                     String s = "@SuppressWarnings(\\"b\\")";
                     char c = '@';
-                    String t = \"\"\"
+                    String t = \"""
                             @SuppressWarnings("restricted")
-                            \"\"\";
+                            \""";
                     @SuppressWarnings("unchecked")
                     void m() {
                     }

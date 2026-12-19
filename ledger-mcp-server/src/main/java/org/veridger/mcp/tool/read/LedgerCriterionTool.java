@@ -26,7 +26,7 @@ public class LedgerCriterionTool implements ToolAdapter {
 
     @McpTool(name = "ledger_criterion", description = "tool.ledger_criterion", generateOutputSchema = true)
     public ReadOutputs.Criterion criterion(
-            @McpToolParam(description = "param.criterion_id", required = true) String id,
+            @McpToolParam(description = "param.criterion_id") String id,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return ReadOutputs.criterion(reads.criterion(_hostAttestation, id));
     }

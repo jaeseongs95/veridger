@@ -10,7 +10,7 @@ import java.util.Base64;
  *
  * <p>{@code processStart} is the start time of the process in epoch milliseconds (0 where the platform does not tell it); with
  * {@code pid} it names one process for good, because a pid alone is reused after the process ends. {@code build} names the
- * program file the process runs ({@link ResidentJar#build}): a client of another build replaces the process. {@code secret} is
+ * program file the process runs ({@code ResidentJar.build()}): a client of another build replaces the process. {@code secret} is
  * a new random value of every start, in the address file only: whoever can read the file may call the program, and the file
  * belongs to its owner alone ({@link OwnerOnlyFiles}).
  *

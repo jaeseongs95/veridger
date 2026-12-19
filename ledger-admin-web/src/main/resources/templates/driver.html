@@ -1,6 +1,10 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(#{driver.title})}"></head>
+<!--/*@thymesVar id="effective" type="org.veridger.database.driver.DriverRegistration"*/-->
+<!--/*@thymesVar id="justRegistered" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="registered" type="org.veridger.database.driver.DriverRegistrationFile.Entry"*/-->
+<!--/*@thymesVar id="restartRequired" type="java.lang.Boolean"*/-->
+<head th:replace="~{fragments :: head(#{driver.title})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('driver')}"></th:block>
 <main id="main">
@@ -61,11 +65,11 @@
       <div class="form-grid">
         <div class="form-field">
           <label for="jar" th:text="#{driver.jar.label}">Absolute path of the driver jar</label>
-          <input id="jar" name="jar" type="text" required autocomplete="off" th:value="${driverForm != null} ? ${driverForm.jar()}">
+          <input id="jar" name="jar" type="text" required autocomplete="off">
         </div>
         <div class="form-field">
           <label for="className" th:text="#{driver.class.label}">Driver class (java.sql.Driver)</label>
-          <input id="className" name="className" type="text" required autocomplete="off" th:value="${driverForm != null} ? ${driverForm.className()}">
+          <input id="className" name="className" type="text" required autocomplete="off">
         </div>
       </div>
       <div class="form-actions">

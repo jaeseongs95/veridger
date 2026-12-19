@@ -1,0 +1,9 @@
+{
+  "properties": [
+    {
+      "name": "ledger.test.context",
+      "type": "java.lang.String",
+      "description": "The name of a test context of its own. Nothing reads the value: a test class sets it so that Spring's test context cache gives the class a context (and a database) that no other test class shares."
+    }
+  ]
+}

@@ -26,7 +26,7 @@ public class LedgerVerificationTool implements ToolAdapter {
 
     @McpTool(name = "ledger_verification", description = "tool.ledger_verification", generateOutputSchema = true)
     public VerificationOutputs.Verification verification(
-            @McpToolParam(description = "param.verification_id", required = true) String id,
+            @McpToolParam(description = "param.verification_id") String id,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return VerificationOutputs.verification(reads.verification(_hostAttestation, id));
     }

@@ -1,10 +1,19 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
+<!--/*@thymesVar id="formErrorCode" type="java.lang.Object"*/-->
+<!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
+<!--/*@thymesVar id="ruleCheckCompletion" type="java.lang.String"*/-->
+<!--/*@thymesVar id="ruleCheckWarning" type="org.veridger.application.workrule.WorkRuleModels.RuleCheckStatus"*/-->
+<!--/*@thymesVar id="statusForm" type="org.veridger.application.admin.DetailScreens.StatusForm"*/-->
+<!--/*@thymesVar id="statusFormFailed" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="statusOperationKey" type="java.lang.String"*/-->
+<!--/*@thymesVar id="verification" type="org.veridger.application.read.VerificationReadService.ForTarget"*/-->
 <body>
 <!--/* The summary action card and state-change sheet/dialog on a detail page. Model: statusChoices, statusOperationKey, statusForm, and formErrorCode after a refusal. */-->
-<th:block th:fragment="panel(choices)"
+<div th:fragment="panel(choices)" th:remove="tag"
           th:with="action=${choices.entity() == 'issue'} ? @{/issues/{id}/status(id=${choices.id()})} : (${choices.entity() == 'spec'} ? @{/specs/status(id=${choices.id()})} : (${choices.entity() == 'task'} ? @{/tasks/status(id=${choices.id()})} : (${choices.entity() == 'adr'} ? @{/adrs/{id}/status(id=${choices.id()})} : @{/criteria/status(id=${choices.id()})}))),
                    reloadHref=${choices.entity() == 'issue'} ? @{/issues/{id}(id=${choices.id()})} : (${choices.entity() == 'spec'} ? @{/specs/detail(id=${choices.id()})} : (${choices.entity() == 'task'} ? @{/tasks/detail(id=${choices.id()})} : (${choices.entity() == 'adr'} ? @{/adrs/{id}(id=${choices.id()})} : @{/criteria/detail(id=${choices.id()})})))">
+  <!--/*@thymesVar id="choices" type="org.veridger.application.admin.ItemStatusService.Choices"*/-->
   <section id="status-change" class="card status-summary-card">
     <div class="card-header">
       <h2 th:text="#{status.title}">Change the state</h2>
@@ -70,7 +79,8 @@
             <option value="" th:text="#{status.select}">Select a state</option>
             <option th:each="target : ${choices.targets()}" th:value="${target}"
                     th:selected="${statusForm != null and statusForm.to() == target}"
-                    th:text="${target == choices.reopen()} ? #{status.reopenAs(${@labels.historyState(choices.entity(), target)})} : ${@labels.historyState(choices.entity(), target)}">State</option>
+                    th:text="${target == choices.reopen()} ? #{status.reopenAs(${@labels.historyState(choices.entity(), target)})} : ${@labels.historyState(choices.entity(), target)}">
+              <!--/*@thymesVar id="target" type="java.lang.String"*/-->State</option>
           </select>
         </div>
         <p th:if="${choices.verificationGap() != null}" id="status-verification-note" class="alert alert-warning status-verification-note"
@@ -88,7 +98,7 @@
           <ul class="plain-list">
             <li th:each="m : ${ruleCheckWarning.missing()}">
               <code th:text="${m.ruleId()}">R-1</code>
-              <span th:text="|v${m.verNo()} — ${m.title()}|">Rule</span>
+              <span th:text="'v' + ${m.verNo()} + ' — ' + ${m.title()}">Rule</span>
             </li>
           </ul>
         </div>
@@ -126,6 +136,6 @@
       </form>
     </div>
   </dialog>
-</th:block>
+</div>
 </body>
 </html>

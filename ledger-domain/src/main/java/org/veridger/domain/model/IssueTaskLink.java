@@ -35,14 +35,4 @@ public record IssueTaskLink(IssueId issueId, TaskId taskId, @CreatedBy @InsertOn
     public HistoryEntity historyEntity() {
         return HistoryEntity.ISSUE_TASK;
     }
-
-    @Override
-    public String historyId() {
-        return issueId.value() + "|" + taskId.value();
-    }
-
-    @Override
-    public String historyOwner() {
-        return issueId.value();
-    }
 }

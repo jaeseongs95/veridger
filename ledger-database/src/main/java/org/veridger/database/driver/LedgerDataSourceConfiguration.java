@@ -2,7 +2,9 @@
 
 package org.veridger.database.driver;
 
+import com.zaxxer.hikari.HikariDataSource;
 import javax.sql.DataSource;
+import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.veridger.database.schema.SchemaProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -25,10 +27,19 @@ import org.springframework.context.annotation.Primary;
 @Import(DriverLoader.class)
 public class LedgerDataSourceConfiguration {
 
-    /** The driver of the registered jar: a factory call of the loader (the instance comes out of a run-time class loader). */
-    @Bean(destroyMethod = "close")
-    RegisteredDriver registeredDriver(DriverLoader loader, LedgerJdbcProperties properties) {
-        return loader.load(properties.driver());
+    /**
+     * The driver of the registered jar (the instance comes out of a run-time class loader): the one load of the context
+     * ({@link LoadedDriver}). Where {@link DriverRegisteredCondition} let this configuration in, the condition has loaded it
+     * already and this returns that driver; in a program without the condition (the MCP server) this makes the one load.
+     * The {@link LoadedDriver} owns the driver and closes it when the context closes, so this bean has no destroy method;
+     * it is registered as a dependent of that owner, so the pool built on it is closed first.
+     */
+    @Bean(destroyMethod = "")
+    RegisteredDriver registeredDriver(ConfigurableListableBeanFactory beanFactory, DriverLoader loader,
+            LedgerJdbcProperties properties) {
+        RegisteredDriver driver = LoadedDriver.of(beanFactory, () -> loader.load(properties.driver())).require();
+        beanFactory.registerDependentBean(LoadedDriver.BEAN_NAME, "registeredDriver");
+        return driver;
     }
 
     /**
@@ -39,7 +50,7 @@ public class LedgerDataSourceConfiguration {
      */
     @Bean(destroyMethod = "close")
     @Primary
-    DataSource dataSource(RegisteredDriver registeredDriver, LedgerJdbcProperties properties,
+    HikariDataSource dataSource(RegisteredDriver registeredDriver, LedgerJdbcProperties properties,
             SchemaProperties schema) {
         return DriverDataSources.create(registeredDriver, properties, schema.name());
     }

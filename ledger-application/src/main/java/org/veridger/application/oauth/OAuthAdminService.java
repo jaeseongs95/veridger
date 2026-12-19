@@ -11,9 +11,9 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.OwnerAuditWriter;
@@ -126,21 +126,15 @@ public class OAuthAdminService {
     private final SecureRandom random = new SecureRandom();
 
     public OAuthAdminService(OAuthClientRepository clients, OAuthTokenRepository tokens, LedgerJson json,
-            OwnerAuditWriter audit, Clock clock) {
-        this(clients, tokens, json, audit, clock, null, null);
-    }
-
-    @Autowired
-    public OAuthAdminService(OAuthClientRepository clients, OAuthTokenRepository tokens, LedgerJson json,
             OwnerAuditWriter audit, Clock clock, OAuthSettingRepository settings,
             OwnerAuditQueryRepository auditQuery) {
-        this.clients = clients;
-        this.tokens = tokens;
-        this.json = json;
-        this.audit = audit;
-        this.clock = clock;
-        this.settings = settings;
-        this.auditQuery = auditQuery;
+        this.clients = Objects.requireNonNull(clients, "clients");
+        this.tokens = Objects.requireNonNull(tokens, "tokens");
+        this.json = Objects.requireNonNull(json, "json");
+        this.audit = Objects.requireNonNull(audit, "audit");
+        this.clock = Objects.requireNonNull(clock, "clock");
+        this.settings = Objects.requireNonNull(settings, "settings");
+        this.auditQuery = Objects.requireNonNull(auditQuery, "auditQuery");
     }
 
     /**
@@ -190,9 +184,6 @@ public class OAuthAdminService {
     }
 
     private List<String> currentDcrRedirectHosts() {
-        if (settings == null || json == null) {
-            return List.of();
-        }
         JsonDocument hostsJson = settings.read().dcrRedirectHostsJson();
         if (hostsJson == null || hostsJson.text().isBlank()) {
             return List.of();
@@ -538,10 +529,7 @@ public class OAuthAdminService {
     /** Keyset page of OAuth and CI {@code owner_audit} entries, newest first. */
     @Transactional(readOnly = true)
     public AuditPage auditPage(Long afterId, int limit) {
-        if (auditQuery == null) {
-            return new AuditPage(List.of(), null);
-        }
-        int bounded = Math.max(1, Math.min(limit, 100));
+        int bounded = Math.clamp(limit, 1, 100);
         List<OwnerAuditEntry> fetched = auditQuery.pageByActions(OAUTH_AND_CI_AUDIT_ACTIONS, afterId, bounded + 1);
         boolean more = fetched.size() > bounded;
         List<OwnerAuditEntry> rows = List.copyOf(more ? fetched.subList(0, bounded) : fetched);

@@ -236,7 +236,7 @@ class WriteOpsBoundaryTest {
                 P1.value());
         when(historyRows.findById(99L)).thenReturn(Optional.of(ruleHistory));
         CorrectOperation correctOp = new CorrectOperation(gate, mock(ReceiptService.class), rows, historyRows,
-                mock(LinkRepository.class), mock(HistoryWriter.class), mock(AttachmentLinks.class),
+                mock(HistoryWriter.class), mock(AttachmentLinks.class),
                 mock(LedgerJson.class), mock(VerificationRepository.class), mock(AdrRepository.class), FIXED_CLOCK);
         var resolution = correctOp.resolve(new CorrectCommand("op-c", 99L, "attempted correction reason")).find().get();
         assertThat(resolution).isInstanceOf(Resolution.Unresolved.class);

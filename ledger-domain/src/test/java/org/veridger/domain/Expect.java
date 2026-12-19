@@ -11,13 +11,13 @@ import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.ValidationCode;
 
 /** Shared assertions of the domain tests. */
-final class Expect {
+public final class Expect {
 
     private Expect() {
     }
 
     /** The call fails with a {@link LedgerException} that carries {@code code}. */
-    static LedgerException failsWith(ErrorCode code, ThrowingCallable call) {
+    public static LedgerException failsWith(ErrorCode code, ThrowingCallable call) {
         LedgerException[] caught = new LedgerException[1];
         assertThatThrownBy(call).isInstanceOfSatisfying(LedgerException.class, e -> {
             assertThat(e.code()).as("code of %s", e).isEqualTo(code);
@@ -26,7 +26,7 @@ final class Expect {
         return caught[0];
     }
 
-    static LedgerException invalid(ThrowingCallable call) {
+    public static LedgerException invalid(ThrowingCallable call) {
         return failsWith(ValidationCode.VALIDATION_FAILED, call);
     }
 }

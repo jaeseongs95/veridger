@@ -20,6 +20,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -78,7 +79,7 @@ class HttpOidcKeySourceTest {
         when(trusts.hasActivePolicyForIssuer(ISSUER)).thenReturn(false);
         AtomicInteger calls = new AtomicInteger();
         HttpOidcKeySource source = new HttpOidcKeySource(trusts, JSON, Clock.systemUTC(),
-                (uri, timeout, maxBytes) -> {
+                (uri, _, timeout, maxBytes) -> {
                     calls.incrementAndGet();
                     return new OidcHttpTransport.Response(200, "{}", "");
                 },
@@ -102,24 +103,24 @@ class HttpOidcKeySourceTest {
 
         // 1. Plain http issuer
         HttpOidcKeySource httpSource = new HttpOidcKeySource(trusts, JSON, Clock.systemUTC(),
-                (uri, t, m) -> new OidcHttpTransport.Response(200, "{}", ""), publicDns);
+                (uri, _, t, m) -> new OidcHttpTransport.Response(200, "{}", ""), publicDns);
         assertRejected(() -> httpSource.resolveKeys("http://idp.example.test", "k1", false));
 
         // 2. Redirect (302) rejected
         HttpOidcKeySource redirectSource = new HttpOidcKeySource(trusts, JSON, Clock.systemUTC(),
-                (uri, t, m) -> new OidcHttpTransport.Response(302, "", ""), publicDns);
+                (uri, _, t, m) -> new OidcHttpTransport.Response(302, "", ""), publicDns);
         assertRejected(() -> redirectSource.resolveKeys(ISSUER, "k1", false));
 
         // 3. Cross-host jwks_uri rejected
         HttpOidcKeySource crossHost = new HttpOidcKeySource(trusts, JSON, Clock.systemUTC(),
-                (uri, t, m) -> new OidcHttpTransport.Response(200,
+                (uri, _, t, m) -> new OidcHttpTransport.Response(200,
                         "{\"issuer\":\"" + ISSUER + "\",\"jwks_uri\":\"https://other.example.test/jwks.json\"}", ""),
                 publicDns);
         assertRejected(() -> crossHost.resolveKeys(ISSUER, "k1", false));
 
         // 4. Oversized / IO exception rejected
         HttpOidcKeySource ioError = new HttpOidcKeySource(trusts, JSON, Clock.systemUTC(),
-                (uri, t, m) -> {
+                (uri, _, t, m) -> {
                     throw new IOException("response exceeded cap");
                 }, publicDns);
         assertRejected(() -> ioError.resolveKeys(ISSUER, "k1", false));
@@ -171,7 +172,7 @@ class HttpOidcKeySourceTest {
         AtomicInteger jwksFetches = new AtomicInteger();
         AtomicReference<String> currentJwks = new AtomicReference<>(rsaAndEcJwks("k-1", "k-ec-1"));
 
-        OidcHttpTransport transport = (uri, timeout, maxBytes) -> {
+        OidcHttpTransport transport = (uri, _, timeout, maxBytes) -> {
             if (DISCOVERY_URI.equals(uri.toString())) {
                 return new OidcHttpTransport.Response(200,
                         "{\"issuer\":\"" + ISSUER + "\",\"jwks_uri\":\"" + JWKS_URI + "\"}", "");
@@ -211,8 +212,32 @@ class HttpOidcKeySourceTest {
         assertThat(jwksFetches.get()).isEqualTo(3);
     }
 
+    @Test
+    @DisplayName("the host is looked up once per refresh and both requests go to the checked addresses: a DNS that answers a "
+            + "public address first and a private one after (rebinding) never steers a request to the private one")
+    void bothRequestsGoToTheCheckedAddressesOnly() throws Exception {
+        OidcTrustRepository trusts = mock(OidcTrustRepository.class);
+        when(trusts.hasActivePolicyForIssuer(ISSUER)).thenReturn(true);
+        InetAddress publicAddress = InetAddress.getByAddress(new byte[] {(byte) 93, (byte) 184, (byte) 216, (byte) 34});
+        InetAddress privateAddress = InetAddress.getByAddress(new byte[] {10, 0, 0, 7});
+        AtomicInteger lookups = new AtomicInteger();
+        OidcHttpTransport.HostResolver rebinding = host -> new InetAddress[] {
+                lookups.getAndIncrement() == 0 ? publicAddress : privateAddress};
+        List<List<InetAddress>> targets = new ArrayList<>();
+        OidcHttpTransport stub = stubTransport(rsaAndEcJwks("k-1", "k-ec-1"), "");
+        OidcHttpTransport recording = (uri, addresses, timeout, maxBytes) -> {
+            targets.add(addresses);
+            return stub.get(uri, addresses, timeout, maxBytes);
+        };
+        HttpOidcKeySource source = new HttpOidcKeySource(trusts, JSON, Clock.systemUTC(), recording, rebinding);
+
+        assertThat(source.resolveKeys(ISSUER, "k-1", false)).hasSize(2);
+        assertThat(lookups.get()).as("one lookup for the discovery and the JWKS request").isEqualTo(1);
+        assertThat(targets).as("the discovery and the JWKS request").containsExactly(List.of(publicAddress), List.of(publicAddress));
+    }
+
     private static OidcHttpTransport stubTransport(String jwksJson, String cacheControl) {
-        return (URI uri, Duration timeout, int maxBytes) -> {
+        return (URI uri, List<InetAddress> addresses, Duration timeout, int maxBytes) -> {
             if (DISCOVERY_URI.equals(uri.toString())) {
                 return new OidcHttpTransport.Response(200,
                         "{\"issuer\":\"" + ISSUER + "\",\"jwks_uri\":\"" + JWKS_URI + "\"}", "");

@@ -4,6 +4,7 @@ package org.veridger.database.jdbc;
 
 import java.util.List;
 import java.util.Optional;
+import org.jspecify.annotations.NullMarked;
 import org.veridger.database.repository.IssueRepository;
 import org.veridger.domain.context.ActorScope;
 import org.veridger.domain.value.ActorId;
@@ -34,6 +35,7 @@ public class LedgerJdbcConfiguration extends AbstractJdbcConfiguration {
      * that on a DBMS that folds to upper case. The {@code Optional} parameter is not ours: it is the signature of the method
      * of Spring Data's {@code AbstractJdbcConfiguration} that this overrides.
      */
+    @NullMarked
     @Override
     @Bean
     public JdbcMappingContext jdbcMappingContext(Optional<NamingStrategy> namingStrategy,
@@ -43,6 +45,7 @@ public class LedgerJdbcConfiguration extends AbstractJdbcConfiguration {
         return context;
     }
 
+    @NullMarked
     @Override
     protected List<?> userConverters() {
         return LedgerConverters.all();

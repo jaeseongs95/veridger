@@ -32,11 +32,6 @@ public class SessionAliasService {
     }
 
     @Transactional(readOnly = true)
-    public List<LedgerSession> sessions() {
-        return sessions.all();
-    }
-
-    @Transactional(readOnly = true)
     public List<LedgerSession> sessionsFor(List<String> authors) {
         return sessions.findByAuthors(authors);
     }

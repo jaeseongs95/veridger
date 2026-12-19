@@ -7,7 +7,6 @@ import java.sql.SQLException;
 import java.sql.Types;
 import java.time.Instant;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -102,9 +101,7 @@ public class OidcTrustRepository {
         return jdbc.sql("SELECT " + COLUMNS + " FROM test_oidc_trust WHERE id = :id")
                 .param("id", id)
                 .query(OidcTrustRepository::readRow)
-                .list().stream()
-                .filter(row -> Objects.equals(id, row.id()))
-                .findFirst();
+                .optional();
     }
 
     public List<PolicyRow> listByProject(String projectId) {

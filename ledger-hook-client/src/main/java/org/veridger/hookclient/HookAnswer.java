@@ -17,10 +17,10 @@ public record HookAnswer(int exit, byte[] stdout, byte[] stderr) {
 
     @Override
     public boolean equals(Object o) {
-        return this == o || (o instanceof HookAnswer other
-                && exit == other.exit
-                && Arrays.equals(stdout, other.stdout)
-                && Arrays.equals(stderr, other.stderr));
+        return this == o || (o instanceof HookAnswer(int otherExit, byte[] otherStdout, byte[] otherStderr)
+                && exit == otherExit
+                && Arrays.equals(stdout, otherStdout)
+                && Arrays.equals(stderr, otherStderr));
     }
 
     @Override

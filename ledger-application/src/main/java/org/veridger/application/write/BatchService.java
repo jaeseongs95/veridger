@@ -56,7 +56,7 @@ public class BatchService {
     private final IssueCaseRepository cases;
     private final HistoryWriter history;
 
-    public BatchService(SaveOperation save, TransitionOperation transition,
+    BatchService(SaveOperation save, TransitionOperation transition,
             RecordDeliverableOperation recordDeliverable, RecordCaseOperation recordCase, LinkOperation link,
             CorrectOperation correct, MilestoneBatchOperation milestone, RecordVerificationOperation recordVerification,
             TestScopeOperation testScope, TestWaiverOperation testWaiver, TestCaseSaveOperation testCaseSave,

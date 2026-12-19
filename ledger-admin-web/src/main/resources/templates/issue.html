@@ -1,6 +1,11 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(${issue.id()})}"></head>
+<!--/*@thymesVar id="issue" type="org.veridger.application.read.DetailService.IssueDetail"*/-->
+<!--/*@thymesVar id="markdown" type="org.veridger.admin.console.SafeMarkdown"*/-->
+<!--/*@thymesVar id="statusChoices" type="org.veridger.application.admin.ItemStatusService.Choices"*/-->
+<!--/*@thymesVar id="testsCard" type="org.veridger.application.admin.DetailScreens.TestsCardView"*/-->
+<!--/*@thymesVar id="verification" type="org.veridger.application.read.VerificationReadService.ForTarget"*/-->
+<head th:replace="~{fragments :: head(${issue.id()})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('issues')}"></th:block>
 <main id="main">
@@ -71,7 +76,7 @@
 
       <section class="card" th:if="${!#lists.isEmpty(issue.deliverables())}">
         <h2 th:text="#{deliverables.title}">Deliverables</h2>
-        <th:block th:replace="~{fragments :: deliverables(${issue.deliverables()})}"></th:block>
+        <th:block th:replace="~{fragments :: deliverables(items=${issue.deliverables()})}"></th:block>
       </section>
 
       <section class="card" th:if="${!#lists.isEmpty(issue.cases())}">

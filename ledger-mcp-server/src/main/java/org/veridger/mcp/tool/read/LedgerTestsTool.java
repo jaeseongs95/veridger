@@ -33,7 +33,7 @@ public class LedgerTestsTool implements ToolAdapter {
 
     @McpTool(name = "ledger_tests", description = "tool.ledger_tests", generateOutputSchema = true)
     public TestOutputs.Tests tests(
-            @McpToolParam(description = "param.test_project_id", required = true) String project,
+            @McpToolParam(description = "param.test_project_id") String project,
             @McpToolParam(description = "param.test_view", required = false) @Choice(from = TestView.class) String view,
             @McpToolParam(description = "param.test_milestone_id", required = false) String milestone_id,
             @McpToolParam(description = "param.test_milestone", required = false) String milestone,

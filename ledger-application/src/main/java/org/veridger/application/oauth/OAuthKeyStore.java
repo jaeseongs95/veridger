@@ -264,7 +264,7 @@ public class OAuthKeyStore {
             if (!Objects.equals(file.toRealPath(LinkOption.NOFOLLOW_LINKS), file.toRealPath())) {
                 throw unsafe("oauth key file must not be a symbolic link");
             }
-            if (protectionOf(file.getFileSystem()).openExposure(file).isPresent()) {
+            if (protectionOf(file).openExposure(file).isPresent()) {
                 throw unsafe("oauth key file permissions are exposed");
             }
             lines = Files.readAllLines(file, StandardCharsets.UTF_8);
@@ -308,7 +308,7 @@ public class OAuthKeyStore {
         String content = PRIVATE_LINE_PREFIX + privB64 + "\n" + PUBLIC_LINE_PREFIX + pubB64 + "\n";
         Path target = directory.resolve(kid + KEY_SUFFIX);
         try {
-            FileProtection protection = protectionOf(directory.getFileSystem());
+            FileProtection protection = protectionOf(directory);
             Path temp = Files.createTempFile(directory, "oauth-key-", ".tmp", protection.fileAttributes());
             try {
                 protection.settle(temp, false).ifPresent(exposure -> {
@@ -326,10 +326,11 @@ public class OAuthKeyStore {
         }
     }
 
-    private static FileProtection protectionOf(FileSystem fs) throws IOException {
+    /** The protection of what is kept at {@code path}, chosen by the volume that holds it. */
+    private static FileProtection protectionOf(Path path) throws IOException {
         return FileProtection
-                .select(fs, aclSystem -> new FileProtection.Acl(processUser(aclSystem), serviceAccount(aclSystem), true))
-                .orElseThrow(() -> unsafe("the file system has neither POSIX permissions nor ACLs"));
+                .select(path, aclSystem -> new FileProtection.Acl(processUser(aclSystem), serviceAccount(aclSystem), true))
+                .orElseThrow(() -> unsafe("the volume has neither POSIX permissions nor ACLs"));
     }
 
     private static UserPrincipal serviceAccount(FileSystem fileSystem) {

@@ -4,88 +4,206 @@ package org.veridger.attestation;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.veridger.attestation.AttestationFixtures.OTHER_SIGNER;
+import static org.veridger.attestation.AttestationFixtures.FOREIGN;
+import static org.veridger.attestation.AttestationFixtures.SIGNER;
+import static org.veridger.attestation.AttestationFixtures.assertRefused;
 
 import java.nio.charset.StandardCharsets;
-import java.security.KeyPair;
-import java.security.KeyPairGenerator;
 import java.security.PrivateKey;
+import java.security.interfaces.EdECPublicKey;
+import java.security.spec.EdECPoint;
+import java.security.spec.NamedParameterSpec;
+import java.util.Base64;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.attestation.AttestationException.Reason;
 
+/** OAUTH-ATT-01, OAP-19: the compact Ed25519 JWS of the OAuth access tokens, in plain JDK code. */
 class Ed25519JwsTest {
 
-    private static KeyPair generateKeyPair() throws Exception {
-        return KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+    private static final byte[] HEADER = "{\"alg\":\"EdDSA\",\"typ\":\"at+jwt\",\"kid\":\"k1\"}".getBytes(StandardCharsets.UTF_8);
+    private static final byte[] PAYLOAD = "{\"sub\":\"oauth:s1\",\"exp\":1800000000}".getBytes(StandardCharsets.UTF_8);
+    private static final String SIGNED = Ed25519Jws.sign(HEADER, PAYLOAD, SIGNER.getPrivate());
+
+    private static String segment(byte[] bytes) {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
     @Test
-    @DisplayName("OAUTH-ATT-01: pure-JDK Ed25519 JWS signing, verification, tamper rejection, and raw coordinate extraction")
-    void signAndVerifyRoundTripPreservesHeaderAndPayload() throws Exception {
-        KeyPair pair = generateKeyPair();
-        byte[] header = "{\"alg\":\"EdDSA\",\"typ\":\"at+jwt\",\"kid\":\"k1\"}".getBytes(StandardCharsets.UTF_8);
-        byte[] payload = "{\"sub\":\"oauth:s1\",\"exp\":1800000000}".getBytes(StandardCharsets.UTF_8);
+    @DisplayName("OAUTH-ATT-01 a signed JWS is three canonical segments, verifies with the key of the signer and gives back the header "
+            + "and the payload; its text form shows neither")
+    void signAndVerifyRoundTripPreservesHeaderAndPayload() {
+        Ed25519Jws.Verified verified = Ed25519Jws.verify(SIGNED, _ -> SIGNER.getPublic());
 
-        String compact = Ed25519Jws.sign(header, payload, pair.getPrivate());
-
-        assertThat(Ed25519Jws.looksLikeCompactJws(compact)).isTrue();
-        Ed25519Jws.Verified verified = Ed25519Jws.verify(compact, ignored -> pair.getPublic());
-        assertThat(verified.headerBytes()).isEqualTo(header);
-        assertThat(verified.payloadBytes()).isEqualTo(payload);
-        assertThat(verified.toString()).doesNotContain("oauth:s1");
+        assertThat(SIGNED.split("\\.", -1)).hasSize(3).startsWith(segment(HEADER), segment(PAYLOAD));
+        assertThat(Ed25519Jws.looksLikeCompactJws(SIGNED)).isTrue();
+        assertThat(verified.headerBytes()).isEqualTo(HEADER);
+        assertThat(verified.payloadBytes()).isEqualTo(PAYLOAD);
+        assertThat(verified.toString()).doesNotContain("oauth:s1").contains(HEADER.length + "B");
     }
 
     @Test
-    void tamperedPayloadOrWrongKeyFailsVerification() throws Exception {
-        KeyPair pair = generateKeyPair();
-        KeyPair other = generateKeyPair();
-        byte[] header = "{\"alg\":\"EdDSA\"}".getBytes(StandardCharsets.UTF_8);
-        byte[] payload = "{\"sub\":\"oauth:s1\"}".getBytes(StandardCharsets.UTF_8);
+    @DisplayName("OAUTH-ATT-01 a changed payload, another key and no key are SIGNATURE_INVALID")
+    void tamperedPayloadOrWrongKeyFailsVerification() {
+        String[] parts = SIGNED.split("\\.");
+        String tampered = parts[0] + "." + segment("{\"sub\":\"oauth:s2\"}".getBytes(StandardCharsets.UTF_8)) + "." + parts[2];
 
-        String compact = Ed25519Jws.sign(header, payload, pair.getPrivate());
-        String[] parts = compact.split("\\.");
-        String tamperedPayload = java.util.Base64.getUrlEncoder().withoutPadding()
-                .encodeToString("{\"sub\":\"oauth:s2\"}".getBytes(StandardCharsets.UTF_8));
-        String tampered = parts[0] + "." + tamperedPayload + "." + parts[2];
-
-        assertThatThrownBy(() -> Ed25519Jws.verify(tampered, ignored -> pair.getPublic()))
-                .isInstanceOf(AttestationException.class)
-                .extracting(ex -> ((AttestationException) ex).reason())
-                .isEqualTo(AttestationException.Reason.SIGNATURE_INVALID);
-        assertThatThrownBy(() -> Ed25519Jws.verify(compact, ignored -> other.getPublic()))
-                .isInstanceOf(AttestationException.class)
-                .extracting(ex -> ((AttestationException) ex).reason())
-                .isEqualTo(AttestationException.Reason.SIGNATURE_INVALID);
-        assertThatThrownBy(() -> Ed25519Jws.verify(compact, ignored -> null))
-                .isInstanceOf(AttestationException.class)
-                .extracting(ex -> ((AttestationException) ex).reason())
-                .isEqualTo(AttestationException.Reason.SIGNATURE_INVALID);
+        assertRefused(() -> Ed25519Jws.verify(tampered, _ -> SIGNER.getPublic()), Reason.SIGNATURE_INVALID);
+        assertRefused(() -> Ed25519Jws.verify(SIGNED, _ -> OTHER_SIGNER.getPublic()), Reason.SIGNATURE_INVALID);
+        assertRefused(() -> Ed25519Jws.verify(SIGNED, _ -> null), Reason.SIGNATURE_INVALID);
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", "opaque-token-value", "a.b", "a.b.c.d", ".b.c", "a..c", "a.b.", "a=.b.c", "a.b.c="})
-    void malformedCompactStringsAreRejected(String bad) throws Exception {
-        KeyPair pair = generateKeyPair();
-        assertThatThrownBy(() -> Ed25519Jws.verify(bad, ignored -> pair.getPublic()))
-                .isInstanceOf(AttestationException.class)
-                .extracting(ex -> ((AttestationException) ex).reason())
-                .isEqualTo(AttestationException.Reason.MALFORMED);
+    @ValueSource(strings = {"", "opaque-token-value", "a.b", "a.b.c.d", ".b.c", "a..c", "a.b.", "a=.b.c", "a.b.c=", "=QQ.QQ.QQ"})
+    @DisplayName("OAP-19 a text that is not three non-empty unpadded segments is MALFORMED")
+    void malformedCompactStringsAreRejected(String bad) {
+        assertRefused(() -> Ed25519Jws.verify(bad, _ -> SIGNER.getPublic()), Reason.MALFORMED);
     }
 
     @Test
-    void privateKeyRoundTripAndJwkCoordinateExtraction() throws Exception {
-        KeyPair pair = generateKeyPair();
-        String encoded = Ed25519Jws.encodePrivateKey(pair.getPrivate());
-        PrivateKey decoded = Ed25519Jws.decodePrivateKey(encoded);
+    @DisplayName("OAP-19 the quick shape check takes exactly three non-empty segments of at most 4096 characters")
+    void theShapeCheckAtItsBoundaries() {
+        String longest = "a".repeat(Ed25519Jws.MAX_COMPACT_LENGTH - 4) + ".b.c";
 
-        String x = Ed25519Jws.jwkThumbprintX(pair.getPublic());
-        String kid = Ed25519Jws.keyIdOf(pair.getPublic());
+        assertThat(Ed25519Jws.looksLikeCompactJws("a.b.c")).isTrue();
+        assertThat(Ed25519Jws.looksLikeCompactJws(longest)).isTrue();
+        assertThat(Ed25519Jws.looksLikeCompactJws("a" + longest)).isFalse();
+        for (String other : new String[] {null, "", ".b.c", "a..c", "a.b.", "a.b.c.d", "a.b", "abc"}) {
+            assertThat(Ed25519Jws.looksLikeCompactJws(other)).as("%s", other).isFalse();
+        }
+    }
 
-        assertThat(decoded.getEncoded()).isEqualTo(pair.getPrivate().getEncoded());
-        assertThat(java.util.Base64.getUrlDecoder().decode(x)).hasSize(32);
-        assertThat(kid).hasSize(32).matches("[0-9a-f]{32}");
-        assertThatThrownBy(() -> Ed25519Jws.decodePrivateKey(null)).isInstanceOf(AttestationException.class);
-        assertThatThrownBy(() -> Ed25519Jws.decodePrivateKey("not-base64!")).isInstanceOf(AttestationException.class);
+    @Test
+    @VeridgerCase(testRef = "org.veridger.attestation.Ed25519JwsEdgeTest.malformedSegments()")
+    @DisplayName("OAP-19 a signature that is not 64 bytes and a segment that is not the canonical base64url of its bytes are MALFORMED")
+    void aShortSignatureOrANonCanonicalSegmentIsMalformed() {
+        String shortSignature = SIGNED.substring(0, SIGNED.lastIndexOf('.') + 1) + segment(new byte[32]);
+        // "QQ" is one byte; "QR" decodes to the same byte but is not its canonical text
+        String nonCanonical = "QR" + SIGNED.substring(SIGNED.indexOf('.'));
+
+        assertRefused(() -> Ed25519Jws.verify(shortSignature, _ -> SIGNER.getPublic()), Reason.MALFORMED);
+        assertRefused(() -> Ed25519Jws.verify(nonCanonical, _ -> SIGNER.getPublic()), Reason.MALFORMED);
+    }
+
+    @Test
+    @DisplayName("OAUTH-ATT-01 a private key round trips through its PKCS#8 text; the JWK x is the raw 32-byte key and the key id 32 hex "
+            + "characters of the fingerprint; no text, bad base64 and a key that is not canonical are KEY_INVALID")
+    void privateKeyRoundTripAndJwkCoordinateExtraction() {
+        String encoded = Ed25519Jws.encodePrivateKey(SIGNER.getPrivate());
+        byte[] padded = java.util.Arrays.copyOf(SIGNER.getPrivate().getEncoded(), SIGNER.getPrivate().getEncoded().length + 1);
+
+        assertThat(Ed25519Jws.decodePrivateKey(encoded).getEncoded()).isEqualTo(SIGNER.getPrivate().getEncoded());
+        assertThat(Ed25519Jws.decodePrivateKey(" " + encoded + "\n").getEncoded()).isEqualTo(SIGNER.getPrivate().getEncoded());
+        assertThat(Base64.getUrlDecoder().decode(Ed25519Jws.jwkThumbprintX(SIGNER.getPublic()))).hasSize(32)
+                .isEqualTo(java.util.Arrays.copyOfRange(SIGNER.getPublic().getEncoded(), 12, 44));
+        assertThat(Ed25519Jws.keyIdOf(SIGNER.getPublic())).isEqualTo(PublicKeys.fingerprint(SIGNER.getPublic()).substring(0, 32));
+        assertRefused(() -> Ed25519Jws.decodePrivateKey("not-base64!"), Reason.KEY_INVALID);
+        assertRefused(() -> Ed25519Jws.decodePrivateKey(Base64.getEncoder().encodeToString(padded)), Reason.KEY_INVALID);
+        assertRefused(() -> Ed25519Jws.decodePrivateKey(Base64.getEncoder().encodeToString(FOREIGN.getPrivate().getEncoded())),
+                Reason.KEY_INVALID);
+    }
+
+    @Test
+    @VeridgerCase(testRef = "org.veridger.attestation.Ed25519JwsEdgeTest.foreignKeys()")
+    @DisplayName("OAP-19 a key of another algorithm cannot sign or verify a JWS and has no Ed25519 JWK, nor has a key that only claims to "
+            + "be Ed25519; a private key that cannot be exported has no text")
+    void aKeyOfAnotherAlgorithmIsRefused() {
+        EdECPublicKey real = (EdECPublicKey) SIGNER.getPublic();
+        byte[] x25519 = AttestationFixtures.X25519.getPublic().getEncoded();
+
+        assertThatThrownBy(() -> Ed25519Jws.sign(HEADER, PAYLOAD, FOREIGN.getPrivate())).isInstanceOf(IllegalArgumentException.class);
+        assertRefused(() -> Ed25519Jws.verify(SIGNED, _ -> FOREIGN.getPublic()), Reason.KEY_INVALID);
+        assertRefused(() -> Ed25519Jws.jwkThumbprintX(FOREIGN.getPublic()), Reason.KEY_INVALID);
+        assertRefused(() -> Ed25519Jws.jwkThumbprintX(AttestationFixtures.X25519.getPublic()), Reason.KEY_INVALID);
+        assertRefused(() -> Ed25519Jws.jwkThumbprintX(AttestationFixtures.ED448.getPublic()), Reason.KEY_INVALID);
+        for (EdECPublicKey pretender : new EdECPublicKey[] {publicKey(null, real.getEncoded(), real.getPoint()),
+                publicKey(NamedParameterSpec.ED25519, null, real.getPoint()),
+                publicKey(NamedParameterSpec.ED25519, new byte[43], real.getPoint()),
+                publicKey(NamedParameterSpec.ED25519, x25519, real.getPoint())}) {
+            assertRefused(() -> Ed25519Jws.jwkThumbprintX(pretender), Reason.KEY_INVALID);
+        }
+        assertRefused(() -> Ed25519Jws.encodePrivateKey(privateKey(null)), Reason.KEY_INVALID);
+        assertRefused(() -> Ed25519Jws.encodePrivateKey(privateKey(new byte[0])), Reason.KEY_INVALID);
+    }
+
+    @Test
+    @VeridgerCase(testRef = "org.veridger.attestation.Ed25519JwsEdgeTest.verifiedEquality()")
+    @DisplayName("OAP-19 verified tokens are equal, with equal hash codes, exactly when their header and payload bytes are")
+    void verifiedTokensAreEqualByTheirBytes() {
+        byte[] otherPayload = "{\"n\":2}".getBytes(StandardCharsets.UTF_8);
+        byte[] otherHeader = "{\"alg\":\"EdDSA\",\"k\":1}".getBytes(StandardCharsets.UTF_8);
+        Ed25519Jws.Verified first = verified(HEADER, PAYLOAD);
+        Ed25519Jws.Verified again = verified(HEADER, PAYLOAD);
+        Ed25519Jws.Verified swapped = verified(PAYLOAD, HEADER);
+
+        assertThat(first).isEqualTo(again).hasSameHashCodeAs(again);
+        assertThat(first).isNotEqualTo(verified(HEADER, otherPayload)).isNotEqualTo(verified(otherHeader, PAYLOAD))
+                .isNotEqualTo(swapped);
+        assertThat(first.equals(new Object())).as("a value of another type is not equal").isFalse();
+        assertThat(first.hashCode()).isNotEqualTo(swapped.hashCode()).isNotEqualTo(verified(HEADER, otherPayload).hashCode());
+    }
+
+    private static Ed25519Jws.Verified verified(byte[] header, byte[] payload) {
+        return Ed25519Jws.verify(Ed25519Jws.sign(header, payload, SIGNER.getPrivate()), ignored -> SIGNER.getPublic());
+    }
+
+    private static EdECPublicKey publicKey(NamedParameterSpec params, byte[] encoded, EdECPoint point) {
+        return new EdECPublicKey() {
+            @Override
+            public NamedParameterSpec getParams() {
+                return params;
+            }
+
+            @Override
+            public EdECPoint getPoint() {
+                return point;
+            }
+
+            @Override
+            public String getAlgorithm() {
+                return "EdDSA";
+            }
+
+            @Override
+            public String getFormat() {
+                return "X.509";
+            }
+
+            @Override
+            public byte[] getEncoded() {
+                return encoded == null ? null : encoded.clone();
+            }
+        };
+    }
+
+    private static PrivateKey privateKey(byte[] encoded) {
+        return new PrivateKey() {
+            @Override
+            public String getAlgorithm() {
+                return "EdDSA";
+            }
+
+            @Override
+            public String getFormat() {
+                return "PKCS#8";
+            }
+
+            @Override
+            public byte[] getEncoded() {
+                return encoded == null ? null : encoded.clone();
+            }
+        };
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @DisplayName("OAUTH-ATT-01 no private key text (null) is KEY_INVALID")
+    void noPrivateKeyText(String none) {
+        assertRefused(() -> Ed25519Jws.decodePrivateKey(none), Reason.KEY_INVALID);
     }
 }

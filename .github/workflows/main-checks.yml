@@ -1,8 +1,8 @@
 name: Main Checks
 
 # After a release is merged to main, the repository checks run on main. Besides the record of the merged commit, the run
-# saves the Gradle dependency cache in the scope of the default branch, which the runs of every branch and pull request
-# restore, so the cache follows the dependencies of the latest release.
+# saves the Gradle dependency cache in the scope of the default branch. The runs of every branch and pull request restore
+# that cache, so it follows the dependencies of the latest release.
 #
 # The README badges of the release analysis are refreshed here, after the merge, and committed to develop. The release
 # candidate workflow only reads, so nothing changes the head of a release pull request after its checks have run; the

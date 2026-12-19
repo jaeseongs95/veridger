@@ -2,6 +2,7 @@
 
 package org.veridger.migrate1x.service;
 
+import java.io.Serial;
 import java.util.List;
 import java.util.Objects;
 
@@ -12,6 +13,7 @@ import java.util.Objects;
  */
 public final class RetireRefusedException extends RuntimeException {
 
+    @Serial
     private static final long serialVersionUID = 1L;
 
     private final RetireRefusal refusal;

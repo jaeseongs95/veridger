@@ -2,10 +2,10 @@
 
 package org.veridger.admin.console;
 
+import java.io.Serial;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -28,6 +28,7 @@ import org.commonmark.renderer.html.AttributeProvider;
 import org.commonmark.renderer.html.HtmlNodeRendererContext;
 import org.commonmark.renderer.html.HtmlRenderer;
 import org.commonmark.renderer.html.HtmlWriter;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 /**
@@ -94,7 +95,7 @@ public class SafeMarkdown {
             .escapeHtml(true)
             .sanitizeUrls(true)
             .softbreak("<br />\n")
-            .attributeProviderFactory(ctx -> new SafeAttributeProvider())
+            .attributeProviderFactory(_ -> new SafeAttributeProvider())
             .build();
 
     /**
@@ -102,7 +103,7 @@ public class SafeMarkdown {
      * returns {@code ""} for null or blank input and falls back to escaped plain text if any parser or output budget
      * is exceeded.
      */
-    public String render(String text) {
+    public String render(@Nullable String text) {
         if (text == null || text.isBlank()) {
             return "";
         }
@@ -123,7 +124,7 @@ public class SafeMarkdown {
     }
 
     static int outputBudgetFor(int inputLength) {
-        long scaled = Math.max((long) MIN_OUTPUT_BUDGET, (long) inputLength * MAX_EXPANSION_FACTOR);
+        long scaled = Math.max(MIN_OUTPUT_BUDGET, (long) inputLength * MAX_EXPANSION_FACTOR);
         return (int) Math.min(MAX_OUTPUT_CHARS, scaled);
     }
 
@@ -251,6 +252,7 @@ public class SafeMarkdown {
     }
 
     private static final class OutputBudgetExceededException extends RuntimeException {
+        @Serial
         private static final long serialVersionUID = 1L;
     }
 
@@ -264,13 +266,13 @@ public class SafeMarkdown {
         }
 
         @Override
-        public Appendable append(CharSequence csq) {
+        public Appendable append(@Nullable CharSequence csq) {
             CharSequence seq = csq == null ? "null" : csq;
             return append(seq, 0, seq.length());
         }
 
         @Override
-        public Appendable append(CharSequence csq, int start, int end) {
+        public Appendable append(@Nullable CharSequence csq, int start, int end) {
             CharSequence seq = csq == null ? "null" : csq;
             int added = end - start;
             if (added > 0 && buffer.length() + added > maxChars) {
@@ -296,7 +298,7 @@ public class SafeMarkdown {
     }
 
     /** True only for {@code http://}, {@code https://}, or safe single-slash relative paths ({@code /...}). */
-    public static boolean isAllowedHref(String destination) {
+    public static boolean isAllowedHref(@Nullable String destination) {
         if (destination == null || destination.isBlank()) {
             return false;
         }
@@ -307,16 +309,22 @@ public class SafeMarkdown {
                 return false;
             }
         }
-        String lower = trimmed.toLowerCase(Locale.ROOT);
-        if (lower.startsWith("http://") || lower.startsWith("https://")) {
-            return trimmed.length() > (lower.startsWith("https://") ? 8 : 7);
+        int schemeEnd = httpSchemeEnd(trimmed);
+        if (schemeEnd > 0) {
+            return trimmed.length() > schemeEnd;
         }
         return trimmed.startsWith("/") && !trimmed.startsWith("//");
     }
 
     private static boolean isExternalHttp(String destination) {
-        String lower = destination.strip().toLowerCase(Locale.ROOT);
-        return lower.startsWith("http://") || lower.startsWith("https://");
+        return httpSchemeEnd(destination.strip()) > 0;
+    }
+
+    /** The length of the {@code http} or {@code https} scheme with its {@code ://} that starts {@code text} (any case); -1 for none. */
+    private static int httpSchemeEnd(String text) {
+        int separator = text.indexOf("://");
+        String scheme = separator < 0 ? "" : text.substring(0, separator);
+        return "http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme) ? separator + 3 : -1;
     }
 
     private static final class SafeAttributeProvider implements AttributeProvider {
@@ -331,8 +339,8 @@ public class SafeMarkdown {
                     case CENTER -> "md-align-center";
                     case RIGHT -> "md-align-right";
                 };
-                String existing = attributes.get("class");
-                attributes.put("class", existing == null || existing.isBlank() ? alignClass : existing + " " + alignClass);
+                attributes.compute("class", (_, existing) -> existing == null || existing.isBlank() ? alignClass
+                        : existing + " " + alignClass);
             }
         }
     }
@@ -357,16 +365,15 @@ public class SafeMarkdown {
 
         @Override
         public void render(Node node) {
-            if (node instanceof Heading heading) {
-                renderHeading(heading);
-            } else if (node instanceof Link link) {
-                renderLink(link);
-            } else if (node instanceof Image image) {
-                renderImage(image);
-            } else if (node instanceof TableBlock table) {
-                renderTable(table);
-            } else if (node instanceof TaskListItemMarker marker) {
-                renderTaskMarker(marker);
+            switch (node) {
+                case Heading heading -> renderHeading(heading);
+                case Link link -> renderLink(link);
+                case Image image -> renderImage(image);
+                case TableBlock table -> renderTable(table);
+                case TaskListItemMarker marker -> renderTaskMarker(marker);
+                default -> {
+                    // only the types of getNodeTypes() reach this renderer
+                }
             }
         }
 
@@ -407,7 +414,7 @@ public class SafeMarkdown {
         }
 
         private void renderHeading(Heading heading) {
-            int level = Math.min(6, Math.max(3, heading.getLevel() + 2));
+            int level = Math.clamp(heading.getLevel() + 2, 3, 6);
             String tag = "h" + level;
             html.line();
             html.tag(tag, context.extendAttributes(heading, tag, Collections.emptyMap()));

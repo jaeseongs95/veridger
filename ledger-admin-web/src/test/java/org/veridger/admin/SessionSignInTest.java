@@ -2,24 +2,33 @@
 
 package org.veridger.admin;
 
+import java.nio.file.Path;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.util.unit.DataSize;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
 import org.veridger.admin.session.SessionSignIn;
+import org.veridger.application.admin.AdminSessionService;
 import org.veridger.application.admin.AdminSessionService.SignInBinding;
 import org.veridger.domain.rule.AdminSignInMethod;
 import org.veridger.domain.value.Sha256;
@@ -40,40 +49,50 @@ class SessionSignInTest {
         throw new AssertionError("the salt was asked for");
     };
 
-    static LedgerAdminProperties properties(SignInMethod method, String issuer, String email) {
+    /** The session service of an installation, whose salt is what {@code salt} gives each time it is asked for. */
+    static ObjectProvider<AdminSessionService> sessions(Supplier<String> salt) {
+        AdminSessionService service = mock(AdminSessionService.class);
+        when(service.credentialSalt()).thenAnswer(_ -> salt.get());
+        return new StaticListableBeanFactory(Map.of("adminSessionService", service))
+                .getBeanProvider(AdminSessionService.class);
+    }
+
+    static LedgerAdminProperties properties(@Nullable SignInMethod method, @Nullable String issuer, @Nullable String email) {
         return properties(method, TOKEN, issuer, email);
     }
 
-    static LedgerAdminProperties properties(SignInMethod method, String token, String issuer, String email) {
+    static LedgerAdminProperties properties(@Nullable SignInMethod method, @Nullable String token, @Nullable String issuer,
+            @Nullable String email) {
         return new LedgerAdminProperties(token, "an-agent-token-of-sixteen", List.of("localhost"),
                 DataSize.ofKilobytes(64), java.nio.file.Path.of("/unused"), java.nio.file.Path.of("/unused-drivers"),
                 new LedgerAdminProperties.Lockout(Duration.ofSeconds(60), 50, Duration.ofSeconds(1)),
                 new LedgerAdminProperties.Oidc(issuer, email), new LedgerAdminProperties.Mcp(null, Duration.ofSeconds(2)),
-                method, new LedgerAdminProperties.Passkey(null, List.of(), "Ledger admin"), null);
+                method, new LedgerAdminProperties.Passkey(null, List.of(), "Ledger admin"), new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", "https://api.github.com", List.of("github.com"),
+                Path.of("update"), Duration.ofSeconds(10), "0.0.0", null));
     }
 
     @Test
     @DisplayName("a passkey sign-in has no digest; a token sign-in has a digest that holds neither the token nor its plain SHA-256 and changes with the token; an OpenID Connect sign-in has a digest that ignores the case and the surrounding blanks of the address and changes with the address or the issuer; a missing credential gives no digest; a family of another sign-in gets no digest")
     void bindingFollowsTheConfiguredCredential() {
-        SessionSignIn passkey = new SessionSignIn(properties(SignInMethod.PASSKEY, ISSUER, EMAIL), NO_SALT);
+        SessionSignIn passkey = new SessionSignIn(properties(SignInMethod.PASSKEY, ISSUER, EMAIL), sessions(NO_SALT));
         assertThat(passkey.configured()).isEqualTo(new SignInBinding(AdminSignInMethod.PASSKEY, null));
-        assertThat(new SessionSignIn(properties(null, null, null), NO_SALT).configured().method())
+        assertThat(new SessionSignIn(properties(null, null, null), sessions(NO_SALT)).configured().method())
                 .as("no choice is the passkey sign-in").isEqualTo(AdminSignInMethod.PASSKEY);
         assertThat(passkey.forSignIn(AdminSignInMethod.TOKEN)).isEqualTo(new SignInBinding(AdminSignInMethod.TOKEN, null));
 
-        SignInBinding token = new SessionSignIn(properties(SignInMethod.TOKEN, null, null), () -> SALT).configured();
+        SignInBinding token = new SessionSignIn(properties(SignInMethod.TOKEN, null, null), sessions(() -> SALT)).configured();
         assertThat(token.method()).isEqualTo(AdminSignInMethod.TOKEN);
         assertThat(token.credential()).doesNotContain(TOKEN).doesNotContain(Sha256.ofText(TOKEN).hex());
         assertThat(SessionSignIn.bindingOf(SignInMethod.TOKEN, TOKEN, null, null, SALT)).isEqualTo(token);
         assertThat(SessionSignIn.bindingOf(SignInMethod.TOKEN, "another-token-of-sixteen", null, null, SALT).credential())
                 .isNotEqualTo(token.credential());
         assertThat(SessionSignIn.bindingOf(SignInMethod.TOKEN, " ", null, null, SALT).credential()).isNull();
-        SessionSignIn tokenSignIn = new SessionSignIn(properties(SignInMethod.TOKEN, null, null), () -> SALT);
+        SessionSignIn tokenSignIn = new SessionSignIn(properties(SignInMethod.TOKEN, null, null), sessions(() -> SALT));
         assertThat(tokenSignIn.forSignIn(AdminSignInMethod.TOKEN)).isEqualTo(token);
         assertThat(tokenSignIn.forSignIn(AdminSignInMethod.OIDC))
                 .isEqualTo(new SignInBinding(AdminSignInMethod.OIDC, null));
 
-        SignInBinding oidc = new SessionSignIn(properties(SignInMethod.OIDC, ISSUER, EMAIL), NO_SALT).configured();
+        SignInBinding oidc = new SessionSignIn(properties(SignInMethod.OIDC, ISSUER, EMAIL), sessions(NO_SALT)).configured();
         assertThat(oidc.method()).isEqualTo(AdminSignInMethod.OIDC);
         assertThat(oidc.credential()).matches("sha256\\$[0-9a-f]{64}").doesNotContain("owner");
         assertThat(SessionSignIn.bindingOf(SignInMethod.OIDC, "other-token-of-sixteen", " " + ISSUER + " ",
@@ -119,23 +138,44 @@ class SessionSignInTest {
     @DisplayName("ASB-KDF-02: the salt of the installation is asked for once, by the first use of a token sign-in, and the digest is kept; a passkey or OpenID Connect sign-in and a token sign-in without a token never ask for it")
     void theSaltIsAskedForOnceAndOnlyByATokenSignIn() {
         AtomicInteger asked = new AtomicInteger();
-        SessionSignIn token = new SessionSignIn(properties(SignInMethod.TOKEN, null, null), () -> {
+        SessionSignIn token = new SessionSignIn(properties(SignInMethod.TOKEN, null, null), sessions(() -> {
             asked.incrementAndGet();
             return SALT;
-        });
+        }));
         assertThat(asked).hasValue(0);
         SignInBinding first = token.configured();
         assertThat(token.forSignIn(AdminSignInMethod.TOKEN)).isSameAs(first);
         assertThat(token.configured()).isSameAs(first);
         assertThat(asked).as("the derivation runs once").hasValue(1);
 
-        for (SessionSignIn other : List.of(new SessionSignIn(properties(SignInMethod.PASSKEY, ISSUER, EMAIL), NO_SALT),
-                new SessionSignIn(properties(SignInMethod.OIDC, ISSUER, EMAIL), NO_SALT),
-                new SessionSignIn(properties(SignInMethod.TOKEN, null, null, null), NO_SALT))) {
+        for (SessionSignIn other : List.of(new SessionSignIn(properties(SignInMethod.PASSKEY, ISSUER, EMAIL), sessions(NO_SALT)),
+                new SessionSignIn(properties(SignInMethod.OIDC, ISSUER, EMAIL), sessions(NO_SALT)),
+                new SessionSignIn(properties(SignInMethod.TOKEN, null, null, null), sessions(NO_SALT)))) {
             other.configured();
             other.forSignIn(AdminSignInMethod.TOKEN);
         }
-        assertThat(new SessionSignIn(properties(SignInMethod.TOKEN, null, null, null), NO_SALT).configured())
+        assertThat(new SessionSignIn(properties(SignInMethod.TOKEN, null, null, null), sessions(NO_SALT)).configured())
                 .isEqualTo(new SignInBinding(AdminSignInMethod.TOKEN, null));
+    }
+
+    @Test
+    @DisplayName("the sign-in refuses to be made without its settings or without the provider of the session service")
+    void theSignInRefusesAMissingCollaborator() {
+        ObjectProvider<AdminSessionService> sessions = sessions(NO_SALT);
+        LedgerAdminProperties properties = properties(SignInMethod.TOKEN, null, null);
+
+        assertThatThrownBy(() -> new SessionSignIn(null, sessions))
+                .isInstanceOf(NullPointerException.class).hasMessage("properties");
+        assertThatThrownBy(() -> new SessionSignIn(properties, null))
+                .isInstanceOf(NullPointerException.class).hasMessage("sessions");
+    }
+
+    @Test
+    @DisplayName("in setup mode (no session service) a token sign-in has no digest, so no family of it restores")
+    void aTokenSignInWithoutASessionServiceHasNoDigest() {
+        SessionSignIn setup = new SessionSignIn(properties(SignInMethod.TOKEN, null, null),
+                new StaticListableBeanFactory().getBeanProvider(AdminSessionService.class));
+
+        assertThat(setup.configured()).isEqualTo(new SignInBinding(AdminSignInMethod.TOKEN, null));
     }
 }

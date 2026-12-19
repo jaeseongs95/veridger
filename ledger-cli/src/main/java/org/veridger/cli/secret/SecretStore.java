@@ -205,8 +205,9 @@ public class SecretStore {
             // the protection is certain before the first byte of the secret is written
             protection.settle(temporary);
             try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.WRITE)) {
-                while (bytes.hasRemaining()) {
-                    channel.write(bytes);
+                long unwritten = bytes.remaining();
+                while (unwritten > 0) {
+                    unwritten -= channel.write(bytes);
                 }
                 channel.force(true);
             }

@@ -40,14 +40,6 @@ import org.veridger.application.write.WriteResult.TestResultsResult;
 import org.veridger.application.write.WriteResult.TestResultsResult.Upload;
 import org.veridger.application.write.WriteResult.TestSyncResult;
 import org.veridger.application.write.WriteStatus;
-import org.veridger.domain.error.ConflictCode;
-import org.veridger.domain.error.ConflictException;
-import org.veridger.domain.error.InfrastructureCode;
-import org.veridger.domain.error.InfrastructureException;
-import org.veridger.domain.error.LookupCode;
-import org.veridger.domain.error.LookupException;
-import org.veridger.domain.error.TransitionCode;
-import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
 import org.veridger.domain.error.ValidationCode;
@@ -55,7 +47,6 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.TestIngestState;
 import org.veridger.domain.value.AuthorId;
-import org.veridger.mcp.ci.CiOidcExchangeController.CiErrorResponse;
 import org.veridger.mcp.ci.CiOidcExchangeController.ExchangeRequest;
 import org.veridger.mcp.ci.CiOidcExchangeController.ExchangeResponse;
 import org.veridger.mcp.ci.CiTestsController.CaseItem;
@@ -67,6 +58,7 @@ import org.veridger.mcp.ci.CiTestsController.ResultsRequest;
 import org.veridger.mcp.ci.CiTestsController.ResultsResponse;
 import org.veridger.mcp.ci.CiTestsController.SyncRequest;
 import org.veridger.mcp.ci.CiTestsController.SyncResponse;
+import org.veridger.mcp.security.McpHttpExceptionAdvice;
 import org.veridger.mcp.upload.TestIngestTickets;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -88,7 +80,7 @@ class CiControllersBoundaryTest {
     }
 
     @Test
-    @DisplayName("CiOidcExchangeController extracts Bearer/body JWTs, maps all LedgerException categories to HTTP 400/401/403/404/409/429/503, and sets no-store headers")
+    @DisplayName("CiOidcExchangeController extracts Bearer/body JWTs, sets no-store headers, and lets a refusal through to the advice of the server")
     void oidcExchangeControllerBoundaries() {
         CiOidcExchangeService exchangeService = mock(CiOidcExchangeService.class);
         CiOidcExchangeController controller = new CiOidcExchangeController(exchangeService);
@@ -121,30 +113,12 @@ class CiControllersBoundaryTest {
                 .thenThrow(new TrustException(TrustCode.CI_OIDC_REJECTED, List.of()));
         assertThatThrownBy(() -> controller.exchange(null, null)).isInstanceOf(TrustException.class);
 
-        // Complete status mapping across every LedgerException code and category
-        assertThat(CiOidcExchangeController.mapStatus(new TrustException(TrustCode.CI_CREDENTIAL_INVALID, List.of())))
-                .isEqualTo(HttpStatus.UNAUTHORIZED);
-        assertThat(CiOidcExchangeController.mapStatus(new TrustException(TrustCode.CI_OIDC_REJECTED, List.of())))
-                .isEqualTo(HttpStatus.UNAUTHORIZED);
-        assertThat(CiOidcExchangeController.mapStatus(new TrustException(TrustCode.CI_OIDC_RATE_LIMITED, List.of())))
-                .isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
-        assertThat(CiOidcExchangeController.mapStatus(new TrustException(TrustCode.CI_SCOPE_FORBIDDEN, List.of("test_sync", "DEMO"))))
-                .isEqualTo(HttpStatus.FORBIDDEN);
-        assertThat(CiOidcExchangeController.mapStatus(new LookupException(LookupCode.NOT_FOUND, List.of("project", "X"))))
-                .isEqualTo(HttpStatus.NOT_FOUND);
-        assertThat(CiOidcExchangeController.mapStatus(ValidationException.invalid("f", ValidationReason.REQUIRED)))
-                .isEqualTo(HttpStatus.BAD_REQUEST);
-        assertThat(CiOidcExchangeController.mapStatus(new ConflictException(ConflictCode.VERSION_CONFLICT, List.of("x"))))
-                .isEqualTo(HttpStatus.CONFLICT);
-        assertThat(CiOidcExchangeController.mapStatus(new TransitionException(TransitionCode.TRANSITION_INVALID, List.of("a", "b"))))
-                .isEqualTo(HttpStatus.CONFLICT);
-        assertThat(CiOidcExchangeController.mapStatus(new InfrastructureException(InfrastructureCode.INTERNAL_ERROR, List.of())))
-                .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
-
-        ResponseEntity<CiErrorResponse> err = controller.ledgerError(new TrustException(TrustCode.CI_OIDC_RATE_LIMITED, List.of()));
-        assertThat(err.getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
-        assertThat(err.getHeaders().getFirst(HttpHeaders.CACHE_CONTROL)).isEqualTo("no-store");
-        assertThat(err.getBody().code()).isEqualTo("CI_OIDC_RATE_LIMITED");
+        // The refusal itself is answered by the one advice of the server (LedgerFailureStatusTest)
+        when(exchangeService.exchange("DEMO", "rate-jwt", null))
+                .thenThrow(new TrustException(TrustCode.CI_OIDC_RATE_LIMITED, List.of()));
+        assertThatThrownBy(() -> controller.exchange("Bearer rate-jwt", new ExchangeRequest("DEMO", null, null)))
+                .isInstanceOfSatisfying(TrustException.class,
+                        e -> assertThat(e.code()).isEqualTo(TrustCode.CI_OIDC_RATE_LIMITED));
     }
 
     @Test
@@ -175,7 +149,7 @@ class CiControllersBoundaryTest {
         assertThatThrownBy(() -> full.results("Bearer vdc_ok", null)).isInstanceOf(ValidationException.class);
         assertThatThrownBy(() -> full.sync("Bearer vdc_ok", null)).isInstanceOf(ValidationException.class);
 
-        // Ingest manifest (blank project/opKey/reason default cleanly) with STAGED open ticket + transferUrl
+        // Ingest manifest (blank project/reason default cleanly) with STAGED open ticket + transferUrl
         Upload openUpload = new Upload("ing_1", 1024L, "a".repeat(64), "TEST_NDJSON", 0L, TestIngestState.STAGED.name(),
                 NOW.plusSeconds(300));
         TestSyncResult manifestStaged = new TestSyncResult(WriteStatus.COMMITTED, "DEMO", List.of("ms_1"),
@@ -184,7 +158,7 @@ class CiControllersBoundaryTest {
 
         ResponseEntity<IngestResponse> manifestResp = full.ingest("Bearer vdc_ok",
                 new IngestRequest("   ", "ms_1", null, "manifest", null, null, "TEST_NDJSON", 1024L, "a".repeat(64),
-                        "  ", "  "));
+                        "op-0", "  "));
         assertThat(manifestResp.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(manifestResp.getBody().uploadTicket()).isNotBlank();
         assertThat(manifestResp.getBody().transferUrl()).isEqualTo("https://mcp.example");
@@ -210,11 +184,11 @@ class CiControllersBoundaryTest {
                     CALLER.authorId().value(), null, "STAGED", closedUpload));
             assertThat(full.ingest("Bearer vdc_ok",
                     new IngestRequest(null, "ms_1", null, null, "rk", null, "TEST_NDJSON", 10L, "a".repeat(64),
-                            null, null)).getBody().uploadTicket()).isNull();
+                            "op-closed", null)).getBody().uploadTicket()).isNull();
         }
         assertThat(noIngest.ingest("Bearer vdc_ok",
                 new IngestRequest("DEMO", "ms_1", null, null, "rk", null, "TEST_NDJSON", 10L, "a".repeat(64),
-                        null, null)).getBody().uploadTicket()).isNull();
+                        "op-no-ingest", null)).getBody().uploadTicket()).isNull();
 
         // results: inline items without ingestId -> syncService.resultsAsCi; with ingestId when ingestService disabled -> TEST_INGEST_OFF
         ResultsRequest inlineResults = new ResultsRequest("DEMO", "ms_1", null, "rk", "linux", "  ",
@@ -283,10 +257,19 @@ class CiControllersBoundaryTest {
         assertThat(full.sync("Bearer vdc_ok", stagedSync).getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThatThrownBy(() -> noIngest.sync("Bearer vdc_ok", stagedSync)).isInstanceOf(ValidationException.class);
 
-        // Exception handler formats LedgerException with no-store
-        ResponseEntity<CiErrorResponse> err = full.ledgerError(ValidationException.invalid("x", ValidationReason.REQUIRED));
-        assertThat(err.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-        assertThat(err.getBody().code()).isEqualTo("VALIDATION_FAILED");
+        // The operation key is the caller's: missing, blank or too long is refused on operation_key before any write
+        for (String key : new String[] {null, "", "  ", "k".repeat(129)}) {
+            ValidationReason reason = key == null ? ValidationReason.REQUIRED : ValidationReason.MUST_BE_CHARS_RANGE;
+            assertValidation400("operation_key", reason,
+                    () -> full.results("Bearer vdc_ok", new ResultsRequest("DEMO", "ms_1", null, "rk", "linux", null,
+                            List.of(new ResultItem("c1", "suite::k1", "PASS", false, 1, 12L, "ok")), key, "r")));
+            assertValidation400("operation_key", reason,
+                    () -> full.ingest("Bearer vdc_ok", new IngestRequest("DEMO", "ms_1", null, "results", "rk", null,
+                            "TEST_NDJSON", 10L, "a".repeat(64), key, "r")));
+            assertValidation400("operation_key", reason,
+                    () -> full.sync("Bearer vdc_ok", new SyncRequest("DEMO", "ms_1", null, null, null, null, "ing_1",
+                            null, null, null, key, "r")));
+        }
     }
 
     @Test
@@ -307,32 +290,32 @@ class CiControllersBoundaryTest {
         RenameItem validRename = new RenameItem("old::k", "k1");
 
         // Null elements in results -> ValidationException (results[0] / results[1]), HTTP 400 VALIDATION_FAILED
-        assertValidation400(controller, "results[0]", ValidationReason.REQUIRED,
+        assertValidation400("results[0]", ValidationReason.REQUIRED,
                 () -> controller.results("Bearer vdc_ok", new ResultsRequest("DEMO", "ms_1", null, "rk", "linux", null,
                         Arrays.asList((ResultItem) null), "op-1", "r")));
-        assertValidation400(controller, "results[1]", ValidationReason.REQUIRED,
+        assertValidation400("results[1]", ValidationReason.REQUIRED,
                 () -> controller.results("Bearer vdc_ok", new ResultsRequest("DEMO", "ms_1", null, "rk", "linux", null,
                         Arrays.asList(validResult, null), "op-2", "r")));
 
         // Null elements in cases -> ValidationException (cases[0] / cases[1]), HTTP 400 VALIDATION_FAILED
-        assertValidation400(controller, "cases[0]", ValidationReason.REQUIRED,
+        assertValidation400("cases[0]", ValidationReason.REQUIRED,
                 () -> controller.sync("Bearer vdc_ok", new SyncRequest("DEMO", "ms_1", null, null, null, null, null,
                         null, Arrays.asList((CaseItem) null), null, "op-3", "r")));
-        assertValidation400(controller, "cases[1]", ValidationReason.REQUIRED,
+        assertValidation400("cases[1]", ValidationReason.REQUIRED,
                 () -> controller.sync("Bearer vdc_ok", new SyncRequest("DEMO", "ms_1", null, null, null, null, null,
                         null, Arrays.asList(validCase, null), null, "op-4", "r")));
 
         // Null elements in renames -> ValidationException (renames[0] / renames[1]), HTTP 400 VALIDATION_FAILED
-        assertValidation400(controller, "renames[0]", ValidationReason.REQUIRED,
+        assertValidation400("renames[0]", ValidationReason.REQUIRED,
                 () -> controller.sync("Bearer vdc_ok", new SyncRequest("DEMO", "ms_1", null, null, null, null, null,
                         null, List.of(validCase), Arrays.asList((RenameItem) null), "op-5", "r")));
-        assertValidation400(controller, "renames[1]", ValidationReason.REQUIRED,
+        assertValidation400("renames[1]", ValidationReason.REQUIRED,
                 () -> controller.sync("Bearer vdc_ok", new SyncRequest("DEMO", "ms_1", null, null, null, null, null,
                         null, List.of(validCase), Arrays.asList(validRename, null), "op-6", "r")));
 
         // Unknown ingest kinds (including typo) -> ValidationException (kind, UNKNOWN_VALUE), HTTP 400 VALIDATION_FAILED
         for (String badKind : List.of("bogus_kind", "manfiest")) {
-            assertValidation400(controller, "kind", ValidationReason.UNKNOWN_VALUE,
+            assertValidation400("kind", ValidationReason.UNKNOWN_VALUE,
                     () -> controller.ingest("Bearer vdc_ok", new IngestRequest("DEMO", "ms_1", null, badKind, "rk",
                             "linux", "TEST_NDJSON", 10L, "a".repeat(64), "op-bad", "r")));
         }
@@ -362,17 +345,14 @@ class CiControllersBoundaryTest {
         verify(syncService, times(2)).syncAsCi(eq(CALLER), any());
     }
 
-    private static void assertValidation400(CiTestsController controller, String expectedPath,
+    private static void assertValidation400(String expectedPath,
             ValidationReason expectedReason, org.assertj.core.api.ThrowableAssert.ThrowingCallable call) {
         assertThatThrownBy(call).isInstanceOfSatisfying(ValidationException.class, ex -> {
             assertThat(ex.code()).isEqualTo(ValidationCode.VALIDATION_FAILED);
             assertThat(ex.issues()).hasSize(1);
             assertThat(ex.issues().getFirst().path()).isEqualTo(expectedPath);
             assertThat(ex.issues().getFirst().reason()).isEqualTo(expectedReason);
-            ResponseEntity<CiErrorResponse> http = controller.ledgerError(ex);
-            assertThat(http.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
-            assertThat(http.getHeaders().getFirst(HttpHeaders.CACHE_CONTROL)).isEqualTo("no-store");
-            assertThat(http.getBody().code()).isEqualTo("VALIDATION_FAILED");
+            assertThat(McpHttpExceptionAdvice.status(ex)).isEqualTo(HttpStatus.BAD_REQUEST);
         });
     }
 

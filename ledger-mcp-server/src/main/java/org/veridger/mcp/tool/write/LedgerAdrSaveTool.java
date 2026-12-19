@@ -46,8 +46,8 @@ public class LedgerAdrSaveTool implements ToolAdapter {
             @McpToolParam(description = "param.adr_supersedes", required = false) List<String> supersedes,
             @McpToolParam(description = "param.adr_superseded_by", required = false) String superseded_by,
             @McpToolParam(description = "param.adr_links", required = false) List<AdrLink> links,
-            @McpToolParam(description = "param.reason", required = true) String reason,
-            @McpToolParam(description = "param.operation_key", required = true) String operationKey,
+            @McpToolParam(description = "param.reason") String reason,
+            @McpToolParam(description = "param.operation_key") String operationKey,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return AdrOutputs.saved(adrs.save(_hostAttestation, new AdrSaveCommand(operationKey, id, expected_version,
                 project_id, title, context, decision, alternatives, consequences, owner_actor_id, origin_ref, status,

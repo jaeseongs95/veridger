@@ -73,6 +73,6 @@ class RepositoryBoundaryReadTest {
 
     private static HistoryView view(long id) {
         return new HistoryView(id, FROM, "claude:a", "claude", null, "UNVERIFIED", "issue", "PRJ-I-0001", "CREATE", null, null,
-                null, null, null, null, null, "00000000-0000-0000-0000-000000000000", null, null);
+                null, null, null, null, null, "00000000-0000-0000-0000-000000000000", null, null, null);
     }
 }

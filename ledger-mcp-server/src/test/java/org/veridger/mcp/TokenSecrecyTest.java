@@ -11,6 +11,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.mcp.config.LedgerMcpProperties;
@@ -34,15 +35,17 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.server.resource.authentication.BearerTokenAuthenticationToken;
 import org.springframework.util.unit.DataSize;
+import org.veridger.mcp.support.TestMcpProperties;
 
 /** MCC-015 and MCC-027, the parts that need no server: the comparison of the token and what prints it. */
+@Isolated("captures System.out and System.err of the JVM")
 @ExtendWith(OutputCaptureExtension.class)
 class TokenSecrecyTest {
 
     private static final String TOKEN = McpTestSettings.TOKEN;
 
     private static LedgerMcpProperties properties() {
-        return new LedgerMcpProperties(TOKEN, List.of("localhost"), List.of(), DataSize.ofKilobytes(1),
+        return TestMcpProperties.of(TOKEN, List.of("localhost"), List.of(), DataSize.ofKilobytes(1),
                 Duration.ofSeconds(1));
     }
 

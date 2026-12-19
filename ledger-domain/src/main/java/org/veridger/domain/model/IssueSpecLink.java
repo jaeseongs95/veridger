@@ -35,14 +35,4 @@ public record IssueSpecLink(IssueId issueId, SpecId specId, @CreatedBy @InsertOn
     public HistoryEntity historyEntity() {
         return HistoryEntity.ISSUE_SPEC;
     }
-
-    @Override
-    public String historyId() {
-        return issueId.value() + "|" + specId.value();
-    }
-
-    @Override
-    public String historyOwner() {
-        return issueId.value();
-    }
 }

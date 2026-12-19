@@ -82,6 +82,11 @@ public enum ValidationReason {
     MUST_NAME_A_SCOPE,
     /** {0} = the kind of entity. */
     CANNOT_BE_SAVED,
+    /**
+     * The {@code entity_id} of a composite history row does not name its records one way: it is not in the form the
+     * ledger writes, or a delimiter inside an id leaves more than one reading. {0} = the kind of the history row.
+     */
+    HISTORY_KEY_UNREADABLE,
     /** {0} = the kind of entity. */
     NOT_AN_EDITABLE_FIELD_OF,
     MUST_NOT_BE_NEGATIVE,

@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The copy of the resident program that actually runs. The running program keeps its jar open, and an open jar cannot be
@@ -164,7 +165,7 @@ public final class ResidentRuntime {
         }
     }
 
-    private static BasicFileAttributes readAttributesIfPresent(Path path) throws IOException {
+    private static @Nullable BasicFileAttributes readAttributesIfPresent(Path path) throws IOException {
         try {
             return Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
         } catch (NoSuchFileException missing) {

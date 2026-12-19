@@ -33,8 +33,8 @@ public class ArtifactDownloadChunkTool implements ToolAdapter {
 
     @McpTool(name = "artifact_download_chunk", description = "tool.artifact_download_chunk", generateOutputSchema = true)
     public AttachmentOutputs.DownloadChunk downloadChunk(
-            @McpToolParam(description = "param.artifact_download_ticket", required = true) String downloadTicket,
-            @McpToolParam(description = "param.artifact_offset_bytes", required = true) Long offsetBytes,
+            @McpToolParam(description = "param.artifact_download_ticket") String downloadTicket,
+            @McpToolParam(description = "param.artifact_offset_bytes") Long offsetBytes,
             @McpToolParam(description = "param.artifact_max_bytes", required = false) Integer maxBytes,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return AttachmentOutputs.downloadChunk(

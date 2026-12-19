@@ -93,21 +93,8 @@ public record GrantPreset(
         if (text == null) {
             return OptionalInt.empty();
         }
-        for (int i = 0; i < text.length(); ) {
-            int cp = text.codePointAt(i);
-            if (isDisallowedCodePoint(cp)) {
-                return OptionalInt.of(cp);
-            }
-            i += Character.charCount(cp);
-        }
-        return OptionalInt.empty();
-    }
-
-    private static boolean isDisallowedCodePoint(int cp) {
-        int type = Character.getType(cp);
-        return type == Character.CONTROL || type == Character.FORMAT || type == Character.SURROGATE
-                || type == Character.UNASSIGNED || type == Character.PRIVATE_USE
-                || type == Character.LINE_SEPARATOR || type == Character.PARAGRAPH_SEPARATOR;
+        int cp = VisibleText.firstDisallowed(text, false);
+        return cp < 0 ? OptionalInt.empty() : OptionalInt.of(cp);
     }
 
     /** Assignable wire tokens in canonical display order. */

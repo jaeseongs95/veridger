@@ -32,14 +32,14 @@ public class LedgerRecordDeliverableTool implements ToolAdapter {
 
     @McpTool(name = "ledger_record_deliverable", description = "tool.ledger_record_deliverable", generateOutputSchema = true)
     public WriteOutputs.DeliverableRecorded recordDeliverable(
-            @McpToolParam(description = "param.target_entity", required = true)
+            @McpToolParam(description = "param.target_entity")
             @Choice(from = DeliverableTarget.class) String target_entity,
-            @McpToolParam(description = "param.target_id", required = true) String target_id,
-            @McpToolParam(description = "param.deliverable_kind", required = true)
+            @McpToolParam(description = "param.target_id") String target_id,
+            @McpToolParam(description = "param.deliverable_kind")
             @CommonCode(group = CodeGroup.DELIVERABLE_KIND) String kind,
-            @McpToolParam(description = "param.deliverable_ref", required = true) String deliverable_ref,
-            @McpToolParam(description = "param.deliverable_summary", required = true) String summary,
-            @McpToolParam(description = "param.reason", required = true) String reason,
+            @McpToolParam(description = "param.deliverable_ref") String deliverable_ref,
+            @McpToolParam(description = "param.deliverable_summary") String summary,
+            @McpToolParam(description = "param.reason") String reason,
             @McpToolParam(description = "param.deliverable_location", required = false) String location,
             @McpToolParam(description = "param.check_ref", required = false) String check_ref,
             @McpToolParam(description = "param.check_result", required = false)
@@ -51,7 +51,7 @@ public class LedgerRecordDeliverableTool implements ToolAdapter {
             String verification_waived_reason,
             @McpToolParam(description = "param.tests_waived_reason", required = false) String tests_waived_reason,
             @McpToolParam(description = "param.rules_waived_reason", required = false) String rules_waived_reason,
-            @McpToolParam(description = "param.operation_key", required = true) String operationKey,
+            @McpToolParam(description = "param.operation_key") String operationKey,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return WriteOutputs.deliverableRecorded(recordDeliverable.recordDeliverable(_hostAttestation,
                 new RecordDeliverableCommand(operationKey, target_entity, target_id, kind, deliverable_ref, reason,

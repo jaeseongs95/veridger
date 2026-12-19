@@ -23,11 +23,11 @@ public record AdminSessionProperties(
 
     @AssertTrue(message = "ledger.admin.sessions.retention must be at least 1d")
     public boolean isRetentionUsable() {
-        return retention != null && retention.compareTo(AdminSessionService.MIN_RETENTION) >= 0;
+        return retention.compareTo(AdminSessionService.MIN_RETENTION) >= 0;
     }
 
     @AssertTrue(message = "ledger.admin.sessions.prune-interval must be positive")
     public boolean isPruneIntervalUsable() {
-        return pruneInterval != null && !pruneInterval.isNegative() && !pruneInterval.isZero();
+        return !pruneInterval.isNegative() && !pruneInterval.isZero();
     }
 }

@@ -2,6 +2,7 @@
 
 package org.veridger.mcp.config;
 
+import org.jspecify.annotations.NullMarked;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Configuration;
@@ -17,6 +18,7 @@ import org.veridger.mcp.oauth.ConditionalOnOAuth;
  */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnOAuth
+@NullMarked
 public class OAuthKeyStartConfiguration implements ApplicationRunner {
 
     private final OAuthKeyStore keyStore;

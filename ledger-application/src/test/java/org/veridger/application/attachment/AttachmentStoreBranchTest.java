@@ -48,6 +48,7 @@ import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
 import org.veridger.files.FileKind;
+import org.veridger.testing.files.InMemoryFileSystem;
 
 /**
  * Branch and I/O failure tests for {@link AttachmentStore} and {@link PrivateFiles}.
@@ -374,30 +375,20 @@ class AttachmentStoreBranchTest {
                 .isInstanceOfSatisfying(InfrastructureException.class,
                         e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
 
-        // attributesFor on unsupported file system -> ARTIFACT_STORAGE_UNSAFE
-        Path otherPath = mock(Path.class);
-        FileSystem otherFs = mock(FileSystem.class);
-        when(otherPath.getFileSystem()).thenReturn(otherFs);
-        when(otherFs.supportedFileAttributeViews()).thenReturn(Set.of("basic"));
+        // attributesFor on a volume with neither POSIX permissions nor ACLs -> ARTIFACT_STORAGE_UNSAFE
+        Path otherPath = folderOn(Set.of("basic"), null);
         assertThatThrownBy(() -> pf.attributesFor(otherPath, true))
                 .isInstanceOfSatisfying(InfrastructureException.class,
                         e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE));
 
-        // attributesFor on POSIX file system returns attributes for both directory and file
-        Path posixPath = mock(Path.class);
-        FileSystem posixFs = mock(FileSystem.class);
-        when(posixPath.getFileSystem()).thenReturn(posixFs);
-        when(posixFs.supportedFileAttributeViews()).thenReturn(Set.of("posix"));
+        // attributesFor on a POSIX volume returns attributes for both directory and file
+        Path posixPath = folderOn(Set.of("posix"), null);
         assertThat(pf.attributesFor(posixPath, true)).isNotEmpty();
         assertThat(pf.attributesFor(posixPath, false)).isNotEmpty();
 
-        // attributesFor on ACL file system: processUser principal not found and IO failure
-        Path aclPath = mock(Path.class);
-        FileSystem aclFs = mock(FileSystem.class);
+        // attributesFor on an ACL volume: processUser principal not found and IO failure
         UserPrincipalLookupService lookup = mock(UserPrincipalLookupService.class);
-        when(aclPath.getFileSystem()).thenReturn(aclFs);
-        when(aclFs.supportedFileAttributeViews()).thenReturn(Set.of("acl"));
-        when(aclFs.getUserPrincipalLookupService()).thenReturn(lookup);
+        Path aclPath = folderOn(Set.of("acl"), lookup);
 
         doThrow(new UserPrincipalNotFoundException("nobody")).when(lookup).lookupPrincipalByName(anyString());
         assertThatThrownBy(() -> pf.attributesFor(aclPath, false))
@@ -420,7 +411,7 @@ class AttachmentStoreBranchTest {
                         e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
 
         // On ACL-capable host file systems, exercise serviceAccount principal lookup failures too
-        if (FileKind.of(temp.getFileSystem()) == FileKind.ACL) {
+        if (FileKind.of(temp) == FileKind.ACL) {
             UserPrincipal processPrincipal = mock(UserPrincipal.class);
             doReturn(processPrincipal)
                     .doThrow(new UserPrincipalNotFoundException("service"))
@@ -441,5 +432,16 @@ class AttachmentStoreBranchTest {
 
         // Verify mockFiles interaction from mock usage
         verify(badIoProvider).readAttributes(badIoPath, BasicFileAttributes.class);
+    }
+
+    /** A folder on an in-memory volume with {@code views}, whose accounts are looked up with {@code lookup} when one is given. */
+    private static Path folderOn(Set<String> views, UserPrincipalLookupService lookup) {
+        InMemoryFileSystem files = new InMemoryFileSystem(views).withStoreViews(views);
+        if (lookup != null) {
+            files.withUserLookup(lookup);
+        }
+        Path folder = files.path("/attachments");
+        files.add(folder, true);
+        return folder;
     }
 }

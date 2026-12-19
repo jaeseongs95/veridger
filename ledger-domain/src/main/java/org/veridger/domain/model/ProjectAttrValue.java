@@ -28,7 +28,7 @@ public record ProjectAttrValue(String attr, String key, CodeGroup group, CodeVal
     }
 
     /** Whether this is the main code of its attribute. */
-    public boolean main() {
+    public boolean isMainCode() {
         return mainFlag == 1;
     }
 

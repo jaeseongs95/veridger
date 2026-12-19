@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.io.Serial;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -39,8 +40,18 @@ import org.veridger.testing.DirectoryLinks;
 
 class TestAdapterBoundaryTest {
 
+    /** The test task runs classes in parallel; a nested launch runs its fixture classes one after another (a shared clock). */
+    private static final String PARALLEL_ENABLED = "junit.jupiter.execution.parallel.enabled";
+
     @TempDir
     Path tmp;
+
+    /** Every producer needs the kind map at the project root; these tests use the temporary folder as the root. */
+    @org.junit.jupiter.api.BeforeEach
+    void writeKindMap() throws java.io.IOException {
+        java.nio.file.Files.writeString(tmp.resolve(TestKindMap.FILE_NAME), "** = UNIT\n",
+                java.nio.charset.StandardCharsets.UTF_8);
+    }
 
     @Tag("veridger-fixture")
     static class MixedDisabledSuite {
@@ -67,6 +78,7 @@ class TestAdapterBoundaryTest {
     }
 
     private static final class CustomTestSource implements TestSource {
+        @Serial
         private static final long serialVersionUID = 1L;
     }
 
@@ -216,14 +228,18 @@ class TestAdapterBoundaryTest {
         Path m1 = tmp.resolve("m1.ndjson");
         Path m2 = tmp.resolve("m2.ndjson");
         Files.writeString(m1,
-                "{\"format_version\":2,\"kind\":\"header\"}\n"
-                        + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"pkg.A.t1()\",\"title\":\"T1\",\"purpose\":\"P1\",\"tags\":[\"a\"]}\n"
-                        + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"pkg.A.t2()\",\"title\":\"T2\",\"purpose\":\"P2\",\"disabled\":true}\n",
+                """
+                {"format_version":2,"kind":"header"}
+                {"format_version":2,"kind":"case","case_kind":"UNIT","test_ref":"pkg.A.t1()","title":"T1","purpose":"P1","tags":["a"]}
+                {"format_version":2,"kind":"case","case_kind":"UNIT","test_ref":"pkg.A.t2()","title":"T2","purpose":"P2","disabled":true}
+                """,
                 StandardCharsets.UTF_8);
         Files.writeString(m2,
-                "{\"format_version\":2,\"kind\":\"header\"}\n"
-                        + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"pkg.A.t1()\",\"title\":\"T1\",\"purpose\":\"P1\",\"preconditions\":\"Ready\",\"steps\":\"1. Go\",\"expected_result\":\"OK\",\"priority\":\"P2\",\"path\":\"src/A.java\",\"disabled\":true}\n"
-                        + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"pkg.A.t2()\",\"title\":\"T2\",\"purpose\":\"P2\",\"disabled\":false}\n",
+                """
+                {"format_version":2,"kind":"header"}
+                {"format_version":2,"kind":"case","case_kind":"UNIT","test_ref":"pkg.A.t1()","title":"T1","purpose":"P1","preconditions":"Ready","steps":"1. Go","expected_result":"OK","priority":"P2","path":"src/A.java","disabled":true}
+                {"format_version":2,"kind":"case","case_kind":"UNIT","test_ref":"pkg.A.t2()","title":"T2","purpose":"P2","disabled":false}
+                """,
                 StandardCharsets.UTF_8);
         int mergedCount = VeridgerNdjsonMerger.mergeManifests(List.of(m1, m2), out.toString(), "t", "17.0.0");
         assertThat(mergedCount).isEqualTo(2);
@@ -246,8 +262,10 @@ class TestAdapterBoundaryTest {
         // Merge results with flaky=true and omitted attempts (defaults to 2).
         Path r1 = tmp.resolve("r1.ndjson");
         Files.writeString(r1,
-                "{\"format_version\":2,\"kind\":\"header\"}\n"
-                        + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"pkg.A.t1()\",\"outcome\":\"PASS\",\"flaky\":true}\n",
+                """
+                {"format_version":2,"kind":"header"}
+                {"format_version":2,"kind":"result","test_ref":"pkg.A.t1()","outcome":"PASS","flaky":true}
+                """,
                 StandardCharsets.UTF_8);
         Path outRes = tmp.resolve("merged-res.ndjson");
         assertThat(VeridgerNdjsonMerger.mergeResults(List.of(r1), outRes.toString(), "t", "17.0.0")).isEqualTo(1);
@@ -293,7 +311,7 @@ class TestAdapterBoundaryTest {
         TestPlan plan = TestPlan.from(false, Set.of(engine), EMPTY_CONFIG, NOOP_OUTPUT);
 
         TestIdentifier leafId = plan.getTestIdentifier(customLeaf.getUniqueId());
-        JUnitKeyBuilder builderWithTraversalRoot = new JUnitKeyBuilder(subRoot, List.of("../escape"));
+        JUnitKeyBuilder builderWithTraversalRoot = new JUnitKeyBuilder(subRoot, List.of("../escape"), TestKindMap.parse(""));
         assertThat(builderWithTraversalRoot.keyOf(leafId)).isEqualTo(customLeaf.getUniqueId().toString());
         assertThat(builderWithTraversalRoot.pathOf(leafId)).isNull();
         // Parent ClassSource carries @Disabled while leaf has CustomTestSource -> walks parent chain.
@@ -305,7 +323,7 @@ class TestAdapterBoundaryTest {
                 MethodSource.from("no.such.MissingClass", "missingMethod"))).isFalse();
 
         // Null projectRoot and file outside projectRoot fall back cleanly.
-        JUnitKeyBuilder noRootBuilder = new JUnitKeyBuilder(null, null);
+        JUnitKeyBuilder noRootBuilder = new JUnitKeyBuilder(null, null, TestKindMap.parse(""));
         TestIdentifier parentId = plan.getTestIdentifier(disabledParent.getUniqueId());
         assertThat(noRootBuilder.pathOf(parentId)).endsWith("TestAdapterBoundaryTest.java");
 
@@ -318,16 +336,14 @@ class TestAdapterBoundaryTest {
 
     @Test
     void listenerAndDiscoveryCoverConfigEdgeCasesNullThrowableNonPositiveClockAndContainerPaths() throws Exception {
-        // Config edge cases: null root, blank strings, sameOutputs comparison, defaultKind.
+        // Config edge cases: null root, blank strings, sameOutputs comparison.
         VeridgerTestExecutionListener.Config c1 = new VeridgerTestExecutionListener.Config(
                 "   ", tmp.resolve("r.ndjson").toString(), null, "   ", "   ", "   ", null);
         VeridgerTestExecutionListener.Config c2 = new VeridgerTestExecutionListener.Config(
                 tmp.resolve("m.ndjson").toString(), tmp.resolve("r.ndjson").toString(), tmp, "junit5", "t", "17.0.0",
-                List.of(), "INT");
+                List.of());
         assertThat(c1.manifestOut()).isNull();
         assertThat(c1.projectRoot()).isNotNull();
-        assertThat(c1.defaultKind()).isEqualTo("UNIT");
-        assertThat(c2.defaultKind()).isEqualTo("INT");
         assertThat(c1.sameOutputs(null)).isFalse();
         assertThat(c1.sameOutputs(c2)).isFalse();
         assertThat(c1.sameOutputs(c1)).isTrue();
@@ -377,7 +393,7 @@ class TestAdapterBoundaryTest {
         AtomicLong nonIncreasingClock = new AtomicLong(1000L);
         VeridgerTestExecutionListener listener = new VeridgerTestExecutionListener(
                 new VeridgerTestExecutionListener.Config(manifestOnly.toString(), resultsOut.toString(),
-                        Path.of("").toAbsolutePath(), "junit5", "t", "17.0.0", List.of("src/test/java")),
+                        RepoRoot.path(), "junit5", "t", "17.0.0", List.of(RepoRoot.TEST_SOURCES)),
                 () -> nonIncreasingClock.getAndAdd(-5L));
 
         listener.testPlanExecutionStarted(plan);
@@ -404,7 +420,7 @@ class TestAdapterBoundaryTest {
         Path onlyManifestFile = tmp.resolve("only-manifest.ndjson");
         VeridgerTestExecutionListener manifestListener = new VeridgerTestExecutionListener(
                 new VeridgerTestExecutionListener.Config(onlyManifestFile.toString(), null,
-                        Path.of("").toAbsolutePath(), "junit5", "t", "17.0.0", List.of("src/test/java")),
+                        RepoRoot.path(), "junit5", "t", "17.0.0", List.of(RepoRoot.TEST_SOURCES)),
                 () -> 0L);
         manifestListener.testPlanExecutionStarted(plan);
         manifestListener.testPlanExecutionFinished(plan);
@@ -413,13 +429,13 @@ class TestAdapterBoundaryTest {
         // VeridgerJUnitDiscovery boundary: blank --out rejected; null/blank framework defaults cleanly.
         assertThatThrownBy(() -> VeridgerJUnitDiscovery.run(new String[] { "--out=   " }))
                 .isInstanceOf(IllegalArgumentException.class);
-        LauncherDiscoveryRequest req = LauncherDiscoveryRequestBuilder.request()
+        LauncherDiscoveryRequest req = LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
                 .selectors(DiscoverySelectors.selectClass(MixedDisabledSuite.class))
                 .build();
         List<ManifestFormat.CaseEntry> discoveredNullFw = VeridgerJUnitDiscovery.discover(
-                req, Path.of("").toAbsolutePath(), null, Collections.emptyList());
+                req, RepoRoot.path(), null, Collections.emptyList());
         List<ManifestFormat.CaseEntry> discoveredBlankFw = VeridgerJUnitDiscovery.discover(
-                req, Path.of("").toAbsolutePath(), "   ", List.of("src/test/java"));
+                req, RepoRoot.path(), "   ", List.of(RepoRoot.TEST_SOURCES));
         assertThat(discoveredNullFw).hasSize(2).allSatisfy(e -> assertThat(e.framework()).isEqualTo("junit5"));
         assertThat(discoveredBlankFw).hasSize(2).allSatisfy(e -> assertThat(e.framework()).isEqualTo("junit5"));
     }

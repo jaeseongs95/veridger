@@ -13,9 +13,11 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.beans.factory.NoSuchBeanDefinitionException;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.util.unit.DataSize;
 import org.veridger.application.attachment.AttachmentPanels;
@@ -131,31 +133,35 @@ class AttachmentPanelsUnitTest {
         };
     }
 
-    private static ObjectProvider<AttachmentStore> providerOf(AttachmentStore value) {
+    /** A provider of {@code value}, or of no store at all when it is {@code null}. */
+    private static ObjectProvider<AttachmentStore> providerOf(@Nullable AttachmentStore value) {
         return new ObjectProvider<>() {
             @Override
-            public AttachmentStore getObject(Object... args) {
+            public AttachmentStore getObject(@Nullable Object... args) {
+                return getObject();
+            }
+
+            @Override
+            public @Nullable AttachmentStore getIfAvailable() {
                 return value;
             }
 
             @Override
-            public AttachmentStore getIfAvailable() {
-                return value;
-            }
-
-            @Override
-            public AttachmentStore getIfUnique() {
+            public @Nullable AttachmentStore getIfUnique() {
                 return value;
             }
 
             @Override
             public AttachmentStore getObject() {
+                if (value == null) {
+                    throw new NoSuchBeanDefinitionException(AttachmentStore.class);
+                }
                 return value;
             }
 
             @Override
             public Stream<AttachmentStore> stream() {
-                return value == null ? Stream.empty() : Stream.of(value);
+                return Stream.ofNullable(value);
             }
         };
     }

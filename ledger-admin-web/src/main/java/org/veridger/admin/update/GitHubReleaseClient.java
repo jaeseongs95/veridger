@@ -14,8 +14,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatusCode;
@@ -36,15 +35,17 @@ public final class GitHubReleaseClient implements ReleaseClient {
     private static final int MAX_REDIRECTS = 3;
     private static final int STREAM_BUFFER = 16_384;
     private static final int MAX_RELEASE_JSON_BYTES = 4 * 1024 * 1024;
-    private static final Pattern SCHEMA_MARKER = Pattern.compile("(?i)schema[- ]version\\s*[:=]\\s*V?(\\d+)");
 
-    /** Typed projection of the GitHub Releases API response (no JSON tree model). */
-    record GitHubReleaseDto(String tag_name, String html_url, String body, boolean draft, boolean prerelease,
-            List<GitHubAssetDto> assets) {
+    /**
+     * Typed projection of the GitHub Releases API response (no JSON tree model). The text of the release is not read: it is
+     * not signed, so nothing of the update depends on it.
+     */
+    record GitHubReleaseDto(@Nullable String tag_name, @Nullable String html_url, boolean draft, boolean prerelease,
+            @Nullable List<@Nullable GitHubAssetDto> assets) {
     }
 
     /** Typed projection of one GitHub release asset entry. */
-    record GitHubAssetDto(String name, String browser_download_url, long size) {
+    record GitHubAssetDto(@Nullable String name, @Nullable String browser_download_url, long size) {
     }
 
     private final RestClient client;
@@ -52,12 +53,10 @@ public final class GitHubReleaseClient implements ReleaseClient {
     private final URI latestUri;
     private final boolean requireHttps;
     private final Set<String> allowedHosts;
-    private final SchemaVersionSource schema;
 
-    public GitHubReleaseClient(LedgerAdminProperties properties, SchemaVersionSource schema,
-            @Qualifier("updateRestClient") RestClient client, JsonMapper mapper) {
+    public GitHubReleaseClient(LedgerAdminProperties properties, @Qualifier("updateRestClient") RestClient client,
+            JsonMapper mapper) {
         this.client = client;
-        this.schema = schema;
         this.mapper = mapper;
         LedgerAdminProperties.Update cfg = properties.update();
         String base = cfg.apiBaseUrl().endsWith("/")
@@ -80,7 +79,7 @@ public final class GitHubReleaseClient implements ReleaseClient {
             dto = client.get().uri(latestUri)
                     .header(HttpHeaders.ACCEPT, "application/vnd.github+json")
                     .header(HttpHeaders.USER_AGENT, "Veridger-Admin-Updater")
-                    .exchange((request, response) -> {
+                    .exchangeForRequiredValue((_, response) -> {
                         HttpStatusCode status = response.getStatusCode();
                         if (!status.is2xxSuccessful()) {
                             throw new IOException("release metadata request failed with HTTP " + status.value());
@@ -94,7 +93,13 @@ public final class GitHubReleaseClient implements ReleaseClient {
                             throw new IOException("release metadata exceeded maximum allowed size while streaming");
                         }
                         try {
-                            return mapper.readValue(raw, GitHubReleaseDto.class);
+                            // the JSON value null reads as null (ObjectReader#readValue)
+                            GitHubReleaseDto parsed = mapper.readerFor(GitHubReleaseDto.class)
+                                    .<@Nullable GitHubReleaseDto>readValue(raw);
+                            if (parsed == null) {
+                                throw new IOException("latest release response is empty");
+                            }
+                            return parsed;
                         } catch (JacksonException malformed) {
                             throw new IOException("failed to parse latest release metadata", malformed);
                         }
@@ -102,10 +107,14 @@ public final class GitHubReleaseClient implements ReleaseClient {
         } catch (RestClientException e) {
             throw new IOException("failed to fetch latest release metadata", e);
         }
-        if (dto == null || dto.draft() || dto.prerelease()) {
-            throw new IOException("latest release response is empty or not a stable release");
+        if (dto.draft() || dto.prerelease()) {
+            throw new IOException("latest release response is not a stable release");
         }
-        SemVer version = SemVer.parse(dto.tag_name())
+        String tag = dto.tag_name();
+        if (tag == null) {
+            throw new IOException("latest release tag is not a valid SemVer");
+        }
+        SemVer version = SemVer.parse(tag)
                 .orElseThrow(() -> new IOException("latest release tag is not a valid SemVer"));
         List<ReleaseAsset> assets = new ArrayList<>();
         if (dto.assets() != null) {
@@ -122,8 +131,7 @@ public final class GitHubReleaseClient implements ReleaseClient {
             }
         }
         String htmlUrl = sanitizeHtmlUrl(dto.html_url());
-        int requiredSchema = parseRequiredSchema(dto.body(), schema.current());
-        return new ReleaseInfo(dto.tag_name(), version, htmlUrl, assets, requiredSchema);
+        return new ReleaseInfo(tag, version, htmlUrl, assets);
     }
 
     @FunctionalInterface
@@ -157,11 +165,11 @@ public final class GitHubReleaseClient implements ReleaseClient {
     }
 
     /** Executes one HTTP GET hop; returns the redirect target URI if 3xx, or null when written to {@code target}. */
-    private URI fetchHop(URI uri, OutputSupplier target, long maxBytes) throws IOException {
+    private @Nullable URI fetchHop(URI uri, OutputSupplier target, long maxBytes) throws IOException {
         try {
             return client.get().uri(uri)
                     .header(HttpHeaders.USER_AGENT, "Veridger-Admin-Updater")
-                    .exchange((request, response) -> {
+                    .exchange((_, response) -> {
                         HttpStatusCode status = response.getStatusCode();
                         if (status.is3xxRedirection()) {
                             URI location = response.getHeaders().getLocation();
@@ -186,7 +194,7 @@ public final class GitHubReleaseClient implements ReleaseClient {
     }
 
     private void validateDownloadUri(URI uri) throws IOException {
-        if (uri == null || !uri.isAbsolute()) {
+        if (!uri.isAbsolute()) {
             throw new IOException("download URL must be absolute");
         }
         String scheme = uri.getScheme();
@@ -224,7 +232,7 @@ public final class GitHubReleaseClient implements ReleaseClient {
         }
     }
 
-    private static String sanitizeHtmlUrl(String raw) {
+    private static String sanitizeHtmlUrl(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             return "";
         }
@@ -235,22 +243,6 @@ public final class GitHubReleaseClient implements ReleaseClient {
                     && parsed.getRawUserInfo() == null ? parsed.toString() : "";
         } catch (IllegalArgumentException invalid) {
             return "";
-        }
-    }
-
-    static int parseRequiredSchema(String body, int fallback) {
-        if (body == null || body.isBlank()) {
-            return fallback;
-        }
-        Matcher matcher = SCHEMA_MARKER.matcher(body);
-        if (!matcher.find()) {
-            return fallback;
-        }
-        try {
-            return Integer.parseInt(matcher.group(1));
-        } catch (NumberFormatException overflow) {
-            // Fail closed on absurdly large schema numbers so one-click update is blocked.
-            return Integer.MAX_VALUE;
         }
     }
 }

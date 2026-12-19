@@ -4,6 +4,7 @@ package org.veridger.admin.console;
 
 import java.net.URI;
 import java.net.http.HttpTimeoutException;
+import org.jspecify.annotations.Nullable;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,7 +29,7 @@ public class McpHealthClient {
 
     private static final Logger LOG = LoggerFactory.getLogger(McpHealthClient.class);
 
-    private final URI url;
+    private final @Nullable URI url;
     private final RestClient client;
 
     public McpHealthClient(LedgerAdminProperties properties,

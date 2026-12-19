@@ -174,7 +174,7 @@ public class OidcJwtVerifier {
      * Verifies cryptographic signature, time bounds, issuer, audience, subject pattern, and every generic claim rule
      * of {@code policy}. Returns empty if any condition fails.
      */
-    public Optional<VerifiedToken> verifyAgainst(ParsedJwt parsed, OidcTrustPolicy policy) {
+    Optional<VerifiedToken> verifyAgainst(ParsedJwt parsed, OidcTrustPolicy policy) {
         if (parsed == null || policy == null || !policy.isActive()) {
             return Optional.empty();
         }

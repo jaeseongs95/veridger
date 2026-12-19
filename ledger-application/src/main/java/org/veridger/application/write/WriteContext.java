@@ -44,12 +44,12 @@ public record WriteContext(GateSession session, Reason reason, OperationKey oper
         this(session, reason, operationKey, null, new WorkRuleHeadCache(), true);
     }
 
-    public WriteContext(GateSession session, Reason reason, OperationKey operationKey, BatchBuffer batch) {
+    WriteContext(GateSession session, Reason reason, OperationKey operationKey, BatchBuffer batch) {
         this(session, reason, operationKey, batch, batch != null ? batch.workRuleHeads() : new WorkRuleHeadCache(),
                 true);
     }
 
-    public WriteContext(GateSession session, Reason reason, OperationKey operationKey, BatchBuffer batch,
+    WriteContext(GateSession session, Reason reason, OperationKey operationKey, BatchBuffer batch,
             boolean enforceRulesAck) {
         this(session, reason, operationKey, batch, batch != null ? batch.workRuleHeads() : new WorkRuleHeadCache(),
                 enforceRulesAck);

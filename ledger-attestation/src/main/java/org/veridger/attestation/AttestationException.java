@@ -2,12 +2,15 @@
 
 package org.veridger.attestation;
 
+import java.io.Serial;
+
 /**
  * An attestation or a public key that cannot be used. The reason says which check failed; the message never carries
  * a token, a signature or any key material.
  */
 public final class AttestationException extends RuntimeException {
 
+    @Serial
     private static final long serialVersionUID = 1L;
 
     /** Which check failed. */

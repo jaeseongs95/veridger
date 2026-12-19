@@ -20,7 +20,7 @@ class OidcRegistrationsTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("ledger.admin.sign-in=oidc needs a client registration "
                         + "(spring.security.oauth2.client.registration.*)");
-        ClientRegistrationRepository registrations = id -> null;
+        ClientRegistrationRepository registrations = _ -> null;
         assertThat(AdminSecurityConfiguration.oidcRegistrations(registrations)).isSameAs(registrations);
     }
 }

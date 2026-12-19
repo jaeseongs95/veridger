@@ -39,7 +39,7 @@ public class TestManifestService {
     private final TestIngestStore store;
     private final TestSyncService publisher;
 
-    public TestManifestService(TestIngestSteps steps, TestIngestStore store, TestSyncService publisher) {
+    TestManifestService(TestIngestSteps steps, TestIngestStore store, TestSyncService publisher) {
         this.steps = steps;
         this.store = store;
         this.publisher = publisher;

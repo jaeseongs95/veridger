@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.springframework.util.StringUtils;
 import org.springframework.web.util.UriUtils;
 
@@ -31,7 +32,7 @@ final class ReturnTo {
      * query), every parameter is one of {@code names}, and the text holds no fragment, no backslash and no control
      * character; empty otherwise. Values are decoded; a blank one is left out.
      */
-    static Optional<Map<String, List<String>>> parameters(String text, String path, Set<String> names) {
+    static Optional<Map<String, List<String>>> parameters(@Nullable String text, String path, Set<String> names) {
         if (text == null || text.length() > MAX_LENGTH || !text.startsWith(path)) {
             return Optional.empty();
         }
@@ -73,14 +74,14 @@ final class ReturnTo {
     }
 
     /** The first value of a parameter, or null. */
-    static String first(Map<String, List<String>> parameters, String name) {
+    static @Nullable String first(Map<String, List<String>> parameters, String name) {
         List<String> values = parameters.get(name);
         return values == null ? null : values.getFirst();
     }
 
-    /** A whole number of a parameter, or null when it is absent or not a number. */
-    static Integer number(Map<String, List<String>> parameters, String name) {
-        String value = first(parameters, name);
+    /** The page size of the parameters ({@code limit}), or null when it is absent or not a number. */
+    static @Nullable Integer limit(Map<String, List<String>> parameters) {
+        String value = first(parameters, "limit");
         if (value == null) {
             return null;
         }

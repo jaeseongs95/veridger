@@ -1,6 +1,20 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(#{tests.cases.title})}"></head>
+<!--/*@thymesVar id="caseKinds" type="java.util.List<org.veridger.application.read.CatalogService.CodeView>"*/-->
+<!--/*@thymesVar id="caseStates" type="java.util.List<java.lang.String>"*/-->
+<!--/*@thymesVar id="choice" type="org.veridger.application.admin.ChoiceLists.ProjectChoice"*/-->
+<!--/*@thymesVar id="filter" type="org.veridger.admin.console.TestsController.CasesFilter"*/-->
+<!--/*@thymesVar id="frameworks" type="java.util.List<java.lang.String>"*/-->
+<!--/*@thymesVar id="hasFilters" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="listHref" type="java.lang.String"*/-->
+<!--/*@thymesVar id="milestones" type="java.util.List<org.veridger.application.admin.MilestoneService.Milestone>"*/-->
+<!--/*@thymesVar id="page" type="org.veridger.application.read.Page<org.veridger.application.admin.TestScreens.CaseItemView>"*/-->
+<!--/*@thymesVar id="paging" type="org.veridger.admin.console.Paging"*/-->
+<!--/*@thymesVar id="priorities" type="java.util.List<org.veridger.domain.rule.TestCasePriority>"*/-->
+<!--/*@thymesVar id="resetHref" type="java.lang.String"*/-->
+<!--/*@thymesVar id="sizes" type="java.util.List<java.lang.Integer>"*/-->
+<!--/*@thymesVar id="testsEnabled" type="java.lang.Boolean"*/-->
+<head th:replace="~{fragments :: head(#{tests.cases.title})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('verifications')}"></th:block>
 <main id="main" class="record-page">
@@ -22,7 +36,7 @@
         <label for="project" th:text="#{common.project}">Project</label>
         <select id="project" name="project" th:attr="data-project-reload=@{/tests}">
           <option th:each="p : ${choice.projects()}" th:value="${p.id()}"
-                  th:text="${p.defaultProject()} ? |${p.displayName()} (#{overview.defaultTag})| : ${p.displayName()}"
+                  th:text="${p.defaultProject()} ? (${p.displayName()} + ' (' + #{overview.defaultTag} + ')') : ${p.displayName()}"
                   th:selected="${p.id() == choice.selected()}">p1</option>
         </select>
       </div>
@@ -111,6 +125,7 @@
         </thead>
         <tbody role="rowgroup">
           <tr th:each="c : ${page.items()}" role="row">
+            <!--/*@thymesVar id="c" type="org.veridger.application.admin.TestScreens.CaseItemView"*/-->
             <td class="cell-title col-p1" role="cell">
               <span class="cell-label" th:text="#{col.title}">Title</span>
               <div>
@@ -157,7 +172,7 @@
       <th:block th:replace="~{fragments :: emptyState(${hasFilters}, ${resetHref})}"></th:block>
     </th:block>
     <th:block th:if="${!#lists.isEmpty(page.items()) or paging.hasPrevious() or paging.hasNext()}">
-      <nav th:replace="~{fragments :: pager(${paging})}"></nav>
+      <nav th:replace="~{fragments :: pager(pages=${paging})}"></nav>
     </th:block>
   </th:block>
 </main>

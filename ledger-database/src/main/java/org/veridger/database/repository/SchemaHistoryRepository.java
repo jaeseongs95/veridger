@@ -10,21 +10,21 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Objects;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
-import org.veridger.database.time.UtcTime;
-import org.veridger.domain.error.InfrastructureCode;
-import org.veridger.domain.error.InfrastructureException;
-import org.veridger.domain.value.Sha256;
 import org.springframework.dao.IncorrectResultSizeDataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.DatabaseMetaDataCallback;
 import org.springframework.jdbc.support.JdbcUtils;
 import org.springframework.jdbc.support.MetaDataAccessException;
 import org.springframework.stereotype.Repository;
+import org.veridger.database.time.UtcTime;
+import org.veridger.domain.error.InfrastructureCode;
+import org.veridger.domain.error.InfrastructureException;
+import org.veridger.domain.value.Sha256;
 
 /**
  * The migration bookkeeping on the ledger {@link DataSource}: the table {@code schema_history}, the history of the three products
@@ -223,7 +223,11 @@ public class SchemaHistoryRepository {
         });
     }
 
-    /** Creates the history table in the common form of the three products (the columns, the key and the check are that form). */
+    /**
+     * Creates the history table: the columns, the key (version, attempt) and the check of {@code outcome}. Unlike the value lists
+     * of the ledger tables (V58), this check stays: the runners coordinate on this table, so a migration that altered it would
+     * deadlock two runners that migrate at the same time, and its two values are fixed by the protocol of an attempt.
+     */
     public void createTable() {
         jdbc.sql("CREATE TABLE schema_history ("
                 + "version BIGINT NOT NULL, "
@@ -234,6 +238,11 @@ public class SchemaHistoryRepository {
                 + "outcome VARCHAR(10) NOT NULL, "
                 + "CONSTRAINT pk_schema_history PRIMARY KEY (version, attempt), "
                 + "CONSTRAINT ck_schema_history_outcome CHECK (outcome IN ('SUCCEEDED', 'FAILED')))").update();
+    }
+
+    /** How many attempts have a script name equal to {@code text} as the database compares text (the collation of the column). */
+    public long countScripts(String text) {
+        return jdbc.sql("SELECT COUNT(*) FROM schema_history WHERE script = :text").param("text", text).query(Long.class).single();
     }
 
     /** All attempts, by version and attempt. */

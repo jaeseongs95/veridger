@@ -6,7 +6,8 @@ package org.veridger.files;
  * The accounts that every Windows has and that the product means by a word and not by a name: the service account, the system and
  * the group of the administrators. The name of such an account depends on the display language of Windows (the group of the
  * administrators is {@code BUILTIN\Administrators} in English and has another name in German), its security identifier (SID) does
- * not (https://learn.microsoft.com/en-us/windows/win32/secauthz/well-known-sids). So the product holds the SID, and
+ * not (<a href="https://learn.microsoft.com/en-us/windows/win32/secauthz/well-known-sids">well-known SIDs</a>). So the product
+ * holds the SID, and
  * {@link WellKnownAccounts} says what the host calls the account.
  */
 public enum WellKnownAccount {

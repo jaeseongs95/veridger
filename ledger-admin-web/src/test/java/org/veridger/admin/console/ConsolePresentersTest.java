@@ -2,6 +2,9 @@
 
 package org.veridger.admin.console;
 
+import static org.mockito.Mockito.mock;
+import org.veridger.application.admin.SessionAliasService;
+import java.util.Objects;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -68,7 +71,6 @@ class ConsolePresentersTest {
         assertThat(FlashKeys.storageSaved(Change.UNAVAILABLE)).isFalse();
         assertThat(FlashKeys.milestoneSingleStatus(true)).isEqualTo("milestones.statusSaved");
         assertThat(FlashKeys.milestoneSingleStatus(false)).isEqualTo("milestones.statusUnchanged");
-        assertThat(FlashKeys.milestoneTab(null)).isEqualTo("ACTIVE");
         assertThat(FlashKeys.milestoneTab("   ")).isEqualTo("ACTIVE");
         assertThat(FlashKeys.milestoneTab("all")).isEqualTo("ALL");
         assertThat(FlashKeys.milestoneTab("closed")).isEqualTo("CLOSED");
@@ -91,9 +93,10 @@ class ConsolePresentersTest {
     }
 
     @Test
-    @DisplayName("a page is put into the model with the sessions it carries (a page without sessions leaves the labels to read every session); the page of a refusal is registered, and an input failure that was found before is raised after the registration")
+    @DisplayName("a page is put into the model with the sessions it carries (a page without sessions leaves the labels to read the authors they ask for); the page of a refusal is registered, and an input failure that was found before is raised after the registration")
     void pages() {
-        SessionNames names = new SessionNames(null);
+        // the page carries its sessions, so the service of every session is not asked
+        SessionNames names = new SessionNames(mock(SessionAliasService.class));
         Pages pages = new Pages(names, new SafeMarkdown());
         ExtendedModelMap model = new ExtendedModelMap();
         LedgerSession session = new LedgerSession("claude:pages09", 1, "Pages nine", Flag.YES, Flag.NO, 0,
@@ -112,7 +115,7 @@ class ConsolePresentersTest {
         // Verify the registered HtmlRecovery supplier for failure pages also injects SafeMarkdown
         Object recovery = request.getAttribute(request.getAttributeNames().nextElement());
         try {
-            var modelMethod = recovery.getClass().getDeclaredMethod("model");
+            var modelMethod = Objects.requireNonNull(recovery).getClass().getDeclaredMethod("model");
             modelMethod.setAccessible(true);
             var supplier = (java.util.function.Supplier<?>) modelMethod.invoke(recovery);
             Object failureModelObj = supplier.get();

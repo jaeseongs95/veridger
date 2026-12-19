@@ -97,8 +97,8 @@ verify_sha256_entry() {
   expected=$(awk -v target="$file_name" '
     { sub(/\r$/, "") }
     NF == 2 && $0 ~ /^[0-9a-fA-F]+[[:space:]]+\*?[^[:space:]\/\\]+$/ && length($1) == 64 {
-      fname = $2; sub(/^\*/, "", fname);
-      if (fname == target) { count++; val = tolower($1) }
+      file_name = $2; sub(/^\*/, "", file_name);
+      if (file_name == target) { count++; val = tolower($1) }
     }
     END { if (count == 1) print val }
   ' "$sums_file")
@@ -391,10 +391,10 @@ as_svc secret-set ledger.jdbc.password --if-absent $STDIN
 as_svc token-generate ledger.admin.token --print
 as_svc token-generate ledger.mcp.token --print --copy-to=ledger.admin.agent-token
 as_svc driver-register --jar="$ETC/drivers/${DRIVER_JAR##*/}" --class="$DRIVER_CLASS"
-"$JAVA" $JVM_OPTS -jar "$LIB/ledger-cli.jar" host-update init-attachment-key "$ETC" "$SVC"
+"$JAVA" $JVM_OPTS -jar "$LIB/ledger-cli.jar" host-update init-attachment-key --etc="$ETC" --service-account="$SVC"
 if [ -n "$PG_DUMP" ]; then
   [ "$DRIVER_CLASS" = org.postgresql.Driver ] || die "automatic schema updates require org.postgresql.Driver"
-  "$JAVA" $JVM_OPTS -jar "$LIB/ledger-cli.jar" host-update provision "$LIB" "$ETC" "$DRIVER_JAR" "$PG_DUMP" "$OWNER" "$JDBC_URL" "$APP_ACCOUNT" $STDIN
+  "$JAVA" $JVM_OPTS -jar "$LIB/ledger-cli.jar" host-update provision --lib="$LIB" --etc="$ETC" --driver-jar="$DRIVER_JAR" --pg-dump="$PG_DUMP" --owner-account="$OWNER" --jdbc-url="$JDBC_URL" --app-account="$APP_ACCOUNT" $STDIN
   as_svc setup --owner-account="$OWNER" --app-account="$APP_ACCOUNT" --stdin < "$LIB/schema-update/owner-password"
 else
   as_svc setup --owner-account="$OWNER" --app-account="$APP_ACCOUNT" $STDIN

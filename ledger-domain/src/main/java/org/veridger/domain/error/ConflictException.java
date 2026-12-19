@@ -2,12 +2,14 @@
 
 package org.veridger.domain.error;
 
+import java.io.Serial;
 import java.util.List;
 import java.util.Map;
 
 /** Failure of category {@link ErrorCategory#CONFLICT}: versions, operation keys, duplicate keys. */
 public final class ConflictException extends LedgerException {
 
+    @Serial
     private static final long serialVersionUID = 1L;
 
     public ConflictException(ConflictCode code, List<String> args) {

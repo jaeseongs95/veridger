@@ -13,12 +13,13 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
-import org.veridger.database.repository.SchemaHistoryRepository;
-import org.veridger.migrate1x.database.LegacyObject.Kind;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
+import org.veridger.database.repository.SchemaHistoryRepository;
+import org.veridger.migrate1x.database.LegacyObject.Kind;
 
 /**
  * What {@code retire-legacy} asks of the 1.x database: the list of everything the old installer made in it, and the removal.
@@ -123,7 +124,7 @@ public final class LegacySchemaRepository {
      * @throws IllegalArgumentException when the schema or a role name is not an identifier of the usual form
      */
     public LegacySchemaRepository(JdbcClient jdbc, DataSource dataSource, String schema, List<String> roles) {
-        if (schema == null || !SCHEMA_PATTERN.matcher(schema).matches()) {
+        if (!SCHEMA_PATTERN.matcher(schema).matches()) {
             throw new IllegalArgumentException("the legacy schema must be lower case letters, digits and _ (max 30): "
                     + schema);
         }
@@ -248,21 +249,21 @@ public final class LegacySchemaRepository {
 
     private List<LegacyObject> triggers() {
         return jdbc.sql(TRIGGERS).param(SCHEMA_PARAMETER, schema)
-                .query((rs, row) -> (LegacyObject) new LegacyObject.Trigger(rs.getString("event_object_table"),
+                .query((rs, _) -> (LegacyObject) new LegacyObject.Trigger(rs.getString("event_object_table"),
                         rs.getString("trigger_name")))
                 .list();
     }
 
     private List<LegacyObject> tablesAndViews() {
         return jdbc.sql(TABLES_AND_VIEWS).param(SCHEMA_PARAMETER, schema)
-                .query((rs, row) -> (LegacyObject) new LegacyObject.Named(
+                .query((rs, _) -> (LegacyObject) new LegacyObject.Named(
                         "VIEW".equals(rs.getString("table_type")) ? Kind.VIEW : Kind.TABLE, rs.getString("table_name")))
                 .list();
     }
 
     private List<LegacyObject> routines() {
         return jdbc.sql(ROUTINES).param(SCHEMA_PARAMETER, schema)
-                .query((rs, row) -> (LegacyObject) new LegacyObject.Routine(
+                .query((rs, _) -> (LegacyObject) new LegacyObject.Routine(
                         "p".equals(rs.getString("prokind")) ? Kind.PROCEDURE : Kind.FUNCTION, rs.getString("proname"),
                         rs.getString("identity_arguments")))
                 .list();
@@ -270,7 +271,7 @@ public final class LegacySchemaRepository {
 
     private List<LegacyObject> sequences() {
         return jdbc.sql(SEQUENCES).param(SCHEMA_PARAMETER, schema)
-                .query((rs, row) -> (LegacyObject) new LegacyObject.Named(Kind.SEQUENCE, rs.getString("sequence_name")))
+                .query((rs, _) -> (LegacyObject) new LegacyObject.Named(Kind.SEQUENCE, rs.getString("sequence_name")))
                 .list();
     }
 
@@ -279,7 +280,7 @@ public final class LegacySchemaRepository {
         Map<String, Object> parameters = Map.of(SCHEMA_PARAMETER, schema);
         Set<String> names = new TreeSet<>();
         for (String sql : List.of(NOT_OWNED_RELATIONS, NOT_OWNED_ROUTINES, NOT_OWNED_SCHEMA)) {
-            names.addAll(jdbc.sql(sql).params(parameters).query(String.class).list());
+            names.addAll(names(jdbc.sql(sql).params(parameters).query(String.class).list()));
         }
         return List.copyOf(names);
     }
@@ -292,21 +293,24 @@ public final class LegacySchemaRepository {
     private List<String> sessions() {
         Set<String> sessions = new TreeSet<>();
         if (!roles.isEmpty()) {
-            jdbc.sql(SESSIONS_AS_ROLE).param(ROLES_PARAMETER, roles)
-                    .query((rs, row) -> "pid " + rs.getLong("pid") + " as " + rs.getString("rolname")).list()
-                    .forEach(sessions::add);
+            sessions.addAll(jdbc.sql(SESSIONS_AS_ROLE).param(ROLES_PARAMETER, roles)
+                    .query((rs, _) -> "pid " + rs.getLong("pid") + " as " + rs.getString("rolname")).list());
         }
-        jdbc.sql(SESSIONS_WITH_LOCKS).param(SCHEMA_PARAMETER, schema)
-                .query((rs, row) -> "pid " + rs.getLong("pid") + " uses the schema " + schema).list()
-                .forEach(sessions::add);
+        sessions.addAll(jdbc.sql(SESSIONS_WITH_LOCKS).param(SCHEMA_PARAMETER, schema)
+                .query((rs, _) -> "pid " + rs.getLong("pid") + " uses the schema " + schema).list());
         return List.copyOf(sessions);
+    }
+
+    /** The names of a catalog query: a catalog name column ({@code name NOT NULL}) is never null. */
+    private static List<String> names(List<@Nullable String> column) {
+        return column.stream().<String>map(Objects::requireNonNull).toList();
     }
 
     private List<String> existingRoles() {
         if (roles.isEmpty()) {
             return List.of();
         }
-        return jdbc.sql(EXISTING_ROLES).param(ROLES_PARAMETER, roles).query(String.class).list().stream().sorted()
+        return names(jdbc.sql(EXISTING_ROLES).param(ROLES_PARAMETER, roles).query(String.class).list()).stream().sorted()
                 .toList();
     }
 
@@ -319,7 +323,7 @@ public final class LegacySchemaRepository {
         if (protectedAccounts.contains(role)) {
             return Optional.of(LegacyRoleSkip.Reason.LEDGER_2_ACCOUNT);
         }
-        boolean mayDrop = jdbc.sql(MAY_DROP_ROLES).query((rs, row) -> rs.getBoolean("rolsuper")
+        boolean mayDrop = jdbc.sql(MAY_DROP_ROLES).query((rs, _) -> rs.getBoolean("rolsuper")
                 || rs.getBoolean("rolcreaterole")).single();
         if (!mayDrop) {
             return Optional.of(LegacyRoleSkip.Reason.NO_PRIVILEGE);

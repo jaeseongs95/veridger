@@ -11,8 +11,10 @@ import static org.mockito.Mockito.when;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap;
@@ -26,6 +28,13 @@ import org.veridger.application.admin.TestScreens.ListView;
 import org.veridger.application.admin.TestScreens.WaiverDecisionOutcome;
 import org.veridger.application.admin.TestScreens.WaiverItemView;
 import org.veridger.application.read.Page;
+import org.veridger.domain.rule.TestCasePriority;
+import org.veridger.domain.rule.TestCaseState;
+import org.veridger.domain.rule.TestOutcome;
+import org.veridger.domain.rule.TestRunSource;
+import org.veridger.domain.rule.TestRunState;
+import org.veridger.domain.rule.TestStanding;
+import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.value.OwnerIdentity;
 
 class TestPagesBoundaryTest {
@@ -42,20 +51,30 @@ class TestPagesBoundaryTest {
         assertThat(testPages.badgeClass("P1")).isEqualTo("badge badge-P1");
         assertThat(testPages.badgeClass("P2")).isEqualTo("badge badge-P2");
         assertThat(testPages.badgeClass("P3")).isEqualTo("badge badge-P3");
+        // every constant of the test enums the screens show has a badge; a token no enum has is neutral
+        for (Class<? extends Enum<?>> shown : List.of(TestOutcome.class, TestStanding.class, TestRunState.class,
+                TestRunSource.class, TestCaseState.class, TestCasePriority.class, TestWaiverState.class)) {
+            for (Enum<?> token : shown.getEnumConstants()) {
+                assertThat(testPages.badgeClass(token.name())).as(token.getDeclaringClass().getSimpleName() + "." + token)
+                        .isNotEqualTo("badge badge-neutral");
+            }
+        }
+        assertThat(testPages.badgeClass("ABANDONED")).isEqualTo("badge badge-CANCELLED");
+        assertThat(testPages.badgeClass("ENABLED")).isEqualTo("badge badge-neutral");
 
         // textPreview: strips Markdown syntax, collapses whitespace, and clips at 80 code points without splitting surrogates.
         assertThat(testPages.textPreview(null)).isEmpty();
         assertThat(testPages.textPreview("   ")).isEmpty();
         assertThat(testPages.textPreview("Line 1\n  Line 2")).isEqualTo("Line 1 Line 2");
         assertThat(testPages.textPreview("## **Bold** and `code` [link](https://example.com)")).isEqualTo("Bold and code link");
-        assertThat(testPages.textPreview("A".repeat(100))).isEqualTo("A".repeat(80) + "\u2026");
+        assertThat(testPages.textPreview("A".repeat(100))).isEqualTo("A".repeat(80) + "…");
         String emoji80 = "\uD83D\uDE00".repeat(80);
         String emoji81 = "\uD83D\uDE00".repeat(81);
         String emoji100 = "\uD83D\uDE00".repeat(100);
         assertThat(testPages.textPreview(emoji80)).isEqualTo(emoji80);
-        assertThat(testPages.textPreview(emoji81)).isEqualTo(emoji80 + "\u2026");
+        assertThat(testPages.textPreview(emoji81)).isEqualTo(emoji80 + "…");
         String clipped100 = testPages.textPreview(emoji100);
-        assertThat(clipped100).isEqualTo(emoji80 + "\u2026");
+        assertThat(clipped100).isEqualTo(emoji80 + "…");
         assertThat(clipped100.codePointCount(0, clipped100.length())).isEqualTo(81);
         for (int i = 0; i < clipped100.length(); i++) {
             char c = clipped100.charAt(i);
@@ -114,7 +133,7 @@ class TestPagesBoundaryTest {
         assertThat(ret.milestoneId()).isEqualTo("M1");
 
         TestScreens screens = mock(TestScreens.class);
-        AtomicReference<PageModel> recoveredPage = new AtomicReference<>();
+        AtomicReference<@Nullable PageModel> recoveredPage = new AtomicReference<>();
         Pages pages = new Pages(mock(SessionNames.class), new SafeMarkdown()) {
             @Override
             public <T> FailurePage<T> failureFrom(jakarta.servlet.http.HttpServletRequest req, String view,
@@ -136,6 +155,6 @@ class TestPagesBoundaryTest {
         assertThat(viewName).isEqualTo("redirect:/tests/waivers?project=P1&milestoneId=M1#waivers-section");
         assertThat(flash.getFlashAttributes().get("flashKey")).isEqualTo("tests.waivers.approved");
         failureCaptor.getValue().show(() -> fakeView);
-        assertThat(recoveredPage.get().attributes()).containsEntry("testsEnabled", true);
+        assertThat(Objects.requireNonNull(recoveredPage.get()).attributes()).containsEntry("testsEnabled", true);
     }
 }

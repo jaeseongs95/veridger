@@ -8,8 +8,6 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import org.junit.platform.commons.PreconditionViolationException;
@@ -44,20 +42,22 @@ final class JUnitKeyBuilder {
 
     private final Path projectRoot;
     private final List<String> sourceRoots;
+    private final TestKindMap kinds;
 
-    JUnitKeyBuilder(Path projectRoot, List<String> sourceRoots) {
+    JUnitKeyBuilder(Path projectRoot, List<String> sourceRoots, TestKindMap kinds) {
+        this.kinds = kinds;
         this.projectRoot = projectRoot == null ? null : projectRoot.toAbsolutePath().normalize();
         this.sourceRoots = sourceRoots == null || sourceRoots.isEmpty()
                 ? DEFAULT_SOURCE_ROOTS
-                : Collections.unmodifiableList(new ArrayList<>(sourceRoots));
+                : List.copyOf(sourceRoots);
     }
 
     /** Builds a normalized v2 {@link ManifestFormat.CaseEntry} from {@code identifier} and {@code plan}. */
-    ManifestFormat.CaseEntry buildCaseEntry(TestIdentifier identifier, TestPlan plan, String framework,
-            String defaultKind, boolean disabled) {
+    ManifestFormat.CaseEntry buildCaseEntry(TestIdentifier identifier, TestPlan plan, String framework, boolean disabled) {
         String testRef = keyOf(identifier);
         VeridgerCase methodAnn = methodAnnotation(identifier);
-        String caseKind = resolveCaseKind(identifier, methodAnn, defaultKind);
+        String path = pathOf(identifier);
+        String caseKind = ManifestFormat.normalizeCaseKind(kinds.resolve(declaredKind(identifier, methodAnn), path));
         String title = resolveTitle(identifier, methodAnn);
         String purpose = nonBlankOr(methodAnn == null ? null : methodAnn.purpose(), title);
         String preconditions = nonBlankOrNull(methodAnn == null ? null : methodAnn.preconditions());
@@ -74,31 +74,22 @@ final class JUnitKeyBuilder {
                 expectedResult,
                 priority,
                 framework,
-                pathOf(identifier),
+                path,
                 tagsOf(identifier, plan),
                 disabled);
     }
 
     /** Builds a deterministic Veridger test reference matching Gradle/Surefire JUnit naming conventions. */
     String keyOf(TestIdentifier identifier) {
-        Optional<TestSource> maybeSource = identifier.getSource();
-        if (!maybeSource.isPresent()) {
-            return ManifestFormat.normalizeTestRef(identifier.getUniqueId());
-        }
-        TestSource source = maybeSource.get();
-        if (source instanceof MethodSource) {
-            return methodKey(identifier, (MethodSource) source);
-        }
-        if (source instanceof ClassSource) {
-            return classKey(identifier, (ClassSource) source);
-        }
-        if (source instanceof FileSource) {
-            return fileKey(identifier, (FileSource) source);
-        }
-        return ManifestFormat.normalizeTestRef(identifier.getUniqueId());
+        return identifier.getSource().map(source -> switch (source) {
+            case MethodSource method -> methodKey(method);
+            case ClassSource type -> classKey(type);
+            case FileSource file -> fileKey(file);
+            default -> ManifestFormat.normalizeTestRef(identifier.getUniqueId());
+        }).orElseGet(() -> ManifestFormat.normalizeTestRef(identifier.getUniqueId()));
     }
 
-    private String methodKey(TestIdentifier identifier, MethodSource ms) {
+    private String methodKey(MethodSource ms) {
         String customRef = customMethodTestRef(ms);
         String base = customRef != null
                 ? customRef
@@ -121,7 +112,9 @@ final class JUnitKeyBuilder {
             }
             return invocationSuffix(identifier);
         }
-        return "";
+        // Tests of one class or one file share its test_ref; each keeps its own bucket, so one that fails is never
+        // folded with another that passes into a flaky PASS, while a retry of the same test (same id) still folds.
+        return maybeSource.isPresent() ? identifier.getUniqueId() : "";
     }
 
     private static String customMethodTestRef(MethodSource ms) {
@@ -136,21 +129,14 @@ final class JUnitKeyBuilder {
         return ManifestFormat.normalizeTestRef(annotation.testRef());
     }
 
-    private String classKey(TestIdentifier identifier, ClassSource cs) {
-        String cls = cs.getClassName();
-        String display = identifier.getDisplayName().strip();
-        String base = cls.equals(display) || display.startsWith(cls + " ") ? cls : cls + "." + display;
-        return withInvocationSuffix(base, identifier);
+    /** A test whose source is a class is the class: its display name is the title and its invocations fold into it. */
+    private static String classKey(ClassSource cs) {
+        return ManifestFormat.normalizeTestRef(cs.getClassName());
     }
 
-    private String fileKey(TestIdentifier identifier, FileSource fs) {
-        String base = relativize(fs.getFile().toPath()) + "::" + identifier.getDisplayName().strip();
-        return withInvocationSuffix(base, identifier);
-    }
-
-    private static String withInvocationSuffix(String base, TestIdentifier identifier) {
-        String suffix = invocationSuffix(identifier);
-        return ManifestFormat.normalizeTestRef(suffix.isEmpty() ? base : base + "[" + suffix + "]");
+    /** A test whose source is a file is the file: its display name is the title and its invocations fold into it. */
+    private String fileKey(FileSource fs) {
+        return ManifestFormat.normalizeTestRef(relativize(fs.getFile().toPath()));
     }
 
     /** Extracts a human-readable QA title ({@link VeridgerCase#title()} when declared, else JUnit display name). */
@@ -163,8 +149,7 @@ final class JUnitKeyBuilder {
             return methodAnn.title().strip();
         }
         Optional<TestSource> maybeSource = identifier.getSource();
-        if (maybeSource.isPresent() && maybeSource.get() instanceof MethodSource && !invocationSuffix(identifier).isEmpty()) {
-            MethodSource ms = (MethodSource) maybeSource.get();
+        if (maybeSource.isPresent() && maybeSource.get() instanceof MethodSource ms && !invocationSuffix(identifier).isEmpty()) {
             String methodDisplayName = methodDisplayNameAnnotation(ms);
             if (methodDisplayName != null && !methodDisplayName.isBlank()) {
                 return methodDisplayName.strip();
@@ -199,15 +184,12 @@ final class JUnitKeyBuilder {
         return null;
     }
 
-    private static String resolveCaseKind(TestIdentifier identifier, VeridgerCase methodAnn, String defaultKind) {
+    /** The kind declared on the method or on an enclosing class ({@code @VeridgerCase(kind)}), or null. */
+    private static String declaredKind(TestIdentifier identifier, VeridgerCase methodAnn) {
         if (methodAnn != null && !methodAnn.kind().isBlank()) {
-            return ManifestFormat.normalizeCaseKind(methodAnn.kind());
+            return methodAnn.kind();
         }
-        String inherited = inheritedClassKind(identifier.getSource().orElse(null));
-        if (inherited != null) {
-            return ManifestFormat.normalizeCaseKind(inherited);
-        }
-        return ManifestFormat.normalizeCaseKind(defaultKind);
+        return inheritedClassKind(identifier.getSource().orElse(null));
     }
 
     private static String resolvePriority(TestIdentifier identifier, VeridgerCase methodAnn) {
@@ -278,21 +260,12 @@ final class JUnitKeyBuilder {
 
     /** Extracts a normalized relative source path when available. */
     String pathOf(TestIdentifier identifier) {
-        Optional<TestSource> maybeSource = identifier.getSource();
-        if (!maybeSource.isPresent()) {
-            return null;
-        }
-        TestSource source = maybeSource.get();
-        if (source instanceof FileSource) {
-            return ManifestFormat.sanitizePath(relativize(((FileSource) source).getFile().toPath()));
-        }
-        if (source instanceof MethodSource) {
-            return resolveClassPath(((MethodSource) source).getClassName());
-        }
-        if (source instanceof ClassSource) {
-            return resolveClassPath(((ClassSource) source).getClassName());
-        }
-        return null;
+        return identifier.getSource().map(source -> switch (source) {
+            case FileSource file -> ManifestFormat.sanitizePath(relativize(file.getFile().toPath()));
+            case MethodSource method -> resolveClassPath(method.getClassName());
+            case ClassSource type -> resolveClassPath(type.getClassName());
+            default -> null;
+        }).orElse(null);
     }
 
     /** Collects normalized tags from the identifier and its ancestors in {@code plan}. */
@@ -315,8 +288,7 @@ final class JUnitKeyBuilder {
     }
 
     private static void collectVeridgerCaseTags(TestSource source, List<String> out) {
-        if (source instanceof MethodSource) {
-            MethodSource ms = (MethodSource) source;
+        if (source instanceof MethodSource ms) {
             Method method = resolveJavaMethod(ms);
             if (method != null) {
                 addVeridgerCaseTags(method.getAnnotation(VeridgerCase.class), out);
@@ -379,8 +351,7 @@ final class JUnitKeyBuilder {
     }
 
     private boolean hasDisabledAnnotationOnSource(TestSource source) {
-        if (source instanceof MethodSource) {
-            MethodSource ms = (MethodSource) source;
+        if (source instanceof MethodSource ms) {
             Method method = resolveJavaMethod(ms);
             if (method != null && hasDisabledAnnotation(method.getAnnotations())) {
                 return true;
@@ -509,35 +480,21 @@ final class JUnitKeyBuilder {
         if (dims == 0) {
             return simple;
         }
-        StringBuilder sb = new StringBuilder(simple.length() + dims * 2);
-        sb.append(simple);
-        for (int d = 0; d < dims; d++) {
-            sb.append("[]");
-        }
-        return sb.toString();
+        return simple + "[]".repeat(dims);
     }
 
     private static String decodePrimitiveDescriptor(char descriptor) {
-        switch (descriptor) {
-            case 'Z':
-                return "boolean";
-            case 'B':
-                return "byte";
-            case 'C':
-                return "char";
-            case 'D':
-                return "double";
-            case 'F':
-                return "float";
-            case 'I':
-                return "int";
-            case 'J':
-                return "long";
-            case 'S':
-                return "short";
-            default:
-                return String.valueOf(descriptor);
-        }
+        return switch (descriptor) {
+            case 'Z' -> "boolean";
+            case 'B' -> "byte";
+            case 'C' -> "char";
+            case 'D' -> "double";
+            case 'F' -> "float";
+            case 'I' -> "int";
+            case 'J' -> "long";
+            case 'S' -> "short";
+            default -> String.valueOf(descriptor);
+        };
     }
 
     static String invocationSuffix(TestIdentifier identifier) {
@@ -559,7 +516,7 @@ final class JUnitKeyBuilder {
             return DEFAULT_SOURCE_ROOTS;
         }
         List<String> parsed = new ArrayList<>();
-        for (String item : Arrays.asList(raw.split(","))) {
+        for (String item : raw.split(",")) {
             String trimmed = item.strip();
             if (!trimmed.isEmpty()) {
                 parsed.add(trimmed);

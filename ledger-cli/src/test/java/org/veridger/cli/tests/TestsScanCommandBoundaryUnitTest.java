@@ -41,15 +41,6 @@ class TestsScanCommandBoundaryUnitTest {
         Path dirPath = tmp.resolve("subdir");
         Files.createDirectories(dirPath);
 
-        assertThat(TestsScanCommand.isDriveRelativePath("C:foo.txt")).isTrue();
-        assertThat(TestsScanCommand.isDriveRelativePath("C:")).isTrue();
-        assertThat(TestsScanCommand.isDriveRelativePath("C:/foo.txt")).isFalse();
-        assertThat(TestsScanCommand.isDriveRelativePath("1:foo")).isFalse();
-
-        assertThat(TestsScanCommand.isReservedWindowsName("CON")).isTrue();
-        assertThat(TestsScanCommand.isReservedWindowsName("lpt1.txt")).isTrue();
-        assertThat(TestsScanCommand.isReservedWindowsName("normal.txt")).isFalse();
-
         assertThatThrownBy(() -> TestsScanCommand.checkedOidcTokenFile(dirPath.toString()))
                 .isInstanceOfSatisfying(UsageException.class,
                         e -> assertThat(e.code()).isEqualTo(ErrorCode.INVALID_OPTION_VALUE));
@@ -99,6 +90,8 @@ class TestsScanCommandBoundaryUnitTest {
     void enforcesCapsMergesDuplicatesAndWrapsCiIoErrors() throws IOException {
         Path repo = tmp.resolve("repo");
         Files.createDirectories(repo);
+        Files.writeString(repo.resolve(org.veridger.adapter.junit5.TestKindMap.FILE_NAME), "** = UNIT\n",
+                StandardCharsets.UTF_8);
         Path f1 = repo.resolve("AlphaTest.java");
         Path f2 = repo.resolve("BetaTest.java");
         Files.writeString(f1, """
@@ -132,7 +125,8 @@ class TestsScanCommandBoundaryUnitTest {
         // Duplicate key merges tags and upgrades disabled=true, then uploads via temp file and cleans up
         TestsScanCommand cmd = new TestsScanCommand(ciClient, mapper, out, msgs, 10, 10);
         DefaultApplicationArguments ciArgs = new DefaultApplicationArguments(
-                "--root=" + repo, "--ci", "--project=p1", "--milestone=1.0", "--url=https://example.test");
+                "--root=" + repo, "--ci", "--project=p1", "--milestone=1.0", "--url=https://example.test",
+                "--operation-key=scan-run-1");
         cmd.run(List.of(repo.toString()), ciArgs);
         assertThat(out.info()).contains("\"status\":\"ok\"");
 

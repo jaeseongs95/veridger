@@ -48,4 +48,29 @@ public final class LedgerJson {
             throw new InfrastructureException(InfrastructureCode.INTERNAL_ERROR, List.of(), e);
         }
     }
+
+    /**
+     * Reads a stored column back for a computation that must see every row (a plan, an order): the ledger wrote the text, so text
+     * that is missing, is not JSON or is not a {@code type} is a damaged row. Skipping it would change the result without a signal,
+     * so it is INTEGRITY_VIOLATION naming the row; the caller computes nothing from a part of the rows.
+     *
+     * @param row the row as an operator finds it, such as {@code history row 42}
+     */
+    public <T> T readStored(String text, Class<T> type, String row) {
+        T value;
+        try {
+            value = text == null ? null : mapper.readValue(text, type);
+        } catch (JacksonException e) {
+            throw unreadable(row, e);
+        }
+        if (value == null) {
+            throw unreadable(row, null);
+        }
+        return value;
+    }
+
+    private static InfrastructureException unreadable(String row, Throwable cause) {
+        return new InfrastructureException(InfrastructureCode.INTEGRITY_VIOLATION, List.of("unreadable stored JSON: " + row),
+                cause);
+    }
 }

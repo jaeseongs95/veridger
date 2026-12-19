@@ -26,11 +26,8 @@ final class HostCommand {
 
     /** The JVM options of the command of the Codex plugin ({@code command}), between {@code java} and {@code -jar}. */
     static List<String> jvmOptions() {
-        return jvmOptions("codex/hooks/hooks.json", "/hooks/PreToolUse/0/hooks/0/command");
-    }
-
-    /** The JVM options of the command at this pointer of this hooks file of the clients folder. */
-    static List<String> jvmOptions(String hooksFile, String pointer) {
+        String hooksFile = "codex/hooks/hooks.json";
+        String pointer = "/hooks/PreToolUse/0/hooks/0/command";
         try {
             JsonNode document = Json.of(Files.readString(CLIENTS.resolve(hooksFile)));
             Matcher matcher = OPTIONS.matcher(document.at(pointer).stringValue());

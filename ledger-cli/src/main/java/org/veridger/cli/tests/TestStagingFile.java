@@ -4,10 +4,10 @@ package org.veridger.cli.tests;
 
 import java.io.IOException;
 import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.regex.Pattern;
+import org.veridger.cli.CliPaths;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 import org.veridger.cli.attachment.TestUploadClient;
@@ -33,12 +33,7 @@ final class TestStagingFile {
     }
 
     static TestUploadClient.Staging read(String raw, JsonMapper json) {
-        Path path;
-        try {
-            path = Path.of(raw).toAbsolutePath().normalize();
-        } catch (InvalidPathException invalid) {
-            throw new UsageException(ErrorCode.TESTS_STAGING_INVALID, invalid, raw);
-        }
+        Path path = CliPaths.input(raw, ErrorCode.TESTS_STAGING_INVALID);
         JsonNode root;
         try {
             if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) || Files.size(path) > MAX_BYTES) {

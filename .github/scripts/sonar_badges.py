@@ -16,7 +16,7 @@ import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
-import xml.etree.ElementTree as ET
+from xml.etree import ElementTree
 from pathlib import Path
 
 
@@ -68,7 +68,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-HTTP = urllib.request.build_opener(NoRedirect())
+HTTP: urllib.request.OpenerDirector = urllib.request.build_opener(NoRedirect())
 
 
 def request(base, path, token, *, params=None, accept="application/json", payload=None):
@@ -117,7 +117,7 @@ def validate_svg(name, content, secrets):
         if "<?" in raw or "<!" in raw:
             raise ValueError
         values = [raw, text[:len(text) - len(markup)]]
-        svg = ET.fromstring(text)
+        svg = ElementTree.fromstring(text)
         if svg.tag != SVG_NS + "svg":
             raise ValueError
         labels = set()
@@ -146,22 +146,31 @@ def validate_svg(name, content, secrets):
             decoded = urllib.parse.unquote(value).lower()
             if URL_OR_CREDENTIAL.search(decoded) or any(secret.lower() in decoded for secret in secrets if secret):
                 raise ValueError
-    except (ValueError, ET.ParseError):
+    except (ValueError, ElementTree.ParseError):
         raise BadgeError(f"Invalid or sensitive content in {name}.svg.") from None
     return badge_value
+
+
+# SonarQube writes text-anchor="left", which SVG does not define (start, middle or end); a renderer falls back to start.
+TEXT_ANCHOR_LEFT = re.compile(rb"""text-anchor=(["'])left\1""")
+
+
+def normalized_svg(content):
+    """The badge with SonarQube's text-anchor="left" written as the valid "start" it renders as, so the stored files stay valid."""
+    return TEXT_ANCHOR_LEFT.sub(rb"text-anchor=\1start\1", content)
 
 
 def measure_value(metric, value):
     if metric == "alert_status":
         return {"OK": "passed"}[value]
     if metric.endswith("_rating"):
-        return {1: "a", 2: "b", 3: "c", 4: "d", 5: "e"}[float(value)]
+        return {1.0: "a", 2.0: "b", 3.0: "c", 4.0: "d", 5.0: "e"}[float(value)]
     if metric != "ncloc":
         return f"{float(value):.1f}".removesuffix(".0") + "%"
     # Match SonarQube's abbreviated counts and its four-character cutoff for fractions.
     count = int(value)
     scale = (len(str(count)) - 1) // 3
-    number = f"{count / 1000**scale:.1f}".removesuffix(".0")
+    number = f"{count / float(1000**scale):.1f}".removesuffix(".0")
     suffix = " kmbt"[scale]
     return ((number if len(number + suffix) <= 4 else number.partition(".")[0]) + suffix).strip()
 
@@ -191,7 +200,7 @@ class Sonar:
     def download(self, task_id, sha, directory):
         task = self.analyzed_task(task_id)
         analysis_id = task["analysisId"]
-        status =self.get("api/qualitygates/project_status", analysisId=analysis_id)["projectStatus"]["status"]
+        status = self.get("api/qualitygates/project_status", analysisId=analysis_id)["projectStatus"]["status"]
         if status != "OK":
             raise BadgeError("The analyzed commit did not pass the Quality Gate.")
         project = {"project": self.project}
@@ -213,7 +222,7 @@ class Sonar:
             )
             if validate_svg(name, content, sensitive) != measures[metric]:
                 raise BadgeError(f"{name}.svg does not match the analysis measures.")
-            (directory / f"{name}.svg").write_bytes(content)
+            (directory / f"{name}.svg").write_bytes(normalized_svg(content))
         # Neither the measures nor the SVG endpoints accept an analysis ID.
         return self.is_latest(project, analysis_id, sha)
 

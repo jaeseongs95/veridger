@@ -2,19 +2,21 @@
 // the client hook signs with it and the server verifies with it, so the two sides cannot drift apart.
 
 plugins {
+    id("veridger.java-module")
+    id("veridger.mutation-tests")
     // The contract vectors (src/testFixtures/resources/contract) that the hook and the server both test against:
     // the author format and the tool names are defined in each of the two programs, so one set of vectors keeps them equal.
-    // The shared architecture and source rules (ArchitectureRules, PrincipleRules, SourceRules, CodingScan, package
-    // org.veridger.testing) live in these test fixtures as well. They know no domain class, so this module needs no
-    // other project, not even in its tests: ledger-domain depends on this module (Sha256Hex), never the other way round.
+    // The shared architecture and source rules (package org.veridger.testing) are in the main part of ledger-test-platform,
+    // which needs no module of the product, so the tests of this module (at the bottom of the modules) can use them too.
     `java-test-fixtures`
 }
 
 dependencies {
-    // ArchUnit 1.5.1: not in the Boot BOM, see gradle/libs.versions.toml
-    testImplementation(libs.archunit)
-    // The shared rules use ArchUnit and hand it on to every module that takes these fixtures.
-    testFixturesApi(libs.archunit)
+    // The tests by size (src/test: small, src/repositoryScanTest: the architecture and source rules) use the main part of the test
+    // platform (the rules, @VeridgerCase), which needs no module of the product.
+    for (suite in listOf("testImplementation", "repositoryScanTestImplementation")) {
+        suite(project(":ledger-test-platform"))
+    }
 }
 
 // The version of the build as a resource of this module (org/veridger/attestation/product-version.properties): every program

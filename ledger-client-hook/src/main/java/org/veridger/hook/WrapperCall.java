@@ -3,6 +3,7 @@
 package org.veridger.hook;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.annotation.JsonDeserialize;
 
@@ -16,8 +17,8 @@ import tools.jackson.databind.annotation.JsonDeserialize;
  *                        (even JSON null) if present
  */
 record WrapperCall(
-        @JsonProperty("ServerName") @JsonDeserialize(using = LenientTextDeserializer.class) String serverName,
-        @JsonProperty("ToolName") @JsonDeserialize(using = LenientTextDeserializer.class) String toolName,
-        @JsonProperty("Arguments") JsonNode arguments,
-        @JsonProperty(Intake.RESERVED_KEY) JsonNode hostAttestation) {
+        @JsonProperty("ServerName") @JsonDeserialize(using = LenientTextDeserializer.class) @Nullable String serverName,
+        @JsonProperty("ToolName") @JsonDeserialize(using = LenientTextDeserializer.class) @Nullable String toolName,
+        @JsonProperty("Arguments") @Nullable JsonNode arguments,
+        @JsonProperty(Intake.RESERVED_KEY) @Nullable JsonNode hostAttestation) {
 }

@@ -25,7 +25,7 @@ import org.veridger.migrate1x.tool.MigrationError;
  * {@code EnvironmentFile=@ETC@/env}): one {@code KEY=VALUE} per line, the value unquoted, a
  * comment line starting with {@code #}. The 1.x installer itself read a value as the last occurrence of the key. The service
  * read the file as a systemd {@code EnvironmentFile}, which takes more than the installer wrote, so this reads that
- * superset (https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html#EnvironmentFile=): empty lines, lines
+ * superset (<a href="https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html#EnvironmentFile=">EnvironmentFile=</a>): empty lines, lines
  * starting with {@code #} or {@code ;} and lines without a valid name are skipped, the value may be wrapped in one pair of
  * matching quotes, and the last occurrence of a key wins. Line ends are LF, CRLF or CR ({@link String#lines()}). Nothing of the text is kept in a message.
  */

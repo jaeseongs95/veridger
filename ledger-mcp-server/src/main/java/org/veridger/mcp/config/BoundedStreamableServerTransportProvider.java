@@ -39,17 +39,14 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
-import java.util.function.Predicate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.mcp.server.common.autoconfigure.McpServerAutoConfiguration;
 import org.springframework.ai.mcp.server.common.autoconfigure.McpServerStdioDisabledCondition;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.http.HttpStatus;
@@ -62,9 +59,11 @@ import org.springframework.web.servlet.function.RouterFunctions;
 import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
 import org.veridger.application.oauth.OAuthTokenService;
+import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Sha256;
 import org.veridger.mcp.oauth.OAuthCallerAuthentication;
+import org.veridger.mcp.oauth.OAuthEndpointPolicy;
 import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -117,13 +116,14 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     }
 
     private final McpJsonMapper jsonMapper;
-    private final String mcpEndpoint;
     private final boolean disallowDelete;
     private final Duration sessionIdleTimeout;
     private final long maxSessions;
     private final long maxSessionsPerPrincipal;
     private final SecretKeySpec sessionMacKey;
     private final Clock clock;
+    private final OAuthTokenService oauthTokens;
+    private final OAuthEndpointPolicy endpointPolicy;
     private final RouterFunction<ServerResponse> routerFunction;
     private final ConcurrentHashMap<String, SessionEntry> sessions = new ConcurrentHashMap<>();
     private final Object admissionLock = new Object();
@@ -134,68 +134,45 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     private volatile boolean closing;
     private final KeepAliveScheduler keepAliveScheduler;
     private final Disposable idleSweepSubscription;
-    private final ReentrantLock keepAliveTickLock = new ReentrantLock();
-    private final Condition keepAliveTicked = keepAliveTickLock.newCondition();
-    private long keepAliveTicks;
-    private volatile Predicate<String> liveFamilies = familyId -> true;
 
-    @Autowired
+    /**
+     * @param oauthTokens    the OAuth token service: the family of an OAuth listening stream and of a session that is
+     *                       recovered is checked with it
+     * @param endpointPolicy the OAuth policy: with OAuth {@code OFF} (in the settings or at runtime) no OAuth family is
+     *                       live, otherwise a family is live for the lifetime of its existing tokens
+     */
     public BoundedStreamableServerTransportProvider(@Qualifier("mcpServerJsonMapper") JsonMapper jsonMapper,
-            McpServerStreamableHttpProperties streamableProperties, LedgerMcpProperties mcpProperties, Clock clock) {
-        this(new JacksonMcpJsonMapper(jsonMapper), streamableProperties.getMcpEndpoint(),
-                streamableProperties.isDisallowDelete(),
-                McpTransportConfiguration.resolveKeepAlive(streamableProperties.getKeepAliveInterval(), mcpProperties),
-                mcpProperties.sessionIdleTimeout(), mcpProperties.maxSessions(),
-                computePerPrincipalCap(mcpProperties.maxSessions()),
-                deriveSessionMacKey(mcpProperties.token()), clock);
-    }
-
-    BoundedStreamableServerTransportProvider(McpJsonMapper jsonMapper, String mcpEndpoint, boolean disallowDelete,
-            Duration keepAliveInterval, Duration sessionIdleTimeout, long maxSessions, Clock clock) {
-        this(jsonMapper, mcpEndpoint, disallowDelete, keepAliveInterval, sessionIdleTimeout, maxSessions,
-                computePerPrincipalCap(maxSessions), deriveSessionMacKey("test-session-recovery-key"), clock);
-    }
-
-    BoundedStreamableServerTransportProvider(McpJsonMapper jsonMapper, String mcpEndpoint, boolean disallowDelete,
-            Duration keepAliveInterval, Duration sessionIdleTimeout, long maxSessions, long maxSessionsPerPrincipal,
-            String sessionSecret, Clock clock) {
-        this(jsonMapper, mcpEndpoint, disallowDelete, keepAliveInterval, sessionIdleTimeout, maxSessions,
-                maxSessionsPerPrincipal, deriveSessionMacKey(sessionSecret), clock);
-    }
-
-    private BoundedStreamableServerTransportProvider(McpJsonMapper jsonMapper, String mcpEndpoint,
-            boolean disallowDelete, Duration keepAliveInterval, Duration sessionIdleTimeout, long maxSessions,
-            long maxSessionsPerPrincipal, SecretKeySpec sessionMacKey, Clock clock) {
-        this.jsonMapper = Objects.requireNonNull(jsonMapper, "jsonMapper must not be null");
-        this.mcpEndpoint = Objects.requireNonNull(mcpEndpoint, "mcpEndpoint must not be null");
-        this.disallowDelete = disallowDelete;
-        this.sessionIdleTimeout = Objects.requireNonNull(sessionIdleTimeout, "sessionIdleTimeout must not be null");
-        if (maxSessions < 1L) {
+            McpServerStreamableHttpProperties streamableProperties, LedgerMcpProperties mcpProperties, Clock clock,
+            OAuthTokenService oauthTokens, OAuthEndpointPolicy endpointPolicy) {
+        this.jsonMapper = new JacksonMcpJsonMapper(Objects.requireNonNull(jsonMapper, "jsonMapper"));
+        Objects.requireNonNull(streamableProperties, "streamableProperties");
+        Objects.requireNonNull(mcpProperties, "mcpProperties");
+        this.clock = Objects.requireNonNull(clock, "clock");
+        this.oauthTokens = Objects.requireNonNull(oauthTokens, "oauthTokens");
+        this.endpointPolicy = Objects.requireNonNull(endpointPolicy, "endpointPolicy");
+        String mcpEndpoint = streamableProperties.getMcpEndpoint();
+        this.disallowDelete = streamableProperties.isDisallowDelete();
+        Duration keepAliveInterval = McpTransportConfiguration.resolveKeepAlive(
+                streamableProperties.getKeepAliveInterval(), mcpProperties);
+        this.sessionIdleTimeout = Objects.requireNonNull(mcpProperties.sessionIdleTimeout(), "sessionIdleTimeout");
+        if (mcpProperties.maxSessions() < 1L) {
             throw new IllegalArgumentException("maxSessions must be positive");
         }
-        if (maxSessionsPerPrincipal < 1L || maxSessionsPerPrincipal > maxSessions) {
-            throw new IllegalArgumentException("maxSessionsPerPrincipal must be between 1 and maxSessions");
-        }
-        this.maxSessions = maxSessions;
-        this.maxSessionsPerPrincipal = maxSessionsPerPrincipal;
-        this.sessionMacKey = Objects.requireNonNull(sessionMacKey, "sessionMacKey must not be null");
-        this.clock = Objects.requireNonNull(clock, "clock must not be null");
+        this.maxSessions = mcpProperties.maxSessions();
+        this.maxSessionsPerPrincipal = computePerPrincipalCap(this.maxSessions);
+        this.sessionMacKey = deriveSessionMacKey(mcpProperties.token());
         this.routerFunction = RouterFunctions.route()
-                .GET(this.mcpEndpoint, this::handleGet)
-                .POST(this.mcpEndpoint, this::handlePost)
-                .DELETE(this.mcpEndpoint, this::handleDelete)
+                .GET(mcpEndpoint, this::handleGet)
+                .POST(mcpEndpoint, this::handlePost)
+                .DELETE(mcpEndpoint, this::handleDelete)
                 .build();
         if (keepAliveInterval != null) {
             this.keepAliveScheduler = KeepAliveScheduler
-                    .builder(() -> {
-                        recordKeepAliveTick();
-                        return closing ? Flux.empty()
-                                : Flux.fromIterable(sessions.values())
-                                        .filter(entry -> entry.session.hasListeningStream()
-                                                && !releaseIfRevoked(entry))
-                                        .map(entry -> entry.session)
-                                        .cast(McpSession.class);
-                    })
+                    .builder(() -> closing ? Flux.empty()
+                            : Flux.fromIterable(sessions.values())
+                                    .filter(entry -> entry.session.hasListeningStream() && !releaseIfRevoked(entry))
+                                    .map(entry -> entry.session)
+                                    .cast(McpSession.class))
                     .initialDelay(keepAliveInterval)
                     .interval(keepAliveInterval)
                     .onPingFailure(failed -> {
@@ -215,43 +192,6 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
                 .subscribe(tick -> runIdleSweep(),
                         err -> LOG.warn("idle MCP session sweep stream terminated unexpectedly: {}",
                                 err.getMessage(), err));
-    }
-
-    private void recordKeepAliveTick() {
-        keepAliveTickLock.lock();
-        try {
-            keepAliveTicks++;
-            keepAliveTicked.signalAll();
-        } finally {
-            keepAliveTickLock.unlock();
-        }
-    }
-
-    /** Current number of keep-alive scheduler ticks observed since startup. */
-    public long keepAliveTickCount() {
-        keepAliveTickLock.lock();
-        try {
-            return keepAliveTicks;
-        } finally {
-            keepAliveTickLock.unlock();
-        }
-    }
-
-    /** Waits deterministically until the keep-alive scheduler has reached {@code targetTickCount} or {@code timeout} elapses. */
-    public boolean awaitKeepAliveTicks(long targetTickCount, Duration timeout) throws InterruptedException {
-        long remainingNanos = timeout.toNanos();
-        keepAliveTickLock.lock();
-        try {
-            while (keepAliveTicks < targetTickCount) {
-                if (remainingNanos <= 0L) {
-                    return false;
-                }
-                remainingNanos = keepAliveTicked.awaitNanos(remainingNanos);
-            }
-            return true;
-        } finally {
-            keepAliveTickLock.unlock();
-        }
     }
 
     private void runIdleSweep() {
@@ -274,35 +214,17 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     }
 
     /**
-     * Checks the OAuth token family of a listening stream with the database before the stream is sent to (a
-     * notification or a keep-alive ping), so a stream opened with a token whose family was revoked, expired or whose
-     * client was revoked since, or whose connection has no unused refresh token and its last access token expired
-     * ({@code ledger.mcp.oauth.access-token-ttl}), is closed instead of receiving more. Without this bean every stream
-     * counts as live.
+     * Checks the OAuth token family of a listening stream or of a session that is recovered with the database, before
+     * the stream is sent to (a notification or a keep-alive ping) or the session is recovered, so a stream opened with
+     * a token whose family was revoked, expired or whose client was revoked since, or whose connection has no unused
+     * refresh token and its last access token expired, is closed instead of receiving more. With OAuth {@code OFF}
+     * no family is live.
      */
-    void useOAuthTokens(OAuthTokenService oauthTokens, LedgerMcpProperties properties) {
-        useOAuthTokens(oauthTokens, properties, null);
-    }
-
-    @Autowired(required = false)
-    void useOAuthTokens(OAuthTokenService oauthTokens, LedgerMcpProperties properties,
-            org.springframework.beans.factory.ObjectProvider<org.veridger.mcp.oauth.OAuthEndpointPolicy> endpointPolicy) {
-        useLiveFamilies(familyId -> {
-            org.veridger.mcp.oauth.OAuthEndpointPolicy policy = endpointPolicy == null ? null
-                    : endpointPolicy.getIfAvailable();
-            if (policy != null && policy.effectiveState() == org.veridger.domain.rule.OAuthOperationalState.OFF) {
-                return false;
-            }
-            Duration accessTokenTtl = (policy != null && policy.enabled())
-                    ? policy.existingTokenRetentionWindow()
-                    : properties.oauth().accessTokenTtl();
-            return oauthTokens.isFamilyLive(familyId, accessTokenTtl);
-        });
-    }
-
-    /** The check of the token family of a listening stream (tests give their own). */
-    void useLiveFamilies(Predicate<String> check) {
-        this.liveFamilies = Objects.requireNonNull(check, "check must not be null");
+    private boolean isFamilyLive(String familyId) {
+        if (endpointPolicy.effectiveState() == OAuthOperationalState.OFF) {
+            return false;
+        }
+        return oauthTokens.isFamilyLive(familyId, endpointPolicy.existingTokenRetentionWindow());
     }
 
     @Override
@@ -456,7 +378,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         }
         boolean live;
         try {
-            live = liveFamilies.test(checked.family);
+            live = isFamilyLive(checked.family);
         } catch (RuntimeException failure) {
             LOG.debug("token family check failed for SSE stream of session {}: {}", redactSessionId(entry.session.getId()),
                     failure.getMessage());
@@ -508,8 +430,11 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     private void closeEvictedSession(SessionEntry entry) {
         LOG.debug("evicting idle MCP session {}", redactSessionId(entry.session.getId()));
         try {
-            entry.session.closeGracefully().subscribe(ignored -> {
-            }, err -> LOG.debug("error closing evicted MCP session {}: {}", redactSessionId(entry.session.getId()), err.getMessage()));
+            entry.session.closeGracefully()
+                    .doOnError(err -> LOG.debug("error closing evicted MCP session {}: {}",
+                            redactSessionId(entry.session.getId()), err.getMessage()))
+                    .onErrorComplete()
+                    .subscribe();
         } catch (RuntimeException failure) {
             LOG.debug("error initiating close of evicted MCP session {}: {}", redactSessionId(entry.session.getId()),
                     failure.getMessage());
@@ -542,7 +467,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         if (maxSessions <= 1L) {
             return 1L;
         }
-        return Math.max(1L, Math.min(DEFAULT_MAX_SESSIONS_PER_PRINCIPAL, maxSessions / 2L));
+        return Math.clamp(maxSessions / 2L, 1L, DEFAULT_MAX_SESSIONS_PER_PRINCIPAL);
     }
 
     private static SecretKeySpec deriveSessionMacKey(String secret) {
@@ -661,7 +586,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         }
         boolean familyLive;
         try {
-            familyLive = liveFamilies.test(principal.oauthFamily());
+            familyLive = isFamilyLive(principal.oauthFamily());
         } catch (RuntimeException failure) {
             LOG.debug("token family check failed during MCP session recovery: {}", failure.getMessage());
             familyLive = false;
@@ -671,7 +596,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
                     method, principal.sessionKey());
             return null;
         }
-        CompletableFuture<SessionEntry> existingRecovery = null;
+        CompletableFuture<SessionEntry> existingRecovery;
         CompletableFuture<SessionEntry> ownRecovery = null;
         boolean reservationHeld = false;
         SessionEntry evicted = null;
@@ -1162,8 +1087,8 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
                     null, rpcError);
             try {
                 sendMessage(response).block();
-            } catch (IllegalStateException ignoredClosed) {
-                LOG.debug("could not send MCP error frame to closed SSE stream {}", redactSessionId(sessionId), ignoredClosed);
+            } catch (IllegalStateException closed) {
+                LOG.debug("could not send MCP error frame to closed SSE stream {}", redactSessionId(sessionId), closed);
             }
         }
 

@@ -1,0 +1,583 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.cli.docs;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.regex.Pattern;
+import java.util.stream.IntStream;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.yaml.snakeyaml.LoaderOptions;
+import org.yaml.snakeyaml.Yaml;
+import org.yaml.snakeyaml.constructor.SafeConstructor;
+
+/**
+ * the repository checks run for review-ready pull requests and are reused by release verification.
+ */
+class CiWorkflowTest {
+
+    private static final String REPOSITORY_CHECKS = ".github/workflows/repository-checks.yml";
+    private static final String REVIEW_READY = "    if: github.event_name != 'pull_request' || !github.event.pull_request.draft";
+
+    @Test
+    @DisplayName("Pull requests from hotfix branches run the full ubuntu, windows, and main-targeted sonar jobs without skipping")
+    void hotfixPullRequestsRunFullRepositoryAndSonarChecks() {
+        String workflow = Repository.read(REPOSITORY_CHECKS);
+        assertThat(workflow)
+                .doesNotContain("!startsWith(github.head_ref, 'hotfix/')")
+                .contains("  ubuntu-group:\n" + REVIEW_READY + "\n", "  windows-group:\n" + REVIEW_READY + "\n");
+        String expectedMainPrBranchFilter = "(startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/'))";
+        assertThat(workflow.split(Pattern.quote(expectedMainPrBranchFilter), -1)).hasSize(4);
+    }
+    @Test
+    @DisplayName("the checks that the protected branches require keep their names: the job of each runner needs every group of that runner (the Linux one also the license check), runs also when one failed, and passes only when all of them passed")
+    void theRequiredChecksPassOnlyWhenEveryGroupPassed() {
+        for (String runner : List.of("ubuntu", "windows")) {
+            Map<?, ?> summary = job(REPOSITORY_CHECKS, runner);
+            assertThat(summary.get("name")).isEqualTo("check (" + runner + "-latest, JDK 25, PostgreSQL 18)");
+            assertThat(summary.get("needs")).isEqualTo("ubuntu".equals(runner) ? List.of("ubuntu-group", "licenses")
+                    : List.of(runner + "-group"));
+            assertThat(String.valueOf(summary.get("if"))).startsWith("always() && ");
+            List<Map<?, ?>> steps = steps(REPOSITORY_CHECKS, runner);
+            assertThat(steps).hasSize(1);
+            assertThat(((Map<?, ?>) steps.getFirst().get("env")).get("RESULT"))
+                    .isEqualTo("${{ needs." + runner + "-group.result }}");
+            assertThat(text(steps.getFirst(), "run")).contains("ubuntu".equals(runner)
+                    ? "[[ \"$RESULT\" == \"success\" && \"$LICENSES\" == \"success\" ]]" : "[[ \"$RESULT\" == \"success\" ]]");
+            Map<?, ?> group = job(REPOSITORY_CHECKS, runner + "-group");
+            assertThat(String.valueOf(((Map<?, ?>) group.get("strategy")).get("fail-fast"))).isEqualTo("false");
+        }
+        assertThat(((Map<?, ?>) steps(REPOSITORY_CHECKS, "ubuntu").getFirst().get("env")).get("LICENSES"))
+                .isEqualTo("${{ needs.licenses.result }}");
+        assertThat(job(REPOSITORY_CHECKS, "sonar").get("needs")).isEqualTo(List.of("ubuntu", "windows"));
+    }
+
+    @Test
+    @DisplayName("Repository checks run for review-ready pull requests and reuse in release verification")
+    void repositoryChecksRunForReviewReadyPullRequests() {
+        List<String> lines = Repository.read(REPOSITORY_CHECKS).lines().toList();
+        int triggers = lines.indexOf("on:");
+        assertThat(triggers).isNotNegative();
+        List<String> events = lines.subList(triggers + 1, lines.size()).stream().takeWhile(line -> !line.isBlank()).toList();
+
+        assertThat(events).containsSubsequence("  pull_request:",
+                "    types: [opened, synchronize, reopened, ready_for_review]",
+                "  workflow_dispatch:", "  workflow_call:").doesNotContain("  push:");
+        String workflow = String.join("\n", lines);
+        assertThat(workflow).contains("  ubuntu-group:\n" + REVIEW_READY, "  windows-group:\n" + REVIEW_READY);
+        assertThat(Repository.read(".github/workflows/release-candidate-verification.yml"))
+                .contains("uses: ./.github/workflows/repository-checks.yml", "coverage-artifacts: true");
+    }
+
+    @Test
+    @DisplayName("repository checks keep older runs on main and release branches and group runs by ref")
+    void runsOfMainAndReleaseBranchesAreNotCancelled() {
+        List<String> lines = Repository.read(REPOSITORY_CHECKS).lines().toList();
+        int concurrency = lines.indexOf("concurrency:");
+        assertThat(concurrency).as("the workflow has a concurrency group").isNotNegative();
+        List<String> block = lines.subList(concurrency + 1, lines.size()).stream().takeWhile(line -> !line.isBlank()).toList();
+
+        assertThat(block).anySatisfy(line -> assertThat(line.strip()).startsWith("group:").contains("github.ref"));
+        String cancel = block.stream().map(String::strip).filter(line -> line.startsWith("cancel-in-progress:")).findFirst()
+                .orElseThrow();
+        assertThat(cancel).as("a constant true cancels the runs of every ref").isNotEqualTo("cancel-in-progress: true");
+        assertThat(cancel).contains("${{").contains("github.ref != 'refs/heads/main'")
+                .contains("!startsWith(github.ref, 'refs/heads/release/')");
+    }
+
+    @Test
+    @DisplayName("Workflow checkouts disable credential persistence and PostgreSQL service image is digest-pinned")
+    void checkoutsDisableCredentialsAndPostgresIsDigestPinned() {
+        for (String name : workflowNames()) {
+            String workflow = Repository.read(".github/workflows/" + name);
+            long checkouts = workflow.lines().filter(line -> line.contains("uses: actions/checkout@")).count();
+            long disabled = workflow.lines().filter(line -> "persist-credentials: false".equals(line.strip())).count();
+            assertThat(disabled).as("persist-credentials: false in %s", name).isEqualTo(checkouts);
+        }
+        assertThat(Repository.read(REPOSITORY_CHECKS))
+                .containsPattern("image: postgres:18@sha256:[0-9a-f]{64}");
+    }
+
+    @Test
+    @DisplayName("the Windows job checks the pinned SHA-256 of the PostgreSQL archive in every run, outside any condition, and runs only executables extracted from the checked archive after the check")
+    void windowsPostgresInstallerIsSha256Verified() {
+        String workflow = Repository.read(REPOSITORY_CHECKS);
+        assertThat(workflow)
+                .doesNotContain("choco install")
+                .contains("postgresql-18.7-2-windows-x64-binaries.zip")
+                .contains("74f3740a2e7844118857f297c2067d226f8f2b0652de96022ce54bb27cd60a79");
+
+        List<Map<?, ?>> steps = steps(REPOSITORY_CHECKS, "windows-group");
+        List<Integer> running = new ArrayList<>();
+        for (int i = 0; i < steps.size(); i++) {
+            if (POSTGRES_EXECUTABLE.matcher(text(steps.get(i), "run")).find()) {
+                running.add(i);
+            }
+        }
+        assertThat(running).as("the steps that run PostgreSQL executables").hasSize(1);
+        List<String> script = text(steps.get(running.getFirst()), "run").lines().toList();
+        List<List<String>> blocks = openBlocks(script);
+
+        int hash = lineOf(script, "$actualSha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()");
+        int compare = lineOf(script, "if ($actualSha256 -ne $expectedSha256) {");
+        int remove = lineOf(script, "if (Test-Path -LiteralPath $pgRoot) { Remove-Item -LiteralPath $pgRoot -Recurse -Force }");
+        int extract = lineOf(script, "[System.IO.Compression.ZipFile]::ExtractToDirectory($archive, $pgRoot)");
+        int firstRun = IntStream.range(0, script.size()).filter(i -> POSTGRES_EXECUTABLE.matcher(script.get(i)).find())
+                .findFirst().orElseThrow();
+        assertThat(script.get(compare + 1).strip()).startsWith("throw ");
+        assertThat(List.of(lineOf(script, "$expectedSha256 = '74f3740a2e7844118857f297c2067d226f8f2b0652de96022ce54bb27cd60a79'"),
+                hash, compare, remove, extract, firstRun)).as("pin, hash, comparison, removal, extraction, first run").isSorted()
+                .doesNotHaveDuplicates();
+        for (int line = hash; line <= extract; line++) {
+            assertThat(blocks.get(line)).as("blocks around line %s of the step: one try body holds the hash, the comparison, "
+                    + "the removal and the extraction, and only try blocks run unconditionally", script.get(line).strip())
+                    .isNotEmpty().endsWith("try {");
+        }
+        for (int line : List.of(hash, compare, remove, extract)) {
+            assertThat(blocks.get(line)).as("blocks around line %s of the step: only try blocks run unconditionally",
+                    script.get(line).strip()).allSatisfy(opener -> assertThat(opener).isEqualTo("try {"));
+        }
+        assertMismatchStopsTheStep(script);
+        assertThat(lineOf(script, "$pgBin = Join-Path $pgRoot 'pgsql\\bin'")).isLessThan(firstRun);
+        assertThat(script.stream().filter(line -> line.strip().startsWith("$pgRoot =") || line.strip().startsWith("$pgBin =")))
+                .as("the folders are set once").hasSize(2);
+        for (int i = firstRun; i < script.size(); i++) {
+            var call = POSTGRES_EXECUTABLE.matcher(script.get(i));
+            while (call.find()) {
+                assertThat(script.get(i)).as("PostgreSQL is run from the extracted folder").contains("$pgBin\\" + call.group());
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("the structural check of the Windows PostgreSQL step fails on a conditional hash check or a step that checks after it runs initdb")
+    void theStructuralCheckFindsAConditionalOrLateHashCheck() {
+        List<String> conditional = List.of(
+                "$archive = 'a.zip'",
+                "if (-not (Test-Path (Join-Path $pgBin 'initdb.exe'))) {",
+                "  try {",
+                "    $actualSha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()",
+                "    if ($actualSha256 -ne $expectedSha256) {",
+                "      throw \"mismatch {}\"",
+                "    }",
+                "  } finally {",
+                "    Remove-Item -LiteralPath $archive -Force -ErrorAction SilentlyContinue # '{'",
+                "  }",
+                "}",
+                "& \"$pgBin\\initdb.exe\" -D $pgData");
+        List<List<String>> blocks = openBlocks(conditional);
+
+        assertThat(blocks.get(3)).containsExactly("try {", "if (-not (Test-Path (Join-Path $pgBin 'initdb.exe'))) {");
+        assertThat(blocks.get(4)).isEqualTo(blocks.get(3));
+        assertThat(blocks.get(8)).containsExactly("} finally {", "if (-not (Test-Path (Join-Path $pgBin 'initdb.exe'))) {");
+        assertThat(blocks.get(11)).isEmpty();
+        assertThat(openBlocks(List.of("try {", "  $x = 1", "}", "$y = 2"))).containsExactly(List.of(), List.of("try {"),
+                List.of("try {"), List.of());
+    }
+
+    @Test
+    @DisplayName("the structural checks of the Windows PostgreSQL step find a step that handles the throw of a mismatch (catch, trap, a preference other than Stop) or that extracts outside the try body of the comparison")
+    void theStructuralCheckFindsAHandledMismatch() {
+        List<String> caught = List.of(
+                "$ErrorActionPreference = 'Stop'",
+                "try {",
+                "  $actualSha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvariant()",
+                "  if ($actualSha256 -ne $expectedSha256) { throw \"mismatch\" }",
+                "} catch {",
+                "  Write-Warning \"archive check: $($_.Exception.Message)\"",
+                "}",
+                "[System.IO.Compression.ZipFile]::ExtractToDirectory($archive, $pgRoot)");
+        assertThat(mismatchHandlers(caught)).containsExactly("} catch {");
+        assertThat(openBlocks(caught).get(7)).as("the extraction is in no block").isEmpty();
+        assertThat(mismatchHandlers(List.of("$ErrorActionPreference = 'Stop'", "trap { continue }", "  Catch [Exception] {}")))
+                .containsExactly("trap { continue }", "Catch [Exception] {}");
+        assertThat(mismatchHandlers(List.of("$ErrorActionPreference = 'SilentlyContinue'"))).hasSize(1);
+        assertThat(mismatchHandlers(List.of("$x = 1", "$ErrorActionPreference = 'Stop'", "$ErrorActionPreference='Continue'")))
+                .containsExactly("$ErrorActionPreference = 'Stop'", "$ErrorActionPreference='Continue'");
+        assertThat(mismatchHandlers(List.of("$ErrorActionPreference = 'Stop'",
+                "Write-Host \"no catch or trap in a string\" # nor a catch in a comment", "$catchAll = 1", "-trap")))
+                .as("words in strings, comments and names").isEmpty();
+    }
+
+    private static final Pattern NATIVE_CALL = Pattern.compile("^(?:& \"\\$pgBin\\\\([\\w-]+)\\.exe\"|([\\w-]+)\\.exe) ");
+    private static final Pattern EXIT_CHECK = Pattern.compile("^if \\(\\$LASTEXITCODE -ne 0\\) \\{ throw \"([^\"]+)\" }$");
+
+    @Test
+    @DisplayName("in the Windows PostgreSQL step every executable that is called is followed at once by a check of its exit code that throws and names the command, and pg_ctl, which is started as a process, is checked by its exit code")
+    void everyExecutableOfThePostgresStepIsCheckedAtOnce() {
+        List<Map<?, ?>> steps = steps(REPOSITORY_CHECKS, "windows-group");
+        List<String> script = steps.stream().map(step -> text(step, "run"))
+                .filter(run -> POSTGRES_EXECUTABLE.matcher(run).find()).findFirst().orElseThrow().lines().map(String::strip)
+                .toList();
+        List<String> called = new ArrayList<>();
+        for (int i = 0; i < script.size(); i++) {
+            String line = script.get(i);
+            var call = NATIVE_CALL.matcher(line);
+            if (POSTGRES_EXECUTABLE.matcher(line).find() && !call.find()) {
+                assertThat(line).as("a PostgreSQL executable that is not called with &").startsWith(
+                        "$pgCtlProc = Start-Process -FilePath \"$pgBin\\pg_ctl.exe\"");
+                continue;
+            }
+            if (!call.reset().find()) {
+                continue;
+            }
+            String executable = call.group(1) != null ? call.group(1) : call.group(2);
+            called.add(executable);
+            assertThat(i + 1).as("a line after the call of %s", executable).isLessThan(script.size());
+            var check = EXIT_CHECK.matcher(script.get(i + 1));
+            assertThat(check.find()).as("the line after the call %s checks its exit code and throws", line).isTrue();
+            assertThat(check.group(1)).as("the failure of %s names it and its exit code", line).contains(executable)
+                    .contains("$LASTEXITCODE");
+        }
+        assertThat(called).as("the executables called in the step, in order").containsExactly("curl", "initdb",
+                "pg_isready", "psql", "psql", "psql", "psql", "psql");
+        assertThat(script).as("pg_ctl fails the step by its exit code").contains(
+                "if ($pgCtlProc.ExitCode -ne 0) {", "throw \"pg_ctl start failed with exit code $($pgCtlProc.ExitCode)\"");
+    }
+
+    @Test
+    @DisplayName("no workflow caches the PostgreSQL binaries: no run saves in the scope of the default branch, so no release branch or pull request could restore them, and a restored entry is not checked by its key")
+    void noWorkflowCachesThePostgresBinaries() {
+        for (String name : workflowNames()) {
+            String workflow = Repository.read(".github/workflows/" + name);
+            assertThat(workflow.lines().filter(line -> line.contains("uses: actions/cache")).toList())
+                    .as("cache steps of %s", name).isEmpty();
+        }
+        assertThat(Repository.read(REPOSITORY_CHECKS)).doesNotContain("win-pg-binaries");
+    }
+
+    @Test
+    @DisplayName("release verification checks the processed analysis against the quality criteria right after the SonarQube step, with no condition, through env inputs")
+    void releaseVerificationChecksTheQualityCriteriaAfterTheAnalysis() {
+        String rc = ".github/workflows/release-candidate-verification.yml";
+        List<Map<?, ?>> steps = steps(rc, "sonar");
+        int analysis = IntStream.range(0, steps.size()).filter(i -> "analysis".equals(steps.get(i).get("id"))).findFirst()
+                .orElseThrow();
+        assertThat(text(steps.get(analysis), "run")).contains("-Dsonar.qualitygate.wait=true",
+                "echo \"task_id=$task_id\" >> \"$GITHUB_OUTPUT\"");
+        assertThat(steps).as("the analysis is followed by the check").hasSizeGreaterThan(analysis + 1);
+        Map<?, ?> check = steps.get(analysis + 1);
+
+        assertThat(check.keySet().stream().map(String::valueOf).toList()).as("no condition and no tolerance of failure")
+                .containsExactlyInAnyOrder("name", "env", "run");
+        assertThat(text(check, "run")).contains("python3 -B .github/scripts/sonar_quality_criteria.py",
+                "--project \"$SONAR_PROJECT_KEY\"", "--task-id \"$SONAR_CE_TASK_ID\"", "--revision \"$GITHUB_SHA\"")
+                .doesNotContain("${{", "||", "continue-on-error");
+        Map<String, String> env = new TreeMap<>();
+        if (check.get("env") instanceof Map<?, ?> map) {
+            map.forEach((key, value) -> env.put(String.valueOf(key), String.valueOf(value)));
+        }
+        assertThat(env).containsExactlyInAnyOrderEntriesOf(Map.of(
+                "SONAR_CE_TASK_ID", "${{ steps.analysis.outputs.task_id }}",
+                "SONAR_HOST_URL", "${{ secrets.SONAR_HOST_URL }}",
+                "SONAR_TOKEN", "${{ secrets.SONAR_RELEASE_TOKEN }}",
+                "SONAR_READ_TOKEN", "${{ secrets.SONAR_RELEASE_BADGE_READ_TOKEN }}"));
+        assertThat(job(rc, "sonar").containsKey("continue-on-error")).isFalse();
+        assertThat(Repository.read(rc)).contains(",.github/scripts/sonar_quality_criteria.py \\");
+        assertThat(Repository.read("AGENTS.md")).contains(
+                """
+                          .\\gradlew.bat --no-daemon sonar '-Dsonar.qualitygate.wait=true'
+                          python -B .github/scripts/sonar_quality_criteria.py --project veridger \
+                        --report-task build/sonar/report-task.txt --revision (git rev-parse HEAD)
+                        """);
+    }
+
+    /** Whether a run saves the Gradle dependency cache: read-only except on main. */
+    static final String CACHE_READ_ONLY = "${{ github.ref != 'refs/heads/main' }}";
+
+    @Test
+    @DisplayName("FUP-04 every Gradle set-up of every workflow saves the dependency cache only on main; pull requests and other branch runs only read it, and no workflow runs on pull_request_target")
+    void fup04_onlyTrustedPushesSaveTheGradleCache() {
+        List<String> gradleSetUps = new ArrayList<>();
+        for (String name : workflowNames()) {
+            String path = ".github/workflows/" + name;
+            assertThat(triggers(path)).as("triggers of %s", name).doesNotContainKey("pull_request_target");
+            for (Map.Entry<String, List<Map<?, ?>>> job : stepsOfEveryJob(path).entrySet()) {
+                for (Map<?, ?> step : job.getValue()) {
+                    if (text(step, "uses").startsWith("gradle/actions/setup-gradle@")) {
+                        gradleSetUps.add(name + ":" + job.getKey());
+                        Map<?, ?> with = step.get("with") instanceof Map<?, ?> map ? map : Map.of();
+                        assertThat(with.get("cache-read-only")).as("cache-read-only of %s in %s", job.getKey(), name)
+                                .isEqualTo(CACHE_READ_ONLY);
+                        assertThat(with.keySet().stream().map(String::valueOf).toList())
+                                .as("cache inputs of %s in %s", job.getKey(), name)
+                                .doesNotContain("cache-write-only", "cache-disabled", "cache-overwrite-existing");
+                    }
+                }
+            }
+        }
+        assertThat(gradleSetUps).containsExactlyInAnyOrder("release-candidate-verification.yml:sonar",
+                "repository-checks.yml:licenses", "repository-checks.yml:sonar", "repository-checks.yml:ubuntu-group",
+                "repository-checks.yml:windows-group");
+        assertThat(triggers(".github/workflows/release-candidate-verification.yml")).containsOnlyKeys("workflow_dispatch");
+        assertThat(job(REPOSITORY_CHECKS, "sonar").get("if")).isEqualTo(
+                "github.event_name == 'pull_request' && !github.event.pull_request.draft"
+                        + " && github.event.pull_request.head.repo.full_name == github.repository"
+                        + " && github.base_ref == 'main' && (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/'))");
+        assertThat(job(REPOSITORY_CHECKS, "sonar").get("permissions")).isNull();
+        List<Map<?, ?>> prSonarSteps = steps(REPOSITORY_CHECKS, "sonar");
+        int prAnalysis = IntStream.range(0, prSonarSteps.size())
+                .filter(i -> "analysis".equals(prSonarSteps.get(i).get("id"))).findFirst().orElseThrow();
+        Map<?, ?> prCriteria = prSonarSteps.get(prAnalysis + 1);
+        assertThat(text(prCriteria, "run")).contains("python3 -B .github/scripts/sonar_quality_criteria.py",
+                "--project \"$SONAR_PROJECT_KEY\"", "--task-id \"$SONAR_CE_TASK_ID\"", "--revision \"$RELEASE_SHA\"")
+                .doesNotContain("${{", "||", "continue-on-error");
+        assertThat(((Map<?, ?>) prCriteria.get("env")).get("RELEASE_SHA"))
+                .isEqualTo("${{ github.event.pull_request.head.sha }}");
+    }
+
+    @Test
+    @DisplayName("FUP-05 a push to main, and nothing else, runs the repository checks on main with read access only, so the dependency cache of the default branch, which every branch and pull request restores, follows each merged release")
+    void fup05_aPushToMainRefreshesTheCacheOfTheDefaultBranch() {
+        String main = ".github/workflows/main-checks.yml";
+        Map<String, Object> triggers = triggers(main);
+        assertThat(triggers).containsOnlyKeys("push");
+        assertThat(triggers.get("push")).isEqualTo(Map.of("branches", List.of("main")));
+        Map<?, ?> root = workflow(main);
+        assertThat(root.get("permissions")).isEqualTo(Map.of("contents", "read"));
+        Map<?, ?> checks = job(main, "checks");
+        assertThat(checks.get("uses")).isEqualTo("./.github/workflows/repository-checks.yml");
+        assertThat(checks.get("if")).isEqualTo("github.ref == 'refs/heads/main'");
+        assertThat(checks.get("secrets")).isEqualTo("inherit");
+        assertThat(checks.keySet().stream().map(String::valueOf).toList())
+                .containsExactlyInAnyOrder("name", "if", "uses", "secrets");
+        assertThat(((Map<?, ?>) root.get("jobs")).keySet().stream().map(String::valueOf).toList()).as("the checks, and the badges of RNC-05").containsExactlyInAnyOrder("checks", "badges");
+    }
+
+    @Test
+    @DisplayName("RNC-04 release verification only reads: no job may write to the repository and no step publishes badges, so the head of a release branch and of its pull request stays the commit that was verified")
+    void rnc04_releaseVerificationNeverChangesTheVerifiedHead() {
+        String rc = ".github/workflows/release-candidate-verification.yml";
+        assertThat(workflow(rc).get("permissions")).isEqualTo(Map.of("contents", "read"));
+        Map<?, ?> jobs = (Map<?, ?>) workflow(rc).get("jobs");
+        assertThat(jobs.keySet().stream().map(String::valueOf).toList()).containsExactlyInAnyOrder("checks", "sonar");
+        for (Object name : jobs.keySet()) {
+            Map<?, ?> job = (Map<?, ?>) jobs.get(name);
+            assertThat(job.get("permissions")).as("permissions of %s", name).isNull();
+        }
+        assertThat(Repository.read(rc)).doesNotContain("sonar_badges.py publish", "contents: write", "GH_TOKEN", "github.token");
+    }
+
+    @Test
+    @DisplayName("RNC-05 after a release is merged to main, only the badges job of main-checks may write: it checks the release analysis of the merged commit against the quality criteria, then commits the badges to develop on the develop commit it read, never to main or a release branch")
+    void rnc05_mainRefreshesTheBadgesOnDevelopAfterTheMerge() {
+        String main = ".github/workflows/main-checks.yml";
+        Map<?, ?> badges = job(main, "badges");
+        assertThat(badges.get("if")).isEqualTo("github.ref == 'refs/heads/main'");
+        assertThat(badges.get("permissions")).isEqualTo(Map.of("contents", "write"));
+        assertThat(badges.containsKey("needs")).isFalse();
+        assertThat(badges.containsKey("continue-on-error")).isFalse();
+        List<Map<?, ?>> steps = steps(main, "badges");
+        List<String> checkouts = new ArrayList<>();
+        int release = -1;
+        int criteria = -1;
+        int publish = -1;
+        for (int i = 0; i < steps.size(); i++) {
+            Map<?, ?> step = steps.get(i);
+            String run = text(step, "run");
+            assertThat(run).as("run of step %s", i).doesNotContain("${{");
+            assertThat(step.containsKey("continue-on-error")).isFalse();
+            if (text(step, "uses").startsWith("actions/checkout@")) {
+                Map<?, ?> with = (Map<?, ?>) step.get("with");
+                assertThat(with.get("persist-credentials")).isEqualTo(false);
+                checkouts.add(with.get("ref") + "|" + with.get("path") + "|" + with.get("fetch-depth"));
+            }
+            if ("release".equals(step.get("id"))) {
+                release = i;
+                assertThat(run).contains("git rev-parse --verify --quiet 'HEAD^2'", "sonar_badges.py release-task \"$merged\"");
+            }
+            if (run.contains("sonar_quality_criteria.py")) {
+                criteria = i;
+                assertThat(run).contains("--task-id \"$SONAR_CE_TASK_ID\"", "--revision \"$RELEASE_SHA\"");
+            }
+            if (run.contains("sonar_badges.py\" publish")) {
+                publish = i;
+                assertThat(step.get("working-directory")).isEqualTo("develop-tree");
+                assertThat(run).contains("BADGE_BASE_SHA=\"$(git rev-parse HEAD)\"", "\"$GITHUB_WORKSPACE/.github/scripts/sonar_badges.py\"");
+                assertThat(((Map<?, ?>) step.get("env")).get("GH_TOKEN")).isEqualTo("${{ github.token }}");
+            }
+        }
+        assertThat(checkouts).containsExactly("null|null|2", "develop|develop-tree|null");
+        assertThat(release).isNotNegative();
+        assertThat(criteria).as("the criteria come before the publication").isGreaterThan(release).isLessThan(publish);
+        for (int step : new int[] {criteria, publish}) {
+            Map<?, ?> env = (Map<?, ?>) steps.get(step).get("env");
+            assertThat(steps.get(step).get("if")).isEqualTo("steps.release.outputs.task-id != ''");
+            assertThat(env.get("SONAR_CE_TASK_ID")).isEqualTo("${{ steps.release.outputs.task-id }}");
+            assertThat(env.get("RELEASE_SHA")).isEqualTo("${{ steps.release.outputs.revision }}");
+        }
+        assertThat(Repository.read(".github/scripts/sonar_badges.py")).contains("BADGE_BRANCH = \"develop\"", "MAIN_REF = \"refs/heads/main\"");
+    }
+
+    /** The names of the workflow files of the repository. */
+    private static List<String> workflowNames() {
+        List<String> names = Repository.files(".github/workflows", ".yml").stream().map(p -> p.getFileName().toString())
+                .toList();
+        assertThat(names).contains("repository-checks.yml", "release-candidate-verification.yml", "release-publish.yml",
+                "main-checks.yml");
+        return names;
+    }
+
+    /** A workflow, read as YAML. */
+    private static Map<?, ?> workflow(String workflow) {
+        Object root = new Yaml(new SafeConstructor(new LoaderOptions())).load(Repository.read(workflow));
+        if (root instanceof Map<?, ?> top) {
+            return top;
+        }
+        throw new AssertionError(workflow + " is not a mapping");
+    }
+
+    /** The events of a workflow (YAML 1.1 reads the key {@code on} as true). */
+    private static Map<String, Object> triggers(String workflow) {
+        Map<?, ?> root = workflow(workflow);
+        Object on = root.containsKey("on") ? root.get("on") : root.get(Boolean.TRUE);
+        if (on instanceof Map<?, ?> events) {
+            Map<String, Object> named = new TreeMap<>();
+            events.forEach((event, settings) -> named.put(String.valueOf(event), settings));
+            return named;
+        }
+        throw new AssertionError("no events in " + workflow);
+    }
+
+    /** The steps of every job of a workflow that has steps, by job. */
+    private static Map<String, List<Map<?, ?>>> stepsOfEveryJob(String workflow) {
+        Map<String, List<Map<?, ?>>> result = new TreeMap<>();
+        if (workflow(workflow).get("jobs") instanceof Map<?, ?> jobs) {
+            jobs.forEach((name, job) -> {
+                if (job instanceof Map<?, ?> map && map.get("steps") instanceof List<?>) {
+                    result.put(String.valueOf(name), steps(workflow, String.valueOf(name)));
+                }
+            });
+        }
+        return result;
+    }
+
+    private static final Pattern POSTGRES_EXECUTABLE = Pattern.compile("\\b(?:initdb|pg_ctl|pg_isready|psql)\\.exe\\b");
+
+    /** The job of a workflow, read as YAML. */
+    private static Map<?, ?> job(String workflow, String name) {
+        Object root = new Yaml(new SafeConstructor(new LoaderOptions())).load(Repository.read(workflow));
+        if (root instanceof Map<?, ?> top && top.get("jobs") instanceof Map<?, ?> jobs && jobs.get(name) instanceof Map<?, ?> job) {
+            return job;
+        }
+        throw new AssertionError("no job " + name + " in " + workflow);
+    }
+
+    /** The steps of a job of a workflow, in order. */
+    private static List<Map<?, ?>> steps(String workflow, String name) {
+        List<Map<?, ?>> steps = new ArrayList<>();
+        if (job(workflow, name).get("steps") instanceof List<?> list) {
+            for (Object step : list) {
+                steps.add(step instanceof Map<?, ?> map ? map : Map.of());
+            }
+        }
+        assertThat(steps).as("steps of %s in %s", name, workflow).isNotEmpty();
+        return steps;
+    }
+
+    private static String text(Map<?, ?> step, String key) {
+        return step.get(key) instanceof String value ? value : "";
+    }
+
+    private static int lineOf(List<String> script, String line) {
+        List<Integer> found = IntStream.range(0, script.size()).filter(i -> script.get(i).strip().equals(line)).boxed().toList();
+        assertThat(found).as("the line %s", line).hasSize(1);
+        return found.getFirst();
+    }
+
+    /**
+     * For each line of a PowerShell script, the opening lines (stripped, innermost first) of the blocks that are open when the
+     * line starts. Braces inside quoted strings and comments are not counted; every block of the script must close.
+     */
+    private static List<List<String>> openBlocks(List<String> script) {
+        List<List<String>> result = new ArrayList<>();
+        Deque<String> open = new ArrayDeque<>();
+        for (String line : script) {
+            result.add(List.copyOf(open));
+            for (char c : code(line).toCharArray()) {
+                if (c == '{') {
+                    open.push(line.strip());
+                } else if (c == '}') {
+                    assertThat(open).as("a block closes that is not open: %s", line).isNotEmpty();
+                    open.pop();
+                }
+            }
+        }
+        assertThat(open).as("blocks that never close").isEmpty();
+        return result;
+    }
+
+    /** A line of PowerShell without the text of its quoted strings (the quotes stay) and without its comment. */
+    private static String code(String line) {
+        StringBuilder code = new StringBuilder();
+        char quote = 0;
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (quote != 0) {
+                if (c == '`' && quote == '"') {
+                    i++;
+                } else if (c == quote) {
+                    quote = 0;
+                    code.append(c);
+                }
+            } else if (c == '\'' || c == '"') {
+                quote = c;
+                code.append(c);
+            } else if (c == '#') {
+                break;
+            } else {
+                code.append(c);
+            }
+        }
+        return code.toString();
+    }
+
+    private static final Pattern HANDLER = Pattern.compile("(?i)(?<![\\w$-])(?:catch|trap)\\b");
+    private static final Pattern PREFERENCE = Pattern.compile("(?i)\\$ErrorActionPreference\\s*=");
+
+    /**
+     * The lines of a step that could let the step go on after a {@code throw}: a {@code catch} or a {@code trap} (which handle
+     * it), and every assignment of {@code $ErrorActionPreference} but {@code 'Stop'} on the first line (a preference such as
+     * {@code SilentlyContinue} lets a script go on after a {@code throw}).
+     */
+    private static List<String> mismatchHandlers(List<String> script) {
+        List<String> found = new ArrayList<>();
+        for (int i = 0; i < script.size(); i++) {
+            String code = code(script.get(i));
+            boolean stopFirst = i == 0 && "$ErrorActionPreference = 'Stop'".equals(script.get(i).strip());
+            if (HANDLER.matcher(code).find() || PREFERENCE.matcher(code).find() && !stopFirst) {
+                found.add(script.get(i).strip());
+            }
+        }
+        return found;
+    }
+
+    /** A mismatch of the hash stops the step: it starts with {@code $ErrorActionPreference = 'Stop'} and nothing handles a throw. */
+    private static void assertMismatchStopsTheStep(List<String> script) {
+        assertThat(script.getFirst().strip()).as("the first line of the step").isEqualTo("$ErrorActionPreference = 'Stop'");
+        assertThat(mismatchHandlers(script)).as("lines that let the step go on after the throw of a mismatch").isEmpty();
+    }
+
+    @Test
+    @DisplayName("Commit message hygiene script is wired into ubuntu repository checks via env inputs and RC Python coverage")
+    void commitHygieneCheckIsWiredSafely() {
+        String workflow = Repository.read(REPOSITORY_CHECKS);
+        long hygieneCount = workflow.lines()
+                .filter(line -> line.contains("name: Check Public Commit Message Hygiene")).count();
+        assertThat(hygieneCount).isEqualTo(1);
+        assertThat(workflow)
+                .contains(".github/scripts/commit_hygiene.py --range")
+                .contains("EVENT_NAME: ${{ github.event_name }}")
+                .contains("PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}")
+                .contains("PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}");
+        String rcWorkflow = Repository.read(".github/workflows/release-candidate-verification.yml");
+        assertThat(rcWorkflow).contains(".github/scripts/commit_hygiene.py");
+    }
+}

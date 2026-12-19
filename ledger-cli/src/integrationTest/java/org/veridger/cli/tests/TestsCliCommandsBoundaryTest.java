@@ -1,0 +1,269 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.cli.tests;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
+import org.mockito.Mockito;
+import org.veridger.application.tests.ingest.XmlCaseMerger;
+import org.veridger.cli.CliMessages;
+import org.veridger.cli.ErrorCode;
+import org.veridger.cli.ExitStatus;
+import org.veridger.cli.FailureException;
+import org.veridger.cli.UsageException;
+import org.veridger.cli.attachment.TestUploadClient;
+import org.veridger.cli.support.CliExtension;
+import org.veridger.cli.support.CliExtension.Cli;
+import org.veridger.cli.support.CliExtension.Outcome;
+import org.veridger.cli.support.EnglishMessages;
+import org.veridger.cli.support.RecordingOutput;
+import org.veridger.cli.support.TransferTestServer;
+import org.veridger.cli.support.TransferTestServer.Reply;
+import org.veridger.domain.value.Sha256;
+import tools.jackson.databind.json.JsonMapper;
+
+@ExtendWith({ CliExtension.class, EnglishMessages.class })
+class TestsCliCommandsBoundaryTest {
+
+    private static final String HEADER = "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"runner\"}\n";
+    private static final String VALID_ID = UUID.randomUUID().toString();
+    private static final String VALID_SHA = Sha256.ofText("payload").hex();
+    private static final String VALID_TICKET = "ticket-body.signature";
+
+    @TempDir
+    Path tmp;
+
+    private final JsonMapper json = JsonMapper.builder().build();
+
+    private static CliMessages cliMessages() {
+        CliMessages mock = Mockito.mock(CliMessages.class);
+        Mockito.when(mock.get(Mockito.anyString())).thenAnswer(inv -> inv.getArgument(0));
+        return mock;
+    }
+
+    @Test
+    void testStagingFileRejectsMalformedPathsSizesJsonShapesAndFields() throws Exception {
+        // InvalidPathException via NUL char (portable across OSes).
+        assertThatThrownBy(() -> TestStagingFile.read("bad\0staging.json", json))
+                .isInstanceOfSatisfying(UsageException.class,
+                        e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_STAGING_INVALID));
+
+        // Directory and oversized file (> 65536 bytes).
+        assertThatThrownBy(() -> TestStagingFile.read(tmp.toString(), json))
+                .isInstanceOfSatisfying(UsageException.class,
+                        e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_STAGING_INVALID));
+        Path huge = Files.write(tmp.resolve("huge.json"), new byte[65_537]);
+        assertThatThrownBy(() -> TestStagingFile.read(huge.toString(), json))
+                .isInstanceOfSatisfying(UsageException.class,
+                        e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_STAGING_INVALID));
+
+        // Broken JSON syntax.
+        Path broken = Files.writeString(tmp.resolve("broken.json"), "{not-json", StandardCharsets.UTF_8);
+        assertThatThrownBy(() -> TestStagingFile.read(broken.toString(), json))
+                .isInstanceOfSatisfying(UsageException.class,
+                        e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_STAGING_INVALID));
+
+        // Non-object root JSON (array).
+        Path arrayRoot = Files.writeString(tmp.resolve("array.json"), "[1,2]", StandardCharsets.UTF_8);
+        assertThatThrownBy(() -> TestStagingFile.read(arrayRoot.toString(), json))
+                .isInstanceOfSatisfying(UsageException.class,
+                        e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_STAGING_INVALID));
+
+        // BOM-prefixed top-level {"upload": {...}} object parses cleanly.
+        String validUploadJson = "{\"ingest_id\":\"" + VALID_ID + "\",\"sha256\":\"" + VALID_SHA
+                + "\",\"ticket\":\"" + VALID_TICKET + "\",\"size\":42,\"transfer_url\":\"http://127.0.0.1:8080\"}";
+        Path bomTopUpload = Files.writeString(tmp.resolve("bom-upload.json"),
+                "\uFEFF{\"upload\":" + validUploadJson + "}", StandardCharsets.UTF_8);
+        TestUploadClient.Staging parsedBom = TestStagingFile.read(bomTopUpload.toString(), json);
+        assertThat(parsedBom.ingestId()).isEqualTo(VALID_ID);
+        assertThat(parsedBom.size()).isEqualTo(42L);
+        assertThat(parsedBom.transferUrl()).isEqualTo("http://127.0.0.1:8080");
+
+        // Direct flat root object (with non-object upload and non-object data fields ignored).
+        Path flatRoot = Files.writeString(tmp.resolve("flat.json"),
+                "{\"upload\":\"ignored\",\"data\":\"ignored\",\"ingest_id\":\"" + VALID_ID
+                        + "\",\"sha256\":\"" + VALID_SHA + "\",\"ticket\":\"" + VALID_TICKET + "\",\"size\":7}",
+                StandardCharsets.UTF_8);
+        assertThat(TestStagingFile.read(flatRoot.toString(), json).size()).isEqualTo(7L);
+
+        // data is object but data.upload is non-object -> falls back to root (which misses fields -> invalid).
+        Path badNestedUpload = Files.writeString(tmp.resolve("bad-nested.json"),
+                "{\"data\":{\"upload\":\"nope\"}}", StandardCharsets.UTF_8);
+        assertThatThrownBy(() -> TestStagingFile.read(badNestedUpload.toString(), json))
+                .isInstanceOf(UsageException.class);
+
+        // Field-level rejections: non-string ingest_id, bad UUID, null/bad sha256, oversized/malformed ticket, bad sizes.
+        List<String> invalidPayloads = List.of(
+                "{\"ingest_id\":123,\"sha256\":\"" + VALID_SHA + "\",\"ticket\":\"" + VALID_TICKET + "\",\"size\":10}",
+                "{\"ingest_id\":\"not-a-uuid\",\"sha256\":\"" + VALID_SHA + "\",\"ticket\":\"" + VALID_TICKET + "\",\"size\":10}",
+                "{\"ingest_id\":\"" + VALID_ID + "\",\"ticket\":\"" + VALID_TICKET + "\",\"size\":10}",
+                "{\"ingest_id\":\"" + VALID_ID + "\",\"sha256\":\"short\",\"ticket\":\"" + VALID_TICKET + "\",\"size\":10}",
+                "{\"ingest_id\":\"" + VALID_ID + "\",\"sha256\":\"" + VALID_SHA + "\",\"ticket\":\"no-dot-here\",\"size\":10}",
+                "{\"ingest_id\":\"" + VALID_ID + "\",\"sha256\":\"" + VALID_SHA + "\",\"ticket\":\"" + "a".repeat(2040) + ".bbbbbbbbbb\",\"size\":10}",
+                "{\"ingest_id\":\"" + VALID_ID + "\",\"sha256\":\"" + VALID_SHA + "\",\"ticket\":\"" + VALID_TICKET + "\"}",
+                "{\"ingest_id\":\"" + VALID_ID + "\",\"sha256\":\"" + VALID_SHA + "\",\"ticket\":\"" + VALID_TICKET + "\",\"size\":\"ten\"}",
+                "{\"ingest_id\":\"" + VALID_ID + "\",\"sha256\":\"" + VALID_SHA + "\",\"ticket\":\"" + VALID_TICKET + "\",\"size\":0}");
+        int idx = 0;
+        for (String body : invalidPayloads) {
+            Path p = Files.writeString(tmp.resolve("inv-" + (idx++) + ".json"), body, StandardCharsets.UTF_8);
+            assertThatThrownBy(() -> TestStagingFile.read(p.toString(), json))
+                    .as("payload: %s", body)
+                    .isInstanceOfSatisfying(UsageException.class,
+                            e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_STAGING_INVALID));
+        }
+    }
+
+    @Test
+    void testFileSetHandlesSingleMissingWildcardsInvalidGlobsAndRecursivePatterns() throws Exception {
+        Path sub = Files.createDirectories(tmp.resolve("sub/deep"));
+        Path f1 = Files.writeString(tmp.resolve("a1.xml"), "<testsuite/>", StandardCharsets.UTF_8);
+        Path f2 = Files.writeString(sub.resolve("b2.xml"), "<testsuite/>", StandardCharsets.UTF_8);
+
+        String base = tmp.toString();
+        assertThat(TestFileSet.expand(List.of(base + "/a?.xml"))).containsExactly(f1);
+        assertThat(TestFileSet.expand(List.of(base + "/[ab]1.xml"))).containsExactly(f1);
+        assertThat(TestFileSet.expand(List.of(base + "/{a1,c1}.xml"))).containsExactly(f1);
+        assertThat(TestFileSet.expand(List.of(base + "/**/*.xml"))).containsExactly(f2);
+        assertThat(TestFileSet.expand(List.of(base + "/**.xml"))).containsExactly(f1, f2);
+
+        // Missing regular file and directory rejected as TESTS_NO_FILES.
+        assertThatThrownBy(() -> TestFileSet.expand(List.of(tmp.resolve("missing.xml").toString())))
+                .isInstanceOfSatisfying(UsageException.class,
+                        e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_NO_FILES));
+        assertThatThrownBy(() -> TestFileSet.expand(List.of(base)))
+                .isInstanceOfSatisfying(UsageException.class,
+                        e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_NO_FILES));
+
+        // Invalid glob syntax, invalid path (NUL), and relative non-matching glob with empty base.
+        assertThatThrownBy(() -> TestFileSet.expand(List.of(base + "/[unclosed")))
+                .isInstanceOfSatisfying(UsageException.class,
+                        e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_NO_FILES));
+        assertThatThrownBy(() -> TestFileSet.expand(List.of("bad\0path.xml")))
+                .isInstanceOfSatisfying(UsageException.class,
+                        e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_NO_FILES));
+        assertThatThrownBy(() -> TestFileSet.expand(List.of("*.veridger-nonexistent-glob-xyz")))
+                .isInstanceOfSatisfying(UsageException.class,
+                        e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_NO_FILES));
+    }
+
+    @Test
+    void testsConvertCommandRefusesUnreadableInvalidTargetsAndUnwritableOutput() throws Exception {
+        CliMessages messages = cliMessages();
+        XmlCaseMerger merger = new XmlCaseMerger();
+        assertThatThrownBy(() -> TestsConvertCommand.read(tmp.resolve("missing.xml"), merger, messages))
+                .isInstanceOfSatisfying(FailureException.class,
+                        e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_FILE_INVALID));
+
+        assertThatThrownBy(() -> TestsConvertCommand.target("bad\0out.ndjson"))
+                .isInstanceOfSatisfying(UsageException.class,
+                        e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_INVALID));
+        assertThatThrownBy(() -> TestsConvertCommand.target(tmp.toAbsolutePath().getRoot().toString()))
+                .isInstanceOfSatisfying(UsageException.class,
+                        e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_INVALID));
+        assertThatThrownBy(() -> TestsConvertCommand.target(tmp.resolve("no-such-dir/out.ndjson").toString()))
+                .isInstanceOfSatisfying(UsageException.class,
+                        e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_INVALID));
+
+        // Write into a non-existent directory raises TESTS_OUT_FAILED.
+        assertThatThrownBy(() -> TestsConvertCommand.write(tmp.resolve("no-such-dir/out.ndjson"), List.of()))
+                .isInstanceOfSatisfying(FailureException.class,
+                        e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_OUT_FAILED));
+    }
+
+    @Test
+    void testsUploadSyncAndStatusRejectInvalidOperandsOptionsAndManifestContent(Cli cli) throws Exception {
+        Path xml = Files.writeString(tmp.resolve("TEST-one.xml"),
+                "<testsuite name=\"acme.OneTest\"><testcase classname=\"acme.OneTest\" name=\"adds\"/></testsuite>",
+                StandardCharsets.UTF_8);
+        Path emptyXml = Files.writeString(tmp.resolve("TEST-empty.xml"),
+                "<testsuite name=\"acme.Empty\"/>", StandardCharsets.UTF_8);
+        Path manifestWithResult = Files.writeString(tmp.resolve("res-as-manifest.ndjson"),
+                HEADER + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"a.b\",\"outcome\":\"PASS\"}\n",
+                StandardCharsets.UTF_8);
+        Path emptyManifest = Files.writeString(tmp.resolve("empty-manifest.ndjson"), HEADER, StandardCharsets.UTF_8);
+
+        // tests-upload non-CI operand errors: missing mode, send with 0 files, send with 2 files.
+        assertThat(cli.run(tmp.resolve("s1"), null, new RecordingOutput(), "tests-upload").code())
+                .contains(ErrorCode.MISSING_ARGUMENT);
+        assertThat(cli.run(tmp.resolve("s2"), null, new RecordingOutput(), "tests-upload", "send", "--staging=x").code())
+                .contains(ErrorCode.MISSING_ARGUMENT);
+        assertThat(cli.run(tmp.resolve("s3"), null, new RecordingOutput(), "tests-upload", "send",
+                xml.toString(), emptyXml.toString(), "--staging=x").code())
+                .contains(ErrorCode.TOO_MANY_ARGUMENTS);
+
+        // tests-upload plan with single XML + --out merges to --out; empty XML merge fails with NO_RESULTS.
+        Path mergedSingle = tmp.resolve("merged-single.ndjson");
+        assertThat(cli.run(tmp.resolve("s4"), null, new RecordingOutput(), "tests-upload", "plan",
+                xml.toString(), "--out=" + mergedSingle).exitCode()).isZero();
+        assertThat(mergedSingle).exists();
+        assertThat(cli.run(tmp.resolve("s5"), null, new RecordingOutput(), "tests-upload", "plan",
+                emptyXml.toString(), "--out=" + tmp.resolve("empty-out.ndjson")).code())
+                .contains(ErrorCode.TESTS_FILE_INVALID);
+
+        // tests-upload --ci validation errors: --sync + (--run-key | --environment | --out),
+        // --sync with XML (WRONG_FORMAT), --sync with result line (NOT_MANIFEST), --sync with empty header (NO_CASES),
+        // --sync with missing file (UNREADABLE), and --ci single file with --out.
+        try (TransferTestServer server = TransferTestServer.start(req -> Reply.json(401, "{\"code\":\"DENIED\"}"))) {
+            String url = "--url=" + server.url();
+            for (String conflictingOpt : List.of("--run-key=rk", "--environment=ci", "--out=" + tmp.resolve("o.ndjson"))) {
+                Outcome badSync = cli.withEnvironment(Map.of("VERIDGER_CI_TOKEN", "vdu_tok"))
+                        .run(tmp.resolve("s-sync"), null, new RecordingOutput(),
+                                "tests-upload", "--ci", "--sync", xml.toString(), "--project=demo", conflictingOpt, url,
+                                "--operation-key=sync-run-1");
+                assertThat(badSync.exitCode()).isEqualTo(ExitStatus.USAGE.code());
+                assertThat(badSync.code()).contains(ErrorCode.INVALID_OPTION_VALUE);
+            }
+            Map<Path, String> expectedProblems = Map.of(
+                    xml, "the file is not written in the format that was declared for it",
+                    manifestWithResult, "a line of a manifest is a result, not a test case",
+                    emptyManifest, "the manifest holds no test case",
+                    tmp.resolve("does-not-exist.ndjson"), "the file cannot be read");
+            for (Map.Entry<Path, String> entry : expectedProblems.entrySet()) {
+                Outcome bad = cli.withEnvironment(Map.of("VERIDGER_CI_TOKEN", "vdu_tok"))
+                        .run(tmp.resolve("s-badm"), null, new RecordingOutput(),
+                                "tests-upload", "--ci", "--sync", entry.getKey().toString(), "--project=demo", url,
+                                "--operation-key=sync-run-2");
+                assertThat(bad.code()).contains(ErrorCode.TESTS_FILE_INVALID);
+                assertThat(bad.refusal().orElseThrow().arguments()).contains(entry.getValue());
+            }
+
+            // --ci with single XML and explicit --out merges to --out before upload attempt (401 -> ATTACHMENTS_TRANSFER_FAILED).
+            Path ciOut = tmp.resolve("ci-out.ndjson");
+            Outcome ciWithOut = cli.withEnvironment(Map.of("VERIDGER_CI_TOKEN", "vdu_tok"))
+                    .run(tmp.resolve("s-out"), null, new RecordingOutput(),
+                            "tests-upload", "--ci", xml.toString(), "--project=demo", "--out=" + ciOut, url,
+                            "--operation-key=ci-run-1");
+            assertThat(ciOut).exists();
+            assertThat(ciWithOut.code()).contains(ErrorCode.ATTACHMENTS_TRANSFER_REFUSED);
+        }
+
+        // tests-sync operand/option/unreadable boundaries.
+        assertThat(cli.run(tmp.resolve("sy1"), null, new RecordingOutput(), "tests-sync").code())
+                .contains(ErrorCode.MISSING_ARGUMENT);
+        assertThat(cli.run(tmp.resolve("sy2"), null, new RecordingOutput(), "tests-sync", "plan").code())
+                .contains(ErrorCode.MISSING_ARGUMENT);
+        assertThat(cli.run(tmp.resolve("sy3"), null, new RecordingOutput(), "tests-sync", "plan",
+                xml.toString(), emptyXml.toString()).code())
+                .contains(ErrorCode.TOO_MANY_ARGUMENTS);
+        assertThat(cli.run(tmp.resolve("sy4"), null, new RecordingOutput(), "tests-sync", "plan",
+                xml.toString(), "--url=http://127.0.0.1:8080").code())
+                .contains(ErrorCode.INVALID_OPTION_VALUE);
+        assertThat(cli.run(tmp.resolve("sy5"), null, new RecordingOutput(), "tests-sync", "plan",
+                tmp.resolve("missing.ndjson").toString()).code())
+                .contains(ErrorCode.TESTS_FILE_INVALID);
+
+        // tests-status rejects extra positional operands.
+        assertThat(cli.run(tmp.resolve("st1"), null, new RecordingOutput(), "tests-status", "unexpected").code())
+                .contains(ErrorCode.TOO_MANY_ARGUMENTS);
+    }
+}

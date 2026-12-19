@@ -3,6 +3,7 @@
 package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.DetailScreens;
 import org.veridger.application.admin.DetailScreens.StatusForm;
 import org.veridger.application.admin.ListScreens;
@@ -22,8 +23,8 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class IssuesController {
 
     /** The filters and the paging position of the list, as the query string carries them. */
-    public record IssueFilter(String project, String status, String severity, String category, String attention,
-            String owner, String taskId, String milestone, Integer limit, String cursor, String back) {
+    public record IssueFilter(@Nullable String project, @Nullable String status, @Nullable String severity, @Nullable String category, @Nullable String attention,
+            @Nullable String owner, @Nullable String taskId, @Nullable String milestone, @Nullable Integer limit, @Nullable String cursor, @Nullable String back) {
 
         /** The narrowing and the page the screen is asked for. */
         ListScreens.IssueRequest request() {

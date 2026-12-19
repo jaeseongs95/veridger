@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.Scope;
 
@@ -53,12 +54,8 @@ public final class SessionAccessView {
     }
 
     /** Active scopes held by one session on one project, ready for the matrix and for the scope editor. */
-    public record ProjectGrantRow(String project, Set<String> scopes, Instant expiresAt, boolean mixedExpiry,
-            String note) {
-
-        public boolean hasScope(String token) {
-            return scopes.contains(token);
-        }
+    public record ProjectGrantRow(String project, Set<String> scopes, @Nullable Instant expiresAt, boolean mixedExpiry,
+            @Nullable String note) {
 
         public String expiresAtIso() {
             return expiresAt == null ? "" : expiresAt.toString();

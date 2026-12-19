@@ -6,10 +6,9 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaMethod;
-import com.tngtech.archunit.core.importer.ClassFileImporter;
-import com.tngtech.archunit.core.importer.ImportOption;
 import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Method;
@@ -37,6 +36,7 @@ import org.veridger.mcp.tool.ToolAdapter;
 import org.veridger.testing.SourceRules;
 import org.springframework.context.MessageSource;
 import org.springframework.context.annotation.Bean;
+import org.veridger.testing.ArchitectureRules;
 
 /**
  * Rows of the architecture section that need the classes and the build scripts of every module together: the exceptions (ARC-014,
@@ -45,9 +45,7 @@ import org.springframework.context.annotation.Bean;
  */
 class ModuleRowsTest {
 
-    private static final JavaClasses ALL_MAIN = new ClassFileImporter()
-            .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
-            .importPackages("org.veridger");
+    private static final JavaClasses ALL_MAIN = ArchitectureRules.productionClasses("org.veridger");
 
     private static final String MCP_TOOL = "org.springframework.ai.mcp.annotation.McpTool";
 
@@ -145,7 +143,7 @@ class ModuleRowsTest {
         for (Class<?> type : ALL_MAIN.stream().filter(candidate -> candidate.getPackageName().startsWith("org.veridger.mcp"))
                 .filter(candidate -> candidate.getDirectDependenciesFromSelf().stream()
                         .anyMatch(dependency -> dependency.getTargetClass().isEquivalentTo(CommonCode.class)))
-                .map(candidate -> candidate.reflect()).toList()) {
+                .map(JavaClass::reflect).toList()) {
             for (Method method : type.getDeclaredMethods()) {
                 for (Parameter parameter : method.getParameters()) {
                     CommonCode code = parameter.getAnnotation(CommonCode.class);
@@ -179,19 +177,24 @@ class ModuleRowsTest {
     // ---- ARC-028: the build ----
 
     @Test
-    @DisplayName("ARC-028: the one subprojects block of the root script sets the Java 25 toolchain and -Werror for every module; no module script changes the toolchain or switches -Werror off for its own code")
+    @DisplayName("ARC-028: the one module convention plugin of build-logic sets the Java 25 toolchain and -Werror for every module; no module script changes the toolchain or switches -Werror off for its own code")
     void arc028_javaTwentyFiveAndWerrorOnEveryModule() throws IOException {
         Path root = BuildScriptRulesTest.repoRoot();
-        String script = Files.readString(root.resolve("build.gradle.kts"));
-        int block = script.indexOf("\nsubprojects {");
-        assertThat(block).isPositive();
-        assertThat(script.indexOf("JavaLanguageVersion.of(25)")).isGreaterThan(block);
-        assertThat(script.indexOf("options.release = 25")).isGreaterThan(block);
-        assertThat(script.indexOf("\"-Werror\"")).isGreaterThan(block);
+        String convention = Files.readString(root.resolve("build-logic/src/main/java/org/veridger/gradle/JavaModulePlugin.java"));
+        assertThat(convention).contains("JavaLanguageVersion.of(25)", "getRelease().set(25)", "\"-Werror\"");
+        assertThat(Files.readString(root.resolve("build-logic/src/main/java/org/veridger/gradle/DatabaseTestsPlugin.java")))
+                .contains("getPluginManager().apply(JavaModulePlugin.class)");
+        for (String module : Files.readAllLines(root.resolve("settings.gradle.kts")).stream()
+                .flatMap(line -> java.util.regex.Pattern.compile("\"(ledger-[a-z0-9-]+)\"").matcher(line).results())
+                .map(match -> match.group(1)).toList()) {
+            assertThat(Files.readString(root.resolve(module).resolve("build.gradle.kts"))).as(module)
+                    .containsAnyOf("id(\"veridger.java-module\")", "id(\"veridger.database-tests\")");
+        }
 
         List<String> problems = new ArrayList<>();
         try (Stream<Path> modules = Files.list(root)) {
-            for (Path module : modules.filter(Files::isDirectory).sorted().toList()) {
+            for (Path module : modules.filter(Files::isDirectory).filter(dir -> dir.getFileName().toString().startsWith("ledger-"))
+                    .sorted().toList()) {
                 Path file = module.resolve("build.gradle.kts");
                 if (!Files.isRegularFile(file)) {
                     continue;
@@ -293,7 +296,7 @@ class ModuleRowsTest {
         assertThat(Stream.of(Client.values()).map(Client::argument).toList())
                 .containsExactly("claude", "codex", "antigravity");
         Set<String> clientNames = Set.of("claude", "codex", "antigravity", "gemini");
-        List<String> perClientPackages = ALL_MAIN.stream().map(type -> type.getPackageName())
+        List<String> perClientPackages = ALL_MAIN.stream().map(JavaClass::getPackageName)
                 .filter(name -> "org.veridger.hook".equals(name) || name.startsWith("org.veridger.hook."))
                 .filter(name -> clientNames.contains(name.substring(name.lastIndexOf('.') + 1))).distinct().toList();
         assertThat(perClientPackages).as("a package of code for one client").isEmpty();

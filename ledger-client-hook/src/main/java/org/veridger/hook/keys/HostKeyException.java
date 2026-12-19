@@ -2,12 +2,16 @@
 
 package org.veridger.hook.keys;
 
+import java.io.Serial;
+import org.jspecify.annotations.Nullable;
+
 /**
  * The host key of this PC cannot be used. The reason says which check failed; the message is the reason name and never
  * carries key material or a file name.
  */
 public final class HostKeyException extends RuntimeException {
 
+    @Serial
     private static final long serialVersionUID = 1L;
 
     /** Which check failed. */
@@ -34,7 +38,7 @@ public final class HostKeyException extends RuntimeException {
 
     private final Reason reason;
 
-    public HostKeyException(Reason reason, Throwable cause) {
+    public HostKeyException(Reason reason, @Nullable Throwable cause) {
         super(reason.name(), cause);
         this.reason = reason;
     }

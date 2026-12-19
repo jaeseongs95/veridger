@@ -219,7 +219,7 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
         List<AdrId> supersedes = supersedes(c, id);
         AdrId supersededBy = c.supersededBy() == null || c.supersededBy().isBlank() ? null
                 : AdrId.of(c.supersededBy());
-        if ((supersededBy != null) != (status == AdrStatus.SUPERSEDED)) {
+        if ((supersededBy == null) == (status == AdrStatus.SUPERSEDED)) {
             throw ValidationException.invalid("superseded_by", ValidationReason.SET_EXACTLY_WHEN_STATUS_IS,
                     AdrStatus.SUPERSEDED.name());
         }
@@ -311,14 +311,14 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
         Project project = rows.project(in.project());
         ctx.pinProject(rows, project.id());
         authorize(ctx, project.id(), in);
-        AdrId id;
-        do {
-            id = AdrId.of(project.code(), ids.nextAdrNo(project.code()));
-        } while (adrs.findById(id).isPresent());
+        AdrId id = AdrId.of(project.code(), ids.nextAdrNo(project.code()));
         Adr row = new Adr(id, project.id(), in.title(), AdrStatus.PROPOSED, in.context().value(),
                 in.decision().value(), in.alternatives().value(), in.consequences().value(), null, null,
                 in.owner().value(), in.originRef().value(), 1, now, now, ctx.author().value());
-        adrs.insert(row);
+        IssuedIds.insert(() -> {
+            adrs.insert(row);
+            return row;
+        }, HistoryEntity.ADR, project.code(), id.value());
         ChangeSet changes = ChangeSet.empty().with("title", null, row.title())
                 .withIfChanged("context", null, row.context()).withIfChanged("decision", null, row.decision())
                 .withIfChanged("alternatives", null, row.alternatives())

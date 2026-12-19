@@ -7,9 +7,10 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.tngtech.archunit.core.domain.JavaAccess;
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
-import com.tngtech.archunit.core.importer.ClassFileImporter;
-import com.tngtech.archunit.core.importer.ImportOption;
+import com.tngtech.archunit.core.domain.properties.HasName;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.nio.file.Files;
@@ -19,24 +20,23 @@ import java.nio.file.attribute.UserPrincipal;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.Executors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.stereotype.Component;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.veridger.cli.database.LedgerRefusals;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.testing.ArchitectureRules;
 import org.veridger.testing.SourceRules;
-import org.springframework.stereotype.Component;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Cross-module architecture, exception-seal, component, and boundary rules consolidated in {@code ledger-arch-checks}.
  */
 class BoundariesAndExceptionsTest {
 
-    private static final JavaClasses ALL_MAIN = new ClassFileImporter()
-            .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
-            .importPackages("org.veridger");
+    private static final JavaClasses ALL_MAIN = ArchitectureRules.productionClasses("org.veridger");
 
     @Test
     @DisplayName("LedgerException hierarchy is closed and sealed")
@@ -84,36 +84,46 @@ class BoundariesAndExceptionsTest {
     }
 
     @Test
-    @DisplayName("Core, domain, database, application, and hook-client modules stay free of reverse downstream dependencies")
+    @DisplayName("Core, domain, database, application, web and hook-client modules stay free of reverse downstream dependencies")
     void pureModulesDependOnNoDownstreamOrSpring() {
         noClasses().that().resideInAnyPackage("org.veridger.attestation..", "org.veridger.files..")
                 .should().dependOnClassesThat().resideInAnyPackage(
                         "org.springframework..", "org.veridger.domain..", "org.veridger.database..",
-                        "org.veridger.application..", "org.veridger.mcp..", "org.veridger.admin..", "org.veridger.cli..",
-                        "org.veridger.seed..", "org.veridger.hookclient..", "org.veridger.hook..", "org.veridger.migrate1x..")
+                        "org.veridger.application..", "org.veridger.web..", "org.veridger.mcp..", "org.veridger.admin..",
+                        "org.veridger.cli..", "org.veridger.seed..", "org.veridger.hookclient..", "org.veridger.hook..",
+                        "org.veridger.migrate1x..")
                 .check(ALL_MAIN);
         noClasses().that().resideInAPackage("org.veridger.domain..")
                 .should().dependOnClassesThat().resideInAnyPackage(
                         "org.springframework.jdbc..", "org.springframework.transaction..", "org.springframework.web..",
-                        "org.veridger.database..", "org.veridger.application..",
+                        "org.veridger.database..", "org.veridger.application..", "org.veridger.web..",
                         "org.veridger.mcp..", "org.veridger.admin..", "org.veridger.cli..",
                         "org.veridger.seed..", "org.veridger.hookclient..", "org.veridger.hook..", "org.veridger.migrate1x..")
                 .check(ALL_MAIN);
         noClasses().that().resideInAPackage("org.veridger.database..")
                 .should().dependOnClassesThat().resideInAnyPackage(
-                        "org.veridger.application..", "org.veridger.mcp..", "org.veridger.admin..", "org.veridger.cli..",
-                        "org.veridger.seed..", "org.veridger.hookclient..", "org.veridger.hook..", "org.veridger.migrate1x..")
+                        "org.veridger.application..", "org.veridger.web..", "org.veridger.mcp..", "org.veridger.admin..",
+                        "org.veridger.cli..", "org.veridger.seed..", "org.veridger.hookclient..", "org.veridger.hook..",
+                        "org.veridger.migrate1x..")
                 .check(ALL_MAIN);
         noClasses().that().resideInAPackage("org.veridger.application..")
                 .should().dependOnClassesThat().resideInAnyPackage(
-                        "org.veridger.mcp..", "org.veridger.admin..", "org.veridger.cli..",
+                        "org.veridger.web..", "org.veridger.mcp..", "org.veridger.admin..", "org.veridger.cli..",
                         "org.veridger.seed..", "org.veridger.hookclient..", "org.veridger.hook..", "org.veridger.migrate1x..")
                 .check(ALL_MAIN);
         noClasses().that().resideInAPackage("org.veridger.hookclient..")
                 .should().dependOnClassesThat().resideInAnyPackage(
                         "org.springframework..", "org.veridger.database..", "org.veridger.application..",
-                        "org.veridger.mcp..", "org.veridger.admin..", "org.veridger.cli..",
+                        "org.veridger.web..", "org.veridger.mcp..", "org.veridger.admin..", "org.veridger.cli..",
                         "org.veridger.seed..", "org.veridger.hook..", "org.veridger.migrate1x..")
+                .check(ALL_MAIN);
+        // the request body limit of the two servers needs no module of the product: it sits beside the application, not on it
+        assertThat(ALL_MAIN.contain("org.veridger.web.BoundedBodyFilter")).as("the rule is not vacuous").isTrue();
+        noClasses().that().resideInAPackage("org.veridger.web..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "org.veridger.domain..", "org.veridger.attestation..", "org.veridger.files..", "org.veridger.database..",
+                        "org.veridger.application..", "org.veridger.mcp..", "org.veridger.admin..", "org.veridger.cli..",
+                        "org.veridger.seed..", "org.veridger.hookclient..", "org.veridger.hook..", "org.veridger.migrate1x..")
                 .check(ALL_MAIN);
     }
 
@@ -125,9 +135,34 @@ class BoundariesAndExceptionsTest {
                 .orShould().callMethod(Files.class, "setPosixFilePermissions", Path.class, Set.class);
         rule.check(ALL_MAIN);
 
-        JavaClasses fixture = new ClassFileImporter().importClasses(UnsafeFileMutatorSample.class);
+        JavaClasses fixture = ArchitectureRules.classesOf(UnsafeFileMutatorSample.class);
         String report = String.join("\n", rule.evaluate(fixture).getFailureReport().getDetails());
         assertThat(report).contains("setOwner", "setPosixFilePermissions");
+    }
+
+    @Test
+    @DisplayName("No production class makes a platform thread or a pool of them: work runs on virtual threads or on an executor of Spring")
+    void noPlatformThreadsAreMade() {
+        var rule = noClasses()
+                .should().callConstructorWhere(JavaAccess.Predicates.targetOwner(JavaClass.Predicates.assignableTo(Thread.class)))
+                .orShould().callMethod(Thread.class, "ofPlatform")
+                .orShould().callMethodWhere(JavaAccess.Predicates.targetOwner(JavaClass.Predicates.equivalentTo(Executors.class))
+                        .and(JavaAccess.Predicates.target(HasName.Predicates.nameMatching(
+                                "new(SingleThread|FixedThread|CachedThread|ScheduledThread|SingleThreadScheduled|WorkStealing).*")))
+                        .as("an Executors factory of platform threads"));
+        rule.check(ALL_MAIN);
+
+        JavaClasses fixture = ArchitectureRules.classesOf(PlatformThreadSample.class);
+        String report = String.join("\n", rule.evaluate(fixture).getFailureReport().getDetails());
+        assertThat(report).contains("Thread.<init>", "newSingleThreadExecutor", "ofPlatform");
+    }
+
+    private static final class PlatformThreadSample {
+        void threads() {
+            new Thread(() -> { }).start();
+            Executors.newSingleThreadExecutor().close();
+            Thread.ofPlatform().start(() -> { });
+        }
     }
 
     private static final class UnsafeFileMutatorSample {
@@ -173,6 +208,11 @@ class BoundariesAndExceptionsTest {
                     .sorted().toList()) {
                 Path mainJava = module.resolve("src").resolve("main").resolve("java");
                 Path testJava = module.resolve("src").resolve("test").resolve("java");
+                if (module.getFileName().toString().equals("ledger-test-platform")) {
+                    // the main code of the test platform is the rule library: it names the forbidden detections as data
+                    problems.addAll(SourceRules.operatingSystemDetection(testJava));
+                    continue;
+                }
                 problems.addAll(SourceRules.operatingSystemDetection(mainJava, testJava));
             }
         }

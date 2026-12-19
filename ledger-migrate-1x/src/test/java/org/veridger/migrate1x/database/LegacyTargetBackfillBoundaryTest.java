@@ -12,7 +12,9 @@ import java.util.List;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.database.repository.SqlBuilder;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 
@@ -30,7 +32,8 @@ class LegacyTargetBackfillBoundaryTest {
         when(jdbc.sql(anyString())).thenReturn(stmt);
         when(stmt.query(String.class)).thenReturn(mapped);
 
-        LegacyTargetRepository repo = new LegacyTargetRepository(jdbc, mock(DataSource.class));
+        LegacyTargetRepository repo = new LegacyTargetRepository(jdbc, mock(JdbcTemplate.class), mock(DataSource.class),
+                mock(SqlBuilder.class));
 
         // 1. All three clean -> no exception
         when(mapped.list()).thenReturn(List.of()).thenReturn(List.of()).thenReturn(List.of());

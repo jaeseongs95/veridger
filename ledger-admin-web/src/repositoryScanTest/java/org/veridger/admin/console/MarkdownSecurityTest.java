@@ -1,0 +1,292 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.admin.console;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+/**
+ * Security and rendering contract tests for {@link SafeMarkdown} plus static template audit ensuring every
+ * {@code th:utext} usage across all admin templates routes exclusively through {@code markdown.render(...)}.
+ */
+class MarkdownSecurityTest {
+
+    private static final Path TEMPLATES_DIR = Path.of("src", "main", "resources", "templates");
+    private static final Pattern TH_UTEXT = Pattern.compile("th:utext=\"([^\"]+)\"");
+    private static final Pattern SAFE_MARKDOWN_EXPR = Pattern.compile(
+            "^\\$\\{markdown\\.render\\([A-Za-z0-9_.()]+\\)}$");
+    private static final Pattern LIVE_UNSAFE_ATTR = Pattern.compile(
+            "<[^>]*(?:onerror|onload|style)\\s*=", Pattern.CASE_INSENSITIVE);
+
+    private final SafeMarkdown markdown = new SafeMarkdown();
+
+    @Test
+    @DisplayName("Null and blank text render to empty string")
+    void nullAndBlankRenderEmpty() {
+        assertThat(markdown.render(null)).isEmpty();
+        assertThat(markdown.render("")).isEmpty();
+        assertThat(markdown.render("   \n\t  ")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Single newline becomes <br /> (softbreak) and blank lines separate paragraphs")
+    void lineBreaksAndParagraphs() {
+        String html = markdown.render("First line\nSecond line\n\nSecond paragraph");
+        assertThat(html).contains("<p>First line<br />");
+        assertThat(html).contains("Second line</p>");
+        assertThat(html).contains("<p>Second paragraph</p>");
+    }
+
+    @Test
+    @DisplayName("Headings shift down by 2 levels (# -> h3, ## -> h4, ### -> h5, ####..###### -> h6)")
+    void headingsAreShiftedIntoCardHierarchy() {
+        String html = markdown.render("# H1\n\n## H2\n\n### H3\n\n#### H4\n\n##### H5\n\n###### H6");
+        assertThat(html).contains("<h3>H1</h3>", "<h4>H2</h4>", "<h5>H3</h5>", "<h6>H4</h6>",
+                "<h6>H5</h6>", "<h6>H6</h6>");
+        assertThat(html).doesNotContain("<h1", "<h2");
+    }
+
+    @Test
+    @DisplayName("GFM tables wrap in .md-table-wrap and convert alignment style to CSS classes without inline style")
+    void gfmTablesUseClassesWithoutInlineStyles() {
+        String md = """
+                | Left | Center | Right |
+                | :--- | :---: | ---: |
+                | a | b | c |
+                """;
+        String html = markdown.render(md);
+        assertThat(html).contains("<div class=\"md-table-wrap\"><table>", "</table></div>");
+        assertThat(html).contains("class=\"md-align-left\"", "class=\"md-align-center\"", "class=\"md-align-right\"");
+        assertThat(html).doesNotContain("style=", "align=");
+    }
+
+    @Test
+    @DisplayName("GFM strikethrough, task lists, lists, blockquote, and fenced code blocks render cleanly")
+    void gfmExtensionsRenderCleanly() {
+        String md = """
+                ~~old~~ **bold** *italic* `code`
+
+                - [x] Done item
+                - [ ] Todo item
+
+                > Quoted note
+
+                ```java
+                int x = 1 < 2 ? 1 : 0;
+                ```
+                """;
+        String html = markdown.render(md);
+        assertThat(html).contains("<del>old</del>", "<strong>bold</strong>", "<em>italic</em>", "<code>code</code>");
+        assertThat(html).contains("type=\"checkbox\"", "disabled=\"\"", "aria-label=\"Done item\"",
+                "aria-label=\"Todo item\"");
+        assertThat(html).contains("<blockquote>");
+        assertThat(html).contains("<pre><code", "1 &lt; 2");
+        assertThat(html).doesNotContain("style=");
+        // Task list items with only an empty image/code still receive accessible fallback labels
+        String emptyTasks = markdown.render("- [x] ![](https://example.test/a.png)\n- [ ] ![](https://example.test/b.png)");
+        assertThat(emptyTasks).contains("aria-label=\"Completed task\"", "aria-label=\"Open task\"");
+        assertThat(emptyTasks).doesNotContain("style=");
+        // Single tilde Korean range notation must never be mistaken for GFM strikethrough
+        String koreanRanges = markdown.render("WS-1~WS-6 범위 작업 및 잔여 8건(ITEM13~15)과 ~~취소선~~ 확인");
+        assertThat(koreanRanges).contains("WS-1~WS-6").contains("ITEM13~15").contains("<del>취소선</del>");
+        assertThat(koreanRanges).doesNotContain("<del>WS-6");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "<script>alert(1)</script>",
+        "<img src=x onerror=alert(1)>",
+        "<svg onload=alert(1)></svg>",
+        "<iframe src=\"https://evil.example\"></iframe>",
+        "<a href=\"javascript:alert(1)\">click</a>",
+        "<div style=\"position:fixed;inset:0\">overlay</div>"
+    })
+    @DisplayName("Raw HTML tags and XSS payloads are escaped and never emitted as live markup")
+    void rawHtmlIsEscaped(String payload) {
+        String html = markdown.render(payload);
+        assertThat(html).doesNotContain("<script", "<img", "<svg", "<iframe", "<div", "<a ");
+        assertThat(LIVE_UNSAFE_ATTR.matcher(html).find()).isFalse();
+        assertThat(html).contains("&lt;");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "[bad](javascript:alert(1))",
+        "[bad](JAVASCRIPT:alert(1))",
+        "[bad](java\tscript:alert(1))",
+        "[bad](data:text/html,<script>alert(1)</script>)",
+        "[bad](vbscript:msgbox(1))",
+        "[bad](//evil.example/phish)",
+        "[bad](/\\evil.example/phish)",
+        "[bad](ftp://files.example/a)",
+        "[bad](&#106;avascript:alert(1))",
+        "[bad](&#x6a;avascript:alert(1))",
+        "[bad][ref]\n\n[ref]: javascript:alert(1)"
+    })
+    @DisplayName("Unsafe link protocols, entity-encoded schemes, reference links, and protocol-relative URLs are stripped")
+    void unsafeLinkProtocolsAreStripped(String md) {
+        String html = markdown.render(md);
+        assertThat(html).contains("bad");
+        assertThat(html).doesNotContain("<a ", "href=", "javascript:", "data:", "vbscript:", "ftp:");
+    }
+
+    @Test
+    @DisplayName("Unsafe autolink schemes are stripped to plain text without <a> or href")
+    void unsafeAutolinksAreStrippedToPlainText() {
+        String html = markdown.render("<javascript:alert(1)> and <data:text/html,hi>");
+        assertThat(html).doesNotContain("<a ", "href=");
+    }
+
+    @Test
+    @DisplayName("Link href and title attributes escape quotes and angle brackets to prevent attribute injection")
+    void linkTitleAndHrefAttributesAreEscaped() {
+        String html = markdown.render("[docs](https://example.org/docs?a=1&b=2 \"say \\\"hi\\\" & <script>\")");
+        assertThat(html).contains("href=\"https://example.org/docs?a=1&amp;b=2\"");
+        assertThat(html).contains("title=\"say &quot;hi&quot; &amp; &lt;script&gt;\"");
+        assertThat(html).doesNotContain("<script>", "onmouseover=");
+    }
+
+    @Test
+    @DisplayName("Allowed http/https links receive rel=\"noopener noreferrer\" and preserve optional title; bare or control-char URLs are rejected")
+    void safeLinksRenderWithNoopener() {
+        String html = markdown.render("[docs](https://example.org/docs \"API Docs\") and [issue](/issues/P-I-0001) and [http](http://example.org)");
+        assertThat(html).contains("<a href=\"https://example.org/docs\" title=\"API Docs\" rel=\"noopener noreferrer\">docs</a>");
+        assertThat(html).contains("<a href=\"/issues/P-I-0001\">issue</a>");
+        assertThat(html).contains("<a href=\"http://example.org\" rel=\"noopener noreferrer\">http</a>");
+        assertThat(html).doesNotContain("target=");
+
+        assertThat(SafeMarkdown.isAllowedHref(null)).isFalse();
+        assertThat(SafeMarkdown.isAllowedHref("   ")).isFalse();
+        assertThat(SafeMarkdown.isAllowedHref("http://")).isFalse();
+        assertThat(SafeMarkdown.isAllowedHref("https://")).isFalse();
+        assertThat(SafeMarkdown.isAllowedHref("/path\u0007bell")).isFalse();
+        assertThat(SafeMarkdown.isAllowedHref("/path\u007fdel")).isFalse();
+        assertThat(SafeMarkdown.isAllowedHref("/path\\back")).isFalse();
+        assertThat(SafeMarkdown.isAllowedHref("relative/no-slash")).isFalse();
+    }
+
+    @Test
+    @DisplayName("Markdown image syntax never emits <img> tags and falls back to escaped alt or title text")
+    void markdownImagesDoNotEmitImgTags() {
+        String html = markdown.render("![Tracker pixel <script>](https://tracker.example/p.png)");
+        assertThat(html).doesNotContain("<img", "tracker.example", "<script>");
+        assertThat(html).contains("Tracker pixel");
+
+        String nested = markdown.render("![Status `ok` **bold**](https://tracker.example/s.png)");
+        assertThat(nested).doesNotContain("<img", "tracker.example").contains("Status ok bold");
+
+        String titleOnly = markdown.render("![](https://tracker.example/t.png \"Fallback Title\")");
+        assertThat(titleOnly).doesNotContain("<img", "tracker.example").contains("Fallback Title");
+
+        String empty = markdown.render("![](https://tracker.example/e.png)");
+        assertThat(empty).doesNotContain("<img", "tracker.example");
+    }
+
+    @Test
+    @DisplayName("Every th:utext across all admin templates routes exclusively through markdown.render(...)")
+    void everyTemplateUtextUsesSafeMarkdown() throws IOException {
+        List<String> violations = new ArrayList<>();
+        int checked = 0;
+        try (Stream<Path> files = Files.list(TEMPLATES_DIR)) {
+            for (Path file : files.filter(p -> p.toString().endsWith(".html")).sorted().toList()) {
+                String content = Files.readString(file, StandardCharsets.UTF_8);
+                Matcher matcher = TH_UTEXT.matcher(content);
+                while (matcher.find()) {
+                    checked++;
+                    String expr = matcher.group(1).strip();
+                    if (!SAFE_MARKDOWN_EXPR.matcher(expr).matches()) {
+                        violations.add(file.getFileName() + ": th:utext=\"" + expr + "\"");
+                    }
+                }
+            }
+        }
+        assertThat(checked).as("th:utext usages audited across admin templates").isPositive();
+        assertThat(violations).as("th:utext expressions bypassing markdown.render(...)").isEmpty();
+    }
+
+    @Test
+    @DisplayName("Pathological GFM tables never amplify output or throw maxCells parser exceptions")
+    void pathologicalGfmTablesStayBoundedAndNeverThrow() {
+        // 250-column header with 1,500 short rows (~375,000 padded cells in 4 KB input)
+        String header = "|" + "a|".repeat(250);
+        String delim = "|" + "-|".repeat(250);
+        String body = "|x|\n".repeat(1500);
+        String amp4k = header + "\n" + delim + "\n" + body;
+        String html4k = markdown.render(amp4k);
+        assertThat(html4k).isNotEmpty();
+        assertThat(html4k.length()).isLessThanOrEqualTo(SafeMarkdown.outputBudgetFor(amp4k.length()));
+        assertThat(html4k).doesNotContain("<table>");
+
+        // 500-column table over >1,000,000 padded cells (~8 KB input, previously threw IllegalArgumentException)
+        String bigHeader = "|" + "a|".repeat(500);
+        String bigDelim = "|" + "-|".repeat(500);
+        String bigBody = "|x|\n".repeat(2500);
+        String amp8k = bigHeader + "\n" + bigDelim + "\n" + bigBody;
+        String html8k = markdown.render(amp8k);
+        assertThat(html8k).isNotEmpty();
+        assertThat(html8k.length()).isLessThanOrEqualTo(SafeMarkdown.outputBudgetFor(amp8k.length()));
+        assertThat(html8k).doesNotContain("<table>");
+
+        // Blockquote-wrapped pathological table is also caught
+        String quotedAmp = "> " + header + "\n> " + delim + "\n" + "> |x|\n".repeat(20);
+        String htmlQuoted = markdown.render(quotedAmp);
+        assertThat(htmlQuoted).isNotEmpty().doesNotContain("<table>");
+
+        // Oversized input (> MAX_INPUT_CHARS) falls back safely to escaped plain text without raw HTML
+        String huge = "<script>x</script>\n" + "a".repeat(SafeMarkdown.MAX_INPUT_CHARS + 100);
+        String htmlHuge = markdown.render(huge);
+        assertThat(htmlHuge).startsWith("<p>&lt;script&gt;x&lt;/script&gt;<br />").endsWith("…</p>\n");
+        assertThat(htmlHuge).doesNotContain("<script>");
+    }
+
+    @Test
+    @DisplayName("Output expansion budget falls back to escaped plain text when rendered HTML exceeds cap")
+    void outputBudgetFallsBackToEscapedPlainText() {
+        // 5,000 task-list items (~40 KB input) expand to ~290 KB HTML (> MAX_OUTPUT_CHARS 128 KB), triggering fallback
+        String taskSpam = "- [x] <b>a</b>\n".repeat(3000);
+        String html = markdown.render(taskSpam);
+        assertThat(html).startsWith("<p>- [x] &lt;b&gt;a&lt;/b&gt;<br />");
+        assertThat(html).doesNotContain("type=\"checkbox\"", "<b>");
+
+        // Valid GFM table within cell and output budget still renders as <table>
+        String validTable = "| A | B |\n|---|---|\n" + "| 1 | 2 |\n".repeat(20);
+        assertThat(markdown.render(validTable)).contains("<div class=\"md-table-wrap\"><table>");
+
+        // Delimiter row edge cases (non-table chars, empty pipe segments, aligned colons, invalid inner chars, unpiped)
+        String nonTables = String.join("\n\n",
+                "|a|b|\n|a|-|\n|1|2|",
+                "|a|b|\n||\n|1|2|",
+                "|a|b|\n| : | - |\n|1|2|",
+                "|a|b|\n| -a- | --- |\n|1|2|",
+                "a | b\n:---: | :---\n1 | 2",
+                "a | b\n  \t---  \t |  :---: \n1 | 2",
+                "|a|b|\n| |\n|1|2|",
+                "|a|b|\n| - |   |\n|1|2|",
+                "|a|b|\n| -:- | --- |\n|1|2|",
+                "|a|b|\n|\t-\t|\t-\t|\n|1|2|",
+                "|a|b|\n|- | -|\n|1|2|",
+                "|a|b|\n| :--: | --: | :-- |\n|1|2|",
+                "- [x] Verify `inlineCode` in task label",
+                "|\n|\n|");
+        String renderedNonTables = markdown.render(nonTables);
+        assertThat(renderedNonTables).contains("<table>", "inlineCode").doesNotContain("<script>");
+
+        // Plain-text fallback escapes &, <, >, ", ' and newlines
+        String allChars = "a & b <c> \"d\" 'e'\n" + "z".repeat(SafeMarkdown.MAX_INPUT_CHARS + 5);
+        String plain = markdown.render(allChars);
+        assertThat(plain).startsWith("<p>a &amp; b &lt;c&gt; &quot;d&quot; &#39;e&#39;<br />");
+    }
+}

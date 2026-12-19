@@ -163,7 +163,6 @@ class TestIngestReadersBoundaryTest {
         assertThat(JUnitXmlReader.read(utf8(xml), cases::add)).isEqualTo(6);
         assertThat(cases.get(0).outcome()).isEqualTo(TestOutcome.ERROR);
         assertThat(cases.get(0).durationMs()).isEqualTo(1_234_567L);
-        assertThat(cases.get(0).file()).isNull();
         assertThat(cases.get(0).failedAttempts()).isEqualTo(2);
         assertThat(cases.get(0).message()).isEqualTo("skip-msg");
         assertThat(cases.get(1).outcome()).isEqualTo(TestOutcome.ERROR);
@@ -286,11 +285,11 @@ class TestIngestReadersBoundaryTest {
     void xmlCaseMergerHandlesOutcomeRankingDurationSaturationAndMaxCasesLimit() {
         XmlCaseMerger merger = new XmlCaseMerger();
         TestCaseKey k1 = TestCaseKey.of("pkg.S.t1()", "key");
-        merger.add(new XmlCase(k1, "t1", null, TestOutcome.SKIP, 0, Long.MAX_VALUE - 5, "s", 1));
-        merger.add(new XmlCase(k1, "t1", null, TestOutcome.FAIL, 1, 100L, "f1", 2));
-        merger.add(new XmlCase(k1, "t1", null, TestOutcome.FAIL, 1, 10L, "f2", 3));
-        merger.add(new XmlCase(k1, "t1", null, TestOutcome.ERROR, 0, 10L, "e1", 4));
-        merger.add(new XmlCase(k1, "t1", null, TestOutcome.SKIP, 0, 10L, "s2", 5));
+        merger.add(new XmlCase(k1, TestOutcome.SKIP, 0, Long.MAX_VALUE - 5, "s", 1));
+        merger.add(new XmlCase(k1, TestOutcome.FAIL, 1, 100L, "f1", 2));
+        merger.add(new XmlCase(k1, TestOutcome.FAIL, 1, 10L, "f2", 3));
+        merger.add(new XmlCase(k1, TestOutcome.ERROR, 0, 10L, "e1", 4));
+        merger.add(new XmlCase(k1, TestOutcome.SKIP, 0, 10L, "s2", 5));
 
         ResultLine folded = merger.results().getFirst();
         assertThat(folded.outcome()).isEqualTo(TestOutcome.ERROR);
@@ -300,9 +299,9 @@ class TestIngestReadersBoundaryTest {
         // Adding MAX_CASES + 1 distinct keys throws TOO_MANY_CASES.
         XmlCaseMerger full = new XmlCaseMerger();
         for (int i = 0; i < IngestLimits.MAX_CASES; i++) {
-            full.add(new XmlCase(TestCaseKey.of("k" + i, "key"), "n", null, TestOutcome.PASS, 0, 1L, null, i + 1L));
+            full.add(new XmlCase(TestCaseKey.of("k" + i, "key"), TestOutcome.PASS, 0, 1L, null, i + 1L));
         }
-        XmlCase overflow = new XmlCase(TestCaseKey.of("overflow", "key"), "n", null, TestOutcome.PASS, 0, 1L, null, 1L);
+        XmlCase overflow = new XmlCase(TestCaseKey.of("overflow", "key"), TestOutcome.PASS, 0, 1L, null, 1L);
         assertThatThrownBy(() -> full.add(overflow))
                 .isInstanceOfSatisfying(IngestFormatException.class,
                         e -> assertThat(e.problem()).isEqualTo(IngestProblem.TOO_MANY_CASES));

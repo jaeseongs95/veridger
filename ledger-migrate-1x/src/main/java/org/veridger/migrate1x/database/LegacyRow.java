@@ -11,6 +11,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 
 /**
@@ -21,7 +22,7 @@ import org.veridger.database.time.UtcTime;
  *
  * @param values the values by column name (insertion ordered; a value may be null)
  */
-public record LegacyRow(Map<String, Object> values) {
+public record LegacyRow(Map<String, @Nullable Object> values) {
 
     public LegacyRow {
         values = Collections.unmodifiableMap(new LinkedHashMap<>(values));
@@ -41,7 +42,7 @@ public record LegacyRow(Map<String, Object> values) {
     }
 
     private static LegacyRow read(ResultSet rs, List<LegacyColumn> columns, boolean utcColumns) throws SQLException {
-        Map<String, Object> values = new LinkedHashMap<>();
+        Map<String, @Nullable Object> values = new LinkedHashMap<>();
         for (int i = 0; i < columns.size(); i++) {
             int index = i + 1;
             LegacyColumn column = columns.get(i);
@@ -49,13 +50,13 @@ public record LegacyRow(Map<String, Object> values) {
                 case TEXT -> rs.getString(index);
                 case LONG -> {
                     long number = rs.getLong(index);
-                    yield rs.wasNull() ? null : Long.valueOf(number);
+                    yield rs.wasNull() ? null : (Long) number;
                 }
                 case INSTANT -> utcColumns ? UtcTime.fromDb(rs.getObject(index, LocalDateTime.class))
                         : instantOf(rs.getObject(index, OffsetDateTime.class));
                 case BOOLEAN -> {
                     boolean flag = rs.getBoolean(index);
-                    yield rs.wasNull() ? null : Boolean.valueOf(flag);
+                    yield rs.wasNull() ? null : (Boolean) flag;
                 }
             };
             values.put(column.name(), value);
@@ -63,27 +64,27 @@ public record LegacyRow(Map<String, Object> values) {
         return new LegacyRow(values);
     }
 
-    private static Instant instantOf(OffsetDateTime time) {
+    private static @Nullable Instant instantOf(@Nullable OffsetDateTime time) {
         return time == null ? null : time.toInstant();
     }
 
     /** The value of a column; naming a column the row does not have is a programming error. */
-    public Object get(String column) {
+    public @Nullable Object get(String column) {
         if (!values.containsKey(column)) {
             throw new IllegalArgumentException("the row has no column " + column + ": " + values.keySet());
         }
         return values.get(column);
     }
 
-    public String text(String column) {
+    public @Nullable String text(String column) {
         return (String) get(column);
     }
 
-    public Long number(String column) {
+    public @Nullable Long number(String column) {
         return (Long) get(column);
     }
 
-    public Instant instant(String column) {
+    public @Nullable Instant instant(String column) {
         return (Instant) get(column);
     }
 

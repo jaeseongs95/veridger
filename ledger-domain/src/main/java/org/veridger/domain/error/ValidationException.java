@@ -2,12 +2,14 @@
 
 package org.veridger.domain.error;
 
+import java.io.Serial;
 import java.util.List;
 import java.util.Map;
 
 /** Failure of category {@link ErrorCategory#VALIDATION}; carries the issues behind the code. */
 public final class ValidationException extends LedgerException {
 
+    @Serial
     private static final long serialVersionUID = 1L;
 
     private final transient List<ValidationIssue> issues;

@@ -4,6 +4,7 @@ package org.veridger.admin.console;
 
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.FailurePage;
 import org.veridger.application.admin.GrantPresetService.CreateCommand;
 import org.veridger.application.admin.GrantPresetService.DeleteCommand;
@@ -38,10 +39,10 @@ public class GrantsController {
      * Issues project grants using split host/sessionId UI fields or a combined {@code <host>:<session_id>} author;
      * {@code returnTo} is the list page the form was sent from.
      */
-    public record AuthorGrantForm(String author, String host, String customHost, String sessionId, String project,
-            List<String> scopes, String expiresAt, String note, String alias, String returnTo) {
+    public record AuthorGrantForm(@Nullable String author, @Nullable String host, @Nullable String customHost, @Nullable String sessionId, @Nullable String project,
+            @Nullable List<String> scopes, @Nullable String expiresAt, @Nullable String note, @Nullable String alias, @Nullable String returnTo) {
 
-        public String resolvedAuthor() {
+        public @Nullable String resolvedAuthor() {
             return SessionAuthorInput.resolve(host, customHost, sessionId, author);
         }
 
@@ -64,25 +65,25 @@ public class GrantsController {
      * Revokes the grants of a session (the author of the selected session), of one project when {@code project} is given,
      * of one scope of it when {@code scope} is given too.
      */
-    public record RevokeForm(String author, String project, String scope, String returnTo) {
+    public record RevokeForm(@Nullable String author, @Nullable String project, @Nullable String scope, @Nullable String returnTo) {
     }
 
     /** Synchronizes the active scopes of one author on one project in a single transaction. */
-    public record SyncForm(String author, String project, List<String> scopes, String expiresAt, String note,
-            String returnTo) {
+    public record SyncForm(@Nullable String author, @Nullable String project, @Nullable List<String> scopes, @Nullable String expiresAt, @Nullable String note,
+            @Nullable String returnTo) {
     }
 
     /** Gives a session another name. */
-    public record AliasForm(String author, String alias, String returnTo) {
+    public record AliasForm(@Nullable String author, @Nullable String alias, @Nullable String returnTo) {
     }
 
     /** Deletes the latest generation of a session once {@code confirmName} is its name. */
-    public record DeleteSessionForm(String author, long sessionNo, String confirmName, String returnTo) {
+    public record DeleteSessionForm(@Nullable String author, long sessionNo, @Nullable String confirmName, @Nullable String returnTo) {
     }
 
     /** Creates or edits a reusable custom permission preset. */
-    public record PresetForm(String presetId, Long version, String name, String description, List<String> scopes,
-            Integer defaultExpiryDays, String returnTo) {
+    public record PresetForm(@Nullable String presetId, @Nullable Long version, @Nullable String name, @Nullable String description, @Nullable List<String> scopes,
+            @Nullable Integer defaultExpiryDays, @Nullable String returnTo) {
 
         public boolean isEdit() {
             return presetId != null && !presetId.isBlank();
@@ -94,7 +95,7 @@ public class GrantsController {
     }
 
     /** Deletes a reusable custom permission preset with optimistic version check. */
-    public record DeletePresetForm(String presetId, Long version, String name, String returnTo) {
+    public record DeletePresetForm(@Nullable String presetId, @Nullable Long version, @Nullable String name, @Nullable String returnTo) {
 
         public long expectedVersion() {
             return version == null ? 0L : version;

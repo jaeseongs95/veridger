@@ -1,6 +1,13 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(#{oauth.consent.title})}"></head>
+<!--/*@thymesVar id="client" type="org.veridger.domain.model.OAuthClient"*/-->
+<!--/*@thymesVar id="consentForm" type="org.veridger.application.oauth.OAuthScreens.ConsentFormState"*/-->
+<!--/*@thymesVar id="fieldErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
+<!--/*@thymesVar id="presets" type="java.util.List<org.veridger.domain.model.GrantPreset>"*/-->
+<!--/*@thymesVar id="projects" type="java.util.List<org.veridger.application.read.CatalogService.ProjectView>"*/-->
+<!--/*@thymesVar id="redirectHost" type="java.lang.String"*/-->
+<!--/*@thymesVar id="scopes" type="java.util.List<org.veridger.domain.rule.Scope>"*/-->
+<head th:replace="~{fragments :: head(#{oauth.consent.title})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('oauth-flow')}"></th:block>
 <main id="main" class="narrow oauth-consent-page">

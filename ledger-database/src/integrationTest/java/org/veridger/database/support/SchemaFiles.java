@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.database.support;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Map;
+import javax.sql.DataSource;
+import org.veridger.database.schema.LedgerSchemaGuardConfiguration;
+import org.veridger.database.schema.MigrationFile;
+import org.veridger.database.schema.SchemaMigrator;
+import org.veridger.database.schema.SchemaProperties;
+import org.veridger.testing.database.TestSchemaServices;
+import org.springframework.boot.WebApplicationType;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+/**
+ * Directories of schema files for the tests of the schema migration and of the schema guard, and the guard started on
+ * such a directory as the application starts it.
+ */
+public final class SchemaFiles {
+
+    private SchemaFiles() {
+    }
+
+    /** Writes each file of {@code content} (file name to text) into {@code dir} as UTF-8 exactly as given. */
+    public static Path write(Path dir, Map<String, String> content) {
+        try {
+            Path created = Files.createDirectories(dir);
+            for (var entry : content.entrySet()) {
+                Files.writeString(created.resolve(entry.getKey()), entry.getValue(), StandardCharsets.UTF_8);
+            }
+            return created;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** Writes the shipped schema files up to version {@code last} into {@code dir}: the files of that release. */
+    public static Path shippedUpTo(Path dir, int last) {
+        try {
+            Path created = Files.createDirectories(dir);
+            for (MigrationFile file : MigrationFile.load(new PathMatchingResourcePatternResolver(),
+                    SchemaProperties.DEFAULT_LOCATION)) {
+                if (file.version() <= last) {
+                    Files.writeString(created.resolve(file.fileName()), file.text(), StandardCharsets.UTF_8);
+                }
+            }
+            return created;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    /** A migrator of {@code schema} over the schema files at {@code location}, on a clock fixed at {@code at}. */
+    public static SchemaMigrator migrator(DataSource dataSource, String schema, String location, Instant at) {
+        return TestSchemaServices.migrator(dataSource, new SchemaProperties(location, true, schema), new TestClock(at));
+    }
+
+    /**
+     * Starts the schema guard as the application starts it, on {@code pool} and {@code clock}, with the schema files of
+     * {@code dir} and without the UTC requirement of the server.
+     */
+    public static ConfigurableApplicationContext startGuard(DataSource pool, Clock clock, Path dir) {
+        return new SpringApplicationBuilder(LedgerSchemaGuardConfiguration.class).web(WebApplicationType.NONE)
+                .properties("spring.main.banner-mode=off", "logging.level.root=WARN",
+                        "ledger.schema.location=" + dir.toUri(), "ledger.schema.require-utc=false")
+                .initializers(context -> {
+                    context.getBeanFactory().registerSingleton("dataSource", pool);
+                    context.getBeanFactory().registerSingleton("jdbcClient", JdbcClient.create(pool));
+                    context.getBeanFactory().registerSingleton("clock", clock);
+                }).run();
+    }
+}

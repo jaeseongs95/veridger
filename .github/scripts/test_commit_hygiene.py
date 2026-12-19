@@ -271,7 +271,9 @@ class CommitHygieneTest(unittest.TestCase):
                         ["git", "rev-parse", "HEAD"], cwd=repo, env=env, check=True, capture_output=True, text=True
                     ).stdout.strip()
                 )
-            accepted = {published[0]: frozenset({("expanded host path", "\\C:\\WINDOWS")})}
+            accepted: dict[str, frozenset[tuple[str, str]]] = {
+                published[0]: frozenset({("expanded host path", "\\C:\\WINDOWS")})
+            }
             violations = commit_hygiene.check_git_range(
                 "HEAD", exclude_ancestors=baseline, cwd=repo, published_exceptions=accepted
             )
@@ -321,12 +323,12 @@ class CommitHygieneTest(unittest.TestCase):
                 "docs: clean docs update",
                 "refactor(arch): subject leak SEC-42\n\nExtra line mentioning D:\\work\\scratch.",
             ]
-            shas: list[str] = []
+            revisions: list[str] = []
             for idx, message in enumerate(commit_messages, start=1):
                 (repo / "f.txt").write_text(f"{idx}\n", encoding="utf-8")
                 subprocess.run(["git", "add", "f.txt"], cwd=repo, env=env, check=True, capture_output=True)
                 subprocess.run(["git", "commit", "-m", message], cwd=repo, env=env, check=True, capture_output=True)
-                shas.append(
+                revisions.append(
                     subprocess.run(
                         ["git", "rev-parse", "HEAD"], cwd=repo, env=env, check=True, capture_output=True, text=True
                     ).stdout.strip()
@@ -340,14 +342,14 @@ class CommitHygieneTest(unittest.TestCase):
 
             self.assertEqual(
                 [
-                    (shas[4], ["SEC-42", "D:\\work"]),
-                    (shas[2], ["I-0499"]),
+                    (revisions[4], ["SEC-42", "D:\\work"]),
+                    (revisions[2], ["I-0499"]),
                 ],
                 [(sha, [f.token for f in findings]) for sha, findings in violations],
             )
 
             with mock.patch.object(commit_hygiene, "_git_output", wraps=commit_hygiene._git_output) as spy:
-                empty = commit_hygiene.check_git_range(f"{shas[-1]}..{shas[-1]}", cwd=repo, published_exceptions={})
+                empty = commit_hygiene.check_git_range(f"{revisions[-1]}..{revisions[-1]}", cwd=repo, published_exceptions={})
                 self.assertEqual([], empty)
                 self.assertEqual(1, spy.call_count)
 

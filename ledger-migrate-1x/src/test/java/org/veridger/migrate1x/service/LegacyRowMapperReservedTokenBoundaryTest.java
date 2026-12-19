@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.domain.error.ValidationReason;
@@ -20,7 +21,7 @@ class LegacyRowMapperReservedTokenBoundaryTest {
     @DisplayName("Mapping DEFECT_RELATION rejects the reserved issue_rule link token")
     void issueRelationRejectsReservedIssueRuleLinkToken() {
         LegacyRowMapper mapper = new LegacyRowMapper();
-        Map<String, Object> values = new LinkedHashMap<>();
+        Map<String, @Nullable Object> values = new LinkedHashMap<>();
         values.put("a", "P1-D-0001");
         values.put("b", "P1-D-0002");
         values.put("kind", LinkKind.ISSUE_RULE.token());

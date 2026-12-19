@@ -8,7 +8,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -84,9 +83,7 @@ public class OAuthClientRepository {
         return jdbc.sql("SELECT " + COLUMNS + " FROM oauth_client WHERE client_id = :clientId")
                 .param("clientId", clientId)
                 .query((rs, n) -> readRow(rs))
-                .list().stream()
-                .filter(found -> Objects.equals(clientId, found.clientId()))
-                .findFirst();
+                .optional();
     }
 
     public List<ClientRow> findAllOrdered() {

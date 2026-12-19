@@ -192,8 +192,9 @@ public class AttentionQueryRepository {
             String sql = AttentionSql.countLimited(sqlBuilder, kind, scope, hasMilestone);
             long fetched = 0;
             if (scope == ProjectScope.IN_SET) {
+                // the set scope has no project, and a milestone filter needs one (refused above): no milestone to bind
                 for (List<String> chunk : chunks) {
-                    fetched += bindScope(jdbc.sql(sql).param("row_count", cap + 1), null, milestoneId, chunk)
+                    fetched += bindScope(jdbc.sql(sql).param("row_count", cap + 1), null, null, chunk)
                             .query(Long.class).single();
                     if (fetched > cap) {
                         break;

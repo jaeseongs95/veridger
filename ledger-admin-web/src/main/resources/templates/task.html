@@ -1,6 +1,11 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(${task.id()})}"></head>
+<!--/*@thymesVar id="markdown" type="org.veridger.admin.console.SafeMarkdown"*/-->
+<!--/*@thymesVar id="statusChoices" type="org.veridger.application.admin.ItemStatusService.Choices"*/-->
+<!--/*@thymesVar id="task" type="org.veridger.application.read.DetailService.TaskDetail"*/-->
+<!--/*@thymesVar id="testsCard" type="org.veridger.application.admin.DetailScreens.TestsCardView"*/-->
+<!--/*@thymesVar id="verification" type="org.veridger.application.read.VerificationReadService.ForTarget"*/-->
+<head th:replace="~{fragments :: head(${task.id()})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('tasks')}"></th:block>
 <main id="main">
@@ -74,7 +79,7 @@
 
       <section class="card" th:if="${!#lists.isEmpty(task.deliverables())}">
         <h2 th:text="#{deliverables.title}">Deliverables</h2>
-        <th:block th:replace="~{fragments :: deliverables(${task.deliverables()})}"></th:block>
+        <th:block th:replace="~{fragments :: deliverables(items=${task.deliverables()})}"></th:block>
       </section>
 
       <details class="disclosure" open th:if="${!#lists.isEmpty(task.issues()) or !#lists.isEmpty(task.specs()) or !#lists.isEmpty(task.criteria())}">

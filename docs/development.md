@@ -13,22 +13,58 @@ JDK 25 and the Gradle wrapper are all that is needed; the wrapper downloads Grad
 The build compiles with warnings as errors, runs every module test against the PostgreSQL that is installed on the machine
 (see the test database below; there is no embedded database and the build does not start one) and checks that no JDBC driver, JPA,
 migration tool or Lombok is on a runtime classpath. The documentation tests of
-`ledger-cli` check the READMEs, guides and release notes against the code.
+`ledger-cli` check the README files, guides and release notes against the code.
 
-The system test of `ledger-system-test` needs that same local PostgreSQL and the built jars: it runs the install
+The system test of `ledger-system-test` needs that same local PostgreSQL and the built jars: it runs the installation
 commands, `ledger-cli.jar`, `ledger-mcp-server.jar` and the hook jar as separate Java processes against the test database, so the build
-makes the jars before it runs the test. It is part of `./gradlew build`; `./gradlew :ledger-system-test:test` runs it alone.
+makes the jars before it runs the test. It is part of `./gradlew build`; `./gradlew :ledger-system-test:systemTest` runs it alone.
+
+### Test suites
+
+The tests of a module are split by size into suites, each a source set of its own (`src/<suite>/java`) with a test task of the same
+name. `./gradlew check` and `./gradlew build` run all of them; `./gradlew test` runs only the small tests of every module, which need
+no database and no other process.
+
+| Suite | What its tests may use | How it runs |
+|---|---|---|
+| `test` | The JVM of the test and files under a temporary directory | Test classes run concurrently in one JVM; a test that changes the JVM (a system property, the default locale, the root logger) is marked `@Isolated` and runs alone |
+| `integrationTest` | The test database, Spring contexts, loopback HTTP | Two test JVMs at the same time, each test class or Spring context with a database of its own |
+| `processTest` | Child processes: Java programs, shells, a headless browser | Two test JVMs at the same time, unless a module keeps one for tests that measure time. The task runs alone: after every other test task of the run, and one module at a time, because its tests hold the programs to the real time limits of the product |
+| `repositoryScanTest` | The files of the repository, read as text (sources, build files, documents) | Runs again only when the scanned files change |
+| `systemTest` | The packaged jars of the product, installed and started as processes on the test database (`ledger-system-test`) | Two test classes at the same time, each with an installation of its own |
+
+The tests of `ledger-arch-checks` hold the test code of every module to three rules:
+
+- A test waits for a condition, never for a fixed time: it uses `Waits` of `ledger-test-platform` (`until`, `untilOrFail`,
+  `holdsFor`, and `hang` for a program that the test plays), not `Thread.sleep`.
+- A small test that changes the state of the whole JVM (a system property, the default time zone or locale, the standard streams,
+  a security provider, a logger) is marked `@Isolated` or `@ResourceLock`.
+- Classes for an ArchUnit rule come from `ArchitectureRules` of `ledger-test-platform` (`productionClasses`, `classesWithTests`,
+  `classesOf`), which imports a package tree once per test JVM.
+
+`./gradlew check testTimeSummary` runs the tests and then prints the time of each module and suite and the slowest test classes
+(also written to `build/reports/test-times/summary.txt`). After a test run, `./gradlew testTimeSummary` alone sums up the results that
+run left.
 
 ### The test database
 
-The module tests need a PostgreSQL 18 or later that is already installed and running. By default they connect to
+The module tests need a PostgreSQL 18 or later that is already installed and running. By default, they connect to
 `127.0.0.1:55432`, database `ledger_test`, as the owner of that database; a second login, the least-privilege application account,
-is used by the tests of the account rights. Each test works in a schema of its own that it creates and drops, so nothing remains
-except inside that database, and one test JVM holds at most 10 connections. A test that cannot reach the database fails with a
+is used by the tests of the account rights. Each test works in a database or a schema of its own that it creates and drops, so
+nothing remains except inside that database server, and one test JVM holds at most 10 connections. A test that cannot reach the database fails with a
 connection error; it is not skipped and does not fall back to another database.
 
+The database tests apply the schema files once to a template database named after their digest (`<database>_tpl_<digest>`). They give each test, test class or Spring context a
+database of its own copied from it (`<database>_c<time>_<random>`), which is several times faster than applying the schema files again.
+A test of an upgrade gets a copy of a template of an earlier schema version instead (`<database>_tpv<version>_<digest>`, built the
+first time a version is asked for). The templates stay for the next run and a change of a schema file makes new ones; the copies are
+dropped when their test ends, and the leftovers of an interrupted run are dropped by a later one. The tests that build the tables
+themselves (the migration, `setup`, the 1.x ledger of the migration tool, the system test) work in an empty schema of their own
+instead. The owner account must therefore be allowed to create databases (`CREATEDB`). The integration tests of a module run in two test JVMs at the same time, each with copies of
+its own; `-Pledger.test.forks=1` runs them in one, for an instance that allows few connections.
+
 The connection is set with Gradle properties, on the command line or in `gradle.properties`. The JDBC URL and account names below are
-the defaults; the two password file properties have no repository default (no machine path is hardcoded in `build.gradle.kts`):
+the defaults; the two password file properties have no repository default (no machine path is hardcoded in the build, `build-logic/`):
 
 ```sh
 ./gradlew test \
@@ -58,22 +94,23 @@ number, or is smaller than 1, fails the build at configuration time.
 ### Build speed
 
 `gradle.properties` switches on the Gradle configuration cache, the build cache and parallel execution (`org.gradle.configuration-cache`,
-`org.gradle.caching`, `org.gradle.parallel`); the Gradle daemon and file watching keep their defaults. A second `./gradlew build` with
+`org.gradle.caching`, `org.gradle.parallel`), and parallel model building for IDE sync (`org.gradle.tooling.parallel`); the Gradle daemon and file watching keep their defaults. A second `./gradlew build` with
 nothing changed reuses the configuration and runs only the tasks whose inputs changed. The tests of the modules that use the test
-database (`ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`, `ledger-cli`, `ledger-migrate-1x` and `ledger-system-test`) are the
+database (`ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`, `ledger-cli`, `ledger-migrate-1x`, `ledger-system-test` and `ledger-test-platform`) are the
 exception: the state of the database is an input that Gradle cannot see, so they run every time and are never taken from the build
-cache or stored in it. Because each test class or Spring context isolates itself in its own PostgreSQL schema and stays within 10 connections per JVM, up to 2 database test tasks run concurrently by default (set `-Pledger.test.dbParallel=1` if your test database role has a tight connection limit), and test connections enable session-level `synchronous_commit = off` for fast DDL and write tests. Non-database tasks (`scriptTest`, `serverTest`, and the other modules) run alongside them and can be taken from the cache. The limits of a machine (the number of workers, the
+cache or stored in it. Because each test class or Spring context isolates itself in a database or a schema of its own and stays within 10 connections per JVM, up to 2 database test tasks run concurrently by default. Set `-Pledger.test.dbParallel=1` if your test database role has a tight connection limit. Test connections enable session-level `synchronous_commit = off` for fast DDL and write tests. Tasks that do not use the database (the small tests, `repositoryScanTest` of every module, the `serverTest` of `ledger-cli`, and the modules without database tests) run alongside them and can be taken from the cache. `processTest` uses no database either and can be taken from the cache, but it waits until the other test tasks of the run are done and runs one module at a time. The limits of a machine (the number of workers, the
 test JVMs, the heap, the processors) are not repository settings: give them as command arguments, for example `--max-workers=1`
 together with the properties above.
 
 ### Dependency verification
 
 `gradle/verification-metadata.xml` turns on Gradle dependency verification: every jar, POM and module file that the build resolves
-must match a recorded SHA-256 checksum, or the build fails. Source jars (`*-sources.jar`) are the one trusted exception. An IDE such
-as IntelliJ IDEA downloads them during Gradle sync so that you can browse library code, and they are never on a compile or runtime
+must match a recorded SHA-256 checksum, or the build fails. Two kinds of file are trusted by name instead: source jars
+(`*-sources.jar`) and the source archive of the Gradle distribution (`gradle-<version>-src.zip`). An IDE such as IntelliJ IDEA
+downloads them during Gradle sync so that you can browse library and Gradle code, and they are never on a compile or runtime
 classpath or in a release artifact. Javadoc jars and every other artifact stay verified. Because Gradle matches a trust rule
 against the file name alone, `./gradlew check` runs `verifyTrustedArtifactsOffClasspath`, which fails when a file that a trust rule
-matches is resolved on any configuration of a module or on the build script classpath, and the build accepts only trust rules by
+matches is resolved on any configuration of a module or on the build script classpath. The build accepts only trust rules by
 file name.
 
 When you add or upgrade a dependency, record the checksums of the new artifacts:
@@ -84,6 +121,12 @@ When you add or upgrade a dependency, record the checksums of the new artifacts:
 
 Review the diff of `gradle/verification-metadata.xml` before you commit it: only the artifacts of the dependencies that you changed
 should be added, and the entries of versions that are no longer used can be removed.
+
+An IDE sync resolves more files than this command does, for example POM and module files that the Kotlin script model and the
+Gradle API model read. The command does not record them, so a build can pass while the IDE sync fails with
+`Dependency verification failed`. After a dependency or Gradle upgrade, sync the project in the IDE once. If the sync names a file
+without a checksum, record its SHA-256 in `gradle/verification-metadata.xml` after you compare the file with the checksum that its
+repository publishes. Do not add a trust rule for it: trust rules are only for the source files above.
 
 ### README screenshots
 
@@ -99,31 +142,31 @@ properties as the tests:
   -Pledger.test.app-password-file=<app-password-file>
 ```
 
-The task starts the admin web on a loopback port against a new schema of the test database, which the schema files of the
-product build as they do for the module tests. It writes a fictional demo project, "Harbor Response Drill", through the services
+The task starts the admin web on a loopback port against a database of its own copied from the template of the module tests,
+which the schema files of the product built. It writes a fictional demo project, "Harbor Response Drill", through the services
 of the product: the owner adds the project, a category, the grants and two milestones, and two agent sessions, whose calls are
 signed as the hook signs them, write the issues, specifications, tasks, release criteria, verification records, deliverables and a
 decision record under the usual rules of states, grants and independent review. A headless Chrome or Edge (the browser of the
-script tests) then signs in on the login page with an admin token made for the run and saves `project-overview.png`,
+browser tests) then signs in on the login page with an admin token made for the run and saves `project-overview.png`,
 `issue-detail.png` and `release-criteria.png` (1440 pixels wide), plus `project-overview-mobile.png` and
-`issue-detail-mobile.png` (390 pixels wide, mobile touch emulation): as high as the page, light colour scheme, English, UTC. The
+`issue-detail-mobile.png` (390 pixels wide, mobile touch emulation): as high as the page, light color scheme, English, UTC. The
 clock of the application stands still during the run, so a second run on the same machine writes the same images; the fonts are
 those of the operating system, so another machine can draw the text slightly differently.
 
 The task replaces the five files. It is not part of `check`, which only compiles it. The demo data is in `DemoLedger.java` and the
-captured pages are in `ReadmeScreenshots.java`, both in `ledger-admin-web/src/screenshots`. Open every image before you commit it:
+captured pages are in `ReadmeScreenshotsTest.java`, both in `ledger-admin-web/src/screenshots`. Open every image before you commit it:
 it must show no token, path, e-mail address or real name. The alternative text and the caption of each image in `README.md` and
 `README.ko.md` are checked by the documentation tests of `ledger-cli` (`MilestoneTermsDocsTest`).
 
 ## Layout
 
-- `ledger-domain`, `ledger-attestation`, `ledger-files`, `ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`,
-  `ledger-cli`, `ledger-seed`, `ledger-hook-client`, `ledger-client-hook`, `ledger-migrate-1x`, `ledger-test-adapter`: the modules above, each with `src/main` and `src/test`; `ledger-system-test` and `ledger-arch-checks` have `src/test` only.
+- `ledger-domain`, `ledger-attestation`, `ledger-files`, `ledger-web`, `ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`,
+  `ledger-cli`, `ledger-seed`, `ledger-hook-client`, `ledger-client-hook`, `ledger-migrate-1x`, `ledger-test-adapter`: the modules above, each with `src/main` and `src/test`; `ledger-system-test` and `ledger-arch-checks` have `src/test` only. `ledger-test-platform` contains only test code: the support that the tests of every module share. Its main part needs no module of the product (the shared architecture and source rules, and the `@VeridgerCase` marker of `ledger-test-adapter` that keeps a rewritten test linked to its ledger test case); its feature `database` holds the template and copied test databases and is used by the integration tests only. No main code depends on it.
 - `adapters/`: file-only test client adapter wrappers and plugins for Gradle (`adapters/gradle`), Maven (`adapters/maven`), Jest and Vitest (`adapters/js`), and pytest (`adapters/pytest`).
 - `clients/claude`, `clients/codex`, `clients/antigravity`: the manifests and README of each client plugin; the build stages them with
   the hook jar into `ledger-client-hook/build/client-plugins`, with both jars of the hook.
 - `docs/`: the guides, the release note format and the release notes.
-- `gradle/`, `build.gradle.kts`, `settings.gradle.kts`: the build.
+- `gradle/`, `build.gradle.kts`, `settings.gradle.kts`: the build. `build-logic/`: the convention plugins that every module applies by id (`veridger.java-module`, `veridger.database-tests`, `veridger.mutation-tests`). Besides `test` (small tests), every module has the test suites `integrationTest` (test database, Spring contexts), `processTest` (child processes), `repositoryScanTest` (repository files read as text) and `systemTest` (the packaged product), each in `src/<suite>/java` and run by `check` (see [Test suites](#test-suites)).
 - `deploy/`: the installers (`install.sh`, `install.cmd`, `install-hook.sh`, `install-hook.cmd`) and the host updaters (`veridger-updater.sh`, `veridger-updater.cmd`).
 - The 1.x implementation (DBHub, Node and PostgreSQL functions) is not part of 2.x or later and is no longer in the tree. Its source is available at the tag `v1.1.0`.
 
@@ -176,7 +219,8 @@ release, which is cut from `develop`; until then the README of `main` shows the 
 3. Run the workflow from `main` with the tag as its only input: `gh workflow run release-publish.yml --ref main -f tag=vX.Y.Z`.
    It refuses a tag that is not on `main`, does not match the version of the build or of the four installers, or has no release
    note. Two jobs run: `build` has no secret; it runs `./gradlew assemble`, writes `SHA256SUMS` (its first line is
-   `# veridger-release vX.Y.Z`, then the six jars and the six scripts) and hands the files over as an artifact. `sign` uses the
+   `# veridger-release vX.Y.Z`, its second line `# veridger-required-schema V<n>` with the highest schema file
+   `V<n>__*.sql` of the tag, then the six jars and the six scripts) and hands the files over as an artifact. `sign` uses the
    Environment `release` and runs no code of the repository: it computes `SHA256SUMS` again from the files and requires the same
    bytes, signs it with `ssh-keygen -Y sign -n veridger-release`, checks the signature with the key that the scripts pin, and
    creates a draft release with every asset and `SHA256SUMS.sig`.

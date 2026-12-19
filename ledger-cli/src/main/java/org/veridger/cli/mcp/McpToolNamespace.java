@@ -2,6 +2,7 @@
 
 package org.veridger.cli.mcp;
 
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
@@ -32,7 +33,7 @@ public record McpToolNamespace(String prefix, List<String> listed) {
             return new McpToolNamespace("", List.copyOf(listed));
         }
         if (complete.size() == 1) {
-            return new McpToolNamespace(complete.get(0), List.copyOf(listed));
+            return new McpToolNamespace(complete.getFirst(), List.copyOf(listed));
         }
         if (complete.size() > 1) {
             throw new FailureException(ErrorCode.MCP_TOOL_AMBIGUOUS, shown,
@@ -40,8 +41,7 @@ public record McpToolNamespace(String prefix, List<String> listed) {
                             .orElse(""));
         }
         String closest = candidates.stream()
-                .max((left, right) -> Integer.compare(matches(available, required, left),
-                        matches(available, required, right)))
+                .max(Comparator.comparingInt(candidate -> matches(available, required, candidate)))
                 .orElse("");
         List<String> missing = required.stream().filter(name -> !available.contains(closest + name)).toList();
         if (!missing.isEmpty()) {

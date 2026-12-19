@@ -286,21 +286,29 @@ class RepositoryTreeRowsTest {
     private static final Pattern TASK_ACTION_START = Pattern.compile("@TaskAction|\\bdoFirst\\b|\\bdoLast\\b");
     private static final Pattern READS_THE_BUILD = Pattern
             .compile("\\b(project|subprojects|allprojects|configurations|rootProject|Configuration|TaskProvider)\\b");
+    /** The same reads in the Java of the convention plugins (build-logic): the getters of Project and the types that hold the build. */
+    private static final Pattern JAVA_READS_THE_BUILD = Pattern.compile(
+            "\\b(getProject|getRootProject|getSubprojects|getAllprojects|getConfigurations|Project|Configuration|TaskProvider)\\b");
+    private static final String BUILD_LOGIC = "build-logic/src/main/java/org/veridger/gradle/";
+
+    /** The Java sources of the convention plugins of build-logic, relative to the root. */
+    private static List<String> buildLogicSources() {
+        return filesUnder(ROOT.resolve(BUILD_LOGIC)).stream().filter(file -> file.getFileName().toString().endsWith(".java"))
+                .map(RepositoryTreeRowsTest::relative).sorted().toList();
+    }
 
     @Test
-    @DisplayName("BLD-CC-03: no task action of a build script (@TaskAction, doFirst, doLast) reads project, subprojects, configurations, rootProject or a Configuration or TaskProvider, and the path of the PostgreSQL driver jar reaches the test JVM through an argument provider, not through a task action")
+    @DisplayName("BLD-CC-03: no task action of a build script or of a convention plugin of build-logic (@TaskAction, doFirst, doLast) reads project, subprojects, configurations, rootProject or a Configuration or TaskProvider, and the path of the PostgreSQL driver jar reaches the test JVM through an argument provider, not through a task action")
     void noTaskActionReadsTheBuild() {
         List<String> scripts = new ArrayList<>();
         scripts.add("build.gradle.kts");
         modules().forEach(module -> scripts.add(relative(module.resolve("build.gradle.kts"))));
 
         List<String> problems = new ArrayList<>();
-        int actions = 0;
         for (String script : scripts) {
             String code = codeOnly(read(script));
             Matcher start = TASK_ACTION_START.matcher(code);
             while (start.find()) {
-                actions++;
                 Matcher reads = READS_THE_BUILD.matcher(blockAfter(code, start.end()));
                 while (reads.find()) {
                     problems.add(script + ": a task action reads '" + reads.group() + "'");
@@ -308,11 +316,24 @@ class RepositoryTreeRowsTest {
             }
         }
 
-        assertThat(actions).as("the scan found the task actions of the root script").isGreaterThanOrEqualTo(2);
+        int javaActions = 0;
+        for (String source : buildLogicSources()) {
+            String code = codeOnly(read(source));
+            Matcher start = TASK_ACTION_START.matcher(code);
+            while (start.find()) {
+                javaActions++;
+                Matcher reads = JAVA_READS_THE_BUILD.matcher(blockAfter(code, start.end()));
+                while (reads.find()) {
+                    problems.add(source + ": a task action reads '" + reads.group() + "'");
+                }
+            }
+        }
+
+        assertThat(javaActions).as("the scan found the task actions of the convention plugins").isGreaterThanOrEqualTo(3);
         assertThat(problems).isEmpty();
-        String root = codeOnly(read("build.gradle.kts"));
-        assertThat(root).contains("CommandLineArgumentProvider", "jvmArgumentProviders.add(");
-        assertThat(read("build.gradle.kts")).contains("propertyName = \"ledger.test.postgres-jar\"")
+        assertThat(codeOnly(read(BUILD_LOGIC + "JarPathProperty.java"))).contains("implements CommandLineArgumentProvider");
+        assertThat(codeOnly(read(BUILD_LOGIC + "DatabaseTestsPlugin.java"))).contains("getJvmArgumentProviders().add(");
+        assertThat(read(BUILD_LOGIC + "DatabaseTestsPlugin.java")).contains("getPropertyName().set(\"ledger.test.postgres-jar\")")
                 .doesNotContain("systemProperty(\"ledger.test.postgres-jar\"");
     }
 
@@ -342,6 +363,8 @@ class RepositoryTreeRowsTest {
         List<String> buildFiles = new ArrayList<>(List.of("gradle.properties", "settings.gradle.kts", "gradle/libs.versions.toml",
                 "build.gradle.kts"));
         modules().forEach(module -> buildFiles.add(relative(module.resolve("build.gradle.kts"))));
+        buildFiles.add("build-logic/settings.gradle.kts");
+        buildFiles.addAll(buildLogicSources());
         List<String> problems = new ArrayList<>();
         for (String file : buildFiles) {
             String text = read(file);
@@ -355,14 +378,17 @@ class RepositoryTreeRowsTest {
         }
         assertThat(problems).isEmpty();
 
-        // the build script reads each limit as an optional Gradle property: no default value, no other use of the name
-        String build = codeOnly(read("build.gradle.kts"));
-        String buildWithStrings = stripComments(read("build.gradle.kts"));
+        // the module convention reads each limit as an optional Gradle property: no default value, no other use of the name
+        String convention = stripComments(read(BUILD_LOGIC + "JavaModulePlugin.java"));
         for (String limit : LIMIT_PROPERTIES) {
-            assertThat(buildWithStrings).as("the build script reads %s only when it is given", limit)
-                    .contains("ledgerTestProperty(\"" + limit + "\")?.let");
+            Matcher read = Pattern.compile("ledgerTestProperty\\(project, \"" + Pattern.quote(limit) + "\"\\)\\s*\\.(\\w+)\\(")
+                    .matcher(convention);
+            assertThat(read.find()).as("the convention reads %s", limit).isTrue();
+            assertThat(read.group(1)).as("the convention uses %s only when it is given", limit).isEqualTo("ifPresent");
+            assertThat(read.find()).as("%s is read once", limit).isFalse();
         }
-        assertThat(build).contains("fun ledgerTestProperty(name: String): String? = providers.gradleProperty(name).orNull");
+        assertThat(codeOnly(read(BUILD_LOGIC + "BuildProperties.java")))
+                .contains("Optional.ofNullable(project.getProviders().gradleProperty(name).getOrNull())");
 
         // the limits are command arguments in the guide of the build, in both languages
         for (String guide : List.of("docs/development.md", "docs/development.ko.md")) {

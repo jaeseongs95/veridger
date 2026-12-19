@@ -23,10 +23,10 @@ import org.springframework.context.annotation.Import;
  * <p>Why there is a second {@link DataSource} (principle 3.9, a second data source only where it is genuinely needed): the
  * legacy ledger is another database, with another account, that the import reads while it writes the new schema, so the
  * ledger {@link DataSource} cannot serve it. It is one {@code @Bean} of this configuration, a pool built around the
- * registered driver like the ledger pool ({@link DriverDataSources}), and the container closes it
- * ({@code destroyMethod}); no class holds a pool of its own. It is the one bean that the legacy beans ask for by name
+ * registered driver like the ledger pool ({@link DriverDataSources}), and the container closes it (the destroy method it
+ * infers: the {@code close} of the pool); no class holds a pool of its own. It is the one bean that the legacy beans ask for by name
  * ({@link #DATA_SOURCE}); the ledger {@link DataSource} is {@code @Primary}
- * ({@link LedgerDataSourceConfiguration#dataSource}), so every other injection point, and the auto-configuration of Spring
+ * ({@link LedgerDataSourceConfiguration}), so every other injection point, and the auto-configuration of Spring
  * Boot that wants a single candidate, still get the ledger database.
  */
 @Configuration(proxyBeanMethods = false)
@@ -45,7 +45,7 @@ public class LegacySourceConfiguration {
      * A pool around the registered driver: an external type (Hikari) whose driver is not on the class path of Boot. It is made
      * in this one {@code @Bean} method and the container closes it (principle 3.9).
      */
-    @Bean(name = DATA_SOURCE, destroyMethod = "close")
+    @Bean(name = DATA_SOURCE)
     DataSource legacySourceDataSource(RegisteredDriver driver, LegacySourceProperties properties) {
         return DriverDataSources.create(driver, new LedgerJdbcProperties(properties.url(), properties.username(),
                 properties.password(), CONNECTIONS, null), null);

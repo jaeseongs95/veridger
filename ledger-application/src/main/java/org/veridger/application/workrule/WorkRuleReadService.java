@@ -13,6 +13,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.workrule.WorkRuleModels.AckView;
@@ -64,7 +66,6 @@ import org.veridger.domain.workrule.WorkRulePhase;
 import org.veridger.domain.workrule.WorkRuleProposalState;
 import org.veridger.domain.workrule.WorkRuleRole;
 import org.veridger.domain.workrule.WorkRuleSetKind;
-import org.veridger.domain.workrule.WorkRuleSetState;
 
 /**
  * Pure read-only queries for project work rules (MCP {@code ledger_rules}, MCP resource/prompt, {@code rules_notice},
@@ -358,7 +359,7 @@ public class WorkRuleReadService {
             return List.of();
         }
         List<RuleVerRow> all = read.rulesOfProjectRev(projectId, revNo);
-        Set<String> overridden = overriddenRuleIds(all);
+        Set<String> overridden = overriddenRuleIds(all, RuleVerRow::ruleId, RuleVerRow::overridesRuleId);
         List<RuleItemView> out = new ArrayList<>();
         for (RuleVerRow r : all) {
             if (!overridden.contains(r.ruleId()) && r.phases().contains(WorkRulePhase.BEFORE_RELEASE)) {
@@ -379,7 +380,7 @@ public class WorkRuleReadService {
             return List.of();
         }
         List<RuleVerRow> all = read.rulesOfProjectRev(projectId, revNo);
-        Set<String> overridden = overriddenRuleIds(all);
+        Set<String> overridden = overriddenRuleIds(all, RuleVerRow::ruleId, RuleVerRow::overridesRuleId);
         List<RuleVerRow> required = all.stream()
                 .filter(r -> !overridden.contains(r.ruleId())
                         && r.level() == WorkRuleLevel.MUST
@@ -404,7 +405,12 @@ public class WorkRuleReadService {
                 }
             }
         }
+        return checkRows(required, items, waivedRuleIds);
+    }
 
+    /** One row for each required rule: passed or not applicable in the record, waived, checked in an older version, or missing. */
+    private static List<RuleCheckRow> checkRows(List<RuleVerRow> required, List<VerificationRepository.Item> items,
+            Set<String> waivedRuleIds) {
         List<RuleCheckRow> rows = new ArrayList<>(required.size());
         for (RuleVerRow rule : required) {
             VerificationRepository.Item matchedCurrent = null;
@@ -443,16 +449,22 @@ public class WorkRuleReadService {
         return List.copyOf(rows);
     }
 
-    /** Returns the set of rule IDs overridden by another rule present in {@code rules}. */
-    static Set<String> overriddenRuleIds(List<RuleVerRow> rules) {
+    /**
+     * Returns the set of rule IDs overridden by another rule present in {@code rules}: the one rule of overriding, for the
+     * reads and the completion gate alike. The rows are read through {@code ruleId} and {@code overridesRuleId}, so no
+     * caller hands a row of the repository across the package.
+     */
+    public static <R> Set<String> overriddenRuleIds(Collection<R> rules, Function<R, String> ruleId,
+            Function<R, @Nullable String> overridesRuleId) {
         Set<String> present = new LinkedHashSet<>();
-        for (RuleVerRow r : rules) {
-            present.add(r.ruleId());
+        for (R r : rules) {
+            present.add(ruleId.apply(r));
         }
         Set<String> overridden = new LinkedHashSet<>();
-        for (RuleVerRow r : rules) {
-            if (r.overridesRuleId() != null && present.contains(r.overridesRuleId())) {
-                overridden.add(r.overridesRuleId());
+        for (R r : rules) {
+            String overrides = overridesRuleId.apply(r);
+            if (overrides != null && present.contains(overrides)) {
+                overridden.add(overrides);
             }
         }
         return overridden;

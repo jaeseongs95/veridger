@@ -1,6 +1,18 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(#{codes.title})}"></head>
+<!--/*@thymesVar id="attributeSlots" type="java.util.List<org.veridger.application.admin.CodeScreens.SlotField>"*/-->
+<!--/*@thymesVar id="codeAffectedProjects" type="java.util.Map<java.lang.String,java.lang.Long>"*/-->
+<!--/*@thymesVar id="codeAttrJson" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
+<!--/*@thymesVar id="codeForm" type="org.veridger.admin.console.CodesController.CodeForm"*/-->
+<!--/*@thymesVar id="codes" type="java.util.List<org.veridger.application.read.CatalogService.CodeView>"*/-->
+<!--/*@thymesVar id="directions" type="org.veridger.domain.rule.CodeDirection[]"*/-->
+<!--/*@thymesVar id="fieldErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
+<!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
+<!--/*@thymesVar id="groups" type="org.veridger.domain.rule.CodeGroup[]"*/-->
+<!--/*@thymesVar id="operationalGroups" type="java.util.Set<java.lang.String>"*/-->
+<!--/*@thymesVar id="operationalSlotsJson" type="java.lang.String"*/-->
+<!--/*@thymesVar id="states" type="org.veridger.domain.rule.CodeState[]"*/-->
+<head th:replace="~{fragments :: head(#{codes.title})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('codes')}"></th:block>
 <main id="main">
@@ -83,7 +95,7 @@
                       th:text="${(meaning == null ? f.column() : (#locale.language == 'ko' ? meaning.nameKo() : meaning.nameEn())) + ': ' + @labels.codeAttrValue(meaning, v)}">test cases: Yes</span>
               </th:block>
               <span th:if="${operationalGroups.contains(c.group())}" class="stat-pill" data-code-affected
-                    th:text="#{codes.affectedProjects(${codeAffectedProjects.getOrDefault(c.group() + '/' + c.code(), 0L)})}">Affected projects: 0</span>
+                    th:text="#{codes.affectedProjects(${codeAffectedProjects.get(c.group() + '/' + c.code()) ?: 0})}">Affected projects: 0</span>
               <span th:if="${#maps.isEmpty(c.attributes()) and !operationalGroups.contains(c.group())}" class="muted" th:text="#{common.noneValue}">—</span>
             </div>
           </td>
@@ -94,7 +106,7 @@
               <button type="button" class="secondary btn-sm"
                       data-modal-open="modal-code-editor"
                       data-code-action="edit"
-                      th:attr="data-group=${c.group()},data-code=${c.code()},data-name-ko=${c.nameKo()},data-name-en=${c.nameEn() != null ? c.nameEn() : ''},data-description-ko=${c.descriptionKo() != null ? c.descriptionKo() : ''},data-description-en=${c.descriptionEn() != null ? c.descriptionEn() : ''},data-sort-order=${c.sortOrder()},data-state=${c.state()},data-direction=${c.group() == 'RELATION_KIND' ? c.direction().token() : ''},data-attrs=${codeAttrJson.get(c.group() + '/' + c.code())},data-affected-projects=${codeAffectedProjects.getOrDefault(c.group() + '/' + c.code(), 0L)}"
+                      th:attr="data-group=${c.group()},data-code=${c.code()},data-name-ko=${c.nameKo()},data-name-en=${c.nameEn() != null ? c.nameEn() : ''},data-description-ko=${c.descriptionKo() != null ? c.descriptionKo() : ''},data-description-en=${c.descriptionEn() != null ? c.descriptionEn() : ''},data-sort-order=${c.sortOrder()},data-state=${c.state()},data-direction=${c.group() == 'RELATION_KIND' ? c.direction().token() : ''},data-attrs=${codeAttrJson.get(c.group() + '/' + c.code())},data-affected-projects=${codeAffectedProjects.get(c.group() + '/' + c.code()) ?: 0}"
                       th:text="#{codes.edit}">Edit</button>
               <button th:if="${#strings.toString(c.state()) == 'ACTIVE'}" type="button" class="ghost danger-text btn-sm"
                       data-modal-open="modal-code-state"
@@ -145,7 +157,7 @@
       <form id="code-editor-form" method="post" th:action="@{/codes}" class="form-wide"
             th:with="formKey=${codeForm != null and codeForm.group() != null and codeForm.code() != null ? codeForm.group().token() + '/' + codeForm.code() : ''},
                      editingRecovery=${codeForm != null and codeAttrJson.containsKey(formKey)},
-                     recoveryAffected=${editingRecovery ? codeAffectedProjects.getOrDefault(formKey, 0L) : 0L}"
+                     recoveryAffected=${editingRecovery ? (codeAffectedProjects.get(formKey) ?: 0) : 0}"
             th:attr="data-operational-slots=${operationalSlotsJson},data-code-action=${editingRecovery ? 'edit' : 'add'},data-original-attrs=${editingRecovery ? codeAttrJson.get(formKey) : '{}'},data-affected-projects=${recoveryAffected}">
         <div class="form-grid">
           <div class="form-field">
@@ -204,13 +216,13 @@
                th:text="#{codes.affectedProjectsNotice(${recoveryAffected})}">Projects currently using this code: 0</p>
             <div class="form-grid">
               <div class="form-field" th:each="f : ${attributeSlots}" data-code-slot>
-                <label th:for="${'atrb-' + f.slot()}">
+                <label for="atrb" th:for="${'atrb-' + f.slot()}">
                   <span data-slot-default th:text="${f.column()}">atrb01</span>
                   <span th:each="e : ${f.byGroup()}" data-slot-label hidden
                         th:attr="data-group=${e.key}"
                         th:text="${f.column() + ' · ' + (#locale.language == 'ko' ? e.value.nameKo() : e.value.nameEn()) + ' (' + @labels.attrFormat(e.value.format()) + ')'}">atrb01 · test cases (Yes / No)</span>
                 </label>
-                <input th:id="${'atrb-' + f.slot()}" name="atrb" type="text" maxlength="200" autocomplete="off"
+                <input id="atrb" th:id="${'atrb-' + f.slot()}" name="atrb" type="text" maxlength="200" autocomplete="off"
                        th:attr="data-slot-column=${f.column()}"
                        th:value="${codeForm != null and codeForm.attribute(f.slot()) != null} ? ${codeForm.attribute(f.slot())} : ''">
               </div>

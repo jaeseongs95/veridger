@@ -3,6 +3,7 @@
 package org.veridger.admin.passkey;
 
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.PasskeyService;
 import org.veridger.domain.model.PasskeyUser;
 import org.springframework.security.web.webauthn.api.Bytes;
@@ -31,7 +32,7 @@ public class LedgerPublicKeyCredentialUserEntityRepository implements PublicKeyC
     }
 
     @Override
-    public PublicKeyCredentialUserEntity findById(Bytes id) {
+    public @Nullable PublicKeyCredentialUserEntity findById(Bytes id) {
         Optional<PasskeyUser> found = passkeys.ownerById(id.toBase64UrlString());
         if (found.isEmpty()) {
             return null;
@@ -40,7 +41,7 @@ public class LedgerPublicKeyCredentialUserEntityRepository implements PublicKeyC
     }
 
     @Override
-    public PublicKeyCredentialUserEntity findByUsername(String username) {
+    public @Nullable PublicKeyCredentialUserEntity findByUsername(String username) {
         Optional<PasskeyUser> found = passkeys.owner();
         if (found.isEmpty()) {
             return null;

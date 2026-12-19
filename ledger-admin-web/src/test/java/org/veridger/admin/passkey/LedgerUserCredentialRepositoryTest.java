@@ -7,9 +7,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -42,7 +45,7 @@ class LedgerUserCredentialRepositoryTest {
     }
 
     private static CredentialRecord credential(Bytes credentialId, Bytes userId, boolean flags,
-            Set<AuthenticatorTransport> transports, Bytes attestationObject) {
+            Set<AuthenticatorTransport> transports, @Nullable Bytes attestationObject) {
         return ImmutableCredentialRecord.builder()
                 .credentialType(PublicKeyCredentialType.PUBLIC_KEY)
                 .credentialId(credentialId)
@@ -80,22 +83,11 @@ class LedgerUserCredentialRepositoryTest {
     @Test
     @DisplayName("Credential repository saves flags, sorted transports, and actors, and translates counter rejection")
     void saveMapsFlagsTransportsActorAndTranslatesCounterRejection() {
-        AtomicReference<PasskeyService.NewPasskey> capturedPasskey = new AtomicReference<>();
-        AtomicReference<OwnerIdentity> capturedActor = new AtomicReference<>();
-        AtomicReference<RuntimeException> failure = new AtomicReference<>();
+        AtomicReference<PasskeyService.@Nullable NewPasskey> capturedPasskey = new AtomicReference<>();
+        AtomicReference<@Nullable OwnerIdentity> capturedActor = new AtomicReference<>();
+        AtomicReference<@Nullable RuntimeException> failure = new AtomicReference<>();
 
-        PasskeyService stub = new PasskeyService(null, null, null, null, null) {
-            @Override
-            public void save(NewPasskey passkey, OwnerIdentity actor) {
-                RuntimeException toThrow = failure.get();
-                if (toThrow != null) {
-                    throw toThrow;
-                }
-                capturedPasskey.set(passkey);
-                capturedActor.set(actor);
-            }
-        };
-        LedgerUserCredentialRepository repository = new LedgerUserCredentialRepository(stub, new OwnerActorResolver());
+        LedgerUserCredentialRepository repository = savingInto(capturedPasskey, capturedActor, failure);
 
         // Authenticated save with true flags and unsorted transports -> sorted comma-separated text and resolved actor
         SecurityContextHolder.getContext().setAuthentication(UsernamePasswordAuthenticationToken.authenticated(
@@ -106,11 +98,12 @@ class LedgerUserCredentialRepositoryTest {
         repository.save(authenticatedRecord);
 
         assertThat(capturedActor.get()).isEqualTo(OwnerIdentity.of("token:owner"));
-        assertThat(capturedPasskey.get().uvInitialized()).isEqualTo(1);
-        assertThat(capturedPasskey.get().backupEligible()).isEqualTo(1);
-        assertThat(capturedPasskey.get().backupState()).isEqualTo(1);
-        assertThat(capturedPasskey.get().transports()).isEqualTo("internal,usb");
-        assertThat(capturedPasskey.get().signatureCount()).isEqualTo(7L);
+        PasskeyService.NewPasskey authenticated = Objects.requireNonNull(capturedPasskey.get());
+        assertThat(authenticated.uvInitialized()).isEqualTo(1);
+        assertThat(authenticated.backupEligible()).isEqualTo(1);
+        assertThat(authenticated.backupState()).isEqualTo(1);
+        assertThat(authenticated.transports()).isEqualTo("internal,usb");
+        assertThat(authenticated.signatureCount()).isEqualTo(7L);
 
         // Unauthenticated save with false flags and empty transports -> passkey:unauthenticated actor and 0 flags
         SecurityContextHolder.clearContext();
@@ -119,10 +112,11 @@ class LedgerUserCredentialRepositoryTest {
         repository.save(unauthenticatedRecord);
 
         assertThat(capturedActor.get()).isEqualTo(OwnerIdentity.of("passkey:unauthenticated"));
-        assertThat(capturedPasskey.get().uvInitialized()).isZero();
-        assertThat(capturedPasskey.get().backupEligible()).isZero();
-        assertThat(capturedPasskey.get().backupState()).isZero();
-        assertThat(capturedPasskey.get().transports()).isEmpty();
+        PasskeyService.NewPasskey unauthenticated = Objects.requireNonNull(capturedPasskey.get());
+        assertThat(unauthenticated.uvInitialized()).isZero();
+        assertThat(unauthenticated.backupEligible()).isZero();
+        assertThat(unauthenticated.backupState()).isZero();
+        assertThat(unauthenticated.transports()).isEmpty();
 
         // Counter rollback IllegalArgumentException from PasskeyService becomes BadCredentialsException
         failure.set(new IllegalArgumentException("passkey signature count did not advance"));
@@ -132,37 +126,20 @@ class LedgerUserCredentialRepositoryTest {
                 .hasCauseInstanceOf(IllegalArgumentException.class);
     }
 
+    private static final OwnerPasskey WITH_FLAGS_AND_TRANSPORTS = new OwnerPasskey("AQID", "BwgJ", "BAUG", 11L, 1, 1, 1,
+            "internal,usb", "CgsM", "Primary key", "AAAA-BBBB-CCCC-DDDD", "code:enroll", REGISTERED_AT);
+    private static final OwnerPasskey WITHOUT_FLAGS_OR_TRANSPORTS = new OwnerPasskey("DQ4P", "BwgJ", "BAUG", 0L, 0, 0, 0,
+            null, "CgsM", "Backup key", "1111-2222-3333-4444", "code:enroll", REGISTERED_AT);
+    private static final OwnerPasskey BLANK_TRANSPORTS_OTHER_USER = new OwnerPasskey("ERIT", "FRYX", "BAUG", 3L, 0, 0, 0,
+            "   ", "CgsM", "Other user", "5555-6666-7777-8888", "code:enroll", REGISTERED_AT);
+    /** The live passkeys of the stub by credential id: flags and transports, neither, and blank transports of another user. */
+    private static final Map<String, OwnerPasskey> STORED = Map.of("AQID", WITH_FLAGS_AND_TRANSPORTS,
+            "DQ4P", WITHOUT_FLAGS_OR_TRANSPORTS, "ERIT", BLANK_TRANSPORTS_OTHER_USER);
+
     @Test
     @DisplayName("Credential repository loads live credentials by id and user id across flag and transport variants")
     void findByCredentialIdAndFindByUserIdMapStoredPasskeys() {
-        OwnerPasskey withFlagsAndTransports = new OwnerPasskey("AQID", "BwgJ", "BAUG", 11L, 1, 1, 1,
-                "internal,usb", "CgsM", "Primary key", "AAAA-BBBB-CCCC-DDDD", "code:enroll", REGISTERED_AT);
-        OwnerPasskey withoutFlagsOrTransports = new OwnerPasskey("DQ4P", "BwgJ", "BAUG", 0L, 0, 0, 0,
-                null, "CgsM", "Backup key", "1111-2222-3333-4444", "code:enroll", REGISTERED_AT);
-        OwnerPasskey blankTransportsOtherUser = new OwnerPasskey("ERIT", "FRYX", "BAUG", 3L, 0, 0, 0,
-                "   ", "CgsM", "Other user", "5555-6666-7777-8888", "code:enroll", REGISTERED_AT);
-
-        PasskeyService stub = new PasskeyService(null, null, null, null, null) {
-            @Override
-            public Optional<OwnerPasskey> findLive(String credentialId) {
-                if ("AQID".equals(credentialId)) {
-                    return Optional.of(withFlagsAndTransports);
-                }
-                if ("DQ4P".equals(credentialId)) {
-                    return Optional.of(withoutFlagsOrTransports);
-                }
-                if ("ERIT".equals(credentialId)) {
-                    return Optional.of(blankTransportsOtherUser);
-                }
-                return Optional.empty();
-            }
-
-            @Override
-            public List<OwnerPasskey> live() {
-                return List.of(withFlagsAndTransports, withoutFlagsOrTransports, blankTransportsOtherUser);
-            }
-        };
-        LedgerUserCredentialRepository repository = new LedgerUserCredentialRepository(stub, new OwnerActorResolver());
+        LedgerUserCredentialRepository repository = storedRepository();
 
         assertThat(repository.findByCredentialId(Bytes.fromBase64("AAAA"))).isNull();
 
@@ -191,5 +168,38 @@ class LedgerUserCredentialRepositoryTest {
         assertThat(forOwner).hasSize(2)
                 .extracting(CredentialRecord::getLabel)
                 .containsExactly("Primary key", "Backup key");
+    }
+
+    /** A repository over a passkey service that records what it saves, or throws {@code failure} once it is set. */
+    private static LedgerUserCredentialRepository savingInto(AtomicReference<PasskeyService.@Nullable NewPasskey> capturedPasskey,
+            AtomicReference<@Nullable OwnerIdentity> capturedActor, AtomicReference<@Nullable RuntimeException> failure) {
+        PasskeyService stub = new PasskeyService(null, null, null, null, null) {
+            @Override
+            public void save(NewPasskey passkey, OwnerIdentity actor) {
+                RuntimeException toThrow = failure.get();
+                if (toThrow != null) {
+                    throw toThrow;
+                }
+                capturedPasskey.set(passkey);
+                capturedActor.set(actor);
+            }
+        };
+        return new LedgerUserCredentialRepository(stub, new OwnerActorResolver());
+    }
+
+    /** A repository over a passkey service whose live passkeys are {@link #STORED}. */
+    private static LedgerUserCredentialRepository storedRepository() {
+        PasskeyService stub = new PasskeyService(null, null, null, null, null) {
+            @Override
+            public Optional<OwnerPasskey> findLive(String credentialId) {
+                return Optional.ofNullable(STORED.get(credentialId));
+            }
+
+            @Override
+            public List<OwnerPasskey> live() {
+                return List.of(WITH_FLAGS_AND_TRANSPORTS, WITHOUT_FLAGS_OR_TRANSPORTS, BLANK_TRANSPORTS_OTHER_USER);
+            }
+        };
+        return new LedgerUserCredentialRepository(stub, new OwnerActorResolver());
     }
 }

@@ -1,0 +1,79 @@
+{
+  "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
+  "description": "Contract vectors of the test manifest that every producer and the server share: the Java static scanner of the command line tool, the JUnit 5 adapter, the JavaScript adapter, the pytest adapter and the ingest of the server each test against this file, so their rules cannot drift apart unnoticed. kindMap: the file veridger-test-kinds.txt at the project root ('<glob> = <KIND>' per line, '#' comments, first match wins, '**' whole segments, '*' and '?' within a segment, case-sensitive; a path no rule matches is UNIT); each valid entry gives the text and the kind expected for paths, each invalid entry a text that must be refused. limits: the bounds of a manifest line.",
+  "kindMap": {
+    "fallback": "UNIT",
+    "fileName": "veridger-test-kinds.txt",
+    "valid": [
+      {
+        "name": "source sets of a Gradle build",
+        "text": "# kinds of the test source sets\n**/src/integrationTest/** = INT\n**/src/processTest/** = CLI\n**/src/systemTest/** = E2E\n\n**/src/test/** = UNIT\n",
+        "cases": [
+          { "path": "ledger-cli/src/integrationTest/java/org/x/AT.java", "kind": "INT" },
+          { "path": "src/integrationTest/java/A.java", "kind": "INT" },
+          { "path": "ledger-cli/src/processTest/java/P.java", "kind": "CLI" },
+          { "path": "a/b/src/systemTest/S.java", "kind": "E2E" },
+          { "path": "ledger-cli/src/test/java/U.java", "kind": "UNIT" },
+          { "path": "adapters/js/test_adapters.js", "kind": "UNIT" },
+          { "path": "ledger-cli/src/integrationtest/java/Lower.java", "kind": "UNIT" },
+          { "path": "ledger-cli\\src\\integrationTest\\java\\Back.java", "kind": "INT" },
+          { "path": "./src/processTest/x.py", "kind": "CLI" }
+        ]
+      },
+      {
+        "name": "first match wins and single-segment wildcards",
+        "text": "\ufeffweb/e2e/*.spec.ts = E2E\nweb/**/*.spec.ts = UI\nweb/**/?.test.js = SEC\n** = MIG\n",
+        "cases": [
+          { "path": "web/e2e/login.spec.ts", "kind": "E2E" },
+          { "path": "web/e2e/deep/login.spec.ts", "kind": "UI" },
+          { "path": "web/login.spec.ts", "kind": "UI" },
+          { "path": "web/a/b.test.js", "kind": "SEC" },
+          { "path": "web/a/bc.test.js", "kind": "MIG" },
+          { "path": "anything.py", "kind": "MIG" }
+        ]
+      },
+      {
+        "name": "an empty map gives the fallback",
+        "text": "\n# nothing yet\n",
+        "cases": [
+          { "path": "src/integrationTest/A.java", "kind": "UNIT" }
+        ]
+      },
+      {
+        "name": "CRLF line ends and spaces around the parts",
+        "text": "  tests/integration/**   =   INT  \r\ntests/**=UNIT\r\n",
+        "cases": [
+          { "path": "tests/integration/test_db.py", "kind": "INT" },
+          { "path": "tests/test_unit.py", "kind": "UNIT" }
+        ]
+      }
+    ],
+    "invalid": [
+      { "text": "src/integrationTest/**\n", "why": "no '='" },
+      { "text": " = INT\n", "why": "no glob" },
+      { "text": "src/** = int\n", "why": "a kind in lower case" },
+      { "text": "src/** = 1NT\n", "why": "a kind that starts with a digit" },
+      { "text": "src/** =\n", "why": "no kind" },
+      { "text": "/src/** = INT\n", "why": "an absolute glob" },
+      { "text": "src/ = INT\n", "why": "a glob that ends with '/'" },
+      { "text": "src//a = INT\n", "why": "an empty segment" },
+      { "text": "src\\a = INT\n", "why": "a backslash" },
+      { "text": "src/a**b = INT\n", "why": "'**' inside a segment" },
+      { "text": "src/** = ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456\n", "why": "a kind of 33 characters" }
+    ]
+  },
+  "limits": {
+    "formatVersion": 2,
+    "maxKeyBytes": 512,
+    "maxTitleChars": 300,
+    "maxPurposeChars": 2000,
+    "maxPreconditionsChars": 2000,
+    "maxStepsChars": 4000,
+    "maxExpectedResultChars": 2000,
+    "maxPathChars": 1000,
+    "maxTagCount": 100,
+    "maxTagsJoinedChars": 1000,
+    "maxFrameworkChars": 32,
+    "maxMessageChars": 2000
+  }
+}

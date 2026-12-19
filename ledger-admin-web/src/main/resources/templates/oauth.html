@@ -1,6 +1,66 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
-<head th:replace="~{fragments :: head(#{oauth.title})}"></head>
+<!--/*@thymesVar id="activeTab" type="java.lang.String"*/-->
+<!--/*@thymesVar id="auditActorMethods" type="java.util.Map<java.lang.Long,java.lang.String>"*/-->
+<!--/*@thymesVar id="auditEntries" type="java.util.List<org.veridger.domain.model.OwnerAuditEntry>"*/-->
+<!--/*@thymesVar id="auditNextHref" type="java.lang.String"*/-->
+<!--/*@thymesVar id="authMethods" type="java.util.List<org.veridger.domain.rule.OAuthClientAuthMethod>"*/-->
+<!--/*@thymesVar id="ceilingPruneRetentionText" type="java.lang.String"*/-->
+<!--/*@thymesVar id="ciTokens" type="java.util.List<org.veridger.domain.model.CiToken>"*/-->
+<!--/*@thymesVar id="ciTrustPolicies" type="java.util.List<org.veridger.domain.model.OidcTrustPolicy>"*/-->
+<!--/*@thymesVar id="clientNames" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
+<!--/*@thymesVar id="clientPaging" type="org.veridger.admin.console.Paging"*/-->
+<!--/*@thymesVar id="clientRedirectsText" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
+<!--/*@thymesVar id="clientTotal" type="java.lang.Long"*/-->
+<!--/*@thymesVar id="clients" type="java.util.List<org.veridger.domain.model.OAuthClient>"*/-->
+<!--/*@thymesVar id="connectionPaging" type="org.veridger.admin.console.Paging"*/-->
+<!--/*@thymesVar id="createdOAuthClient" type="org.veridger.application.oauth.OAuthScreens.CreatedManualClient"*/-->
+<!--/*@thymesVar id="editClientForm" type="org.veridger.admin.console.OAuthClientsController.EditClientForm"*/-->
+<!--/*@thymesVar id="effectiveOAuthSetting" type="org.veridger.application.oauth.OAuthSettingService.EffectiveSetting"*/-->
+<!--/*@thymesVar id="enabledSetting" type="java.lang.String"*/-->
+<!--/*@thymesVar id="families" type="java.util.List<org.veridger.domain.model.OAuthTokenFamily>"*/-->
+<!--/*@thymesVar id="familyLive" type="java.util.Map<java.lang.String,java.lang.Boolean>"*/-->
+<!--/*@thymesVar id="familyTotal" type="java.lang.Long"*/-->
+<!--/*@thymesVar id="fieldErrors" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
+<!--/*@thymesVar id="filter" type="org.veridger.admin.console.OAuthConsoleFilter"*/-->
+<!--/*@thymesVar id="formErrorDetail" type="java.lang.String"*/-->
+<!--/*@thymesVar id="jwksPreviewJson" type="java.lang.String"*/-->
+<!--/*@thymesVar id="liveClientCount" type="java.lang.Long"*/-->
+<!--/*@thymesVar id="liveDynamicClients" type="java.lang.Long"*/-->
+<!--/*@thymesVar id="liveFamiliesByClient" type="java.util.Map<java.lang.String,java.lang.Long>"*/-->
+<!--/*@thymesVar id="liveFamilyCount" type="java.lang.Long"*/-->
+<!--/*@thymesVar id="livePendingConsents" type="java.lang.Long"*/-->
+<!--/*@thymesVar id="manualClientForm" type="org.veridger.application.oauth.OAuthScreens.ManualClientInput"*/-->
+<!--/*@thymesVar id="maxPendingConsentsGlobal" type="java.lang.Integer"*/-->
+<!--/*@thymesVar id="mcpCheckCommand" type="java.lang.String"*/-->
+<!--/*@thymesVar id="mcpResourceUrl" type="java.lang.String"*/-->
+<!--/*@thymesVar id="milestoneNames" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
+<!--/*@thymesVar id="now" type="java.time.Instant"*/-->
+<!--/*@thymesVar id="oauthEnabled" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="oauthProjects" type="java.util.List<org.veridger.application.read.CatalogService.ProjectView>"*/-->
+<!--/*@thymesVar id="oauthSetting" type="org.veridger.domain.model.OAuthSetting"*/-->
+<!--/*@thymesVar id="projectNames" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
+<!--/*@thymesVar id="recentKeyRequests" type="java.util.List<org.veridger.domain.model.OAuthKeyRequest>"*/-->
+<!--/*@thymesVar id="registerForm" type="org.veridger.admin.console.OAuthClientsController.ClientForm"*/-->
+<!--/*@thymesVar id="resourceSetting" type="java.lang.String"*/-->
+<!--/*@thymesVar id="retireKeyForm" type="org.veridger.admin.console.OAuthClientsController.RetireKeyForm"*/-->
+<!--/*@thymesVar id="returnTo" type="java.lang.String"*/-->
+<!--/*@thymesVar id="revokeAllForm" type="org.veridger.admin.console.OAuthClientsController.RevokeAllForm"*/-->
+<!--/*@thymesVar id="revokeClientExpected" type="java.lang.String"*/-->
+<!--/*@thymesVar id="revokeClientForm" type="org.veridger.admin.console.OAuthClientsController.RevokeClientForm"*/-->
+<!--/*@thymesVar id="revokeFamilyForm" type="org.veridger.admin.console.OAuthClientsController.RevokeFamilyForm"*/-->
+<!--/*@thymesVar id="settingForm" type="org.veridger.application.oauth.OAuthScreens.SettingInput"*/-->
+<!--/*@thymesVar id="signingKeys" type="java.util.List<org.veridger.domain.model.OAuthSigningKey>"*/-->
+<!--/*@thymesVar id="sizes" type="java.util.List<java.lang.Integer>"*/-->
+<!--/*@thymesVar id="stepUpMethod" type="java.lang.String"*/-->
+<!--/*@thymesVar id="stepUpVerified" type="java.lang.Boolean"*/-->
+<!--/*@thymesVar id="tabHrefs" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
+<!--/*@thymesVar id="tokenPolicy" type="org.veridger.application.oauth.OAuthTokenPolicyService.StoredTokenPolicy"*/-->
+<!--/*@thymesVar id="tokenPolicyAccessRange" type="java.lang.String"*/-->
+<!--/*@thymesVar id="tokenPolicyForm" type="org.veridger.application.oauth.OAuthScreens.TokenPolicyInput"*/-->
+<!--/*@thymesVar id="tokenPolicyRefreshRange" type="java.lang.String"*/-->
+<!--/*@thymesVar id="yamlCeiling" type="org.veridger.application.oauth.OAuthSettingService.YamlCeiling"*/-->
+<head th:replace="~{fragments :: head(#{oauth.title})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('oauth')}"></th:block>
 <main id="main" class="oauth-page">
@@ -27,7 +87,7 @@
           <button type="button" class="secondary btn-sm" th:attr="data-copy=${createdOAuthClient.clientId()},aria-label=#{oauth.clients.copyId(${createdOAuthClient.clientId()})}" th:text="#{common.copy}">Copy</button>
         </span>
       </dd>
-      <th:block th:if="${createdOAuthClient.clientSecret() != null}">
+      <!--/*/ <th:block th:if="${createdOAuthClient.clientSecret() != null}"> /*/-->
         <dt th:text="#{oauth.created.clientSecret}">Client secret</dt>
         <dd>
           <span class="oauth-id-row">
@@ -35,7 +95,7 @@
             <button type="button" class="secondary btn-sm" th:attr="data-copy=${createdOAuthClient.clientSecret()},aria-label=#{oauth.created.copySecret}" th:text="#{common.copy}">Copy</button>
           </span>
         </dd>
-      </th:block>
+      <!--/*/ </th:block> /*/-->
     </dl>
     <p th:if="${createdOAuthClient.clientSecret() != null}" th:text="#{oauth.created.secretWarning}">
       Copy this client secret now. Only its SHA-256 hash is stored in the database, so it cannot be displayed again.
@@ -77,7 +137,7 @@
       <span th:unless="${stepUpVerified}" class="badge" th:text="#{reauth.requiredBadge}">Required</span>
     </div>
     <p th:if="${stepUpVerified}" class="alert alert-success" role="status" th:text="#{reauth.verifiedHelp}">
-      Recent owner verification is active for up to 5 minutes. Sensitive OAuth and CI policy actions are unlocked.
+      Owner verification is active for one sensitive action within 5 minutes. After that action, verify again for the next one.
     </p>
     <div th:unless="${stepUpVerified}">
       <p class="hint" th:text="#{reauth.intro}">
@@ -114,7 +174,7 @@
       </span>
     </div>
     <dl class="facts oauth-status-facts">
-      <th:block th:if="${activeTab == 'status'}">
+      <!--/*/ <th:block th:if="${activeTab == 'status'}"> /*/-->
         <dt th:text="#{oauth.status.effectiveState}">Effective operational state</dt>
         <dd>
           <span class="badge" th:classappend="${effectiveOAuthSetting.opState().name() == 'ON'} ? ' badge-ACTIVE' : ''"
@@ -128,7 +188,7 @@
         </dd>
         <dt th:text="#{oauth.status.pendingConsents}">Pending consents</dt>
         <dd th:text="#{oauth.status.pendingConsentsCount(${livePendingConsents}, ${maxPendingConsentsGlobal})}">0 / 256</dd>
-      </th:block>
+      <!--/*/ </th:block> /*/-->
       <dt th:text="#{oauth.resource.label}">Protected MCP resource</dt>
       <dd><code th:text="${mcpResourceUrl}">http://127.0.0.1:8765/mcp</code> <span class="muted">(<code th:text="${resourceSetting}">ledger.admin.oauth.mcp-resource-url</code>)</span></dd>
       <dt th:text="#{oauth.status.mcpServer}">OAuth of the MCP server</dt>
@@ -255,7 +315,7 @@
           </tr>
         </thead>
         <tbody role="rowgroup">
-          <tr th:each="c : ${clients}" role="row" th:with="liveConnections=${liveFamiliesByClient.getOrDefault(c.clientId(), 0L)}">
+          <tr th:each="c : ${clients}" role="row" th:with="liveConnections=${liveFamiliesByClient.get(c.clientId()) ?: 0}">
             <th scope="row" role="rowheader" class="col-p1"><span class="cell-label" th:text="#{oauth.clients.name}">Name</span><span th:text="${c.clientName()}">Client</span></th>
             <td class="col-p1" role="cell">
               <span class="cell-label" th:text="#{oauth.clients.status}">Status</span>
@@ -301,7 +361,7 @@
       </table>
     </div>
     <th:block th:if="${!#lists.isEmpty(clients) or clientPaging.hasPrevious() or clientPaging.hasNext()}">
-      <nav th:replace="~{fragments :: pager(${clientPaging})}"></nav>
+      <nav th:replace="~{fragments :: pager(pages=${clientPaging})}"></nav>
     </th:block>
   </section>
 
@@ -346,7 +406,7 @@
               <span class="cell-label" th:text="#{oauth.families.author}">Author session</span>
               <span class="oauth-id-row">
                 <input th:if="${live}" type="checkbox" name="familyIds" th:value="${f.familyId()}"
-                       form="oauth-revoke-selected-form"
+                       form="oauth-revoke-selected-form" aria-label="Select this connection"
                        th:attr="aria-label=#{oauth.families.selectRow(${f.familyId()})}">
                 <a th:href="@{/grants(q=${f.authorId().value()},session=${f.authorId().value()})}"><code th:text="${sessionLabel}">oauth:123</code></a>
               </span>
@@ -392,7 +452,7 @@
       </table>
     </div>
     <th:block th:if="${!#lists.isEmpty(families) or connectionPaging.hasPrevious() or connectionPaging.hasNext()}">
-      <nav th:replace="~{fragments :: pager(${connectionPaging})}"></nav>
+      <nav th:replace="~{fragments :: pager(pages=${connectionPaging})}"></nav>
     </th:block>
   </section>
 

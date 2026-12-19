@@ -13,6 +13,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
+import org.springframework.stereotype.Component;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.CriterionLink;
 import org.veridger.domain.model.Deliverable;
@@ -43,7 +45,6 @@ import org.veridger.migrate1x.database.ColumnRule;
 import org.veridger.migrate1x.database.LegacyColumn;
 import org.veridger.migrate1x.database.LegacyRow;
 import org.veridger.migrate1x.database.LegacyTable;
-import org.springframework.stereotype.Component;
 
 /**
  * Turns a row of the legacy schema into the row of the new schema, or says why it cannot be. It is a pure function of the
@@ -159,9 +160,9 @@ final class LegacyRowMapper {
             found.add(new LegacyViolation(table.targetName(), key, column, reason, List.of(reasonArgs)));
         }
 
-        /** True when the column of this row has been reported already (a value is reported once, for its first reason). */
-        boolean reported(String column) {
-            return found.stream().anyMatch(violation -> Objects.equals(violation.column(), column));
+        /** True when nothing of the column of this row has been reported yet (a value is reported once, for its first reason). */
+        boolean unreported(String column) {
+            return found.stream().noneMatch(violation -> Objects.equals(violation.column(), column));
         }
     }
 
@@ -174,7 +175,7 @@ final class LegacyRowMapper {
     Mapped map(LegacyTable table, LegacyRow source, Map<String, ColumnRule> rules, ImportCounters counters) {
         Violations violations = new Violations(table, keyOf(table, source));
         LegacyRow s = normalised(source);
-        Map<String, Object> t = new LinkedHashMap<>();
+        Map<String, @Nullable Object> t = new LinkedHashMap<>();
         switch (table) {
             case PROJECT -> project(s, t, counters, violations);
             case COMMON_CODE -> commonCode(s, t, violations);
@@ -217,8 +218,8 @@ final class LegacyRowMapper {
 
     /** The row with every empty text as NULL, every time cut to microseconds and every actor id in its 2.0 form. */
     private static LegacyRow normalised(LegacyRow source) {
-        Map<String, Object> values = new LinkedHashMap<>();
-        for (Map.Entry<String, Object> entry : source.values().entrySet()) {
+        Map<String, @Nullable Object> values = new LinkedHashMap<>();
+        for (Map.Entry<String, @Nullable Object> entry : source.values().entrySet()) {
             Object value = entry.getValue();
             if (value instanceof String text && text.isEmpty()) {
                 value = null;
@@ -245,10 +246,10 @@ final class LegacyRowMapper {
             Object value = target.get(column.name());
             if (value == null) {
                 // a column made from another one (the milestone id from the release) is reported as that one, once
-                if (!rule.nullable() && !violations.reported(DERIVED.getOrDefault(column.name(), column.name()))) {
+                if (!rule.nullable() && violations.unreported(DERIVED.getOrDefault(column.name(), column.name()))) {
                     violations.add(column.name(), ValidationReason.REQUIRED);
                 }
-            } else if (value instanceof String text && rule.maxChars() > 0 && !violations.reported(column.name())
+            } else if (value instanceof String text && rule.maxChars() > 0 && violations.unreported(column.name())
                     && text.codePointCount(0, text.length()) > rule.maxChars()) {
                 violations.add(column.name(), ValidationReason.MUST_BE_AT_MOST_CHARS, String.valueOf(rule.maxChars()));
             }
@@ -257,23 +258,23 @@ final class LegacyRowMapper {
 
     // ------------------------------------------------------------------------------------------------ the tables
 
-    private static void project(LegacyRow s, Map<String, Object> t, ImportCounters counters, Violations v) {
+    private static void project(LegacyRow s, Map<String, @Nullable Object> t, ImportCounters counters, Violations v) {
         copy(s, t, "id", "code", "title", "created_by");
         t.put("display_name", s.text("code"));
-        matches(v, "id", s.text("id"), ProjectId.FORMAT, ValidationReason.MUST_MATCH);
-        matches(v, "code", s.text("code"), ProjectCode.FORMAT, ValidationReason.MUST_MATCH);
+        matches(v, "id", s.text("id"), ProjectId.FORMAT);
+        matches(v, "code", s.text("code"), ProjectCode.FORMAT);
         t.put("next_issue_no", counters.issueNumber(s.text("id")));
         t.put("next_spec_no", 0L);
         t.put("next_task_no", counters.taskNumber(s.text("id")));
         t.put("version", 1L);
     }
 
-    private static void commonCode(LegacyRow s, Map<String, Object> t, Violations v) {
+    private static void commonCode(LegacyRow s, Map<String, @Nullable Object> t, Violations v) {
         copy(s, t, "code", "name_ko", "name_en", "description_ko", "description_en", "sort_order", "created_by");
         String group = renamed(v, "code_group", s.text("code_group"), CODE_GROUPS);
         t.put("code_group", group);
         String code = s.text("code");
-        matches(v, "code", code, CodeValue.FORMAT, ValidationReason.MUST_MATCH);
+        matches(v, "code", code, CodeValue.FORMAT);
         if (Objects.equals(CodeGroup.RELATION_KIND.name(), group)
                 && Objects.equals(LinkKind.ISSUE_RULE.token(), code)) {
             v.add("code", ValidationReason.RESERVED_LINK_TOKEN, LinkKind.ISSUE_RULE.token());
@@ -281,15 +282,15 @@ final class LegacyRowMapper {
         t.put("state", (s.flag("active") ? CodeState.ACTIVE : CodeState.INACTIVE).name());
     }
 
-    private static void task(LegacyRow s, Map<String, Object> t, Violations v) {
+    private static void task(LegacyRow s, Map<String, @Nullable Object> t, Violations v) {
         copy(s, t, "id", "project_id", "title", "purpose", "success_condition", "owner_actor_id",
                 "origin_ref", "origin_quote", "version", "created_at", "updated_at", "created_by");
-        entityId(v, "id", s.text("id"));
+        entityId(v, s.text("id"));
         t.put("id_key", idKey(s.text("id")));
         t.put("state", renamed(v, "state", s.text("state"), TASK_STATES));
     }
 
-    private static void issue(LegacyRow s, Map<String, Object> t, Violations v) {
+    private static void issue(LegacyRow s, Map<String, @Nullable Object> t, Violations v) {
         copy(s, t, "id", "project_id", "title", "category", "severity", "merged_into",
                 "root_cause", "owner_actor_id", "version", "created_at", "updated_at", "created_by");
         t.put("symptom", s.get("behavior"));
@@ -297,13 +298,13 @@ final class LegacyRowMapper {
         if (id != null && !IssueId.FORMAT.matcher(id).matches()) {
             v.add("id", ValidationReason.ISSUE_ID_FORMAT);
         }
-        matches(v, "category", s.text("category"), CodeValue.FORMAT, ValidationReason.MUST_MATCH);
-        matches(v, "severity", s.text("severity"), CodeValue.FORMAT, ValidationReason.MUST_MATCH);
+        matches(v, "category", s.text("category"), CodeValue.FORMAT);
+        matches(v, "severity", s.text("severity"), CodeValue.FORMAT);
         t.put("status", renamed(v, "status", s.text("status"), ISSUE_STATUSES));
         t.put("case_seq", 0L);
     }
 
-    private static void deliverable(LegacyRow s, Map<String, Object> t, Violations v) {
+    private static void deliverable(LegacyRow s, Map<String, @Nullable Object> t, Violations v) {
         t.put("id", s.get("id"));
         t.put("target_entity", DeliverableTarget.ISSUE.name());
         t.put("target_id", s.text("defect_id"));
@@ -330,37 +331,41 @@ final class LegacyRowMapper {
         t.put("origin", (s.flag("imported") ? DeliverableOrigin.IMPORTED : DeliverableOrigin.NATIVE).name());
     }
 
-    private static void issueCase(LegacyRow s, Map<String, Object> t) {
+    private static void issueCase(LegacyRow s, Map<String, @Nullable Object> t) {
         copy(s, t, "id", "observation", "evidence", "observed_at", "recorded_by", "recorded_at");
         t.put("issue_id", s.text("defect_id"));
         t.put("source_quote", s.text("user_quote"));
     }
 
-    private static void issueTask(LegacyRow s, Map<String, Object> t) {
+    private static void issueTask(LegacyRow s, Map<String, @Nullable Object> t) {
         t.put("issue_id", s.text("defect_id"));
         copy(s, t, "task_id", "created_by");
     }
 
-    private static void issueRelation(LegacyRow s, Map<String, Object> t, Violations v) {
+    private static void issueRelation(LegacyRow s, Map<String, @Nullable Object> t, Violations v) {
         copy(s, t, "a", "b", "kind", "created_by");
         String kind = s.text("kind");
-        matches(v, "kind", kind, CodeValue.FORMAT, ValidationReason.MUST_MATCH);
+        matches(v, "kind", kind, CodeValue.FORMAT);
         if (Objects.equals(LinkKind.ISSUE_RULE.token(), kind)) {
             v.add("kind", ValidationReason.RESERVED_LINK_TOKEN, LinkKind.ISSUE_RULE.token());
         }
     }
 
-    private static void milestoneCriterion(LegacyRow s, Map<String, Object> t, Violations v) {
+    private static void milestoneCriterion(LegacyRow s, Map<String, @Nullable Object> t, Violations v) {
         copy(s, t, "id", "project_id", "goal_label", "code", "state", "version", "created_by");
         t.put("milestone_id", importedMilestoneId(s.text("project_id"), s.text("release")));
         t.put("criterion_text", s.text("condition_text"));
-        if (s.text("release") == null || s.text("release").isEmpty()) {
+        String release = s.text("release");
+        if (release == null || release.isEmpty()) {
             v.add("milestone_name", ValidationReason.REQUIRED);
         }
-        milestoneName(v, "milestone_name", s.text("release"));
-        entityId(v, "id", s.text("id"));
+        milestoneName(v, release);
+        entityId(v, s.text("id"));
         t.put("id_key", idKey(s.text("id")));
-        oneOf(v, "state", s.text("state"), CRITERION_STATES);
+        String state = s.text("state");
+        if (state != null && !CRITERION_STATES.contains(state)) {
+            v.add("state", ValidationReason.UNKNOWN_VALUE, state);
+        }
     }
 
     /**
@@ -369,7 +374,8 @@ final class LegacyRowMapper {
      * at either end would make a milestone that nothing can address, so it is reported (the length and the absence are the
      * checks of the columns).
      */
-    private static void milestoneName(Violations v, String column, String release) {
+    private static void milestoneName(Violations v, @Nullable String release) {
+        String column = "milestone_name";
         if (release == null || release.isEmpty()) {
             return;
         }
@@ -387,7 +393,7 @@ final class LegacyRowMapper {
      * the milestones gave the milestones it made from criteria. The criterion refers to it; the import makes the milestone
      * before the criterion ({@code LegacyTargetRepository#ensureImportedMilestone}). No id without a project and a release.
      */
-    static String importedMilestoneId(String project, String release) {
+    static @Nullable String importedMilestoneId(@Nullable String project, @Nullable String release) {
         return project == null || release == null || release.isEmpty() ? null
                 : IMPORTED_MILESTONE_PREFIX + project + ":" + release;
     }
@@ -398,18 +404,18 @@ final class LegacyRowMapper {
     }
 
     /** An id of a task or criterion that has the form of 1.x (the id of an issue is {@link IssueId}); it is never case-folded. */
-    private static void entityId(Violations v, String column, String id) {
+    private static void entityId(Violations v, @Nullable String id) {
         if (id != null && !EntityId.PATTERN.matcher(id).matches()) {
-            v.add(column, ValidationReason.MUST_BE_ID, Integer.toString(EntityId.MAX_LENGTH));
+            v.add("id", ValidationReason.MUST_BE_ID, Integer.toString(EntityId.MAX_LENGTH));
         }
     }
 
     /** The upper-case key of the id (the UNIQUE column that refuses ids which differ only in case), NULL for no id. */
-    private static String idKey(String id) {
+    private static @Nullable String idKey(@Nullable String id) {
         return id == null ? null : EntityId.key(id);
     }
 
-    private static void criterionLink(LegacyRow s, Map<String, Object> t, Violations v) {
+    private static void criterionLink(LegacyRow s, Map<String, @Nullable Object> t, Violations v) {
         String criterion = s.text("condition_id");
         String task = s.text("task_id");
         String issue = s.text("defect_id");
@@ -429,7 +435,7 @@ final class LegacyRowMapper {
     }
 
     /** The link key of a criterion and exactly one of a task and an issue, reporting an id that is none. */
-    private static String linkKey(CriterionId criterion, String task, String issue, Violations v) {
+    private static @Nullable String linkKey(CriterionId criterion, @Nullable String task, @Nullable String issue, Violations v) {
         if (task != null && issue == null) {
             if (!EntityId.PATTERN.matcher(task).matches()) {
                 v.add("task_id", ValidationReason.MUST_BE_ID, Integer.toString(EntityId.MAX_LENGTH));
@@ -447,7 +453,7 @@ final class LegacyRowMapper {
         return null;
     }
 
-    private static void sessionGrant(LegacyRow s, Map<String, Object> t, Violations v) {
+    private static void sessionGrant(LegacyRow s, Map<String, @Nullable Object> t, Violations v) {
         copy(s, t, "id", "author_id", "granted_by", "granted_at", "expires_at", "revoked_at", "note");
         t.put("project_id", s.text("project"));
         t.put("last_used_at", null);
@@ -473,15 +479,17 @@ final class LegacyRowMapper {
             v.add("project_id", ValidationReason.MUST_MATCH, ProjectId.FORMAT.pattern());
         }
         String activeKey = null;
+        Long id = s.number("id");
         if (s.instant("revoked_at") != null) {
-            activeKey = SessionGrant.revokedKey(s.number("id"));
+            // a grant without an id is refused as the absence of a required column; it has no key either
+            activeKey = id == null ? null : SessionGrant.revokedKey(id);
         } else if (authorValid && projectValid && mappedScope != null) {
             activeKey = SessionGrant.liveKey(new AuthorId(author), new ProjectId(project), mappedScope);
         }
         t.put("active_key", activeKey);
     }
 
-    private static void history(LegacyRow s, Map<String, Object> t, Violations v) {
+    private static void history(LegacyRow s, Map<String, @Nullable Object> t, Violations v) {
         copy(s, t, "id", "author_id", "login", "entity_id", "changes", "reason", "evidence_uri",
                 "evidence_sha256", "corrects_id");
         // the new schema names the column occurred_at (AT is a reserved word of SQL:2003); the legacy one is at
@@ -505,7 +513,7 @@ final class LegacyRowMapper {
 
     // ---------------------------------------------------------------------------------------------------- helpers
 
-    private static String mapState(String raw) {
+    private static @Nullable String mapState(@Nullable String raw) {
         if (raw == null) {
             return null;
         }
@@ -517,7 +525,7 @@ final class LegacyRowMapper {
      * The name of the constant of 2.0 for the value as 1.x wrote it. A value that is none of them is reported and kept as it
      * is (the row is refused, nothing is written).
      */
-    private static String renamed(Violations v, String column, String raw, Map<String, String> oneXNames) {
+    private static @Nullable String renamed(Violations v, String column, @Nullable String raw, Map<String, String> oneXNames) {
         if (raw == null) {
             return null;
         }
@@ -530,7 +538,7 @@ final class LegacyRowMapper {
     }
 
     /** Maps a nullable or required token via a 1.x-to-2.0 lookup map, returning null and reporting UNKNOWN_VALUE on an unknown text. */
-    private static String renamedNull(Violations v, String column, String raw, Map<String, String> oneXNames) {
+    private static @Nullable String renamedNull(Violations v, String column, @Nullable String raw, Map<String, String> oneXNames) {
         if (raw == null) {
             return null;
         }
@@ -542,21 +550,16 @@ final class LegacyRowMapper {
         return name;
     }
 
-    private static void copy(LegacyRow from, Map<String, Object> to, String... columns) {
+    private static void copy(LegacyRow from, Map<String, @Nullable Object> to, String... columns) {
         for (String column : columns) {
             to.put(column, from.get(column));
         }
     }
 
-    private static void matches(Violations v, String column, String value, Pattern pattern, ValidationReason reason) {
+    private static void matches(Violations v, String column, @Nullable String value, Pattern pattern) {
         if (value != null && !pattern.matcher(value).matches()) {
-            v.add(column, reason, pattern.pattern());
+            v.add(column, ValidationReason.MUST_MATCH, pattern.pattern());
         }
     }
 
-    private static void oneOf(Violations v, String column, String value, Set<String> allowed) {
-        if (value != null && !allowed.contains(value)) {
-            v.add(column, ValidationReason.UNKNOWN_VALUE, value);
-        }
-    }
 }

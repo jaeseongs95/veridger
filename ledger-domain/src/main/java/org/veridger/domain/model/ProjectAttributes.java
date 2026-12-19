@@ -32,7 +32,7 @@ public record ProjectAttributes(String projectId, List<ProjectAttrDef> definitio
                 rows.add(row);
             }
         }
-        rows.sort((a, b) -> Boolean.compare(b.main(), a.main()));
+        rows.sort((a, b) -> Boolean.compare(b.isMainCode(), a.isMainCode()));
         return Collections.unmodifiableList(rows);
     }
 
@@ -80,7 +80,7 @@ public record ProjectAttributes(String projectId, List<ProjectAttrDef> definitio
 
     /** The main code of a code attribute, when it has one. */
     public Optional<String> mainCode(String attr) {
-        return storedOf(attr).stream().filter(ProjectAttrValue::main).map(ProjectAttrValue::display).findFirst();
+        return storedOf(attr).stream().filter(ProjectAttrValue::isMainCode).map(ProjectAttrValue::display).findFirst();
     }
 
     /**

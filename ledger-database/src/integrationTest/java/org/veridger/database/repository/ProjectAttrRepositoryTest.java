@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.database.repository;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.entry;
+import static org.assertj.core.api.Assertions.tuple;
+
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.database.support.LedgerTestContext;
+import org.veridger.database.support.Seed;
+import org.veridger.domain.model.Project;
+import org.veridger.domain.model.ProjectAttrDef;
+import org.veridger.domain.model.ProjectAttrValue;
+import org.veridger.domain.rule.CodeGroup;
+import org.veridger.domain.value.AuthorId;
+import org.veridger.domain.value.CodeValue;
+import org.veridger.domain.value.ProjectId;
+
+/** The attribute definitions and the attribute values of projects. Some reads count over every project, so the tests of this class share a database of their own and clear the values before each test. */
+class ProjectAttrRepositoryTest {
+
+    private static final Instant T0 = Instant.parse("2026-12-10T09:00:00Z");
+
+    private static LedgerTestContext ctx;
+    private static ProjectAttrRepository attrs;
+    private static Seed seed;
+
+    @BeforeAll
+    static void openDatabase() {
+        ctx = LedgerTestContext.create();
+        attrs = ctx.bean(ProjectAttrRepository.class);
+        seed = new Seed(ctx);
+    }
+
+    @AfterAll
+    static void closeDatabase() {
+        ctx.close();
+    }
+
+    @BeforeEach
+    void clearValues() {
+        ctx.tx(() -> ctx.bean(JdbcClient.class).sql("DELETE FROM project_attr").update());
+    }
+
+    private static void kinds(Project project, String main, String... others) {
+        List<ProjectAttrValue> values = new ArrayList<>();
+        values.add(ProjectAttrValue.ofCode(ProjectAttrDef.KIND, CodeGroup.PROJECT_KIND, CodeValue.of(main), true));
+        for (String other : others) {
+            values.add(ProjectAttrValue.ofCode(ProjectAttrDef.KIND, CodeGroup.PROJECT_KIND, CodeValue.of(other), false));
+        }
+        ctx.tx(() -> {
+            attrs.replace(project.id().value(), ProjectAttrDef.KIND, values, AuthorId.OWNER, T0);
+            return null;
+        });
+    }
+
+    private static long projects() {
+        return ctx.bean(JdbcClient.class).sql("SELECT COUNT(*) FROM project").query(Long.class).single();
+    }
+
+    @Test
+    @DisplayName("the definitions are listed in their display order and found by name; an unknown name finds none")
+    void theDefinitions() {
+        assertThat(attrs.definitions()).extracting(ProjectAttrDef::name).startsWith(ProjectAttrDef.KIND, "test_cases", "test_gate");
+        assertThat(attrs.findDefinition(ProjectAttrDef.KIND)).get().satisfies(def -> {
+            assertThat(def.codeGroup()).isEqualTo(CodeGroup.PROJECT_KIND);
+            assertThat(def.mainUse()).isEqualTo(1);
+            assertThat(def.maxCount()).isEqualTo(10);
+        });
+        assertThat(attrs.findDefinition("no_such_attr")).isEmpty();
+    }
+
+    @Test
+    @DisplayName("the values of a project are by attribute, its main code first; the values of every project are by project; a "
+            + "replacement with none removes them")
+    void theValuesOfProjects() {
+        Project first = seed.project();
+        Project second = seed.project();
+        kinds(first, "media", "data", "research");
+        kinds(second, "software");
+        ctx.tx(() -> {
+            attrs.replace(first.id().value(), "test_cases", List.of(ProjectAttrValue.ofText("test_cases", "Y")),
+                    AuthorId.OWNER, T0);
+            return null;
+        });
+
+        assertThat(attrs.values(first.id().value())).extracting(ProjectAttrValue::attr, ProjectAttrValue::key,
+                ProjectAttrValue::mainFlag).containsExactly(tuple(ProjectAttrDef.KIND, "media", 1), tuple(ProjectAttrDef.KIND, "data", 0),
+                tuple(ProjectAttrDef.KIND, "research", 0), tuple("test_cases", ProjectAttrValue.SINGLE, 0));
+        assertThat(attrs.allValues()).containsOnlyKeys(first.id().value(), second.id().value());
+        assertThat(attrs.allValues().get(second.id().value())).singleElement()
+                .isEqualTo(ProjectAttrValue.ofCode(ProjectAttrDef.KIND, CodeGroup.PROJECT_KIND, CodeValue.of("software"), true));
+
+        ctx.tx(() -> {
+            attrs.replace(first.id().value(), ProjectAttrDef.KIND, List.of(), AuthorId.OWNER, T0);
+            return null;
+        });
+        assertThat(attrs.values(first.id().value())).extracting(ProjectAttrValue::attr).containsExactly("test_cases");
+    }
+
+    @Test
+    @DisplayName("the projects are counted by their main code, each once, and under no code those without one; narrowed to some "
+            + "projects, only those count, and none count nothing")
+    void projectsAreCountedByTheirMainCode() {
+        Project first = seed.project();
+        Project second = seed.project();
+        Project third = seed.project();
+        Project bare = seed.project();
+        kinds(first, "software", "data");
+        kinds(second, "software");
+        kinds(third, "data", "software");
+        long all = projects();
+
+        Map<String, Long> everywhere = new HashMap<>(attrs.countByMainCode(ProjectAttrDef.KIND));
+        assertThat(everywhere).containsEntry("software", 2L).containsEntry("data", 1L).containsEntry(null, all - 3);
+
+        List<ProjectId> some = List.of(first.id(), third.id(), bare.id());
+        assertThat(attrs.countByMainCode(ProjectAttrDef.KIND, some)).containsExactly(entry("data", 1L), entry("software", 1L),
+                entry(null, 1L));
+        assertThat(attrs.countByMainCode(ProjectAttrDef.KIND, List.of())).containsExactly(entry(null, 0L));
+        assertThat(attrs.countProjectsUsingCode(CodeGroup.PROJECT_KIND, CodeValue.of("data"))).isEqualTo(2);
+        assertThat(attrs.countProjectsByCodeInGroup(CodeGroup.PROJECT_KIND)).containsExactly(entry("data", 2L), entry("software", 3L));
+        assertThat(attrs.inUse(ProjectAttrDef.KIND)).isTrue();
+        assertThat(attrs.inUse("test_gate")).isFalse();
+    }
+}

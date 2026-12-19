@@ -2,6 +2,8 @@
 
 package org.veridger.hook;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * The host id of a call as it was found in the host event: a valid {@link HostId}, or {@link Invalid} when the event had
  * none or none of the allowed form. Kept as a value (and not checked while reading the event) so that the refusals of a
@@ -13,7 +15,7 @@ sealed interface HostIdentity permits HostId, HostIdentity.Invalid {
     record Invalid() implements HostIdentity {}
 
     /** The id if {@code text} is of the allowed form, otherwise {@link Invalid}; null (absent) gives {@link Invalid}. */
-    static HostIdentity of(String text) {
+    static HostIdentity of(@Nullable String text) {
         return HostId.accepts(text) ? new HostId(text) : new Invalid();
     }
 }

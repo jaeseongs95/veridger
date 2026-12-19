@@ -36,12 +36,13 @@ class LoginAttemptsTest {
     private final AtomicLong nanos = new AtomicLong();
     private final LongSupplier ticker = nanos::get;
 
-    private LoginAttempts attempts(int budget) {
+    private LoginAttempts attempts() {
         return new LoginAttempts(new LedgerAdminProperties("a-token-of-sixteen-chars", "an-agent-token-of-sixteen",
                 List.of("localhost"), DataSize.ofKilobytes(64), Path.of("/unused"), Path.of("/unused-drivers"),
-                new LedgerAdminProperties.Lockout(WINDOW, budget, DELAY), new LedgerAdminProperties.Oidc(null, null),
+                new LedgerAdminProperties.Lockout(WINDOW, BUDGET, DELAY), new LedgerAdminProperties.Oidc(null, null),
                 new LedgerAdminProperties.Mcp(null, Duration.ofSeconds(2)), null,
-                new LedgerAdminProperties.Passkey(null, List.of(), "Ledger admin"), null), ticker);
+                new LedgerAdminProperties.Passkey(null, List.of(), "Ledger admin"), new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", "https://api.github.com", List.of("github.com"),
+                Path.of("update"), Duration.ofSeconds(10), "0.0.0", null)), ticker);
     }
 
     private static List<Duration> admitted(LoginAttempts attempts, int times) {
@@ -55,7 +56,7 @@ class LoginAttemptsTest {
     @Test
     @DisplayName("LGN-010: three checks are inside the budget (no delay), every check beyond it gets the delay, and nothing is refused")
     void lgn010_theBudgetDelaysAndNeverRefuses() {
-        LoginAttempts attempts = attempts(BUDGET);
+        LoginAttempts attempts = attempts();
 
         assertThat(admitted(attempts, 6)).containsExactly(Duration.ZERO, Duration.ZERO, Duration.ZERO, DELAY, DELAY, DELAY);
     }
@@ -63,7 +64,7 @@ class LoginAttemptsTest {
     @Test
     @DisplayName("LGN-010: the window counts on the difference of the ticker: 59 s is still the window, 61 s starts a new one")
     void lgn010_theWindow() {
-        LoginAttempts attempts = attempts(BUDGET);
+        LoginAttempts attempts = attempts();
         admitted(attempts, 4);
 
         nanos.addAndGet(59 * SECOND);
@@ -75,14 +76,14 @@ class LoginAttemptsTest {
     @Test
     @DisplayName("LGN-010: a success gives one count back, never below none")
     void lgn010_aSuccessGivesACountBack() {
-        LoginAttempts attempts = attempts(BUDGET);
+        LoginAttempts attempts = attempts();
         admitted(attempts, 3);
 
         attempts.succeeded();
 
         assertThat(attempts.admit()).as("the count that was given back is used again").isEqualTo(Duration.ZERO);
         assertThat(attempts.admit()).isEqualTo(DELAY);
-        LoginAttempts fresh = attempts(BUDGET);
+        LoginAttempts fresh = attempts();
         fresh.succeeded();
         fresh.succeeded();
         assertThat(admitted(fresh, 4)).as("a success without a count does not make credit").containsExactly(Duration.ZERO,
@@ -94,7 +95,7 @@ class LoginAttemptsTest {
     void lgn010_negativeAndWrappingTickers() {
         for (long start : new long[] {-1_000 * SECOND, -60 * SECOND, Long.MAX_VALUE - 10 * SECOND}) {
             nanos.set(start);
-            LoginAttempts attempts = attempts(BUDGET);
+            LoginAttempts attempts = attempts();
 
             assertThat(admitted(attempts, 4)).as("start " + start).containsExactly(Duration.ZERO, Duration.ZERO,
                     Duration.ZERO, DELAY);
@@ -109,7 +110,7 @@ class LoginAttemptsTest {
     @DisplayName("LGN-010: 64 checks at the same moment: exactly the budget of them are not delayed (the count and the decision are one atomic step)")
     void lgn010_concurrentChecksCannotOvershootTheBudget() throws Exception {
         int threads = 64;
-        LoginAttempts attempts = attempts(BUDGET);
+        LoginAttempts attempts = attempts();
         CyclicBarrier together = new CyclicBarrier(threads);
         List<Duration> delays = new ArrayList<>();
         try (ExecutorService pool = Executors.newFixedThreadPool(threads)) {

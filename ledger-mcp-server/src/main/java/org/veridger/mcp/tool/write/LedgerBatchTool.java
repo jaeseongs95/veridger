@@ -28,9 +28,9 @@ public class LedgerBatchTool implements ToolAdapter {
 
     @McpTool(name = "ledger_batch", description = "tool.ledger_batch", generateOutputSchema = true)
     public WriteOutputs.Batched batch(
-            @McpToolParam(description = "param.ops", required = true) List<BatchOp> ops,
+            @McpToolParam(description = "param.ops") List<BatchOp> ops,
             @McpToolParam(description = "param.batch_default_reason", required = false) String default_reason,
-            @McpToolParam(description = "param.batch_operation_key", required = true) String operationKey,
+            @McpToolParam(description = "param.batch_operation_key") String operationKey,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return WriteOutputs.of(batch.batch(_hostAttestation, operationKey, BatchOp.inputs(ops, default_reason)));
     }

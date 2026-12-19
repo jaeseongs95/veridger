@@ -6,8 +6,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
-import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,7 +14,6 @@ import org.veridger.application.admin.MilestoneService.ItemForm;
 import org.veridger.application.admin.MilestoneService.Readiness;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.workrule.WorkRuleReadService;
-import org.veridger.database.repository.TestRunRepository;
 import org.veridger.domain.model.ProjectAttributes;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.HistoryEntity;
@@ -51,22 +48,20 @@ public class MilestoneScreens {
     private final ChoiceLists choices;
     private final MilestoneService milestones;
     private final ProjectAttributeService attributes;
-    private final TestRunRepository testRuns;
     private final TestStandings testStandings;
     private final WorkRuleReadService workRules;
 
     public MilestoneScreens(ChoiceLists choices, MilestoneService milestones, ProjectAttributeService attributes,
-            TestRunRepository testRuns, TestStandings testStandings) {
-        this(choices, milestones, attributes, testRuns, testStandings, null);
+            TestStandings testStandings) {
+        this(choices, milestones, attributes, testStandings, null);
     }
 
     @Autowired
     public MilestoneScreens(ChoiceLists choices, MilestoneService milestones, ProjectAttributeService attributes,
-            TestRunRepository testRuns, TestStandings testStandings, WorkRuleReadService workRules) {
+            TestStandings testStandings, WorkRuleReadService workRules) {
         this.choices = choices;
         this.milestones = milestones;
         this.attributes = attributes;
-        this.testRuns = testRuns;
         this.testStandings = testStandings;
         this.workRules = workRules;
     }
@@ -78,7 +73,7 @@ public class MilestoneScreens {
 
     @Transactional(readOnly = true)
     public PageModel page(String requested, String statusTab) {
-        return PageModel.of(pageModel(requested, parseStatusTab(statusTab)));
+        return PageModel.of(pageModel(requested, MilestoneTab.parse(statusTab)));
     }
 
     public void add(String project, String name, String description, Object input, FailurePage<PageModel> failure) {
@@ -89,13 +84,13 @@ public class MilestoneScreens {
     /** Renames the milestone of {@code milestoneId} or changes its description (the form names it by its id). */
     public void update(String project, String milestoneId, String name, String description, Object input,
             FailurePage<PageModel> failure) {
-        failure.show(() -> PageModel.of(pageModel(project, "ALL", "editForm", input)));
+        failure.show(() -> PageModel.of(pageModel(project, MilestoneTab.ALL, "editForm", input)));
         milestones.update(project, milestoneId, name, description);
     }
 
     public MilestoneService.BulkStatusResult changeStatus(String project, String milestoneId, String status,
             boolean force, String currentTab, OwnerIdentity actor, FailurePage<PageModel> failure) {
-        String safeTab = normalizeTabForRecovery(currentTab);
+        String safeTab = MilestoneTab.orActive(currentTab);
         failure.show(() -> PageModel.of(pageModel(project, safeTab)));
         MilestoneStatus target = Tokens.parseName("status", status, MilestoneStatus.values());
         boolean changed = milestones.changeStatus(project, milestoneId, target, force, actor);
@@ -105,7 +100,7 @@ public class MilestoneScreens {
 
     public MilestoneService.BulkStatusResult changeStatuses(String project, List<String> milestoneIds, String status,
             boolean force, String currentTab, OwnerIdentity actor, FailurePage<PageModel> failure) {
-        String safeTab = normalizeTabForRecovery(currentTab);
+        String safeTab = MilestoneTab.orActive(currentTab);
         failure.show(() -> PageModel.of(pageModel(project, safeTab)));
         MilestoneStatus target = Tokens.parseName("status", status, MilestoneStatus.values());
         return milestones.changeStatuses(project, milestoneIds, target, force, actor);
@@ -128,9 +123,11 @@ public class MilestoneScreens {
         failure.show(() -> {
             Map<String, Object> model = workspaceModel(project, milestoneId, kind, null);
             model.put("form", form);
+            model.put("operationKey", FormOperationKey.forForm(form.operationKey()));
             model.put("creating", true);
             return PageModel.of(model);
         });
+        FormOperationKey.required(form.operationKey());
         milestones.createItem(owner, project, milestoneId, kind, form);
     }
 
@@ -155,7 +152,7 @@ public class MilestoneScreens {
             long activeCount = all.stream().filter(m -> m.status() == MilestoneStatus.ACTIVE).count();
             long closedCount = all.stream().filter(m -> m.status() == MilestoneStatus.CLOSED).count();
             long archivedCount = all.stream().filter(m -> m.status() == MilestoneStatus.ARCHIVED).count();
-            List<Readiness> filtered = "ALL".equals(statusTab) ? all
+            List<Readiness> filtered = MilestoneTab.ALL.equals(statusTab) ? all
                     : all.stream().filter(m -> Objects.equals(m.status().name(), statusTab)).toList();
             model.put("milestones", filtered);
             model.put("activeCount", activeCount);
@@ -185,39 +182,12 @@ public class MilestoneScreens {
         model.put("kind", kind.token());
         model.put("kinds", KINDS);
         model.put("after", after);
-        model.put("operationKey", UUID.randomUUID().toString());
+        model.put("operationKey", FormOperationKey.fresh());
         if (kind == HistoryEntity.ISSUE) {
             model.put("categories", choices.codes(CodeGroup.ISSUE_CATEGORY));
             model.put("severities", choices.codes(CodeGroup.ISSUE_SEVERITY));
         }
         return model;
-    }
-
-    private static String normalizeTabForRecovery(String raw) {
-        if (raw == null || raw.isBlank()) {
-            return MilestoneStatus.ACTIVE.name();
-        }
-        String upper = raw.trim().toUpperCase(java.util.Locale.ROOT);
-        if ("ALL".equals(upper)) {
-            return "ALL";
-        }
-        for (MilestoneStatus value : MilestoneStatus.values()) {
-            if (Objects.equals(value.name(), upper)) {
-                return value.name();
-            }
-        }
-        return MilestoneStatus.ACTIVE.name();
-    }
-
-    private static String parseStatusTab(String raw) {
-        if (raw == null || raw.isBlank()) {
-            return MilestoneStatus.ACTIVE.name();
-        }
-        String upper = raw.trim().toUpperCase(java.util.Locale.ROOT);
-        if ("ALL".equals(upper)) {
-            return "ALL";
-        }
-        return Tokens.parseName("status", upper, MilestoneStatus.values()).name();
     }
 
     private MilestoneTestsView milestoneTests(String project, String milestoneId) {

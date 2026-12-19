@@ -9,6 +9,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import java.io.IOException;
 import java.util.Collections;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -85,7 +86,7 @@ public final class AdminSessionFilter extends OncePerRequestFilter {
     }
 
     private boolean handleActiveOwner(HttpServletRequest request, HttpServletResponse response,
-            AdminSessionService service) throws IOException {
+            @Nullable AdminSessionService service) throws IOException {
         HttpSession session = request.getSession(false);
         Object familyObj = session == null ? null : session.getAttribute(AdminSessionCookies.FAMILY_ID_ATTR);
         if (service != null && familyObj instanceof String familyId && !familyId.isBlank()) {

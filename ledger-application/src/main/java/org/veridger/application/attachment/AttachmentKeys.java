@@ -4,6 +4,7 @@ package org.veridger.application.attachment;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.channels.Channels;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -17,10 +18,11 @@ import java.util.List;
 import java.util.regex.Pattern;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
-import org.veridger.domain.error.InfrastructureCode;
-import org.veridger.domain.error.InfrastructureException;
+import org.jspecify.annotations.NonNull;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
+import org.veridger.domain.error.InfrastructureCode;
+import org.veridger.domain.error.InfrastructureException;
 
 /**
  * The key files of the attachments: one file of 32 random bytes (AES-256) per key, named by its key id, in the key directory
@@ -37,12 +39,13 @@ public class AttachmentKeys {
     public record Key(String id, SecretKey secret) {
 
         @Override
-        public String toString() {
+        public @NonNull String toString() {
             return "Key[" + id + ", hidden]";
         }
     }
 
     private static final int KEY_BYTES = 32;
+    private static final int KEY_ID_RANDOM_BYTES = 8;
     private static final Pattern KEY_ID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,63}");
     private static final String PREFIX = "key-";
 
@@ -76,7 +79,7 @@ public class AttachmentKeys {
         }
         files.requireDirectory(properties.keyDirectory());
         byte[] bytes = new byte[KEY_BYTES];
-        try (FileChannel channel = files.openRead(file)) {
+        try (FileChannel channel = files.openKeyFile(file)) {
             // no usable key (edition 11 of the design): an empty file or a file that has not the length of a key is a missing key
             if (channel.size() != KEY_BYTES) {
                 throw new InfrastructureException(InfrastructureCode.ARTIFACT_KEY_MISSING, List.of(keyId));
@@ -104,15 +107,13 @@ public class AttachmentKeys {
         files.ensureDirectory(properties.keyDirectory());
         byte[] bytes = new byte[KEY_BYTES];
         random.nextBytes(bytes);
-        String keyId = PREFIX + HexFormat.of().formatHex(randomBytes(8));
+        String keyId = PREFIX + HexFormat.of().formatHex(keyIdRandom());
         Path file = fileOf(keyId);
         try {
-            files.createFile(file);
+            files.createKeyFile(file);
             try (FileChannel channel = FileChannel.open(file, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
-                ByteBuffer buffer = ByteBuffer.wrap(bytes);
-                while (buffer.hasRemaining()) {
-                    channel.write(buffer);
-                }
+                // the stream writes until every byte is written; a channel write alone may write fewer
+                Channels.newOutputStream(channel).write(bytes);
                 channel.force(true);
             }
             return keyId;
@@ -140,8 +141,8 @@ public class AttachmentKeys {
         }
     }
 
-    private byte[] randomBytes(int count) {
-        byte[] bytes = new byte[count];
+    private byte[] keyIdRandom() {
+        byte[] bytes = new byte[KEY_ID_RANDOM_BYTES];
         random.nextBytes(bytes);
         return bytes;
     }

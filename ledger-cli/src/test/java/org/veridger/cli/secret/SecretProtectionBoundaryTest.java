@@ -33,6 +33,7 @@ import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.files.FileProtection;
 import org.veridger.files.ServicePrincipalAcl;
+import org.veridger.testing.files.InMemoryFileSystem;
 
 /** Unit tests covering POSIX and ACL branches and all exposure descriptions of {@link SecretProtection}. */
 class SecretProtectionBoundaryTest {
@@ -57,12 +58,11 @@ class SecretProtectionBoundaryTest {
     }
 
     @Test
-    @DisplayName("selects posix protection when file system supports posix view and exposes owner-only attributes")
+    @DisplayName("selects posix protection when the volume supports the posix view and exposes owner-only attributes")
     void selectsPosixProtectionAndAttributes() throws IOException {
-        FileSystem fileSystem = mock(FileSystem.class);
-        Path directory = mock(Path.class);
-        when(directory.getFileSystem()).thenReturn(fileSystem);
-        when(fileSystem.supportedFileAttributeViews()).thenReturn(Set.of("basic", "posix"));
+        InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL).withStoreViews(Set.of("basic", "posix"));
+        Path directory = files.path("/secrets");
+        files.add(directory, true);
 
         SecretProtection chosen = SecretProtection.of(directory, fs -> {
             throw new AssertionError("ProcessUser must not be queried on POSIX file systems");

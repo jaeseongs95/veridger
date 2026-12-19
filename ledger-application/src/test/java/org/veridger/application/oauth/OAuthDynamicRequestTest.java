@@ -2,6 +2,11 @@
 
 package org.veridger.application.oauth;
 
+import org.veridger.application.json.LedgerJson;
+import org.veridger.domain.rule.OAuthOperationalState;
+import org.veridger.database.repository.OAuthSettingRepository;
+import org.veridger.database.repository.OAuthTokenRepository;
+import org.veridger.database.repository.OwnerAuditQueryRepository;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -36,7 +41,15 @@ class OAuthDynamicRequestTest {
 
     private final OAuthClientRepository clients = mock(OAuthClientRepository.class);
     private final OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
-    private final OAuthAdminService service = new OAuthAdminService(clients, null, null, audit, Clock.systemUTC());
+    /** The settings of a running server: OAuth on, no extra DCR redirect hosts. */
+    private static OAuthSettingRepository settingsOn() {
+        OAuthSettingRepository settings = mock(OAuthSettingRepository.class);
+        when(settings.read()).thenReturn(new OAuthSettingRepository.SettingRow(OAuthOperationalState.ON, null, null, null,
+                null, null, null));
+        return settings;
+    }
+
+    private final OAuthAdminService service = new OAuthAdminService(clients, mock(OAuthTokenRepository.class), mock(LedgerJson.class), audit, Clock.systemUTC(), settingsOn(), mock(OwnerAuditQueryRepository.class));
 
     private static DcrRequest request(String name, List<String> redirects, List<String> grants,
             List<String> responses, String authMethod) {

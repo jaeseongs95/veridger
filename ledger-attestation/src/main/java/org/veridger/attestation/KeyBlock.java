@@ -23,7 +23,7 @@ import java.util.regex.Pattern;
  * changed, or made up. It is not a substitute for the owner's comparison with what the session printed; the block comes
  * from the same place as the key.
  *
- * <p>Plain JDK: {@link String#lines()} splits the text (https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html#lines()).
+ * <p>Plain JDK: {@link String#lines()} splits the text (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/lang/String.html#lines()">its documentation</a>).
  *
  * @param server      the MCP server name as the host names it ({@code A-Za-z0-9._-}, at most 100 characters)
  * @param publicKey   the public key in its canonical form (X.509 DER, standard base64)

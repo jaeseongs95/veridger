@@ -32,15 +32,19 @@ class VeridgerNdjsonMergerTest {
         Path shard1 = tmp.resolve("m1.ndjson");
         Path shard2 = tmp.resolve("m2.ndjson");
         Files.writeString(shard1,
-                "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"veridger-gradle-adapter\"}\n"
-                        + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"org.example.A.t1()\",\"title\":\"t1()\",\"purpose\":\"t1()\",\"framework\":\"junit5\",\"tags\":[\"fast\"],\"disabled\":true}\n"
-                        + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"INT\",\"test_ref\":\"org.example.A.t2()\",\"title\":\"t2()\",\"purpose\":\"t2()\"}\n",
+                """
+                {"format_version":2,"kind":"header","tool":"veridger-gradle-adapter"}
+                {"format_version":2,"kind":"case","case_kind":"UNIT","test_ref":"org.example.A.t1()","title":"t1()","purpose":"t1()","framework":"junit5","tags":["fast"],"disabled":true}
+                {"format_version":2,"kind":"case","case_kind":"INT","test_ref":"org.example.A.t2()","title":"t2()","purpose":"t2()"}
+                """,
                 StandardCharsets.UTF_8);
         Files.writeString(shard2,
-                "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"veridger-gradle-adapter\"}\n"
-                        + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"org.example.A.t1()\",\"title\":\"t1()\",\"purpose\":\"t1()\",\"priority\":\"P1\",\"framework\":\"junit5\",\"tags\":[\"unit\"],\"disabled\":false}\n"
-                        + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"INT\",\"test_ref\":\"org.example.A.t2()\",\"title\":\"t2()\",\"purpose\":\"t2()\",\"framework\":\"junit5\",\"path\":\"src/test/java/A.java\",\"disabled\":true}\n"
-                        + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"org.example.B.t3()\",\"title\":\"t3()\",\"purpose\":\"t3()\",\"framework\":\"junit5\"}\n",
+                """
+                {"format_version":2,"kind":"header","tool":"veridger-gradle-adapter"}
+                {"format_version":2,"kind":"case","case_kind":"UNIT","test_ref":"org.example.A.t1()","title":"t1()","purpose":"t1()","priority":"P1","framework":"junit5","tags":["unit"],"disabled":false}
+                {"format_version":2,"kind":"case","case_kind":"INT","test_ref":"org.example.A.t2()","title":"t2()","purpose":"t2()","framework":"junit5","path":"src/test/java/A.java","disabled":true}
+                {"format_version":2,"kind":"case","case_kind":"UNIT","test_ref":"org.example.B.t3()","title":"t3()","purpose":"t3()","framework":"junit5"}
+                """,
                 StandardCharsets.UTF_8);
         Path out = tmp.resolve("merged-manifest.ndjson");
 
@@ -72,13 +76,17 @@ class VeridgerNdjsonMergerTest {
         Path fork1 = tmp.resolve("r1.ndjson");
         Path fork2 = tmp.resolve("r2.ndjson");
         Files.writeString(fork1,
-                "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"veridger-maven-adapter\"}\n"
-                        + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"org.example.A.flaky()\",\"outcome\":\"FAIL\",\"duration_ms\":40,\"message\":\"timed out ACME-I-0005\"}\n"
-                        + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"org.example.A.ok()\",\"outcome\":\"PASS\",\"duration_ms\":10}\n",
+                """
+                {"format_version":2,"kind":"header","tool":"veridger-maven-adapter"}
+                {"format_version":2,"kind":"result","test_ref":"org.example.A.flaky()","outcome":"FAIL","duration_ms":40,"message":"timed out ACME-I-0005"}
+                {"format_version":2,"kind":"result","test_ref":"org.example.A.ok()","outcome":"PASS","duration_ms":10}
+                """,
                 StandardCharsets.UTF_8);
         Files.writeString(fork2,
-                "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"veridger-maven-adapter\"}\n"
-                        + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"org.example.A.flaky()\",\"outcome\":\"PASS\",\"duration_ms\":15}\n",
+                """
+                {"format_version":2,"kind":"header","tool":"veridger-maven-adapter"}
+                {"format_version":2,"kind":"result","test_ref":"org.example.A.flaky()","outcome":"PASS","duration_ms":15}
+                """,
                 StandardCharsets.UTF_8);
         Path out = tmp.resolve("merged-results.ndjson");
 
@@ -132,8 +140,10 @@ class VeridgerNdjsonMergerTest {
 
         Path wrongKind = tmp.resolve("wrong.ndjson");
         Files.writeString(wrongKind,
-                "{\"format_version\":2,\"kind\":\"header\"}\n"
-                        + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"k\",\"outcome\":\"PASS\"}\n",
+                """
+                {"format_version":2,"kind":"header"}
+                {"format_version":2,"kind":"result","test_ref":"k","outcome":"PASS"}
+                """,
                 StandardCharsets.UTF_8);
         assertThatThrownBy(() -> VeridgerNdjsonMerger.mergeManifests(
                 List.of(wrongKind), tmp.resolve("out4.ndjson").toString(), "t", "17.0.0"))
@@ -218,8 +228,12 @@ class VeridgerNdjsonMergerTest {
     void jsonCursorEdgeCasesAndBom() throws Exception {
         Path rich = tmp.resolve("rich.ndjson");
         Files.writeString(rich,
-                "\uFEFF{\"format_version\":2,\"kind\":\"header\",\"tool\":\"t\",\"extra\":{},\"arr\":[],\"f\":false,\"n\":null,\"num\":-1.5e+2,\"big\":99999999999999999999999}\n\n"
-                        + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"a\",\"outcome\":\"FAIL\",\"message\":\"q\\\"\\\\\\/\\b\\f\\n\\r\\t\\u00e9\",\"nested\":{\"ok\":true,\"nums\":[1,2]}}\n",
+                """
+                \uFEFF{"format_version":2,"kind":"header","tool":"t","extra":{},"arr":[],"f":false,"n":null,"num":-1.5e+2,"big":99999999999999999999999}
+
+                {"format_version":2,"kind":"result","test_ref":"a","outcome":"FAIL","message":"q\\"\\\\\\/\\b\\f\
+                \\r\\t\\u00e9","nested":{"ok":true,"nums":[1,2]}}
+                """,
                 StandardCharsets.UTF_8);
         Path out = tmp.resolve("rich-out.ndjson");
         VeridgerNdjsonMerger.main(new String[] { "--mode=results", "--out=" + out, "--tool-version=17.0.0", rich.toString() });

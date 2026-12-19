@@ -31,7 +31,7 @@ public class TestIngestFlow {
     private final TestIngestSteps steps;
     private final TestIngestStore store;
 
-    public TestIngestFlow(TestIngestSteps steps, TestIngestStore store) {
+    TestIngestFlow(TestIngestSteps steps, TestIngestStore store) {
         this.steps = steps;
         this.store = store;
     }

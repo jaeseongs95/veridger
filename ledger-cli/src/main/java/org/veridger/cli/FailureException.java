@@ -2,9 +2,12 @@
 
 package org.veridger.cli;
 
+import java.io.Serial;
+
 /** The command line is fine but the work was refused or failed (exit code 1). */
 public final class FailureException extends CliException {
 
+    @Serial
     private static final long serialVersionUID = 1L;
 
     public FailureException(ErrorKey code, String... arguments) {

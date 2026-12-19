@@ -212,8 +212,8 @@ Do this when the key file may have been exposed, or on your own schedule.
    again. The retirement is recorded in the owner audit trail as `OAUTH_KEY_RETIRED`. The key that signs is refused
    (`OAUTH_KEY_ACTIVE`).
 
-Connections continue across the change: their next refresh gets a token signed with the new key. Back up the key folder with the
-database (see [Back up and restore](operations.md#back-up-and-restore)).
+Connections continue across the change: their next refresh gets a token signed with the new key. Keep the key folder out of every
+backup that holds the database (see [Back up and restore](operations.md#back-up-and-restore)).
 
 ## Attachments from a remote client
 

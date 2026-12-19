@@ -123,7 +123,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
     private final WorkRuleCheckGate workRuleCheckGate;
     private final Clock clock;
 
-    public TransitionOperation(WriteGate gate, ReceiptService receipts, Rows rows,
+    TransitionOperation(WriteGate gate, ReceiptService receipts, Rows rows,
             DeliverableRepository deliverables, IssueCaseRepository cases, MergeChainRepository mergeChain,
             MilestoneRepository milestones, HistoryRepository historyRows, HistoryQueryRepository historyQueries,
             HistoryWriter history, LedgerJson json, AttachmentLinks attachments, ReviewReversals reversals,
@@ -402,20 +402,22 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         IssueStatus rulesFrom = to == IssueStatus.VERIFIED && reversal ? IssueStatus.valueOf(reported.orElseThrow())
                 : row.status();
         rulesFrom.requireTransitionTo(to, evidence, delivHistory, actor, id, target);
+        // the rule refuses MERGED without a target, so from here on a merge has one
+        IssueId mergedTo = to == IssueStatus.MERGED ? Objects.requireNonNull(target, "merge target").id() : null;
         requireEvidenceAttachment(ctx, evidence, row.status(), to, reviewScoped);
         Optional<String> waived = reversal ? Optional.empty()
                 : verificationGate.requireForCompletion(ctx, HistoryEntity.ISSUE, id.value(), row.projectId(), to,
                         waiver.verification());
         TestGate.Status testsWaived = reversal ? null
                 : testGate.waiverOf(HistoryEntity.ISSUE, id.value(), row.projectId(), to, waiver.tests());
-        Issue saved = rows.saveIssue(row.transitioned(to, to == IssueStatus.MERGED ? mergedInto : null, now));
+        Issue saved = rows.saveIssue(row.transitioned(to, mergedTo, now));
         if (!locked) {
             authorize(ctx, authTargets);
         }
         WorkRuleCheckGate.WaiverPlan rulesWaived = reversal ? null
                 : workRuleCheckGate.waiverOf(ctx, HistoryEntity.ISSUE, id.value(), row.projectId(), to, waiver.rules());
-        ChangeSet changes = to == IssueStatus.MERGED
-                ? ChangeSet.empty().with("merged_into", null, mergedInto.value()) : ChangeSet.empty();
+        ChangeSet changes = mergedTo != null
+                ? ChangeSet.empty().with("merged_into", null, mergedTo.value()) : ChangeSet.empty();
         if (waived.isPresent()) {
             changes = changes.with(VERIFICATION_WAIVED, null, waived.orElseThrow());
         }
@@ -458,6 +460,20 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         historyQueries.authorsOfEntities(HistoryEntity.DELIVERABLE, delivHistoryIds)
                 .forEach(author -> contributors.add(author.sessionKey()));
         return contributors;
+    }
+
+    /** The session that created the entity (when known) and every session that edited it, from its loaded history. */
+    private static List<SessionKey> creatorAndEditors(ActorId createdBy, List<HistoryEntry> entries) {
+        List<SessionKey> sessions = new ArrayList<>();
+        if (createdBy != null) {
+            sessions.add(createdBy.sessionKey());
+        }
+        for (HistoryEntry entry : entries) {
+            if (entry.op() == HistoryOp.EDIT && entry.authorId() != null) {
+                sessions.add(entry.authorId().sessionKey());
+            }
+        }
+        return sessions;
     }
 
     /**
@@ -528,14 +544,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
                 .reports();
         List<SessionKey> contributors = new ArrayList<>(deliverableContributors(DeliverableTarget.SPEC, id.value()));
         contributors.addAll(ownerContributors(HistoryEntity.SPEC, row.ownerActorId(), entries));
-        if (row.createdBy() != null) {
-            contributors.add(row.createdBy().sessionKey());
-        }
-        for (HistoryEntry entry : entries) {
-            if (entry.op() == HistoryOp.EDIT && entry.authorId() != null) {
-                contributors.add(entry.authorId().sessionKey());
-            }
-        }
+        contributors.addAll(creatorAndEditors(row.createdBy(), entries));
         SessionKey actor = actorOf(ctx);
         boolean reviewReturn = isReviewReturn(ctx.session().channel(), row.status(), to);
         requireIndependentReturn(reviewReturn || reversal, to, evidence,
@@ -567,14 +576,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
                 .reports();
         List<SessionKey> registrants = new ArrayList<>(deliverableContributors(DeliverableTarget.TASK, id.value()));
         registrants.addAll(ownerContributors(HistoryEntity.TASK, row.ownerActorId(), entries));
-        if (row.createdBy() != null) {
-            registrants.add(row.createdBy().sessionKey());
-        }
-        for (HistoryEntry entry : entries) {
-            if (entry.op() == HistoryOp.EDIT && entry.authorId() != null) {
-                registrants.add(entry.authorId().sessionKey());
-            }
-        }
+        registrants.addAll(creatorAndEditors(row.createdBy(), entries));
         SessionKey actor = actorOf(ctx);
         boolean reviewReturn = isReviewReturn(ctx.session().channel(), row.state(), to);
         requireIndependentReturn(reviewReturn || reversal, to, evidence,
@@ -645,15 +647,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
         }
         CriterionReports reports = new CriterionHistory(
                 entries.stream().filter(e -> !ReviewReversals.isReversalRow(e)).toList()).reports();
-        List<SessionKey> contributors = new ArrayList<>();
-        if (row.createdBy() != null) {
-            contributors.add(row.createdBy().sessionKey());
-        }
-        for (HistoryEntry entry : entries) {
-            if (entry.op() == HistoryOp.EDIT && entry.authorId() != null) {
-                contributors.add(entry.authorId().sessionKey());
-            }
-        }
+        List<SessionKey> contributors = creatorAndEditors(row.createdBy(), entries);
         SessionKey actor = actorOf(ctx);
         boolean reviewReturn = isReviewReturn(ctx.session().channel(), row.state(), to);
         requireIndependentReturn(reviewReturn || reversal, to, evidence,

@@ -434,7 +434,9 @@ class ReadServicesBranchTest {
     void statsServiceBranches() {
         StatsQueryRepository statsRepo = mock(StatsQueryRepository.class);
         CommonCodeRepository codeRepo = mock(CommonCodeRepository.class);
-        StatsService service = new StatsService(statsRepo, codeRepo);
+        StatsService service = new StatsService(statsRepo, codeRepo, mock(MilestoneRepository.class),
+                mock(org.veridger.database.repository.ProjectAttrRepository.class));
+        when(codeRepo.catalog(CodeGroup.PROJECT_KIND)).thenReturn(new CodeCatalog(CodeGroup.PROJECT_KIND, List.of()));
 
         // Lightweight count methods with null, blank, and project scopes
         when(statsRepo.countIssues(null)).thenReturn(10L);
@@ -474,6 +476,7 @@ class ReadServicesBranchTest {
         when(statsRepo.tasksCreatedPerDay(null)).thenReturn(Map.of(d3, 3L));
 
         Stats stats = service.stats(new StatsQuery("  ", "day"));
+        assertThat(stats.projectsByKind()).containsExactly(Map.entry(StatsService.UNSPECIFIED_KIND, 0L));
         assertThat(stats.issuesBySeverity()).containsEntry("P1", 0L).containsEntry("LEGACY_SEV", 2L);
         assertThat(stats.createdPerDay()).containsExactly(
                 new DayCount(d1, 2L, 0L, 0L),
@@ -482,22 +485,24 @@ class ReadServicesBranchTest {
     }
 
     @Test
-    @DisplayName("AttentionService covers null lookup hydration, mixed entity details, missing details, and bounded counts")
+    @DisplayName("AttentionService refuses a missing collaborator, hydrates mixed entity details, keeps nulls for missing "
+            + "details, and bounds counts")
     void attentionServiceBranches() {
         AttentionQueryRepository attentionRepo = mock(AttentionQueryRepository.class);
         EntityLookupRepository lookupRepo = mock(EntityLookupRepository.class);
+        MilestoneRepository milestoneRepo = mock(MilestoneRepository.class);
         Cursors cursors = new Cursors();
 
-        // 2-arg constructor (entityLookup == null) hydrates to bare items and handles null/empty lists
-        AttentionService bareService = new AttentionService(attentionRepo, cursors);
-        assertThat(bareService.hydrate(null)).isEmpty();
-        assertThat(bareService.hydrate(List.of())).isEmpty();
-        AttentionService.Item issueItem = new AttentionService.Item("OPEN_NO_OWNER", "issue", "PRJ-I-0001", "p1");
-        assertThat(bareService.hydrate(List.of(issueItem))).containsExactly(
-                new HydratedItem("OPEN_NO_OWNER", "issue", "PRJ-I-0001", "p1", null, null, null));
+        assertThatThrownBy(() -> new AttentionService(attentionRepo, cursors, null, milestoneRepo))
+                .isInstanceOf(NullPointerException.class).hasMessage("entityLookup");
+        assertThatThrownBy(() -> new AttentionService(attentionRepo, cursors, lookupRepo, null))
+                .isInstanceOf(NullPointerException.class).hasMessage("milestones");
 
-        // 3-arg constructor hydrates issue, spec, task, criterion, ignores unknown entity, and keeps nulls for missing details
-        AttentionService service = new AttentionService(attentionRepo, cursors, lookupRepo);
+        // hydrates issue, spec, task, criterion, ignores unknown entity, and keeps nulls for missing details
+        AttentionService service = new AttentionService(attentionRepo, cursors, lookupRepo, milestoneRepo);
+        assertThat(service.hydrate(null)).isEmpty();
+        assertThat(service.hydrate(List.of())).isEmpty();
+        AttentionService.Item issueItem = new AttentionService.Item("OPEN_NO_OWNER", "issue", "PRJ-I-0001", "p1");
         AttentionService.Item specItem = new AttentionService.Item("SPEC_COMPLETED_NOT_VERIFIED", "spec", "PRJ-S-0001", "p1");
         AttentionService.Item taskItem = new AttentionService.Item("DONE_NOT_VERIFIED", "task", "PRJ-T-0001", "p1");
         AttentionService.Item critItem = new AttentionService.Item("CRITERION_NOT_MET", "criterion", "PRJ-C-1", "p1");
@@ -552,7 +557,8 @@ class ReadServicesBranchTest {
         when(verificationRepo.projectsWithoutVerification()).thenReturn(java.util.Set.of());
         CatalogService catalog = new CatalogService(projectRepo, codeRepo, cursors, milestoneRepo, verificationRepo,
                 mock(org.veridger.database.repository.ProjectAttrRepository.class),
-                mock(org.veridger.database.repository.WorkRuleReadRepository.class));
+                mock(org.veridger.database.repository.WorkRuleReadRepository.class),
+                mock(org.veridger.database.repository.DefaultProjectRepository.class));
 
         // ProjectView 5-arg convenience constructor sets active=true (and, as the 6-arg one, the verification rule on)
         ProjectView defaultActiveView = new ProjectView("p1", "PRJ", "Title", "Display", 3L);

@@ -1,0 +1,131 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.admin;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+/** The reader of fragment calls on small templates written here, so each rule of the contract is seen to fail and to pass. */
+class TemplateFragmentCallsTest {
+
+    private static final String FRAGMENTS = """
+            <html xmlns:th="http://www.thymeleaf.org"><body>
+            <nav th:fragment="pager" class="pager" th:attr="aria-label=${a > b}">
+              <!--/*@thymesVar id="pages" type="org.example.Paging"*/-->
+              <!--/*@thymesVar id="label" type="java.lang.String"*/-->
+              <p th:text="${pages.number()}">1</p>
+              <!--/*@thymesVar id="inner" type="java.lang.String"*/-->
+            </nav>
+            <span th:fragment="badge(value)" th:text="${value}">OPEN</span>
+            <div th:fragment="footer">footer</div>
+            </body></html>
+            """;
+
+    @Test
+    @DisplayName("a call that passes every declared name, and only those, as named arguments is accepted")
+    void correctCallPasses() {
+        TemplateFragmentCalls.Result result = check("<nav th:replace=\"~{fragments :: pager(pages=${paging}, label=#{paging.label})}\"></nav>");
+
+        assertThat(result.checkedCalls()).isEqualTo(1);
+        assertThat(result.violations()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("a call that leaves a declared name out is named with its template, its line and the missing name")
+    void missingNameFails() {
+        TemplateFragmentCalls.Result result = check("<p>x</p>\n<nav th:replace=\"~{fragments :: pager(pages=${paging})}\"></nav>");
+
+        assertThat(result.violations()).containsExactly("page.html:2 fragments :: pager - missing [label]");
+    }
+
+    @Test
+    @DisplayName("a call that passes a name the fragment does not declare fails")
+    void undeclaredNameFails() {
+        TemplateFragmentCalls.Result result = check(
+                "<nav th:replace=\"~{fragments :: pager(pages=${paging}, label='x', limit=50)}\"></nav>");
+
+        assertThat(result.violations()).containsExactly("page.html:1 fragments :: pager - not declared by the fragment [limit]");
+    }
+
+    @Test
+    @DisplayName("a positional argument to a fragment without a parameter list fails, and a comparison is not read as a name")
+    void positionalArgumentFails() {
+        TemplateFragmentCalls.Result result = check(
+                "<nav th:replace=\"~{fragments :: pager(${paging}, label=${a} == 1)}\"></nav>"
+                        + "<nav th:insert=\"~{fragments :: pager(pages == null, label='x')}\"></nav>");
+
+        assertThat(result.violations()).containsExactly(
+                "page.html:1 fragments :: pager - positional arguments [${paging}]; missing [pages]",
+                "page.html:1 fragments :: pager - positional arguments [pages == null]; missing [pages]");
+    }
+
+    @Test
+    @DisplayName("commas, parentheses and quotes inside an argument value do not split it")
+    void nestedValuesStayWhole() {
+        TemplateFragmentCalls.Result result = check("<nav th:replace=\"~{fragments :: pager("
+                + "pages=@{/p/{id}/r(id=${p.id()},tab='a, b')}, label=${x != null ? f(x, ')') : 'y, (z)'})}\"></nav>");
+
+        assertThat(result.violations()).isEmpty();
+        assertThat(TemplateFragmentCalls.splitArguments("a=@{/x(id=${p.id()},t='1,2')}, b='c, (d)', ${e[1, 2]}"))
+                .containsExactly("a=@{/x(id=${p.id()},t='1,2')}", "b='c, (d)'", "${e[1, 2]}");
+    }
+
+    @Test
+    @DisplayName("the short form without ~{...}, data-th attributes and a call inside a conditional are read as calls too")
+    void otherSyntaxesAreRead() {
+        TemplateFragmentCalls.Result result = check(
+                "<nav th:replace=\"fragments :: pager(pages=${paging})\"></nav>\n"
+                        + "<nav data-th-insert=\"${show} ? ~{fragments :: pager(label='x')} : ~{}\"></nav>");
+
+        assertThat(result.violations()).containsExactly(
+                "page.html:1 fragments :: pager - missing [label]",
+                "page.html:2 fragments :: pager - missing [pages]");
+    }
+
+    @Test
+    @DisplayName("only the hints that open the fragment are its contract; a fragment with no hints takes no arguments")
+    void contractIsTheOpeningHints() {
+        assertThat(TemplateFragmentCalls.fragments("fragments", FRAGMENTS))
+                .containsExactly(new TemplateFragmentCalls.Fragment("fragments", "pager", List.of("pages", "label")),
+                        new TemplateFragmentCalls.Fragment("fragments", "footer", List.of()));
+
+        TemplateFragmentCalls.Result result = check("<div th:replace=\"~{fragments :: footer}\"></div>"
+                + "<div th:replace=\"~{fragments :: footer(x=1)}\"></div>"
+                + "<nav th:replace=\"~{fragments :: pager}\"></nav>");
+
+        assertThat(result.violations()).containsExactly(
+                "page.html:1 fragments :: footer - not declared by the fragment [x]",
+                "page.html:1 fragments :: pager - missing [pages, label]");
+    }
+
+    @Test
+    @DisplayName("a fragment with a parameter list is left to Thymeleaf, which checks its calls itself")
+    void parameterListFragmentsAreNotChecked() {
+        TemplateFragmentCalls.Result result = check("<span th:replace=\"~{fragments :: badge(${status})}\"></span>");
+
+        assertThat(result.checkedCalls()).isZero();
+        assertThat(result.violations()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("a call of a fragment of the same template (~{::name} or this :: name) is checked against that template")
+    void sameTemplateCalls() {
+        Map<String, String> templates = Map.of("page", FRAGMENTS + "<nav th:replace=\"~{::pager(pages=${p})}\"></nav>"
+                + "<nav th:replace=\"~{this :: pager(pages=${p}, label='x')}\"></nav>");
+
+        assertThat(TemplateFragmentCalls.check(templates).violations())
+                .containsExactly("page.html:11 page :: pager - missing [label]");
+    }
+
+    private static TemplateFragmentCalls.Result check(String page) {
+        Map<String, String> templates = new LinkedHashMap<>();
+        templates.put("fragments", FRAGMENTS);
+        templates.put("page", page);
+        return TemplateFragmentCalls.check(templates);
+    }
+}

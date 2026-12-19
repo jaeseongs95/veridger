@@ -9,12 +9,15 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.mock.env.MockEnvironment;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
+import org.springframework.core.convert.ConversionService;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.ui.ConcurrentModel;
 import org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap;
@@ -27,6 +30,7 @@ import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.StepUpState;
 import org.veridger.application.ci.ProjectCiScreens;
 import org.veridger.application.ci.ProjectCiScreens.CreatedCiToken;
+import org.veridger.application.oauth.OAuthSettingService;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
@@ -37,7 +41,7 @@ class CiAndOAuthWebUnitBoundaryTest {
 
     private static final Instant NOW = Instant.parse("2026-12-10T12:00:00Z");
     private static final OwnerIdentity ACTOR = OwnerIdentity.of("passkey:owner");
-    private static final StepUpState VERIFIED = StepUpState.verified(StepUpState.METHOD_PASSKEY, NOW);
+    private static final StepUpState VERIFIED = StepUpState.verified(StepUpState.METHOD_PASSKEY, NOW, () -> true);
 
     @Test
     @DisplayName("ProjectCiController delegates page, issueToken, revokeToken, saveTrustPolicy, and setTrustPolicyState with flash attributes")
@@ -50,16 +54,16 @@ class CiAndOAuthWebUnitBoundaryTest {
 
         PageModel emptyModel = PageModel.of(Map.of());
         when(screens.page("DEMO", "https://mcp.example/mcp")).thenReturn(emptyModel);
-        FailurePage<PageModel> noOpFailure = supplier -> {
+        FailurePage<PageModel> noOpFailure = _ -> {
         };
         when(pages.failure(any(), eq("project-ci"), any(), any())).thenReturn(noOpFailure);
 
         // GET /projects/DEMO/ci
         assertThat(controller.page("DEMO", VERIFIED, new ConcurrentModel())).isEqualTo("project-ci");
-        // ProjectCiPages handles null stepUp safely
-        PageModel nullStepUpPage = ciPages.page("DEMO", emptyModel, null);
-        assertThat(nullStepUpPage.attributes().get("stepUpVerified")).isEqualTo(false);
-        assertThat(nullStepUpPage.attributes().get("returnTo")).isEqualTo("/projects/DEMO/ci");
+        // ProjectCiPages shows an unverified step-up as unverified
+        PageModel unverifiedPage = ciPages.page("DEMO", emptyModel, StepUpState.unverified(StepUpState.METHOD_UNKNOWN));
+        assertThat(unverifiedPage.attributes().get("stepUpVerified")).isEqualTo(false);
+        assertThat(unverifiedPage.attributes().get("returnTo")).isEqualTo("/projects/DEMO/ci");
 
         // POST issueToken
         CreatedCiToken created = new CreatedCiToken("ct_1", "nightly", "vdu_12345678", null, "vdu_secret");
@@ -110,27 +114,42 @@ class CiAndOAuthWebUnitBoundaryTest {
         assertThat(validTabGoodCursor.normalizedTab()).isEqualTo("ci");
         assertThat(validTabGoodCursor.query().auditAfterId()).isEqualTo(42L);
 
-        // OAuthPages: 2-arg overload and null stepUp
+        // OAuthPages: an unverified step-up shows as unverified
         OAuthPages oauthPages = new OAuthPages(new OAuthUiProperties(true, "https://mcp.example/mcp"));
         PageModel screen = PageModel.of(Map.of("clients", List.of()));
-        PageModel twoArg = oauthPages.page(OAuthConsoleFilter.NONE, screen);
-        assertThat(twoArg.attributes().get("stepUpVerified")).isEqualTo(false);
-        PageModel nullStepUp = oauthPages.page(OAuthConsoleFilter.NONE, screen, null);
-        assertThat(nullStepUp.attributes().get("stepUpVerified")).isEqualTo(false);
+        PageModel unverified = oauthPages.page(OAuthConsoleFilter.NONE, screen,
+                StepUpState.unverified(StepUpState.METHOD_UNKNOWN));
+        assertThat(unverified.attributes().get("stepUpVerified")).isEqualTo(false);
 
         // OAuthCeiling: UI true + MCP false -> enabled false; UI false -> enabled false; both true -> enabled true
         OAuthCeiling narrowed = new OAuthCeiling(new OAuthUiProperties(true, "https://mcp.example/mcp"),
-                new MockEnvironment().withProperty("ledger.mcp.oauth.enabled", "false"));
+                new McpOAuthProperties(false, false, null, null));
         assertThat(narrowed.current().enabled()).isFalse();
 
         OAuthCeiling uiOff = new OAuthCeiling(new OAuthUiProperties(false, "https://mcp.example/mcp"),
-                new MockEnvironment().withProperty("ledger.mcp.oauth.enabled", "true"));
+                new McpOAuthProperties(true, false, null, null));
         assertThat(uiOff.current().enabled()).isFalse();
 
         OAuthCeiling bothOn = new OAuthCeiling(new OAuthUiProperties(true, "https://mcp.example/mcp"),
-                new MockEnvironment().withProperty("ledger.mcp.oauth.enabled", "true")
-                        .withProperty("ledger.mcp.oauth.dcr-enabled", "true"));
+                new McpOAuthProperties(true, true, null, null));
         assertThat(bothOn.current().enabled()).isTrue();
         assertThat(bothOn.current().dcrEnabled()).isTrue();
+
+        // absent settings of the MCP server take the defaults of the console
+        OAuthCeiling uiOnly = new OAuthCeiling(new OAuthUiProperties(true, "https://mcp.example/mcp"),
+                new McpOAuthProperties(null, false, null, null));
+        assertThat(uiOnly.current()).isEqualTo(new OAuthSettingService.YamlCeiling(true, false,
+                OAuthSettingService.DEFAULT_DCR_MAX_CLIENTS, OAuthSettingService.DEFAULT_PRUNE_RETENTION));
+
+        // the keys of the MCP server bind to the record by their names
+        // a converter of this Binder alone (an editor initializer makes one): the shared one of Boot fills its editors
+        // lazily without a lock, test classes run concurrently, and a lost race leaves "no converter" (for example
+        // String -> Path) cached for the whole JVM
+        MapConfigurationPropertySource source = new MapConfigurationPropertySource(Map.of("ledger.mcp.oauth.enabled", "false",
+                "ledger.mcp.oauth.dcr-enabled", "true", "ledger.mcp.oauth.dcr-max-clients", "5",
+                "ledger.mcp.oauth.prune-retention", "2d"));
+        McpOAuthProperties bound = new Binder(List.of(source), null, (ConversionService) null, editors -> { })
+                .bind("ledger.mcp.oauth", McpOAuthProperties.class).get();
+        assertThat(bound).isEqualTo(new McpOAuthProperties(false, true, 5, Duration.ofDays(2)));
     }
 }

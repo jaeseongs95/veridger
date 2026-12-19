@@ -2,6 +2,7 @@
 
 package org.veridger.domain.error;
 
+import java.io.Serial;
 import java.util.List;
 import java.util.Map;
 
@@ -13,6 +14,7 @@ public abstract sealed class LedgerException extends RuntimeException
         permits TrustException, ValidationException, TransitionException, ConflictException, LookupException,
         AdminException, InfrastructureException {
 
+    @Serial
     private static final long serialVersionUID = 1L;
 
     private final transient ErrorCode code;

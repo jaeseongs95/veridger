@@ -2,6 +2,7 @@
 
 package org.veridger.admin.support;
 
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
@@ -31,7 +32,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 import org.veridger.files.ProcStat;
 
 /**
@@ -106,7 +110,7 @@ public final class HeadlessBrowser {
      * reserved Windows device names without sniffing path separators.
      */
     static boolean isAbsoluteLocalPath(String candidate) {
-        if (candidate == null || candidate.isEmpty() || candidate.indexOf('\0') >= 0) {
+        if (candidate.isEmpty() || candidate.indexOf('\0') >= 0) {
             return false;
         }
         if (candidate.startsWith("\\\\") || candidate.startsWith("//") || candidate.startsWith("\\/")
@@ -152,6 +156,49 @@ public final class HeadlessBrowser {
         return !RESERVED_WINDOWS_NAMES.contains(stem);
     }
 
+    /** What a headless browser rendered: the DOM after the scripts of the page ran, and the log of the browser. */
+    public record Dump(String dom, String log) {
+
+        /**
+         * The first group that {@code pattern} finds in the DOM, with the entities that the dump writes turned back into
+         * characters; a DOM without it fails with {@code what} and the log of the browser.
+         */
+        public String results(Pattern pattern, String what) {
+            Matcher matcher = pattern.matcher(dom);
+            if (!matcher.find()) {
+                throw new AssertionError("no results of " + what + " in the page (log: " + log + ")");
+            }
+            return matcher.group(1).replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&");
+        }
+    }
+
+    /**
+     * Opens {@code page} (an address of a file of the test) in a headless browser, lets its scripts run for
+     * {@code virtualTimeMillis} of virtual time and answers the DOM and the log of the browser. The window is
+     * {@code windowSize} ({@code width,height}; the default window when null). The DOM, the log and the profile are in
+     * {@code dir}; the profile is removed and every process of the browser stopped whatever the outcome ({@link #run(List,
+     * Path, Path, Path, Duration)}). {@code --no-sandbox}: the page is the test's own file, and the sandbox of a headless
+     * browser is not available on every runner (unprivileged user namespaces); nothing from the network is loaded.
+     * {@code --allow-file-access-from-files}: the script of the pages is a tree of modules, which a browser fetches with
+     * the rules of a request to another origin and refuses to load from files otherwise; the files are the test's own.
+     */
+    public static Dump dumpDom(Path dir, String page, @Nullable String windowSize, int virtualTimeMillis)
+            throws IOException, InterruptedException {
+        Path out = dir.resolve("dom.html");
+        Path err = dir.resolve("browser.log");
+        Path profile = dir.resolve("profile");
+        List<String> command = new ArrayList<>(List.of(executable(), "--headless=new", "--no-sandbox", "--disable-gpu",
+                "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-background-networking",
+                "--allow-file-access-from-files"));
+        if (windowSize != null) {
+            command.add("--window-size=" + windowSize);
+        }
+        command.addAll(List.of("--user-data-dir=" + profile, "--virtual-time-budget=" + virtualTimeMillis, "--dump-dom",
+                page));
+        run(List.copyOf(command), out, err, profile, Duration.ofSeconds(120));
+        return new Dump(Files.readString(out, StandardCharsets.UTF_8), Files.readString(err, StandardCharsets.UTF_8));
+    }
+
     /**
      * Runs the browser (no shell: the command is a list) with its output in {@code out} and {@code err}, and waits at most
      * {@code timeout}. Whatever the outcome, every process of its tree is stopped and waited for, then {@code profile} is
@@ -177,10 +224,6 @@ public final class HeadlessBrowser {
             }
         }
         return Optional.empty();
-    }
-
-    static boolean hasGroupStarter() {
-        return findGroupStarter(candidate -> Files.isExecutable(Path.of(candidate))).isPresent();
     }
 
     /**
@@ -224,12 +267,10 @@ public final class HeadlessBrowser {
             group = ownGroup ? process.pid() : 0;
             long deadline = System.nanoTime() + timeout.toNanos();
             while (!process.waitFor(50, TimeUnit.MILLISECONDS)) {
-                if (rootStart.isPresent()) {
-                    process.descendants()
-                            .filter(child -> !tree.contains(child))
-                            .filter(child -> isOwnedDescendant(root, rootStart.get(), null, child, protectedPids))
-                            .forEach(tree::add);
-                }
+                rootStart.ifPresent(start -> process.descendants()
+                        .filter(child -> !tree.contains(child))
+                        .filter(child -> isOwnedDescendant(root, start, null, child, protectedPids))
+                        .forEach(tree::add));
                 if (System.nanoTime() > deadline) {
                     throw new AssertionError("the browser did not finish within " + timeout.toSeconds() + " seconds");
                 }
@@ -249,7 +290,7 @@ public final class HeadlessBrowser {
                 try {
                     stopGroup(group);
                 } catch (IOException e) {
-                    cleanUpFailure = recordCleanup(cleanUpFailure, e);
+                    cleanUpFailure = e;
                 }
             }
             try {
@@ -332,14 +373,16 @@ public final class HeadlessBrowser {
             List<ProcessHandle> next = new ArrayList<>();
             for (ProcessHandle handle : found) {
                 long left = Math.max(0, deadline - System.nanoTime());
-                Instant ended = tree.end(handle).completeOnTimeout(null, left, TimeUnit.NANOSECONDS).join();
-                if (ended == null) {
-                    if (isZombieOrDead(handle.pid())) {
-                        ended = Instant.now();
-                    } else {
-                        alive.add(handle);
-                        continue;
-                    }
+                Optional<Instant> seenEnd = tree.end(handle).thenApply(Optional::of)
+                        .completeOnTimeout(Optional.empty(), left, TimeUnit.NANOSECONDS).join();
+                Instant ended;
+                if (seenEnd.isPresent()) {
+                    ended = seenEnd.get();
+                } else if (isZombieOrDead(handle.pid())) {
+                    ended = Instant.now();
+                } else {
+                    alive.add(handle);
+                    continue;
                 }
                 Optional<Instant> startedAt = tree.start(handle);
                 if (startedAt.isEmpty()) {
@@ -380,7 +423,7 @@ public final class HeadlessBrowser {
     private static boolean isOwnedDescendant(
             ProcessHandle owner,
             Instant ownerStart,
-            Instant ownerEnd,
+            @Nullable Instant ownerEnd,
             ProcessHandle candidate,
             Set<Long> protectedPids) {
         if (protectedPids.contains(candidate.pid())) {
@@ -433,7 +476,7 @@ public final class HeadlessBrowser {
         void add(ProcessHandle handle) {
             ends.computeIfAbsent(handle, added -> {
                 starts.put(added, added.info().startInstant());
-                return added.onExit().thenApply(ended -> clock.get());
+                return added.onExit().thenApply(_ -> clock.get());
             });
         }
 
@@ -470,8 +513,8 @@ public final class HeadlessBrowser {
             Files.delete(path);
             return;
         }
-        AclFileAttributeView acl = Files.getFileAttributeView(path, AclFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
-        if (acl != null) {
+        if (path.getFileSystem().supportedFileAttributeViews().contains("acl")) {
+            AclFileAttributeView acl = Files.getFileAttributeView(path, AclFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
             acl.setAcl(List.of(AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(acl.getOwner())
                     .setPermissions(EnumSet.allOf(AclEntryPermission.class)).build()));
         }
@@ -485,7 +528,7 @@ public final class HeadlessBrowser {
         Files.delete(path);
     }
 
-    private static IOException recordCleanup(IOException first, IOException next) {
+    private static IOException recordCleanup(@Nullable IOException first, IOException next) {
         if (first == null) {
             return next;
         }
@@ -502,8 +545,9 @@ public final class HeadlessBrowser {
         return ProcStat.isZombieOrDead(pid, false);
     }
 
-    private static boolean isZombieOrDead(long pid, boolean missingMeansDead) {
-        return ProcStat.isZombieOrDead(pid, missingMeansDead);
+    /** As {@link #isZombieOrDead(long)}, with a process that is no longer listed counted as dead. */
+    private static boolean isZombieOrDeadOrGone(long pid) {
+        return ProcStat.isZombieOrDead(pid, true);
     }
 
     static boolean isZombieOrDead(Path procRoot, long pid, boolean missingMeansDead) {
@@ -529,7 +573,7 @@ public final class HeadlessBrowser {
         private static final String PKILL = "/usr/bin/pkill";
         private static final int MATCHED = 0;
         private static final int NONE_MATCHED = 1;
-        private static volatile String groupFlag;
+        private static volatile @Nullable String groupFlag;
 
         private Signals() {}
 
@@ -543,7 +587,7 @@ public final class HeadlessBrowser {
         static boolean groupHasProcesses(long group) throws IOException {
             List<Long> pids = listGroup(group);
             for (long pid : pids) {
-                if (!isZombieOrDead(pid, true)) {
+                if (!isZombieOrDeadOrGone(pid)) {
                     return true;
                 }
             }
@@ -598,17 +642,14 @@ public final class HeadlessBrowser {
             return Long.toString(group);
         }
 
-        /** Runs the tool and waits for it, also when interrupted: true when it matched a process, false when none. */
-        private static boolean call(List<String> command) throws IOException {
+        /** Runs the tool and waits for it, also when interrupted; it may match a process or none, anything else fails. */
+        private static void call(List<String> command) throws IOException {
             if (!Files.isExecutable(Path.of(command.getFirst()))) {
                 throw new IOException("no " + command.getFirst() + ": the process group of the browser cannot be stopped");
             }
             ProcessResult result = exec(command);
-            if (result.exit == MATCHED) {
-                return true;
-            }
-            if (result.exit == NONE_MATCHED && result.errors.isBlank()) {
-                return false;
+            if (result.exit == MATCHED || (result.exit == NONE_MATCHED && result.errors.isBlank())) {
+                return;
             }
             throw new IOException(command + " failed with " + result.exit + ": " + result.errors.strip());
         }
@@ -621,8 +662,13 @@ public final class HeadlessBrowser {
             boolean interrupted = false;
             try {
                 tool.getOutputStream().close();
-                List<String> lines = tool.inputReader(StandardCharsets.UTF_8).lines().toList();
-                String errors = tool.errorReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
+                List<String> lines;
+                String errors;
+                try (BufferedReader output = tool.inputReader(StandardCharsets.UTF_8);
+                        BufferedReader errorOutput = tool.errorReader(StandardCharsets.UTF_8)) {
+                    lines = output.lines().toList();
+                    errors = errorOutput.lines().collect(Collectors.joining("\n"));
+                }
                 while (true) {
                     try {
                         int exit = tool.waitFor();

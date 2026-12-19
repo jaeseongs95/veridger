@@ -2,13 +2,10 @@
 
 package org.veridger.cli.mcp;
 
-import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
-import java.nio.channels.FileLock;
-import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.LinkOption;
@@ -21,17 +18,20 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.UserPrincipal;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.UnaryOperator;
+import org.jspecify.annotations.NonNull;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.veridger.cli.TemporaryFile;
 import org.veridger.cli.secret.ProcessUser;
 import org.veridger.files.AclAccess;
+import org.veridger.files.FileLocks;
 import org.veridger.files.FileProtection;
 import org.veridger.files.WellKnownAccounts;
 import tools.jackson.core.JacksonException;
@@ -55,11 +55,18 @@ import tools.jackson.databind.json.JsonMapper;
 public final class OAuthTokenCache {
 
     private static final int MAX_RECORD_BYTES = 64 * 1024;
+    /**
+     * How long a sign-in waits for another one of the same resource and issuer, which holds the lock through its browser login
+     * (five minutes at most, {@code OAuthAccessTokenProvider}) and its token requests. Past it the cache is reported unavailable
+     * for this sign-in, which goes on without it.
+     */
+    static final Duration LOCK_WAIT = Duration.ofMinutes(6);
     private final JsonMapper json;
     private final ProcessUser processUser;
     private final Path directory;
     private final WellKnownAccounts accounts;
     private final UnaryOperator<FileProtection> protectionOf;
+    private final Duration lockWait;
 
     @Autowired
     public OAuthTokenCache(JsonMapper json, ProcessUser processUser) {
@@ -77,6 +84,13 @@ public final class OAuthTokenCache {
     /** {@code protectionOf} lets a test observe how the protection chosen for the file system is used. */
     OAuthTokenCache(JsonMapper json, ProcessUser processUser, Path directory, WellKnownAccounts accounts,
             UnaryOperator<FileProtection> protectionOf) {
+        this(json, processUser, directory, accounts, protectionOf, LOCK_WAIT);
+    }
+
+    /** {@code lockWait} is how long {@link #lock} waits for another holder ({@link #LOCK_WAIT} outside the tests). */
+    OAuthTokenCache(JsonMapper json, ProcessUser processUser, Path directory, WellKnownAccounts accounts,
+            UnaryOperator<FileProtection> protectionOf, Duration lockWait) {
+        this.lockWait = Objects.requireNonNull(lockWait);
         this.protectionOf = Objects.requireNonNull(protectionOf);
         this.json = Objects.requireNonNull(json);
         this.processUser = Objects.requireNonNull(processUser);
@@ -108,54 +122,9 @@ public final class OAuthTokenCache {
         Path lockPath = directory.resolve("lock-" + digest(identity.requestedResource() + "\0"
                 + identity.resource() + "\0" + identity.issuer()) + ".lck");
         ensurePrivateLockFile(lockPath, protection, owner);
-        FileChannel channel = null;
-        FileLock fileLock = null;
-        try {
-            requirePrivateFile(lockPath, protection, owner);
-            channel = FileChannel.open(lockPath, StandardOpenOption.READ, StandardOpenOption.WRITE,
-                    LinkOption.NOFOLLOW_LINKS);
-            fileLock = acquire(channel);
-            if (!fileLock.isValid()) {
-                throw new IOException("OAuth cache lock is invalid");
-            }
-            return new Locked(identity, protection, owner, channel, fileLock);
-        } catch (IOException | RuntimeException failure) {
-            if (fileLock != null) {
-                try {
-                    fileLock.close();
-                } catch (IOException closeFailure) {
-                    failure.addSuppressed(closeFailure);
-                }
-            }
-            if (channel != null) {
-                try {
-                    channel.close();
-                } catch (IOException closeFailure) {
-                    failure.addSuppressed(closeFailure);
-                }
-            }
-            throw failure;
-        }
-    }
-
-    private static FileLock acquire(FileChannel channel) throws IOException {
-        while (true) {
-            try {
-                FileLock lock = channel.tryLock();
-                if (lock != null) {
-                    return lock;
-                }
-            } catch (OverlappingFileLockException busyInThisProcess) {
-                // FileChannel reports a same-process overlap as an exception instead of blocking.
-                Thread.onSpinWait();
-            }
-            try {
-                Thread.sleep(10);
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-                throw new IOException("Interrupted while waiting for the OAuth cache lock", interrupted);
-            }
-        }
+        requirePrivateFile(lockPath, protection, owner);
+        FileLocks.Held fileLock = FileLocks.lock(lockPath, lockWait);
+        return new Locked(identity, protection, owner, fileLock);
     }
 
     private static Path userHomeDirectory() {
@@ -173,6 +142,15 @@ public final class OAuthTokenCache {
     }
 
     private void ensurePrivateDirectory(Path path, FileProtection protection, UserPrincipal owner) throws IOException {
+        createPrivateDirectoryIfAbsent(path, protection);
+        requirePrivateDirectory(path, protection, owner);
+    }
+
+    /**
+     * Creates {@code path} with the private protection when it is absent (another process may make it at the same time; the
+     * caller's check then judges that directory). A missing path (the parent of a root) is refused.
+     */
+    private void createPrivateDirectoryIfAbsent(Path path, FileProtection protection) throws IOException {
         if (path == null) {
             throw new IOException("Private OAuth cache directory has no parent");
         }
@@ -187,25 +165,11 @@ public final class OAuthTokenCache {
                 }
             }
         }
-        requirePrivateDirectory(path, protection, owner);
     }
 
     /** ACL file systems: creates {@code ~/.veridger} private to the account when absent, and accepts an existing one that is safe. */
     private void ensureTrustedParent(Path path, FileProtection protection, UserPrincipal owner) throws IOException {
-        if (path == null) {
-            throw new IOException("Private OAuth cache directory has no parent");
-        }
-        if (attributesIfPresent(path).isEmpty()) {
-            try {
-                java.nio.file.Files.createDirectory(path, protection.directoryAttributes());
-                requireSettled(path, protection, "New OAuth cache directory is not private");
-            } catch (FileAlreadyExistsException race) {
-                // The next check validates the directory made by the other process.
-                if (attributesIfPresent(path).isEmpty()) {
-                    throw race;
-                }
-            }
-        }
+        createPrivateDirectoryIfAbsent(path, protection);
         requireTrustedAncestor(path, owner);
     }
 
@@ -305,8 +269,11 @@ public final class OAuthTokenCache {
                 throw new IOException("OAuth cache record size is invalid");
             }
             ByteBuffer buffer = ByteBuffer.allocate((int) size);
-            while (buffer.hasRemaining() && channel.read(buffer) >= 0) {
+            while (buffer.hasRemaining()) {
                 // Read until EOF or the exact size checked above.
+                if (channel.read(buffer) < 0) {
+                    break;
+                }
             }
             if (buffer.hasRemaining()) {
                 throw new IOException("OAuth cache record ended unexpectedly");
@@ -326,14 +293,7 @@ public final class OAuthTokenCache {
                 protection.fileAttributes()))) {
             Path temporary = temp.path();
             requireSettled(temporary, protection, "New OAuth cache file is not private");
-            try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.WRITE,
-                    LinkOption.NOFOLLOW_LINKS)) {
-                ByteBuffer buffer = ByteBuffer.wrap(contents);
-                while (buffer.hasRemaining()) {
-                    channel.write(buffer);
-                }
-                channel.force(true);
-            }
+            temp.writeDurably(contents);
             try {
                 java.nio.file.Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE,
                         StandardCopyOption.REPLACE_EXISTING);
@@ -374,49 +334,16 @@ public final class OAuthTokenCache {
         }
     }
 
-    /** A credential record whose implicit Java representation never contains secrets. */
-    static final class Entry {
-
-        private final String resource;
-        private final String requestedResource;
-        private final String issuer;
-        private final String clientId;
-        private final String redirectUri;
-        private final String tokenEndpoint;
-        private final String accessToken;
-        private final String refreshToken;
-        private final Long expiresAtEpochMillis;
-
-        @JsonCreator
-        Entry(@JsonProperty("requested_resource") String requestedResource, @JsonProperty("resource") String resource,
-                @JsonProperty("issuer") String issuer,
-                @JsonProperty("client_id") String clientId, @JsonProperty("redirect_uri") String redirectUri,
-                @JsonProperty("token_endpoint") String tokenEndpoint, @JsonProperty("access_token") String accessToken,
-                @JsonProperty("refresh_token") String refreshToken,
-                @JsonProperty("expires_at_epoch_millis") Long expiresAtEpochMillis) {
-            this.requestedResource = requestedResource;
-            this.resource = resource;
-            this.issuer = issuer;
-            this.clientId = clientId;
-            this.redirectUri = redirectUri;
-            this.tokenEndpoint = tokenEndpoint;
-            this.accessToken = accessToken;
-            this.refreshToken = refreshToken;
-            this.expiresAtEpochMillis = expiresAtEpochMillis;
-        }
-
-        @JsonProperty("requested_resource") public String requestedResource() { return requestedResource; }
-        @JsonProperty("resource") public String resource() { return resource; }
-        @JsonProperty("issuer") public String issuer() { return issuer; }
-        @JsonProperty("client_id") public String clientId() { return clientId; }
-        @JsonProperty("redirect_uri") public String redirectUri() { return redirectUri; }
-        @JsonProperty("token_endpoint") public String tokenEndpoint() { return tokenEndpoint; }
-        @JsonProperty("access_token") public String accessToken() { return accessToken; }
-        @JsonProperty("refresh_token") public String refreshToken() { return refreshToken; }
-        @JsonProperty("expires_at_epoch_millis") public Long expiresAtEpochMillis() { return expiresAtEpochMillis; }
+    /** A credential record; its text form names no value, so no secret ends up in a log or a failure. */
+    record Entry(@JsonProperty("requested_resource") String requestedResource, @JsonProperty("resource") String resource,
+            @JsonProperty("issuer") String issuer,
+            @JsonProperty("client_id") String clientId, @JsonProperty("redirect_uri") String redirectUri,
+            @JsonProperty("token_endpoint") String tokenEndpoint, @JsonProperty("access_token") String accessToken,
+            @JsonProperty("refresh_token") String refreshToken,
+            @JsonProperty("expires_at_epoch_millis") Long expiresAtEpochMillis) {
 
         @Override
-        public String toString() {
+        public @NonNull String toString() {
             return "OAuthTokenCache.Entry[redacted]";
         }
     }
@@ -429,16 +356,13 @@ public final class OAuthTokenCache {
         private final Identity identity;
         private final FileProtection protection;
         private final UserPrincipal owner;
-        private final FileChannel channel;
-        private final FileLock fileLock;
+        private final FileLocks.Held fileLock;
         private boolean closed;
 
-        private Locked(Identity identity, FileProtection protection, UserPrincipal owner, FileChannel channel,
-                FileLock fileLock) {
+        private Locked(Identity identity, FileProtection protection, UserPrincipal owner, FileLocks.Held fileLock) {
             this.identity = identity;
             this.protection = protection;
             this.owner = owner;
-            this.channel = channel;
             this.fileLock = fileLock;
         }
 
@@ -558,34 +482,13 @@ public final class OAuthTokenCache {
                     + key.issuer() + "\0" + clientId) + ".json");
         }
 
-        private boolean blank(String value) {
-            return value == null || value.isBlank();
-        }
-
         @Override
         public void close() throws IOException {
             if (closed) {
                 return;
             }
             closed = true;
-            IOException failure = null;
-            try {
-                fileLock.close();
-            } catch (IOException closeFailure) {
-                failure = closeFailure;
-            }
-            try {
-                channel.close();
-            } catch (IOException closeFailure) {
-                if (failure == null) {
-                    failure = closeFailure;
-                } else {
-                    failure.addSuppressed(closeFailure);
-                }
-            }
-            if (failure != null) {
-                throw failure;
-            }
+            fileLock.close();
         }
     }
 

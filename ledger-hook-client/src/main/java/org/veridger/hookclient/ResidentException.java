@@ -2,6 +2,8 @@
 
 package org.veridger.hookclient;
 
+import java.io.Serial;
+
 /**
  * The resident hook program cannot be reached, started or understood. The message says what failed in words for the user;
  * it holds no secret and no content of the call. The light client turns it into a line on the standard error and exit code 2,
@@ -9,6 +11,7 @@ package org.veridger.hookclient;
  */
 public class ResidentException extends Exception {
 
+    @Serial
     private static final long serialVersionUID = 1L;
 
     public ResidentException(String message) {

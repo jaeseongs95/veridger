@@ -3,6 +3,7 @@
 <body>
 <!--/* The tests card of an issue, specification or task, between verification-card and status-panel. Model: testsCard. */-->
 <section th:fragment="card(tc)" id="tests-card" class="card" aria-labelledby="tests-card-heading">
+  <!--/*@thymesVar id="tc" type="org.veridger.application.admin.DetailScreens.TestsCardView"*/-->
   <h2 id="tests-card-heading" th:text="#{testsCard.title}">Tests</h2>
   <th:block th:if="${!tc.supported()}">
     <p class="hint" th:text="#{testsCard.spec}">Specifications do not hold test scopes.</p>
@@ -32,6 +33,7 @@
         <h3 th:text="#{testsCard.selectors}">Scope selectors</h3>
         <ul class="plain-list">
           <li th:each="s : ${tc.selectors()}">
+            <!--/*@thymesVar id="s" type="org.veridger.application.admin.DetailScreens.ScopeSelectorView"*/-->
             <span class="badge" th:text="${s.mode()}">INCLUDE</span>
             <span class="badge" th:text="${s.kind()}">PREFIX</span>
             <code th:text="${s.pattern()}">pattern</code>
@@ -42,6 +44,7 @@
         <h3 th:text="#{testsCard.unmet}">Unmet cases</h3>
         <ul class="link-list">
           <li th:each="u : ${tc.unmetPreview()}">
+            <!--/*@thymesVar id="u" type="org.veridger.application.admin.DetailScreens.UnmetScopeCaseView"*/-->
             <a class="code" th:href="@{/tests/{id}(id=${u.caseId()})}" th:text="${u.caseId()}">TC</a>
             <span th:class="${@testPages.badgeClass(u.standing())}" th:text="${@labels.testStanding(u.standing())}">FAIL</span>
             <span th:text="${u.title()}">title</span>
@@ -51,6 +54,7 @@
       </th:block>
     </th:block>
     <div th:each="w : ${tc.completionWaivers()}" class="alert alert-warning verification-waived">
+      <!--/*@thymesVar id="w" type="org.veridger.application.admin.DetailScreens.TestCompletionWaiverView"*/-->
       <span aria-hidden="true">&#9888; </span>
       <strong><span th:text="#{testsCard.waived}">Completed with waived tests</span> (<th:block th:replace="~{fragments :: time(${w.waivedAt()})}"></th:block>):</strong>
       <span class="prewrap" th:text="${w.reason()}">reason</span>

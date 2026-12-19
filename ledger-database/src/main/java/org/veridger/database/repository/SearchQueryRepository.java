@@ -82,9 +82,7 @@ public class SearchQueryRepository {
         if (milestoneId != null && filter.project() == null) {
             throw new IllegalArgumentException("milestone filter requires a project");
         }
-        if (filter.allowedProjects() != null
-                && (filter.allowedProjects().isEmpty()
-                        || (filter.project() != null && !filter.allowedProjects().contains(filter.project())))) {
+        if (ProjectScope.excludesAll(filter.project(), filter.allowedProjects())) {
             return new KeysetPage<>(List.of(), false);
         }
         boolean timed = filter.createdFrom() != null || filter.createdTo() != null;
@@ -127,21 +125,13 @@ public class SearchQueryRepository {
                     List.of("title", "context_text", "decision_text", "alternatives", "consequences"), filter, hasAfter,
                     milestoneId));
         }
-        StringBuilder sql = new StringBuilder("SELECT kind, id, project_id, title, state, created_at FROM (")
-                .append(String.join(" UNION ALL ", selects)).append(") hits ORDER BY created_at DESC, id DESC, kind DESC");
-        String limitedSql = sqlBuilder.applyLimit(sql.toString(), ":row_count");
-        if (filter.project() == null && filter.allowedProjects() != null) {
-            List<String> allowedIds = filter.allowedProjects().stream().map(ProjectId::value).sorted().toList();
-            List<List<String>> chunks = InLists.chunks(allowedIds, Math.max(1, selects.size()));
-            if (chunks.size() == 1) {
-                return runTimed(limitedSql, filter, limit, after, milestoneId, chunks.getFirst());
-            }
-            List<Hit> merged = new ArrayList<>();
-            for (List<String> chunk : chunks) {
-                merged.addAll(runTimed(limitedSql, filter, limit, after, milestoneId, chunk));
-            }
-            merged.sort(TIMED_ORDER);
-            return merged.size() > limit ? merged.subList(0, limit) : merged;
+        String sql = "SELECT kind, id, project_id, title, state, created_at FROM (" + String.join(" UNION ALL ", selects)
+                + ") hits ORDER BY created_at DESC, id DESC, kind DESC";
+        String limitedSql = sqlBuilder.applyLimit(sql, ":row_count");
+        if (ProjectScope.spansAllowed(filter.project(), filter.allowedProjects())) {
+            return InLists.firstRows(ProjectScope.chunks(filter.allowedProjects(), ProjectId::value,
+                    Math.max(1, selects.size())),
+                    chunk -> runTimed(limitedSql, filter, limit, after, milestoneId, chunk), TIMED_ORDER, limit);
         }
         return runTimed(limitedSql, filter, limit, after, milestoneId, null);
     }
@@ -164,24 +154,14 @@ public class SearchQueryRepository {
     }
 
     private List<Hit> fetchCriteria(Filter filter, int limit, Position criterionAfter, String milestoneId) {
-        StringBuilder sql = new StringBuilder(select(HistoryEntity.CRITERION, "criterion_text", "state", null,
-                "milestone_criterion",
+        String sql = select(HistoryEntity.CRITERION, "criterion_text", "state", null, "milestone_criterion",
                 List.of("criterion_text", "code", "goal_label", CriterionQueryRepository.MILESTONE_NAME),
-                filter, criterionAfter != null, milestoneId));
-        sql.append(" ORDER BY id DESC");
-        String limitedSql = sqlBuilder.applyLimit(sql.toString(), ":row_count");
-        if (filter.project() == null && filter.allowedProjects() != null) {
-            List<String> allowedIds = filter.allowedProjects().stream().map(ProjectId::value).sorted().toList();
-            List<List<String>> chunks = InLists.chunks(allowedIds);
-            if (chunks.size() == 1) {
-                return runCriteria(limitedSql, filter, limit, criterionAfter, milestoneId, chunks.getFirst());
-            }
-            List<Hit> merged = new ArrayList<>();
-            for (List<String> chunk : chunks) {
-                merged.addAll(runCriteria(limitedSql, filter, limit, criterionAfter, milestoneId, chunk));
-            }
-            merged.sort(CRITERION_ORDER);
-            return merged.size() > limit ? merged.subList(0, limit) : merged;
+                filter, criterionAfter != null, milestoneId) + " ORDER BY id DESC";
+        String limitedSql = sqlBuilder.applyLimit(sql, ":row_count");
+        if (ProjectScope.spansAllowed(filter.project(), filter.allowedProjects())) {
+            return InLists.firstRows(ProjectScope.chunks(filter.allowedProjects(), ProjectId::value, 1),
+                    chunk -> runCriteria(limitedSql, filter, limit, criterionAfter, milestoneId, chunk), CRITERION_ORDER,
+                    limit);
         }
         return runCriteria(limitedSql, filter, limit, criterionAfter, milestoneId, null);
     }

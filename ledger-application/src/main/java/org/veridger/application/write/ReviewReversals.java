@@ -8,7 +8,6 @@ import java.util.Optional;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.HistoryQueryRepository;
-import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.model.HistoryEntry;
@@ -18,7 +17,6 @@ import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.LifecycleState;
 import org.veridger.domain.value.IssueId;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -33,22 +31,14 @@ import org.springframework.stereotype.Component;
 @Component
 class ReviewReversals {
 
-    private final HistoryRepository history;
     private final DeliverableRepository deliverables;
     private final IssueCaseRepository cases;
     private final HistoryQueryRepository historyQueries;
 
-    ReviewReversals(HistoryRepository history, DeliverableRepository deliverables, IssueCaseRepository cases) {
-        this(history, deliverables, cases, null);
-    }
-
-    @Autowired
-    ReviewReversals(HistoryRepository history, DeliverableRepository deliverables, IssueCaseRepository cases,
-            HistoryQueryRepository historyQueries) {
-        this.history = history;
-        this.deliverables = deliverables;
-        this.cases = cases;
-        this.historyQueries = historyQueries;
+    ReviewReversals(DeliverableRepository deliverables, IssueCaseRepository cases, HistoryQueryRepository historyQueries) {
+        this.deliverables = Objects.requireNonNull(deliverables, "deliverables");
+        this.cases = Objects.requireNonNull(cases, "cases");
+        this.historyQueries = Objects.requireNonNull(historyQueries, "historyQueries");
     }
 
     /**
@@ -66,9 +56,6 @@ class ReviewReversals {
      * {@code current} because of a return that still stands.
      */
     Optional<String> standingReturn(HistoryEntity entity, String id, LifecycleState current) {
-        if (historyQueries == null) {
-            return standingReturn(entity, id, current, history.findByEntityAndEntityIdOrderById(entity, id));
-        }
         return historyQueries.latestTransition(entity, id)
                 .filter(t -> Objects.equals(Channel.REVIEWER.login(), t.login()) && t.sourceRef() == null
                         && LifecycleState.isReviewReturn(t.fromState(), t.toState())
@@ -114,31 +101,18 @@ class ReviewReversals {
         List<String> keys = rows.stream()
                 .map(d -> HistoryKey.deliverableEntityId(target.token(), targetId, d.kind().value(), d.deliverableRef()))
                 .toList();
-        if (historyQueries != null) {
-            return historyQueries.hasChildNonReviewerChangeAfter(HistoryEntity.DELIVERABLE, targetId, keys, returnId,
-                    Channel.REVIEWER.login());
-        }
-        for (String key : keys) {
-            if (history.findByEntityAndEntityIdOrderById(HistoryEntity.DELIVERABLE, key).stream()
-                    .anyMatch(row -> after(row, returnId))) {
-                return true;
-            }
-        }
-        return false;
+        return historyQueries.hasChildNonReviewerChangeAfter(HistoryEntity.DELIVERABLE, targetId, keys, returnId,
+                Channel.REVIEWER.login());
     }
 
     private boolean caseRecordedSince(String issueId, long returnId) {
         List<String> keys = cases.findByIssueIdOrderById(IssueId.of(issueId)).stream()
-                .map(c -> issueId + "|" + c.id())
+                .map(c -> HistoryKey.caseEntityId(issueId, c.id()))
                 .toList();
         if (keys.isEmpty()) {
             return false;
         }
-        if (historyQueries != null) {
-            return historyQueries.hasChildNonReviewerChangeAfter(HistoryEntity.ISSUE_CASE, issueId, keys, returnId,
-                    Channel.REVIEWER.login());
-        }
-        return keys.stream().anyMatch(key -> history.findByEntityAndEntityIdOrderById(HistoryEntity.ISSUE_CASE, key)
-                .stream().anyMatch(row -> after(row, returnId)));
+        return historyQueries.hasChildNonReviewerChangeAfter(HistoryEntity.ISSUE_CASE, issueId, keys, returnId,
+                Channel.REVIEWER.login());
     }
 }

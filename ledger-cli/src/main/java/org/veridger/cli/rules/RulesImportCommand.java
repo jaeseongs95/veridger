@@ -89,7 +89,7 @@ public class RulesImportCommand implements Command {
 
     private static Path parsePath(String raw) {
         try {
-            return Path.of(raw);
+            return PathGuards.userPath(raw);
         } catch (InvalidPathException invalid) {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE, invalid);
         }

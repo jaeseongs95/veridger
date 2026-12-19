@@ -45,7 +45,7 @@ public record AuthorId(String value) implements ActorId {
 
     /** True for {@code user:owner} and for session authors; {@code user:} is reserved for the owner. */
     public static boolean matches(String value) {
-        return value != null && (OWNER_VALUE.equals(value) || isSessionId(value));
+        return OWNER_VALUE.equals(value) || isSessionId(value);
     }
 
     /** True only for {@code <vendor>:<session-id>} session authors; rejects {@code user:owner} and any {@code user:*}. */
