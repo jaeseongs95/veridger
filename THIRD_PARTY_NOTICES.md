@@ -27,6 +27,7 @@ Run `./gradlew generateLicenseReport` to generate the machine-readable dependenc
 | `org.yaml`, `org.snakeyaml` | SnakeYAML & SnakeYAML Engine | Apache-2.0 |
 | `org.jspecify` | JSpecify Nullness Annotations | Apache-2.0 |
 | `commons-codec`, `commons-logging`, `org.apache.commons` | Apache Commons | Apache-2.0 |
+| `org.apache.httpcomponents.client5`, `org.apache.httpcomponents.core5` | Apache HttpComponents Client 5 and Core 5 (the HTTP client of the CI OIDC key loader) | Apache-2.0 |
 | `com.github.erosb`, `com.github.victools`, `com.networknt`, `com.ethlo.time`, `io.swagger.core.v3`, `com.knuddels`, `org.antlr` | JSON Schema Validation & Generation (`json-sKema`, `jsonschema-generator`, `json-schema-validator`, `itu`, `swagger-annotations`, `jtokkit`, `antlr4-runtime` — transitive of Spring AI MCP) | Apache-2.0 / MIT / BSD-3-Clause |
 | `com.google.crypto.tink`, `com.google.gson`, `com.google.errorprone` | Google Tink / Gson / Error Prone Annotations (if resolved transitively) | Apache-2.0 |
 | `com.h2database` | H2 Database Engine (`ledger-seed` and `ledger-cli` seed bundle reader only) | MPL-2.0 OR EPL-1.0 |
