@@ -66,7 +66,7 @@ class VeridgerJestReporter {
       || (globalConfig && globalConfig.rootDir)
       || process.cwd();
     this._framework = manifest.sanitizeFramework(opts.framework || process.env.VERIDGER_FRAMEWORK || DEFAULT_FRAMEWORK);
-    // The kind of a case is the declared one, else the one of veridger-test-kinds.txt at the project root, which a
+    // A case's kind is the declared one, else the one of veridger-test-kinds.txt at the project root, which a
     // reporter that writes anything requires.
     this._kinds = this._manifestOut || this._resultsOut ? manifest.loadTestKindMap(this._projectRoot) : null;
     this._toolName = opts.toolName || DEFAULT_TOOL;
@@ -176,7 +176,7 @@ class VeridgerJestReporter {
       }
     }
 
-    // Always record file/suite-level hook or execution errors (e.g. afterAll/beforeAll throwing)
+    // Always record file/suite-level hook or execution errors (e.g. a throwing `afterAll`/`beforeAll` hook)
     // even when leaf assertions passed, so a failing Jest suite can never report 100% PASS.
     if (testResult.testExecError) {
       const baseRef = relPath || 'jest-file-error';

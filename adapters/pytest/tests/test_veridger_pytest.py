@@ -9,6 +9,7 @@ import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -86,6 +87,10 @@ def test_key_normalization_ledger_id_hygiene_and_sanitization() -> None:
     )
     assert len(vp.sanitize_message("x" * 2500) or "") == 2000
     assert vp.normalize_tags(["slow", "api", "slow", "  "]) == ["api", "slow"]
+    assert vp.normalize_tags(["api", None]) == ["api"]
+    from_untyped_code: Any = object()
+    with pytest.raises(ValueError, match="tags must be a string"):
+        vp.normalize_tags(["api", from_untyped_code])
     with pytest.raises(ValueError):
         vp.normalize_tags(["a,b"])
     with pytest.raises(ValueError):
@@ -355,7 +360,7 @@ def test_write_ndjson_atomically_skips_unlink_after_move_and_preserves_primary_e
     assert unlink_calls == []
 
     def fail_replace(src: Path, dst: Path) -> None:
-        # the temporary file is written beside the target, so the replace is a rename within one directory
+        # the temporary file is written beside the target, so replacing it is a rename within one directory
         assert (Path(dst).name, Path(src).parent) == ("failed.ndjson", Path(dst).parent)
         raise OSError("primary replace failure")
 
@@ -890,7 +895,7 @@ def test_static_discovery_writes_the_case_lines_of_the_runtime_plugin(tmp_path: 
     assert by_ref["py.checkout.ok"]["case_kind"] == "SEC"
     assert by_ref["tests.test_parity.TestCheckout.TestNested.test_inner"]["case_kind"] == "INT"
     assert by_ref["tests.test_parity.test_top_level"]["case_kind"] == "CLI"
-    # a nested class gets the markers and @veridger_case tags of the classes around it, at runtime and statically
+    # a nested class gets the markers and @veridger_case tags of the surrounding classes, at runtime and statically
     assert by_ref["tests.test_parity.TestCheckout.TestNested.test_inner"]["tags"] == ["checkout", "class-tag", "module_tag"]
     assert by_ref["tests.test_parity.TestCheckout.test_wip"]["disabled"] is True
     assert by_ref["tests.test_parity.test_skipped_by_keyword"]["disabled"] is True
@@ -905,7 +910,7 @@ def test_static_discovery_refuses_what_it_cannot_read_as_python_reads_it(tmp_pat
         "test_dynamic.py": ("from veridger_sdk import veridger_case\nTAG = 'a'\n@veridger_case(tags=[TAG])\n"
                             "def test_x():\n    pass\n", "test_dynamic.py:3: @veridger_case(tags=...) must be a literal"),
         "test_unknown.py": ("from veridger_sdk import veridger_case\n@veridger_case(name='old')\n"
-                            "def test_x():\n    pass\n", "test_unknown.py:2: @veridger_case:"),
+                            "def test_x():\n    pass\n", "test_unknown.py:2: @veridger_case: unknown arguments: name"),
         "test_ledger_id.py": ("from veridger_sdk import veridger_case\n@veridger_case(test_ref='ACME-I-0001')\n"
                               "def test_x():\n    pass\n", "ledger ID"),
     }

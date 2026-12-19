@@ -72,6 +72,24 @@ function resolveVitest3FullName(testCase) {
   return rawFull || rawName;
 }
 
+/**
+ * The part of a Vitest 3/4 `TestModule` that this reporter reads (`relativeModuleId` exists from Vitest 4 on).
+ * @typedef {object} VitestTestModule
+ * @property {string} [moduleId]
+ * @property {string} [relativeModuleId]
+ * @property {{ filepath?: string }} [task] the runner file task behind the module
+ * @property {{ allTests?: () => Iterable<object> }} [children]
+ * @property {() => unknown[]} [errors]
+ */
+
+/**
+ * The part of a Vitest 3/4 `TestResult` that this reporter reads.
+ * @typedef {object} VitestTestResult
+ * @property {string} [state] `passed`, `failed`, `skipped` or `pending`
+ * @property {unknown[]} [errors]
+ * @property {string} [note] the reason given to a skipped test
+ */
+
 class VeridgerVitestReporter {
   constructor(options) {
     const opts = options || {};
@@ -284,6 +302,7 @@ class VeridgerVitestReporter {
     }
   }
 
+  /** @param {VitestTestModule | null | undefined} mod */
   _collectTestModule(mod) {
     if (!mod) {
       return;
@@ -310,6 +329,7 @@ class VeridgerVitestReporter {
         relPath, defaultRef, name: testCase.name || fullName, disabled
       });
 
+      /** @type {VitestTestResult} */
       const res = typeof testCase.result === 'function' ? testCase.result() : (testCase.result || {});
       const diag = typeof testCase.diagnostic === 'function' ? (testCase.diagnostic() || {}) : {};
       const state = res.state;
@@ -349,7 +369,7 @@ class VeridgerVitestReporter {
       }
     }
 
-    // Always record module-level and suite-level hook errors (beforeAll/afterAll) in Vitest v3/v4.
+    // Always record module-level and suite-level hook errors (`beforeAll`/`afterAll`) in Vitest v3/v4.
     const modErrors = typeof mod.errors === 'function' ? mod.errors() : [];
     if (Array.isArray(modErrors) && modErrors.length > 0) {
       this._recordHookOrModuleError(relPath || 'vitest-module-error', relPath, modErrors, null);

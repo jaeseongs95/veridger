@@ -621,6 +621,9 @@ function writeNewFile(file, text) {
   fs.closeSync(fd);
 }
 
+/**
+ * @param {string} dirPath absolute directory path whose existing components must be real directories
+ */
 function rejectLinksAlongAncestors(dirPath) {
   const parsed = path.parse(dirPath);
   const remainder = dirPath.slice(parsed.root.length);
@@ -641,6 +644,9 @@ function rejectLinksAlongAncestors(dirPath) {
   }
 }
 
+/**
+ * @param {string} targetPath absolute path whose existing components must not be links
+ */
 function rejectLinksAlongPath(targetPath) {
   const parsed = path.parse(targetPath);
   const remainder = targetPath.slice(parsed.root.length);

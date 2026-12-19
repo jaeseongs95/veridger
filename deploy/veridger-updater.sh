@@ -323,8 +323,8 @@ lookup_manifest_hash() {
   awk -v target="$jar_name" '
     { sub(/\r$/, "") }
     NF == 2 && $0 ~ /^[0-9a-fA-F]+[[:space:]]+\*?[^[:space:]\/\\]+$/ && length($1) == 64 {
-      fname = $2; sub(/^\*/, "", fname);
-      if (fname == target) { count++; val = tolower($1) }
+      file_name = $2; sub(/^\*/, "", file_name);
+      if (file_name == target) { count++; val = tolower($1) }
     }
     END { if (count == 1) print val }
   ' "$WORK/SHA256SUMS"
@@ -353,9 +353,9 @@ format_preflight_failure() {
         if ($0 == "" || $0 == "host-update:") next
         if (first == "") first = $0
         if (pref == "" && index($0, "host-update: ") == 1) {
-          cand = substr($0, 14)
-          gsub(/^[ \t]+|[ \t]+$/, "", cand)
-          if (cand != "") pref = cand
+          candidate = substr($0, 14)
+          gsub(/^[ \t]+|[ \t]+$/, "", candidate)
+          if (candidate != "") pref = candidate
         }
       }
       END {

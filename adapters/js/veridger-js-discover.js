@@ -133,7 +133,7 @@ function tokenize(source, docsBeforeToken) {
       continue;
     }
     if ('{}().,;[]:=!&|^~+-*%<>?'.indexOf(ch) >= 0) {
-      tokens.push({ type: 'punct', value: ch });
+      tokens.push({ type: 'punctuator', value: ch });
       i++;
       continue;
     }
@@ -147,7 +147,7 @@ function mayStartRegex(tokens) {
     return true;
   }
   const prev = tokens[tokens.length - 1];
-  if (prev.type === 'punct') {
+  if (prev.type === 'punctuator') {
     return prev.value !== '.' && prev.value !== ')' && prev.value !== ']' && prev.value !== '}';
   }
   if (prev.type === 'ident') {
@@ -290,9 +290,9 @@ function skipBalanced(tokens, index, openChar, closeChar) {
   let i = index;
   while (i < tokens.length) {
     const tok = tokens[i];
-    if (tok.type === 'punct' && tok.value === openChar) {
+    if (tok.type === 'punctuator' && tok.value === openChar) {
       depth++;
-    } else if (tok.type === 'punct' && tok.value === closeChar) {
+    } else if (tok.type === 'punctuator' && tok.value === closeChar) {
       depth--;
       if (depth === 0) {
         return i + 1;
@@ -315,7 +315,7 @@ function isModuleImportTarget(tokens, stringIndex) {
   if (prev.type === 'ident' && (prev.value === 'from' || prev.value === 'import')) {
     return true;
   }
-  if (stringIndex >= 2 && prev.type === 'punct' && prev.value === '(') {
+  if (stringIndex >= 2 && prev.type === 'punctuator' && prev.value === '(') {
     const caller = tokens[stringIndex - 2];
     if (caller.type === 'ident' && (caller.value === 'require' || caller.value === 'import')) {
       return true;
@@ -348,7 +348,7 @@ function splitTopLevelArgs(tokens, openParenIndex, callEndIndex) {
   const limit = Math.max(start, callEndIndex - 1);
   for (let k = start; k < limit; k++) {
     const tok = tokens[k];
-    if (tok.type === 'punct') {
+    if (tok.type === 'punctuator') {
       if (tok.value === '(') parenDepth++;
       else if (tok.value === ')') parenDepth = Math.max(0, parenDepth - 1);
       else if (tok.value === '{') braceDepth++;
@@ -373,7 +373,7 @@ function findNextPropertyComma(tokens, start, limit) {
   let bracketDepth = 0;
   for (let k = start; k < limit; k++) {
     const tok = tokens[k];
-    if (tok.type === 'punct') {
+    if (tok.type === 'punctuator') {
       if (tok.value === '(') parenDepth++;
       else if (tok.value === ')') parenDepth = Math.max(0, parenDepth - 1);
       else if (tok.value === '{') braceDepth++;
@@ -396,15 +396,15 @@ function parseSimpleObjectLiteral(tokens, openBraceIndex, endIndex, options) {
   const limit = endIndex - 1;
   while (k < limit) {
     const keyTok = tokens[k];
-    if (strictMeta && keyTok.type === 'punct' && keyTok.value === '.'
+    if (strictMeta && keyTok.type === 'punctuator' && keyTok.value === '.'
         && k + 2 < limit
-        && tokens[k + 1].type === 'punct' && tokens[k + 1].value === '.'
-        && tokens[k + 2].type === 'punct' && tokens[k + 2].value === '.') {
+        && tokens[k + 1].type === 'punctuator' && tokens[k + 1].value === '.'
+        && tokens[k + 2].type === 'punctuator' && tokens[k + 2].value === '.') {
       throw new TypeError('veridgerCase: object spread (...) is not supported in static metadata literals');
     }
     if ((keyTok.type === 'ident' || keyTok.type === 'string')
         && k + 2 < limit
-        && tokens[k + 1].type === 'punct' && tokens[k + 1].value === ':') {
+        && tokens[k + 1].type === 'punctuator' && tokens[k + 1].value === ':') {
       const prop = keyTok.value;
       seenKeys.push(prop);
       const valStart = k + 2;
@@ -415,14 +415,14 @@ function parseSimpleObjectLiteral(tokens, openBraceIndex, endIndex, options) {
       } else if (valEnd === valStart + 1 && valTok.type === 'ident'
           && (valTok.value === 'true' || valTok.value === 'false')) {
         out[prop] = valTok.value === 'true';
-      } else if (valTok.type === 'punct' && valTok.value === '[') {
+      } else if (valTok.type === 'punctuator' && valTok.value === '[') {
         const arrEnd = skipBalanced(tokens, valStart, '[', ']');
         if (arrEnd <= valEnd) {
           const items = [];
           let m = valStart + 1;
           while (m < arrEnd - 1) {
             const elem = tokens[m];
-            if (elem.type === 'punct' && (elem.value === '{' || elem.value === '[' || elem.value === '(')) {
+            if (elem.type === 'punctuator' && (elem.value === '{' || elem.value === '[' || elem.value === '(')) {
               m = skipBalanced(tokens, m, elem.value, matchingClose(elem.value));
               continue;
             }
@@ -458,7 +458,7 @@ function parseSuiteCall(tokens, openParenIndex) {
       continue;
     }
     const first = tokens[arg.start];
-    if (idx === 1 && first.type === 'punct' && first.value === '{') {
+    if (idx === 1 && first.type === 'punctuator' && first.value === '{') {
       const objEnd = skipBalanced(tokens, arg.start, '{', '}');
       if (objEnd <= arg.end) {
         const opts = parseSimpleObjectLiteral(tokens, arg.start, objEnd);
@@ -490,17 +490,17 @@ function extractCallbackInfo(tokens, start, end) {
   // function [name](param, ...) { ... }
   if (tokens[k].type === 'ident' && tokens[k].value === 'function') {
     k++;
-    if (k < end && tokens[k].type === 'punct' && tokens[k].value === '*') {
+    if (k < end && tokens[k].type === 'punctuator' && tokens[k].value === '*') {
       k++;
     }
     if (k < end && tokens[k].type === 'ident') {
       k++;
     }
-    if (k < end && tokens[k].type === 'punct' && tokens[k].value === '(') {
+    if (k < end && tokens[k].type === 'punctuator' && tokens[k].value === '(') {
       const param = (k + 1 < end && tokens[k + 1].type === 'ident') ? tokens[k + 1].value : null;
       const afterParams = skipBalanced(tokens, k, '(', ')');
       for (let m = afterParams; m < end; m++) {
-        if (tokens[m].type === 'punct' && tokens[m].value === '{') {
+        if (tokens[m].type === 'punctuator' && tokens[m].value === '{') {
           return { param, bodyOpenBrace: m, bodyEnd: skipBalanced(tokens, m, '{', '}') };
         }
       }
@@ -508,14 +508,14 @@ function extractCallbackInfo(tokens, start, end) {
     return null;
   }
   // (param, ...) => { ... }
-  if (tokens[k].type === 'punct' && tokens[k].value === '(') {
+  if (tokens[k].type === 'punctuator' && tokens[k].value === '(') {
     const param = (k + 1 < end && tokens[k + 1].type === 'ident') ? tokens[k + 1].value : null;
     const afterParams = skipBalanced(tokens, k, '(', ')');
     for (let m = afterParams; m + 1 < end; m++) {
-      if (tokens[m].type === 'punct' && tokens[m].value === '='
-          && tokens[m + 1].type === 'punct' && tokens[m + 1].value === '>') {
+      if (tokens[m].type === 'punctuator' && tokens[m].value === '='
+          && tokens[m + 1].type === 'punctuator' && tokens[m + 1].value === '>') {
         const bodyIdx = m + 2;
-        if (bodyIdx < end && tokens[bodyIdx].type === 'punct' && tokens[bodyIdx].value === '{') {
+        if (bodyIdx < end && tokens[bodyIdx].type === 'punctuator' && tokens[bodyIdx].value === '{') {
           return { param, bodyOpenBrace: bodyIdx, bodyEnd: skipBalanced(tokens, bodyIdx, '{', '}') };
         }
         return { param, bodyOpenBrace: -1, bodyEnd: -1 };
@@ -525,11 +525,11 @@ function extractCallbackInfo(tokens, start, end) {
   }
   // param => { ... }
   if (tokens[k].type === 'ident' && k + 2 < end
-      && tokens[k + 1].type === 'punct' && tokens[k + 1].value === '='
-      && tokens[k + 2].type === 'punct' && tokens[k + 2].value === '>') {
+      && tokens[k + 1].type === 'punctuator' && tokens[k + 1].value === '='
+      && tokens[k + 2].type === 'punctuator' && tokens[k + 2].value === '>') {
     const param = tokens[k].value;
     const bodyIdx = k + 3;
-    if (bodyIdx < end && tokens[bodyIdx].type === 'punct' && tokens[bodyIdx].value === '{') {
+    if (bodyIdx < end && tokens[bodyIdx].type === 'punctuator' && tokens[bodyIdx].value === '{') {
       return { param, bodyOpenBrace: bodyIdx, bodyEnd: skipBalanced(tokens, bodyIdx, '{', '}') };
     }
     return { param, bodyOpenBrace: -1, bodyEnd: -1 };
@@ -574,7 +574,7 @@ function parseTestCallExtras(tokens, openParenIndex, callEndIndex) {
       continue;
     }
     const first = tokens[arg.start];
-    if (idx === 1 && first.type === 'punct' && first.value === '{') {
+    if (idx === 1 && first.type === 'punctuator' && first.value === '{') {
       const objEnd = skipBalanced(tokens, arg.start, '{', '}');
       if (objEnd <= arg.end) {
         const opts = parseSimpleObjectLiteral(tokens, arg.start, objEnd);
@@ -590,16 +590,16 @@ function parseTestCallExtras(tokens, openParenIndex, callEndIndex) {
       vcIdx = arg.start;
     } else if (arg.start + 2 < arg.end
         && first.type === 'ident'
-        && tokens[arg.start + 1].type === 'punct' && tokens[arg.start + 1].value === '.'
+        && tokens[arg.start + 1].type === 'punctuator' && tokens[arg.start + 1].value === '.'
         && tokens[arg.start + 2].type === 'ident' && tokens[arg.start + 2].value === 'veridgerCase') {
       vcIdx = arg.start + 2;
     }
     if (vcIdx >= 0 && vcIdx + 1 < arg.end
-        && tokens[vcIdx + 1].type === 'punct' && tokens[vcIdx + 1].value === '(') {
+        && tokens[vcIdx + 1].type === 'punctuator' && tokens[vcIdx + 1].value === '(') {
       const vcEnd = skipBalanced(tokens, vcIdx + 1, '(', ')');
       const vcArgs = splitTopLevelArgs(tokens, vcIdx + 1, vcEnd);
       if (vcArgs.length >= 1 && vcArgs[0].start < vcArgs[0].end
-          && tokens[vcArgs[0].start].type === 'punct' && tokens[vcArgs[0].start].value === '{') {
+          && tokens[vcArgs[0].start].type === 'punctuator' && tokens[vcArgs[0].start].value === '{') {
         const objEnd = skipBalanced(tokens, vcArgs[0].start, '{', '}');
         const meta = parseSimpleObjectLiteral(tokens, vcArgs[0].start, objEnd, { strictVeridgerCase: true });
         result.kind = nonBlankStringProp(meta, 'kind', result.kind);
@@ -646,13 +646,13 @@ function scanTokenRange(tokens, docsBeforeToken, startIdx, endIdx, suiteStack, s
       pendingDoc = docHere;
     }
     const tok = tokens[i];
-    if (tok.type === 'punct' && tok.value === '{') {
+    if (tok.type === 'punctuator' && tok.value === '{') {
       braceDepth++;
       pendingDoc = null;
       i++;
       continue;
     }
-    if (tok.type === 'punct' && tok.value === '}') {
+    if (tok.type === 'punctuator' && tok.value === '}') {
       braceDepth = Math.max(0, braceDepth - 1);
       while (suiteStack.length > baseSuiteCount && braceDepth < suiteStack[suiteStack.length - 1].bodyDepth) {
         suiteStack.pop();
@@ -661,7 +661,7 @@ function scanTokenRange(tokens, docsBeforeToken, startIdx, endIdx, suiteStack, s
       i++;
       continue;
     }
-    if (tok.type === 'punct' && tok.value === ';') {
+    if (tok.type === 'punctuator' && tok.value === ';') {
       pendingDoc = null;
       i++;
       continue;
@@ -675,17 +675,17 @@ function scanTokenRange(tokens, docsBeforeToken, startIdx, endIdx, suiteStack, s
     if (subtestReceiver) {
       const hasReceiver = i >= startIdx + 2
         && tokens[i - 2].type === 'ident' && tokens[i - 2].value === subtestReceiver
-        && tokens[i - 1].type === 'punct' && tokens[i - 1].value === '.'
+        && tokens[i - 1].type === 'punctuator' && tokens[i - 1].value === '.'
         && tok.type === 'ident' && tok.value === 'test';
       const receiverIsProperty = i >= startIdx + 3
-        && tokens[i - 3].type === 'punct' && tokens[i - 3].value === '.';
+        && tokens[i - 3].type === 'punctuator' && tokens[i - 3].value === '.';
       if (hasReceiver && !receiverIsProperty) {
         matched = true;
         isSuite = false;
       }
     } else {
       const prev = i > startIdx ? tokens[i - 1] : null;
-      const isPropertyAccess = prev && prev.type === 'punct' && prev.value === '.';
+      const isPropertyAccess = prev && prev.type === 'punctuator' && prev.value === '.';
       if (!isPropertyAccess && tok.type === 'ident' && (SUITE_NAMES.has(tok.value) || TEST_NAMES.has(tok.value))) {
         matched = true;
         isSuite = SUITE_NAMES.has(tok.value);
@@ -695,7 +695,7 @@ function scanTokenRange(tokens, docsBeforeToken, startIdx, endIdx, suiteStack, s
 
     if (matched) {
       let j = i + 1;
-      while (j + 1 < endIdx && tokens[j].type === 'punct' && tokens[j].value === '.'
+      while (j + 1 < endIdx && tokens[j].type === 'punctuator' && tokens[j].value === '.'
              && tokens[j + 1].type === 'ident' && CHAIN_MODIFIERS.has(tokens[j + 1].value)) {
         const mod = tokens[j + 1].value;
         if (DISABLED_MODIFIERS.has(mod)) {
@@ -706,14 +706,14 @@ function scanTokenRange(tokens, docsBeforeToken, startIdx, endIdx, suiteStack, s
         }
         j += 2;
         if ((mod === 'each' || mod === 'for' || mod === 'skipIf' || mod === 'runIf')
-            && j < endIdx && tokens[j].type === 'punct' && tokens[j].value === '(') {
+            && j < endIdx && tokens[j].type === 'punctuator' && tokens[j].value === '(') {
           j = skipBalanced(tokens, j, '(', ')');
         } else if (mod === 'each' && j < endIdx && (tokens[j].type === 'string' || tokens[j].type === 'template')) {
           j++;
         }
       }
 
-      if (j < endIdx && tokens[j].type === 'punct' && tokens[j].value === '(') {
+      if (j < endIdx && tokens[j].type === 'punctuator' && tokens[j].value === '(') {
         const titleTok = tokens[j + 1];
         if (titleTok && titleTok.type === 'string' && titleTok.value.trim().length > 0) {
           const title = titleTok.value.trim();
@@ -896,8 +896,8 @@ function discoverInSource(source, filePath, options) {
 }
 
 /**
- * Safely reads a single local test source file (rejecting symlinks, junctions, UNC/device paths,
- * and files larger than 2 MiB) and returns a Map from normalized default full title to
+ * Safely reads a single local test source file, rejecting symlinks, junctions, UNC/device paths,
+ * and files larger than 2 MiB. Returns a Map from normalized default full title to
  * `veridgerCase` / JSDoc metadata (`{ kind, testRef, title, purpose, preconditions, steps, expectedResult, priority, tags }`).
  * Returns an empty Map if the file is absent or cannot be read safely, so unit tests with synthetic paths continue cleanly.
  */
@@ -1049,7 +1049,7 @@ function matchesTestFileName(name, extensions) {
 
 function discoverFiles(fileInputs, options) {
   const opts = options || {};
-  // A framework given names every case; otherwise each file says its own (jest, vitest or node-test).
+  // A framework given names every case; otherwise each file says its own (`jest`, `vitest` or `node-test`).
   const framework = opts.framework || null;
   const projectRoot = opts.projectRoot || process.cwd();
   const kinds = opts.kinds || manifest.loadTestKindMap(projectRoot);
@@ -1167,7 +1167,6 @@ if (require.main === module) {
 }
 
 module.exports = {
-  discoverInSource,
   discoverFiles,
   loadFileCaseMetadata,
   runCli

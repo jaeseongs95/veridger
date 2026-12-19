@@ -20,6 +20,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
+import veridger_sdk
+from veridger_sdk import LEDGER_ID_PATTERN, check_identifier, is_controlling
+
 FORMAT_VERSION = 2
 DEFAULT_TOOL_NAME = "veridger-pytest-plugin"
 DEFAULT_TOOL_VERSION = "17.0.2"
@@ -34,21 +37,17 @@ MAX_PRECONDITIONS_CHARS = 2000
 MAX_STEPS_CHARS = 4000
 MAX_EXPECTED_RESULT_CHARS = 2000
 MAX_PATH_CHARS = 1000
-MAX_TAG_COUNT = 100
-MAX_TAGS_JOINED_CHARS = 1000
+# The tag limits are enforced by veridger_sdk.normalize_tags; they are named here for the producers that read them.
+MAX_TAG_COUNT = veridger_sdk.MAX_TAG_COUNT
+MAX_TAGS_JOINED_CHARS = veridger_sdk.MAX_TAGS_JOINED_CHARS
 MAX_MESSAGE_CHARS = 2000
 MAX_ATTEMPTS = 100
 MAX_CASES = 100_000
 
-_LEDGER_ID_RE = re.compile(
-    r"(?<![A-Za-z0-9_])[A-Z][A-Z0-9_]{0,31}-(?:I|D|S|T|ADR|VER|TP|TR|TC(?:-[A-Z][A-Z0-9_]{0,31})?)-[0-9]{1,18}(?![0-9])"
-)
 _CASE_KIND_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,31}$")
 _PRIORITIES = frozenset({"P1", "P2", "P3"})
 _ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-?]{0,32}[ -/]{0,8}[@-~]")
 _FRAMEWORK_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$")
-
-_CONTROLLING_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"})
 
 _RESERVED_WINDOWS_NAMES = frozenset(
     {
@@ -86,26 +85,8 @@ _OUTCOME_RANK = {
 _FILE_ATTRIBUTE_REPARSE_POINT = getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x0400)
 
 
-def _is_controlling(ch: str) -> bool:
-    return unicodedata.category(ch) in _CONTROLLING_CATEGORIES
-
-
-def check_identifier_text(raw: str, field_name: str) -> str:
-    if not isinstance(raw, str):
-        raise ValueError(f"{field_name} is required")
-    normalized = unicodedata.normalize("NFC", raw.strip())
-    if not normalized:
-        raise ValueError(f"{field_name} must not be blank")
-    for ch in normalized:
-        if _is_controlling(ch):
-            raise ValueError(f"{field_name} contains forbidden control or format code point U+{ord(ch):04X}")
-    if _LEDGER_ID_RE.search(normalized):
-        raise ValueError(f"{field_name} must not contain a ledger ID")
-    return normalized
-
-
 def normalize_test_ref(raw: str) -> str:
-    checked = check_identifier_text(raw, "test_ref")
+    checked = check_identifier(raw, "test_ref")
     if len(checked.encode("utf-8")) > MAX_KEY_BYTES:
         raise ValueError(f"test_ref exceeds {MAX_KEY_BYTES} UTF-8 bytes")
     return checked
@@ -137,19 +118,19 @@ def normalize_priority(raw: str | None) -> str | None:
 
 
 def contains_ledger_id(text: str | None) -> bool:
-    return isinstance(text, str) and bool(_LEDGER_ID_RE.search(text))
+    return isinstance(text, str) and bool(LEDGER_ID_PATTERN.search(text))
 
 
 def mask_ledger_ids(text: str | None) -> str | None:
     if text is None:
         return None
-    return _LEDGER_ID_RE.sub("[id]", text)
+    return LEDGER_ID_PATTERN.sub("[id]", text)
 
 
 def _strip_controlling(text: str, *, allow_lf_tab: bool = False) -> str:
     if allow_lf_tab:
-        return "".join(ch for ch in text if ch in ("\n", "\t") or not _is_controlling(ch)).strip()
-    return "".join(ch for ch in text if not _is_controlling(ch)).strip()
+        return "".join(ch for ch in text if ch in ("\n", "\t") or not is_controlling(ch)).strip()
+    return "".join(ch for ch in text if not is_controlling(ch)).strip()
 
 
 def sanitize_qa_single_line(raw: str | None, max_chars: int) -> str | None:
@@ -254,26 +235,8 @@ def sanitize_message(raw: str | None) -> str | None:
     return cleaned[:MAX_MESSAGE_CHARS]
 
 
-def normalize_tags(raw_tags: Iterable[str] | None) -> list[str]:
-    if raw_tags is None:
-        return []
-    unique: set[str] = set()
-    for item in raw_tags:
-        if item is None:
-            continue
-        text = str(item)
-        if not text.strip():
-            continue
-        checked = check_identifier_text(text, "tags")
-        if "," in checked:
-            raise ValueError("tag must not contain a comma")
-        unique.add(checked)
-    sorted_tags = sorted(unique)
-    if len(sorted_tags) > MAX_TAG_COUNT:
-        raise ValueError(f"more than {MAX_TAG_COUNT} tags on one case")
-    if len(",".join(sorted_tags)) > MAX_TAGS_JOINED_CHARS:
-        raise ValueError(f"joined tags exceed {MAX_TAGS_JOINED_CHARS} characters")
-    return sorted_tags
+def normalize_tags(raw_tags: Iterable[str | None] | None) -> list[str]:
+    return list(veridger_sdk.normalize_tags(raw_tags))
 
 
 def nodeid_to_key(nodeid: str) -> str:
@@ -520,7 +483,7 @@ def parse_test_kind_map(text: str) -> TestKindMap:
 
 def load_test_kind_map(project_root: str | os.PathLike[str]) -> TestKindMap:
     """Reads veridger-test-kinds.txt at project_root without following a link; raises ValueError when missing or invalid."""
-    file = Path(os.path.abspath(project_root)) / TEST_KIND_MAP_FILE
+    file = Path(os.path.abspath(Path(project_root))) / TEST_KIND_MAP_FILE
     st = lstat_or_none(file)
     if st is None:
         raise ValueError(

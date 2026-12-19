@@ -18,6 +18,10 @@
 //     -Pveridger.adapter.jar=/path/to/ledger-test-adapter.jar \
 //     -Pveridger.manifest.out=build/veridger/manifest.ndjson
 
+import org.gradle.api.tasks.SourceSet
+import org.gradle.api.tasks.SourceSetContainer
+import org.gradle.api.tasks.testing.junitplatform.JUnitPlatformOptions
+
 gradle.allprojects { proj ->
     proj.plugins.withId('java') {
         def adapterJarPath = proj.findProperty('veridger.adapter.jar')?.toString()?.trim()
@@ -36,8 +40,8 @@ gradle.allprojects { proj ->
             }
             def rootPath = proj.rootProject.projectDir.toPath().toAbsolutePath().normalize()
             def roots = new LinkedHashSet<String>()
-            proj.extensions.getByName('sourceSets').each { sourceSet ->
-                sourceSet.allJava.srcDirs.each { dir ->
+            proj.extensions.getByType(SourceSetContainer).each { SourceSet sourceSet ->
+                sourceSet.allJava.srcDirs.each { File dir ->
                     def path = dir.toPath().toAbsolutePath().normalize()
                     if (path.startsWith(rootPath) && path != rootPath) {
                         roots.add(rootPath.relativize(path).toString().replace(File.separatorChar, '/' as char))
@@ -95,7 +99,7 @@ gradle.allprojects { proj ->
             discoverTask.description = 'Discovers JUnit 5 tests without running them and writes a Veridger manifest v2 NDJSON file.'
             discoverTask.dependsOn(proj.tasks.named('testClasses'))
             discoverTask.mainClass.set('org.veridger.adapter.junit5.VeridgerJUnitDiscovery')
-            def testSourceSet = proj.extensions.getByName('sourceSets').getByName('test')
+            def testSourceSet = proj.extensions.getByType(SourceSetContainer).named(SourceSet.TEST_SOURCE_SET_NAME).get()
             discoverTask.classpath = testSourceSet.runtimeClasspath
             def targetFile = manifestOutProp
                     ? (proj.rootProject.subprojects.isEmpty()
@@ -122,30 +126,20 @@ gradle.allprojects { proj ->
                         testTask.systemProperty('veridger.source.roots', sourceRoots)
                     }
                 }
-                discoverTaskProvider.configure { discoverTask ->
+                discoverTaskProvider.configure { JavaExec discoverTask ->
                     discoverTask.args("--source-roots=${sourceRoots}")
                 }
             }
             def includeTags = new LinkedHashSet<String>()
             def excludeTags = new LinkedHashSet<String>()
-            def testTask = proj.tasks.findByName('test')
-            if (testTask != null && testTask.options != null) {
-                def opts = testTask.options
-                if (opts.metaClass.respondsTo(opts, 'getIncludeTags')) {
-                    def inc = opts.includeTags
-                    if (inc != null) {
-                        inc.findAll { it != null && !it.toString().trim().isEmpty() }.sort().each { tag ->
-                            includeTags.add(tag.toString().trim())
-                        }
-                    }
+            // Only JUnit Platform options carry tags; the test task is realized here because its options are read now.
+            def testOptions = proj.tasks.names.contains('test') ? proj.tasks.named('test', Test).get().options : null
+            if (testOptions instanceof JUnitPlatformOptions) {
+                testOptions.includeTags.findAll { it != null && !it.trim().isEmpty() }.sort().each { String tag ->
+                    includeTags.add(tag.trim())
                 }
-                if (opts.metaClass.respondsTo(opts, 'getExcludeTags')) {
-                    def exc = opts.excludeTags
-                    if (exc != null) {
-                        exc.findAll { it != null && !it.toString().trim().isEmpty() }.sort().each { tag ->
-                            excludeTags.add(tag.toString().trim())
-                        }
-                    }
+                testOptions.excludeTags.findAll { it != null && !it.trim().isEmpty() }.sort().each { String tag ->
+                    excludeTags.add(tag.trim())
                 }
             }
             if (includeTagsProp) {
@@ -162,7 +156,7 @@ gradle.allprojects { proj ->
             includeTags.each { tag -> forwarded.add("--include-tag=${tag}") }
             excludeTags.each { tag -> forwarded.add("--exclude-tag=${tag}") }
             if (!forwarded.isEmpty()) {
-                discoverTaskProvider.configure { discoverTask ->
+                discoverTaskProvider.configure { JavaExec discoverTask ->
                     discoverTask.args(forwarded)
                 }
             }

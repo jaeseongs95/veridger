@@ -2,7 +2,7 @@
 'use strict';
 
 const assert = require('assert');
-const childProcess = require('child_process');
+const childProcess = require('node:child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -511,10 +511,10 @@ try {
       tags: ['safe']
     });
 
-    const nonExt = Object.preventExtensions(() => 'nonext-ok');
-    const registeredNonExt = sdk.veridgerCase({ testRef: 'nonext.case' }, nonExt);
-    assert.strictEqual(registeredNonExt(), 'nonext-ok');
-    assert.strictEqual(sdk.getVeridgerCaseMeta(registeredNonExt).testRef, 'nonext.case');
+    const nonExt = Object.preventExtensions(() => 'non-extensible-ok');
+    const registeredNonExt = sdk.veridgerCase({ testRef: 'non_extensible.case' }, nonExt);
+    assert.strictEqual(registeredNonExt(), 'non-extensible-ok');
+    assert.strictEqual(sdk.getVeridgerCaseMeta(registeredNonExt).testRef, 'non_extensible.case');
 
     assert.throws(() => sdk.veridgerCase({ testRef: 'PRJ-I-0001' }, () => {}), /ledger ID/i);
     assert.throws(() => sdk.veridgerCase({ testRef: 'PRJ-TC-UNIT-0001' }, () => {}), /ledger ID/i);
@@ -523,7 +523,7 @@ try {
     assert.throws(() => sdk.veridgerCase({ testRef: 'valid' }, 'not-a-fn'), TypeError);
   });
 
-  test('discoverInSource extracts v17 veridgerCase QA metadata and node:test { skip: true } / { todo: true } options', () => {
+  test('Static discovery extracts v17 veridgerCase QA metadata and node:test { skip: true } / { todo: true } options', () => {
     const projectRoot = kindRoot('sdk-discover');
     const srcDir = path.join(projectRoot, 'test');
     fs.mkdirSync(srcDir, { recursive: true });
@@ -791,18 +791,20 @@ try {
 
     const reporterUrl = url.pathToFileURL(reporterPath).href;
 
+    /** @type {import('node:child_process').SpawnSyncOptionsWithStringEncoding} */
+    const runOptions = {
+      cwd: projectRoot,
+      env: Object.assign({}, process.env, {
+        VERIDGER_MANIFEST_OUT: manifestOut,
+        VERIDGER_RESULTS_OUT: resultsOut,
+        VERIDGER_PROJECT_ROOT: projectRoot
+      }),
+      encoding: 'utf8'
+    };
     const proc = childProcess.spawnSync(
       process.execPath,
       ['--test', `--test-reporter=${reporterUrl}`, okAndSubFile, hookFailFile, secondFileCrash],
-      {
-        cwd: projectRoot,
-        env: Object.assign({}, process.env, {
-          VERIDGER_MANIFEST_OUT: manifestOut,
-          VERIDGER_RESULTS_OUT: resultsOut,
-          VERIDGER_PROJECT_ROOT: projectRoot
-        }),
-        encoding: 'utf8'
-      }
+      runOptions
     );
     assert.notStrictEqual(proc.status, 0, 'node --test must exit non-zero on hook/file failures');
     assert.strictEqual(fs.existsSync(manifestOut), true, `manifest missing; stderr=${proc.stderr}`);
@@ -858,7 +860,7 @@ try {
     assert.strictEqual(hookRow.outcome, 'ERROR');
     assert.strictEqual(hookRow.message, 'after hook boom');
 
-    // 2) Jest: afterAll testExecError WITH passing assertions must record ERROR, and duplicate test_refs must not fold to flaky PASS
+    // 2) Jest: `afterAll` testExecError WITH passing assertions must record ERROR, and duplicate test_refs must not fold to flaky PASS
     const jRes = path.join(projectRoot, 'out', 'jest-hook-dup.ndjson');
     const jRep = new VeridgerJestReporter({ rootDir: projectRoot }, { resultsOut: jRes, projectRoot });
     jRep.onRunStart();
@@ -881,7 +883,7 @@ try {
     assert.strictEqual(jHook.outcome, 'ERROR');
     assert.strictEqual(jHook.message, 'afterAll teardown failed');
 
-    // 3) Vitest v2: suite afterAll/beforeAll errors with child tasks must record ERROR
+    // 3) Vitest v2: suite `afterAll`/`beforeAll` errors with child tasks must record ERROR
     const v2Res = path.join(projectRoot, 'out', 'vitest-v2-hook.ndjson');
     const v2Rep = new VeridgerVitestReporter({ resultsOut: v2Res, projectRoot });
     v2Rep.onInit({ config: { root: projectRoot } });

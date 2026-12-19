@@ -5,9 +5,6 @@ const manifest = require('./veridger-manifest.js');
 
 const SDK_VERSION = manifest.DEFAULT_TOOL_VERSION;
 
-/** Symbol exported for compatibility with external metadata checks. */
-const VERIDGER_CASE_META = Symbol.for('veridger.case.meta');
-
 /** Non-mutating registry so frozen, sealed, or non-extensible callbacks never throw TypeError. */
 const CASE_META_REGISTRY = new WeakMap();
 
@@ -113,19 +110,13 @@ function getVeridgerCaseMeta(fn) {
   if (typeof fn !== 'function') {
     return null;
   }
-  const registered = CASE_META_REGISTRY.get(fn);
-  if (registered) {
-    return registered;
-  }
-  const meta = fn[VERIDGER_CASE_META];
-  return meta && typeof meta === 'object' ? meta : null;
+  return CASE_META_REGISTRY.get(fn) || null;
 }
 
 module.exports = {
   SDK_VERSION,
   ALLOWED_META_KEYS,
   validateMetaKeys,
-  VERIDGER_CASE_META,
   veridgerCase,
   getVeridgerCaseMeta
 };

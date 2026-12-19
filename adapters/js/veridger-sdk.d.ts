@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 export declare const SDK_VERSION: string;
-export declare const VERIDGER_CASE_META: unique symbol;
 
 export type VeridgerCasePriority = 'P1' | 'P2' | 'P3';
 

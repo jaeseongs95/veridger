@@ -713,8 +713,8 @@ function Format-PreflightFailure($errFile) {
     if ($line.Length -eq 0 -or $line -eq 'host-update:') { continue }
     if ($first.Length -eq 0) { $first = $line }
     if ($pref.Length -eq 0 -and $line.StartsWith('host-update: ', [System.StringComparison]::Ordinal)) {
-      $cand = $line.Substring(13).Trim()
-      if ($cand.Length -gt 0) { $pref = $cand }
+      $candidate = $line.Substring(13).Trim()
+      if ($candidate.Length -gt 0) { $pref = $candidate }
     }
   }
   $detail = if ($pref.Length -gt 0) { $pref } else { $first }

@@ -9,6 +9,10 @@
 // its source path; the file is required. The source roots are those of the project's source sets unless sourceRoots names
 // them (comma-separated, relative to the root project).
 
+import org.gradle.api.tasks.SourceSet
+import org.gradle.api.tasks.SourceSetContainer
+import org.gradle.api.tasks.testing.junitplatform.JUnitPlatformOptions
+
 class VeridgerTestsExtension {
     boolean enabled = true
     String adapterJar = null
@@ -37,12 +41,13 @@ afterEvaluate {
     def manifestTarget = new File(baseOut, veridgerExt.manifestFile)
     def resultsTarget = new File(baseOut, veridgerExt.resultsFile)
     def rootPath = rootProject.projectDir.absolutePath
+    def sourceSets = extensions.getByType(SourceSetContainer)
     def sourceRoots = veridgerExt.sourceRoots
     if (!sourceRoots) {
         def rootDirPath = rootProject.projectDir.toPath().toAbsolutePath().normalize()
         def roots = new LinkedHashSet<String>()
-        sourceSets.each { sourceSet ->
-            sourceSet.allJava.srcDirs.each { dir ->
+        sourceSets.each { SourceSet sourceSet ->
+            sourceSet.allJava.srcDirs.each { File dir ->
                 def path = dir.toPath().toAbsolutePath().normalize()
                 if (path.startsWith(rootDirPath) && path != rootDirPath) {
                     roots.add(rootDirPath.relativize(path).toString().replace(File.separatorChar, '/' as char))
@@ -68,7 +73,7 @@ afterEvaluate {
         discoverTask.description = 'Discovers JUnit 5 tests without running them and writes a Veridger manifest v2 NDJSON file.'
         discoverTask.dependsOn(tasks.named('testClasses'))
         discoverTask.mainClass.set('org.veridger.adapter.junit5.VeridgerJUnitDiscovery')
-        def testSourceSet = sourceSets.named('test').get()
+        def testSourceSet = sourceSets.named(SourceSet.TEST_SOURCE_SET_NAME).get()
         discoverTask.classpath = testSourceSet.runtimeClasspath
         def cliArgs = [
             "--out=${manifestTarget.absolutePath}",
@@ -84,24 +89,14 @@ afterEvaluate {
         }
         def includeTags = new LinkedHashSet<String>()
         def excludeTags = new LinkedHashSet<String>()
-        def testTask = tasks.findByName('test')
-        if (testTask != null && testTask.options != null) {
-            def opts = testTask.options
-            if (opts.metaClass.respondsTo(opts, 'getIncludeTags')) {
-                def inc = opts.includeTags
-                if (inc != null) {
-                    inc.findAll { it != null && !it.toString().trim().isEmpty() }.sort().each { tag ->
-                        includeTags.add(tag.toString().trim())
-                    }
-                }
+        // Only JUnit Platform options carry tags; the test task is realized here because its options are read now.
+        def testOptions = tasks.names.contains('test') ? tasks.named('test', Test).get().options : null
+        if (testOptions instanceof JUnitPlatformOptions) {
+            testOptions.includeTags.findAll { it != null && !it.trim().isEmpty() }.sort().each { String tag ->
+                includeTags.add(tag.trim())
             }
-            if (opts.metaClass.respondsTo(opts, 'getExcludeTags')) {
-                def exc = opts.excludeTags
-                if (exc != null) {
-                    exc.findAll { it != null && !it.toString().trim().isEmpty() }.sort().each { tag ->
-                        excludeTags.add(tag.toString().trim())
-                    }
-                }
+            testOptions.excludeTags.findAll { it != null && !it.trim().isEmpty() }.sort().each { String tag ->
+                excludeTags.add(tag.trim())
             }
         }
         def incProp = veridgerExt.includeTags ?: findProperty('veridger.include.tags')?.toString()?.trim()
@@ -125,7 +120,7 @@ afterEvaluate {
         mergeTask.group = 'verification'
         mergeTask.description = 'Merges multiple Veridger results v2 NDJSON files into a single folded results file.'
         mergeTask.mainClass.set('org.veridger.adapter.junit5.VeridgerNdjsonMerger')
-        mergeTask.classpath = sourceSets.named('test').get().runtimeClasspath
+        mergeTask.classpath = sourceSets.named(SourceSet.TEST_SOURCE_SET_NAME).get().runtimeClasspath
         def inputsProp = findProperty('veridger.merge.inputs')?.toString()?.trim()
         def modeProp = findProperty('veridger.merge.mode')?.toString()?.trim() ?: 'results'
         def targetOut = modeProp == 'manifest' ? manifestTarget : resultsTarget

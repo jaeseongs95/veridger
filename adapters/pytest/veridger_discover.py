@@ -9,7 +9,7 @@ Usage::
     python -I -B veridger_discover.py --out=<file> --root=<dir> [--framework=<name>] [--tool=<name>]
         [--files-from=<list>] [<file>...]
 
-The kind of a case is the declared one (``@veridger_case(kind=...)``, also on an enclosing class), else the one that
+A case's kind is the declared one (``@veridger_case(kind=...)``, also on an enclosing class), else the one that
 ``veridger-test-kinds.txt`` at ``--root`` gives its path. A file that Python cannot parse, or a ``@veridger_case`` whose
 arguments are not literals, stops the discovery with the file and the line, and nothing is written.
 """
@@ -23,7 +23,7 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-# -I leaves the folder of this script off sys.path; the plugin and the SDK beside it are part of this tool.
+# With -I, Python leaves the folder of this script off sys.path; the plugin and the SDK beside it are part of this tool.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import veridger_pytest as vp
@@ -123,15 +123,13 @@ def _sdk_meta(call: ast.Call | None, rel: str) -> dict:
         except ValueError as not_literal:
             raise DiscoveryError(f"{rel}:{keyword.value.lineno}: @veridger_case({keyword.arg}=...) must be a literal") \
                 from not_literal
+    unknown = sorted(set(kwargs) - set(inspect.signature(veridger_sdk.veridger_case).parameters))
+    if unknown:
+        raise DiscoveryError(f"{rel}:{call.lineno}: @veridger_case: unknown arguments: {', '.join(unknown)}")
     try:
-        decorate = veridger_sdk.veridger_case(**kwargs)
+        return veridger_sdk.case_meta(**kwargs)
     except (TypeError, ValueError) as refused:
         raise DiscoveryError(f"{rel}:{call.lineno}: @veridger_case: {refused}") from refused
-
-    def target() -> None:
-        return None
-
-    return decorate(target).__veridger_case__
 
 
 @dataclass
@@ -151,11 +149,15 @@ def _has_init(cls: ast.ClassDef) -> bool:
     return any(isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef)) and s.name == "__init__" for s in cls.body)
 
 
-def _test_methods(cls: ast.ClassDef, classes: dict[str, ast.ClassDef], seen: set[str]) -> list[ast.FunctionDef]:
+def _test_methods(cls: ast.ClassDef, classes: dict[str, ast.ClassDef], seen: set[str]) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
     """The test methods of a class, with those it inherits from classes of the same module (as pytest collects them)."""
-    own = [s for s in cls.body if isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef)) and s.name.startswith("test")]
-    names = {s.name for s in cls.body if isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef))}
-    methods = list(own)
+    methods: list[ast.FunctionDef | ast.AsyncFunctionDef] = []
+    names: set[str] = set()
+    for stmt in cls.body:
+        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            names.add(stmt.name)
+            if stmt.name.startswith("test"):
+                methods.append(stmt)
     for base in cls.bases:
         base_name = _dotted(base)
         parent = classes.get(base_name or "")

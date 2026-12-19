@@ -44,9 +44,9 @@ _DRIVE_MOUNT_PATH = (
 )
 
 _RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("internal ledger item ID", re.compile(r"\b[A-Z][A-Z0-9_]{1,31}-(?:I|S|T|D)-\d{4}\b", re.IGNORECASE)),
+    ("internal ledger item ID", re.compile(r"\b[A-Z][A-Z0-9_]{1,31}-[ISTD]-\d{4}\b", re.IGNORECASE)),
     ("internal ledger trailer", re.compile(r"\bLedger-(?:Issue|Task|Spec|Criterion)\s*:", re.IGNORECASE)),
-    ("internal tracking ID", re.compile(r"\b(?:I|S|T|D)-\d{4}\b", re.IGNORECASE)),
+    ("internal tracking ID", re.compile(r"\b[ISTD]-\d{4}\b", re.IGNORECASE)),
     ("internal audit marker", re.compile(r"\b(?:SEC|AUD)-\d{2,}\b|\bWave\s+\d+\b", re.IGNORECASE)),
     (
         "test-catalogue ID",
@@ -70,9 +70,9 @@ _RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
     ("internal hostname", re.compile(r"\bsonar\.jaeseong\.dev\b", re.IGNORECASE)),
     (
-        # A workstation folder on a drive (C:\Users\..., D:/gemini/...), the same folder reached through the drive mount of
+        # A workstation folder on a drive (C:\Users\..., D:/gemini/...). The same folder reached through the drive mount of
         # Git Bash or MSYS (/d/gemini/...), WSL (/mnt/c/Users/...) or Cygwin (/cygdrive/c/Users/...), and a POSIX home
-        # folder (/Users/<name>, /home/<name>). Any other drive path, on the drive or through its mount, is a folder of the
+        # folder (/Users/<name>, /home/<name>), are workstation folders as well. Any other drive path, on the drive or through its mount, is a folder of the
         # workstation too (D:\work\..., /mnt/e/build/...), unless it starts at a documented product location.
         "workstation path",
         re.compile(

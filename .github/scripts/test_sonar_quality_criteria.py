@@ -164,7 +164,7 @@ class CheckTest(unittest.TestCase):
             urllib.parse.urlsplit("https://sonar.example.invalid"), "analysis-token", "read-token", PROJECT,
         )
         self.request = self.enterContext(patch.object(sonar_badges, "request", side_effect=self.response))
-        self.task = {
+        self.task: dict[str, object] = {
             "id": "task", "type": "REPORT", "analysisId": "analysis", "status": "SUCCESS",
             "componentKey": PROJECT, "warningCount": 0, "warnings": [],
         }
