@@ -28,14 +28,6 @@ public abstract class VerifyRuntimeClasspath extends DefaultTask {
             "org.projectlombok", "info.picocli", "org.springframework.shell", "org.zeroturnaround");
 
     /**
-     * Single exception: the H2 driver on ledger-seed and ledger-cli only, solely for reading the packaged installation seed bundle that
-     * `ledger-cli setup` copies into the operator's DBMS. The product refuses to register H2 as a ledger database, and the MCP server
-     * and admin web carry zero JDBC drivers (verified by the packaged system tests).
-     */
-    static final String EMBEDDED_DRIVER_GROUP = "com.h2database";
-    static final Set<String> EMBEDDED_DRIVER_MODULES = Set.of("ledger-seed", "ledger-cli");
-
-    /**
      * The test platform is test code only: the support that the tests of every module share. It connects to the test PostgreSQL
      * instance, so its runtime classpath holds the PostgreSQL driver; in return no module may have it on the runtime classpath of its
      * main code ({@link #getRuntimeProjects()}).
@@ -57,7 +49,7 @@ public abstract class VerifyRuntimeClasspath extends DefaultTask {
     @Input
     public abstract SetProperty<String> getRuntimeProjects();
 
-    /** Groups that are allowed on this module although they are forbidden on the others (the H2 driver of the seed bundle). */
+    /** Groups that are allowed on this module although they are forbidden on the others (the test PostgreSQL driver of the test platform). */
     @Input
     public abstract SetProperty<String> getAllowedGroups();
 

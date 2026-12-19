@@ -80,7 +80,6 @@ public class JavaModulePlugin implements Plugin<Project> {
 
         String tomcat = version(libs, "tomcat");
         String logback = version(libs, "logback");
-        String h2 = version(libs, "h2");
         String objenesis = version(libs, "objenesis");
         project.getConfigurations().configureEach(configuration -> configuration.getResolutionStrategy().eachDependency(details -> {
             String group = details.getRequested().getGroup();
@@ -90,8 +89,6 @@ public class JavaModulePlugin implements Plugin<Project> {
                 details.useVersion(tomcat);
             } else if (group.equals("ch.qos.logback") && List.of("logback-classic", "logback-core").contains(name)) {
                 details.useVersion(logback);
-            } else if (group.equals("com.h2database") && name.equals("h2")) {
-                details.useVersion(h2);
             } else if (group.equals("org.objenesis") && name.equals("objenesis")) {
                 details.useVersion(objenesis);
             }
@@ -104,7 +101,7 @@ public class JavaModulePlugin implements Plugin<Project> {
 
         DependencyHandler dependencies = project.getDependencies();
         List<String> patched = List.of("tomcat-embed-core", "tomcat-embed-el", "tomcat-embed-websocket", "logback-classic", "logback-core",
-                "h2", "objenesis");
+                "objenesis");
         // Every source set gets the same versions, not only the main one: a source set of its own (the database feature of the
         // test platform) does not inherit the dependencies of main and would otherwise compile against the Boot baseline.
         project.getExtensions().getByType(SourceSetContainer.class).configureEach(sourceSet -> {
@@ -112,7 +109,7 @@ public class JavaModulePlugin implements Plugin<Project> {
             // The Boot BOM pins every managed version; the Spring AI BOM is declared for the MCP modules.
             dependencies.add(implementation, dependencies.platform(library(libs, "spring-boot-bom")));
             dependencies.add(implementation, dependencies.platform(library(libs, "spring-ai-bom")));
-            // Jackson 3.2.4, above the Boot BOM baseline (see libs.versions.toml).
+            // The Jackson 3 BOM of libs.versions.toml, above the Boot BOM baseline.
             dependencies.add(implementation, dependencies.platform(library(libs, "jackson-bom")));
             patched.forEach(alias -> dependencies.getConstraints().add(implementation, coordinates(libs, alias)));
         });
@@ -244,9 +241,6 @@ public class JavaModulePlugin implements Plugin<Project> {
             task.setDescription("Fails when a forbidden artifact is on the runtime classpath of the module.");
             task.getModuleName().set(projectName);
             task.getForbiddenGroups().addAll(VerifyRuntimeClasspath.FORBIDDEN_RUNTIME);
-            if (VerifyRuntimeClasspath.EMBEDDED_DRIVER_MODULES.contains(projectName)) {
-                task.getAllowedGroups().add(VerifyRuntimeClasspath.EMBEDDED_DRIVER_GROUP);
-            }
             if (project.getPath().equals(VerifyRuntimeClasspath.TEST_PLATFORM)) {
                 task.getAllowedGroups().add(VerifyRuntimeClasspath.TEST_PLATFORM_DRIVER_GROUP);
             }
