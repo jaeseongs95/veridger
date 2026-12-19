@@ -213,6 +213,8 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
             requireAcceptsWork(milestoneRef.name(), milestoneRef.status());
         }
         MilestoneService.Milestone criterionMs = null;
+        // an id the counter issues is held by no record; one that is held is an integrity failure (IssuedIds)
+        boolean issued = explicitId == null || explicitId.isBlank();
         String id;
         long version;
         switch (fields) {
@@ -220,7 +222,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 IssueId issueId = issueId(project, explicitId);
                 codeRules.checkIssue(null, f.category().orNull(), f.severity().orNull());
                 Issue saved = inserted(() -> issues.save(Issue.open(issueId, f, now)), HistoryEntity.ISSUE,
-                        issueId.value());
+                        project, issueId.value(), issued);
                 ctx.markCreatedIssue(saved.id());
                 id = saved.id().value();
                 version = saved.version();
@@ -232,7 +234,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 }
                 validateSpecParent(specId, project.id(), f.parentId().orNull());
                 Spec saved = inserted(() -> specs.save(Spec.create(specId, f, now)), HistoryEntity.SPEC,
-                        specId.value());
+                        project, specId.value(), issued);
                 ctx.markCreatedSpec(saved.id());
                 id = saved.id().value();
                 version = saved.version();
@@ -240,7 +242,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
             case TaskFields f -> {
                 TaskId taskId = taskId(project, explicitId);
                 Task saved = inserted(() -> tasks.save(Task.plan(taskId, f, now)), HistoryEntity.TASK,
-                        taskId.value());
+                        project, taskId.value(), issued);
                 ctx.markCreatedTask(saved.id());
                 id = saved.id().value();
                 version = saved.version();
@@ -295,11 +297,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
 
     private IssueId issueId(Project project, String explicit) {
         if (explicit == null || explicit.isBlank()) {
-            IssueId candidate;
-            do {
-                candidate = IssueId.of(project.code(), ids.nextIssueNo(project.code()));
-            } while (issues.existsById(candidate));
-            return candidate;
+            return IssueId.of(project.code(), ids.nextIssueNo(project.code()));
         }
         IssueId candidate = IssueId.of(explicit);
         if (!Objects.equals(candidate.projectCode(), project.code())) {
@@ -319,11 +317,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
 
     private SpecId specId(Project project, String explicit) {
         if (explicit == null || explicit.isBlank()) {
-            SpecId candidate;
-            do {
-                candidate = SpecId.issue(project.code(), ids.nextSpecNo(project.code()));
-            } while (specs.findByIdKey(candidate.key()).isPresent());
-            return candidate;
+            return SpecId.issue(project.code(), ids.nextSpecNo(project.code()));
         }
         SpecId candidate = SpecId.of(explicit);
         if (candidate.number().isPresent() && candidate.numberIn(project.code()).isEmpty()) {
@@ -344,11 +338,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
 
     private TaskId taskId(Project project, String explicit) {
         if (explicit == null || explicit.isBlank()) {
-            TaskId candidate;
-            do {
-                candidate = TaskId.issue(project.code(), ids.nextTaskNo(project.code()));
-            } while (tasks.findByIdKey(candidate.key()).isPresent());
-            return candidate;
+            return TaskId.issue(project.code(), ids.nextTaskNo(project.code()));
         }
         TaskId candidate = TaskId.of(explicit);
         if (candidate.number().isPresent() && candidate.numberIn(project.code()).isEmpty()) {
@@ -699,6 +689,11 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         if (!changed) {
             throw new TransitionException(TransitionCode.NOTHING_CHANGES, List.of());
         }
+    }
+
+    /** As {@link #inserted(Supplier, HistoryEntity, String)}, or {@link IssuedIds#insert} when the counter issued the id. */
+    private static <T> T inserted(Supplier<T> insert, HistoryEntity entity, Project project, String id, boolean issued) {
+        return issued ? IssuedIds.insert(insert, entity, project.code(), id) : inserted(insert, entity, id);
     }
 
     private static <T> T inserted(Supplier<T> insert, HistoryEntity entity, String id) {

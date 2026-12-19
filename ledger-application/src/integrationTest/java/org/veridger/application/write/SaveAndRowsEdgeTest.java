@@ -4,6 +4,11 @@ package org.veridger.application.write;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.AdditionalAnswers.delegatesTo;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 
 import java.time.Instant;
 import java.util.ArrayList;
@@ -36,6 +41,7 @@ import org.veridger.database.repository.TaskRepository;
 import org.veridger.domain.context.ActorScope;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
+import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TransitionCode;
@@ -125,6 +131,31 @@ class SaveAndRowsEdgeTest {
     }
 
     @Test
+    @DisplayName("Save creates an issue, spec and task with the ids the counter issues and runs no existence query for them")
+    void issuedIdsRunNoExistenceQuery(Scenario s) {
+        IssueRepository issues = mock(IssueRepository.class, delegatesTo(s.bean(IssueRepository.class)));
+        SpecRepository specs = mock(SpecRepository.class, delegatesTo(s.bean(SpecRepository.class)));
+        TaskRepository tasks = mock(TaskRepository.class, delegatesTo(s.bean(TaskRepository.class)));
+        SaveOperation operation = new SaveOperation(s.bean(WriteGate.class), s.bean(ReceiptService.class),
+                s.bean(EntityEditors.class), s.bean(Rows.class), s.bean(CodeRules.class), issues, specs, tasks,
+                s.bean(CriterionRepository.class), s.bean(IdAllocator.class), s.bean(HistoryWriter.class),
+                s.ctx().clock(), s.bean(MilestoneRepository.class),
+                s.bean(org.veridger.application.admin.MilestoneRefs.class));
+
+        SaveResult issue = s.ctx().tx(() -> operation.run(Scenario.AUTHOR, Channel.AUTHOR,
+                s.create("issue", null, s.issueFields("issued"))));
+        SaveResult spec = s.ctx().tx(() -> operation.run(Scenario.AUTHOR, Channel.AUTHOR,
+                s.create("spec", null, s.specFields("issued"))));
+        SaveResult task = s.ctx().tx(() -> operation.run(Scenario.AUTHOR, Channel.AUTHOR,
+                s.create("task", null, s.taskFields("issued"))));
+
+        assertThat(List.of(issue.id(), spec.id(), task.id())).containsExactly(s.issueId(1), s.specId(1), s.taskId(1));
+        verify(issues, never()).existsById(any());
+        verify(specs, never()).findByIdKey(any());
+        verify(tasks, never()).findByIdKey(any());
+    }
+
+    @Test
     @DisplayName("Save validates expected_version, missing project_id, milestone on edit, and links milestones on author and admin create")
     void saveValidationAndMilestoneCreationPaths(Scenario s) {
         SaveService saves = s.bean(SaveService.class);
@@ -175,7 +206,7 @@ class SaveAndRowsEdgeTest {
     }
 
     @Test
-    @DisplayName("Save checks explicit spec ID canonical/ahead/duplicate rules, auto-ID gap skipping, issue code clearing, and criterion/task moves")
+    @DisplayName("Save checks explicit spec ID canonical/ahead/duplicate rules, refuses an issued ID a planted row holds, issue code clearing, and criterion/task moves")
     void saveExplicitSpecIdsIssueCodeClearingAndMoves(Scenario s) {
         SaveService saves = s.bean(SaveService.class);
         String other = s.otherProject();
@@ -195,7 +226,7 @@ class SaveAndRowsEdgeTest {
         SaveResult spec2 = saves.save(Scenario.AUTHOR, s.create("spec", s.specId(2), s.specFields("explicit-next")));
         assertThat(spec2.id()).isEqualTo(s.specId(2));
 
-        // Auto-allocated issue and spec IDs skip rows planted ahead of the counter
+        // An issued issue or spec ID that a row planted ahead of the counter holds is an integrity failure: no number is skipped
         s.newIssue("i1");
         IssueFields plantedIssueFields = IssueFields.of(Patch.set(s.projectId()), Patch.set("planted"),
                 Patch.set("ARC"), Patch.set("P2"), Patch.set("s"), Patch.set("r"), Patch.absent());
@@ -208,8 +239,24 @@ class SaveAndRowsEdgeTest {
                     .save(Spec.create(SpecId.of(s.specId(3)), plantedSpecFields, s.ctx().clock().instant()));
             return null;
         }));
-        assertThat(s.newIssue("skips-2").id()).isEqualTo(s.issueId(3));
-        assertThat(s.newSpec("skips-3").id()).isEqualTo(s.specId(4));
+        long history = s.count("SELECT COUNT(*) FROM history");
+        long issues = s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId());
+        long specs = s.count("SELECT COUNT(*) FROM spec WHERE project_id = ?", s.projectId());
+        LedgerException issueBehind = Expect.failure(() -> s.newIssue("behind-2"), InfrastructureCode.INTEGRITY_VIOLATION);
+        assertThat(issueBehind.args().getFirst()).contains("issue " + s.issueId(2), s.code());
+        LedgerException specBehind = Expect.failure(() -> s.newSpec("behind-3"), InfrastructureCode.INTEGRITY_VIOLATION);
+        assertThat(specBehind.args().getFirst()).contains("spec " + s.specId(3), s.code());
+        assertThat(s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId())).isEqualTo(issues);
+        assertThat(s.count("SELECT COUNT(*) FROM spec WHERE project_id = ?", s.projectId())).isEqualTo(specs);
+        assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
+        assertThat(s.issue(s.issueId(2)).title()).isEqualTo("planted");
+        assertThat(s.count("SELECT next_issue_no FROM project WHERE id = ?", s.projectId())).as("rolled back").isEqualTo(1);
+        assertThat(s.count("SELECT next_spec_no FROM project WHERE id = ?", s.projectId())).as("rolled back").isEqualTo(2);
+        // the operator moves the counters past the planted rows; the next issued ids follow them
+        s.ctx().jdbc().sql("UPDATE project SET next_issue_no = 2, next_spec_no = 3 WHERE id = ?").param(s.projectId())
+                .update();
+        assertThat(s.newIssue("after-repair").id()).isEqualTo(s.issueId(3));
+        assertThat(s.newSpec("after-repair").id()).isEqualTo(s.specId(4));
 
         // Clearing category or severity on issue edit fails CODE_REQUIRED before NOTHING_CHANGES
         SaveResult issue = s.newIssue("clear-code");

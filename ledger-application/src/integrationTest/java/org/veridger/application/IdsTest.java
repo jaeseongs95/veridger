@@ -32,6 +32,7 @@ import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.database.repository.TaskRepository;
 import org.veridger.domain.context.ActorScope;
 import org.veridger.domain.error.ConflictCode;
+import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TransitionCode;
@@ -47,7 +48,7 @@ import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.Patch;
 import org.veridger.domain.value.TaskId;
 
-/** SVC-IDS-01 .. SVC-IDS-14: server-assigned ids (PostgreSQL of the test PC). */
+/** SVC-IDS-01 .. SVC-IDS-15: server-assigned ids (PostgreSQL of the test PC). */
 @LedgerServiceTest
 class IdsTest {
 
@@ -333,15 +334,52 @@ class IdsTest {
     }
 
     @Test
-    @DisplayName("SVC-IDS-07: an issued task id is never a duplicate of a task that exists")
-    void ids07_issuedTaskIdSkipsExisting(Scenario s) {
+    @DisplayName("SVC-IDS-07: an issued task id that a task holds (the counter is behind its records) is INTEGRITY_VIOLATION: no number is skipped, nothing is written and the counter stays")
+    void ids07_issuedTaskIdThatExistsIsAnIntegrityFailure(Scenario s) {
         s.newTask("first");
         TaskFields fields = TaskFields.of(Patch.set(s.projectId()), Patch.set("planted"), Patch.set("p"),
                 Patch.set("s"), Patch.absent(), Patch.absent(), Patch.absent());
         Task planted = Task.plan(TaskId.of(s.taskId(2)), fields, s.ctx().clock().instant());
         s.ctx().tx(() -> ScopedValue.where(ActorScope.CURRENT, AuthorId.OWNER)
                 .call(() -> s.bean(TaskRepository.class).save(planted)));
-        assertThat(s.newTask("next").id()).isEqualTo(s.taskId(3));
+        long history = s.count("SELECT COUNT(*) FROM history");
+
+        LedgerException behind = Expect.failure(() -> s.newTask("next"), InfrastructureCode.INTEGRITY_VIOLATION);
+
+        assertThat(behind.args().getFirst()).contains("task " + s.taskId(2), "counter of project " + s.code());
+        assertThat(s.count("SELECT COUNT(*) FROM task WHERE project_id = ?", s.projectId())).isEqualTo(2);
+        assertThat(s.task(s.taskId(2)).title()).isEqualTo("planted");
+        assertThat(s.count("SELECT COUNT(*) FROM task WHERE id = ?", s.taskId(3))).as("no number is skipped").isZero();
+        assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
+        assertThat(counter(s, "next_task_no")).as("the number taken is given back").isEqualTo(1);
+        assertThat(Expect.outcome(() -> s.newTask("again"))).contains(InfrastructureCode.INTEGRITY_VIOLATION);
+    }
+
+    @Test
+    @DisplayName("SVC-IDS-15: a counter lowered below its records (a restore without the counters) refuses each issued issue, spec and task id that a record holds; nothing is written")
+    void ids15_counterBehindItsRecords(Scenario s) {
+        s.newIssue("one");
+        s.newIssue("two");
+        s.newSpec("one");
+        s.newTask("one");
+        s.newTask("two");
+        s.ctx().jdbc().sql("UPDATE project SET next_issue_no = 1, next_spec_no = 0, next_task_no = 1 WHERE id = ?")
+                .param(s.projectId()).update();
+        long history = s.count("SELECT COUNT(*) FROM history");
+
+        LedgerException issue = Expect.failure(() -> s.newIssue("again"), InfrastructureCode.INTEGRITY_VIOLATION);
+        LedgerException spec = Expect.failure(() -> s.newSpec("again"), InfrastructureCode.INTEGRITY_VIOLATION);
+        LedgerException task = Expect.failure(() -> s.newTask("again"), InfrastructureCode.INTEGRITY_VIOLATION);
+
+        assertThat(issue.args().getFirst()).contains("issue " + s.issueId(2));
+        assertThat(spec.args().getFirst()).contains("spec " + s.specId(1));
+        assertThat(task.args().getFirst()).contains("task " + s.taskId(2));
+        assertThat(s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId())).isEqualTo(2);
+        assertThat(s.count("SELECT COUNT(*) FROM spec WHERE project_id = ?", s.projectId())).isEqualTo(1);
+        assertThat(s.count("SELECT COUNT(*) FROM task WHERE project_id = ?", s.projectId())).isEqualTo(2);
+        assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
+        assertThat(List.of(counter(s, "next_issue_no"), counter(s, "next_spec_no"), counter(s, "next_task_no")))
+                .containsExactly(1L, 0L, 1L);
     }
 
     @Test

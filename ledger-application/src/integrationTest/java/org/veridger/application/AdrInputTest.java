@@ -27,6 +27,7 @@ import org.veridger.application.write.AdrSaveCommand.LinkInput;
 import org.veridger.application.write.AdrService;
 import org.veridger.application.write.WriteResult.AdrResult;
 import org.veridger.database.repository.AdrRepository;
+import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.ValidationException;
@@ -41,8 +42,8 @@ import org.veridger.domain.value.ProjectId;
 
 /**
  * ADR-41 .. ADR-43: the input of a decision record write that is refused before anything is written (each refusal names its
- * path and reason), a number the counter would issue twice, and the inputs of the reads and of the console that fall back
- * to a default.
+ * path and reason), a number the counter would issue twice (an integrity failure), and the inputs of the reads and of the
+ * console that fall back to a default.
  */
 @LedgerServiceTest
 class AdrInputTest {
@@ -142,8 +143,8 @@ class AdrInputTest {
     }
 
     @Test
-    @DisplayName("ADR-42: a number the counter of the project would issue again (a record written with it before) is skipped: the new record takes the next free number")
-    void aTakenNumberIsSkipped(Scenario s) {
+    @DisplayName("ADR-42: a number the counter of the project would issue again (a record written with it before) is INTEGRITY_VIOLATION: no number is skipped, nothing is written and the counter stays")
+    void aTakenNumberIsAnIntegrityFailure(Scenario s) {
         AdrRepository rows = s.bean(AdrRepository.class);
         Instant now = Instant.parse("2026-12-01T00:00:00Z");
         s.ctx().tx(() -> {
@@ -152,10 +153,19 @@ class AdrInputTest {
             return null;
         });
 
-        AdrResult created = s.bean(AdrService.class).save(Scenario.AUTHOR,
-                new Cmd(null, null, s.projectId(), "Next", null, null, null, null, null).command());
+        long history = s.count("SELECT COUNT(*) FROM history");
 
-        assertThat(created.id()).isEqualTo(s.code() + "-ADR-0002");
+        LedgerException behind = catchThrowableOfType(LedgerException.class, () -> s.bean(AdrService.class).save(
+                Scenario.AUTHOR, new Cmd(null, null, s.projectId(), "Next", null, null, null, null, null).command()));
+
+        assertThat(behind).as("the create is refused").isNotNull();
+        assertThat(behind.code()).isEqualTo(InfrastructureCode.INTEGRITY_VIOLATION);
+        assertThat(behind.args().getFirst()).contains("adr " + s.code() + "-ADR-0001", "counter of project " + s.code());
+        assertThat(s.count("SELECT COUNT(*) FROM adr WHERE project_id = ?", s.projectId())).isEqualTo(1);
+        assertThat(rows.findById(AdrId.of(ProjectCode.of(s.code()), 1)).orElseThrow().title()).isEqualTo("Taken");
+        assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
+        assertThat(s.count("SELECT next_adr_no FROM project WHERE id = ?", s.projectId())).as("the number is given back")
+                .isZero();
     }
 
     @Test
