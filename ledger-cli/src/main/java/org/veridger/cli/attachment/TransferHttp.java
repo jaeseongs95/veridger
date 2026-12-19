@@ -15,10 +15,13 @@ import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.NonNull;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.veridger.attestation.ProductVersion;
@@ -97,8 +100,28 @@ final class TransferHttp {
         void sleep(Duration wait) throws InterruptedException;
     }
 
-    /** One chunk of a staged file: the field that names the file, its id, the number of the chunk and its bytes. */
+    /**
+     * One chunk of a staged file: the field that names the file, its id, the number of the chunk and its bytes. Two chunks are
+     * equal when their bytes are, and the text of a chunk gives the number of its bytes, never the bytes.
+     */
     record Chunk(String idField, String id, long sequence, byte[] data) {
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof Chunk(String otherField, String otherId, long otherSequence, byte[] otherData)
+                    && sequence == otherSequence && Objects.equals(idField, otherField) && Objects.equals(id, otherId)
+                    && Arrays.equals(data, otherData);
+        }
+
+        @Override
+        public int hashCode() {
+            return 31 * Objects.hash(idField, id, sequence) + Arrays.hashCode(data);
+        }
+
+        @Override
+        public @NonNull String toString() {
+            return "Chunk[" + idField + "=" + id + ", sequence=" + sequence + ", bytes=" + data.length + "]";
+        }
     }
 
     private final JsonMapper json;

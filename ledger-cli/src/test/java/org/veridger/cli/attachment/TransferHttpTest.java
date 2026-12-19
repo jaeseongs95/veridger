@@ -146,4 +146,25 @@ class TransferHttpTest {
                     .containsExactly(BASE.toString(), "409", "-");
         }
     }
+
+    @Test
+    @DisplayName("two chunks are equal when their bytes are, any other difference tells them apart, and the text of a chunk"
+            + " gives the number of its bytes, never the bytes")
+    void aChunkIsComparedByItsBytesAndItsTextHidesThem() {
+        TransferHttp.Chunk chunk = new TransferHttp.Chunk("uploadId", "u1", 3, "secret".getBytes(StandardCharsets.UTF_8));
+        TransferHttp.Chunk sameBytes = new TransferHttp.Chunk("uploadId", "u1", 3,
+                "secret".getBytes(StandardCharsets.UTF_8));
+
+        assertThat(sameBytes).isEqualTo(chunk).hasSameHashCodeAs(chunk);
+        for (TransferHttp.Chunk other : new TransferHttp.Chunk[] {
+                new TransferHttp.Chunk("uploadId", "u1", 3, "secreT".getBytes(StandardCharsets.UTF_8)),
+                new TransferHttp.Chunk("uploadId", "u1", 4, chunk.data()),
+                new TransferHttp.Chunk("uploadId", "u2", 3, chunk.data()),
+                new TransferHttp.Chunk("ingestId", "u1", 3, chunk.data())}) {
+            assertThat(other).as(other.toString()).isNotEqualTo(chunk);
+        }
+        Object theBytesAlone = chunk.data();
+        assertThat(chunk).isNotEqualTo(theBytesAlone);
+        assertThat(chunk).hasToString("Chunk[uploadId=u1, sequence=3, bytes=6]");
+    }
 }
