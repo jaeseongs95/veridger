@@ -20,16 +20,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class PackagedSeed {
 
-    private final SeedBundle bundle;
-
-    public PackagedSeed() {
-        this(SeedBundle.packaged());
-    }
-
-    /** A seed that comes from elsewhere (a test). */
-    public PackagedSeed(SeedBundle bundle) {
-        this.bundle = bundle;
-    }
+    private final SeedBundle bundle = SeedBundle.packaged();
 
     /** The codes of the seed, in their sort order. */
     public List<SeedCode> codes() {

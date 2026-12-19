@@ -209,7 +209,12 @@ public final class CliExtension implements ParameterResolver {
                             // command that reads a secret too takes the next one
                             java.io.InputStream shared = new java.io.ByteArrayInputStream(standardInput);
                             generic.registerBean("testStandardInput", StandardInput.class,
-                                    () -> new StandardInput(shared), bd -> bd.setPrimary(true));
+                                    () -> new StandardInput() {
+                                        @Override
+                                        public java.io.InputStream stream() {
+                                            return shared;
+                                        }
+                                    }, bd -> bd.setPrimary(true));
                             var sources = generic.getEnvironment().getPropertySources();
                             if (sources.get(OwnerAccountPropertySource.SOURCE_NAME) instanceof OwnerAccountPropertySource owner
                                     && stdinFlag) {

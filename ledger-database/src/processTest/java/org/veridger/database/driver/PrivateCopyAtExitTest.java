@@ -39,7 +39,12 @@ class PrivateCopyAtExitTest {
             Path directory = Path.of(arguments[0]);
             Path jar = jarOfTheDriver(directory.resolve("one-url.jar"));
             Path copies = Files.createDirectory(directory.resolve("copies"));
-            DriverLoader loader = new DriverLoader(copies);
+            DriverLoader loader = new DriverLoader() {
+                @Override
+                Path copyDirectory() {
+                    return copies;
+                }
+            };
             DriverRegistration registration = loader.describe(jar, OneUrlDriver.class.getName(), OneUrlDriver.URL,
                     Instant.now());
             Path copy;

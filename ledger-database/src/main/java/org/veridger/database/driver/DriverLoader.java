@@ -22,6 +22,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.value.Sha256;
@@ -72,7 +73,7 @@ import org.springframework.stereotype.Component;
  * made with an injected loader; a {@code Condition}, which runs before any bean exists, makes one with {@code new}.
  */
 @Component
-public final class DriverLoader {
+public class DriverLoader {
 
     private static final Logger LOG = LoggerFactory.getLogger(DriverLoader.class);
 
@@ -87,25 +88,15 @@ public final class DriverLoader {
     private record Opened(RegisteredDriver driver, Sha256 digest) {
     }
 
-    /** The folder of the private copies; {@code null} is the default temporary-file directory of the JVM. */
-    private final Path copyDirectory;
-
     /**
-     * The loader of the product, and the constructor Spring uses (with two constructors and none marked for injection,
-     * Spring instantiates a bean with its no-argument constructor): the private copies go to the default temporary-file
-     * directory of the JVM.
+     * The folder of the private copies; {@code null}, the answer of the loader of the product, is the default
+     * temporary-file directory of the JVM. Only a test of this package answers a folder of its own: a test that counts the
+     * copies of its own loader cannot count them in the temporary-file directory, which every test JVM of a build and
+     * every other process of the account share. The method is package-private, so no class outside this package changes
+     * where the copies go.
      */
-    public DriverLoader() {
-        this(null);
-    }
-
-    /**
-     * A loader that makes its private copies in {@code copyDirectory}. Only the tests of this module use it: a test that
-     * counts the copies of its own loader cannot count them in the temporary-file directory, which every test JVM of a
-     * build and every other process of the account share.
-     */
-    DriverLoader(Path copyDirectory) {
-        this.copyDirectory = copyDirectory;
+    @Nullable Path copyDirectory() {
+        return null;
     }
 
     /**
@@ -229,6 +220,7 @@ public final class DriverLoader {
      * after the checks.
      */
     private Path createPrivateCopy() {
+        Path copyDirectory = copyDirectory();
         try {
             return copyDirectory == null
                     ? Files.createTempFile(COPY_PREFIX, COPY_SUFFIX,

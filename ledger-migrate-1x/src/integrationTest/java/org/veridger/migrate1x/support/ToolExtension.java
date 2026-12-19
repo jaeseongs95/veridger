@@ -172,8 +172,14 @@ public final class ToolExtension implements ParameterResolver {
                                     bd -> bd.setPrimary(true));
                         }
                         if (standardInput != null) {
+                            java.io.InputStream played = new java.io.ByteArrayInputStream(standardInput);
                             generic.registerBean("testStandardInput", StandardInput.class,
-                                    () -> new StandardInput(new java.io.ByteArrayInputStream(standardInput)), bd -> bd.setPrimary(true));
+                                    () -> new StandardInput() {
+                                        @Override
+                                        public java.io.InputStream stream() {
+                                            return played;
+                                        }
+                                    }, bd -> bd.setPrimary(true));
                         }
                         if (serviceControl != null) {
                             generic.registerBean("testServiceControl", ServiceControl.class, () -> serviceControl,
