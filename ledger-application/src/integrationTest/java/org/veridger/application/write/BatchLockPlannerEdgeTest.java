@@ -24,6 +24,7 @@ import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.ProjectRepository;
+import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestScopeRepository;
@@ -491,7 +492,7 @@ class BatchLockPlannerEdgeTest {
 
         List<String> pinnedOrder = new java.util.ArrayList<>();
         TestMilestonePin realPin = s.bean(TestMilestonePin.class);
-        TestMilestonePin recordingPin = new TestMilestonePin(s.ctx().jdbc()) {
+        TestMilestonePin recordingPin = new TestMilestonePin(s.ctx().jdbc(), s.bean(SqlBuilder.class)) {
             @Override
             public boolean pin(String projectId, String milestoneId) {
                 pinnedOrder.add(projectId + ":" + milestoneId);

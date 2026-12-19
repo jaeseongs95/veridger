@@ -34,9 +34,10 @@ import org.veridger.domain.rule.HistoryEntity;
 
 /**
  * (13b): the history row stores the id of the entity it belongs to ({@code history.owner_key}), written from the command
- * and never read from the key, and the filter by project or version reads that id for the rows that store it and the key for the
- * rows that do not (the rows of a database before migration V28, imported rows). The result of the filter is the same whichever
- * rows store the owner.
+ * and never read from the key. The filter by milestone and the projects and milestones of a page read that id. A row of an
+ * issue that stores none is read by the fixed syntax of the issue id in its key; a spec_task, criterion_link or spec or task
+ * deliverable row that stores none (a row that migration V28 could not give one owner) is about no entity: the id of a spec,
+ * task or criterion is free text, so its key is never matched against the ids to pick one.
  */
 @LedgerServiceTest
 class HistoryOwnerKeyTest {
@@ -187,13 +188,38 @@ class HistoryOwnerKeyTest {
                 historyIds(s, b, versionOfB), namedVersion(s, a, versionOfA), namedVersion(s, b, versionOfB));
     }
 
+    /**
+     * The rows among {@code ids} whose owner is a spec, task or criterion (free text) and that store no owner: a link of a
+     * spec or criterion, or a deliverable of a spec or task.
+     */
+    private static List<Long> freeTextRowsWithoutOwner(Scenario s, List<Long> ids) {
+        return s.ctx().jdbc().sql("SELECT id FROM history WHERE id IN (:ids) AND owner_key IS NULL AND (entity IN "
+                + "('SPEC_TASK', 'CRITERION_LINK') OR (entity = 'DELIVERABLE' AND (SUBSTRING(entity_id FROM 1 FOR 5) = "
+                + "'spec:' OR SUBSTRING(entity_id FROM 1 FOR 5) = 'task:'))) ORDER BY id")
+                .param("ids", ids).query(Long.class).list();
+    }
+
+    /**
+     * What {@link #readAll} returns once the rows {@code withoutOwner} store no owner, from what it returned while every row
+     * stored one: the same project lists ({@code history.project_id} still names the project), and the milestone lists and
+     * the page lists without those rows.
+     */
+    private static List<List<Long>> withoutMilestones(List<List<Long>> stored, List<Long> withoutOwner) {
+        List<List<Long>> out = new ArrayList<>();
+        for (int i = 0; i < stored.size(); i++) {
+            out.add(i < 2 ? stored.get(i)
+                    : stored.get(i).stream().filter(id -> !withoutOwner.contains(id)).toList());
+        }
+        return out;
+    }
+
     private static BatchOpInput.MilestoneItems items(List<String> issue, List<String> spec, List<String> task) {
         return new BatchOpInput.MilestoneItems(issue, spec, task);
     }
 
     @Test
-    @DisplayName("the filter by project and by milestone returns the same rows when every row stores its owner, when half of them do, and when none does (the rule of the key); ids of the other project that continue an id of this one keep their rows")
-    void theFilterIsTheSameWhicheverRowsStoreTheirOwner(Scenario s) {
+    @DisplayName("the filter by project and by milestone gives every row to the project of its stored owner, also for ids of the other project that continue an id of this one; a link or deliverable row of a spec, task or criterion that stores no owner is in no milestone and, without its project id, in no project, while a row of an issue is still read by its key")
+    void theFilterReadsTheStoredOwnerAndNeverGuessesAFreeTextOwner(Scenario s) {
         String other = otherProject(s);
         String scopes = "milestone_create";
         String actor = s.actorWith(scopes, "issue_update", "spec_update", "task_update");
@@ -249,23 +275,39 @@ class HistoryOwnerKeyTest {
         assertThat(stored.get(5)).containsExactlyInAnyOrderElementsOf(stored.get(3));
         assertThat(s.count("SELECT COUNT(*) FROM history WHERE owner_key IS NOT NULL")).isPositive();
 
+        List<Long> rows = new ArrayList<>(rowsA);
+        rows.addAll(rowsB);
         s.ctx().jdbc().sql("UPDATE history SET owner_key = NULL WHERE MOD(id, 2) = 0").update();
-        assertThat(s.count("SELECT COUNT(*) FROM history WHERE owner_key IS NULL AND entity IN ('SPEC_TASK', "
-                + "'CRITERION_LINK', 'DELIVERABLE')")).as("some of the rows of the filter no longer store it").isPositive();
+        List<Long> halfWithoutOwner = freeTextRowsWithoutOwner(s, rows);
+        assertThat(halfWithoutOwner).as("some of the free-text rows of the filter no longer store it").isNotEmpty();
         assertThat(s.count("SELECT COUNT(*) FROM history WHERE owner_key IS NOT NULL AND entity IN ('SPEC_TASK', "
                 + "'CRITERION_LINK', 'DELIVERABLE')")).as("and some still do").isPositive();
-        assertThat(readAll(s, s.projectId(), other, "6.0.0", "7.0.0")).as("half of the rows store the owner")
-                .isEqualTo(stored);
+        List<List<Long>> half = readAll(s, s.projectId(), other, "6.0.0", "7.0.0");
+        assertThat(half).as("half of the rows store the owner: the rows that store none leave the milestones only")
+                .isEqualTo(withoutMilestones(stored, halfWithoutOwner));
+        assertThat(half.get(2)).as("a row of an issue without owner stays in the milestone by its key")
+                .containsAll(rowsA.stream().filter(id -> !halfWithoutOwner.contains(id)).toList());
 
         s.ctx().jdbc().sql("UPDATE history SET owner_key = NULL").update();
         assertThat(s.count("SELECT COUNT(*) FROM history WHERE owner_key IS NOT NULL")).isZero();
-        assertThat(readAll(s, s.projectId(), other, "6.0.0", "7.0.0")).as("no row stores the owner (the rule of the key)")
-                .isEqualTo(stored);
+        List<Long> noneWithOwner = freeTextRowsWithoutOwner(s, rows);
+        assertThat(readAll(s, s.projectId(), other, "6.0.0", "7.0.0"))
+                .as("no row stores the owner: the rows of an issue are read by the key, the free-text rows by nothing")
+                .isEqualTo(withoutMilestones(stored, noneWithOwner));
+
+        // a row of an older ledger stores no project either: the free-text rows then belong to no project
+        s.ctx().jdbc().sql("UPDATE history SET project_id = NULL WHERE id IN (:ids)").param("ids", rows).update();
+        List<Long> issueRowsA = rowsA.stream().filter(id -> !noneWithOwner.contains(id)).toList();
+        List<Long> issueRowsB = rowsB.stream().filter(id -> !noneWithOwner.contains(id)).toList();
+        assertThat(historyIds(s, s.projectId(), null)).as("the project of the rows of A, read by the key of an issue only")
+                .containsAll(issueRowsA).doesNotContainAnyElementsOf(noneWithOwner);
+        assertThat(historyIds(s, other, null)).as("the decoys of B take none of the rows of A")
+                .containsAll(issueRowsB).doesNotContainAnyElementsOf(noneWithOwner).doesNotContainAnyElementsOf(issueRowsA);
     }
 
     @Test
-    @DisplayName("pageMeta resolves owning projects and milestones across all 11 entity types, long deliverable keys, and legacy null owner_key rows")
-    void pageMetaResolvesProjectsAndVersionsAcrossAllEntitiesAndLegacyFallback(Scenario s) {
+    @DisplayName("pageMeta resolves owning projects and milestones across all 11 entity types and long deliverable keys by the stored owner; without it, a row of an issue is read by its key and a free-text row has neither")
+    void pageMetaResolvesProjectsAndVersionsByTheStoredOwner(Scenario s) {
         String other = otherProject(s);
         String actor = s.actorWith("milestone_create", "issue_update", "spec_update", "task_update");
         s.grant(actor, other, "milestone_create", "issue_update", "spec_update", "task_update");
@@ -288,11 +330,12 @@ class HistoryOwnerKeyTest {
         projectARows.add(link(s, "issue_task", issue1, task));
         projectARows.add(link(s, "issue_spec", issue1, spec));
         projectARows.add(link(s, "caused_by", issue1, issue2));
-        projectARows.add(link(s, "spec_task", spec, task));
-        projectARows.add(link(s, "criterion_task", criterion, task));
+        List<Long> freeTextRows = new ArrayList<>(List.of(link(s, "spec_task", spec, task),
+                link(s, "criterion_task", criterion, task)));
         projectARows.add(deliver(s, "issue", issue1, "ref-issue"));
-        projectARows.add(deliver(s, "spec", spec, longRef));
-        projectARows.add(deliver(s, "task", task, longRef));
+        freeTextRows.add(deliver(s, "spec", spec, longRef));
+        freeTextRows.add(deliver(s, "task", task, longRef));
+        projectARows.addAll(freeTextRows);
 
         long otherLongDeliverable = deliver(s, "spec", specOther, "zzz");
 
@@ -318,11 +361,22 @@ class HistoryOwnerKeyTest {
         assertThat(fastMeta.projects()).containsEntry(otherLongDeliverable, other);
         assertThat(fastMeta.milestones().get(otherLongDeliverable)).containsExactly("9.0.0");
 
-        // Compare against unkeyed null owner_key path for this test's rows only
+        // the same rows without owner_key (rows of an older ledger that V28 could not give one owner)
         s.ctx().jdbc().sql("UPDATE history SET owner_key = NULL WHERE id IN (:ids)")
                 .param("ids", allTargetIds).update();
-        HistoryService.PageMeta legacyMeta = historyService.pageMeta(page);
-        assertThat(legacyMeta).isEqualTo(fastMeta);
+        HistoryService.PageMeta withoutOwner = historyService.pageMeta(page);
+        freeTextRows.add(otherLongDeliverable);
+        for (long id : allTargetIds) {
+            if (freeTextRows.contains(id)) {
+                assertThat(withoutOwner.projects()).as("a free-text row without owner is about no entity")
+                        .doesNotContainKey(id);
+                assertThat(withoutOwner.milestones()).doesNotContainKey(id);
+            } else {
+                assertThat(withoutOwner.projects().get(id)).as("a row of an entity or an issue").isEqualTo(
+                        fastMeta.projects().get(id));
+                assertThat(withoutOwner.milestones().get(id)).isEqualTo(fastMeta.milestones().get(id));
+            }
+        }
     }
 
     @Test

@@ -454,7 +454,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
             TestOutcome outcome = Tokens.parse(path + ".outcome", r.outcome(), TestOutcome.values());
             boolean flaky = Boolean.TRUE.equals(r.flaky());
             if (flaky && outcome != TestOutcome.PASS) {
-                throw ValidationException.invalid(path + ".flaky", ValidationReason.EXISTS_ONLY_FOR, "PASS");
+                throw ValidationException.invalid(path + ".flaky", ValidationReason.EXISTS_ONLY_FOR, TestOutcome.PASS.name());
             }
             int attempts = r.attempts() == null ? (flaky ? 2 : 1) : r.attempts();
             if (attempts < 1 || attempts > 100 || (flaky && attempts < 2)) {

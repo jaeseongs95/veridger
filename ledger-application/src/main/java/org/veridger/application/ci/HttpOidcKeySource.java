@@ -383,6 +383,14 @@ public class HttpOidcKeySource implements OidcKeySource {
      * wait at most the timeout, and a body still arriving once the timeout has passed is refused.
      */
     static OidcHttpTransport defaultTransport() {
+        return defaultTransport(System::nanoTime);
+    }
+
+    /**
+     * {@link #defaultTransport()} measuring the time limit of the exchange with the nanosecond clock {@code nanoClock}; a test
+     * that is not about the time limit gives a clock that does not advance, so the load of the machine cannot fail it.
+     */
+    static OidcHttpTransport defaultTransport(LongSupplier nanoClock) {
         return (uri, addresses, timeout, maxBytes) -> {
             Timeout limit = Timeout.of(timeout);
             PoolingHttpClientConnectionManager connections = PoolingHttpClientConnectionManagerBuilder.create()
@@ -397,7 +405,7 @@ public class HttpOidcKeySource implements OidcKeySource {
                 get.setHeader("Accept", "application/json");
                 // the limit is the time of the exchange with the issuer: it starts when the request goes out, after the
                 // client is built, so that building it never counts against the issuer
-                long deadline = System.nanoTime() + timeout.toNanos();
+                long deadline = nanoClock.getAsLong() + timeout.toNanos();
                 return client.execute(get, response -> {
                     int status = response.getCode();
                     Header cacheHeader = response.getFirstHeader("Cache-Control");
@@ -407,7 +415,7 @@ public class HttpOidcKeySource implements OidcKeySource {
                         return new OidcHttpTransport.Response(status, "", cacheControl);
                     }
                     try (InputStream in = entity.getContent()) {
-                        byte[] bytes = readBounded(in, maxBytes, deadline, System::nanoTime);
+                        byte[] bytes = readBounded(in, maxBytes, deadline, nanoClock);
                         String body = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(bytes)).toString();
                         return new OidcHttpTransport.Response(status, body, cacheControl);
                     }

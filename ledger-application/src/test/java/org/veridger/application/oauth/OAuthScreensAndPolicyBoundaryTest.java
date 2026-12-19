@@ -18,7 +18,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -35,6 +37,8 @@ import org.veridger.application.oauth.OAuthScreens.ConsoleQuery;
 import org.veridger.application.oauth.OAuthScreens.SettingInput;
 import org.veridger.application.oauth.OAuthSettingService.EffectiveSetting;
 import org.veridger.application.oauth.OAuthSettingService.YamlCeiling;
+import org.veridger.domain.error.AdminCode;
+import org.veridger.domain.error.AdminException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.model.OAuthSetting;
 import org.veridger.domain.model.OidcTrustPolicy;
@@ -57,7 +61,9 @@ class OAuthScreensAndPolicyBoundaryTest {
     private static final Clock FIXED_CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
     private static final LedgerJson JSON = new LedgerJson(JsonMapper.builder().build());
     private static final OwnerIdentity ACTOR = OwnerIdentity.of("passkey:owner");
-    private static final StepUpState VERIFIED = StepUpState.verified(StepUpState.METHOD_PASSKEY, NOW);
+    /** A session whose proof is never used up: these tests are about the checks that come after the gate. */
+    private static final StepUpState VERIFIED = StepUpState.verified(StepUpState.METHOD_PASSKEY, NOW, () -> true);
+    private static final String MCP_URL = "https://mcp.example/mcp";
     private static final YamlCeiling CEILING = new YamlCeiling(true, true, 100, Duration.ofDays(7));
 
     @Test
@@ -282,5 +288,47 @@ class OAuthScreensAndPolicyBoundaryTest {
         assertThatThrownBy(() -> OAuthTokenPolicyService.parseDuration("ttl", "9223372036854775807d"))
                 .isInstanceOf(ValidationException.class)
                 .hasCauseInstanceOf(ArithmeticException.class);
+    }
+
+    @Test
+    @DisplayName("every step-up action of the OAuth console spends the proof of one re-authentication: after any one of them, every other one on the same proof is refused with REAUTH_REQUIRED")
+    void stepUpActionsSpendOneReauthentication() {
+        OAuthScreensFixture fixture = new OAuthScreensFixture();
+        OAuthScreens screens = fixture.screens(FIXED_CLOCK);
+        FailurePage<PageModel> noRecovery = recovery -> {
+        };
+        when(fixture.settings.readStored()).thenReturn(
+                new OAuthSetting(OAuthOperationalState.ON, 0, null, null, List.of(), null, null));
+        OidcTrustPolicy policy = new OidcTrustPolicy("tp_1", "DEMO", "Main", "https://idp.example", "aud",
+                "repo:acme/*", List.of(), 0, 0, null, null, OidcTrustState.ACTIVE, 4L, ACTOR.value(), NOW, ACTOR.value(),
+                NOW);
+        when(fixture.oidcTrust.findById("tp_1")).thenReturn(Optional.of(policy));
+        List<Consumer<StepUpState>> actions = List.of(
+                stepUp -> screens.pruneUnusedDcr(CEILING, MCP_URL, ConsoleQuery.NONE, ACTOR, stepUp, noRecovery),
+                stepUp -> screens.clearPendingConsents(CEILING, MCP_URL, ConsoleQuery.NONE, ACTOR, stepUp, noRecovery),
+                stepUp -> screens.revokeAllFamilies("Quarterly key rotation", CEILING, MCP_URL, ConsoleQuery.NONE, ACTOR,
+                        stepUp, noRecovery),
+                stepUp -> screens.setCiTrustState("tp_1", "paused", "4", CEILING, MCP_URL, ConsoleQuery.NONE, ACTOR,
+                        stepUp, noRecovery),
+                // switching DCR on changes the DCR settings, the part of the settings that needs a re-authentication
+                stepUp -> screens.updateSetting(new SettingInput("ON", "true", "10", "1h", "a.example"), CEILING, MCP_URL,
+                        ConsoleQuery.NONE, ACTOR, stepUp, noRecovery));
+
+        for (Consumer<StepUpState> first : actions) {
+            for (Consumer<StepUpState> second : actions) {
+                StepUpState oneProof = singleUse();
+                first.accept(oneProof);
+                assertThatThrownBy(() -> second.accept(oneProof))
+                        .isInstanceOf(AdminException.class)
+                        .extracting(ex -> ((AdminException) ex).code())
+                        .isEqualTo(AdminCode.REAUTH_REQUIRED);
+            }
+        }
+    }
+
+    /** The proof of one re-authentication: it can be spent once. */
+    private static StepUpState singleUse() {
+        AtomicBoolean live = new AtomicBoolean(true);
+        return StepUpState.verified(StepUpState.METHOD_PASSKEY, NOW, () -> live.getAndSet(false));
     }
 }

@@ -10,6 +10,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -260,6 +261,7 @@ class TestScreensBoundaryTest {
         verify(h.consoleTests).createCase(eq(OWNER), createCaptor.capture());
         assertThat(createCaptor.getValue().title()).isEqualTo("Title");
         assertThat(createCaptor.getValue().purpose()).isEqualTo("Purpose");
+        assertThat(createCaptor.getValue().operationKey()).isEqualTo("op-create-1");
         assertThat(failureRef.get().get().attributes().get("caseForm")).isEqualTo(form);
 
         when(h.consoleTests.editCase(eq(OWNER), any()))
@@ -267,17 +269,18 @@ class TestScreensBoundaryTest {
                         "ACTIVE", 2L, List.of(), 11L, "owner", "owner"));
         when(h.runs.caseResultsPage("P1", "ACME-TC-UNIT-0002", Long.MAX_VALUE, 51)).thenReturn(List.of());
         EditCaseForm editForm = new EditCaseForm("P1", "ACME-TC-UNIT-0002", 1L, "Updated", "New purpose", null, null,
-                null, "P1", "pkg.A.t2()", "junit5", "src/A.java", "smoke", "ACTIVE", "clarify");
+                null, "P1", "pkg.A.t2()", "junit5", "src/A.java", "smoke", "ACTIVE", "clarify", "op-edit-1");
         assertThat(h.screens.editCase(OWNER, editForm, failureRef::set)).isEqualTo("ACME-TC-UNIT-0002");
         org.mockito.ArgumentCaptor<org.veridger.application.write.ConsoleTestCaseOperation.EditCaseCommand> editCaptor =
                 org.mockito.ArgumentCaptor.forClass(org.veridger.application.write.ConsoleTestCaseOperation.EditCaseCommand.class);
         verify(h.consoleTests).editCase(eq(OWNER), editCaptor.capture());
         assertThat(editCaptor.getValue().title()).isEqualTo("Updated");
         assertThat(editCaptor.getValue().purpose()).isEqualTo("New purpose");
+        assertThat(editCaptor.getValue().operationKey()).isEqualTo("op-edit-1");
         assertThat(failureRef.get().get().attributes().get("editFormFailed")).isEqualTo(true);
 
-        h.screens.changeCaseMilestone(OWNER, "ACME-TC-UNIT-0002", "M1", false, failureRef::set);
-        verify(h.consoleTests).changeCaseMilestone(OWNER, "ACME-TC-UNIT-0002", "M1", false);
+        h.screens.changeCaseMilestone(OWNER, "ACME-TC-UNIT-0002", "M1", false, "op-link-1", failureRef::set);
+        verify(h.consoleTests).changeCaseMilestone(OWNER, "ACME-TC-UNIT-0002", "M1", false, "op-link-1");
         assertThat(failureRef.get().get().attributes().get("editFormFailed")).isEqualTo(false);
     }
 
@@ -339,7 +342,7 @@ class TestScreensBoundaryTest {
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.CURSOR_DAMAGED));
 
-        // decideWaiver: failure callback preserves explicit opKey vs blank opKey fallback.
+        // decideWaiver: the failure callback keeps the key the form sent; a blank key is refused before the decision.
         when(h.consoleTests.decideWaiver(eq(OWNER), any(), any(), any(), any(), any()))
                 .thenReturn(new TransitionResult(WriteStatus.COMMITTED, "test_waiver", wId1, "REQUESTED", "APPROVED",
                         1L, 10L, "owner", "owner", null, null));
@@ -357,8 +360,13 @@ class TestScreensBoundaryTest {
         assertThat(reRendered.page().items().getFirst().operationKey()).isEqualTo("op-123");
 
         WaiverDecisionForm wfBlankKey = new WaiverDecisionForm(wId1, "REJECTED", 0L, "no", "   ", "P1", null);
-        assertThat(h.screens.decideWaiver(OWNER, wfBlankKey, 50, waiverFail::set).milestoneId()).isNull();
-        assertThat(waiverFail.get().get().page().items().getFirst().operationKey()).isNotBlank();
+        assertThatThrownBy(() -> h.screens.decideWaiver(OWNER, wfBlankKey, 50, waiverFail::set))
+                .isInstanceOfSatisfying(ValidationException.class, e -> {
+                    assertThat(e.issues().getFirst().path()).isEqualTo("operationKey");
+                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_BE_CHARS_RANGE);
+                });
+        verify(h.consoleTests, never()).decideWaiver(any(), eq("   "), any(), any(), any(), any());
+        assertThat(waiverFail.get().get().page().items().getFirst().operationKey()).isNotBlank().isNotEqualTo("   ");
 
         // Cross-project / unknown returnMilestoneId is stripped so decideWaiver never redirects to another project's milestone
         WaiverDecisionForm wfForeignMs = new WaiverDecisionForm(wId1, "APPROVED", 0L, "ok", "op-foreign", "P1", "M_FOREIGN");

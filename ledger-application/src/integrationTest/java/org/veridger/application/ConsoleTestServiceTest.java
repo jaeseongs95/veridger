@@ -88,7 +88,7 @@ class ConsoleTestServiceTest {
         // Disabled project is refused
         Expect.fails(() -> console.createCase(TestOwners.OWNER,
                 new CreateCaseCommand(s.projectId(), "MANUAL", "Disabled Case", "Verify disabled guard", null, null,
-                        null, null, null, null, null, null, List.of())),
+                        null, null, null, null, null, null, List.of(), Scenario.uuid())),
                 TransitionCode.TESTS_DISABLED);
 
         String milestoneId = enableWithMilestone(s);
@@ -100,7 +100,7 @@ class ConsoleTestServiceTest {
         TestCaseSaveResult catalogOnly = console.createCase(TestOwners.OWNER,
                 new CreateCaseCommand(s.projectId(), "UNIT", "Catalog Case", "Verify catalog registration",
                         "Precondition A", "1. Step one", "Expected result", "P1", "  manual::catalog_case  ",
-                        "junit", "src/test/ManualTest.java", "regression, smoke, smoke", List.of()));
+                        "junit", "src/test/ManualTest.java", "regression, smoke, smoke", List.of(), Scenario.uuid()));
         assertThat(catalogOnly.id()).isEqualTo(s.code() + "-TC-UNIT-0001");
         assertThat(catalogOnly.milestoneIds()).isEmpty();
         TestCaseRepository.Case stored = caseRepo.findCase(catalogOnly.id()).orElseThrow();
@@ -111,13 +111,13 @@ class ConsoleTestServiceTest {
         // Duplicate testRef refused
         Expect.fails(() -> console.createCase(TestOwners.OWNER,
                 new CreateCaseCommand(s.projectId(), "UNIT", "Dup Case", "Verify duplicate refusal", null, null, null,
-                        null, "manual::catalog_case", "junit", null, null, List.of())),
+                        null, "manual::catalog_case", "junit", null, null, List.of(), Scenario.uuid())),
                 ConflictCode.DUPLICATE_KEY);
 
         // testRef naming a ledger id is refused
         var ledgerIdErr = Expect.failure(() -> console.createCase(TestOwners.OWNER,
                 new CreateCaseCommand(s.projectId(), "UNIT", "Bad Ref", "Verify ledger id rejection", null, null, null,
-                        null, "manual::" + s.code() + "-I-0001", null, null, null, List.of())),
+                        null, "manual::" + s.code() + "-I-0001", null, null, null, List.of(), Scenario.uuid())),
                 ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(ledgerIdErr).reason()).isEqualTo(ValidationReason.TEST_KEY_LEDGER_ID);
 
@@ -125,7 +125,7 @@ class ConsoleTestServiceTest {
         TestCaseSaveResult planned = console.createCase(TestOwners.OWNER,
                 new CreateCaseCommand(s.projectId(), "MANUAL", "Planned Manual Case", "Verify manual QA flow",
                         "Logged in", "1. Click button", "Banner shown", "P1", null, null, null, null,
-                        List.of(milestoneId)));
+                        List.of(milestoneId), Scenario.uuid()));
         assertThat(planned.id()).isEqualTo(s.code() + "-TC-MANUAL-0001");
         assertThat(planned.milestoneIds()).containsExactly(milestoneId);
         assertThat(caseRepo.findCase(planned.id()).orElseThrow().testRef()).isNull();
@@ -136,19 +136,20 @@ class ConsoleTestServiceTest {
         // Edit case with optimistic locking
         Expect.fails(() -> console.editCase(TestOwners.OWNER,
                 new EditCaseCommand(s.projectId(), planned.id(), planned.version() + 9, "Updated Title",
-                        "Updated purpose", null, null, null, "P1", null, null, null, null, "ACTIVE", OWNER_REASON)),
+                        "Updated purpose", null, null, null, "P1", null, null, null, null, "ACTIVE", OWNER_REASON,
+                        Scenario.uuid())),
                 ConflictCode.VERSION_CONFLICT);
         TestCaseSaveResult edited = console.editCase(TestOwners.OWNER,
                 new EditCaseCommand(s.projectId(), planned.id(), planned.version(), "Updated Title",
                         "Updated purpose", null, "1. Revised step", "Banner hidden", "P2", null, null, null,
-                        "qa", "ACTIVE", OWNER_REASON));
+                        "qa", "ACTIVE", OWNER_REASON, Scenario.uuid()));
         assertThat(edited.version()).isEqualTo(planned.version() + 1);
         assertThat(caseRepo.findCase(planned.id()).orElseThrow().title()).isEqualTo("Updated Title");
 
         // Second addition to the same milestone preserves prior members
         TestCaseSaveResult second = console.createCase(TestOwners.OWNER,
                 new CreateCaseCommand(s.projectId(), "UNIT", "Planned Case 2", "Verify second case", null, null, null,
-                        null, "manual::planned_case_2", "pytest", null, null, List.of(milestoneId)));
+                        null, "manual::planned_case_2", "pytest", null, null, List.of(milestoneId), Scenario.uuid()));
         assertThat(caseRepo.milestoneLinks(s.projectId(), milestoneId)).containsOnlyKeys(planned.id(), second.id());
 
         // Bulk link active cases to milestoneId links the catalog-only case and skips already-linked 2 cases
@@ -168,7 +169,7 @@ class ConsoleTestServiceTest {
                 TestOwners.OWNER);
         Expect.fails(() -> console.createCase(TestOwners.OWNER,
                 new CreateCaseCommand(s.projectId(), "MANUAL", "Closed Case", "Verify closed milestone guard", null,
-                        null, null, null, null, null, null, null, List.of(milestoneId))),
+                        null, null, null, null, null, null, null, List.of(milestoneId), Scenario.uuid())),
                 TransitionCode.MILESTONE_NOT_ACTIVE);
     }
 
@@ -220,7 +221,7 @@ class ConsoleTestServiceTest {
         assertThat(scopeRepo.members(scopeOwner)).contains(caseB);
         assertThat(runRepo.countedStates(s.projectId(), milestoneId)).containsKey(caseB);
 
-        console.changeCaseMilestone(TestOwners.OWNER, caseB, milestoneId, true);
+        console.changeCaseMilestone(TestOwners.OWNER, caseB, milestoneId, true, Scenario.uuid());
         assertThat(caseRepo.findMilestoneLink(s.projectId(), caseB, milestoneId)).isEmpty();
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_case_state WHERE project_id = ? AND milestone_id = ? AND case_id = ?")
                 .params(s.projectId(), milestoneId, caseB).query(Long.class).single()).isZero();
@@ -232,12 +233,12 @@ class ConsoleTestServiceTest {
         assertThat(unlinkHistory.evidenceUri()).startsWith(ConsoleTransitionService.EVIDENCE_PREFIX);
 
         // Relinking caseB via console restores scope membership while keeping standing NOT_RUN until re-run
-        console.changeCaseMilestone(TestOwners.OWNER, caseB, milestoneId, false);
+        console.changeCaseMilestone(TestOwners.OWNER, caseB, milestoneId, false, Scenario.uuid());
         assertThat(scopeRepo.members(scopeOwner)).contains(caseB);
         assertThat(s.bean(TestStandings.class).of(s.projectId(), milestoneId).get(caseB)).isEqualTo(TestStanding.NOT_RUN);
         assertThat(runRepo.summary(s.projectId(), milestoneId).orElseThrow().members()).isEqualTo(3);
         // Unlink again so subsequent waiver assertions below match original state (s::a, s::c)
-        console.changeCaseMilestone(TestOwners.OWNER, caseB, milestoneId, true);
+        console.changeCaseMilestone(TestOwners.OWNER, caseB, milestoneId, true, Scenario.uuid());
 
         // Request case waivers for s::a and s::c
         TestWaiverResult w1 = (TestWaiverResult) s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
@@ -258,12 +259,12 @@ class ConsoleTestServiceTest {
                 TransitionCode.SAME_SESSION);
 
         // Stale version rejected on console too
-        Expect.fails(() -> console.decideWaiver(TestOwners.OWNER, null, w1.waiverId(), "APPROVED",
+        Expect.fails(() -> console.decideWaiver(TestOwners.OWNER, Scenario.uuid(), w1.waiverId(), "APPROVED",
                 w1.version() + 99, OWNER_REASON), ConflictCode.VERSION_CONFLICT);
 
         // Owner approves w1 and rejects w2 at the admin console
-        TransitionResult approvedW1 = console.decideWaiver(TestOwners.OWNER, null, w1.waiverId(), "APPROVED", w1.version(),
-                OWNER_REASON);
+        TransitionResult approvedW1 = console.decideWaiver(TestOwners.OWNER, Scenario.uuid(), w1.waiverId(), "APPROVED",
+                w1.version(), OWNER_REASON);
         assertThat(approvedW1.to()).isEqualTo("APPROVED");
         assertThat(approvedW1.login()).isEqualTo("ledger_reviewer");
         assertThat(waivers.find(w1.waiverId()).orElseThrow().state()).isEqualTo(TestWaiverState.APPROVED);
@@ -271,8 +272,8 @@ class ConsoleTestServiceTest {
                 .getLast();
         assertThat(waiverHistory.evidenceUri()).startsWith(ConsoleTransitionService.EVIDENCE_PREFIX);
 
-        TransitionResult rejectedW2 = console.decideWaiver(TestOwners.OWNER, null, w2.waiverId(), "REJECTED", w2.version(),
-                OWNER_REASON);
+        TransitionResult rejectedW2 = console.decideWaiver(TestOwners.OWNER, Scenario.uuid(), w2.waiverId(), "REJECTED",
+                w2.version(), OWNER_REASON);
         assertThat(rejectedW2.to()).isEqualTo("REJECTED");
         assertThat(waivers.find(w2.waiverId()).orElseThrow().state()).isEqualTo(TestWaiverState.REJECTED);
 
@@ -280,7 +281,7 @@ class ConsoleTestServiceTest {
         TestCaseRepository.Case caseA = caseRepo.findCase(s.projectId(), w1.caseId()).orElseThrow();
         console.editCase(TestOwners.OWNER, new EditCaseCommand(s.projectId(), caseA.id(), caseA.version(),
                 caseA.title(), caseA.purpose(), null, null, null, null, caseA.testRef(), caseA.framework(),
-                caseA.sourcePath(), caseA.tags(), TestCaseState.RETIRED.name(), OWNER_REASON));
+                caseA.sourcePath(), caseA.tags(), TestCaseState.RETIRED.name(), OWNER_REASON, Scenario.uuid()));
         assertThat(waivers.find(w1.waiverId()).orElseThrow().state()).isEqualTo(TestWaiverState.EXPIRED);
     }
 
@@ -303,7 +304,8 @@ class ConsoleTestServiceTest {
                 List.of(new BatchOpInput.TestWaiver(s.projectId(), "request", null, MILESTONE, null, "k::waived",
                         "NOT_RUN", null, null, "not applicable")))
                 .results().getFirst();
-        console.decideWaiver(TestOwners.OWNER, null, waived.waiverId(), "APPROVED", waived.version(), OWNER_REASON);
+        console.decideWaiver(TestOwners.OWNER, Scenario.uuid(), waived.waiverId(), "APPROVED", waived.version(),
+                OWNER_REASON);
 
         // 3 runs: k::unstable passes on retry 3 times (>= UNSTABLE_LIMIT), k::flaky_ok passes on retry only once
         for (int run = 1; run <= 3; run++) {

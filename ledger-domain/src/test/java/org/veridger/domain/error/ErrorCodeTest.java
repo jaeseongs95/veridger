@@ -82,7 +82,8 @@ class ErrorCodeTest {
         // OAuth admin hardening (OAUTH_CONSENT_CHANGED, OAUTH_KEY_ROTATE_LIMIT) are six more: 112
         // 15.4.0: RULES_NOT_ACKNOWLEDGED, RULES_UNCHECKED, NO_CHANGE, RULES_REV_MISMATCH, RULES_LIMIT, REAUTH_REQUIRED, REAUTH_INVALID are seven more: 119
         // 16.1.0: GRANT_PRESET_LIMIT is one more: 120; DATABASE_COLLATION_INSENSITIVE is one more: 121
-        assertThat(codes).hasSize(121);
+        // 18.0.0: REAUTH_INVALID is gone (a refused re-authentication answers UNAUTHORIZED, a missing one REAUTH_REQUIRED): 120
+        assertThat(codes).hasSize(120);
         assertThat(codes.stream().map(ErrorCode::token)).doesNotHaveDuplicates();
         assertThat(codes.stream().map(ErrorCode::token)).contains("AUTHOR_ID_FORMAT", "SESSION_NOT_GRANTED",
                 "HOST_ATTESTATION_REQUIRED", "VERSION_CONFLICT", "SAME_SESSION", "MERGED_ISSUE", "VERIFIED_ENTITY",

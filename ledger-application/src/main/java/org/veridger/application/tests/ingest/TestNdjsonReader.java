@@ -145,13 +145,16 @@ public final class TestNdjsonReader {
             throw new IngestFormatException(IngestProblem.UNKNOWN_FORMAT_VERSION, line);
         }
         String kind = text(fields, KIND, line, 16);
-        return switch (kind) {
-            case HEADER ->
-                new Header(free(fields, TOOL, line, MAX_TOOL), free(fields, TOOL_VERSION, line, MAX_TOOL), line);
-            case CASE -> caseLine(fields, line);
-            case RESULT -> result(fields, line);
-            default -> throw new IngestFormatException(IngestProblem.UNKNOWN_KIND, line, KIND);
-        };
+        if (HEADER.equals(kind)) {
+            return new Header(free(fields, TOOL, line, MAX_TOOL), free(fields, TOOL_VERSION, line, MAX_TOOL), line);
+        }
+        if (CASE.equals(kind)) {
+            return caseLine(fields, line);
+        }
+        if (RESULT.equals(kind)) {
+            return result(fields, line);
+        }
+        throw new IngestFormatException(IngestProblem.UNKNOWN_KIND, line, KIND);
     }
 
     private static CaseLine caseLine(Map<String, Object> fields, long line) {

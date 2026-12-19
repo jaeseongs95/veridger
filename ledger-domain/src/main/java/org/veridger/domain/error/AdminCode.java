@@ -29,10 +29,11 @@ public enum AdminCode implements ErrorCode {
     PASSKEY_LAST_KEY,
     /** A passkey is live already: only one passkey is registered, so neither a second one nor a code for it is accepted. */
     PASSKEY_ALREADY_REGISTERED,
-    /** A high-impact action requires fresh re-authentication by the active sign-in method. */
-    REAUTH_REQUIRED,
-    /** The supplied re-authentication credential or proof is invalid or expired. */
-    REAUTH_INVALID;
+    /**
+     * A sensitive action requires fresh re-authentication by the active sign-in method: one re-authentication allows one
+     * sensitive action.
+     */
+    REAUTH_REQUIRED;
 
     @Override
     public ErrorCategory category() {

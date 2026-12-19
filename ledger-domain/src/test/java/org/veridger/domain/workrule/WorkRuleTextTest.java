@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.attestation.ProductVersion;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
@@ -108,5 +109,17 @@ class WorkRuleTextTest {
         assertThat(WorkRuleText.requiredTitle("\u3164 Test first \u3000")).isEqualTo("Test first");
         assertThat(WorkRuleText.requiredBody("line 1\r\n\tline 2")).isEqualTo("line 1\n\tline 2");
         assertThat(WorkRuleText.optionalSourceQuote("\u3164")).isNull();
+    }
+
+    @Test
+    @DisplayName("the hook version that work rules require is the first release of the running major version, so a hook of the same "
+            + "major version qualifies and one of an earlier major does not")
+    void theRequiredHookVersionIsTheFirstOfTheRunningMajor() {
+        assertThat(WorkRuleText.MIN_HOOK_VERSION).isEqualTo(ProductVersion.current().major() + ".0.0");
+        assertThat(ProductVersion.parse(WorkRuleText.MIN_HOOK_VERSION)).hasValueSatisfying(version -> {
+            assertThat(version.major()).isEqualTo(ProductVersion.current().major());
+            assertThat(version.minor()).isZero();
+            assertThat(version.patch()).isZero();
+        });
     }
 }

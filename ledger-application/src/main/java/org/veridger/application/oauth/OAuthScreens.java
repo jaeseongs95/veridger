@@ -454,7 +454,7 @@ public class OAuthScreens {
                 redirectHosts);
         OAuthSetting before = settingService.readStored();
         if (OAuthSettingService.changesDcrSettings(before, cmd)) {
-            stepUp.requireVerified();
+            stepUp.requireAndConsume();
         }
         return settingService.update(cmd, ceiling, actor);
     }
@@ -463,7 +463,7 @@ public class OAuthScreens {
     public int pruneUnusedDcr(YamlCeiling ceiling, String mcpResourceUrl, ConsoleQuery query, OwnerIdentity actor,
             StepUpState stepUp, FailurePage<PageModel> failure) {
         failure.show(() -> consolePage(mcpResourceUrl, query, ceiling));
-        stepUp.requireVerified();
+        stepUp.requireAndConsume();
         return adminService.pruneUnusedDcrNow(actor);
     }
 
@@ -471,7 +471,7 @@ public class OAuthScreens {
     public int clearPendingConsents(YamlCeiling ceiling, String mcpResourceUrl, ConsoleQuery query, OwnerIdentity actor,
             StepUpState stepUp, FailurePage<PageModel> failure) {
         failure.show(() -> consolePage(mcpResourceUrl, query, ceiling));
-        stepUp.requireVerified();
+        stepUp.requireAndConsume();
         return consentService.clearPendingConsents(actor);
     }
 
@@ -486,7 +486,7 @@ public class OAuthScreens {
     public int revokeAllFamilies(String reason, YamlCeiling ceiling, String mcpResourceUrl, ConsoleQuery query,
             OwnerIdentity actor, StepUpState stepUp, FailurePage<PageModel> failure) {
         failure.show(() -> consolePage(mcpResourceUrl, query, ceiling));
-        stepUp.requireVerified();
+        stepUp.requireAndConsume();
         return adminService.revokeAllFamilies(reason, actor);
     }
 
@@ -522,7 +522,7 @@ public class OAuthScreens {
             String mcpResourceUrl, ConsoleQuery query, OwnerIdentity actor, StepUpState stepUp,
             FailurePage<PageModel> failure) {
         failure.show(() -> consolePage(mcpResourceUrl, query, ceiling));
-        stepUp.requireVerified();
+        stepUp.requireAndConsume();
         OidcTrustPolicy existing = oidcTrustService.findById(policyId)
                 .orElseThrow(() -> ValidationException.invalid("policyId", ValidationReason.REQUIRED));
         OidcTrustState next = parseTrustState(stateText);
@@ -723,12 +723,17 @@ public class OAuthScreens {
         if (window == null || window.isBlank()) {
             return null;
         }
-        return switch (window.strip()) {
-            case "24h" -> now.minus(Duration.ofHours(24));
-            case "7d" -> now.minus(Duration.ofDays(7));
-            case "30d" -> now.minus(Duration.ofDays(30));
-            default -> null;
-        };
+        String trimmed = window.strip();
+        if ("24h".equals(trimmed)) {
+            return now.minus(Duration.ofHours(24));
+        }
+        if ("7d".equals(trimmed)) {
+            return now.minus(Duration.ofDays(7));
+        }
+        if ("30d".equals(trimmed)) {
+            return now.minus(Duration.ofDays(30));
+        }
+        return null;
     }
 
     private static OAuthOperationalState parseOpState(String raw) {

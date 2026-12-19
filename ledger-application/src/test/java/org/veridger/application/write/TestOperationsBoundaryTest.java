@@ -765,7 +765,7 @@ class TestOperationsBoundaryTest {
                 "MANUAL", "T1", "ACTIVE", 0L, List.of(), 1L, "owner", "owner");
         when(saveOp.runAsConsole(any())).thenReturn(createdRes);
         assertThat(consoleCases.create(ownerId, new CreateCaseCommand("P1", "MANUAL", "T1", "Purpose", null, null, null,
-                null, null, null, null, " , , ", List.of())).id()).isEqualTo("ACME-TC-MANUAL-0001");
+                null, null, null, null, " , , ", List.of(), "op-create-1")).id()).isEqualTo("ACME-TC-MANUAL-0001");
         assertThatThrownBy(() -> consoleCases.carryOverCases(ownerId, "P1", "M1", "M1"))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_DIFFER_FROM));

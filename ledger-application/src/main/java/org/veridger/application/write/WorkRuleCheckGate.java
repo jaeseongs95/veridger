@@ -112,7 +112,8 @@ public class WorkRuleCheckGate {
 
     /** The MUST rules that an author checks before completion, without the rules that another rule of the revision overrides. */
     private static List<RuleVerRow> requiredBeforeComplete(List<RuleVerRow> allRules) {
-        Set<String> overridden = WorkRuleReadService.overriddenRuleIds(allRules);
+        Set<String> overridden = WorkRuleReadService.overriddenRuleIds(allRules, RuleVerRow::ruleId,
+                RuleVerRow::overridesRuleId);
         List<RuleVerRow> required = new ArrayList<>();
         for (RuleVerRow r : allRules) {
             if (!overridden.contains(r.ruleId())

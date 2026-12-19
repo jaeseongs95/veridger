@@ -42,8 +42,8 @@ import org.veridger.domain.value.ProjectId;
 
 /**
  * ADR-41 .. ADR-43: the input of a decision record write that is refused before anything is written (each refusal names its
- * path and reason), a number the counter would issue twice (an integrity failure), and the inputs of the reads and of the
- * console that fall back to a default.
+ * path and reason), a number the counter would issue twice (an integrity failure), the inputs of the reads that fall back to
+ * a default, and the inputs of the console.
  */
 @LedgerServiceTest
 class AdrInputTest {
@@ -169,7 +169,7 @@ class AdrInputTest {
     }
 
     @Test
-    @DisplayName("ADR-43: the list takes 'valid' in any case as the default, refuses no project and a text over the limit; the console refuses a blank target; a decision without an operation key gets one, and a refused one shows the page with the form")
+    @DisplayName("ADR-43: the list takes 'valid' in any case as the default, refuses no project and a text over the limit; the console refuses a blank target; the operation key a decision sent is kept for the decision and for the page of its refusal")
     void readsAndConsoleDefaults(Scenario s) {
         AdrResult a = accepted(s, "A");
         AdrReadService reads = s.bean(AdrReadService.class);
@@ -192,18 +192,14 @@ class AdrInputTest {
 
         AdrScreens screens = s.bean(AdrScreens.class);
         AtomicReference<Supplier<PageModel>> shown = new AtomicReference<>();
-        screens.changeStatus(OWNER, new StatusForm(HistoryEntity.ADR, a.id(), 2L, "DEPRECATED", Scenario.REASON, null),
+        // a key the page sent is kept, for the decision and for the page of its refusal
+        String key = Scenario.uuid();
+        screens.changeStatus(OWNER, new StatusForm(HistoryEntity.ADR, a.id(), 2L, "DEPRECATED", Scenario.REASON, key),
                 shown::set);
         assertThat(s.bean(AdrRepository.class).findById(AdrId.of(a.id())).orElseThrow().status())
                 .isEqualTo(AdrStatus.DEPRECATED);
         PageModel refused = shown.get().get();
-        assertThat(refused.attributes()).containsEntry("statusFormFailed", true);
-        assertThat((String) refused.attributes().get("statusOperationKey")).isNotBlank();
-        // a key the page sent is kept, for the decision and for the page of its refusal
-        AdrResult b = accepted(s, "B");
-        String key = Scenario.uuid();
-        screens.changeStatus(OWNER, new StatusForm(HistoryEntity.ADR, b.id(), 2L, "DEPRECATED", Scenario.REASON, key),
-                shown::set);
-        assertThat(shown.get().get().attributes()).containsEntry("statusOperationKey", key);
+        assertThat(refused.attributes()).containsEntry("statusFormFailed", true)
+                .containsEntry("statusOperationKey", key);
     }
 }

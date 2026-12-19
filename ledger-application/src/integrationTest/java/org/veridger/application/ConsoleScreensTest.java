@@ -474,7 +474,7 @@ class ConsoleScreensTest {
         assertThat(s.bean(DetailService.class).task(task.id()).state()).isEqualTo(choices.state());
         StatusForm fresh = new StatusForm(HistoryEntity.TASK, task.id(), choices.version(),
                 choices.targets().getFirst(),
-                Scenario.REASON, null);
+                Scenario.REASON, Scenario.uuid());
         screens.changeTaskStatus(TestOwners.OWNER, fresh, moved);
         assertThat(moved.shown()).isEqualTo(1);
         assertThat(s.bean(DetailService.class).task(task.id()).state()).isEqualTo(choices.targets().getFirst());

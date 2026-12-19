@@ -717,14 +717,20 @@ class GateTest {
     @MethodSource("linkKinds")
     @DisplayName("SVC-GATE-44 (VRF-032): both ends in one project need the scope there once, to link and to unlink")
     void gate44_oneProjectIsOneCheck(LinkKindCase kind, Scenario s) {
-        Ends ends = switch (kind.kind()) {
-            case "issue_task" -> new Ends(s.newIssue("one").id(), s.newTask("one").id());
-            case "issue_spec" -> new Ends(s.newIssue("one").id(), s.newSpec("one").id());
-            case "spec_task" -> new Ends(s.newSpec("one").id(), s.newTask("one").id());
-            case "criterion_task" -> new Ends(s.newCriterion("1", "r1", "c1").id(), s.newTask("one").id());
-            case "criterion_issue" -> new Ends(s.newCriterion("1", "r1", "c1").id(), s.newIssue("one").id());
-            default -> new Ends(s.newCriterion("1", "r1", "c1").id(), s.newSpec("one").id());
-        };
+        Ends ends;
+        if ("issue_task".equals(kind.kind())) {
+            ends = new Ends(s.newIssue("one").id(), s.newTask("one").id());
+        } else if ("issue_spec".equals(kind.kind())) {
+            ends = new Ends(s.newIssue("one").id(), s.newSpec("one").id());
+        } else if ("spec_task".equals(kind.kind())) {
+            ends = new Ends(s.newSpec("one").id(), s.newTask("one").id());
+        } else if ("criterion_task".equals(kind.kind())) {
+            ends = new Ends(s.newCriterion("1", "r1", "c1").id(), s.newTask("one").id());
+        } else if ("criterion_issue".equals(kind.kind())) {
+            ends = new Ends(s.newCriterion("1", "r1", "c1").id(), s.newIssue("one").id());
+        } else {
+            ends = new Ends(s.newCriterion("1", "r1", "c1").id(), s.newSpec("one").id());
+        }
         String actor = newActor("lk");
         s.grant(actor, s.projectId(), kind.scope().token());
         assertThat(s.bean(LinkService.class).link(actor, link(kind.kind(), ends, null)).removed()).isFalse();

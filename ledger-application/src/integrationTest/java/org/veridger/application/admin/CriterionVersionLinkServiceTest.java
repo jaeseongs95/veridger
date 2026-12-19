@@ -19,7 +19,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.database.driver.DriverLoader;
 import org.veridger.database.driver.DriverRegistration;
-import org.veridger.database.driver.LedgerJdbcProperties;
+import org.veridger.database.driver.RegisteredDriver;
 import org.veridger.database.repository.CriterionRepository;
 import org.veridger.database.repository.CriterionVersionBackupRepository;
 import org.veridger.database.repository.MilestoneRepository;
@@ -373,20 +373,20 @@ class CriterionVersionLinkServiceTest {
                 Files.writeString(files.resolve(file.fileName()), file.text(), StandardCharsets.UTF_8);
             }
         }
-        Map<String, Object> driver = TestDriverRegistration.settings();
+        Map<String, Object> settings = TestDriverRegistration.settings();
+        // the driver as the context of a program holds it: loaded once, closed after the case
+        RegisteredDriver driver = new DriverLoader().load(new DriverRegistration(
+                Path.of((String) settings.get("ledger.jdbc.driver.jar")), PostgresDriver.CLASS_NAME,
+                (String) settings.get("ledger.jdbc.driver.sha256"), null));
         StaticListableBeanFactory beans = new StaticListableBeanFactory();
-        beans.addBean("loader", new DriverLoader());
-        beans.addBean("jdbc", new LedgerJdbcProperties("jdbc:postgresql://unused", "unused", null, 1,
-                new DriverRegistration(Path.of((String) driver.get("ledger.jdbc.driver.jar")), PostgresDriver.CLASS_NAME,
-                        (String) driver.get("ledger.jdbc.driver.sha256"), null)));
+        beans.addBean("registeredDriver", driver);
         CriterionVersionLinkService service = new CriterionVersionLinkService(
                 s.bean(CriterionVersionArchiveRepository.class),
-                new CriterionVersionBackupRepository(beans.getBeanProvider(DriverLoader.class),
-                        beans.getBeanProvider(LedgerJdbcProperties.class)),
+                new CriterionVersionBackupRepository(beans.getBeanProvider(RegisteredDriver.class)),
                 s.bean(CriterionRepository.class), s.bean(MilestoneRepository.class), s.bean(ProjectPinner.class),
                 s.bean(OwnerAuditWriter.class), s.bean(LedgerJson.class), s.bean(TestClock.class));
         TestDatabase database = TestDatabase.shared();
-        try (TestSchema copy = database.newSchema()) {
+        try (driver; TestSchema copy = database.newSchema()) {
             TestSchemaServices.migrator(copy.dataSource(), new SchemaProperties(files.toUri().toString(), true, null),
                     Clock.fixed(T0, ZoneOffset.UTC)).migrate();
             JdbcClient jdbc = JdbcClient.create(copy.dataSource());

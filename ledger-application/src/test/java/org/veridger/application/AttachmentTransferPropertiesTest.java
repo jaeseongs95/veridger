@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -15,6 +16,7 @@ import org.veridger.application.attachment.AttachmentTransferProperties;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
+import org.springframework.core.convert.ConversionService;
 
 /**
  * the settings of the transfer of the attachments ({@code ledger.attachments.transfer.*}) bound from a map the way Spring
@@ -24,8 +26,11 @@ import org.springframework.boot.context.properties.source.MapConfigurationProper
 class AttachmentTransferPropertiesTest {
 
     private static AttachmentTransferProperties bind(Map<String, Object> values) {
-        return new Binder(new MapConfigurationPropertySource(values)).bindOrCreate("ledger.attachments.transfer",
-                Bindable.of(AttachmentTransferProperties.class));
+        // a converter of this Binder alone (an editor initializer makes one): the shared one of Boot fills its editors
+        // lazily without a lock, test classes run concurrently, and a lost race leaves "no converter" (for example
+        // String -> Path) cached for the whole JVM
+        return new Binder(List.of(new MapConfigurationPropertySource(values)), null, (ConversionService) null, editors -> { })
+                .bindOrCreate("ledger.attachments.transfer", Bindable.of(AttachmentTransferProperties.class));
     }
 
     @Test

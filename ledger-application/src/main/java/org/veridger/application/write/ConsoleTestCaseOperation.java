@@ -50,19 +50,12 @@ public class ConsoleTestCaseOperation {
     public record CreateCaseCommand(String projectId, String kind, String title, String purpose, String preconditions,
             String steps, String expectedResult, String priority, String testRef, String framework, String sourcePath,
             String tagsCsv, List<String> milestoneIds, String operationKey) {
-
-        public CreateCaseCommand(String projectId, String kind, String title, String purpose, String preconditions,
-                String steps, String expectedResult, String priority, String testRef, String framework,
-                String sourcePath, String tagsCsv, List<String> milestoneIds) {
-            this(projectId, kind, title, purpose, preconditions, steps, expectedResult, priority, testRef, framework,
-                    sourcePath, tagsCsv, milestoneIds, null);
-        }
     }
 
     /** Input for editing a test case from {@code /tests/{id}}. */
     public record EditCaseCommand(String projectId, String id, Long expectedVersion, String title, String purpose,
             String preconditions, String steps, String expectedResult, String priority, String testRef, String framework,
-            String sourcePath, String tagsCsv, String state, String reason) {
+            String sourcePath, String tagsCsv, String state, String reason, String operationKey) {
     }
 
     /** Outcome of a bulk link or carry-over action. */
@@ -106,9 +99,7 @@ public class ConsoleTestCaseOperation {
         List<String> msIds = cmd.milestoneIds() == null ? List.of()
                 : cmd.milestoneIds().stream().filter(s -> s != null && !s.isBlank()).map(String::strip).distinct()
                         .toList();
-        String opKey = cmd.operationKey() != null && !cmd.operationKey().isBlank()
-                ? cmd.operationKey().strip() : UUID.randomUUID().toString();
-        return saveOp.runAsConsole(new TestCaseSaveCommand(opKey, cmd.projectId(), null, null,
+        return saveOp.runAsConsole(new TestCaseSaveCommand(cmd.operationKey(), cmd.projectId(), null, null,
                 cmd.kind(), cmd.title(), cmd.purpose(), blankToNull(cmd.preconditions()), blankToNull(cmd.steps()),
                 blankToNull(cmd.expectedResult()), blankToNull(cmd.priority()), blankToNull(cmd.testRef()),
                 blankToNull(cmd.framework()), blankToNull(cmd.sourcePath()), tags.isEmpty() ? null : tags, null,
@@ -121,7 +112,7 @@ public class ConsoleTestCaseOperation {
         Objects.requireNonNull(cmd);
         String reason = cmd.reason() == null || cmd.reason().isBlank() ? REASON_EDIT : cmd.reason().strip();
         List<String> tags = cmd.tagsCsv() == null ? List.of() : splitTags(cmd.tagsCsv());
-        return saveOp.runAsConsole(new TestCaseSaveCommand(UUID.randomUUID().toString(), cmd.projectId(), cmd.id(),
+        return saveOp.runAsConsole(new TestCaseSaveCommand(cmd.operationKey(), cmd.projectId(), cmd.id(),
                 cmd.expectedVersion(), null, cmd.title(), cmd.purpose(),
                 cmd.preconditions() == null ? "" : cmd.preconditions(),
                 cmd.steps() == null ? "" : cmd.steps(),
@@ -134,9 +125,10 @@ public class ConsoleTestCaseOperation {
     }
 
     /** Links or unlinks a single case and milestone from the owner console via {@link LinkOperation#runAsConsole}. */
-    public void changeMilestoneLink(OwnerIdentity owner, String rawCaseId, String rawMilestoneId, boolean remove) {
+    public void changeMilestoneLink(OwnerIdentity owner, String rawCaseId, String rawMilestoneId, boolean remove,
+            String operationKey) {
         Objects.requireNonNull(owner);
-        linkOp.runAsConsole(owner, new LinkCommand(UUID.randomUUID().toString(), "test_case_milestone",
+        linkOp.runAsConsole(owner, new LinkCommand(operationKey, "test_case_milestone",
                 rawCaseId == null ? null : rawCaseId.strip(),
                 rawMilestoneId == null ? null : rawMilestoneId.strip(),
                 REASON_LINK, remove));

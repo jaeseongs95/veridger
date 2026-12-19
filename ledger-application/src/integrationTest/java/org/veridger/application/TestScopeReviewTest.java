@@ -302,19 +302,19 @@ class TestScopeReviewTest {
         String milestoneId = view(s, "catalog", null).milestoneId();
         String caseTwoId = asked.caseId();
         ConsoleTestService console = s.bean(ConsoleTestService.class);
-        console.changeCaseMilestone(TestOwners.OWNER, caseTwoId, milestoneId, true);
+        console.changeCaseMilestone(TestOwners.OWNER, caseTwoId, milestoneId, true, Scenario.uuid());
         assertThat(view(s, "waivers", null).waivers()).isEmpty();
         assertThat(s.count("SELECT count(*) FROM test_case_waiver WHERE id = ? AND state = 'EXPIRED'",
                 asked.waiverId())).isEqualTo(1);
 
-        console.changeCaseMilestone(TestOwners.OWNER, caseTwoId, milestoneId, false);
+        console.changeCaseMilestone(TestOwners.OWNER, caseTwoId, milestoneId, false, Scenario.uuid());
         assertThat(view(s, "catalog", null).tally().waived()).isZero();
         assertThat(view(s, "gaps", null).gaps()).extracting(TestReadService.GapRow::testRef).containsExactly("a::two");
         assertThat(s.bean(TestStandings.class).of(s.projectId(), milestoneId).get(caseTwoId))
                 .isEqualTo(TestStanding.NOT_RUN);
 
         // If a REQUESTED waiver exists for an unlinked/inactive case, approving it is refused (TEST_WAIVER_CASE_INACTIVE)
-        console.changeCaseMilestone(TestOwners.OWNER, caseTwoId, milestoneId, true);
+        console.changeCaseMilestone(TestOwners.OWNER, caseTwoId, milestoneId, true, Scenario.uuid());
         TestWaiverRepository waivers = s.bean(TestWaiverRepository.class);
         String inactiveWaiver = UUID.randomUUID().toString();
         waivers.insert(new TestWaiverRepository.Waiver(inactiveWaiver, s.projectId(), milestoneId, caseTwoId,
@@ -327,7 +327,7 @@ class TestScopeReviewTest {
                 .isEqualTo("REJECTED");
 
         // Relinking and requesting a fresh waiver allows approval again
-        console.changeCaseMilestone(TestOwners.OWNER, caseTwoId, milestoneId, false);
+        console.changeCaseMilestone(TestOwners.OWNER, caseTwoId, milestoneId, false, Scenario.uuid());
         TestWaiverResult again = waiver(s, request(s, "a::two", "FAIL"));
         review(s, Scenario.REVIEWER, "test_waiver", again.waiverId(), again.version(), "APPROVED");
         assertThat(view(s, "catalog", null).tally().waived()).isEqualTo(1);
@@ -361,7 +361,7 @@ class TestScopeReviewTest {
         String milestoneId = view(s, "catalog", null).milestoneId();
         String case10Id = view(s, "gaps", null).gaps().stream()
                 .filter(g -> "suite::case10".equals(g.testRef())).findFirst().orElseThrow().caseId();
-        s.bean(ConsoleTestService.class).changeCaseMilestone(TestOwners.OWNER, case10Id, milestoneId, true);
+        s.bean(ConsoleTestService.class).changeCaseMilestone(TestOwners.OWNER, case10Id, milestoneId, true, Scenario.uuid());
         assertThat(view(s, "catalog", null).tally().members()).isEqualTo(9);
 
         // A met case (suite::case8) can be unlinked by the author via unlinkMissing=true

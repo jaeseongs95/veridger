@@ -5,7 +5,6 @@ package org.veridger.application.admin;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.stream.Stream;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -75,8 +74,8 @@ public class AdrScreens {
     @Transactional
     public void changeStatus(OwnerIdentity owner, StatusForm form, FailurePage<PageModel> failure) {
         failure.show(() -> withStatusPanel(adrs.detail(form.id()), form));
-        String key = form.operationKey() == null ? UUID.randomUUID().toString() : form.operationKey();
-        writes.change(owner, key, form.id(), form.version(), form.to(), form.reason());
+        writes.change(owner, FormOperationKey.required(form.operationKey()), form.id(), form.version(), form.to(),
+                form.reason());
     }
 
     private PageModel withStatusPanel(AdrDetail adr, StatusForm refused) {
@@ -91,8 +90,8 @@ public class AdrScreens {
                 .toList();
         model.put("statusChoices", new ItemStatusService.Choices(HistoryEntity.ADR.token(), adr.id(), adr.status(),
                 adr.version(), targets, null));
-        model.put("statusOperationKey", refused != null && refused.operationKey() != null ? refused.operationKey()
-                : UUID.randomUUID().toString());
+        model.put("statusOperationKey", refused == null ? FormOperationKey.fresh()
+                : FormOperationKey.forForm(refused.operationKey()));
         if (refused != null) {
             model.put("statusForm", refused);
             model.put("statusFormFailed", true);

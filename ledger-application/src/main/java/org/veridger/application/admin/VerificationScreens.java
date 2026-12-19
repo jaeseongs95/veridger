@@ -10,7 +10,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.stream.Stream;
 import org.veridger.application.attachment.AttachmentPanels;
 import org.veridger.application.read.CatalogService.ProjectView;
@@ -125,7 +124,7 @@ public class VerificationScreens {
         model.put("projectName", choices.projectName(detail.projectId()));
         model.put("attachedFiles", attachmentPanels.downloadableFilesByAttachment(detail.attachmentIds()));
         model.put("sameTarget", verifications.recentSharingTargets(detail.id(), SAME_TARGET));
-        model.put("retractOperationKey", UUID.randomUUID().toString());
+        model.put("retractOperationKey", FormOperationKey.fresh());
         Stream<String> authors = Stream.concat(Stream.of(detail.performedBy()),
                 detail.retraction() == null ? Stream.empty() : Stream.of(detail.retraction().retractedBy()));
         return new PageModel(model, pageSessions.of(authors));
@@ -140,8 +139,6 @@ public class VerificationScreens {
             model.put("retractReason", form.reason());
             return new PageModel(model, page.sessions());
         });
-        String key = form.operationKey() == null || form.operationKey().isBlank() ? UUID.randomUUID().toString()
-                : form.operationKey();
-        retractions.retract(owner, key, form.id(), form.reason());
+        retractions.retract(owner, FormOperationKey.required(form.operationKey()), form.id(), form.reason());
     }
 }

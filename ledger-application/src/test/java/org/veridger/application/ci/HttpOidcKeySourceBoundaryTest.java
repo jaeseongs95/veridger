@@ -34,6 +34,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.LongSupplier;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -55,6 +56,8 @@ class HttpOidcKeySourceBoundaryTest {
     private static final LedgerJson JSON = new LedgerJson(JsonMapper.builder().build());
     private static final Base64.Encoder B64 = Base64.getUrlEncoder().withoutPadding();
     private static final List<InetAddress> LOOPBACK = List.of(InetAddress.getLoopbackAddress());
+    /** A nanosecond clock that does not advance: the deadline of an exchange is never reached. */
+    private static final LongSupplier FROZEN_NANOS = () -> 0L;
 
     private static String rsa2048Jwk;
     private static String rsa1024Jwk;
@@ -450,7 +453,9 @@ class HttpOidcKeySourceBoundaryTest {
         server.start();
         try {
             int port = server.getAddress().getPort();
-            OidcHttpTransport transport = HttpOidcKeySource.defaultTransport();
+            // the time limit of the exchange is not the subject here (readBounded's own test covers it with a fake clock): a
+            // clock that does not advance keeps a loaded machine from failing the request at its deadline
+            OidcHttpTransport transport = HttpOidcKeySource.defaultTransport(FROZEN_NANOS);
 
             OidcHttpTransport.Response ok = transport.get(URI.create("http://127.0.0.1:" + port + "/ok"), LOOPBACK,
                     Duration.ofSeconds(5), 1024);
@@ -496,7 +501,7 @@ class HttpOidcKeySourceBoundaryTest {
         try {
             int port = server.getAddress().getPort();
             // .invalid is reserved (RFC 2606): no resolver answers it, so only the given address can be the server reached
-            OidcHttpTransport.Response answer = HttpOidcKeySource.defaultTransport().get(
+            OidcHttpTransport.Response answer = HttpOidcKeySource.defaultTransport(FROZEN_NANOS).get(
                     URI.create("http://issuer.invalid:" + port + "/keys"), LOOPBACK, Duration.ofSeconds(5), 1024);
 
             assertThat(answer.statusCode()).isEqualTo(200);

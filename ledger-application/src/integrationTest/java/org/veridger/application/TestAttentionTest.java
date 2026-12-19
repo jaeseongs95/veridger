@@ -241,10 +241,10 @@ class TestAttentionTest {
         String caseB = syncSvc.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), null,
                 null, "UNIT", "Unlinked case B", "Unlinked from M1", null, null, null, null, "hist::b", "junit",
                 null, null, null, List.of(ms1Id), null, Scenario.REASON)).id();
-        console.changeCaseMilestone(TestOwners.OWNER, caseA, ms2Id, false);
+        console.changeCaseMilestone(TestOwners.OWNER, caseA, ms2Id, false, Scenario.uuid());
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.TestWaiver(
                 s.projectId(), "request", ms2Id, null, null, "hist::a", "NOT_RUN", null, null, "M2 only waiver")));
-        console.changeCaseMilestone(TestOwners.OWNER, caseB, ms1Id, true);
+        console.changeCaseMilestone(TestOwners.OWNER, caseB, ms1Id, true, Scenario.uuid());
         // Bulk link active cases to M2 writes per-case LINK history (entity_id = caseId, not projectId)
         console.bulkLinkActiveCases(TestOwners.OWNER, s.projectId(), ms2Id);
         // Sync into M1 writes M1-attributed sync history

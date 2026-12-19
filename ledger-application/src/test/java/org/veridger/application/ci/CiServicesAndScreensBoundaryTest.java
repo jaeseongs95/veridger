@@ -19,6 +19,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.DisplayName;
@@ -49,6 +50,8 @@ import org.veridger.database.repository.OidcTrustRepository;
 import org.veridger.database.repository.OidcTrustRepository.PolicyRow;
 import org.veridger.database.repository.OwnerAuditRepository;
 import org.veridger.database.repository.ProjectRepository;
+import org.veridger.domain.error.AdminCode;
+import org.veridger.domain.error.AdminException;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
@@ -76,7 +79,8 @@ class CiServicesAndScreensBoundaryTest {
     private static final Instant NOW = Instant.parse("2026-12-10T12:00:00Z");
     private static final Clock FIXED_CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
     private static final OwnerIdentity ACTOR = OwnerIdentity.of("passkey:owner");
-    private static final StepUpState VERIFIED = StepUpState.verified(StepUpState.METHOD_PASSKEY, NOW);
+    /** A session whose proof is never used up: these tests are about the checks that come after the gate. */
+    private static final StepUpState VERIFIED = StepUpState.verified(StepUpState.METHOD_PASSKEY, NOW, () -> true);
     private static final StepUpState UNVERIFIED = StepUpState.unverified(StepUpState.METHOD_PASSKEY);
 
     private static final class MutableClock extends Clock {
@@ -178,7 +182,8 @@ class CiServicesAndScreensBoundaryTest {
 
         // saveTrustPolicy: unverified step-up refused, null form triggers default recovery, create & update & wrong project & bad version
         assertThatThrownBy(() -> screens.saveTrustPolicy("DEMO", null, "https://mcp.example", ACTOR, UNVERIFIED, captureFailure))
-                .isInstanceOf(ValidationException.class);
+                .isInstanceOf(AdminException.class)
+                .extracting(ex -> ((AdminException) ex).code()).isEqualTo(AdminCode.REAUTH_REQUIRED);
         assertThat(lastRecovery.get().get().attributes()).containsKey("policyForm");
 
         when(trustService.create(any(), eq(ACTOR))).thenReturn(pol);
@@ -212,7 +217,8 @@ class CiServicesAndScreensBoundaryTest {
 
         // setTrustPolicyState: unverified step-up, null policyId, cross-project policyId, blank/unknown state, explicit version, bad version
         assertThatThrownBy(() -> screens.setTrustPolicyState("DEMO", "tp_1", "PAUSED", "2", "https://mcp.example",
-                ACTOR, UNVERIFIED, captureFailure)).isInstanceOf(ValidationException.class);
+                ACTOR, UNVERIFIED, captureFailure)).isInstanceOf(AdminException.class)
+                .extracting(ex -> ((AdminException) ex).code()).isEqualTo(AdminCode.REAUTH_REQUIRED);
         assertThat(lastRecovery.get().get().attributes()).containsKey("oidcPolicies");
 
         when(trustService.findById(null)).thenReturn(Optional.empty());
@@ -232,6 +238,16 @@ class CiServicesAndScreensBoundaryTest {
         when(trustService.setState("tp_1", OidcTrustState.PAUSED, 2L, ACTOR)).thenReturn(pol);
         screens.setTrustPolicyState("DEMO", "tp_1", "paused", "2", "https://mcp.example", ACTOR, VERIFIED, captureFailure);
         verify(trustService).setState("tp_1", OidcTrustState.PAUSED, 2L, ACTOR);
+
+        // both trust-policy actions spend the proof of one re-authentication: after one, the other is refused before
+        // it reaches the trust service
+        AtomicBoolean live = new AtomicBoolean(true);
+        StepUpState oneProof = StepUpState.verified(StepUpState.METHOD_PASSKEY, NOW, () -> live.getAndSet(false));
+        screens.setTrustPolicyState("DEMO", "tp_1", "paused", "2", "https://mcp.example", ACTOR, oneProof, captureFailure);
+        assertThatThrownBy(() -> screens.saveTrustPolicy("DEMO", createForm, "https://mcp.example", ACTOR, oneProof,
+                captureFailure)).isInstanceOf(AdminException.class)
+                .extracting(ex -> ((AdminException) ex).code()).isEqualTo(AdminCode.REAUTH_REQUIRED);
+        verify(trustService).create(any(), eq(ACTOR));
 
         // parseClaimRules & formatClaimRules edge cases
         assertThat(ProjectCiScreens.parseClaimRules(null)).isEmpty();

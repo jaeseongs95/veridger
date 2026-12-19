@@ -112,7 +112,7 @@ public class ProjectCiScreens {
         TrustPolicyInput preserved = form == null ? defaultPolicyForm(serverPublicUrl) : form;
         failure.show(() -> buildModel(projectId, serverPublicUrl,
                 new IssueTokenInput("", "", Integer.toString(CiTokenService.DEFAULT_TTL_DAYS)), preserved));
-        stepUp.requireVerified();
+        stepUp.requireAndConsume();
         ProjectId pid = ProjectId.of(projectId);
         List<OidcClaimRule> rules = parseClaimRules(preserved.claimRulesText());
         OidcTrustState parsedState = parseOptionalState(preserved.state());
@@ -142,7 +142,7 @@ public class ProjectCiScreens {
     public OidcTrustPolicy setTrustPolicyState(String projectId, String policyId, String stateText, String versionText,
             String serverPublicUrl, OwnerIdentity actor, StepUpState stepUp, FailurePage<PageModel> failure) {
         failure.show(() -> page(projectId, serverPublicUrl));
-        stepUp.requireVerified();
+        stepUp.requireAndConsume();
         ProjectId pid = ProjectId.of(projectId);
         OidcTrustPolicy existing = trustService.findById(policyId)
                 .filter(p -> Objects.equals(pid.value(), p.projectId()))

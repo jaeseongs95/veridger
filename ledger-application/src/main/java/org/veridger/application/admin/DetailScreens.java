@@ -11,7 +11,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Stream;
 import org.veridger.application.attachment.AttachmentPanels;
@@ -184,9 +183,9 @@ public class DetailScreens {
     private List<MissingRule> change(OwnerIdentity owner, StatusForm form, FailurePage<PageModel> failure,
             Function<String, PageModel> page) {
         failure.show(() -> withStatusPanel(page.apply(form.id()), form.entity(), form.id(), form));
-        String key = form.operationKey() == null ? UUID.randomUUID().toString() : form.operationKey();
-        return transitions.changeWithRuleWarning(owner, key, form.entity().token(), form.id(), form.version(),
-                form.to(), form.reason(), form.verificationWaivedReason(), form.testsWaivedReason());
+        return transitions.changeWithRuleWarning(owner, FormOperationKey.required(form.operationKey()),
+                form.entity().token(), form.id(), form.version(), form.to(), form.reason(),
+                form.verificationWaivedReason(), form.testsWaivedReason());
     }
 
     /**
@@ -214,8 +213,8 @@ public class DetailScreens {
                 model.put("ruleCheckCompletion", completion);
             }
         }
-        model.put("statusOperationKey", refused != null && refused.operationKey() != null ? refused.operationKey()
-                : UUID.randomUUID().toString());
+        model.put("statusOperationKey", refused == null ? FormOperationKey.fresh()
+                : FormOperationKey.forForm(refused.operationKey()));
         if (refused != null) {
             model.put("statusForm", refused);
             model.put("statusFormFailed", true);

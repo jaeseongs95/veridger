@@ -497,16 +497,21 @@ public class OAuthTokenService {
             }
         }
 
-        ClientRow client = clients.findByClientId(resolvedClientId).filter(row -> row.revokedAt() == null).orElse(null);
-        boolean known = client != null && client.authMethod() == presentedMethod;
-        if (known && client.authMethod() == OAuthClientAuthMethod.NONE) {
-            return new Authenticated(client);
+        OAuthClientAuthMethod method = presentedMethod;
+        Optional<ClientRow> known = clients.findByClientId(resolvedClientId)
+                .filter(row -> row.revokedAt() == null)
+                .filter(row -> row.authMethod() == method);
+        if (known.isPresent() && known.orElseThrow().authMethod() == OAuthClientAuthMethod.NONE) {
+            return new Authenticated(known.orElseThrow());
         }
         // an unknown, revoked or mismatched client is compared with a dummy hash, so it takes as long as a wrong secret
-        byte[] expectedHash = known ? utf8(client.secretHash()) : DUMMY_SECRET_HASH;
+        byte[] expectedHash = known.map(row -> utf8(row.secretHash())).orElse(DUMMY_SECRET_HASH);
         byte[] actualHash = utf8(Sha256.ofText(String.valueOf(presentedSecret)).hex());
         boolean secretMatches = MessageDigest.isEqual(expectedHash, actualHash);
-        return known && secretMatches ? new Authenticated(client) : new Failed(OAuthProtocolError.INVALID_CLIENT);
+        if (known.isPresent() && secretMatches) {
+            return new Authenticated(known.orElseThrow());
+        }
+        return new Failed(OAuthProtocolError.INVALID_CLIENT);
     }
 
     private static Optional<BasicPair> parseBasicHeader(String header) {

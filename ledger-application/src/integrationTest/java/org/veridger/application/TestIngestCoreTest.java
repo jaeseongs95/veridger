@@ -271,7 +271,7 @@ class TestIngestCoreTest {
                 .filter(m -> MILESTONE.equals(m.name())).findFirst().orElseThrow().id();
         String caseTwo = s.ctx().jdbc().sql("SELECT id FROM test_case WHERE project_id = ? AND test_ref = ?")
                 .params(s.projectId(), "acme::two").query(String.class).single();
-        s.bean(ConsoleTestService.class).changeCaseMilestone(TestOwners.OWNER, caseTwo, milestoneId, true);
+        s.bean(ConsoleTestService.class).changeCaseMilestone(TestOwners.OWNER, caseTwo, milestoneId, true, Scenario.uuid());
 
         var missing = Expect.failure(() -> publish(s, actor, unlinkedIngest), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(missing).reason()).isEqualTo(ValidationReason.TEST_FILE_INVALID);

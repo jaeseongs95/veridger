@@ -372,12 +372,12 @@ class TestCaseV17Test {
         TestCaseSaveResult adminEdited = console.editCase(TestOwners.OWNER, new EditCaseCommand(
                 s.projectId(), c2Stored.id(), c2Stored.version(), c2Stored.title(), c2Stored.purpose(),
                 null, null, null, "P2", "ag::c2_renamed_by_owner", c2Stored.framework(),
-                c2Stored.sourcePath(), c2Stored.tags(), "RETIRED", "Owner retirement override"));
+                c2Stored.sourcePath(), c2Stored.tags(), "RETIRED", "Owner retirement override", Scenario.uuid()));
         assertThat(adminEdited.state()).isEqualTo("RETIRED");
         assertThat(caseRepo.findCase(s.projectId(), c2.id()).orElseThrow().testRef())
                 .isEqualTo("ag::c2_renamed_by_owner");
 
-        console.changeCaseMilestone(TestOwners.OWNER, c1.id(), ms1Id, true);
+        console.changeCaseMilestone(TestOwners.OWNER, c1.id(), ms1Id, true, Scenario.uuid());
         assertThat(caseRepo.findMilestoneLink(s.projectId(), c1.id(), ms1Id)).isEmpty();
     }
 
@@ -713,7 +713,7 @@ class TestCaseV17Test {
         TestCaseRepository.Case stored = caseRepo.findCase(s.projectId(), passing.id()).orElseThrow();
         console.editCase(TestOwners.OWNER, new EditCaseCommand(s.projectId(), stored.id(), stored.version(),
                 stored.title(), stored.purpose(), null, null, null, "P1", stored.testRef(), stored.framework(),
-                stored.sourcePath(), stored.tags(), "RETIRED", "Retire before edit test"));
+                stored.sourcePath(), stored.tags(), "RETIRED", "Retire before edit test", Scenario.uuid()));
         TestCaseRepository.Case retired = caseRepo.findCase(s.projectId(), passing.id()).orElseThrow();
         TestCaseSaveResult editedRetired = sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
                 Scenario.uuid(), s.projectId(), retired.id(), retired.version(), null, null, null, null, null, null,
@@ -786,23 +786,23 @@ class TestCaseV17Test {
                 ConflictCode.DUPLICATE_KEY);
 
         // 9. ConsoleTestCaseOperation link boundary guards: NOTHING_CHANGES, RETIRED case, and CLOSED milestone
-        Expect.fails(() -> console.changeCaseMilestone(TestOwners.OWNER, blankTags.id(), ms1Id, true),
+        Expect.fails(() -> console.changeCaseMilestone(TestOwners.OWNER, blankTags.id(), ms1Id, true, Scenario.uuid()),
                 TransitionCode.NOTHING_CHANGES);
-        console.changeCaseMilestone(TestOwners.OWNER, blankTags.id(), ms1Id, false);
-        Expect.fails(() -> console.changeCaseMilestone(TestOwners.OWNER, blankTags.id(), ms1Id, false),
+        console.changeCaseMilestone(TestOwners.OWNER, blankTags.id(), ms1Id, false, Scenario.uuid());
+        Expect.fails(() -> console.changeCaseMilestone(TestOwners.OWNER, blankTags.id(), ms1Id, false, Scenario.uuid()),
                 TransitionCode.NOTHING_CHANGES);
         TestCaseRepository.Case btStored = caseRepo.findCase(s.projectId(), blankTags.id()).orElseThrow();
         console.editCase(TestOwners.OWNER, new EditCaseCommand(s.projectId(), btStored.id(), btStored.version(),
                 btStored.title(), btStored.purpose(), null, null, null, null, btStored.testRef(), btStored.framework(),
-                btStored.sourcePath(), btStored.tags(), "RETIRED", "Retire for link check"));
-        Expect.fails(() -> console.changeCaseMilestone(TestOwners.OWNER, blankTags.id(), ms2Id, false),
+                btStored.sourcePath(), btStored.tags(), "RETIRED", "Retire for link check", Scenario.uuid()));
+        Expect.fails(() -> console.changeCaseMilestone(TestOwners.OWNER, blankTags.id(), ms2Id, false, Scenario.uuid()),
                 ValidationCode.VALIDATION_FAILED);
 
         s.bean(MilestoneService.class).add(s.projectId(), "16.9.0", null);
         String closedMsId = milestoneId(s, "16.9.0");
         s.bean(MilestoneService.class).changeStatus(s.projectId(), closedMsId,
                 org.veridger.domain.rule.MilestoneStatus.CLOSED, true, TestOwners.OWNER);
-        Expect.fails(() -> console.changeCaseMilestone(TestOwners.OWNER, failing.id(), closedMsId, false),
+        Expect.fails(() -> console.changeCaseMilestone(TestOwners.OWNER, failing.id(), closedMsId, false, Scenario.uuid()),
                 TransitionCode.MILESTONE_NOT_ACTIVE);
 
         // 10. TestMilestones activeMilestones / activeMilestonesByIds validation and filtering
@@ -1228,7 +1228,8 @@ class TestCaseV17Test {
                     jdbc.sql("UPDATE project SET version = version WHERE id = ?").param(projectId.value()).update();
                 }
             };
-            var repo = new org.veridger.database.repository.TestCaseV17BackfillRepository(jdbc);
+            var sqlBuilder = new org.veridger.database.repository.SqlBuilder(ds);
+            var repo = new org.veridger.database.repository.TestCaseV17BackfillRepository(jdbc, sqlBuilder);
             java.util.function.Function<org.veridger.database.repository.TestCaseV17BackfillRepository, TestCaseV17Backfill> wireCoordinator = r -> {
                 var worker = new org.veridger.application.admin.TestCaseV17Renumbering(r, pinner);
                 var proxyFactory = new org.springframework.aop.framework.ProxyFactory(worker);
@@ -1240,7 +1241,7 @@ class TestCaseV17Test {
             var coordinator = wireCoordinator.apply(repo);
 
             // First verify per-project rollback on an injected failure mid-project
-            var failingRepo = new org.veridger.database.repository.TestCaseV17BackfillRepository(jdbc) {
+            var failingRepo = new org.veridger.database.repository.TestCaseV17BackfillRepository(jdbc, sqlBuilder) {
                 private int count;
 
                 @Override
