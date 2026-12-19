@@ -8,6 +8,8 @@ plugins {
 dependencies {
     // The ledger services (projects, grants, common codes, read services) with the database module and the domain.
     implementation(project(":ledger-application"))
+    // The request body limit filter shared with the MCP server (RequestSizeFilter extends it).
+    implementation(project(":ledger-web"))
     // Spring MVC with server-side rendering by Thymeleaf; the CSRF token is added to th:action forms by Spring Security.
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.springframework.boot:spring-boot-starter-thymeleaf")

@@ -6,6 +6,7 @@ dependencies {
     testImplementation(project(":ledger-domain"))
     testImplementation(project(":ledger-attestation"))
     testImplementation(project(":ledger-files"))
+    testImplementation(project(":ledger-web"))
     testImplementation(project(":ledger-database"))
     testImplementation(project(":ledger-application"))
     testImplementation(project(":ledger-mcp-server"))

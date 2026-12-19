@@ -15,6 +15,8 @@ val hookRuntime = project(":ledger-client-hook").tasks.named<Copy>("stageHookRun
 dependencies {
     // The services of the ledger (write gate, receipts, history, queries) with the database module and the domain.
     implementation(project(":ledger-application"))
+    // The request body limit filter shared with the admin web (RequestSizeFilter extends it).
+    implementation(project(":ledger-web"))
     // The digest of the arguments of a call (RFC 8785 canonical form, SHA-256): the tool binding computes it with the
     // class the client hook signs with, so the signed arguments and the received arguments are compared by one rule.
     implementation(project(":ledger-attestation"))

@@ -12,7 +12,6 @@ import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
@@ -22,6 +21,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.util.unit.DataSize;
+import org.springframework.web.ErrorResponseException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 import org.veridger.admin.app.LedgerAdminProperties;
@@ -30,8 +30,9 @@ import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
 
 /**
- * Direct unit tests for {@link RequestSizeFilter} covering invalid charsets/media types, declared vs chunked payload
- * limits, empty chunked bodies, and {@code BufferedBodyRequest} form parsing and stream/reader replay.
+ * The admin web's request size filter: its refusal ({@link AdminCode#PAYLOAD_TOO_LARGE}), the parameters of a chunked form that
+ * the security chain reads, and the range of its limit. The reading, the replay and the form rules themselves are tested once, in
+ * {@code BoundedBodyFilterTest} of ledger-web.
  */
 class RequestSizeFilterUnitTest {
 
@@ -148,48 +149,40 @@ class RequestSizeFilterUnitTest {
     }
 
     @Test
-    @DisplayName("ADM-RSF-02 RequestSizeFilter buffers chunked forms, replays stream/reader, and passes empty bodies")
-    void buffersChunkedFormsAndReplaysStreams() throws Exception {
+    @DisplayName("ADM-RSF-02 RequestSizeFilter hands a chunked form on with the CSRF token among its parameters, refuses a malformed "
+            + "chunked form with 400 and passes an empty chunked body untouched")
+    void handsChunkedFormsOnWithTheirParameters() throws Exception {
         AtomicReference<@Nullable Exception> resolved = new AtomicReference<>();
         RequestSizeFilter filter = filter(256L, resolved);
 
-        // Empty chunked body passes original request straight through
         AtomicReference<@Nullable HttpServletRequest> seen = new AtomicReference<>();
         MockHttpServletRequest emptyChunked = chunkedRequest(null, new byte[0]);
         filter.doFilter(emptyChunked, new MockHttpServletResponse(), (req, _) -> seen.set((HttpServletRequest) req));
         assertThat(seen.get()).isSameAs(emptyChunked);
 
-        // Chunked form body with query param, blank segment, key-only, malformed %ZZ escape, and valid pairs
         MockHttpServletRequest formReq = chunkedRequest("application/x-www-form-urlencoded;charset=UTF-8",
-                "&a=hello+world&flag&bad=%ZZ&a=second".getBytes(StandardCharsets.UTF_8));
-        formReq.addParameter("q", "1");
+                "_csrf=token-value&name=hello+world".getBytes(StandardCharsets.UTF_8));
         filter.doFilter(formReq, new MockHttpServletResponse(), (req, _) -> seen.set((HttpServletRequest) req));
         HttpServletRequest wrapped = Objects.requireNonNull(seen.get());
-        assertThat(wrapped.getParameter("q")).isEqualTo("1");
-        assertThat(wrapped.getParameter("a")).isEqualTo("hello world");
-        assertThat(wrapped.getParameterValues("a")).containsExactly("hello world", "second");
-        assertThat(wrapped.getParameter("flag")).isEmpty();
-        assertThat(wrapped.getParameter("bad")).isNull();
-        assertThat(wrapped.getParameter("absent")).isNull();
-        assertThat(Collections.list(wrapped.getParameterNames())).contains("q", "a", "flag");
+        assertThat(wrapped.getParameter("_csrf")).isEqualTo("token-value");
+        assertThat(wrapped.getParameter("name")).isEqualTo("hello world");
+        assertThat(resolved.get()).isNull();
 
-        ServletInputStream is = wrapped.getInputStream();
-        assertThat(is.isReady()).isTrue();
-        assertThat(is.isFinished()).isFalse();
-        assertThat(is.read()).isEqualTo('&');
-        byte[] buf = new byte[128];
-        int n = is.read(buf, 0, buf.length);
-        assertThat(n).isPositive();
-        assertThat(is.isFinished()).isTrue();
-        assertThatThrownBy(() -> is.setReadListener(null)).isInstanceOf(IllegalStateException.class);
-        assertThat(wrapped.getReader().readLine()).startsWith("&a=hello+world");
+        seen.set(null);
+        MockHttpServletRequest malformed = chunkedRequest("application/x-www-form-urlencoded;charset=UTF-8",
+                "_csrf=token-value&bad=%ZZ".getBytes(StandardCharsets.UTF_8));
+        filter.doFilter(malformed, new MockHttpServletResponse(), (req, _) -> seen.set((HttpServletRequest) req));
+        assertThat(seen.get()).isNull();
+        assertThat(resolved.get()).isInstanceOfSatisfying(ErrorResponseException.class,
+                e -> assertThat(e.getStatusCode().value()).isEqualTo(400));
+    }
 
-        // Chunked JSON body (non-form) does not parse body as form params
-        MockHttpServletRequest jsonReq = chunkedRequest("application/json", "{\"k\":\"v\"}".getBytes(StandardCharsets.UTF_8));
-        jsonReq.setCharacterEncoding("UTF-8");
-        filter.doFilter(jsonReq, new MockHttpServletResponse(), (req, _) -> seen.set((HttpServletRequest) req));
-        HttpServletRequest json = Objects.requireNonNull(seen.get());
-        assertThat(json.getParameterMap()).isEmpty();
-        assertThat(json.getReader().readLine()).isEqualTo("{\"k\":\"v\"}");
+    @Test
+    @DisplayName("ADM-RSF-03 RequestSizeFilter refuses a limit of 2 GiB or more when it is made instead of failing a chunked request")
+    void refusesALimitItCannotEnforce() {
+        AtomicReference<@Nullable Exception> resolved = new AtomicReference<>();
+
+        assertThatThrownBy(() -> filter(2L * 1024 * 1024 * 1024, resolved)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> filter(Integer.MAX_VALUE, resolved)).isInstanceOf(IllegalArgumentException.class);
     }
 }

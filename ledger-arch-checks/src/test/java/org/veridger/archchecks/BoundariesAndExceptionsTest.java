@@ -84,36 +84,46 @@ class BoundariesAndExceptionsTest {
     }
 
     @Test
-    @DisplayName("Core, domain, database, application, and hook-client modules stay free of reverse downstream dependencies")
+    @DisplayName("Core, domain, database, application, web and hook-client modules stay free of reverse downstream dependencies")
     void pureModulesDependOnNoDownstreamOrSpring() {
         noClasses().that().resideInAnyPackage("org.veridger.attestation..", "org.veridger.files..")
                 .should().dependOnClassesThat().resideInAnyPackage(
                         "org.springframework..", "org.veridger.domain..", "org.veridger.database..",
-                        "org.veridger.application..", "org.veridger.mcp..", "org.veridger.admin..", "org.veridger.cli..",
-                        "org.veridger.seed..", "org.veridger.hookclient..", "org.veridger.hook..", "org.veridger.migrate1x..")
+                        "org.veridger.application..", "org.veridger.web..", "org.veridger.mcp..", "org.veridger.admin..",
+                        "org.veridger.cli..", "org.veridger.seed..", "org.veridger.hookclient..", "org.veridger.hook..",
+                        "org.veridger.migrate1x..")
                 .check(ALL_MAIN);
         noClasses().that().resideInAPackage("org.veridger.domain..")
                 .should().dependOnClassesThat().resideInAnyPackage(
                         "org.springframework.jdbc..", "org.springframework.transaction..", "org.springframework.web..",
-                        "org.veridger.database..", "org.veridger.application..",
+                        "org.veridger.database..", "org.veridger.application..", "org.veridger.web..",
                         "org.veridger.mcp..", "org.veridger.admin..", "org.veridger.cli..",
                         "org.veridger.seed..", "org.veridger.hookclient..", "org.veridger.hook..", "org.veridger.migrate1x..")
                 .check(ALL_MAIN);
         noClasses().that().resideInAPackage("org.veridger.database..")
                 .should().dependOnClassesThat().resideInAnyPackage(
-                        "org.veridger.application..", "org.veridger.mcp..", "org.veridger.admin..", "org.veridger.cli..",
-                        "org.veridger.seed..", "org.veridger.hookclient..", "org.veridger.hook..", "org.veridger.migrate1x..")
+                        "org.veridger.application..", "org.veridger.web..", "org.veridger.mcp..", "org.veridger.admin..",
+                        "org.veridger.cli..", "org.veridger.seed..", "org.veridger.hookclient..", "org.veridger.hook..",
+                        "org.veridger.migrate1x..")
                 .check(ALL_MAIN);
         noClasses().that().resideInAPackage("org.veridger.application..")
                 .should().dependOnClassesThat().resideInAnyPackage(
-                        "org.veridger.mcp..", "org.veridger.admin..", "org.veridger.cli..",
+                        "org.veridger.web..", "org.veridger.mcp..", "org.veridger.admin..", "org.veridger.cli..",
                         "org.veridger.seed..", "org.veridger.hookclient..", "org.veridger.hook..", "org.veridger.migrate1x..")
                 .check(ALL_MAIN);
         noClasses().that().resideInAPackage("org.veridger.hookclient..")
                 .should().dependOnClassesThat().resideInAnyPackage(
                         "org.springframework..", "org.veridger.database..", "org.veridger.application..",
-                        "org.veridger.mcp..", "org.veridger.admin..", "org.veridger.cli..",
+                        "org.veridger.web..", "org.veridger.mcp..", "org.veridger.admin..", "org.veridger.cli..",
                         "org.veridger.seed..", "org.veridger.hook..", "org.veridger.migrate1x..")
+                .check(ALL_MAIN);
+        // the request body limit of the two servers needs no module of the product: it sits beside the application, not on it
+        assertThat(ALL_MAIN.contain("org.veridger.web.BoundedBodyFilter")).as("the rule is not vacuous").isTrue();
+        noClasses().that().resideInAPackage("org.veridger.web..")
+                .should().dependOnClassesThat().resideInAnyPackage(
+                        "org.veridger.domain..", "org.veridger.attestation..", "org.veridger.files..", "org.veridger.database..",
+                        "org.veridger.application..", "org.veridger.mcp..", "org.veridger.admin..", "org.veridger.cli..",
+                        "org.veridger.seed..", "org.veridger.hookclient..", "org.veridger.hook..", "org.veridger.migrate1x..")
                 .check(ALL_MAIN);
     }
 

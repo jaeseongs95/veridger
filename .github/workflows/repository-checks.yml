@@ -32,7 +32,7 @@ jobs:
       matrix:
         include:
           - group: core
-            modules: "ledger-domain ledger-attestation ledger-files ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-database ledger-application ledger-mcp-server ledger-migrate-1x ledger-test-platform"
+            modules: "ledger-domain ledger-attestation ledger-files ledger-web ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-database ledger-application ledger-mcp-server ledger-migrate-1x ledger-test-platform"
           - group: cli
             modules: "ledger-cli ledger-client-hook"
           - group: web
@@ -157,7 +157,7 @@ jobs:
       matrix:
         include:
           - group: core
-            modules: "ledger-domain ledger-attestation ledger-files ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-database ledger-application ledger-mcp-server ledger-migrate-1x ledger-test-platform"
+            modules: "ledger-domain ledger-attestation ledger-files ledger-web ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-database ledger-application ledger-mcp-server ledger-migrate-1x ledger-test-platform"
           - group: cli
             modules: "ledger-cli ledger-client-hook"
           - group: web
