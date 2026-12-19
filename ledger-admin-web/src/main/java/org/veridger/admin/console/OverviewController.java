@@ -2,6 +2,7 @@
 
 package org.veridger.admin.console;
 
+import java.util.Objects;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -15,8 +16,8 @@ public class OverviewController {
     private final Pages pages;
 
     public OverviewController(OverviewService overview, Pages pages) {
-        this.overview = overview;
-        this.pages = pages;
+        this.overview = Objects.requireNonNull(overview, "overview");
+        this.pages = Objects.requireNonNull(pages, "pages");
     }
 
     @GetMapping("/")

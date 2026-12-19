@@ -7,11 +7,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.util.unit.DataSize;
 import org.veridger.application.oauth.OAuthPruneService;
 import org.veridger.mcp.config.LedgerMcpProperties.OAuth;
+import org.veridger.mcp.support.TestMcpProperties;
 
 /**
  * OAP-18 (MCP settings): with OAuth on, the public URL and the authorization URL are https (plain http for a loopback
@@ -47,7 +49,8 @@ class LedgerMcpOAuthPropertiesTest {
     @Test
     @DisplayName("OAP-18: OAuth off, or missing, checks nothing; OAuth on with https URLs, a key directory and coherent durations is usable")
     void usableSettings() {
-        for (LedgerMcpProperties off : List.of(with(null), with(OAuth.disabled()))) {
+        for (LedgerMcpProperties off : List.of(TestMcpProperties.bound(Map.of()),
+                with(TestMcpProperties.oauthOff()))) {
             assertThat(off.oauth().enabled()).isFalse();
             assertThat(off.isOAuthUrlsAndKeyDirectoryUsable()).isTrue();
             assertThat(off.isOAuthDurationsUsable()).isTrue();

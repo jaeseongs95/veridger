@@ -25,6 +25,7 @@ import java.util.Enumeration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.domain.error.AdminCode;
@@ -62,8 +63,8 @@ public final class RequestSizeFilter extends OncePerRequestFilter {
 
     public RequestSizeFilter(LedgerAdminProperties properties,
             @Qualifier("handlerExceptionResolver") HandlerExceptionResolver errors) {
-        this.maxBytes = properties.maxRequestSize().toBytes();
-        this.errors = errors;
+        this.maxBytes = Objects.requireNonNull(properties, "properties").maxRequestSize().toBytes();
+        this.errors = Objects.requireNonNull(errors, "errors");
     }
 
     @Override

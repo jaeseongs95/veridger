@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.veridger.admin.web.FormErrors;
 import org.veridger.application.admin.CodeScreens;
@@ -50,15 +51,6 @@ public class CodesController {
             @Nullable Integer sortOrder, @Nullable CodeState state, @Nullable CodeDirection direction,
             @Nullable String confirmReactivation, @Nullable List<String> atrb, @Nullable String confirmImpact) {
 
-        /** The form of a client that sends no attribute columns: the code keeps the values it has. */
-        public CodeForm(@Nullable CodeGroup group, @Nullable String code, @Nullable String nameKo,
-                @Nullable String nameEn, @Nullable String descriptionKo, @Nullable String descriptionEn,
-                @Nullable Integer sortOrder, @Nullable CodeState state, @Nullable CodeDirection direction,
-                @Nullable String confirmReactivation) {
-            this(group, code, nameKo, nameEn, descriptionKo, descriptionEn, sortOrder, state, direction,
-                    confirmReactivation, null, null);
-        }
-
         /** The value typed for one attribute column (1 .. 10), or null when the form sent none. */
         public @Nullable String attribute(int slot) {
             return atrb == null || slot > atrb.size() ? null : atrb.get(slot - 1);
@@ -90,9 +82,9 @@ public class CodesController {
     private final FormErrors forms;
 
     public CodesController(CodeScreens screens, Pages pages, FormErrors forms) {
-        this.screens = screens;
-        this.pages = pages;
-        this.forms = forms;
+        this.screens = Objects.requireNonNull(screens, "screens");
+        this.pages = Objects.requireNonNull(pages, "pages");
+        this.forms = Objects.requireNonNull(forms, "forms");
     }
 
     @GetMapping("/codes")

@@ -54,6 +54,7 @@ import org.veridger.application.oauth.OAuthTokenService.TokenPolicy;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.mcp.config.BoundedStreamableServerTransportProvider;
 import org.veridger.mcp.security.AgentTokenProvider;
+import org.veridger.mcp.support.TestMcpProperties;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -215,10 +216,11 @@ class McpRejectionLoggingTest {
         JsonMapper rawMapper = JsonMapper.builder().build();
         McpServerStreamableHttpProperties streamable = new McpServerStreamableHttpProperties();
         streamable.setMcpEndpoint("/mcp");
-        LedgerMcpProperties mcpProps = new LedgerMcpProperties("test-token-0123456789", List.of("127.0.0.1"),
+        LedgerMcpProperties mcpProps = TestMcpProperties.of("test-token-0123456789", List.of("127.0.0.1"),
                 List.of(), DataSize.ofMegabytes(1), Duration.ofSeconds(5), Duration.ofSeconds(30), 2L, Duration.ZERO);
         BoundedStreamableServerTransportProvider transport = new BoundedStreamableServerTransportProvider(
-                rawMapper, streamable, mcpProps, Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC));
+                rawMapper, streamable, mcpProps, Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC),
+                mock(OAuthTokenService.class), mock(OAuthEndpointPolicy.class));
         try {
             String rawSessionId = "secret-session-id-99887766";
             MockHttpServletRequest request = new MockHttpServletRequest(HttpMethod.POST.name(), "/mcp");

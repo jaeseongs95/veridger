@@ -20,6 +20,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.application.write.VerificationGate;
+import org.veridger.database.repository.DefaultProjectRepository;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.CriterionRepository;
 import org.veridger.database.repository.CriterionVersionArchiveRepository;
@@ -49,7 +50,6 @@ import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.IssueRelation;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.model.Spec;
-import org.veridger.domain.model.Task;
 import org.veridger.domain.rule.AdrStatus;
 import org.veridger.domain.rule.AttributeFormat;
 import org.veridger.domain.rule.CodeDirection;
@@ -60,7 +60,6 @@ import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.rule.SpecStatus;
-import org.veridger.domain.rule.TaskState;
 import org.veridger.domain.rule.VerificationVerdict;
 import org.veridger.domain.value.AdrId;
 import org.veridger.domain.value.AuthorId;
@@ -311,14 +310,15 @@ class DetailAndReadServicesBoundaryTest {
         when(attrs.allValues()).thenReturn(Map.of());
         when(workRules.findAllHeads()).thenReturn(Map.of());
 
-        CatalogService catalog = new CatalogService(projects, codes, cursors, milestones, verifications, attrs, workRules);
+        CatalogService catalog = new CatalogService(projects, codes, cursors, milestones, verifications, attrs, workRules,
+                mock(DefaultProjectRepository.class));
         assertThat(catalog.attributeDefinitions()).containsExactly(def);
         assertThat(catalog.projectCatalog(new CatalogService.ProjectsQuery(null, null), false, false, true).definitions())
                 .containsExactly(def);
         assertThat(catalog.projectCatalog(new CatalogService.ProjectsQuery(null, null), false, false, false).definitions())
                 .isNull();
 
-        // StatsService 3-arg constructor and allowedProjects day-counts branch
+        // StatsService allowedProjects day-counts branch
         StatsQueryRepository statsQueries = mock(StatsQueryRepository.class);
         when(codes.catalog(CodeGroup.ISSUE_SEVERITY)).thenReturn(new CodeCatalog(CodeGroup.ISSUE_SEVERITY, List.of()));
         when(statsQueries.issueBreakdown(null, null, Set.of(P1)))
@@ -330,8 +330,13 @@ class DetailAndReadServicesBoundaryTest {
         when(statsQueries.specsCreatedPerDay(null, null, Set.of(P1))).thenReturn(Map.of());
         when(statsQueries.tasksCreatedPerDay(null, null, Set.of(P1))).thenReturn(Map.of());
 
-        StatsService statsService = new StatsService(statsQueries, codes, milestones);
+        when(codes.catalog(CodeGroup.PROJECT_KIND)).thenReturn(new CodeCatalog(CodeGroup.PROJECT_KIND, List.of()));
+        Map<String, Long> withoutKind = new java.util.LinkedHashMap<>();
+        withoutKind.put(null, 1L); // the repository counts the projects without a main kind under the null key
+        when(attrs.countByMainCode(ProjectAttrDef.KIND, Set.of(P1))).thenReturn(withoutKind);
+        StatsService statsService = new StatsService(statsQueries, codes, milestones, attrs);
         StatsService.Stats stats = statsService.stats(new StatsService.StatsQuery(null, "day"), Set.of(P1));
+        assertThat(stats.projectsByKind()).containsExactly(Map.entry(StatsService.UNSPECIFIED_KIND, 1L));
         assertThat(stats.createdPerDay()).singleElement().satisfies(d -> assertThat(d.issues()).isEqualTo(2L));
 
         // AdrReadService filters cross-project supersededBy and successor in chain

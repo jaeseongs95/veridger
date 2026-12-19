@@ -9,13 +9,13 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
-import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.spec.HttpHeaders;
 import io.modelcontextprotocol.spec.McpError;
 import io.modelcontextprotocol.spec.McpSchema;
@@ -58,12 +58,16 @@ import org.springframework.util.unit.DataSize;
 import org.springframework.web.servlet.function.HandlerFunction;
 import org.springframework.web.servlet.function.ServerRequest;
 import org.springframework.web.servlet.function.ServerResponse;
+import org.veridger.application.oauth.OAuthSettingService;
+import org.veridger.application.oauth.OAuthSettingService.EffectiveSetting;
 import org.veridger.application.oauth.OAuthTokenPolicyService;
 import org.veridger.application.oauth.OAuthTokenService;
 import org.veridger.application.oauth.OAuthTokenService.AuthenticatedOAuthCaller;
+import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.mcp.oauth.OAuthCallerAuthentication;
 import org.veridger.mcp.oauth.OAuthEndpointPolicy;
+import org.veridger.mcp.support.TestMcpProperties;
 import reactor.core.publisher.Mono;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -83,7 +87,7 @@ class BoundedTransportSessionRecoveryTest {
     private static final String SHARED_SECRET = "restart-persistent-test-secret-value";
 
     private final JsonMapper rawMapper = JsonMapper.builder().build();
-    private final JacksonMcpJsonMapper mcpMapper = new JacksonMcpJsonMapper(rawMapper);
+    private final TransportFixture fixture = new TransportFixture(rawMapper);
     private final Clock clock = Clock.fixed(Instant.parse("2026-12-09T10:00:00Z"), ZoneOffset.UTC);
 
     private final List<BoundedStreamableServerTransportProvider> transports = new ArrayList<>();
@@ -102,18 +106,18 @@ class BoundedTransportSessionRecoveryTest {
     void serverIssuedSessionIdRecoversAcrossRestartAndReusesSession() throws Exception {
         OAuthCallerAuthentication caller = oauthAuth("oauth:aaaa1111bbbb", "client-a", "fam-live");
 
-        BoundedStreamableServerTransportProvider beforeRestart = newTransport(4L, 2L, SHARED_SECRET);
+        BoundedStreamableServerTransportProvider beforeRestart = newTransport(4L, SHARED_SECRET);
         beforeRestart.setSessionFactory(mockFactory());
-        beforeRestart.useLiveFamilies("fam-live"::equals);
+        fixture.liveFamilies(beforeRestart, "fam-live"::equals);
 
         String issuedSessionId = initializeSession(beforeRestart, caller);
         assertThat(issuedSessionId).contains(".");
 
         // Simulate server restart: brand-new transport instance with the same restart-persistent secret
-        BoundedStreamableServerTransportProvider afterRestart = newTransport(4L, 2L, SHARED_SECRET);
+        BoundedStreamableServerTransportProvider afterRestart = newTransport(4L, SHARED_SECRET);
         McpStreamableServerSession.Factory restartFactory = mockFactory();
         afterRestart.setSessionFactory(restartFactory);
-        afterRestart.useLiveFamilies("fam-live"::equals);
+        fixture.liveFamilies(afterRestart, "fam-live"::equals);
 
         assertThat(sendPost(afterRestart, issuedSessionId, NOTIFICATION, caller).statusCode().value()).isEqualTo(202);
         assertThat(afterRestart.activeSessionCount()).isEqualTo(1);
@@ -129,10 +133,10 @@ class BoundedTransportSessionRecoveryTest {
     void arbitraryAndForgedSessionIdsAreRejected() throws Exception {
         OAuthCallerAuthentication caller = oauthAuth("oauth:aaaa1111bbbb", "client-a", "fam-live");
 
-        BoundedStreamableServerTransportProvider transport = newTransport(4L, 2L, SHARED_SECRET);
+        BoundedStreamableServerTransportProvider transport = newTransport(4L, SHARED_SECRET);
         McpStreamableServerSession.Factory factory = mockFactory();
         transport.setSessionFactory(factory);
-        transport.useLiveFamilies("fam-live"::equals);
+        fixture.liveFamilies(transport, "fam-live"::equals);
 
         // Client-invented and structurally invalid IDs (missing/edge dot, non-printable ASCII, >128 chars)
         assertThat(sendPost(transport, "arbitrary-session-id", NOTIFICATION, caller).statusCode().value())
@@ -152,9 +156,9 @@ class BoundedTransportSessionRecoveryTest {
         assertThat(sendGet(transport, "arbitrary-session-id", caller).statusCode().value()).isEqualTo(404);
 
         // Session ID issued under a different server secret
-        BoundedStreamableServerTransportProvider otherServer = newTransport(4L, 2L, "different-server-secret-value");
+        BoundedStreamableServerTransportProvider otherServer = newTransport(4L, "different-server-secret-value");
         otherServer.setSessionFactory(mockFactory());
-        otherServer.useLiveFamilies("fam-live"::equals);
+        fixture.liveFamilies(otherServer, "fam-live"::equals);
         String foreignId = initializeSession(otherServer, caller);
 
         assertThat(sendPost(transport, foreignId, NOTIFICATION, caller).statusCode().value()).isEqualTo(404);
@@ -168,9 +172,9 @@ class BoundedTransportSessionRecoveryTest {
         OAuthCallerAuthentication clientA = oauthAuth("oauth:shared-author", "client-a", "fam-a");
         OAuthCallerAuthentication clientB = oauthAuth("oauth:shared-author", "client-b", "fam-b");
 
-        BoundedStreamableServerTransportProvider beforeRestart = newTransport(4L, 2L, SHARED_SECRET);
+        BoundedStreamableServerTransportProvider beforeRestart = newTransport(4L, SHARED_SECRET);
         beforeRestart.setSessionFactory(mockFactory());
-        beforeRestart.useLiveFamilies(ignored -> true);
+        fixture.liveFamilies(beforeRestart, ignored -> true);
 
         String sessionA = initializeSession(beforeRestart, clientA);
 
@@ -178,9 +182,9 @@ class BoundedTransportSessionRecoveryTest {
         assertThat(sendPost(beforeRestart, sessionA, NOTIFICATION, clientB).statusCode().value()).isEqualTo(404);
 
         // Post-restart recovery attempt by clientB using clientA's session ID -> 404
-        BoundedStreamableServerTransportProvider afterRestart = newTransport(4L, 2L, SHARED_SECRET);
+        BoundedStreamableServerTransportProvider afterRestart = newTransport(4L, SHARED_SECRET);
         afterRestart.setSessionFactory(mockFactory());
-        afterRestart.useLiveFamilies(ignored -> true);
+        fixture.liveFamilies(afterRestart, ignored -> true);
         assertThat(sendPost(afterRestart, sessionA, NOTIFICATION, clientB).statusCode().value()).isEqualTo(404);
         assertThat(afterRestart.activeSessionCount()).isZero();
     }
@@ -190,14 +194,14 @@ class BoundedTransportSessionRecoveryTest {
     void revokedFamilyIsNotRecovered() throws Exception {
         OAuthCallerAuthentication caller = oauthAuth("oauth:eeee3333ffff", "client-r", "fam-revoked");
 
-        BoundedStreamableServerTransportProvider beforeRestart = newTransport(4L, 2L, SHARED_SECRET);
+        BoundedStreamableServerTransportProvider beforeRestart = newTransport(4L, SHARED_SECRET);
         beforeRestart.setSessionFactory(mockFactory());
-        beforeRestart.useLiveFamilies(ignored -> true);
+        fixture.liveFamilies(beforeRestart, ignored -> true);
         String issuedId = initializeSession(beforeRestart, caller);
 
-        BoundedStreamableServerTransportProvider afterRestart = newTransport(4L, 2L, SHARED_SECRET);
+        BoundedStreamableServerTransportProvider afterRestart = newTransport(4L, SHARED_SECRET);
         afterRestart.setSessionFactory(mockFactory());
-        afterRestart.useLiveFamilies("fam-live"::equals);
+        fixture.liveFamilies(afterRestart, "fam-live"::equals);
 
         assertThat(sendPost(afterRestart, issuedId, NOTIFICATION, caller).statusCode().value()).isEqualTo(404);
         assertThat(afterRestart.activeSessionCount()).isZero();
@@ -210,9 +214,9 @@ class BoundedTransportSessionRecoveryTest {
         OAuthCallerAuthentication other = oauthAuth("oauth:other", "client-other", "fam-other");
 
         // Global maxSessions=2, maxSessionsPerPrincipal=1
-        BoundedStreamableServerTransportProvider transport = newTransport(2L, 1L, SHARED_SECRET);
+        BoundedStreamableServerTransportProvider transport = newTransport(2L, SHARED_SECRET);
         transport.setSessionFactory(mockFactory());
-        transport.useLiveFamilies(ignored -> true);
+        fixture.liveFamilies(transport, ignored -> true);
 
         String greedySession1 = initializeSession(transport, greedy);
         String greedySession2 = initializeSession(transport, greedy);
@@ -231,13 +235,13 @@ class BoundedTransportSessionRecoveryTest {
     void concurrentRecoveryOfSameSessionIdIsDeduplicated() throws Exception {
         OAuthCallerAuthentication caller = oauthAuth("oauth:aaaa1111bbbb", "client-a", "fam-live");
 
-        BoundedStreamableServerTransportProvider beforeRestart = newTransport(1L, 1L, SHARED_SECRET);
+        BoundedStreamableServerTransportProvider beforeRestart = newTransport(1L, SHARED_SECRET);
         beforeRestart.setSessionFactory(mockFactory());
-        beforeRestart.useLiveFamilies("fam-live"::equals);
+        fixture.liveFamilies(beforeRestart, "fam-live"::equals);
         String issuedSessionId = initializeSession(beforeRestart, caller);
 
         // Tight capacity: maxSessions=1, maxSessionsPerPrincipal=1
-        BoundedStreamableServerTransportProvider afterRestart = newTransport(1L, 1L, SHARED_SECRET);
+        BoundedStreamableServerTransportProvider afterRestart = newTransport(1L, SHARED_SECRET);
         CountDownLatch enteredStartSession = new CountDownLatch(1);
         CountDownLatch releaseStartSession = new CountDownLatch(1);
         AtomicInteger startCalls = new AtomicInteger();
@@ -251,7 +255,7 @@ class BoundedTransportSessionRecoveryTest {
         });
         CountDownLatch allCheckedFamily = new CountDownLatch(3);
         afterRestart.setSessionFactory(slowFactory);
-        afterRestart.useLiveFamilies(fam -> {
+        fixture.liveFamilies(afterRestart, fam -> {
             allCheckedFamily.countDown();
             return "fam-live".equals(fam);
         });
@@ -291,12 +295,12 @@ class BoundedTransportSessionRecoveryTest {
     void concurrentRecoveryLeaderFailureReleasesReservationsAndWakesFollowers() throws Exception {
         OAuthCallerAuthentication caller = oauthAuth("oauth:aaaa1111bbbb", "client-a", "fam-live");
 
-        BoundedStreamableServerTransportProvider beforeRestart = newTransport(1L, 1L, SHARED_SECRET);
+        BoundedStreamableServerTransportProvider beforeRestart = newTransport(1L, SHARED_SECRET);
         beforeRestart.setSessionFactory(mockFactory());
-        beforeRestart.useLiveFamilies("fam-live"::equals);
+        fixture.liveFamilies(beforeRestart, "fam-live"::equals);
         String issuedSessionId = initializeSession(beforeRestart, caller);
 
-        BoundedStreamableServerTransportProvider afterRestart = newTransport(1L, 1L, SHARED_SECRET);
+        BoundedStreamableServerTransportProvider afterRestart = newTransport(1L, SHARED_SECRET);
         CountDownLatch enteredStartSession = new CountDownLatch(1);
         CountDownLatch releaseFailure = new CountDownLatch(1);
         AtomicBoolean shouldFail = new AtomicBoolean(true);
@@ -312,7 +316,7 @@ class BoundedTransportSessionRecoveryTest {
         });
         CountDownLatch bothCheckedFamily = new CountDownLatch(2);
         afterRestart.setSessionFactory(flakyFactory);
-        afterRestart.useLiveFamilies(fam -> {
+        fixture.liveFamilies(afterRestart, fam -> {
             bothCheckedFamily.countDown();
             return "fam-live".equals(fam);
         });
@@ -350,26 +354,26 @@ class BoundedTransportSessionRecoveryTest {
     void recoveryFailsClosedOnMissingFactoryLiveCheckExceptionOrShutdownRace() throws Exception {
         OAuthCallerAuthentication caller = oauthAuth("oauth:aaaa1111bbbb", "client-a", "fam-live");
 
-        BoundedStreamableServerTransportProvider issuer = newTransport(2L, 2L, SHARED_SECRET);
+        BoundedStreamableServerTransportProvider issuer = newTransport(2L, SHARED_SECRET);
         issuer.setSessionFactory(mockFactory());
-        issuer.useLiveFamilies("fam-live"::equals);
+        fixture.liveFamilies(issuer, "fam-live"::equals);
         String issuedId = initializeSession(issuer, caller);
 
         // 1. Missing sessionFactory -> 404
-        BoundedStreamableServerTransportProvider noFactory = newTransport(2L, 2L, SHARED_SECRET);
-        noFactory.useLiveFamilies("fam-live"::equals);
+        BoundedStreamableServerTransportProvider noFactory = newTransport(2L, SHARED_SECRET);
+        fixture.liveFamilies(noFactory, "fam-live"::equals);
         assertThat(sendPost(noFactory, issuedId, NOTIFICATION, caller).statusCode().value()).isEqualTo(404);
 
         // 2. liveFamilies predicate throws RuntimeException -> fails closed with 404
-        BoundedStreamableServerTransportProvider failingFamilyCheck = newTransport(2L, 2L, SHARED_SECRET);
+        BoundedStreamableServerTransportProvider failingFamilyCheck = newTransport(2L, SHARED_SECRET);
         failingFamilyCheck.setSessionFactory(mockFactory());
-        failingFamilyCheck.useLiveFamilies(fam -> {
+        fixture.liveFamilies(failingFamilyCheck, fam -> {
             throw new IllegalStateException("database unavailable");
         });
         assertThat(sendPost(failingFamilyCheck, issuedId, NOTIFICATION, caller).statusCode().value()).isEqualTo(404);
 
         // 3. Shutdown occurring while recovery startSession is in flight closes the duplicate recovered session
-        BoundedStreamableServerTransportProvider shuttingDownMidRecovery = newTransport(2L, 2L, SHARED_SECRET);
+        BoundedStreamableServerTransportProvider shuttingDownMidRecovery = newTransport(2L, SHARED_SECRET);
         CountDownLatch inStart = new CountDownLatch(1);
         CountDownLatch allowFinish = new CountDownLatch(1);
         McpStreamableServerSession orphanSession = mockSession("orphan-on-shutdown");
@@ -380,7 +384,7 @@ class BoundedTransportSessionRecoveryTest {
             return new McpStreamableServerSession.McpStreamableServerSessionInit(orphanSession, Mono.just(initResult()));
         });
         shuttingDownMidRecovery.setSessionFactory(midShutdownFactory);
-        shuttingDownMidRecovery.useLiveFamilies("fam-live"::equals);
+        fixture.liveFamilies(shuttingDownMidRecovery, "fam-live"::equals);
 
         ExecutorService pool = Executors.newSingleThreadExecutor();
         try {
@@ -407,9 +411,9 @@ class BoundedTransportSessionRecoveryTest {
         OAuthCallerAuthentication callerA = oauthAuth("oauth:aaaa1111bbbb", "client-a", "fam-a");
         OAuthCallerAuthentication callerB = oauthAuth("oauth:bbbb2222cccc", "client-b", "fam-b");
 
-        BoundedStreamableServerTransportProvider issuer = newTransport(6L, 4L, SHARED_SECRET);
+        BoundedStreamableServerTransportProvider issuer = newTransport(6L, SHARED_SECRET);
         issuer.setSessionFactory(mockFactory());
-        issuer.useLiveFamilies(ignored -> true);
+        fixture.liveFamilies(issuer, ignored -> true);
         String issuedA1 = initializeSession(issuer, callerA);
         String issuedA2 = initializeSession(issuer, callerA);
         String issuedA3 = initializeSession(issuer, callerA);
@@ -419,11 +423,11 @@ class BoundedTransportSessionRecoveryTest {
         Clock mutableClock = mutableClock(now);
 
         // Case 1: Per-principal eviction during recovery (maxSessions=4, maxSessionsPerPrincipal=2)
-        BoundedStreamableServerTransportProvider perPrincipalTarget = new BoundedStreamableServerTransportProvider(
-                mcpMapper, "/mcp", false, null, Duration.ofMinutes(5), 4L, 2L, SHARED_SECRET, mutableClock);
+        BoundedStreamableServerTransportProvider perPrincipalTarget = fixture.create("/mcp", false, null,
+                Duration.ofMinutes(5), 4L, SHARED_SECRET, mutableClock);
         transports.add(perPrincipalTarget);
         perPrincipalTarget.setSessionFactory(mockFactory());
-        perPrincipalTarget.useLiveFamilies(ignored -> true);
+        fixture.liveFamilies(perPrincipalTarget, ignored -> true);
 
         assertThat(sendPost(perPrincipalTarget, issuedA1, NOTIFICATION, callerA).statusCode().value()).isEqualTo(202);
         now.set(now.get().plusSeconds(10));
@@ -436,8 +440,8 @@ class BoundedTransportSessionRecoveryTest {
         assertThat(perPrincipalTarget.activeSessionCount()).isEqualTo(2);
 
         // Case 2: Global capacity eviction during recovery (maxSessions=1, maxSessionsPerPrincipal=1)
-        BoundedStreamableServerTransportProvider globalTarget = new BoundedStreamableServerTransportProvider(
-                mcpMapper, "/mcp", false, null, Duration.ofMinutes(5), 1L, 1L, SHARED_SECRET, mutableClock);
+        BoundedStreamableServerTransportProvider globalTarget = fixture.create("/mcp", false, null,
+                Duration.ofMinutes(5), 1L, SHARED_SECRET, mutableClock);
         transports.add(globalTarget);
         CountDownLatch inAccept = new CountDownLatch(1);
         CountDownLatch releaseAccept = new CountDownLatch(1);
@@ -456,7 +460,7 @@ class BoundedTransportSessionRecoveryTest {
         when(busyFactory.startSession(any())).thenReturn(
                 new McpStreamableServerSession.McpStreamableServerSessionInit(busySession, Mono.just(initResult())));
         globalTarget.setSessionFactory(busyFactory);
-        globalTarget.useLiveFamilies(ignored -> true);
+        fixture.liveFamilies(globalTarget, ignored -> true);
 
         // callerA recovers issuedA1 first
         assertThat(sendGet(globalTarget, issuedA1, callerA).statusCode().value()).isEqualTo(200);
@@ -488,31 +492,21 @@ class BoundedTransportSessionRecoveryTest {
     }
 
     @Test
-    @DisplayName("Constructor bounds, null secret ephemeral key, servlet getUserPrincipal fallback, OAuth init failure cleanup, and useOAuthTokens TTL selection")
+    @DisplayName("Session ID redaction, null secret ephemeral key, servlet getUserPrincipal fallback, OAuth init failure cleanup, and the family check with the existing-token lifetime of the OAuth policy, refused when OAuth is off")
     void constructorBoundsServletPrincipalFallbackAndOAuthTokenHook() throws Exception {
-        Duration idleTimeout = Duration.ofMinutes(5);
-        assertThatThrownBy(() -> new BoundedStreamableServerTransportProvider(
-                mcpMapper, "/mcp", false, null, idleTimeout, 4L, 0L, SHARED_SECRET, clock))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("maxSessionsPerPrincipal");
-        assertThatThrownBy(() -> new BoundedStreamableServerTransportProvider(
-                mcpMapper, "/mcp", false, null, idleTimeout, 2L, 3L, SHARED_SECRET, clock))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("maxSessionsPerPrincipal");
-
         assertThat(BoundedStreamableServerTransportProvider.redactSessionId(null)).isEqualTo("<empty>");
         assertThat(BoundedStreamableServerTransportProvider.redactSessionId("   ")).isEqualTo("<empty>");
 
         // Null secret creates ephemeral key per instance
         OAuthCallerAuthentication caller = oauthAuth("oauth:aaaa1111bbbb", "client-a", "fam-live");
-        BoundedStreamableServerTransportProvider nullSecret1 = newTransport(2L, 1L, null);
+        BoundedStreamableServerTransportProvider nullSecret1 = newTransport(2L, null);
         nullSecret1.setSessionFactory(mockFactory());
-        nullSecret1.useLiveFamilies("fam-live"::equals);
+        fixture.liveFamilies(nullSecret1, "fam-live"::equals);
         String issued = initializeSession(nullSecret1, caller);
 
-        BoundedStreamableServerTransportProvider nullSecret2 = newTransport(2L, 1L, null);
+        BoundedStreamableServerTransportProvider nullSecret2 = newTransport(2L, null);
         nullSecret2.setSessionFactory(mockFactory());
-        nullSecret2.useLiveFamilies("fam-live"::equals);
+        fixture.liveFamilies(nullSecret2, "fam-live"::equals);
         assertThat(sendPost(nullSecret2, issued, NOTIFICATION, caller).statusCode().value()).isEqualTo(404);
 
         // Servlet request.getUserPrincipal() fallback when SecurityContextHolder is empty
@@ -528,7 +522,7 @@ class BoundedTransportSessionRecoveryTest {
         assertThat(route.handle(sr).statusCode().value()).isEqualTo(202);
 
         // OAuth initialize failure cleans up pendingByPrincipal reservation
-        BoundedStreamableServerTransportProvider failingInit = newTransport(2L, 1L, SHARED_SECRET);
+        BoundedStreamableServerTransportProvider failingInit = newTransport(2L, SHARED_SECRET);
         McpStreamableServerSession.Factory brokenFactory = mock(McpStreamableServerSession.Factory.class);
         when(brokenFactory.startSession(any()))
                 .thenThrow(McpError.builder(McpSchema.ErrorCodes.INVALID_PARAMS).message("bad init").build())
@@ -539,7 +533,7 @@ class BoundedTransportSessionRecoveryTest {
         // Second attempt succeeds under maxSessionsPerPrincipal=1 because reservation was decremented
         assertThat(initializeSession(failingInit, caller)).isNotBlank();
 
-        // useOAuthTokens prefers OAuthEndpointPolicy.existingTokenRetentionWindow() when enabled, else properties TTL
+        // The family check of a recovery is isFamilyLive with OAuthEndpointPolicy.existingTokenRetentionWindow()
         LedgerMcpProperties props = new LedgerMcpProperties(
                 "0123456789abcdef", List.of("127.0.0.1"), List.of(), DataSize.ofMegabytes(1),
                 Duration.ofSeconds(5), Duration.ofMinutes(30), 100L, Duration.ofSeconds(30),
@@ -548,30 +542,43 @@ class BoundedTransportSessionRecoveryTest {
                         Duration.ofMinutes(15), Duration.ofDays(7)));
         OAuthTokenService tokenService = mock(OAuthTokenService.class);
         when(tokenService.isFamilyLive(any(), any())).thenReturn(true);
+        OAuthSettingService settingsOn = mock(OAuthSettingService.class);
+        when(settingsOn.resolveEffective(any())).thenReturn(new EffectiveSetting(OAuthOperationalState.ON, false, 100,
+                Duration.ofDays(7), List.of(), null, null));
+        OAuthEndpointPolicy enabledEndpointPolicy = new OAuthEndpointPolicy(props, providerOf(null),
+                mock(OAuthTokenPolicyService.class), clock, settingsOn);
 
-        OAuthTokenPolicyService tokenPolicySvc = mock(OAuthTokenPolicyService.class);
-        OAuthEndpointPolicy enabledEndpointPolicy = new OAuthEndpointPolicy(
-                props, providerOf(null), providerOf(tokenPolicySvc), providerOf(clock));
-
-        BoundedStreamableServerTransportProvider withPolicy = newTransport(2L, 1L, SHARED_SECRET);
+        BoundedStreamableServerTransportProvider withPolicy = transportWith(tokenService, enabledEndpointPolicy);
         withPolicy.setSessionFactory(mockFactory());
-        withPolicy.useOAuthTokens(tokenService, props, providerOf(enabledEndpointPolicy));
         String signedId = initializeSession(withPolicy, caller);
 
-        BoundedStreamableServerTransportProvider restartedWithPolicy = newTransport(2L, 1L, SHARED_SECRET);
+        BoundedStreamableServerTransportProvider restartedWithPolicy = transportWith(tokenService,
+                enabledEndpointPolicy);
         restartedWithPolicy.setSessionFactory(mockFactory());
-        restartedWithPolicy.useOAuthTokens(tokenService, props, providerOf(enabledEndpointPolicy));
         assertThat(sendPost(restartedWithPolicy, signedId, NOTIFICATION, caller).statusCode().value()).isEqualTo(202);
         verify(tokenService).isFamilyLive("fam-live", OAuthTokenPolicyService.MAX_ACCESS_TTL);
+        verifyNoMoreInteractions(tokenService);
 
-        // Fallback when endpointPolicy is disabled -> uses properties.oauth().accessTokenTtl() (15m)
-        OAuthEndpointPolicy disabledEndpointPolicy = mock(OAuthEndpointPolicy.class);
-        when(disabledEndpointPolicy.enabled()).thenReturn(false);
-        BoundedStreamableServerTransportProvider restartedFallback = newTransport(2L, 1L, SHARED_SECRET);
-        restartedFallback.setSessionFactory(mockFactory());
-        restartedFallback.useOAuthTokens(tokenService, props, providerOf(disabledEndpointPolicy));
-        assertThat(sendPost(restartedFallback, signedId, NOTIFICATION, caller).statusCode().value()).isEqualTo(202);
-        verify(tokenService).isFamilyLive("fam-live", Duration.ofMinutes(15));
+        // With OAuth off in the settings no family is live: the recovery is refused without asking the token service
+        OAuthEndpointPolicy disabledEndpointPolicy = new OAuthEndpointPolicy(new LedgerMcpProperties(
+                "0123456789abcdef", List.of("127.0.0.1"), List.of(), DataSize.ofMegabytes(1),
+                Duration.ofSeconds(5), Duration.ofMinutes(30), 100L, Duration.ofSeconds(30),
+                TestMcpProperties.oauthOff()), providerOf(null), mock(OAuthTokenPolicyService.class), clock, settingsOn);
+        BoundedStreamableServerTransportProvider restartedOff = transportWith(tokenService, disabledEndpointPolicy);
+        restartedOff.setSessionFactory(mockFactory());
+        assertThat(sendPost(restartedOff, signedId, NOTIFICATION, caller).statusCode().value()).isEqualTo(404);
+        verifyNoMoreInteractions(tokenService);
+    }
+
+    /** A transport for 2 sessions whose family check is the given token service and OAuth policy. */
+    private BoundedStreamableServerTransportProvider transportWith(OAuthTokenService tokenService,
+            OAuthEndpointPolicy endpointPolicy) {
+        BoundedStreamableServerTransportProvider instance = new BoundedStreamableServerTransportProvider(rawMapper,
+                TransportFixture.streamable("/mcp", false, null),
+                TransportFixture.settings(SHARED_SECRET, Duration.ofMinutes(5), 2L), clock, tokenService,
+                endpointPolicy);
+        transports.add(instance);
+        return instance;
     }
 
     @Test
@@ -579,9 +586,9 @@ class BoundedTransportSessionRecoveryTest {
     void rejectsNonCanonicalBase64UrlTagAliases() throws Exception {
         OAuthCallerAuthentication caller = oauthAuth("oauth:aaaa1111bbbb", "client-a", "fam-live");
 
-        BoundedStreamableServerTransportProvider beforeRestart = newTransport(4L, 2L, SHARED_SECRET);
+        BoundedStreamableServerTransportProvider beforeRestart = newTransport(4L, SHARED_SECRET);
         beforeRestart.setSessionFactory(mockFactory());
-        beforeRestart.useLiveFamilies("fam-live"::equals);
+        fixture.liveFamilies(beforeRestart, "fam-live"::equals);
         String issued = initializeSession(beforeRestart, caller);
 
         int dot = issued.lastIndexOf('.');
@@ -598,10 +605,10 @@ class BoundedTransportSessionRecoveryTest {
         assertThat(Base64.getUrlDecoder().decode(nonCanonicalTag))
                 .isEqualTo(Base64.getUrlDecoder().decode(tag));
 
-        BoundedStreamableServerTransportProvider afterRestart = newTransport(4L, 2L, SHARED_SECRET);
+        BoundedStreamableServerTransportProvider afterRestart = newTransport(4L, SHARED_SECRET);
         McpStreamableServerSession.Factory restartFactory = mockFactory();
         afterRestart.setSessionFactory(restartFactory);
-        afterRestart.useLiveFamilies("fam-live"::equals);
+        fixture.liveFamilies(afterRestart, "fam-live"::equals);
 
         ServerResponse response = sendPost(afterRestart, rawId + "." + nonCanonicalTag, NOTIFICATION, caller);
         assertThat(response.statusCode()).isEqualTo(HttpStatus.NOT_FOUND);
@@ -613,15 +620,15 @@ class BoundedTransportSessionRecoveryTest {
     void blankSecretUsesEphemeralRandomKeyAcrossRestarts() throws Exception {
         OAuthCallerAuthentication caller = oauthAuth("oauth:aaaa1111bbbb", "client-a", "fam-live");
 
-        BoundedStreamableServerTransportProvider first = newTransport(4L, 2L, "");
+        BoundedStreamableServerTransportProvider first = newTransport(4L, "");
         first.setSessionFactory(mockFactory());
-        first.useLiveFamilies("fam-live"::equals);
+        fixture.liveFamilies(first, "fam-live"::equals);
         String issued = initializeSession(first, caller);
 
-        BoundedStreamableServerTransportProvider second = newTransport(4L, 2L, "");
+        BoundedStreamableServerTransportProvider second = newTransport(4L, "");
         McpStreamableServerSession.Factory secondFactory = mockFactory();
         second.setSessionFactory(secondFactory);
-        second.useLiveFamilies("fam-live"::equals);
+        fixture.liveFamilies(second, "fam-live"::equals);
 
         ServerResponse response = sendPost(second, issued, NOTIFICATION, caller);
         assertThat(response.statusCode()).isEqualTo(HttpStatus.NOT_FOUND);
@@ -635,12 +642,12 @@ class BoundedTransportSessionRecoveryTest {
         AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-12-09T10:00:00Z"));
         Clock mutableClock = mutableClock(now);
 
-        BoundedStreamableServerTransportProvider transport = new BoundedStreamableServerTransportProvider(
-                mcpMapper, "/mcp", false, null, Duration.ofMinutes(5), 4L, 2L, SHARED_SECRET, mutableClock);
+        BoundedStreamableServerTransportProvider transport = fixture.create("/mcp", false, null,
+                Duration.ofMinutes(5), 4L, SHARED_SECRET, mutableClock);
         transports.add(transport);
         McpStreamableServerSession.Factory factory = mockFactory();
         transport.setSessionFactory(factory);
-        transport.useLiveFamilies("fam-live"::equals);
+        fixture.liveFamilies(transport, "fam-live"::equals);
 
         String issued = initializeSession(transport, caller);
         verify(factory, times(1)).startSession(any());
@@ -658,15 +665,15 @@ class BoundedTransportSessionRecoveryTest {
     void deleteDoesNotRecoverRestartedSession() throws Exception {
         OAuthCallerAuthentication caller = oauthAuth("oauth:aaaa1111bbbb", "client-a", "fam-live");
 
-        BoundedStreamableServerTransportProvider beforeRestart = newTransport(4L, 2L, SHARED_SECRET);
+        BoundedStreamableServerTransportProvider beforeRestart = newTransport(4L, SHARED_SECRET);
         beforeRestart.setSessionFactory(mockFactory());
-        beforeRestart.useLiveFamilies("fam-live"::equals);
+        fixture.liveFamilies(beforeRestart, "fam-live"::equals);
         String issued = initializeSession(beforeRestart, caller);
 
-        BoundedStreamableServerTransportProvider afterRestart = newTransport(4L, 2L, SHARED_SECRET);
+        BoundedStreamableServerTransportProvider afterRestart = newTransport(4L, SHARED_SECRET);
         McpStreamableServerSession.Factory restartFactory = mockFactory();
         afterRestart.setSessionFactory(restartFactory);
-        afterRestart.useLiveFamilies("fam-live"::equals);
+        fixture.liveFamilies(afterRestart, "fam-live"::equals);
 
         ServerResponse response = sendDelete(afterRestart, issued, caller);
         assertThat(response.statusCode()).isEqualTo(HttpStatus.NOT_FOUND);
@@ -680,8 +687,8 @@ class BoundedTransportSessionRecoveryTest {
         AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-12-09T10:00:00Z"));
         Clock mutableClock = mutableClock(now);
 
-        BoundedStreamableServerTransportProvider transport = new BoundedStreamableServerTransportProvider(
-                mcpMapper, "/mcp", false, null, Duration.ofMinutes(5), 4L, 2L, SHARED_SECRET, mutableClock);
+        BoundedStreamableServerTransportProvider transport = fixture.create("/mcp", false, null,
+                Duration.ofMinutes(5), 4L, SHARED_SECRET, mutableClock);
         transports.add(transport);
 
         String rawInternalId = "secret-session-token-1234567890abcdef";
@@ -695,7 +702,7 @@ class BoundedTransportSessionRecoveryTest {
         when(factory.startSession(any())).thenReturn(
                 new McpStreamableServerSession.McpStreamableServerSessionInit(session, Mono.just(initResult())));
         transport.setSessionFactory(factory);
-        transport.useLiveFamilies("fam-live"::equals);
+        fixture.liveFamilies(transport, "fam-live"::equals);
 
         Logger transportLogger = (Logger) LoggerFactory.getLogger(BoundedStreamableServerTransportProvider.class);
         Level previousLevel = transportLogger.getLevel();
@@ -753,7 +760,7 @@ class BoundedTransportSessionRecoveryTest {
         OAuthCallerAuthentication callerB = oauthAuth("oauth:bbbb2222cccc", "client-b", "fam-b");
 
         // 1. Two concurrent OAuth initialize calls for the same principal increment pendingByPrincipal to 2 and decrement cleanly
-        BoundedStreamableServerTransportProvider concurrentInit = newTransport(4L, 2L, SHARED_SECRET);
+        BoundedStreamableServerTransportProvider concurrentInit = newTransport(4L, SHARED_SECRET);
         CountDownLatch bothEntered = new CountDownLatch(2);
         CountDownLatch releaseInits = new CountDownLatch(1);
         AtomicInteger initSeq = new AtomicInteger();
@@ -766,7 +773,7 @@ class BoundedTransportSessionRecoveryTest {
                     mockSession("init-" + n), Mono.just(initResult()));
         });
         concurrentInit.setSessionFactory(barrierFactory);
-        concurrentInit.useLiveFamilies(ignored -> true);
+        fixture.liveFamilies(concurrentInit, ignored -> true);
 
         ExecutorService pool = Executors.newFixedThreadPool(2);
         String issuedA1;
@@ -787,11 +794,11 @@ class BoundedTransportSessionRecoveryTest {
         // 2. Non-monotonic lastActivity eviction alongside another principal's session:
         //    Touch issuedA1 later than issuedA2 while callerB also holds a session -> 3rd session for callerA evicts issuedA2
         AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-12-09T10:00:00Z"));
-        BoundedStreamableServerTransportProvider orderTarget = new BoundedStreamableServerTransportProvider(
-                mcpMapper, "/mcp", false, null, Duration.ofMinutes(5), 4L, 2L, SHARED_SECRET, mutableClock(now));
+        BoundedStreamableServerTransportProvider orderTarget = fixture.create("/mcp", false, null,
+                Duration.ofMinutes(5), 4L, SHARED_SECRET, mutableClock(now));
         transports.add(orderTarget);
         orderTarget.setSessionFactory(mockFactory());
-        orderTarget.useLiveFamilies(ignored -> true);
+        fixture.liveFamilies(orderTarget, ignored -> true);
 
         initializeSession(orderTarget, callerB);
         now.set(now.get().plusSeconds(5));
@@ -807,22 +814,22 @@ class BoundedTransportSessionRecoveryTest {
         assertThat(orderTarget.activeSessionCount()).isEqualTo(3);
 
         // 3. Shutdown occurring inside liveFamilies check before recovery acquires admissionLock returns 404
-        BoundedStreamableServerTransportProvider closeBeforeLock = newTransport(2L, 2L, SHARED_SECRET);
+        BoundedStreamableServerTransportProvider closeBeforeLock = newTransport(2L, SHARED_SECRET);
         closeBeforeLock.setSessionFactory(mockFactory());
-        closeBeforeLock.useLiveFamilies(fam -> {
+        fixture.liveFamilies(closeBeforeLock, fam -> {
             closeBeforeLock.closeGracefully().block();
             return true;
         });
         assertThat(sendPost(closeBeforeLock, issuedA1, NOTIFICATION, callerA).statusCode().value()).isEqualTo(404);
 
         // 4. Second request paused inside liveFamilies while first request finishes recovery reuses existing session
-        BoundedStreamableServerTransportProvider existingAfterLiveCheck = newTransport(2L, 2L, SHARED_SECRET);
+        BoundedStreamableServerTransportProvider existingAfterLiveCheck = newTransport(2L, SHARED_SECRET);
         McpStreamableServerSession.Factory singleFactory = mockFactory();
         existingAfterLiveCheck.setSessionFactory(singleFactory);
         CountDownLatch secondInLiveCheck = new CountDownLatch(1);
         CountDownLatch allowSecondToLock = new CountDownLatch(1);
         AtomicInteger liveChecks = new AtomicInteger();
-        existingAfterLiveCheck.useLiveFamilies(fam -> {
+        fixture.liveFamilies(existingAfterLiveCheck, fam -> {
             if (liveChecks.incrementAndGet() == 1) {
                 secondInLiveCheck.countDown();
                 try {
@@ -907,10 +914,10 @@ class BoundedTransportSessionRecoveryTest {
         };
     }
 
-    private BoundedStreamableServerTransportProvider newTransport(long maxSessions, long maxPerPrincipal,
-            String secret) {
-        BoundedStreamableServerTransportProvider instance = new BoundedStreamableServerTransportProvider(
-                mcpMapper, "/mcp", false, null, Duration.ofMinutes(5), maxSessions, maxPerPrincipal, secret, clock);
+    /** A transport for {@code maxSessions} sessions, half of them (at most 16) per principal. */
+    private BoundedStreamableServerTransportProvider newTransport(long maxSessions, String secret) {
+        BoundedStreamableServerTransportProvider instance = fixture.create("/mcp", false, null, Duration.ofMinutes(5),
+                maxSessions, secret, clock);
         transports.add(instance);
         return instance;
     }

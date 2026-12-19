@@ -23,7 +23,6 @@ import java.util.concurrent.locks.ReentrantLock;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.info.BuildProperties;
 import org.springframework.stereotype.Service;
@@ -66,13 +65,6 @@ public final class UpdateService {
     public record UpdateView(String currentVersion, int currentSchemaVersion, String repository,
             Availability availability, String latestVersion, String releaseUrl, int requiredSchemaVersion,
             boolean canApply, UpdateStatus queueStatus, String stagingErrorKey) {
-
-        public UpdateView(String currentVersion, int currentSchemaVersion, String repository,
-                Availability availability, String latestVersion, String releaseUrl, int requiredSchemaVersion,
-                boolean canApply, UpdateStatus queueStatus) {
-            this(currentVersion, currentSchemaVersion, repository, availability, latestVersion, releaseUrl,
-                    requiredSchemaVersion, canApply, queueStatus, "");
-        }
     }
 
     /** Lightweight JSON snapshot returned by {@code GET /updates/status} without querying GitHub. */
@@ -103,40 +95,25 @@ public final class UpdateService {
     private final AtomicReference<@Nullable CachedRelease> latestCache = new AtomicReference<>();
     private final AtomicReference<@Nullable StagingState> stagingState = new AtomicReference<>();
 
-    public UpdateService(LedgerAdminProperties properties, SchemaVersionSource schema, ReleaseClient releases,
-            ChecksumVerifier verifier, UpdateQueue queue, Clock clock) {
-        this(properties, schema, releases, verifier, queue, clock, properties.update().currentVersion(), Runnable::run);
-    }
-
-    public UpdateService(LedgerAdminProperties properties, SchemaVersionSource schema, ReleaseClient releases,
-            ChecksumVerifier verifier, UpdateQueue queue, Clock clock, Executor backgroundExecutor) {
-        this(properties, schema, releases, verifier, queue, clock, properties.update().currentVersion(), backgroundExecutor);
-    }
-
     /**
      * The service of the application, whose version is the one of the build (the configured version when the build
      * information names none). The staging runs on the task executor of Spring ({@code applicationTaskExecutor}: with
      * {@code spring.threads.virtual.enabled} a virtual thread per task), whose threads and shutdown Spring owns, as for the
      * other background work of the application.
      */
-    @Autowired
     public UpdateService(LedgerAdminProperties properties, SchemaVersionSource schema, ReleaseClient releases,
             ChecksumVerifier verifier, UpdateQueue queue, Clock clock, BuildProperties build,
             @Qualifier("applicationTaskExecutor") Executor backgroundExecutor) {
-        this(properties, schema, releases, verifier, queue, clock,
-                Objects.requireNonNullElse(build.getVersion(), properties.update().currentVersion()), backgroundExecutor);
-    }
-
-    private UpdateService(LedgerAdminProperties properties, SchemaVersionSource schema, ReleaseClient releases,
-            ChecksumVerifier verifier, UpdateQueue queue, Clock clock, String currentVersion, Executor backgroundExecutor) {
+        Objects.requireNonNull(properties, "properties");
+        Objects.requireNonNull(build, "build");
         this.config = properties.update();
-        this.currentVersion = currentVersion;
-        this.schema = schema;
-        this.releases = releases;
-        this.verifier = verifier;
-        this.queue = queue;
-        this.clock = clock;
-        this.backgroundExecutor = backgroundExecutor;
+        this.currentVersion = Objects.requireNonNullElse(build.getVersion(), config.currentVersion());
+        this.schema = Objects.requireNonNull(schema, "schema");
+        this.releases = Objects.requireNonNull(releases, "releases");
+        this.verifier = Objects.requireNonNull(verifier, "verifier");
+        this.queue = Objects.requireNonNull(queue, "queue");
+        this.clock = Objects.requireNonNull(clock, "clock");
+        this.backgroundExecutor = Objects.requireNonNull(backgroundExecutor, "backgroundExecutor");
     }
 
     /**

@@ -7,15 +7,27 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.net.Socket;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -46,6 +58,11 @@ import org.veridger.mcp.support.RawHttp.Reply;
 class SecurityHardeningTest {
 
     private static final Header BEARER = Header.bearer(McpTestSettings.TOKEN);
+    private static final Duration KEEP_ALIVE_DEADLINE = Duration.ofSeconds(10);
+    private static final String END = "\u0000end-of-stream";
+
+    private final HttpClient sse = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
+            .connectTimeout(Duration.ofSeconds(15)).build();
 
     @LocalServerPort
     private int port;
@@ -135,9 +152,23 @@ class SecurityHardeningTest {
             assertThat(rejected).isEqualTo(3);
             assertThat(transport.activeSessionCount()).isEqualTo(3);
 
-            // Wait deterministically for multiple keep-alive ticks: POST-only sessions without SSE streams must remain alive
-            long ticksBefore = transport.keepAliveTickCount();
-            assertThat(transport.awaitKeepAliveTicks(ticksBefore + 3, Duration.ofSeconds(5))).isTrue();
+            // The first session opens its listening stream three times. Each time the scheduler sends it a ping, which
+            // this client never answers, so the failed ping releases the stream: three rounds are three ticks, seen on
+            // the wire, and the two POST-only sessions without a stream must stay alive across them
+            assertThat(http.initialized(opened.get(0), BEARER).status()).isEqualTo(202);
+            for (int tick = 1; tick <= 3; tick++) {
+                BlockingQueue<String> lines = listen(opened.get(0));
+                long deadline = System.nanoTime() + KEEP_ALIVE_DEADLINE.toNanos();
+                boolean pinged = false;
+                String line;
+                do {
+                    line = lines.poll(deadline - System.nanoTime(), TimeUnit.NANOSECONDS);
+                    assertThat(line).as("tick %d: the listening stream ends after its ping", tick).isNotNull()
+                            .doesNotStartWith("failure:");
+                    pinged |= line.startsWith("data:") && line.contains("\"method\":\"ping\"");
+                } while (!END.equals(line));
+                assertThat(pinged).as("tick %d: a keep-alive ping came before the stream was released", tick).isTrue();
+            }
             for (String session : opened) {
                 assertThat(http.listTools(session, BEARER).status()).isEqualTo(200);
             }
@@ -162,6 +193,33 @@ class SecurityHardeningTest {
                 + "\r\nCookie: ambient=1\r\nContent-Type: application/json\r\nContent-Length: "
                 + body.length() + "\r\nConnection: close\r\n\r\n" + body);
         assertThat(cookiePost).startsWith("HTTP/1.1 403 ");
+    }
+
+    /**
+     * The lines of the listening SSE stream of the session, read on their own thread; {@link #END} after the last. The
+     * stream ends when the session is deleted or its stream released.
+     */
+    private BlockingQueue<String> listen(String sessionId) {
+        BlockingQueue<String> lines = new LinkedBlockingQueue<>();
+        CompletableFuture<HttpResponse<Stream<String>>> response = sse.sendAsync(
+                HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/mcp"))
+                        .header("Accept", "text/event-stream")
+                        .header("Authorization", "Bearer " + McpTestSettings.TOKEN)
+                        .header("mcp-session-id", sessionId)
+                        .GET().build(), HttpResponse.BodyHandlers.ofLines());
+        Thread.ofVirtual().start(() -> {
+            try (Stream<String> body = response.get(KEEP_ALIVE_DEADLINE.toSeconds(), TimeUnit.SECONDS).body()) {
+                body.forEach(lines::add);
+            } catch (InterruptedException failure) {
+                Thread.currentThread().interrupt();
+                lines.add("failure: " + failure);
+            } catch (ExecutionException | TimeoutException | UncheckedIOException failure) {
+                lines.add("failure: " + failure);
+            } finally {
+                lines.add(END);
+            }
+        });
+        return lines;
     }
 
     private String sendRawHttp(String request) throws IOException {

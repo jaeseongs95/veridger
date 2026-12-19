@@ -11,10 +11,13 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
@@ -115,11 +118,21 @@ class SessionEvictionTest {
         assertThat(after.status()).as("idle MCP session must be evicted and return 404").isEqualTo(404);
     }
 
+    /** The settings that binding a {@code ledger.mcp} section with only the token gives: every other value its default. */
+    private static LedgerMcpProperties boundDefaults() {
+        return new Binder(new MapConfigurationPropertySource(Map.of("ledger.mcp.token", "test-token-0123456789")))
+                .bind("ledger.mcp", LedgerMcpProperties.class).get();
+    }
+
+    /** The OAuth section that binding no OAuth setting gives: OAuth off. */
+    private static LedgerMcpProperties.OAuth oauthOff() {
+        return boundDefaults().oauth();
+    }
+
     @Test
     @DisplayName("PERF-MCP-02: LedgerMcpProperties defaults bound sessions, idle timeout, and keep-alive interval (with 0s opt-out)")
     void defaultsAndValidationHold() {
-        LedgerMcpProperties defaults = new LedgerMcpProperties("test-token-0123456789", List.of("127.0.0.1"),
-                List.of(), DataSize.ofMegabytes(1), Duration.ofSeconds(5));
+        LedgerMcpProperties defaults = boundDefaults();
 
         assertThat(defaults.sessionIdleTimeout()).isEqualTo(Duration.ofMinutes(30));
         assertThat(defaults.maxSessions()).isEqualTo(1000L);
@@ -131,19 +144,20 @@ class SessionEvictionTest {
 
         LedgerMcpProperties disabledKeepAlive = new LedgerMcpProperties("test-token-0123456789", List.of("127.0.0.1"),
                 List.of(), DataSize.ofMegabytes(1), Duration.ofSeconds(5), Duration.ofMinutes(30), 1000L,
-                Duration.ZERO);
+                Duration.ZERO, oauthOff());
         assertThat(disabledKeepAlive.isKeepAliveIntervalUsable()).isTrue();
         assertThat(disabledKeepAlive.isSessionIdleTimeoutLongerThanKeepAlive()).isTrue();
 
         LedgerMcpProperties bad = new LedgerMcpProperties("test-token-0123456789", List.of("127.0.0.1"),
-                List.of(), DataSize.ofMegabytes(1), Duration.ofSeconds(5), Duration.ZERO, 0L, Duration.ofSeconds(-1));
+                List.of(), DataSize.ofMegabytes(1), Duration.ofSeconds(5), Duration.ZERO, 0L, Duration.ofSeconds(-1),
+                oauthOff());
         assertThat(bad.isSessionIdleTimeoutUsable()).isFalse();
         assertThat(bad.isMaxSessionsUsable()).isFalse();
         assertThat(bad.isKeepAliveIntervalUsable()).isFalse();
 
         LedgerMcpProperties inverted = new LedgerMcpProperties("test-token-0123456789", List.of("127.0.0.1"),
                 List.of(), DataSize.ofMegabytes(1), Duration.ofSeconds(5), Duration.ofSeconds(10), 100L,
-                Duration.ofSeconds(10));
+                Duration.ofSeconds(10), oauthOff());
         assertThat(inverted.isSessionIdleTimeoutLongerThanKeepAlive()).isFalse();
     }
 
@@ -172,15 +186,14 @@ class SessionEvictionTest {
     @Test
     @DisplayName("PERF-MCP-04: McpTransportConfiguration validates Spring AI keep-alive overrides and supports 0s opt-out")
     void resolveKeepAliveValidatesOverridesAndSupportsDisable() {
-        LedgerMcpProperties defaults = new LedgerMcpProperties("test-token-0123456789", List.of("127.0.0.1"),
-                List.of(), DataSize.ofMegabytes(1), Duration.ofSeconds(5));
+        LedgerMcpProperties defaults = boundDefaults();
         assertThat(McpTransportConfiguration.resolveKeepAlive(null, defaults)).isEqualTo(Duration.ofSeconds(30));
         assertThat(McpTransportConfiguration.resolveKeepAlive(Duration.ofSeconds(15), defaults))
                 .isEqualTo(Duration.ofSeconds(15));
 
         LedgerMcpProperties disabled = new LedgerMcpProperties("test-token-0123456789", List.of("127.0.0.1"),
                 List.of(), DataSize.ofMegabytes(1), Duration.ofSeconds(5), Duration.ofMinutes(30), 1000L,
-                Duration.ZERO);
+                Duration.ZERO, oauthOff());
         assertThat(McpTransportConfiguration.resolveKeepAlive(null, disabled)).isNull();
 
         assertThatThrownBy(() -> McpTransportConfiguration.resolveKeepAlive(Duration.ZERO, defaults))

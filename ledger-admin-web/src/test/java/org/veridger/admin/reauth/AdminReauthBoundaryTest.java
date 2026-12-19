@@ -96,7 +96,7 @@ class AdminReauthBoundaryTest {
                 SignInMethod.TOKEN,
                 new LedgerAdminProperties.Passkey("localhost", List.of("http://localhost:8081"), "Veridger"),
                 new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", "https://api.github.com",
-                        List.of("github.com"), Path.of("/etc/veridger/update"), Duration.ofSeconds(10), "16.0.0"));
+                        List.of("github.com"), Path.of("/etc/veridger/update"), Duration.ofSeconds(10), "16.0.0", null));
     }
 
     private static LoginAttempts freshAttempts() {

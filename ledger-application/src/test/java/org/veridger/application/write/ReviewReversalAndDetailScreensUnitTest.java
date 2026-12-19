@@ -34,7 +34,6 @@ import org.veridger.application.read.DetailService.TaskDetail;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.HistoryQueryRepository.TransitionMeta;
-import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.IssueCaseRepository;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.model.Deliverable;
@@ -66,11 +65,12 @@ class ReviewReversalAndDetailScreensUnitTest {
     @Test
     @DisplayName("ReviewReversals fast path uses lightweight queries and batched child checks without loading full blobs")
     void reviewReversalsFastPathAndFallback() {
-        HistoryRepository history = mock(HistoryRepository.class);
         DeliverableRepository deliverables = mock(DeliverableRepository.class);
         IssueCaseRepository cases = mock(IssueCaseRepository.class);
         HistoryQueryRepository historyQueries = mock(HistoryQueryRepository.class);
-        ReviewReversals fast = new ReviewReversals(history, deliverables, cases, historyQueries);
+        assertThatThrownBy(() -> new ReviewReversals(deliverables, cases, null))
+                .isInstanceOf(NullPointerException.class).hasMessage("historyQueries");
+        ReviewReversals fast = new ReviewReversals(deliverables, cases, historyQueries);
 
         String issueId = "PRJ-I-0001";
         // Missing transition -> empty
@@ -124,7 +124,6 @@ class ReviewReversalAndDetailScreensUnitTest {
         when(historyQueries.hasChildNonReviewerChangeAfter(HistoryEntity.ISSUE_CASE, issueId, List.of(issueId + "|7"),
                 10L, REVIEWER_LOGIN)).thenReturn(false);
         assertThat(fast.standingReturn(HistoryEntity.ISSUE, issueId, IssueStatus.OPEN)).contains("RESOLVED");
-        verify(history, never()).findByEntityAndEntityIdOrderById(any(), anyString());
 
         // Spec and Task with empty deliverables -> standing return without child history query; Criterion -> default false
         String specId = "PRJ-S-0001";
@@ -143,19 +142,20 @@ class ReviewReversalAndDetailScreensUnitTest {
         when(deliverables.findByTargetEntityAndTargetIdOrderById(DeliverableTarget.TASK, taskId)).thenReturn(List.of());
         assertThat(fast.standingReturn(HistoryEntity.TASK, taskId, TaskState.ACTIVE)).contains("COMPLETED");
 
-        // Legacy 3-arg constructor (historyQueries == null) falls back to HistoryRepository
-        ReviewReversals legacy = new ReviewReversals(history, deliverables, cases);
+        // with the history of the record already read: the return stands while no child changed after it
         HistoryEntry returnRow = new HistoryEntry(10L, T1, AuthorId.OWNER, REVIEWER_LOGIN, ActorAssurance.DECLARED,
                 HistoryEntity.ISSUE, issueId, HistoryOp.TRANSITION, "RESOLVED", "OPEN", null, null,
                 "valid reason for return", null, null, null, OperationKey.parse("op-1"), null, null, null, "p1");
-        when(history.findByEntityAndEntityIdOrderById(HistoryEntity.ISSUE, issueId)).thenReturn(List.of(returnRow));
         when(deliverables.findByTargetEntityAndTargetIdOrderById(DeliverableTarget.ISSUE, issueId))
                 .thenReturn(List.of(d1));
-        when(history.findByEntityAndEntityIdOrderById(HistoryEntity.DELIVERABLE, delivKeys.getFirst()))
-                .thenReturn(List.of());
         when(cases.findByIssueIdOrderById(IssueId.of(issueId))).thenReturn(List.of(c1));
-        when(history.findByEntityAndEntityIdOrderById(HistoryEntity.ISSUE_CASE, issueId + "|7")).thenReturn(List.of());
-        assertThat(legacy.standingReturn(HistoryEntity.ISSUE, issueId, IssueStatus.OPEN)).contains("RESOLVED");
+        when(historyQueries.hasChildNonReviewerChangeAfter(HistoryEntity.ISSUE_CASE, issueId, List.of(issueId + "|7"), 10L,
+                REVIEWER_LOGIN)).thenReturn(false);
+        assertThat(fast.standingReturn(HistoryEntity.ISSUE, issueId, IssueStatus.OPEN, List.of(returnRow)))
+                .contains("RESOLVED");
+        when(historyQueries.hasChildNonReviewerChangeAfter(HistoryEntity.ISSUE_CASE, issueId, List.of(issueId + "|7"), 10L,
+                REVIEWER_LOGIN)).thenReturn(true);
+        assertThat(fast.standingReturn(HistoryEntity.ISSUE, issueId, IssueStatus.OPEN, List.of(returnRow))).isEmpty();
     }
 
     @Test

@@ -8,6 +8,7 @@ import jakarta.validation.constraints.NotNull;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.ConstructorBinding;
 import org.springframework.boot.context.properties.bind.DefaultValue;
@@ -43,10 +44,6 @@ public record LedgerMcpProperties(String token,
         @DefaultValue("30s") @NotNull Duration keepAliveInterval,
         @DefaultValue OAuth oauth) {
 
-    public static final Duration DEFAULT_SESSION_IDLE_TIMEOUT = Duration.ofMinutes(30);
-    public static final long DEFAULT_MAX_SESSIONS = 1000L;
-    public static final Duration DEFAULT_KEEP_ALIVE_INTERVAL = Duration.ofSeconds(30);
-
     /**
      * Standard OAuth 2.1 settings ({@code ledger.mcp.oauth.*}).
      *
@@ -79,31 +76,13 @@ public record LedgerMcpProperties(String token,
         public static final int DEFAULT_DCR_MAX_CLIENTS = 100;
         /** The highest {@code ledger.mcp.oauth.dcr-max-clients}: the clients are listed in full on the owner's screens. */
         public static final int MAX_DCR_CLIENTS = 10_000;
-
-        public static OAuth disabled() {
-            return new OAuth(false, null, null, null, false, DEFAULT_DCR_MAX_CLIENTS, Duration.ofMinutes(15),
-                    Duration.ofDays(30), Duration.ofMinutes(15), Duration.ofDays(7));
-        }
     }
 
     @ConstructorBinding
     public LedgerMcpProperties {
         allowedHosts = List.copyOf(allowedHosts);
         allowedOrigins = List.copyOf(allowedOrigins);
-        oauth = oauth == null ? OAuth.disabled() : oauth;
-    }
-
-    public LedgerMcpProperties(String token, List<String> allowedHosts, List<String> allowedOrigins,
-            DataSize maxRequestSize, Duration codePollInterval) {
-        this(token, allowedHosts, allowedOrigins, maxRequestSize, codePollInterval, DEFAULT_SESSION_IDLE_TIMEOUT,
-                DEFAULT_MAX_SESSIONS, DEFAULT_KEEP_ALIVE_INTERVAL, OAuth.disabled());
-    }
-
-    public LedgerMcpProperties(String token, List<String> allowedHosts, List<String> allowedOrigins,
-            DataSize maxRequestSize, Duration codePollInterval, Duration sessionIdleTimeout, long maxSessions,
-            Duration keepAliveInterval) {
-        this(token, allowedHosts, allowedOrigins, maxRequestSize, codePollInterval, sessionIdleTimeout, maxSessions,
-                keepAliveInterval, OAuth.disabled());
+        oauth = Objects.requireNonNull(oauth, "oauth");
     }
 
     /** The maximum request size must be at least 1 byte and fit in an in-memory buffer check ({@code maxBytes + 1}). */

@@ -58,7 +58,7 @@ class GitHubReleaseAndQueueUnitTest {
                 SignInMethod.TOKEN,
                 new LedgerAdminProperties.Passkey(null, List.of(), "Ledger admin"),
                 new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", apiBaseUrl,
-                        List.of("127.0.0.1", "localhost"), updateDir, Duration.ofSeconds(5), "4.3.0"));
+                        List.of("127.0.0.1", "localhost"), updateDir, Duration.ofSeconds(5), "4.3.0", null));
     }
 
     @Test

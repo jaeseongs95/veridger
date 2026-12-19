@@ -76,7 +76,7 @@ class PasskeyEndpointGateTest {
                 new LedgerAdminProperties.Oidc(null, null), new LedgerAdminProperties.Mcp(null, Duration.ofSeconds(2)),
                 SignInMethod.PASSKEY, new LedgerAdminProperties.Passkey(null, List.of(), "Ledger admin"),
                 new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", "https://api.github.com",
-                        List.of("github.com"), Path.of("/tmp/update"), Duration.ofSeconds(10), "4.3.1"));
+                        List.of("github.com"), Path.of("/tmp/update"), Duration.ofSeconds(10), "4.3.1", null));
     }
 
     private static MockHttpServletRequest post(String path) {

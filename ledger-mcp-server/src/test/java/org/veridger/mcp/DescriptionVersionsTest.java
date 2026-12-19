@@ -3,10 +3,12 @@
 package org.veridger.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
+import java.util.Locale;
 import java.util.PropertyResourceBundle;
 import java.util.ResourceBundle;
 import org.junit.jupiter.api.DisplayName;
@@ -14,6 +16,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerProperties;
+import org.springframework.context.support.MessageSourceAccessor;
+import org.springframework.context.support.StaticMessageSource;
 import org.veridger.mcp.catalog.DescriptionVersions;
 import org.veridger.mcp.support.ToolNames;
 
@@ -38,7 +42,19 @@ class DescriptionVersionsTest {
     private static DescriptionVersions versionsOf(String serverVersion) {
         McpServerProperties server = new McpServerProperties();
         server.setVersion(serverVersion);
-        return new DescriptionVersions(server);
+        return new DescriptionVersions(server, new MessageSourceAccessor(new StaticMessageSource(), Locale.ENGLISH));
+    }
+
+    @Test
+    @DisplayName("the marker refuses a missing server settings or message bundle instead of stamping without them")
+    void refusesAMissingCollaborator() {
+        McpServerProperties server = new McpServerProperties();
+        MessageSourceAccessor messages = new MessageSourceAccessor(new StaticMessageSource(), Locale.ENGLISH);
+
+        assertThatThrownBy(() -> new DescriptionVersions(null, messages))
+                .isInstanceOf(NullPointerException.class).hasMessage("server");
+        assertThatThrownBy(() -> new DescriptionVersions(server, null))
+                .isInstanceOf(NullPointerException.class).hasMessage("messages");
     }
 
     @Test

@@ -2,6 +2,9 @@
 
 package org.veridger.application.oauth;
 
+import org.veridger.database.repository.OAuthSettingRepository;
+import org.veridger.database.repository.OAuthTokenRepository;
+import org.veridger.database.repository.OwnerAuditQueryRepository;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -46,7 +49,7 @@ class OAuthManualRequestTest {
     private final OAuthClientRepository clients = mock(OAuthClientRepository.class);
     private final LedgerJson json = mock(LedgerJson.class);
     private final OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
-    private final OAuthAdminService service = new OAuthAdminService(clients, null, json, audit, Clock.systemUTC());
+    private final OAuthAdminService service = new OAuthAdminService(clients, mock(OAuthTokenRepository.class), json, audit, Clock.systemUTC(), mock(OAuthSettingRepository.class), mock(OwnerAuditQueryRepository.class));
 
     private void refused(ManualClientCommand command, String path, ValidationReason reason) {
         assertThatThrownBy(() -> service.registerManualClient(command, OWNER))

@@ -35,6 +35,7 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.server.resource.authentication.BearerTokenAuthenticationToken;
 import org.springframework.util.unit.DataSize;
+import org.veridger.mcp.support.TestMcpProperties;
 
 /** MCC-015 and MCC-027, the parts that need no server: the comparison of the token and what prints it. */
 @Isolated("captures System.out and System.err of the JVM")
@@ -44,7 +45,7 @@ class TokenSecrecyTest {
     private static final String TOKEN = McpTestSettings.TOKEN;
 
     private static LedgerMcpProperties properties() {
-        return new LedgerMcpProperties(TOKEN, List.of("localhost"), List.of(), DataSize.ofKilobytes(1),
+        return TestMcpProperties.of(TOKEN, List.of("localhost"), List.of(), DataSize.ofKilobytes(1),
                 Duration.ofSeconds(1));
     }
 

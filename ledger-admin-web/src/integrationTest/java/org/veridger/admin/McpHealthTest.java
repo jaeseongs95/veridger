@@ -63,7 +63,7 @@ class McpHealthTest {
                 new LedgerAdminProperties.Lockout(Duration.ofSeconds(60), 50, Duration.ofSeconds(1)),
                 new LedgerAdminProperties.Oidc(null, null), new LedgerAdminProperties.Mcp(url, timeout), null,
                 new LedgerAdminProperties.Passkey(null, List.of(), "Ledger admin"), new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", "https://api.github.com", List.of("github.com"),
-                Path.of("update"), Duration.ofSeconds(10), "0.0.0"));
+                Path.of("update"), Duration.ofSeconds(10), "0.0.0", null));
     }
 
     private record Expected(Mode mode, McpStatus.State state, McpStatus.Reason reason, String text) {

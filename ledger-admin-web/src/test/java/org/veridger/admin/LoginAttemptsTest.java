@@ -42,7 +42,7 @@ class LoginAttemptsTest {
                 new LedgerAdminProperties.Lockout(WINDOW, BUDGET, DELAY), new LedgerAdminProperties.Oidc(null, null),
                 new LedgerAdminProperties.Mcp(null, Duration.ofSeconds(2)), null,
                 new LedgerAdminProperties.Passkey(null, List.of(), "Ledger admin"), new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", "https://api.github.com", List.of("github.com"),
-                Path.of("update"), Duration.ofSeconds(10), "0.0.0")), ticker);
+                Path.of("update"), Duration.ofSeconds(10), "0.0.0", null)), ticker);
     }
 
     private static List<Duration> admitted(LoginAttempts attempts, int times) {

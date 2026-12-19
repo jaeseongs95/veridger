@@ -13,7 +13,6 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.spec.HttpHeaders;
 import io.modelcontextprotocol.spec.McpError;
 import io.modelcontextprotocol.spec.McpSchema;
@@ -69,7 +68,7 @@ class BoundedTransportMissedChangeTest {
     private static final Duration DEADLINE = Duration.ofSeconds(10);
 
     private final JsonMapper rawMapper = JsonMapper.builder().build();
-    private final JacksonMcpJsonMapper mcpMapper = new JacksonMcpJsonMapper(rawMapper);
+    private final TransportFixture fixture = new TransportFixture(rawMapper);
     private final ServerResponse.Context sseContext = () -> List.of(new JacksonJsonHttpMessageConverter(rawMapper));
 
     private BoundedStreamableServerTransportProvider transport;
@@ -85,7 +84,7 @@ class BoundedTransportMissedChangeTest {
     }
 
     private void start(McpStreamableServerSession... sessions) {
-        transport = new BoundedStreamableServerTransportProvider(mcpMapper, "/mcp", false, null,
+        transport = fixture.create("/mcp", false, null,
                 Duration.ofSeconds(30), 4L, CLOCK);
         Queue<McpStreamableServerSession> queue = new ArrayDeque<>(List.of(sessions));
         transport.setSessionFactory(initRequest -> new McpStreamableServerSession.McpStreamableServerSessionInit(
@@ -192,7 +191,7 @@ class BoundedTransportMissedChangeTest {
     void aChangeForARevokedStreamIsKeptForTheNextOne() throws Exception {
         McpStreamableServerSession session = session("s-revoked");
         start(session);
-        transport.useLiveFamilies("fam-live"::equals);
+        fixture.liveFamilies(transport, "fam-live"::equals);
         actAs("fam-gone");
         initialize(1);
         openListening(session);

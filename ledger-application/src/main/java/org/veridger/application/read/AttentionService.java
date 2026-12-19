@@ -24,7 +24,6 @@ import org.veridger.domain.value.PageCursor;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TextRule;
 import org.veridger.domain.value.Tokens;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -70,21 +69,12 @@ public class AttentionService {
     private final EntityLookupRepository entityLookup;
     private final MilestoneRepository milestones;
 
-    public AttentionService(AttentionQueryRepository attention, Cursors cursors) {
-        this(attention, cursors, null, null);
-    }
-
-    public AttentionService(AttentionQueryRepository attention, Cursors cursors, EntityLookupRepository entityLookup) {
-        this(attention, cursors, entityLookup, null);
-    }
-
-    @Autowired
     public AttentionService(AttentionQueryRepository attention, Cursors cursors, EntityLookupRepository entityLookup,
             MilestoneRepository milestones) {
-        this.attention = attention;
-        this.cursors = cursors;
-        this.entityLookup = entityLookup;
-        this.milestones = milestones;
+        this.attention = Objects.requireNonNull(attention, "attention");
+        this.cursors = Objects.requireNonNull(cursors, "cursors");
+        this.entityLookup = Objects.requireNonNull(entityLookup, "entityLookup");
+        this.milestones = Objects.requireNonNull(milestones, "milestones");
     }
 
     public Page<Item> attention(AttentionQuery q) {
@@ -107,8 +97,7 @@ public class AttentionService {
         var decoded = cursors.decode(q.cursor(), PageCursor.Kind.ATTENTION, criteria)
                 .map(position -> new AttentionQueryRepository.Position(
                         Tokens.parseName("cursor", position.sortKey(), AttentionKind.values()), position.id()));
-        String milestoneId = milestones == null ? null
-                : MilestoneFilters.resolve(milestones, project, q.milestoneId(), q.milestone());
+        String milestoneId = MilestoneFilters.resolve(milestones, project, q.milestoneId(), q.milestone());
         var page = decoded.map(after -> attention.page(project, kind, milestoneId, maxRows, after, allowedProjects))
                 .orElseGet(() -> attention.page(project, kind, milestoneId, maxRows, null, allowedProjects));
         return cursors.page(page, PageCursor.Kind.ATTENTION, criteria,
@@ -192,7 +181,7 @@ public class AttentionService {
     }
 
     private String resolveMilestoneId(ProjectId project, String milestone) {
-        if (milestone == null || project == null || milestones == null) {
+        if (milestone == null || project == null) {
             return null;
         }
         var found = milestones.find(project.value(), milestone);
@@ -216,9 +205,6 @@ public class AttentionService {
     public List<HydratedItem> hydrate(List<Item> items) {
         if (items == null || items.isEmpty()) {
             return List.of();
-        }
-        if (entityLookup == null) {
-            return items.stream().map(AttentionService::bare).toList();
         }
         Set<String> issueIds = new LinkedHashSet<>();
         Set<String> specIds = new LinkedHashSet<>();

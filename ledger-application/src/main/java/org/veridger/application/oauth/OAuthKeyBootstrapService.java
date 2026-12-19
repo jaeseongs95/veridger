@@ -10,7 +10,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.oauth.OAuthKeyStore.LoadedKey;
@@ -38,23 +37,18 @@ public class OAuthKeyBootstrapService {
     private final IdAllocator ids;
     private final Clock clock;
 
-    public OAuthKeyBootstrapService(OAuthSigningKeyRepository signingKeys, IdAllocator ids, Clock clock) {
-        this(signingKeys, null, ids, clock);
-    }
-
-    @Autowired
     public OAuthKeyBootstrapService(OAuthSigningKeyRepository signingKeys, OAuthKeyRequestRepository keyRequests,
             IdAllocator ids, Clock clock) {
-        this.signingKeys = signingKeys;
-        this.keyRequests = keyRequests;
-        this.ids = ids;
-        this.clock = clock;
+        this.signingKeys = Objects.requireNonNull(signingKeys, "signingKeys");
+        this.keyRequests = Objects.requireNonNull(keyRequests, "keyRequests");
+        this.ids = Objects.requireNonNull(ids, "ids");
+        this.clock = Objects.requireNonNull(clock, "clock");
     }
 
     /** Whether at least one unfulfilled owner key-rotation request is queued. */
     @Transactional(readOnly = true)
     public boolean hasPendingRotationRequest() {
-        return keyRequests != null && !keyRequests.findPending().isEmpty();
+        return !keyRequests.findPending().isEmpty();
     }
 
     /**
@@ -139,7 +133,7 @@ public class OAuthKeyBootstrapService {
             throw new InfrastructureException(InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE,
                     List.of("oauth signing keys on disk are all retired"));
         }
-        if (forcingRotation && keyRequests != null) {
+        if (forcingRotation) {
             keyRequests.fulfillAllPending(now, chosenActive.keyId());
         }
         return chosenActive;

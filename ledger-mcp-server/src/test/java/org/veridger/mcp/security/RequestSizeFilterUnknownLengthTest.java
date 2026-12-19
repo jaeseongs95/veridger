@@ -25,6 +25,7 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.util.unit.DataSize;
 import org.springframework.web.servlet.HandlerExceptionResolver;
+import org.veridger.mcp.support.TestMcpProperties;
 
 /**
  * RequestSizeFilter enforces maxRequestSize on unknown-length bodies even without Transfer-Encoding (e.g. HTTP/2).
@@ -34,7 +35,7 @@ class RequestSizeFilterUnknownLengthTest {
     @Test
     @DisplayName("unknown Content-Length without Transfer-Encoding exceeding maxBytes is refused with RequestTooLargeException")
     void unknownLengthWithoutTransferEncodingRefused() throws Exception {
-        LedgerMcpProperties props = new LedgerMcpProperties("0123456789abcdef", List.of("127.0.0.1"), List.of(),
+        LedgerMcpProperties props = TestMcpProperties.of("0123456789abcdef", List.of("127.0.0.1"), List.of(),
                 DataSize.ofBytes(16), Duration.ofSeconds(5));
         AtomicReference<Exception> resolved = new AtomicReference<>();
         HandlerExceptionResolver resolver = (req, res, handler, ex) -> {
@@ -61,7 +62,7 @@ class RequestSizeFilterUnknownLengthTest {
     @Test
     @DisplayName("RequestSizeFilter scales default 1 MiB ceiling when attachment manifest limit exceeds 1024 KiB")
     void scalesDefaultLimitForLargeManifestPolicy() throws Exception {
-        LedgerMcpProperties props = new LedgerMcpProperties("0123456789abcdef", List.of("127.0.0.1"), List.of(),
+        LedgerMcpProperties props = TestMcpProperties.of("0123456789abcdef", List.of("127.0.0.1"), List.of(),
                 DataSize.ofMegabytes(1), Duration.ofSeconds(5));
         AtomicReference<Exception> resolved = new AtomicReference<>();
         HandlerExceptionResolver resolver = (req, res, handler, ex) -> {
@@ -99,9 +100,10 @@ class RequestSizeFilterUnknownLengthTest {
     @Test
     @DisplayName("BufferedBodyRequest exposes buffered application/x-www-form-urlencoded parameters and content length after unknown-length buffering")
     void bufferedFormRequestExposesParametersAndContentLength() throws Exception {
-        LedgerMcpProperties props = new LedgerMcpProperties("0123456789abcdef", List.of("127.0.0.1"), List.of(),
+        LedgerMcpProperties props = TestMcpProperties.of("0123456789abcdef", List.of("127.0.0.1"), List.of(),
                 DataSize.ofKilobytes(4), Duration.ofSeconds(5));
-        RequestSizeFilter filter = new RequestSizeFilter(props, (req, res, handler, ex) -> null);
+        RequestSizeFilter filter = new RequestSizeFilter(props, (req, res, handler, ex) -> null,
+                new StaticListableBeanFactory().getBeanProvider(AttachmentUploadPolicy.class));
 
         byte[] formBytes = "grant_type=authorization_code&scope=mcp%3Atools+offline_access&flag&dup=a&dup=b&"
                 .getBytes(StandardCharsets.UTF_8);

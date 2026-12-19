@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
 import io.modelcontextprotocol.spec.HttpHeaders;
 import io.modelcontextprotocol.spec.McpSchema;
 import io.modelcontextprotocol.spec.McpStreamableServerSession;
@@ -49,7 +48,7 @@ class BoundedTransportErrorBodyTest {
     private static final String TOOLS_LIST = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}";
 
     private final JsonMapper rawMapper = JsonMapper.builder().build();
-    private final JacksonMcpJsonMapper mcpMapper = new JacksonMcpJsonMapper(rawMapper);
+    private final TransportFixture fixture = new TransportFixture(rawMapper);
     private final ServerResponse.Context context = () -> List.of(new JacksonJsonHttpMessageConverter(rawMapper));
     private final Clock clock = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
 
@@ -66,7 +65,7 @@ class BoundedTransportErrorBodyTest {
     @Test
     @DisplayName("ERR-BODY-01 a request with a session id that no session has (as after a restart) is 404 with a JSON-RPC error body, for POST, GET and DELETE")
     void unknownSessionIsJsonRpcNotFound() throws Exception {
-        transport = new BoundedStreamableServerTransportProvider(mcpMapper, "/mcp", false, null,
+        transport = fixture.create("/mcp", false, null,
                 Duration.ofSeconds(30), 2L, clock);
 
         assertJsonRpcError(send(postRequest(TOOLS_LIST, UNKNOWN_SESSION)), HttpStatus.NOT_FOUND,
@@ -90,7 +89,7 @@ class BoundedTransportErrorBodyTest {
     @Test
     @DisplayName("ERR-BODY-02 a malformed message, a missing session id and a wrong Accept header are 400 with a JSON-RPC error body")
     void malformedRequestsAreJsonRpcBadRequest() throws Exception {
-        transport = new BoundedStreamableServerTransportProvider(mcpMapper, "/mcp", false, null,
+        transport = fixture.create("/mcp", false, null,
                 Duration.ofSeconds(30), 2L, clock);
 
         assertJsonRpcError(send(postRequest("{not json", null)), HttpStatus.BAD_REQUEST,
@@ -116,7 +115,7 @@ class BoundedTransportErrorBodyTest {
     @Test
     @DisplayName("ERR-BODY-03 an initialize that cannot be served (no session factory yet) is 503 with a JSON-RPC internal error body")
     void initializeWithoutFactoryIsJsonRpcServiceUnavailable() throws Exception {
-        transport = new BoundedStreamableServerTransportProvider(mcpMapper, "/mcp", false, null,
+        transport = fixture.create("/mcp", false, null,
                 Duration.ofSeconds(30), 2L, clock);
 
         assertJsonRpcError(send(postRequest(INITIALIZE, null)), HttpStatus.SERVICE_UNAVAILABLE,
@@ -126,7 +125,7 @@ class BoundedTransportErrorBodyTest {
     @Test
     @DisplayName("ERR-BODY-04 an initialize when every session slot is in use and none can be reclaimed is 503 with a JSON-RPC internal error body; the first one was served")
     void initializeAtCapacityIsJsonRpcServiceUnavailable() throws Exception {
-        transport = new BoundedStreamableServerTransportProvider(mcpMapper, "/mcp", false, null,
+        transport = fixture.create("/mcp", false, null,
                 Duration.ofSeconds(30), 1L, clock);
         McpStreamableServerSession session = mock(McpStreamableServerSession.class);
         when(session.getId()).thenReturn("session-one");
@@ -147,7 +146,7 @@ class BoundedTransportErrorBodyTest {
     @Test
     @DisplayName("ERR-BODY-05 an initialize that the session factory refuses is 400 with a JSON-RPC invalid params error body")
     void initializeRefusedByTheFactoryIsJsonRpcBadRequest() throws Exception {
-        transport = new BoundedStreamableServerTransportProvider(mcpMapper, "/mcp", false, null,
+        transport = fixture.create("/mcp", false, null,
                 Duration.ofSeconds(30), 2L, clock);
         transport.setSessionFactory(request -> {
             throw new IllegalArgumentException("refused");
@@ -159,7 +158,7 @@ class BoundedTransportErrorBodyTest {
     @Test
     @DisplayName("ERR-BODY-06 requests received after shutdown starts return 503 with a JSON-RPC error body")
     void requestsDuringShutdownReturnJsonRpcServiceUnavailable() throws Exception {
-        transport = new BoundedStreamableServerTransportProvider(mcpMapper, "/mcp", false, null,
+        transport = fixture.create("/mcp", false, null,
                 Duration.ofSeconds(30), 2L, clock);
         transport.closeGracefully().block();
 

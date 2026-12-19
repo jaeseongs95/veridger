@@ -43,6 +43,7 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 import org.veridger.application.attachment.AttachmentUploadPolicy;
 import org.veridger.mcp.config.LedgerMcpProperties;
+import org.veridger.mcp.support.TestMcpProperties;
 
 /**
  * Unit tests covering boundary and error branches of {@link RequestSizeFilter}, {@link McpHttpExceptionAdvice},
@@ -62,7 +63,7 @@ class McpSecurityBoundaryUnitTest {
             res.setStatus(HttpStatus.UNSUPPORTED_MEDIA_TYPE.value());
             return null;
         };
-        RequestSizeFilter filter = new RequestSizeFilter(props, resolver);
+        RequestSizeFilter filter = new RequestSizeFilter(props, resolver, noAttachments());
 
         for (String contentType : List.of("not-a-media-type", "application/json; charset=bad!name",
                 "application/json; charset=X-UNSUPPORTED-CHARSET-999")) {
@@ -83,7 +84,7 @@ class McpSecurityBoundaryUnitTest {
     @DisplayName("RequestSizeFilter buffers unknown-length bodies, supports stream and reader methods, and skips wrapping empty bodies")
     void requestSizeFilterBuffersUnknownLengthAndSkipsEmptyBody() throws Exception {
         LedgerMcpProperties props = properties(DataSize.ofBytes(64));
-        RequestSizeFilter filter = new RequestSizeFilter(props, (req, res, h, ex) -> null);
+        RequestSizeFilter filter = new RequestSizeFilter(props, (req, res, h, ex) -> null, noAttachments());
 
         // Empty unknown-length body passes original request unwrapped
         MockHttpServletRequest emptyReq = unknownLengthRequest(new byte[0]);
@@ -133,10 +134,8 @@ class McpSecurityBoundaryUnitTest {
             return null;
         };
 
-        // Empty ObjectProvider (getIfAvailable() == null)
-        ObjectProvider<AttachmentUploadPolicy> emptyProvider = new StaticListableBeanFactory()
-                .getBeanProvider(AttachmentUploadPolicy.class);
-        RequestSizeFilter withEmptyProvider = new RequestSizeFilter(props, resolver, emptyProvider);
+        // Attachments not configured: no AttachmentUploadPolicy bean (getIfAvailable() == null)
+        RequestSizeFilter withEmptyProvider = new RequestSizeFilter(props, resolver, noAttachments());
         MockHttpServletRequest overOneMiB = new MockHttpServletRequest("POST", "/mcp");
         overOneMiB.setContent(new byte[1024 * 1024 + 10]);
         withEmptyProvider.doFilter(overOneMiB, new MockHttpServletResponse(), (req, res) -> {
@@ -156,6 +155,21 @@ class McpSecurityBoundaryUnitTest {
             throw new AssertionError("chain must not be called");
         });
         assertThat(resolved.get()).isInstanceOf(RequestTooLargeException.class);
+    }
+
+    @Test
+    @DisplayName("RequestSizeFilter refuses a missing collaborator instead of running without it")
+    void requestSizeFilterRefusesAMissingCollaborator() {
+        LedgerMcpProperties props = properties(DataSize.ofMegabytes(1));
+        HandlerExceptionResolver resolver = (req, res, h, ex) -> null;
+        ObjectProvider<AttachmentUploadPolicy> uploadPolicy = noAttachments();
+
+        assertThatThrownBy(() -> new RequestSizeFilter(null, resolver, uploadPolicy))
+                .isInstanceOf(NullPointerException.class).hasMessage("properties");
+        assertThatThrownBy(() -> new RequestSizeFilter(props, null, uploadPolicy))
+                .isInstanceOf(NullPointerException.class).hasMessage("errors");
+        assertThatThrownBy(() -> new RequestSizeFilter(props, resolver, null))
+                .isInstanceOf(NullPointerException.class).hasMessage("uploadPolicy");
     }
 
     @Test
@@ -224,7 +238,7 @@ class McpSecurityBoundaryUnitTest {
     @DisplayName("AgentTokenProvider validates token length without leaking secret, supports bearer tokens only, and authenticates constant-time")
     void agentTokenProviderBoundariesAndAuthentication() {
         for (String invalid : new String[] {null, "                ", "short-15-chars!"}) {
-            LedgerMcpProperties bad = new LedgerMcpProperties(invalid, List.of("127.0.0.1"), List.of(),
+            LedgerMcpProperties bad = TestMcpProperties.of(invalid, List.of("127.0.0.1"), List.of(),
                     DataSize.ofMegabytes(1), Duration.ofSeconds(5));
             assertThatThrownBy(() -> new AgentTokenProvider(bad))
                     .isInstanceOf(IllegalArgumentException.class)
@@ -248,7 +262,7 @@ class McpSecurityBoundaryUnitTest {
     @Test
     @DisplayName("TransportOriginAuthorization permits absent or single allowed origin case-insensitively and denies disallowed or duplicate origins")
     void transportOriginAuthorizationBranches() {
-        LedgerMcpProperties props = new LedgerMcpProperties(VALID_TOKEN, List.of("127.0.0.1"),
+        LedgerMcpProperties props = TestMcpProperties.of(VALID_TOKEN, List.of("127.0.0.1"),
                 List.of("http://localhost:3000"), DataSize.ofMegabytes(1), Duration.ofSeconds(5));
         TransportOriginAuthorization authz = new TransportOriginAuthorization(props);
 
@@ -274,7 +288,7 @@ class McpSecurityBoundaryUnitTest {
     }
 
     private static LedgerMcpProperties properties(DataSize maxSize) {
-        return new LedgerMcpProperties(VALID_TOKEN, List.of("127.0.0.1"), List.of(), maxSize, Duration.ofSeconds(5));
+        return TestMcpProperties.of(VALID_TOKEN, List.of("127.0.0.1"), List.of(), maxSize, Duration.ofSeconds(5));
     }
 
     private static MockHttpServletRequest unknownLengthRequest(byte[] body) {
@@ -286,5 +300,10 @@ class McpSecurityBoundaryUnitTest {
         };
         req.setContent(body);
         return req;
+    }
+
+    /** The provider of a server without attachments: the upload policy bean does not exist. */
+    private static ObjectProvider<AttachmentUploadPolicy> noAttachments() {
+        return new StaticListableBeanFactory().getBeanProvider(AttachmentUploadPolicy.class);
     }
 }

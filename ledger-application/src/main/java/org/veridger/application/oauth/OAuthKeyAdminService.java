@@ -2,6 +2,7 @@
 
 package org.veridger.application.oauth;
 
+import java.util.Objects;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
@@ -9,7 +10,6 @@ import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.OwnerAuditWriter;
@@ -72,19 +72,13 @@ public class OAuthKeyAdminService {
     private final Clock clock;
     private final SecureRandom random = new SecureRandom();
 
-    public OAuthKeyAdminService(OAuthSigningKeyRepository signingKeys, IdAllocator ids, OwnerAuditWriter audit,
-            Clock clock) {
-        this(signingKeys, null, ids, audit, clock);
-    }
-
-    @Autowired
     public OAuthKeyAdminService(OAuthSigningKeyRepository signingKeys, OAuthKeyRequestRepository keyRequests,
             IdAllocator ids, OwnerAuditWriter audit, Clock clock) {
-        this.signingKeys = signingKeys;
-        this.keyRequests = keyRequests;
-        this.ids = ids;
-        this.audit = audit;
-        this.clock = clock;
+        this.signingKeys = Objects.requireNonNull(signingKeys, "signingKeys");
+        this.keyRequests = Objects.requireNonNull(keyRequests, "keyRequests");
+        this.ids = Objects.requireNonNull(ids, "ids");
+        this.audit = Objects.requireNonNull(audit, "audit");
+        this.clock = Objects.requireNonNull(clock, "clock");
     }
 
     /**
@@ -161,17 +155,11 @@ public class OAuthKeyAdminService {
 
     @Transactional(readOnly = true)
     public List<OAuthKeyRequest> listRecentRequests(int limit) {
-        if (keyRequests == null) {
-            return List.of();
-        }
-        return keyRequests.findRecent(Math.max(1, Math.min(limit, 50)));
+        return keyRequests.findRecent(Math.clamp(limit, 1, 50));
     }
 
     @Transactional(readOnly = true)
     public List<OAuthKeyRequest> listPendingRequests() {
-        if (keyRequests == null) {
-            return List.of();
-        }
         return keyRequests.findPending();
     }
 }

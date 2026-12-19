@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.InfrastructureCode;
@@ -71,9 +72,9 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
 
     public AdminHttpExceptionAdvice(AdminProblems problems, LocaleResolver localeResolver,
             SecurityErrorPages securityPages) {
-        this.problems = problems;
-        this.locales = localeResolver;
-        this.securityPages = securityPages;
+        this.problems = Objects.requireNonNull(problems, "problems");
+        this.locales = Objects.requireNonNull(localeResolver, "localeResolver");
+        this.securityPages = Objects.requireNonNull(securityPages, "securityPages");
     }
 
     /**

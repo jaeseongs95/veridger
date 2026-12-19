@@ -8,12 +8,10 @@ import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Objects;
-import java.util.function.Supplier;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
@@ -57,31 +55,22 @@ public final class SessionSignIn {
     private final @Nullable String adminToken;
     private final @Nullable String issuer;
     private final @Nullable String ownerEmail;
-    private final Supplier<@Nullable String> salt;
+    private final ObjectProvider<AdminSessionService> sessions;
     private final Object lock = new Object();
     private @Nullable SignInBinding configured;
 
     /**
-     * @param sessions the session service, absent in setup mode (no database), where a token sign-in then has no digest
+     * @param sessions the session service, absent in setup mode (no database), where a token sign-in then has no digest;
+     *                 asked for the salt of the installation only by a token sign-in and only once
      */
-    @Autowired
     public SessionSignIn(LedgerAdminProperties properties, ObjectProvider<AdminSessionService> sessions) {
-        this(properties, () -> {
-            AdminSessionService service = sessions.getIfAvailable();
-            return service == null ? null : service.credentialSalt();
-        });
-    }
-
-    /**
-     * @param salt the salt of the installation, asked for only by a token sign-in and only once
-     */
-    public SessionSignIn(LedgerAdminProperties properties, Supplier<@Nullable String> salt) {
+        Objects.requireNonNull(properties, "properties");
         LedgerAdminProperties.Oidc oidc = properties.oidc();
         this.method = properties.effectiveSignIn();
         this.adminToken = properties.token();
         this.issuer = oidc.issuer();
         this.ownerEmail = oidc.ownerEmail();
-        this.salt = salt;
+        this.sessions = Objects.requireNonNull(sessions, "sessions");
     }
 
     /** The sign-in that is configured now, which a restored family must match. */
@@ -90,11 +79,17 @@ public final class SessionSignIn {
             SignInBinding binding = configured;
             if (binding == null) {
                 binding = bindingOf(method, adminToken, issuer, ownerEmail,
-                        method == SignInMethod.TOKEN && !isBlank(adminToken) ? salt.get() : null);
+                        method == SignInMethod.TOKEN && !isBlank(adminToken) ? installationSalt() : null);
                 configured = binding;
             }
             return binding;
         }
+    }
+
+    /** The salt of the installation; none in setup mode, which has no session service. */
+    private @Nullable String installationSalt() {
+        AdminSessionService service = sessions.getIfAvailable();
+        return service == null ? null : service.credentialSalt();
     }
 
     /**

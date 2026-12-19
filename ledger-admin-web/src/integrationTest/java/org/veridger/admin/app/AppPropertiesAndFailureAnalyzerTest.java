@@ -49,7 +49,7 @@ class AppPropertiesAndFailureAnalyzerTest {
     private static LedgerAdminProperties.Update validUpdate() {
         return new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", "https://api.github.com",
                 List.of("GitHub.COM", "objects.githubusercontent.com"), Path.of("/etc/veridger/update"),
-                Duration.ofSeconds(10), "4.3.0");
+                Duration.ofSeconds(10), "4.3.0", null);
     }
 
     @Test
@@ -151,22 +151,22 @@ class AppPropertiesAndFailureAnalyzerTest {
         assertThat(validHttp.schemaMigrationMarker()).isEqualTo(marker);
 
         LedgerAdminProperties.Update blankRepo = new LedgerAdminProperties.Update(true, "   ",
-                "https://api.github.com", hosts, dir, Duration.ofSeconds(5), "4.3.0");
+                "https://api.github.com", hosts, dir, Duration.ofSeconds(5), "4.3.0", null);
         LedgerAdminProperties.Update invalidRepo = new LedgerAdminProperties.Update(true, "owner/repo/extra",
-                "https://api.github.com", hosts, dir, Duration.ofSeconds(5), "4.3.0");
+                "https://api.github.com", hosts, dir, Duration.ofSeconds(5), "4.3.0", null);
         assertThat(blankRepo.isRepositoryUsable()).isFalse();
         assertThat(invalidRepo.isRepositoryUsable()).isFalse();
 
         LedgerAdminProperties.Update blankApiUrl = new LedgerAdminProperties.Update(true, "o/r",
-                "  ", hosts, dir, Duration.ofSeconds(5), "4.3.0");
+                "  ", hosts, dir, Duration.ofSeconds(5), "4.3.0", null);
         LedgerAdminProperties.Update ftpApiUrl = new LedgerAdminProperties.Update(true, "o/r",
-                "ftp://api.github.com", hosts, dir, Duration.ofSeconds(5), "4.3.0");
+                "ftp://api.github.com", hosts, dir, Duration.ofSeconds(5), "4.3.0", null);
         LedgerAdminProperties.Update noHostApiUrl = new LedgerAdminProperties.Update(true, "o/r",
-                "https:///repos", hosts, dir, Duration.ofSeconds(5), "4.3.0");
+                "https:///repos", hosts, dir, Duration.ofSeconds(5), "4.3.0", null);
         LedgerAdminProperties.Update userInfoApiUrl = new LedgerAdminProperties.Update(true, "o/r",
-                "https://user:secret@api.github.com", hosts, dir, Duration.ofSeconds(5), "4.3.0");
+                "https://user:secret@api.github.com", hosts, dir, Duration.ofSeconds(5), "4.3.0", null);
         LedgerAdminProperties.Update malformedApiUrl = new LedgerAdminProperties.Update(true, "o/r",
-                "https://[::1", hosts, dir, Duration.ofSeconds(5), "4.3.0");
+                "https://[::1", hosts, dir, Duration.ofSeconds(5), "4.3.0", null);
         assertThat(blankApiUrl.isApiBaseUrlUsable()).isFalse();
         assertThat(ftpApiUrl.isApiBaseUrlUsable()).isFalse();
         assertThat(noHostApiUrl.isApiBaseUrlUsable()).isFalse();
@@ -174,9 +174,9 @@ class AppPropertiesAndFailureAnalyzerTest {
         assertThat(malformedApiUrl.isApiBaseUrlUsable()).isFalse();
 
         LedgerAdminProperties.Update zeroTimeout = new LedgerAdminProperties.Update(true, "o/r",
-                "https://api.github.com", hosts, dir, Duration.ZERO, "4.3.0");
+                "https://api.github.com", hosts, dir, Duration.ZERO, "4.3.0", null);
         LedgerAdminProperties.Update negativeTimeout = new LedgerAdminProperties.Update(true, "o/r",
-                "https://api.github.com", hosts, dir, Duration.ofSeconds(-2), "4.3.0");
+                "https://api.github.com", hosts, dir, Duration.ofSeconds(-2), "4.3.0", null);
         assertThat(zeroTimeout.isTimeoutUsable()).isFalse();
         assertThat(negativeTimeout.isTimeoutUsable()).isFalse();
     }

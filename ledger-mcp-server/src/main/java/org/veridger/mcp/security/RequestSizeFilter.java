@@ -26,10 +26,10 @@ import java.util.Enumeration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.veridger.application.attachment.AttachmentUploadPolicy;
 import org.veridger.mcp.config.LedgerMcpProperties;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.InvalidMediaTypeException;
 import org.springframework.http.MediaType;
@@ -64,18 +64,17 @@ public final class RequestSizeFilter extends OncePerRequestFilter {
     private final HandlerExceptionResolver errors;
     private final ObjectProvider<AttachmentUploadPolicy> uploadPolicy;
 
-    public RequestSizeFilter(LedgerMcpProperties properties,
-            @Qualifier("handlerExceptionResolver") HandlerExceptionResolver errors) {
-        this(properties, errors, null);
-    }
-
-    @Autowired
+    /**
+     * @param uploadPolicy the manifest size policy of the attachments; the bean exists only when attachments are
+     *                     configured ({@code ledger.attachments.directory}), so without it the limit stays
+     *                     {@code ledger.mcp.max-request-size}
+     */
     public RequestSizeFilter(LedgerMcpProperties properties,
             @Qualifier("handlerExceptionResolver") HandlerExceptionResolver errors,
             ObjectProvider<AttachmentUploadPolicy> uploadPolicy) {
-        this.maxBytes = properties.maxRequestSize().toBytes();
-        this.errors = errors;
-        this.uploadPolicy = uploadPolicy;
+        this.maxBytes = Objects.requireNonNull(properties, "properties").maxRequestSize().toBytes();
+        this.errors = Objects.requireNonNull(errors, "errors");
+        this.uploadPolicy = Objects.requireNonNull(uploadPolicy, "uploadPolicy");
     }
 
     @Override
@@ -128,7 +127,7 @@ public final class RequestSizeFilter extends OncePerRequestFilter {
     }
 
     private long effectiveMaxBytes() {
-        if (maxBytes < DEFAULT_MAX_BYTES || uploadPolicy == null) {
+        if (maxBytes < DEFAULT_MAX_BYTES) {
             return maxBytes;
         }
         AttachmentUploadPolicy policy = uploadPolicy.getIfAvailable();

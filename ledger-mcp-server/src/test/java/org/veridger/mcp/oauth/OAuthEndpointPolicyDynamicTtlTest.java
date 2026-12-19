@@ -3,6 +3,7 @@
 package org.veridger.mcp.oauth;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -34,10 +35,13 @@ import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.util.unit.DataSize;
+import org.veridger.application.oauth.OAuthSettingService;
+import org.veridger.application.oauth.OAuthSettingService.EffectiveSetting;
 import org.veridger.application.oauth.OAuthTokenPolicyService;
 import org.veridger.application.oauth.OAuthTokenPolicyService.EffectiveTokenPolicy;
 import org.veridger.application.oauth.OAuthTokenService.AuthenticatedOAuthCaller;
 import org.veridger.application.oauth.OAuthTokenService.TokenPolicy;
+import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.mcp.config.LedgerMcpProperties;
 
@@ -66,6 +70,14 @@ class OAuthEndpointPolicyDynamicTtlTest {
                 return value;
             }
         };
+    }
+
+    /** Runtime settings of the database in the given state that narrow nothing else. */
+    private static OAuthSettingService runtimeState(OAuthOperationalState state) {
+        OAuthSettingService service = mock(OAuthSettingService.class);
+        when(service.resolveEffective(any())).thenReturn(new EffectiveSetting(state, false, 100, Duration.ofDays(7),
+                List.of(), null, null));
+        return service;
     }
 
     private static Clock mutableClock(AtomicReference<Instant> now) {
@@ -118,7 +130,7 @@ class OAuthEndpointPolicyDynamicTtlTest {
         AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-12-09T12:00:00Z"));
         OAuthTokenPolicyService policyService = mock(OAuthTokenPolicyService.class);
         OAuthEndpointPolicy endpointPolicy = new OAuthEndpointPolicy(
-                properties, providerOf(null), providerOf(policyService), providerOf(mutableClock(now)));
+                properties, providerOf(null), policyService, mutableClock(now), mock(OAuthSettingService.class));
 
         // 1. Unset in DB -> uses local.yaml defaults (15m / 30d); repeated calls within 5s hit DB once.
         when(policyService.resolveEffective(Duration.ofMinutes(15), Duration.ofDays(30)))
@@ -146,25 +158,31 @@ class OAuthEndpointPolicyDynamicTtlTest {
     }
 
     @Test
-    @DisplayName("OAuthEndpointPolicy 3-argument constructor without Clock resolves live policy on every call without caching")
-    void threeArgConstructorWithoutClockResolvesEveryCall() {
+    @DisplayName("OAuthEndpointPolicy.tokenPolicy() keeps the cached policy until just before the cache period ends and reads it again when it ends")
+    void tokenPolicyIsReadAgainWhenTheCachePeriodEnds() {
+        AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-12-09T12:00:00Z"));
         OAuthTokenPolicyService policyService = mock(OAuthTokenPolicyService.class);
         when(policyService.resolveEffective(Duration.ofMinutes(15), Duration.ofDays(30)))
                 .thenReturn(new EffectiveTokenPolicy(Duration.ofMinutes(10), Duration.ofDays(14), true,
                         "passkey:owner", Instant.parse("2026-12-09T12:00:00Z")));
+        OAuthEndpointPolicy endpointPolicy = new OAuthEndpointPolicy(oauthProperties(true), providerOf(null),
+                policyService, mutableClock(now), mock(OAuthSettingService.class));
 
-        OAuthEndpointPolicy clockless = new OAuthEndpointPolicy(
-                oauthProperties(true), providerOf(null), providerOf(policyService));
+        assertThat(endpointPolicy.tokenPolicy().accessTokenTtl()).isEqualTo(Duration.ofMinutes(10));
+        now.set(Instant.parse("2026-12-09T12:00:00Z").plus(OAuthEndpointPolicy.POLICY_CACHE_TTL).minusMillis(1));
+        assertThat(endpointPolicy.tokenPolicy().refreshTokenTtl()).isEqualTo(Duration.ofDays(14));
+        verify(policyService, times(1)).resolveEffective(Duration.ofMinutes(15), Duration.ofDays(30));
 
-        assertThat(clockless.tokenPolicy().accessTokenTtl()).isEqualTo(Duration.ofMinutes(10));
-        assertThat(clockless.tokenPolicy().refreshTokenTtl()).isEqualTo(Duration.ofDays(14));
+        now.set(Instant.parse("2026-12-09T12:00:00Z").plus(OAuthEndpointPolicy.POLICY_CACHE_TTL));
+        assertThat(endpointPolicy.tokenPolicy().accessTokenTtl()).isEqualTo(Duration.ofMinutes(10));
         verify(policyService, times(2)).resolveEffective(Duration.ofMinutes(15), Duration.ofDays(30));
     }
 
     @Test
     @DisplayName("OAuthBearerEntryPoint advertises RFC 9728 metadata when OAuth is enabled and logs structured challenge reasons")
     void bearerEntryPointAdvertisesMetadataAndClassifiesChallengeReasons() {
-        OAuthEndpointPolicy enabledPolicy = new OAuthEndpointPolicy(oauthProperties(true), providerOf(null));
+        OAuthEndpointPolicy enabledPolicy = new OAuthEndpointPolicy(oauthProperties(true), providerOf(null),
+                mock(OAuthTokenPolicyService.class), Clock.systemUTC(), runtimeState(OAuthOperationalState.ON));
         OAuthBearerEntryPoint entryPoint = new OAuthBearerEntryPoint(enabledPolicy);
 
         Logger logger = (Logger) LoggerFactory.getLogger(OAuthBearerEntryPoint.class);
@@ -211,7 +229,8 @@ class OAuthEndpointPolicyDynamicTtlTest {
         }
 
         // Disabled OAuth leaves Spring Security's default entry point untouched
-        OAuthEndpointPolicy disabledPolicy = new OAuthEndpointPolicy(oauthProperties(false), providerOf(null));
+        OAuthEndpointPolicy disabledPolicy = new OAuthEndpointPolicy(oauthProperties(false), providerOf(null),
+                mock(OAuthTokenPolicyService.class), Clock.systemUTC(), mock(OAuthSettingService.class));
         OAuthBearerEntryPoint disabledEntryPoint = new OAuthBearerEntryPoint(disabledPolicy);
         MockHttpServletResponse disabledResp = new MockHttpServletResponse();
         disabledEntryPoint.commence(new MockHttpServletRequest("POST", "/mcp"), disabledResp,

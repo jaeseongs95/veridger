@@ -2,7 +2,7 @@
 
 package org.veridger.mcp.catalog;
 
-import java.util.List;
+import java.util.Objects;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerProperties;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.support.MessageSourceAccessor;
@@ -48,18 +48,14 @@ public class DescriptionVersions {
 
     @Autowired
     public DescriptionVersions(McpServerProperties server, MessageSourceAccessor modelMessages) {
-        this(server.getVersion(), Deprecations.PRODUCT, modelMessages);
+        this(Objects.requireNonNull(server, "server").getVersion(), Deprecations.PRODUCT, modelMessages);
     }
 
-    /** The marker of a server without a message bundle: it names no deprecation (the tests of the marker alone). */
-    public DescriptionVersions(McpServerProperties server) {
-        this(server.getVersion(), new Deprecations(List.of()), null);
-    }
-
+    /** The seam of the tests that name deprecations of their own; the product names those of {@link Deprecations#PRODUCT}. */
     DescriptionVersions(String serverVersion, Deprecations deprecations, MessageSourceAccessor messages) {
-        this.serverVersion = serverVersion;
-        this.deprecations = deprecations;
-        this.messages = messages;
+        this.serverVersion = Objects.requireNonNull(serverVersion, "serverVersion");
+        this.deprecations = Objects.requireNonNull(deprecations, "deprecations");
+        this.messages = Objects.requireNonNull(messages, "messages");
     }
 
     /** The version of the server (the version of the build). */

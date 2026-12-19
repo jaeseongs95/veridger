@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.support.MessageSourceAccessor;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerProperties;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.ApplicationContext;
@@ -44,8 +45,8 @@ class ToolDescriptionRefreshTest {
 
         private volatile String version;
 
-        Declared(McpServerProperties server) {
-            super(server);
+        Declared(McpServerProperties server, MessageSourceAccessor modelMessages) {
+            super(server, modelMessages);
         }
 
         void declare(String moved) {
@@ -64,8 +65,8 @@ class ToolDescriptionRefreshTest {
 
         @Bean
         @Primary
-        Declared movableDeclarations(McpServerProperties server) {
-            return new Declared(server);
+        Declared movableDeclarations(McpServerProperties server, MessageSourceAccessor modelMessages) {
+            return new Declared(server, modelMessages);
         }
     }
 

@@ -10,7 +10,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.database.repository.CommonCodeRepository;
@@ -96,21 +95,12 @@ public class StatsService {
     private final MilestoneRepository milestones;
     private final ProjectAttrRepository attributes;
 
-    public StatsService(StatsQueryRepository queries, CommonCodeRepository codes) {
-        this(queries, codes, null, null);
-    }
-
-    public StatsService(StatsQueryRepository queries, CommonCodeRepository codes, MilestoneRepository milestones) {
-        this(queries, codes, milestones, null);
-    }
-
-    @Autowired
     public StatsService(StatsQueryRepository queries, CommonCodeRepository codes, MilestoneRepository milestones,
             ProjectAttrRepository attributes) {
-        this.queries = queries;
-        this.codes = codes;
-        this.milestones = milestones;
-        this.attributes = attributes;
+        this.queries = Objects.requireNonNull(queries, "queries");
+        this.codes = Objects.requireNonNull(codes, "codes");
+        this.milestones = Objects.requireNonNull(milestones, "milestones");
+        this.attributes = Objects.requireNonNull(attributes, "attributes");
     }
 
     public Stats stats(StatsQuery q) {
@@ -133,7 +123,7 @@ public class StatsService {
         }
         String milestoneId = null;
         ReadinessSummary readiness = null;
-        if (narrowed && milestones != null) {
+        if (narrowed) {
             milestoneId = MilestoneFilters.resolve(milestones, project, q.milestoneId(), q.milestone());
             for (MilestoneRepository.Readiness r : milestones.readiness(project.value(), true)) {
                 if (Objects.equals(r.id(), milestoneId)) {
@@ -181,9 +171,6 @@ public class StatsService {
 
     /** The projects by their main kind, the active kinds in their order first (0 when none), then {@link #UNSPECIFIED_KIND}. */
     private Map<String, Long> projectsByKind(Set<ProjectId> allowedProjects) {
-        if (attributes == null) {
-            return null;
-        }
         Map<String, Long> counted = allowedProjects == null
                 ? attributes.countByMainCode(ProjectAttrDef.KIND)
                 : attributes.countByMainCode(ProjectAttrDef.KIND, allowedProjects);

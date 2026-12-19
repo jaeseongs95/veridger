@@ -7,7 +7,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
-import org.springframework.beans.factory.annotation.Autowired;
+import java.util.Objects;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
@@ -29,8 +29,6 @@ import org.veridger.mcp.config.LedgerMcpProperties;
 public class OAuthEndpointPolicy {
 
     private final boolean enabled;
-    private final boolean dcrEnabled;
-    private final int dcrMaxClients;
     private final Duration defaultPruneRetention;
     private final YamlCeiling yamlCeiling;
     private final String issuer;
@@ -59,37 +57,21 @@ public class OAuthEndpointPolicy {
     }
 
     public OAuthEndpointPolicy(LedgerMcpProperties properties,
-            ObjectProvider<McpServerStreamableHttpProperties> streamableProperties) {
-        this(properties, streamableProperties, null, null, null);
-    }
-
-    public OAuthEndpointPolicy(LedgerMcpProperties properties,
             ObjectProvider<McpServerStreamableHttpProperties> streamableProperties,
-            ObjectProvider<OAuthTokenPolicyService> tokenPolicyService) {
-        this(properties, streamableProperties, tokenPolicyService, null, null);
-    }
-
-    public OAuthEndpointPolicy(LedgerMcpProperties properties,
-            ObjectProvider<McpServerStreamableHttpProperties> streamableProperties,
-            ObjectProvider<OAuthTokenPolicyService> tokenPolicyService,
-            ObjectProvider<Clock> clock) {
-        this(properties, streamableProperties, tokenPolicyService, clock, null);
-    }
-
-    @Autowired
-    public OAuthEndpointPolicy(LedgerMcpProperties properties,
-            ObjectProvider<McpServerStreamableHttpProperties> streamableProperties,
-            ObjectProvider<OAuthTokenPolicyService> tokenPolicyService,
-            ObjectProvider<Clock> clock,
-            ObjectProvider<OAuthSettingService> settingService) {
+            OAuthTokenPolicyService tokenPolicyService,
+            Clock clock,
+            OAuthSettingService settingService) {
+        Objects.requireNonNull(properties, "properties");
+        Objects.requireNonNull(streamableProperties, "streamableProperties");
+        this.tokenPolicyService = Objects.requireNonNull(tokenPolicyService, "tokenPolicyService");
+        this.clock = Objects.requireNonNull(clock, "clock");
+        this.settingService = Objects.requireNonNull(settingService, "settingService");
         LedgerMcpProperties.OAuth oauth = properties.oauth();
         this.enabled = oauth.enabled();
         this.defaultPruneRetention = oauth.pruneRetention();
         this.yamlCeiling = new YamlCeiling(oauth.enabled(), oauth.dcrEnabled(), oauth.dcrMaxClients(),
                 oauth.pruneRetention());
         if (!this.enabled) {
-            this.dcrEnabled = false;
-            this.dcrMaxClients = 0;
             this.issuer = "";
             this.resourceUri = "";
             this.authorizationEndpoint = "";
@@ -101,9 +83,6 @@ public class OAuthEndpointPolicy {
             this.defaultAccessTokenTtl = null;
             this.defaultRefreshTokenTtl = null;
             this.existingTokenRetentionWindow = null;
-            this.tokenPolicyService = null;
-            this.settingService = null;
-            this.clock = null;
             return;
         }
         String mcpPath = resolveMcpPath(streamableProperties.getIfAvailable());
@@ -124,8 +103,6 @@ public class OAuthEndpointPolicy {
                 ? canonicalAuth + "/oauth/authorize"
                 : canonicalAuth;
 
-        this.dcrEnabled = oauth.dcrEnabled();
-        this.dcrMaxClients = oauth.dcrMaxClients();
         this.tokenEndpoint = this.issuer + "/oauth/token";
         this.revocationEndpoint = this.issuer + "/oauth/revoke";
         this.registrationEndpoint = this.issuer + "/oauth/register";
@@ -133,12 +110,8 @@ public class OAuthEndpointPolicy {
         this.protectedResourceMetadataUrl = this.issuer + "/.well-known/oauth-protected-resource";
         this.defaultAccessTokenTtl = oauth.accessTokenTtl();
         this.defaultRefreshTokenTtl = oauth.refreshTokenTtl();
-        this.tokenPolicyService = tokenPolicyService == null ? null : tokenPolicyService.getIfAvailable();
-        this.settingService = settingService == null ? null : settingService.getIfAvailable();
-        this.clock = clock == null ? null : clock.getIfAvailable();
-        this.existingTokenRetentionWindow = this.tokenPolicyService == null
-                ? this.defaultAccessTokenTtl
-                : maxDuration(this.defaultAccessTokenTtl, OAuthTokenPolicyService.MAX_ACCESS_TTL);
+        this.existingTokenRetentionWindow = maxDuration(this.defaultAccessTokenTtl,
+                OAuthTokenPolicyService.MAX_ACCESS_TTL);
     }
 
     private static String resolveMcpPath(McpServerStreamableHttpProperties props) {
@@ -222,19 +195,13 @@ public class OAuthEndpointPolicy {
     }
 
     private EffectiveSetting effectiveSetting() {
-        if (settingService == null) {
-            return new EffectiveSetting(OAuthOperationalState.ON, dcrEnabled, Math.max(1, dcrMaxClients),
-                    defaultPruneRetention, List.of(), null, null);
-        }
-        Instant now = clock == null ? null : clock.instant();
+        Instant now = clock.instant();
         CachedSetting cached = this.cachedSetting;
-        if (now != null && cached != null && now.isBefore(cached.expiresAt())) {
+        if (cached != null && now.isBefore(cached.expiresAt())) {
             return cached.setting();
         }
         EffectiveSetting resolved = settingService.resolveEffective(yamlCeiling);
-        if (now != null) {
-            this.cachedSetting = new CachedSetting(resolved, now.plus(POLICY_CACHE_TTL));
-        }
+        this.cachedSetting = new CachedSetting(resolved, now.plus(POLICY_CACHE_TTL));
         return resolved;
     }
 
@@ -259,23 +226,18 @@ public class OAuthEndpointPolicy {
         if (!enabled) {
             return null;
         }
-        if (tokenPolicyService != null) {
-            Instant now = clock == null ? null : clock.instant();
-            CachedPolicy cached = this.cachedPolicy;
-            if (now != null && cached != null && now.isBefore(cached.expiresAt())) {
-                return cached.policy();
-            }
-            EffectiveTokenPolicy effective = tokenPolicyService.resolveEffective(defaultAccessTokenTtl,
-                    defaultRefreshTokenTtl);
-            Duration retiredWindow = maxDuration(existingTokenRetentionWindow, effective.accessTokenTtl());
-            TokenPolicy resolved = new TokenPolicy(issuer, resourceUri, effective.accessTokenTtl(),
-                    effective.refreshTokenTtl(), retiredWindow);
-            if (now != null) {
-                this.cachedPolicy = new CachedPolicy(resolved, now.plus(POLICY_CACHE_TTL));
-            }
-            return resolved;
+        Instant now = clock.instant();
+        CachedPolicy cached = this.cachedPolicy;
+        if (cached != null && now.isBefore(cached.expiresAt())) {
+            return cached.policy();
         }
-        return new TokenPolicy(issuer, resourceUri, defaultAccessTokenTtl, defaultRefreshTokenTtl);
+        EffectiveTokenPolicy effective = tokenPolicyService.resolveEffective(defaultAccessTokenTtl,
+                defaultRefreshTokenTtl);
+        Duration retiredWindow = maxDuration(existingTokenRetentionWindow, effective.accessTokenTtl());
+        TokenPolicy resolved = new TokenPolicy(issuer, resourceUri, effective.accessTokenTtl(),
+                effective.refreshTokenTtl(), retiredWindow);
+        this.cachedPolicy = new CachedPolicy(resolved, now.plus(POLICY_CACHE_TTL));
+        return resolved;
     }
 
     private static Duration maxDuration(Duration a, Duration b) {

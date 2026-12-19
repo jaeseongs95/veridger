@@ -15,7 +15,6 @@ import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
-import org.springframework.boot.context.properties.bind.ConstructorBinding;
 import org.springframework.util.StringUtils;
 import org.springframework.util.unit.DataSize;
 import org.springframework.validation.annotation.Validated;
@@ -200,14 +199,8 @@ public record LedgerAdminProperties(@Nullable String token, @Nullable String age
 
         private static final Pattern REPOSITORY_PATTERN = Pattern.compile("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$");
 
-        @ConstructorBinding
         public Update {
             allowedDownloadHosts = allowedDownloadHosts.stream().map(h -> h.toLowerCase(Locale.ROOT)).toList();
-        }
-
-        public Update(boolean enabled, String repository, String apiBaseUrl, List<String> allowedDownloadHosts,
-                Path directory, Duration timeout, String currentVersion) {
-            this(enabled, repository, apiBaseUrl, allowedDownloadHosts, directory, timeout, currentVersion, null);
         }
 
         @AssertTrue(message = "ledger.admin.update.repository must be of the form owner/repo")

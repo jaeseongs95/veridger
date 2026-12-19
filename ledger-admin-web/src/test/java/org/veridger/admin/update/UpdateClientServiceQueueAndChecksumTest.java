@@ -20,11 +20,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
+import java.util.concurrent.Executor;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.boot.info.BuildProperties;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.ClientHttpRequestFactory;
@@ -50,7 +52,20 @@ class UpdateClientServiceQueueAndChecksumTest {
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
     private static ChecksumVerifier testVerifier() {
-        return ChecksumVerifier.trusting(new ReleaseSignatureVerifier(TestSshSignatures.authorizedKey(TEST_KEY)));
+        return TestSshSignatures.checksumsTrusting(TEST_KEY);
+    }
+
+    /** The build information of an installation of {@code version}. */
+    private static BuildProperties build(String version) {
+        Properties entries = new Properties();
+        entries.setProperty("version", version);
+        return new BuildProperties(entries);
+    }
+
+    /** The service on these settings, whose installed version is the configured one, staging on the calling thread. */
+    private static UpdateService service(LedgerAdminProperties properties, ReleaseClient releases, UpdateQueue queue) {
+        return new UpdateService(properties, () -> 12, releases, testVerifier(), queue, FIXED_CLOCK,
+                build(properties.update().currentVersion()), Runnable::run);
     }
 
     private static LedgerAdminProperties props(boolean enabled, String apiBaseUrl, Path updateDir,
@@ -87,7 +102,7 @@ class UpdateClientServiceQueueAndChecksumTest {
     @Test
     @DisplayName("Checksum verifier parses valid manifests, rejects malformed lines, and checks digests and release headers")
     void checksumVerifierManifestAndDigestBoundaries(@TempDir Path dir) throws IOException {
-        ChecksumVerifier verifier = testVerifier();
+        ChecksumVerifier verifier = new ChecksumVerifier();
 
         assertThatThrownBy(() -> verifier.verifyManifestRelease("# veridger-release v4.3.0\n", "v4.3.1"))
                 .isInstanceOf(IOException.class)
@@ -254,6 +269,53 @@ class UpdateClientServiceQueueAndChecksumTest {
     }
 
     @Test
+    @DisplayName("Update service refuses to be made without any of its collaborators")
+    void updateServiceRefusesAMissingCollaborator(@TempDir Path dir) {
+        LedgerAdminProperties p = props(true, "https://api.github.com", dir, "4.3.0", null);
+        SchemaVersionSource schema = () -> 12;
+        ReleaseClient releases = new StubReleaseClient(null, Map.of());
+        ChecksumVerifier verifier = new ChecksumVerifier();
+        UpdateQueue queue = new StubUpdateQueue(UpdateStatus.idle(), dir);
+        BuildProperties build = build("4.3.0");
+        Executor executor = Runnable::run;
+
+        assertThatThrownBy(() -> new UpdateService(null, schema, releases, verifier, queue, FIXED_CLOCK, build, executor))
+                .isInstanceOf(NullPointerException.class).hasMessage("properties");
+        assertThatThrownBy(() -> new UpdateService(p, null, releases, verifier, queue, FIXED_CLOCK, build, executor))
+                .isInstanceOf(NullPointerException.class).hasMessage("schema");
+        assertThatThrownBy(() -> new UpdateService(p, schema, null, verifier, queue, FIXED_CLOCK, build, executor))
+                .isInstanceOf(NullPointerException.class).hasMessage("releases");
+        assertThatThrownBy(() -> new UpdateService(p, schema, releases, null, queue, FIXED_CLOCK, build, executor))
+                .isInstanceOf(NullPointerException.class).hasMessage("verifier");
+        assertThatThrownBy(() -> new UpdateService(p, schema, releases, verifier, null, FIXED_CLOCK, build, executor))
+                .isInstanceOf(NullPointerException.class).hasMessage("queue");
+        assertThatThrownBy(() -> new UpdateService(p, schema, releases, verifier, queue, null, build, executor))
+                .isInstanceOf(NullPointerException.class).hasMessage("clock");
+        assertThatThrownBy(() -> new UpdateService(p, schema, releases, verifier, queue, FIXED_CLOCK, null, executor))
+                .isInstanceOf(NullPointerException.class).hasMessage("build");
+        assertThatThrownBy(() -> new UpdateService(p, schema, releases, verifier, queue, FIXED_CLOCK, build, null))
+                .isInstanceOf(NullPointerException.class).hasMessage("backgroundExecutor");
+    }
+
+    @Test
+    @DisplayName("Update service takes the installed version from the build information, the configured one only when the build names none")
+    void updateServiceInstalledVersionComesFromTheBuild(@TempDir Path dir) {
+        LedgerAdminProperties p = props(true, "https://api.github.com", dir, "4.3.0", null);
+        ReleaseInfo release = new ReleaseInfo("v4.4.0", new SemVer(4, 4, 0), "", List.of(), 12);
+        UpdateService fromBuild = new UpdateService(p, () -> 12, new StubReleaseClient(release, Map.of()),
+                new ChecksumVerifier(), new StubUpdateQueue(UpdateStatus.idle(), dir), FIXED_CLOCK, build("4.4.0"),
+                Runnable::run);
+        assertThat(fromBuild.statusSnapshot().currentVersion()).isEqualTo("4.4.0");
+        assertThat(fromBuild.inspect().availability()).isEqualTo(UpdateService.Availability.UP_TO_DATE);
+
+        UpdateService unnamed = new UpdateService(p, () -> 12, new StubReleaseClient(release, Map.of()),
+                new ChecksumVerifier(), new StubUpdateQueue(UpdateStatus.idle(), dir), FIXED_CLOCK,
+                new BuildProperties(new Properties()), Runnable::run);
+        assertThat(unnamed.statusSnapshot().currentVersion()).isEqualTo("4.3.0");
+        assertThat(unnamed.inspect().availability()).isEqualTo(UpdateService.Availability.UPDATE_AVAILABLE);
+    }
+
+    @Test
     @DisplayName("Update service gates disabled updates, major upgrades, pending queue state, missing assets, and temp cleanup errors")
     void updateServiceBoundaryAndFailurePaths(@TempDir Path dir) throws IOException {
         Path updateDir = dir.resolve("update");
@@ -264,9 +326,8 @@ class UpdateClientServiceQueueAndChecksumTest {
 
         // Disabled updater refuses applyLatest immediately without calling ReleaseClient
         LedgerAdminProperties disabledProps = props(false, "https://api.github.com", updateDir, "4.3.0", null);
-        UpdateService disabledService = new UpdateService(disabledProps, () -> 12,
-                new StubReleaseClient(minorRelease, Map.of()), testVerifier(), new StubUpdateQueue(UpdateStatus.idle(), dir),
-                FIXED_CLOCK);
+        UpdateService disabledService = service(disabledProps, new StubReleaseClient(minorRelease, Map.of()),
+                new StubUpdateQueue(UpdateStatus.idle(), dir));
         UpdateService.ApplyResult disabledResult = disabledService.applyLatest(OWNER);
         assertThat(disabledResult.accepted()).isFalse();
         assertThat(disabledResult.flashKey()).isEqualTo("updates.error.disabled");
@@ -275,41 +336,36 @@ class UpdateClientServiceQueueAndChecksumTest {
         Path marker = dir.resolve(".schema-updates");
         Files.createFile(marker);
         LedgerAdminProperties enabledProps = props(true, "https://api.github.com", updateDir, "4.3.0", marker);
-        UpdateService majorService = new UpdateService(enabledProps, () -> 12,
-                new StubReleaseClient(majorRelease, Map.of()), testVerifier(), new StubUpdateQueue(UpdateStatus.idle(), dir),
-                FIXED_CLOCK);
+        UpdateService majorService = service(enabledProps, new StubReleaseClient(majorRelease, Map.of()),
+                new StubUpdateQueue(UpdateStatus.idle(), dir));
         UpdateService.UpdateView majorView = majorService.inspect();
         assertThat(majorView.availability()).isEqualTo(UpdateService.Availability.SCHEMA_MIGRATION_REQUIRED);
         assertThat(majorView.canApply()).isFalse();
 
         // Pending status sets canApply=false even when update is available
         UpdateStatus pending = new UpdateStatus(UpdateStatus.State.PENDING, "4.4.0", FIXED_NOW.toString(), "");
-        UpdateService pendingService = new UpdateService(enabledProps, () -> 12,
-                new StubReleaseClient(minorRelease, Map.of()), testVerifier(), new StubUpdateQueue(pending, dir),
-                FIXED_CLOCK);
+        UpdateService pendingService = service(enabledProps, new StubReleaseClient(minorRelease, Map.of()),
+                new StubUpdateQueue(pending, dir));
         assertThat(pendingService.inspect().availability()).isEqualTo(UpdateService.Availability.UPDATE_AVAILABLE);
         assertThat(pendingService.inspect().canApply()).isFalse();
 
         // Unparseable currentVersion falls back to 0.0.0 and null migration marker blocks schema bump
         LedgerAdminProperties nullMarkerProps = props(true, "https://api.github.com", updateDir, "dev-snapshot", null);
         ReleaseInfo schemaBump = new ReleaseInfo("v0.1.0", new SemVer(0, 1, 0), "", List.of(), 13);
-        UpdateService nullMarkerService = new UpdateService(nullMarkerProps, () -> 12,
-                new StubReleaseClient(schemaBump, Map.of()), testVerifier(), new StubUpdateQueue(UpdateStatus.idle(), dir),
-                FIXED_CLOCK);
+        UpdateService nullMarkerService = service(nullMarkerProps, new StubReleaseClient(schemaBump, Map.of()),
+                new StubUpdateQueue(UpdateStatus.idle(), dir));
         assertThat(nullMarkerService.inspect().availability()).isEqualTo(UpdateService.Availability.SCHEMA_MIGRATION_REQUIRED);
 
         // applyLatest when fetchLatest throws IOException
-        UpdateService fetchFailService = new UpdateService(enabledProps, () -> 12,
-                new StubReleaseClient(null, Map.of()), testVerifier(), new StubUpdateQueue(UpdateStatus.idle(), dir),
-                FIXED_CLOCK);
+        UpdateService fetchFailService = service(enabledProps, new StubReleaseClient(null, Map.of()),
+                new StubUpdateQueue(UpdateStatus.idle(), dir));
         UpdateService.ApplyResult fetchFail = fetchFailService.applyLatest(OWNER);
         assertThat(fetchFail.accepted()).isFalse();
         assertThat(fetchFail.flashKey()).isEqualTo("updates.error.checkFailed");
 
         // applyLatest when SHA256SUMS asset is missing
-        UpdateService noSumsService = new UpdateService(enabledProps, () -> 12,
-                new StubReleaseClient(minorRelease, Map.of()), testVerifier(), new StubUpdateQueue(UpdateStatus.idle(), dir),
-                FIXED_CLOCK);
+        UpdateService noSumsService = service(enabledProps, new StubReleaseClient(minorRelease, Map.of()),
+                new StubUpdateQueue(UpdateStatus.idle(), dir));
         assertThat(noSumsService.applyLatest(OWNER).flashKey()).isEqualTo("updates.error.missingAssets");
 
         // applyLatest when one of SERVER_JARS is missing
@@ -320,9 +376,8 @@ class UpdateClientServiceQueueAndChecksumTest {
                         new ReleaseAsset("SHA256SUMS.sig", base.resolve("SHA256SUMS.sig"), 10),
                         new ReleaseAsset("ledger-cli.jar", base.resolve("ledger-cli.jar"), 10)),
                 12);
-        UpdateService partialJarsService = new UpdateService(enabledProps, () -> 12,
-                new StubReleaseClient(partialJarsRelease, Map.of()), testVerifier(),
-                new StubUpdateQueue(UpdateStatus.idle(), dir), FIXED_CLOCK);
+        UpdateService partialJarsService = service(enabledProps, new StubReleaseClient(partialJarsRelease, Map.of()),
+                new StubUpdateQueue(UpdateStatus.idle(), dir));
         assertThat(partialJarsService.applyLatest(OWNER).flashKey()).isEqualTo("updates.error.missingAssets");
 
         // applyLatest when signed SHA256SUMS omits a required JAR
@@ -331,21 +386,21 @@ class UpdateClientServiceQueueAndChecksumTest {
         String incompleteSums = "# veridger-release v4.4.0\n" + "a".repeat(64) + "  ledger-admin-web.jar\n";
         byte[] incompleteSig = TestSshSignatures.sign(TEST_KEY, incompleteSums.getBytes(StandardCharsets.UTF_8));
         Path nonExistentTempDir = dir.resolve("never-created-verify-dir");
-        UpdateService missingHashService = new UpdateService(enabledProps, () -> 12,
+        UpdateService missingHashService = service(enabledProps,
                 new StubReleaseClient(fullAssetsRelease, Map.of(
                         base.resolve("SHA256SUMS"), incompleteSums.getBytes(StandardCharsets.UTF_8),
                         base.resolve("SHA256SUMS.sig"), incompleteSig)),
-                testVerifier(), new StubUpdateQueue(UpdateStatus.idle(), nonExistentTempDir), FIXED_CLOCK);
+                new StubUpdateQueue(UpdateStatus.idle(), nonExistentTempDir));
         assertThat(missingHashService.applyLatest(OWNER).flashKey()).isEqualTo("updates.error.checksumFailed");
 
         // applyLatest when signed SHA256SUMS has a malformed line -> IllegalArgumentException caught
         String malformedSums = "# veridger-release v4.4.0\nbad-manifest-entry\n";
         byte[] malformedSig = TestSshSignatures.sign(TEST_KEY, malformedSums.getBytes(StandardCharsets.UTF_8));
-        UpdateService malformedManifestService = new UpdateService(enabledProps, () -> 12,
+        UpdateService malformedManifestService = service(enabledProps,
                 new StubReleaseClient(fullAssetsRelease, Map.of(
                         base.resolve("SHA256SUMS"), malformedSums.getBytes(StandardCharsets.UTF_8),
                         base.resolve("SHA256SUMS.sig"), malformedSig)),
-                testVerifier(), new StubUpdateQueue(UpdateStatus.idle(), dir), FIXED_CLOCK);
+                new StubUpdateQueue(UpdateStatus.idle(), dir));
         assertThat(malformedManifestService.applyLatest(OWNER).flashKey()).isEqualTo("updates.error.checksumFailed");
 
         // cleanupTempDir tolerates non-empty directory entries (DirectoryNotEmptyException) during failure cleanup
@@ -357,11 +412,11 @@ class UpdateClientServiceQueueAndChecksumTest {
         Path dirtyTempDir = Files.createDirectory(dir.resolve("dirty-verify"));
         Path blockingSubdir = Files.createDirectory(dirtyTempDir.resolve("ledger-cli.jar"));
         Files.writeString(blockingSubdir.resolve("keep.txt"), "non-empty", StandardCharsets.UTF_8);
-        UpdateService cleanupFailureService = new UpdateService(enabledProps, () -> 12,
+        UpdateService cleanupFailureService = service(enabledProps,
                 new StubReleaseClient(fullAssetsRelease, Map.of(
                         base.resolve("SHA256SUMS"), validSums.getBytes(StandardCharsets.UTF_8),
                         base.resolve("SHA256SUMS.sig"), validSig)),
-                testVerifier(), new StubUpdateQueue(UpdateStatus.idle(), dirtyTempDir), FIXED_CLOCK);
+                new StubUpdateQueue(UpdateStatus.idle(), dirtyTempDir));
         UpdateService.ApplyResult cleanupResult = cleanupFailureService.applyLatest(OWNER);
         assertThat(cleanupResult.accepted()).isFalse();
         assertThat(cleanupResult.flashKey()).isEqualTo("updates.error.checksumFailed");

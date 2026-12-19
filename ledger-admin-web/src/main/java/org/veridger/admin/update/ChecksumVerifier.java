@@ -30,24 +30,11 @@ public final class ChecksumVerifier {
 
     private static final String RELEASE_LINE = "# veridger-release ";
 
-    private final ReleaseSignatureVerifier signatures;
-
     /**
-     * The verifier of the releases of Veridger: a manifest has to be signed with the pinned release key. It is the one
-     * constructor, so that no other {@link ReleaseSignatureVerifier} bean of the context can replace the pinned key.
+     * The verifier of the signature with the pinned release key. It is made here and never injected, so that no other
+     * {@link ReleaseSignatureVerifier} bean of the context can replace the pinned key, and no other key can be trusted.
      */
-    public ChecksumVerifier() {
-        this(new ReleaseSignatureVerifier());
-    }
-
-    private ChecksumVerifier(ReleaseSignatureVerifier signatures) {
-        this.signatures = signatures;
-    }
-
-    /** A verifier that trusts the key of {@code signatures}; for tests. */
-    public static ChecksumVerifier trusting(ReleaseSignatureVerifier signatures) {
-        return new ChecksumVerifier(signatures);
-    }
+    private final ReleaseSignatureVerifier signatures = new ReleaseSignatureVerifier();
 
     /**
      * Verifies the signature {@code SHA256SUMS.sig} of the manifest; nothing of the manifest is read before this passes.

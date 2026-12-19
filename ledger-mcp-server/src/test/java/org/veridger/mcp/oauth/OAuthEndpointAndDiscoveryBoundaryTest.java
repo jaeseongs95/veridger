@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
@@ -27,11 +28,12 @@ import org.veridger.application.oauth.OAuthSettingService.EffectiveSetting;
 import org.veridger.application.oauth.OAuthTokenPolicyService;
 import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.mcp.config.LedgerMcpProperties;
+import org.veridger.mcp.support.TestMcpProperties;
 
 /**
  * Boundary tests for {@link OAuthEndpointPolicy} and {@link OAuthDiscoveryController}: disabled OAuth defaults,
- * runtime OFF/PAUSED/ON narrowing, DCR redirect-host resolution, 5-second setting cache with invalidation,
- * uncached clock-null mode, and discovery 404 gating when OAuth is OFF.
+ * runtime OFF/PAUSED/ON narrowing, DCR redirect-host resolution, the 5-second setting cache, and discovery 404
+ * gating when OAuth is OFF.
  */
 class OAuthEndpointAndDiscoveryBoundaryTest {
 
@@ -75,17 +77,19 @@ class OAuthEndpointAndDiscoveryBoundaryTest {
                 ? new LedgerMcpProperties.OAuth(true, "https://mcp.example", "https://admin.example", null,
                         dcrEnabled, 50, Duration.ofMinutes(15), Duration.ofDays(30), Duration.ofMinutes(15),
                         Duration.ofDays(7))
-                : LedgerMcpProperties.OAuth.disabled();
+                : TestMcpProperties.oauthOff();
         return new LedgerMcpProperties("test-token-1234567890", List.of("127.0.0.1"), List.of(),
                 DataSize.ofMegabytes(1), Duration.ofSeconds(5), Duration.ofMinutes(30), 1000L,
                 Duration.ofSeconds(30), oauth);
     }
 
     @Test
-    @DisplayName("OAuthEndpointPolicy enforces disabled defaults, setting caching, cache invalidation, and registrationEndpoint OFF gating")
+    @DisplayName("OAuthEndpointPolicy enforces disabled defaults without reading the runtime settings, caches the settings until they expire, and hides registrationEndpoint when OFF")
     void endpointPolicyDisabledCachingAndRuntimeStateBoundaries() {
-        // 1. Disabled OAuth returns OFF / empty / defaults
-        OAuthEndpointPolicy disabled = new OAuthEndpointPolicy(props(false, false), providerOf(null));
+        // 1. Disabled OAuth returns OFF / empty / defaults and never reads the runtime settings
+        OAuthSettingService unread = mock(OAuthSettingService.class);
+        OAuthEndpointPolicy disabled = new OAuthEndpointPolicy(props(false, false), providerOf(null),
+                mock(OAuthTokenPolicyService.class), new MutableClock(START), unread);
         assertThat(disabled.effectiveState()).isEqualTo(OAuthOperationalState.OFF);
         assertThat(disabled.dcrEnabled()).isFalse();
         assertThat(disabled.dcrMaxClients()).isZero();
@@ -93,8 +97,9 @@ class OAuthEndpointAndDiscoveryBoundaryTest {
         assertThat(disabled.effectiveDcrRedirectHosts()).isEmpty();
         assertThat(disabled.registrationEndpoint()).isNull();
         assertThat(disabled.tokenPolicy()).isNull();
+        verifyNoInteractions(unread);
 
-        // 2. Enabled OAuth with settingService & mutable clock: caching, expiry, invalidation, OFF hides registrationEndpoint
+        // 2. Enabled OAuth with settingService & mutable clock: caching, expiry, OFF hides registrationEndpoint
         OAuthSettingService settingService = mock(OAuthSettingService.class);
         MutableClock clock = new MutableClock(START);
         EffectiveSetting onDcr = new EffectiveSetting(OAuthOperationalState.ON, true, 40, Duration.ofDays(2),
@@ -105,9 +110,9 @@ class OAuthEndpointAndDiscoveryBoundaryTest {
 
         OAuthEndpointPolicy cached = new OAuthEndpointPolicy(props(true, true),
                 providerOf(new McpServerStreamableHttpProperties()),
-                providerOf((OAuthTokenPolicyService) null),
-                providerOf((Clock) clock),
-                providerOf(settingService));
+                mock(OAuthTokenPolicyService.class),
+                clock,
+                settingService);
 
         assertThat(cached.effectiveState()).isEqualTo(OAuthOperationalState.ON);
         assertThat(cached.effectiveDcrRedirectHosts()).containsExactly("app.example");
@@ -121,21 +126,13 @@ class OAuthEndpointAndDiscoveryBoundaryTest {
         assertThat(cached.effectiveState()).isEqualTo(OAuthOperationalState.OFF);
         assertThat(cached.registrationEndpoint()).isNull();
         verify(settingService, times(2)).resolveEffective(any());
-
-        // 3. Enabled OAuth with clock=null resolves uncached on every call
-        OAuthSettingService uncachedSvc = mock(OAuthSettingService.class);
-        when(uncachedSvc.resolveEffective(any())).thenReturn(onDcr);
-        OAuthEndpointPolicy uncached = new OAuthEndpointPolicy(props(true, true), providerOf(null),
-                providerOf((OAuthTokenPolicyService) null), providerOf((Clock) null), providerOf(uncachedSvc));
-        assertThat(uncached.effectiveDcrRedirectHosts()).containsExactly("app.example");
-        assertThat(uncached.effectiveState()).isEqualTo(OAuthOperationalState.ON);
-        verify(uncachedSvc, times(2)).resolveEffective(any());
     }
 
     @Test
     @DisplayName("OAuthDiscoveryController returns 404 Not Found for protected-resource, authorization-server, and JWKS when runtime state is OFF")
     void discoveryControllerReturns404WhenOff() {
-        OAuthEndpointPolicy disabled = new OAuthEndpointPolicy(props(false, false), providerOf(null));
+        OAuthEndpointPolicy disabled = new OAuthEndpointPolicy(props(false, false), providerOf(null),
+                mock(OAuthTokenPolicyService.class), new MutableClock(START), mock(OAuthSettingService.class));
         OAuthKeyBootstrapService bootstrap = mock(OAuthKeyBootstrapService.class);
         OAuthKeyStore keyStore = mock(OAuthKeyStore.class);
         OAuthDiscoveryController controller = new OAuthDiscoveryController(disabled, bootstrap, keyStore);

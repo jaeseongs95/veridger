@@ -3,6 +3,7 @@
 package org.veridger.admin.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.beans.PropertyEditor;
 import java.util.List;
@@ -56,6 +57,22 @@ class HttpErrorAndExceptionAdviceTest {
         locales.setDefaultLocale(Locale.ENGLISH);
         return new AdminHttpExceptionAdvice(problems, locales,
                 new SecurityErrorPages(new SpringTemplateEngine(), messages, locales));
+    }
+
+    @Test
+    @DisplayName("the advice refuses to be made without its problems, its locale resolver or its security pages")
+    void adviceRefusesAMissingCollaborator() {
+        StaticMessageSource messages = new StaticMessageSource();
+        AdminProblems problems = new AdminProblems(messages, () -> FIXED_TRACE);
+        AcceptHeaderLocaleResolver locales = new AcceptHeaderLocaleResolver();
+        SecurityErrorPages pages = new SecurityErrorPages(new SpringTemplateEngine(), messages, locales);
+
+        assertThatThrownBy(() -> new AdminHttpExceptionAdvice(null, locales, pages))
+                .isInstanceOf(NullPointerException.class).hasMessage("problems");
+        assertThatThrownBy(() -> new AdminHttpExceptionAdvice(problems, null, pages))
+                .isInstanceOf(NullPointerException.class).hasMessage("localeResolver");
+        assertThatThrownBy(() -> new AdminHttpExceptionAdvice(problems, locales, null))
+                .isInstanceOf(NullPointerException.class).hasMessage("securityPages");
     }
 
     private static MockHttpServletRequest dispatcherRequest(String accept) {

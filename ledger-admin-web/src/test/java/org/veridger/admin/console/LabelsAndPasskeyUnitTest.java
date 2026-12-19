@@ -408,7 +408,7 @@ class LabelsAndPasskeyUnitTest {
                 SignInMethod.PASSKEY,
                 new LedgerAdminProperties.Passkey(rpId, origins, "Ledger admin"),
                 new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", "https://api.github.com",
-                        List.of("github.com"), Path.of("/tmp/update"), Duration.ofSeconds(10), "4.3.1"));
+                        List.of("github.com"), Path.of("/tmp/update"), Duration.ofSeconds(10), "4.3.1", null));
     }
 
     /** English messages for one value of each kind of label. */

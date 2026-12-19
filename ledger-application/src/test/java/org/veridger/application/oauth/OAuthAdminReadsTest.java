@@ -2,6 +2,9 @@
 
 package org.veridger.application.oauth;
 
+import org.veridger.database.repository.OAuthSettingRepository;
+import org.veridger.database.repository.OwnerAuditQueryRepository;
+import org.veridger.application.admin.OwnerAuditWriter;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -37,8 +40,7 @@ class OAuthAdminReadsTest {
 
     private final OAuthClientRepository clients = mock(OAuthClientRepository.class);
     private final OAuthTokenRepository tokens = mock(OAuthTokenRepository.class);
-    private final OAuthAdminService service = new OAuthAdminService(clients, tokens,
-            new LedgerJson(JsonMapper.builder().build()), null, Clock.fixed(NOW, ZoneOffset.UTC));
+    private final OAuthAdminService service = new OAuthAdminService(clients, tokens, new LedgerJson(JsonMapper.builder().build()), mock(OwnerAuditWriter.class), Clock.fixed(NOW, ZoneOffset.UTC), mock(OAuthSettingRepository.class), mock(OwnerAuditQueryRepository.class));
 
     @Test
     @DisplayName("FUP-26: a page of clients reads one row more than it shows; the page after starts after the creation time "
@@ -85,7 +87,7 @@ class OAuthAdminReadsTest {
     @DisplayName("FUP-26: a blank client id never reaches the repository")
     void fup26_blankClientIdReadsNothing() {
         OAuthClientRepository untouched = mock(OAuthClientRepository.class);
-        OAuthAdminService reads = new OAuthAdminService(untouched, tokens, null, null, Clock.fixed(NOW, ZoneOffset.UTC));
+        OAuthAdminService reads = new OAuthAdminService(untouched, tokens, mock(LedgerJson.class), mock(OwnerAuditWriter.class), Clock.fixed(NOW, ZoneOffset.UTC), mock(OAuthSettingRepository.class), mock(OwnerAuditQueryRepository.class));
 
         assertThat(reads.findClient(null)).isEmpty();
         assertThat(reads.findClient("  ")).isEmpty();

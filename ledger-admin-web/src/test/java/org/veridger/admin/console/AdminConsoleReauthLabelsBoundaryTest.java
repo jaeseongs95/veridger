@@ -4,6 +4,7 @@ package org.veridger.admin.console;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
 import java.nio.file.Path;
 import java.time.Clock;
@@ -29,7 +30,9 @@ import org.veridger.admin.security.AdminSecurityConfiguration;
 import org.veridger.admin.security.AdminTokenProvider;
 import org.veridger.admin.security.LoginAttempts;
 import org.veridger.admin.security.LoginDelay;
+import org.veridger.admin.web.FormErrors;
 import org.veridger.application.admin.ChoiceLists;
+import org.veridger.application.admin.CodeScreens;
 import org.veridger.application.workrule.WorkRuleModels.MissingRule;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
@@ -77,7 +80,7 @@ class AdminConsoleReauthLabelsBoundaryTest {
                 method,
                 new LedgerAdminProperties.Passkey("localhost", List.of("http://localhost:8081"), "Veridger"),
                 new LedgerAdminProperties.Update(true, "jaeseongs95/veridger", "https://api.github.com",
-                        List.of("github.com"), Path.of("/etc/veridger/update"), Duration.ofSeconds(10), "16.0.0"));
+                        List.of("github.com"), Path.of("/etc/veridger/update"), Duration.ofSeconds(10), "16.0.0", null));
     }
 
     @Test
@@ -248,14 +251,30 @@ class AdminConsoleReauthLabelsBoundaryTest {
     }
 
     @Test
-    @DisplayName("CodesController.CodeForm 10-arg constructor leaves atrb null and FlashKeys handles null/empty/non-empty unchecked rules")
+    @DisplayName("CodesController refuses to be made without its screen service, its pages or its form errors")
+    void codesControllerRefusesAMissingCollaborator() {
+        CodeScreens screens = mock(CodeScreens.class);
+        Pages pages = new Pages(mock(SessionNames.class), new SafeMarkdown());
+        FormErrors forms = new FormErrors();
+
+        assertThatThrownBy(() -> new CodesController(null, pages, forms))
+                .isInstanceOf(NullPointerException.class).hasMessage("screens");
+        assertThatThrownBy(() -> new CodesController(screens, null, forms))
+                .isInstanceOf(NullPointerException.class).hasMessage("pages");
+        assertThatThrownBy(() -> new CodesController(screens, pages, null))
+                .isInstanceOf(NullPointerException.class).hasMessage("forms");
+    }
+
+    @Test
+    @DisplayName("CodesController.CodeForm without attribute columns keeps the attributes as they are, and FlashKeys handles null/empty/non-empty unchecked rules")
     void codeFormAndFlashKeysBoundaries() {
         CodesController.CodeForm form = new CodesController.CodeForm(
                 CodeGroup.PROJECT_KIND, "WEB", "웹", "Web", null, null, 10,
-                CodeState.ACTIVE, CodeDirection.CANONICAL, null);
+                CodeState.ACTIVE, CodeDirection.CANONICAL, null, null, null);
         assertThat(form.atrb()).isNull();
         assertThat(form.attribute(1)).isNull();
         assertThat(form.command().attributes()).isNull();
+        assertThat(form.confirmsImpact()).isFalse();
 
         RedirectAttributesModelMap flashNone = new RedirectAttributesModelMap();
         FlashKeys.afterOwnerStatusChange(flashNone, List.of());
