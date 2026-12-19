@@ -5,6 +5,7 @@ package org.veridger.mcp.security;
 import java.util.Collections;
 import java.util.List;
 import java.util.function.Predicate;
+import org.jspecify.annotations.NullMarked;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.mcp.upload.AttachmentDownloadTickets;
 import org.veridger.mcp.upload.AttachmentUploadTickets;
@@ -33,6 +34,7 @@ import org.springframework.security.web.access.intercept.RequestAuthorizationCon
  */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnAttachments
+@NullMarked
 public class AttachmentTransferSecurityConfiguration {
 
     static final String DOWNLOAD_PATH = "/attachments/download";

@@ -222,7 +222,7 @@ class HostDatabaseUpdateTest {
         String url = "jdbc:postgresql://[::1]:5440/ledger?sslmode=require";
         writeSettings(settings.resolve(SETTINGS), url, APP, "");
         Path dump = dumpProgram("""
-                printf '%s\n' "$*" "$PGSSLMODE" "$PGCONNECT_TIMEOUT"
+                printf '%s\\n' "$*" "$PGSSLMODE" "$PGCONNECT_TIMEOUT"
                 cat "$PGPASSFILE"
                 printf 'custom archive fixture' > "${3#--file=}"
                 """, """
@@ -421,7 +421,7 @@ class HostDatabaseUpdateTest {
         var mergedYaml = new YamlPropertySourceLoader().load("local", new FileSystemResource(secondEtc.resolve(LOCAL)));
         assertThat(mergedYaml).hasSize(2);
         assertThat(mergedYaml.getFirst().getProperty("ledger.admin.sign-in")).isEqualTo("token");
-        assertThat(mergedYaml.getLast().getProperty("ledger.attachments.active-key-id").toString())
+        assertThat(mergedYaml.getLast().getProperty("ledger.attachments.active-key-id")).asString()
                 .matches("key-[0-9a-f]{16}");
 
         // Existing empty local.yaml appends without leading separator; non-blank local.yaml always starts a new YAML document
@@ -442,7 +442,7 @@ class HostDatabaseUpdateTest {
         var parsedBlankKey = new YamlPropertySourceLoader().load("local",
                 new FileSystemResource(trailingNewlineEtc.resolve(LOCAL)));
         assertThat(parsedBlankKey).hasSize(2);
-        assertThat(parsedBlankKey.getLast().getProperty("ledger.attachments.active-key-id").toString())
+        assertThat(parsedBlankKey.getLast().getProperty("ledger.attachments.active-key-id")).asString()
                 .matches("key-[0-9a-f]{16}");
         assertThat(runWithAccounts(accounts, "init-attachment-key", trailingNewlineEtc, "veridger")).isZero();
         assertThat(Files.readString(trailingNewlineEtc.resolve(LOCAL))).isEqualTo(afterBlankKey);
@@ -684,7 +684,7 @@ class HostDatabaseUpdateTest {
 
         var docs = new YamlPropertySourceLoader().load("local", new FileSystemResource(settings.resolve(LOCAL)));
         assertThat(docs).isNotEmpty();
-        assertThat(docs.getLast().getProperty("ledger.attachments.active-key-id").toString())
+        assertThat(docs.getLast().getProperty("ledger.attachments.active-key-id")).asString()
                 .matches("key-[0-9a-f]{16}");
 
         // Second init-attachment-key call is idempotent and does not fail YAML parsing or rewrite the file

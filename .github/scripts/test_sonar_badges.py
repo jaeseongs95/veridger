@@ -57,6 +57,7 @@ class PublicationTest(unittest.TestCase):
         ]
 
     def response(self, base, path, token, *, params, accept="application/json"):
+        self.assertEqual(self.sonar.base, base)
         match path:
             case "api/ce/task":
                 self.assertEqual(token, "analysis-token")
@@ -91,7 +92,7 @@ class PublicationTest(unittest.TestCase):
                     raise badges.BadgeError("Download failed.")
                 return svg(name)
             case _:
-                self.fail("Unexpected endpoint")
+                raise self.failureException("Unexpected endpoint")
 
     def refresh(self):
         badges.refresh(self.sonar, self.github, "task", SHA, BASE, self.staging)
@@ -152,7 +153,7 @@ class PublicationTest(unittest.TestCase):
                 self.request.reset_mock()
                 self.request.side_effect = None
                 self.request.return_value = {"task": {
-                    **self.response("", "api/ce/task", "analysis-token", params={"id": "task"})["task"], **changes,
+                    **self.response(self.sonar.base, "api/ce/task", "analysis-token", params={"id": "task"})["task"], **changes,
                 }}
                 with self.assertRaises(badges.BadgeError):
                     self.refresh()
@@ -362,7 +363,8 @@ class ValidationTest(unittest.TestCase):
 class HttpRequestTest(unittest.TestCase):
     BASE = "https://sonar.example.invalid"
 
-    def response(self, content_type, content):
+    @staticmethod
+    def response(content_type, content):
         response = io.BytesIO(content)
         response.status = 200
         response.headers = Message()

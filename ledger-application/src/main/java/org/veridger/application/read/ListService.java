@@ -435,7 +435,7 @@ public class ListService {
      * lifecycle (an archived milestone is reachable by its name), otherwise {@code archived} picks one side.
      */
     private static Boolean archivedFilter(boolean narrowed, boolean archived) {
-        return narrowed && !archived ? null : Boolean.valueOf(archived);
+        return narrowed && !archived ? null : archived;
     }
 
     private static List<String> milestoneKey(ProjectId project, Object filter, String milestoneId, String name) {

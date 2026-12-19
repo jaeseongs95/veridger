@@ -27,10 +27,10 @@ public class LedgerRulesPublishTool implements ToolAdapter {
 
     @McpTool(name = "ledger_rules_publish", description = "tool.ledger_rules_publish", generateOutputSchema = true)
     public WorkRuleOutputs.RulesPublished publish(
-            @McpToolParam(description = "param.rule_project_id", required = true) String project_id,
-            @McpToolParam(description = "param.expected_draft_rev", required = true) Long expected_draft_rev,
-            @McpToolParam(description = "param.reason", required = true) String reason,
-            @McpToolParam(description = "param.operation_key", required = true) String operationKey,
+            @McpToolParam(description = "param.rule_project_id") String project_id,
+            @McpToolParam(description = "param.expected_draft_rev") Long expected_draft_rev,
+            @McpToolParam(description = "param.reason") String reason,
+            @McpToolParam(description = "param.operation_key") String operationKey,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return WorkRuleOutputs.published(writes.publish(_hostAttestation,
                 new RulesPublishCommand(operationKey, project_id, expected_draft_rev, reason)));

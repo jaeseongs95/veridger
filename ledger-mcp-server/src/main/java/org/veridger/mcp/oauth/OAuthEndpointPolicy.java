@@ -115,7 +115,7 @@ public class OAuthEndpointPolicy {
     }
 
     private static String resolveMcpPath(McpServerStreamableHttpProperties props) {
-        if (props == null || props.getMcpEndpoint() == null || props.getMcpEndpoint().isBlank()) {
+        if (props == null || props.getMcpEndpoint().isBlank()) {
             return "/mcp";
         }
         String path = props.getMcpEndpoint().strip();

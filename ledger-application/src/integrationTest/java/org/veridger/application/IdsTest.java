@@ -72,14 +72,14 @@ class IdsTest {
     @Test
     @DisplayName("E-11 / SVC-IDS-02: an explicit issue, spec or task id of another project code is ID_PREFIX_MISMATCH")
     void ids02_prefixMismatch(Scenario s) {
-        Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, issue(s, "OTHER-I-0009", "x")),
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, issue(s, "OTHER-I-0009", "x")),
                 ValidationCode.ID_PREFIX_MISMATCH);
         for (String foreignTask : List.of("OTHER-T-0001", "OTHER-T-0000", "OTHER-T-00001", "other-t-0001")) {
-            Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
+            Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                     s.create("task", foreignTask, s.taskFields("x"))), ValidationCode.ID_PREFIX_MISMATCH);
         }
         for (String foreignSpec : List.of("OTHER-S-0001", "OTHER-S-0000", "OTHER-S-00001", "other-s-0001")) {
-            Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
+            Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                     s.create("spec", foreignSpec, s.specFields("x"))), ValidationCode.ID_PREFIX_MISMATCH);
         }
     }
@@ -91,10 +91,10 @@ class IdsTest {
         s.grant(Scenario.AUTHOR, other, "spec", "task");
         SaveResult issuedTask = s.newTask("issued task");
         SaveResult issuedSpec = s.newSpec("issued spec");
-        Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.edit("task", issuedTask.id(), 1, Map.of("project_id", other))),
                 TransitionCode.PROJECT_MOVE_FORBIDDEN);
-        Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.edit("spec", issuedSpec.id(), 1, Map.of("project_id", other))),
                 TransitionCode.PROJECT_MOVE_FORBIDDEN);
     }
@@ -210,11 +210,11 @@ class IdsTest {
         assertThat(s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId())).isEqualTo(issues);
         assertThat(counter(s, "next_issue_no")).isEqualTo(2);
         assertThat(save.save(Scenario.AUTHOR, issue(s, s.issueId(3), "three")).id()).isEqualTo(s.issueId(3));
-        Expect.failure(() -> save.save(Scenario.AUTHOR, issue(s, s.code() + "-I-999999999999999999", "huge")),
+        Expect.fails(() -> save.save(Scenario.AUTHOR, issue(s, s.code() + "-I-999999999999999999", "huge")),
                 ValidationCode.ID_NUMBER_AHEAD);
-        Expect.failure(() -> save.save(Scenario.AUTHOR, issue(s, s.code().toLowerCase() + "-I-0004", "lower")),
+        Expect.fails(() -> save.save(Scenario.AUTHOR, issue(s, s.code().toLowerCase() + "-I-0004", "lower")),
                 ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> save.save(Scenario.AUTHOR, issue(s, s.code() + "-i-0004", "lower")),
+        Expect.fails(() -> save.save(Scenario.AUTHOR, issue(s, s.code() + "-i-0004", "lower")),
                 ValidationCode.VALIDATION_FAILED);
         assertThat(IssueId.parse(s.code() + "-I-00002")).isPresent();
     }
@@ -273,7 +273,7 @@ class IdsTest {
         List<Outcome<SaveResult>> outcomes = Parallel.all(calls);
         assertThat(outcomes.get(0).failure()).as("the automatic create always succeeds").isNull();
         if (outcomes.get(1).succeeded()) {
-            assertThat(outcomes.get(0).value().id()).isEqualTo(s.issueId(5));
+            assertThat(outcomes.getFirst().value().id()).isEqualTo(s.issueId(5));
             assertThat(counter(s, "next_issue_no")).isEqualTo(5);
         } else {
             assertThat(((LedgerException) outcomes.get(1).failure()).code()).isEqualTo(ConflictCode.DUPLICATE_KEY);
@@ -307,18 +307,18 @@ class IdsTest {
     @DisplayName("SVC-IDS-04: an explicit id that exists")
     void ids04_duplicate(Scenario s) {
         SaveResult one = s.newIssue("one");
-        Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, issue(s, one.id(), "again")),
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, issue(s, one.id(), "again")),
                 ConflictCode.DUPLICATE_KEY);
     }
 
     @Test
     @DisplayName("SVC-IDS-05: failed requests consume no number")
     void ids05_failuresConsumeNothing(Scenario s) {
-        Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null, 0L,
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null, 0L,
                 Fields.of(s.issueFields(" ")), Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> s.bean(SaveService.class).save(Scenario.NOGRANT, issue(s, null, "x")),
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.NOGRANT, issue(s, null, "x")),
                 TrustCode.SESSION_NOT_GRANTED);
-        Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null, 0L,
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null, 0L,
                 Fields.of(s.issueFields("x")), "short")), ValidationCode.REASON_INVALID);
         assertThat(s.newIssue("good").id()).isEqualTo(s.issueId(1));
     }
@@ -435,7 +435,7 @@ class IdsTest {
         BatchOpInput create = new BatchOpInput.Save("issue", Fields.of(s.issueFields("b")), Scenario.REASON, null, null);
         BatchOpInput failing = new BatchOpInput.Transition("issue", s.issueId(99), 1L, "DISPUTED", Scenario.REASON,
                 Scenario.EVIDENCE, null, null, null);
-        Expect.failure(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
+        Expect.fails(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
                 List.of(create, create, failing)), LookupCode.NOT_FOUND);
         BatchResult ok = s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(create, create));
         assertThat(ok.results().stream().map(r -> ((SaveResult) r).id()))

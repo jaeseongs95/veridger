@@ -10,6 +10,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import javax.sql.DataSource;
+import org.jspecify.annotations.NullMarked;
 import org.springframework.jdbc.datasource.DelegatingDataSource;
 
 /**
@@ -18,6 +19,7 @@ import org.springframework.jdbc.datasource.DelegatingDataSource;
  * is test-only). A service that needs another isolation level or a read-only transaction declares it on its
  * {@code @Transactional} method, and a test reads it here.
  */
+@NullMarked
 public final class ConnectionLog extends DelegatingDataSource {
 
     private final List<String> calls = new CopyOnWriteArrayList<>();
@@ -42,7 +44,7 @@ public final class ConnectionLog extends DelegatingDataSource {
 
     private Connection wrap(Connection connection) {
         return (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(), new Class<?>[] {Connection.class},
-                (proxy, method, args) -> {
+                (_, method, args) -> {
                     String name = method.getName();
                     if ("setReadOnly".equals(name) || "setTransactionIsolation".equals(name) || "commit".equals(name)
                             || "rollback".equals(name)) {

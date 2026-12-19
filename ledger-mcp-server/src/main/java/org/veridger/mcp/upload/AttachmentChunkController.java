@@ -96,7 +96,7 @@ public class AttachmentChunkController {
     }
 
     /** The state of one staged upload as the client needs it to resume. */
-    record Progress(String attachmentId, Integer seq, String fileName, String state, Long size, String sha256,
+    public record Progress(String attachmentId, Integer seq, String fileName, String state, Long size, String sha256,
             Long received, Long sequence) {
     }
 }

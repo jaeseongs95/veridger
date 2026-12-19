@@ -175,8 +175,8 @@ public class TestsUploadCommand implements Command {
                     projectId, milestone, milestoneId, runKey, environment, false, oidc, oidcTokenFile, url));
             output.info(response);
         } catch (IOException io) {
-            throw new FailureException(ErrorCode.TESTS_OUT_FAILED, io, out == null ? "temp" : out,
-                    io.getClass().getSimpleName());
+            // only the private temporary folder throws here: a file merged into --out reports its own failure
+            throw new FailureException(ErrorCode.TESTS_OUT_FAILED, io, "temp", io.getClass().getSimpleName());
         } finally {
             deleteQuietly(tempMerged);
             deleteQuietly(tempDir);

@@ -83,8 +83,8 @@ class SecurityRepositoryTest {
         assertThat(baseCount).isEqualTo(2L);
 
         // Concurrent replay race on counter 8: exactly one caller succeeds, zero SQL/25P02 errors
-        var pool = java.util.concurrent.Executors.newFixedThreadPool(4);
-        try {
+        // the close waits for the four callers, which have all ended once their results are read
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(4)) {
             var latch = new java.util.concurrent.CountDownLatch(1);
             List<java.util.concurrent.Future<Boolean>> futures = new ArrayList<>();
             for (int i = 0; i < 4; i++) {
@@ -102,8 +102,6 @@ class SecurityRepositoryTest {
             }
             assertThat(wins).isEqualTo(1L);
             assertThat(repo.findLive(id)).get().extracting(OwnerPasskey::signatureCount).isEqualTo(8L);
-        } finally {
-            pool.shutdownNow();
         }
     }
 

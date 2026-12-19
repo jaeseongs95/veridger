@@ -41,9 +41,9 @@ class OAuthAuthorNamespaceTest {
                 TrustCode.AUTHOR_ID_FORMAT);
         assertThat(refused.args()).isEmpty();
         assertThat(verifier.prove(oauthAuthor, CALL, "")).isEqualTo(new Proof.MalformedAuthor(oauthAuthor));
-        Expect.failure(() -> verifier.verifyForWrite(oauthAuthor, CALL, ""), TrustCode.AUTHOR_ID_FORMAT);
+        Expect.fails(() -> verifier.verifyForWrite(oauthAuthor, CALL, ""), TrustCode.AUTHOR_ID_FORMAT);
 
-        Expect.failure(() -> s.bean(SaveService.class).save(oauthAuthor,
+        Expect.fails(() -> s.bean(SaveService.class).save(oauthAuthor,
                 s.create("issue", s.issueId(1), s.issueFields("named by a host"))), TrustCode.AUTHOR_ID_FORMAT);
         assertThat(s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId())).isZero();
 

@@ -64,7 +64,7 @@ class ToolDescriptionFingerprintsTest {
 
     private static ResourceBundle bundle(String path) throws IOException {
         try (InputStream stream = ToolDescriptionFingerprintsTest.class.getResourceAsStream(path)) {
-            return new PropertyResourceBundle(stream);
+            return new PropertyResourceBundle(Objects.requireNonNull(stream, path));
         }
     }
 
@@ -111,7 +111,8 @@ class ToolDescriptionFingerprintsTest {
 
         List<String> lines;
         try (InputStream stream = ToolDescriptionFingerprintsTest.class.getResourceAsStream("/messages/mcp.properties")) {
-            lines = Arrays.asList(StandardCharsets.UTF_8.decode(java.nio.ByteBuffer.wrap(stream.readAllBytes()))
+            lines = Arrays.asList(StandardCharsets.UTF_8.decode(java.nio.ByteBuffer.wrap(
+                    Objects.requireNonNull(stream, "/messages/mcp.properties").readAllBytes()))
                     .toString().split("\\R"));
         }
         for (int i = 0; i < lines.size(); i++) {

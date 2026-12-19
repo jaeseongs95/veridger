@@ -70,10 +70,10 @@ public class AttachmentStore {
 
         @Override
         public boolean equals(Object o) {
-            return this == o || (o instanceof Page other
-                    && offset == other.offset
-                    && totalSize == other.totalSize
-                    && Arrays.equals(data, other.data));
+            return this == o || (o instanceof Page(byte[] otherData, long otherOffset, long otherTotalSize)
+                    && offset == otherOffset
+                    && totalSize == otherTotalSize
+                    && Arrays.equals(data, otherData));
         }
 
         @Override
@@ -598,11 +598,8 @@ public class AttachmentStore {
         long clampedBytes = Math.max(0L, totalDeclaredBytes);
         long files = Math.max(1L, fileCount);
         long segmentOverhead = (long) SegmentCipher.LENGTH_BYTES + SegmentCipher.IV_BYTES + SegmentCipher.TAG_BYTES;
-        long maxDataSegments = clampedBytes == 0L ? 0L : Math.max(files, (clampedBytes + 4095L) / 4096L);
+        long maxDataSegments = clampedBytes == 0L ? 0L : Math.max(files, Math.ceilDiv(clampedBytes, 4096L));
         long totalSegments = maxDataSegments + files;
-        if (totalSegments > Long.MAX_VALUE / segmentOverhead) {
-            return Long.MAX_VALUE;
-        }
         long overhead = totalSegments * segmentOverhead;
         return clampedBytes > Long.MAX_VALUE - overhead ? Long.MAX_VALUE : clampedBytes + overhead;
     }

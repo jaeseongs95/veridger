@@ -23,8 +23,7 @@ public final class Parallel {
 
     /** Runs all tasks concurrently; a task that fails makes the call fail with its cause. */
     public static <T> List<T> all(List<Callable<T>> tasks) {
-        SimpleAsyncTaskExecutor executor = new SimpleAsyncTaskExecutor("parallel-");
-        try {
+        try (SimpleAsyncTaskExecutor executor = new SimpleAsyncTaskExecutor("parallel-")) {
             List<Future<T>> futures = new ArrayList<>();
             for (Callable<T> task : tasks) {
                 futures.add(executor.submit(task));
@@ -44,8 +43,13 @@ public final class Parallel {
         }
     }
 
-    /** Starts {@code task} on its own thread and returns the future. */
+    /**
+     * Starts {@code task} on its own thread and returns the future. The executor is closed at once: without a termination
+     * timeout its close only refuses new tasks, and the started thread runs on to the end.
+     */
     public static <T> Future<T> start(Callable<T> task) {
-        return new SimpleAsyncTaskExecutor("parallel-").submit(task);
+        try (SimpleAsyncTaskExecutor executor = new SimpleAsyncTaskExecutor("parallel-")) {
+            return executor.submit(task);
+        }
     }
 }

@@ -34,7 +34,7 @@ public record Issue(@Id IssueId id, ProjectId projectId, String title, CodeValue
     public Issue {
         symptom = TextRule.emptyToNull(symptom);
         rootCause = TextRule.emptyToNull(rootCause);
-        if ((status == IssueStatus.MERGED) != (mergedInto != null)) {
+        if ((status == IssueStatus.MERGED) == (mergedInto == null)) {
             throw ValidationException.invalid("merged_into", ValidationReason.SET_EXACTLY_WHEN_STATUS_IS, "MERGED");
         }
         if (Objects.equals(id, mergedInto)) {

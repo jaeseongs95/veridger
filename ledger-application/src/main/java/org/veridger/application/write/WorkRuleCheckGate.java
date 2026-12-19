@@ -5,7 +5,6 @@ package org.veridger.application.write;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -16,6 +15,7 @@ import org.veridger.application.workrule.WorkRuleAckGate;
 import org.veridger.application.workrule.WorkRuleHeadCache.HeadSnapshot;
 import org.veridger.application.workrule.WorkRuleModels.MissingRule;
 import org.veridger.application.workrule.WorkRuleModels.RuleCheckStatus;
+import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.database.repository.WorkRuleAckRepository;
 import org.veridger.database.repository.WorkRuleReadRepository;
@@ -73,26 +73,7 @@ public class WorkRuleCheckGate {
         if (head.enforce() != RulesEnforce.CHECK || head.revNo() <= 0) {
             return new RuleCheckStatus(false, head.revNo(), List.of());
         }
-        List<RuleVerRow> allRules = read.rulesOfProjectRev(projectId.value(), head.revNo());
-        Set<String> present = new LinkedHashSet<>();
-        for (RuleVerRow r : allRules) {
-            present.add(r.ruleId());
-        }
-        Set<String> overridden = new LinkedHashSet<>();
-        for (RuleVerRow r : allRules) {
-            if (r.overridesRuleId() != null && present.contains(r.overridesRuleId())) {
-                overridden.add(r.overridesRuleId());
-            }
-        }
-        List<RuleVerRow> required = new ArrayList<>();
-        for (RuleVerRow r : allRules) {
-            if (!overridden.contains(r.ruleId())
-                    && r.level() == WorkRuleLevel.MUST
-                    && r.phases().contains(WorkRulePhase.BEFORE_COMPLETE)
-                    && (r.role() == WorkRuleRole.AUTHOR || r.role() == WorkRuleRole.ALL)) {
-                required.add(r);
-            }
-        }
+        List<RuleVerRow> required = requiredBeforeComplete(read.rulesOfProjectRev(projectId.value(), head.revNo()));
         if (required.isEmpty()) {
             return new RuleCheckStatus(true, head.revNo(), List.of());
         }
@@ -106,25 +87,42 @@ public class WorkRuleCheckGate {
                     ? Optional.empty() : ctx.batchVerificationItems(verStatus.latestId());
             items = batchItems.isPresent() ? batchItems.orElseThrow() : verifications.items(verStatus.latestId());
         }
+        return new RuleCheckStatus(true, head.revNo(), missingRules(required, items));
+    }
 
+    /** The required rules that {@code items} (the items of a passing verification, or none) do not check in their version. */
+    private static List<MissingRule> missingRules(List<RuleVerRow> required, List<VerificationRepository.Item> items) {
         List<MissingRule> missing = new ArrayList<>();
         for (RuleVerRow rule : required) {
             boolean checked = false;
-            if (verPassing) {
-                for (VerificationRepository.Item item : items) {
-                    if (Objects.equals(rule.ruleId(), item.ruleId())
-                            && Objects.equals(rule.verNo(), item.ruleVerNo())
-                            && (item.outcome() == CheckOutcome.PASS || item.outcome() == CheckOutcome.NA)) {
-                        checked = true;
-                        break;
-                    }
+            for (VerificationRepository.Item item : items) {
+                if (Objects.equals(rule.ruleId(), item.ruleId())
+                        && Objects.equals(rule.verNo(), item.ruleVerNo())
+                        && (item.outcome() == CheckOutcome.PASS || item.outcome() == CheckOutcome.NA)) {
+                    checked = true;
+                    break;
                 }
             }
             if (!checked) {
                 missing.add(new MissingRule(rule.ruleId(), rule.verNo(), rule.title()));
             }
         }
-        return new RuleCheckStatus(true, head.revNo(), List.copyOf(missing));
+        return List.copyOf(missing);
+    }
+
+    /** The MUST rules that an author checks before completion, without the rules that another rule of the revision overrides. */
+    private static List<RuleVerRow> requiredBeforeComplete(List<RuleVerRow> allRules) {
+        Set<String> overridden = WorkRuleReadService.overriddenRuleIds(allRules);
+        List<RuleVerRow> required = new ArrayList<>();
+        for (RuleVerRow r : allRules) {
+            if (!overridden.contains(r.ruleId())
+                    && r.level() == WorkRuleLevel.MUST
+                    && r.phases().contains(WorkRulePhase.BEFORE_COMPLETE)
+                    && (r.role() == WorkRuleRole.AUTHOR || r.role() == WorkRuleRole.ALL)) {
+                required.add(r);
+            }
+        }
+        return required;
     }
 
     /**

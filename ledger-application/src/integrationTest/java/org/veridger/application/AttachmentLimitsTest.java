@@ -44,7 +44,7 @@ class AttachmentLimitsTest {
 
         LedgerException tooLarge = Expect.failure(() -> flow.begin(actor, Uploads.begin(Uploads.body(2 * KIB, 3))),
                 ConflictCode.ARTIFACT_LIMIT);
-        Expect.failure(() -> flow.begin(actor, Uploads.begin(Uploads.body(KIB + 1, 4))), ConflictCode.ARTIFACT_LIMIT);
+        Expect.fails(() -> flow.begin(actor, Uploads.begin(Uploads.body(KIB + 1, 4))), ConflictCode.ARTIFACT_LIMIT);
         assertThat(mentions(tooLarge, "larger")).isTrue();
         assertThat(tooLarge.details().get("limit")).as("ATA-040: the detail names the limit").containsExactly("file-size");
         assertThat(s.count("SELECT COUNT(*) FROM upload_staging WHERE owner = ?", actor)).as("no row for a refused begin").isZero();
@@ -70,6 +70,6 @@ class AttachmentLimitsTest {
         Finished finished = flow.finish(actor, one.attachmentId());
         assertThat(finished.files().getFirst().size()).isEqualTo(KIB);
         assertThat(flow.begin(other, Uploads.begin(Uploads.body(KIB, 7))).attachmentId()).isNotBlank();
-        Expect.failure(() -> flow.begin(other, Uploads.begin(Uploads.body(KIB, 8))), ConflictCode.ARTIFACT_LIMIT);
+        Expect.fails(() -> flow.begin(other, Uploads.begin(Uploads.body(KIB, 8))), ConflictCode.ARTIFACT_LIMIT);
     }
 }

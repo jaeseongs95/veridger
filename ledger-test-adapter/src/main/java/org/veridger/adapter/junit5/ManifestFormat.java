@@ -4,7 +4,6 @@ package org.veridger.adapter.junit5;
 
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -556,7 +555,7 @@ public final class ManifestFormat {
         if (joinedLength > MAX_TAGS_JOINED_CHARS) {
             throw new IllegalArgumentException("joined tags exceed " + MAX_TAGS_JOINED_CHARS + " characters");
         }
-        return Collections.unmodifiableList(new ArrayList<>(sorted));
+        return List.copyOf(sorted);
     }
 
     /** Formats a Veridger test manifest v2 header line matching {@code TestNdjsonWriter} field order. */

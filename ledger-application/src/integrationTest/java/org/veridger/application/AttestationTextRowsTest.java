@@ -66,7 +66,7 @@ class AttestationTextRowsTest {
             requireRefusedWithoutEcho(verifier, noAuthor, TrustCode.AUTHOR_ID_FORMAT);
         }
         for (String missing : new String[] {null, "", "   ", "\t"}) {
-            Expect.failure(() -> verifier.verifyForWrite(missing, CALL, KEY), TrustCode.HOST_ATTESTATION_REQUIRED);
+            Expect.fails(() -> verifier.verifyForWrite(missing, CALL, KEY), TrustCode.HOST_ATTESTATION_REQUIRED);
         }
     }
 

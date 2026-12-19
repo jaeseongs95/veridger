@@ -23,6 +23,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
+import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.database.driver.DatabaseProductName;
@@ -48,6 +49,7 @@ class SqlBuilderConnectionTest {
      * The shared pool behind a counter: how many connections were asked for, how many times the metadata was read, and at
      * most {@code connections} of them taken at the same moment (a pool of that size, whatever the shared pool holds).
      */
+    @NullMarked
     private static final class CountingDataSource extends DelegatingDataSource {
 
         private final Semaphore permits;

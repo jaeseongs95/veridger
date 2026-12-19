@@ -44,7 +44,7 @@ public final class InLists {
         if (values == null || values.isEmpty()) {
             return List.of();
         }
-        int limit = Math.min(CHUNK_SIZE, Math.max(1, MAX_SQL_PARAMETERS / occurrences));
+        int limit = Math.clamp(MAX_SQL_PARAMETERS / occurrences, 1, CHUNK_SIZE);
         List<T> distinct = new ArrayList<>(new LinkedHashSet<>(values));
         List<List<T>> out = new ArrayList<>();
         for (int start = 0; start < distinct.size(); start += limit) {

@@ -125,10 +125,12 @@ class PrincipleRulesTest {
     void variableEquals() throws IOException {
         source("Planted.java", "class Planted { boolean a(Object x, Object y) { return x.equals(y); } }");
         source("PlantedCalls.java", "class PlantedCalls { boolean a(Entry e, Entry f) { return e.principal().equals(f.principal()); } }");
-        source("Clean.java", "class Clean { static final String OWNER = \"o\"; boolean a(String x, String y) {\n"
-                + "  // x.equals(y)\n  String text = \"x.equals(y)\";\n"
-                + "  return Objects.equals(x, y) || \"lit\".equals(x) || OWNER.equals(x) || Kind.OWNER.equals(x) || java.util.Arrays.equals(x, y)\n"
-                + "      || Boolean.TRUE.equals(x) || Clean.class.equals(x) || x.equalsIgnoreCase(y) || x == y; } }");
+        source("Clean.java", """
+                class Clean { static final String OWNER = "o"; boolean a(String x, String y) {
+                  // x.equals(y)
+                  String text = "x.equals(y)";
+                  return Objects.equals(x, y) || "lit".equals(x) || OWNER.equals(x) || Kind.OWNER.equals(x) || java.util.Arrays.equals(x, y)
+                      || Boolean.TRUE.equals(x) || Clean.class.equals(x) || x.equalsIgnoreCase(y) || x == y; } }""");
 
         assertThat(keys(PrincipleRules.variableEquals(sources))).containsExactlyInAnyOrder("Planted.java",
                 "PlantedCalls.java");

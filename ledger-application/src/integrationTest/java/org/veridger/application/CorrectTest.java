@@ -68,7 +68,7 @@ class CorrectTest {
     @Test
     @DisplayName("SVC-COR-02: an unknown history id")
     void cor02_unknown(Scenario s) {
-        Expect.failure(() -> correct(s, 999_999_999L), LookupCode.NOT_FOUND);
+        Expect.fails(() -> correct(s, 999_999_999L), LookupCode.NOT_FOUND);
     }
 
     /** A history row of one kind of entity, made through the services. */
@@ -126,7 +126,7 @@ class CorrectTest {
         long verification = s.history(HistoryEntity.ISSUE, i.id()).stream()
                 .filter(h -> h.op() == HistoryOp.TRANSITION && "VERIFIED".equals(h.toState())).findFirst()
                 .orElseThrow().id();
-        Expect.failure(() -> correct(s, verification), TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN);
+        Expect.fails(() -> correct(s, verification), TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN);
         CorrectResult result = s.bean(ReviewService.class).reviewCorrect(Scenario.REVIEWER, new CorrectCommand(
                 Scenario.uuid(), verification, Scenario.REASON));
         assertThat(s.historyRow(result.historyId()).login()).isEqualTo("ledger_reviewer");
@@ -153,7 +153,7 @@ class CorrectTest {
     @DisplayName("SVC-COR-05: a short reason")
     void cor05_shortReason(Scenario s) {
         SaveResult i = s.newIssue("i");
-        Expect.failure(() -> s.bean(CorrectService.class).correct(Scenario.AUTHOR, new CorrectCommand(Scenario.uuid(),
+        Expect.fails(() -> s.bean(CorrectService.class).correct(Scenario.AUTHOR, new CorrectCommand(Scenario.uuid(),
                 i.historyId(), "short")), ValidationCode.REASON_INVALID);
     }
 
@@ -221,9 +221,9 @@ class CorrectTest {
         long firstCorrection = s.bean(ReviewService.class).reviewCorrect(Scenario.REVIEWER,
                 new CorrectCommand(Scenario.uuid(), verification, Scenario.REASON)).historyId();
 
-        Expect.failure(() -> correct(s, firstCorrection), TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN);
+        Expect.fails(() -> correct(s, firstCorrection), TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN);
         String reviewerWithoutVerify = s.actorWith("issue");
-        Expect.failure(() -> s.bean(ReviewService.class).reviewCorrect(reviewerWithoutVerify,
+        Expect.fails(() -> s.bean(ReviewService.class).reviewCorrect(reviewerWithoutVerify,
                 new CorrectCommand(Scenario.uuid(), firstCorrection, Scenario.REASON)), TrustCode.SESSION_NOT_GRANTED);
 
         CorrectResult chained = s.bean(ReviewService.class).reviewCorrect(Scenario.REVIEWER,
@@ -268,7 +268,7 @@ class CorrectTest {
     @Test
     @DisplayName("F8: unauthenticated caller probing an unknown or non-existent history row is refused by attestation before lookup")
     void f8_unauthenticatedCallerRefusedBeforeTargetLookup(Scenario s) {
-        Expect.failure(() -> s.bean(CorrectService.class).correct(null, new CorrectCommand(Scenario.uuid(),
+        Expect.fails(() -> s.bean(CorrectService.class).correct(null, new CorrectCommand(Scenario.uuid(),
                 999_999_999L, Scenario.REASON)), TrustCode.HOST_ATTESTATION_REQUIRED);
     }
 

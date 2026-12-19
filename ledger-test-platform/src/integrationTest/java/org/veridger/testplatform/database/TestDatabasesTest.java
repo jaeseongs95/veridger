@@ -204,7 +204,7 @@ class TestDatabasesTest {
             assertThat(TestDatabases.schemaDigest(last)).isNotEqualTo(TestDatabases.schemaDigest());
         }
         for (int none : new int[] {0, newest, newest + 1}) {
-            assertThatThrownBy(() -> DATABASES.newDatabaseAt(none)).as("%d", none).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> DATABASES.newDatabaseAt(none).close()).as("%d", none).isInstanceOf(IllegalArgumentException.class);
         }
     }
 

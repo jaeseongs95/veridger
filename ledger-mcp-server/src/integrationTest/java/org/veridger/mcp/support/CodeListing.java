@@ -7,6 +7,7 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.PropertyResourceBundle;
 import java.util.ResourceBundle;
 import org.veridger.mcp.tool.ReadOutputs.CodeRow;
@@ -45,7 +46,7 @@ public final class CodeListing {
 
     private static ResourceBundle modelTexts() {
         try (InputStream stream = CodeListing.class.getResourceAsStream("/messages/mcp.properties")) {
-            return new PropertyResourceBundle(stream);
+            return new PropertyResourceBundle(Objects.requireNonNull(stream, "/messages/mcp.properties"));
         } catch (IOException unreadable) {
             throw new UncheckedIOException(unreadable);
         }

@@ -41,9 +41,9 @@ class WorkRuleMigrate1xTest {
                 ctx.bean(LegacyImportService.class).importLegacy(TestOwners.OWNER);
 
                 List<String> projectIds = ctx.jdbc()
-                        .sql("SELECT id FROM project ORDER BY id").query(String.class).list();
+                        .sql("SELECT id FROM project ORDER BY id").query((rs, _) -> rs.getString("id")).list();
                 List<String> projectCodes = ctx.jdbc()
-                        .sql("SELECT code FROM project ORDER BY code").query(String.class).list();
+                        .sql("SELECT code FROM project ORDER BY code").query((rs, _) -> rs.getString("code")).list();
                 assertThat(projectIds).isNotEmpty();
 
                 long nsCount = ctx.jdbc().sql("SELECT COUNT(*) FROM code_namespace WHERE kind = 'PROJECT'")

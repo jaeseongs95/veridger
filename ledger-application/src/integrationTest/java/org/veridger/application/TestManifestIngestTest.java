@@ -179,7 +179,7 @@ class TestManifestIngestTest {
         assertThat(column(s, "state", mismatch)).isEqualTo("FAILED");
 
         // a manifest is not published as a run, and renames are not staged
-        Expect.failure(() -> s.bean(TestResultsFlow.class).record(author, new TestResultsCommand(
+        Expect.fails(() -> s.bean(TestResultsFlow.class).record(author, new TestResultsCommand(
                 UUID.randomUUID().toString(), s.projectId(), null, MILESTONE, null, null, null, null, mismatch,
                 Scenario.REASON)), LookupCode.NOT_FOUND);
         byte[] good = manifest(1, "acme::g");
@@ -213,7 +213,7 @@ class TestManifestIngestTest {
                 UUID.randomUUID().toString(), s.projectId(), null, MILESTONE, "ci-m", null, null,
                 new UploadInput((long) results.length, Sha256.ofBytes(results).hex(), "TEST_NDJSON"), null,
                 Scenario.REASON)).upload().ingestId();
-        Expect.failure(() -> sync(s, author, resultsFile, null), LookupCode.NOT_FOUND);
+        Expect.fails(() -> sync(s, author, resultsFile, null), LookupCode.NOT_FOUND);
     }
 
     @Test
@@ -226,11 +226,11 @@ class TestManifestIngestTest {
         try {
             TestSyncResult begun = stage(s, author, bytes);
             String ingestId = begun.upload().ingestId();
-            Expect.failure(() -> send(s, uploader, ingestId, 0, bytes), LookupCode.NOT_FOUND);
+            Expect.fails(() -> send(s, uploader, ingestId, 0, bytes), LookupCode.NOT_FOUND);
             send(s, author, ingestId, 0, bytes);
 
             s.ctx().clock().set(begun.upload().stagedUntil().plusSeconds(1));
-            Expect.failure(() -> sync(s, author, ingestId, null), ConflictCode.ARTIFACT_EXPIRED);
+            Expect.fails(() -> sync(s, author, ingestId, null), ConflictCode.ARTIFACT_EXPIRED);
             assertThat(column(s, "state", ingestId)).isEqualTo("STAGED");
             assertThat(s.bean(TestIngestReaper.class).reap()).isPositive();
             assertThat(column(s, "state", ingestId)).isEqualTo("PURGED");

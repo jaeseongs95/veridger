@@ -110,7 +110,7 @@ class CriterionListSqlTuningTest {
         assertThat(second.rows().getLast().createdAt()).isEqualTo(T0.plusSeconds(20));
         var third = queries.page(project.id(), CriterionQueryRepository.Filter.NONE, new MaxRows(2),
                 second.rows().getLast().id());
-        assertThat(third.rows()).extracting(c -> c.id().value()).containsExactly(ids.get(0));
+        assertThat(third.rows()).extracting(c -> c.id().value()).containsExactly(ids.getFirst());
         assertThat(third.truncated()).isFalse();
         assertThat(queries.count(project.id(), CriterionQueryRepository.Filter.NONE, DateQuery.NONE))
                 .isEqualTo(5L);

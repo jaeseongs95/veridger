@@ -8,6 +8,7 @@ import io.modelcontextprotocol.spec.McpSchema.Tool;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.ResourceBundle;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -132,7 +133,7 @@ class AttachmentCatalogTest {
         List<String> texts = Stream.of(Stream.of(tool.description()),
                 SchemaView.of(session.mapper(), tool.inputSchema()).nodes().map(SchemaView::description),
                 SchemaView.of(session.mapper(), tool.outputSchema()).nodes().map(SchemaView::description))
-                .flatMap(stream -> stream).filter(text -> text != null).toList();
+                .flatMap(stream -> stream).filter(Objects::nonNull).toList();
 
         assertThat(texts).isNotEmpty().allSatisfy(text -> assertThat(text).isNotBlank().doesNotStartWith("tool.")
                 .doesNotStartWith("param.").doesNotStartWith("field."));

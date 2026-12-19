@@ -93,6 +93,6 @@ class ProjectPinnerTest {
             assertThat(Arrays.stream(user.getConstructors()).flatMap(constructor -> Arrays.stream(
                     constructor.getParameterTypes()))).as(user.getSimpleName()).contains(ProjectPinner.class);
         }
-        Expect.failure(() -> s.bean(Rows.class).pinProject(ProjectId.of("no-such-project")), LookupCode.NOT_FOUND);
+        Expect.fails(() -> s.bean(Rows.class).pinProject(ProjectId.of("no-such-project")), LookupCode.NOT_FOUND);
     }
 }

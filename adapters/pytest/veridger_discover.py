@@ -209,15 +209,15 @@ class _FileDiscovery:
 
         def inherited(name: str) -> str | None:
             value = None
-            for level in levels:
-                candidate = (level.meta or {}).get(name)
+            for marks in levels:
+                candidate = (marks.meta or {}).get(name)
                 if isinstance(candidate, str) and candidate.strip():
                     value = candidate.strip()
             return value
 
         tags: list[str] = []
         for level in levels:
-            tags.extend(n for n in level.names if n not in vp._BUILTIN_MARKERS)
+            tags.extend(n for n in level.names if n not in vp.BUILTIN_MARKERS)
         for level in levels:
             tags.extend((level.meta or {}).get("tags") or ())
         default_ref = ".".join(p for p in [self.module, *scopes[-1].names, func.name] if p)
@@ -259,10 +259,10 @@ def _relative(path: Path, root: Path) -> str:
 
 
 def _read_source(path: Path, rel: str) -> str:
-    st = vp._lstat_or_none(path)
+    st = vp.lstat_or_none(path)
     if st is None:
         raise DiscoveryError(f"{rel}: the file does not exist")
-    if vp._is_link_or_reparse(st) or not os.path.isfile(path):
+    if vp.is_link_or_reparse(st) or not os.path.isfile(path):
         raise DiscoveryError(f"{rel}: not a regular file")
     if st.st_size > MAX_FILE_BYTES:
         raise DiscoveryError(f"{rel}: larger than {MAX_FILE_BYTES} bytes")
@@ -323,8 +323,8 @@ def run(argv: list[str]) -> int:
     root_path = Path(root).resolve()
     if files_from:
         listing = Path(files_from)
-        st = vp._lstat_or_none(listing)
-        if st is None or vp._is_link_or_reparse(st) or not os.path.isfile(listing):
+        st = vp.lstat_or_none(listing)
+        if st is None or vp.is_link_or_reparse(st) or not os.path.isfile(listing):
             raise DiscoveryError(f"invalid --files-from path: {files_from}")
         inputs.extend(line.strip() for line in listing.read_text(encoding="utf-8").splitlines() if line.strip())
     if not inputs:

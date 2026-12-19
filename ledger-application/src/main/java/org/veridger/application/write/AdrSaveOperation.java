@@ -219,7 +219,7 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
         List<AdrId> supersedes = supersedes(c, id);
         AdrId supersededBy = c.supersededBy() == null || c.supersededBy().isBlank() ? null
                 : AdrId.of(c.supersededBy());
-        if ((supersededBy != null) != (status == AdrStatus.SUPERSEDED)) {
+        if ((supersededBy == null) == (status == AdrStatus.SUPERSEDED)) {
             throw ValidationException.invalid("superseded_by", ValidationReason.SET_EXACTLY_WHEN_STATUS_IS,
                     AdrStatus.SUPERSEDED.name());
         }

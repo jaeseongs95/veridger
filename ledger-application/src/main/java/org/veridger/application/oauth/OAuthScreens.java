@@ -653,7 +653,7 @@ public class OAuthScreens {
                 : new SettingInput(
                         storedSetting.opState().name(),
                         storedSetting.dcrEnabledFlag() == null ? ""
-                                : (storedSetting.dcrEnabledFlag() == 1 ? "true" : "false"),
+                                : Boolean.toString(storedSetting.dcrEnabledFlag() == 1),
                         storedSetting.dcrMaxClients() == null ? "" : Integer.toString(storedSetting.dcrMaxClients()),
                         storedSetting.pruneRetentionSec() == null ? ""
                                 : OAuthTokenPolicyService.formatDuration(
@@ -723,17 +723,12 @@ public class OAuthScreens {
         if (window == null || window.isBlank()) {
             return null;
         }
-        String trimmed = window.strip();
-        if ("24h".equals(trimmed)) {
-            return now.minus(Duration.ofHours(24));
-        }
-        if ("7d".equals(trimmed)) {
-            return now.minus(Duration.ofDays(7));
-        }
-        if ("30d".equals(trimmed)) {
-            return now.minus(Duration.ofDays(30));
-        }
-        return null;
+        return switch (window.strip()) {
+            case "24h" -> now.minus(Duration.ofHours(24));
+            case "7d" -> now.minus(Duration.ofDays(7));
+            case "30d" -> now.minus(Duration.ofDays(30));
+            default -> null;
+        };
     }
 
     private static OAuthOperationalState parseOpState(String raw) {

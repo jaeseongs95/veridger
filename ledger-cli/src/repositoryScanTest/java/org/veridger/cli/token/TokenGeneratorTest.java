@@ -5,6 +5,7 @@ package org.veridger.cli.token;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.Serial;
 import java.security.SecureRandom;
 import java.util.Base64;
 import java.util.HashSet;
@@ -37,6 +38,7 @@ class TokenGeneratorTest {
         int[] requested = new int[1];
         SecureRandom fixed = new SecureRandom() {
 
+            @Serial
             private static final long serialVersionUID = 1L;
 
             @Override

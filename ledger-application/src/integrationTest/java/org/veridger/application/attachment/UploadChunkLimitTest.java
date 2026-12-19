@@ -34,7 +34,7 @@ class UploadChunkLimitTest {
                 List.of(new BeginFile("empty.txt", "text/plain", 0L, emptySha.hex())), "evidence"));
         String uploadId = begun.files().getFirst().uploadId();
 
-        Expect.failure(() -> flow.chunk(Scenario.AUTHOR, new Chunk(uploadId, 0L, "", emptySha.hex())),
+        Expect.fails(() -> flow.chunk(Scenario.AUTHOR, new Chunk(uploadId, 0L, "", emptySha.hex())),
                 ValidationCode.VALIDATION_FAILED);
 
         var finished = flow.finish(Scenario.AUTHOR, begun.attachmentId());
@@ -63,7 +63,7 @@ class UploadChunkLimitTest {
                     Sha256.ofBytes(oneByte).hex()));
         }
         byte[] nextByte = new byte[] { full[(int) maxSegments] };
-        Expect.failure(() -> flow.chunk(Scenario.AUTHOR, new Chunk(uploadId, maxSegments,
+        Expect.fails(() -> flow.chunk(Scenario.AUTHOR, new Chunk(uploadId, maxSegments,
                 Base64.getEncoder().encodeToString(nextByte), Sha256.ofBytes(nextByte).hex())),
                 ConflictCode.ARTIFACT_LIMIT);
     }

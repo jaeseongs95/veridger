@@ -145,16 +145,13 @@ public final class TestNdjsonReader {
             throw new IngestFormatException(IngestProblem.UNKNOWN_FORMAT_VERSION, line);
         }
         String kind = text(fields, KIND, line, 16);
-        if (HEADER.equals(kind)) {
-            return new Header(free(fields, TOOL, line, MAX_TOOL), free(fields, TOOL_VERSION, line, MAX_TOOL), line);
-        }
-        if (CASE.equals(kind)) {
-            return caseLine(fields, line);
-        }
-        if (RESULT.equals(kind)) {
-            return result(fields, line);
-        }
-        throw new IngestFormatException(IngestProblem.UNKNOWN_KIND, line, KIND);
+        return switch (kind) {
+            case HEADER ->
+                new Header(free(fields, TOOL, line, MAX_TOOL), free(fields, TOOL_VERSION, line, MAX_TOOL), line);
+            case CASE -> caseLine(fields, line);
+            case RESULT -> result(fields, line);
+            default -> throw new IngestFormatException(IngestProblem.UNKNOWN_KIND, line, KIND);
+        };
     }
 
     private static CaseLine caseLine(Map<String, Object> fields, long line) {
@@ -201,7 +198,7 @@ public final class TestNdjsonReader {
             throw new IngestFormatException(IngestProblem.BAD_FIELD, line, FLAKY);
         }
         Long attempts = number(fields, ATTEMPTS, line);
-        int tries = attempts == null ? (flaky ? 2 : 1) : (int) Math.max(0, Math.min(attempts, 1000));
+        int tries = attempts == null ? (flaky ? 2 : 1) : Math.clamp(attempts, 0, 1000);
         if (tries < (flaky ? 2 : 1) || tries > 100) {
             throw new IngestFormatException(IngestProblem.BAD_FIELD, line, ATTEMPTS);
         }

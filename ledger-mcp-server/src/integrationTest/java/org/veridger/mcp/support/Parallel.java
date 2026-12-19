@@ -10,7 +10,6 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import org.springframework.core.task.SimpleAsyncTaskExecutor;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 /**
@@ -75,10 +74,5 @@ public final class Parallel {
         } catch (ExecutionException e) {
             return new Outcome<>(null, e.getCause());
         }
-    }
-
-    /** Starts the task on its own thread and returns the future. */
-    public static <T> Future<T> start(Callable<T> task) {
-        return new SimpleAsyncTaskExecutor("parallel-").submit(task);
     }
 }

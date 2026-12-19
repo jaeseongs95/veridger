@@ -29,6 +29,7 @@ import org.veridger.mcp.support.Scenario;
 import org.veridger.mcp.support.SchemaView;
 import org.veridger.mcp.support.Seed;
 import org.veridger.mcp.support.WriteCase;
+import org.veridger.mcp.tool.ReadOutputs;
 import org.veridger.mcp.tool.WriteOutputs;
 import org.veridger.mcp.tool.WriteOutputs.ProjectGrant;
 import org.veridger.mcp.tool.WriteOutputs.Whoami;
@@ -525,7 +526,7 @@ class WriteCallTest {
                 Calls.Batch.of(Scenario.REVIEWER, Calls.Op.transition("issue", seed.resolved(), 2, "VERIFIED")));
 
         assertThat(error.code()).isEqualTo("VERIFY_NEEDS_REVIEWER_LOGIN");
-        assertThat(Ledger.get(session, seed.resolved()).items()).extracting(item -> item.state())
+        assertThat(Ledger.get(session, seed.resolved()).items()).extracting(ReadOutputs.GotItem::state)
                 .containsExactly("RESOLVED");
     }
 

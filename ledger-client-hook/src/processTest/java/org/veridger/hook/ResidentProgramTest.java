@@ -203,6 +203,7 @@ class ResidentProgramTest {
 
         ExecutorService readers = Executors.newFixedThreadPool(2);
         Process relay = null;
+        boolean readersEnded;
         try {
             relay = relayBuilder.start();
             Process startedRelay = relay;
@@ -229,10 +230,10 @@ class ResidentProgramTest {
             }
             Residents.stopAll(jar.home());
             readers.shutdownNow();
-            if (!readers.awaitTermination(5, TimeUnit.SECONDS)) {
-                throw new AssertionError("the readers of the streams of the relay did not end");
-            }
+            readersEnded = readers.awaitTermination(5, TimeUnit.SECONDS);
         }
+        // checked after the cleanup, so that a failure of the test itself is not hidden behind this one
+        assertThat(readersEnded).as("the readers of the streams of the relay ended").isTrue();
     }
 
     private static List<String> enclosingCommand(List<String> targetCommand) {

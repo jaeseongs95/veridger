@@ -67,7 +67,7 @@ class AttachmentDiskMarginTest {
         assertThat(full.details().get("requestedBytes")).containsExactly("664");
         assertThat(Long.parseLong(full.details().get("marginBytes").getFirst())).isEqualTo(DataSize.ofGigabytes(1_000_000).toBytes());
         assertThat(s.count("SELECT COUNT(*) FROM upload_staging WHERE owner = ?", actor)).as("no row").isZero();
-        Expect.failure(() -> flow.begin(null, Uploads.begin(Uploads.body(600, 52))), TrustCode.HOST_ATTESTATION_REQUIRED);
+        Expect.fails(() -> flow.begin(null, Uploads.begin(Uploads.body(600, 52))), TrustCode.HOST_ATTESTATION_REQUIRED);
     }
 
     @Test
@@ -81,13 +81,13 @@ class AttachmentDiskMarginTest {
         assertThat(dir).doesNotExist();
 
         // 1) Invalid begin fails VALIDATION_FAILED without touching disk or creating directory
-        Expect.failure(() -> flow.begin(actor, new Begin(" ", List.of(), null)), ValidationCode.VALIDATION_FAILED);
+        Expect.fails(() -> flow.begin(actor, new Begin(" ", List.of(), null)), ValidationCode.VALIDATION_FAILED);
         assertThat(dir).as("invalid begin must not create attachment directory").doesNotExist();
 
         // 2) Over-limit (100 GB > max-file-bytes) fails ARTIFACT_LIMIT without touching disk or creating directory
         Begin huge = new Begin("margin-huge-" + Scenario.uuid(),
                 List.of(new BeginFile("huge.bin", "application/octet-stream", 100_000_000_000L, "a".repeat(64))), null);
-        Expect.failure(() -> flow.begin(actor, huge), ConflictCode.ARTIFACT_LIMIT);
+        Expect.fails(() -> flow.begin(actor, huge), ConflictCode.ARTIFACT_LIMIT);
         assertThat(dir).as("over-limit begin must not create attachment directory").doesNotExist();
 
         // 3) Existing begun bundle replays idempotently on a full disk instead of failing ARTIFACT_STORAGE_FULL
@@ -116,7 +116,7 @@ class AttachmentDiskMarginTest {
         assertThat(dir).as("idempotent replay must not create attachment directory").doesNotExist();
 
         // 4) Conflicting payload for the same operationKey fails ARTIFACT_OPERATION_CONFLICT without touching disk
-        Expect.failure(() -> flow.begin(actor, Uploads.begin(opKey, Uploads.body(256, 56))),
+        Expect.fails(() -> flow.begin(actor, Uploads.begin(opKey, Uploads.body(256, 56))),
                 ConflictCode.ARTIFACT_OPERATION_CONFLICT);
         assertThat(dir).as("conflicting replay must not create attachment directory").doesNotExist();
     }

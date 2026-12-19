@@ -88,10 +88,9 @@ public class CiOidcExchangeController {
         return switch (error.category()) {
             case TRUST -> HttpStatus.FORBIDDEN;
             case LOOKUP -> HttpStatus.NOT_FOUND;
-            case VALIDATION -> HttpStatus.BAD_REQUEST;
+            case VALIDATION, ADMIN -> HttpStatus.BAD_REQUEST;
             case CONFLICT, TRANSITION -> HttpStatus.CONFLICT;
             case INFRASTRUCTURE -> HttpStatus.SERVICE_UNAVAILABLE;
-            default -> HttpStatus.BAD_REQUEST;
         };
     }
 

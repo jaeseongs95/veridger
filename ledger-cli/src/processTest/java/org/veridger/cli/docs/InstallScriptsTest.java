@@ -4,6 +4,7 @@ package org.veridger.cli.docs;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -243,8 +244,11 @@ class InstallScriptsTest {
         Process installProc = new ProcessBuilder("cmd.exe", "/d", "/c",
                 "\"" + root.resolve(CMD) + "\" --java \"" + tmp.resolve("missing\\java.exe") + "\"")
                 .directory(decoyDir.toFile()).redirectErrorStream(true).start();
-        String installOut = installProc.inputReader(StandardCharsets.UTF_8).lines()
-                .collect(java.util.stream.Collectors.joining("\n"));
+        String installOut;
+        try (BufferedReader installProcReader = installProc.inputReader(StandardCharsets.UTF_8)) {
+            installOut = installProcReader.lines()
+                    .collect(java.util.stream.Collectors.joining("\n"));
+        }
         assertThat(installProc.waitFor(30, java.util.concurrent.TimeUnit.SECONDS)).as(installOut).isTrue();
         assertThat(installProc.exitValue()).as(installOut).isEqualTo(1);
         assertThat(installOut).doesNotContain("PLANTED_CWD_POWERSHELL");
@@ -252,8 +256,11 @@ class InstallScriptsTest {
         Process hookProc = new ProcessBuilder("cmd.exe", "/d", "/c",
                 "\"" + root.resolve(HOOK_CMD) + "\" --version=invalid-tag")
                 .directory(decoyDir.toFile()).redirectErrorStream(true).start();
-        String hookOut = hookProc.inputReader(StandardCharsets.UTF_8).lines()
-                .collect(java.util.stream.Collectors.joining("\n"));
+        String hookOut;
+        try (BufferedReader hookProcReader = hookProc.inputReader(StandardCharsets.UTF_8)) {
+            hookOut = hookProcReader.lines()
+                    .collect(java.util.stream.Collectors.joining("\n"));
+        }
         assertThat(hookProc.waitFor(30, java.util.concurrent.TimeUnit.SECONDS)).as(hookOut).isTrue();
         assertThat(hookProc.exitValue()).as(hookOut).isEqualTo(1);
         assertThat(hookOut).doesNotContain("PLANTED_CWD_POWERSHELL")
@@ -365,8 +372,11 @@ class InstallScriptsTest {
         ChildEnvironment.put(pb.environment(), "LOCALAPPDATA", localDir.toString());
         isolateHookInstaller(pb, sandbox, tmp);
         Process proc = pb.start();
-        String out = proc.inputReader(StandardCharsets.UTF_8).lines()
-                .collect(java.util.stream.Collectors.joining("\n"));
+        String out;
+        try (BufferedReader procReader = proc.inputReader(StandardCharsets.UTF_8)) {
+            out = procReader.lines()
+                    .collect(java.util.stream.Collectors.joining("\n"));
+        }
         assertThat(proc.waitFor(60, java.util.concurrent.TimeUnit.SECONDS)).as(out).isTrue();
         assertThat(proc.exitValue()).as(out).isZero();
         assertThat(sandbox.calls()).as("the installer registered its task with the schtasks of the test, not with the real one")
@@ -425,8 +435,11 @@ class InstallScriptsTest {
         ChildEnvironment.put(pb2.environment(), "LOCALAPPDATA", localDir.toString());
         isolateHookInstaller(pb2, sandbox, tmp);
         Process proc2 = pb2.start();
-        String out2 = proc2.inputReader(StandardCharsets.UTF_8).lines()
-                .collect(java.util.stream.Collectors.joining("\n"));
+        String out2;
+        try (BufferedReader proc2Reader = proc2.inputReader(StandardCharsets.UTF_8)) {
+            out2 = proc2Reader.lines()
+                    .collect(java.util.stream.Collectors.joining("\n"));
+        }
         assertThat(proc2.waitFor(60, java.util.concurrent.TimeUnit.SECONDS)).as(out2).isTrue();
         assertThat(proc2.exitValue()).as(out2).isZero();
         var reinstalled = new tools.jackson.databind.ObjectMapper().readTree(
@@ -450,8 +463,11 @@ class InstallScriptsTest {
         ChildEnvironment.put(pb3.environment(), "LOCALAPPDATA", oddRoot.resolve("l'ocal $dir").toString());
         isolateHookInstaller(pb3, sandbox, tmp);
         Process proc3 = pb3.start();
-        String out3 = proc3.inputReader(StandardCharsets.UTF_8).lines()
-                .collect(java.util.stream.Collectors.joining("\n"));
+        String out3;
+        try (BufferedReader proc3Reader = proc3.inputReader(StandardCharsets.UTF_8)) {
+            out3 = proc3Reader.lines()
+                    .collect(java.util.stream.Collectors.joining("\n"));
+        }
         assertThat(proc3.waitFor(60, java.util.concurrent.TimeUnit.SECONDS)).as(out3).isTrue();
         assertThat(proc3.exitValue()).as(out3).isZero();
         String oddCommand = new tools.jackson.databind.ObjectMapper()
@@ -482,8 +498,11 @@ class InstallScriptsTest {
         ChildEnvironment.put(pb4.environment(), "LOCALAPPDATA", tmp.resolve("local4").toString());
         isolateHookInstaller(pb4, sandbox, tmp);
         Process proc4 = pb4.start();
-        String out4 = proc4.inputReader(StandardCharsets.UTF_8).lines()
-                .collect(java.util.stream.Collectors.joining("\n"));
+        String out4;
+        try (BufferedReader proc4Reader = proc4.inputReader(StandardCharsets.UTF_8)) {
+            out4 = proc4Reader.lines()
+                    .collect(java.util.stream.Collectors.joining("\n"));
+        }
         assertThat(proc4.waitFor(60, java.util.concurrent.TimeUnit.SECONDS)).as(out4).isTrue();
         assertThat(proc4.exitValue()).as(out4).isNotZero();
         assertThat(out4).contains("Unknown host: opencode");
@@ -528,8 +547,11 @@ class InstallScriptsTest {
             ChildEnvironment.put(builder.environment(), "HOME", tmp.resolve("home").toString());
             ChildEnvironment.put(builder.environment(), "XDG_DATA_HOME", tmp.resolve("data").toString());
             Process process = builder.start();
-            String out = process.inputReader(StandardCharsets.UTF_8).lines()
-                    .collect(java.util.stream.Collectors.joining("\n"));
+            String out;
+            try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
+                out = processReader.lines()
+                        .collect(java.util.stream.Collectors.joining("\n"));
+            }
             assertThat(process.waitFor(60, java.util.concurrent.TimeUnit.SECONDS)).as(out).isTrue();
             assertThat(process.exitValue()).as(hosts + ": " + out).isEqualTo(1);
             assertThat(out).as(hosts).contains("unknown host: ");

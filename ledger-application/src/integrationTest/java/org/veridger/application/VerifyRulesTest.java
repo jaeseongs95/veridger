@@ -106,7 +106,7 @@ class VerifyRulesTest {
             assertThat(e.args()).containsExactly(i.id());
             assertThat(state(s, i.id())).isEqualTo(before);
         }
-        Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.edit("issue", i.id(), before.version() + 40, Map.of("title", "changed"))),
                 ConflictCode.VERSION_CONFLICT);
         assertThat(state(s, i.id())).isEqualTo(before);
@@ -130,19 +130,19 @@ class VerifyRulesTest {
         SaveResult cNotMet = s.newCriterion("2", "m1", "c2");
         review(s, Scenario.REVIEWER, "criterion", cNotMet.id(), 1, "NOT_MET");
 
-        Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.edit("spec", sp.id(), 3, Map.of("title", "edited"))), TransitionCode.VERIFIED_ENTITY);
-        Expect.failure(() -> s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
+        Expect.fails(() -> s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
                 s.withEvidence(Scenario.AUTHOR, deliverable("spec", sp.id(), Scenario.ref('s'), null, null, null))), TransitionCode.VERIFIED_ENTITY);
 
-        Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.edit("task", t.id(), 3, Map.of("title", "edited"))), TransitionCode.VERIFIED_ENTITY);
-        Expect.failure(() -> s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
+        Expect.fails(() -> s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
                 s.withEvidence(Scenario.AUTHOR, deliverable("task", t.id(), Scenario.ref('t'), null, null, null))), TransitionCode.VERIFIED_ENTITY);
 
-        Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.edit("criterion", cMet.id(), 2, Map.of("criterion_text", "edited"))), TransitionCode.VERIFIED_ENTITY);
-        Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.edit("criterion", cNotMet.id(), 2, Map.of("criterion_text", "edited"))),
                 TransitionCode.VERIFIED_ENTITY);
 
@@ -250,7 +250,7 @@ class VerifyRulesTest {
 
         long version = s.issue(i.id()).version();
         for (String participant : List.of(owner, recorder, amender, observer)) {
-            Expect.failure(() -> review(s, participant, "issue", i.id(), version, "VERIFIED"),
+            Expect.fails(() -> review(s, participant, "issue", i.id(), version, "VERIFIED"),
                     TransitionCode.SAME_SESSION);
         }
         assertThat(s.issue(i.id()).status()).isEqualTo(IssueStatus.RESOLVED);
@@ -275,7 +275,7 @@ class VerifyRulesTest {
                 s.withEvidence(amender, deliverable("spec", sp.id(), Scenario.ref('s'), "chk-1", "passed", null)));
         long specVer = s.spec(sp.id()).version();
         for (String participant : List.of(Scenario.AUTHOR, owner, recorder, amender)) {
-            Expect.failure(() -> review(s, participant, "spec", sp.id(), specVer, "VERIFIED"),
+            Expect.fails(() -> review(s, participant, "spec", sp.id(), specVer, "VERIFIED"),
                     TransitionCode.SAME_SESSION);
         }
         assertThat(review(s, independent, "spec", sp.id(), specVer, "VERIFIED").to()).isEqualTo("VERIFIED");
@@ -287,7 +287,7 @@ class VerifyRulesTest {
                 s.withEvidence(amender, deliverable("task", t.id(), Scenario.ref('t'), "chk-2", "passed", null)));
         long taskVer = s.task(t.id()).version();
         for (String participant : List.of(Scenario.AUTHOR, recorder, amender)) {
-            Expect.failure(() -> review(s, participant, "task", t.id(), taskVer, "VERIFIED"),
+            Expect.fails(() -> review(s, participant, "task", t.id(), taskVer, "VERIFIED"),
                     TransitionCode.SAME_SESSION);
         }
         assertThat(review(s, independent, "task", t.id(), taskVer, "VERIFIED").to()).isEqualTo("VERIFIED");
@@ -308,7 +308,7 @@ class VerifyRulesTest {
         s.bean(TransitionService.class).transition(second, s.withEvidence(second, s.move("task", t.id(), 3, "COMPLETED", Scenario.EVIDENCE)));
         assertThat(s.task(t.id()).version()).isEqualTo(4);
         for (String participant : List.of(Scenario.AUTHOR, owner, first, second)) {
-            Expect.failure(() -> review(s, participant, "task", t.id(), 4, "VERIFIED"), TransitionCode.SAME_SESSION);
+            Expect.fails(() -> review(s, participant, "task", t.id(), 4, "VERIFIED"), TransitionCode.SAME_SESSION);
         }
         assertThat(s.task(t.id()).state()).isEqualTo(TaskState.COMPLETED);
         assertThat(review(s, independent, "task", t.id(), 4, "VERIFIED").to()).isEqualTo("VERIFIED");
@@ -322,13 +322,13 @@ class VerifyRulesTest {
         s.bean(TransitionService.class).transition(completer, s.withEvidence(completer, s.move("criterion", c.id(), 1, "COMPLETED",
                 Scenario.EVIDENCE)));
         for (String to : List.of("MET", "NOT_MET")) {
-            Expect.failure(() -> review(s, Scenario.AUTHOR, "criterion", c.id(), 2, to), TransitionCode.SAME_SESSION);
-            Expect.failure(() -> review(s, completer, "criterion", c.id(), 2, to), TransitionCode.SAME_SESSION);
+            Expect.fails(() -> review(s, Scenario.AUTHOR, "criterion", c.id(), 2, to), TransitionCode.SAME_SESSION);
+            Expect.fails(() -> review(s, completer, "criterion", c.id(), 2, to), TransitionCode.SAME_SESSION);
         }
         assertThat(s.bean(Rows.class).criterion(CriterionId.of(c.id())).state()).isEqualTo(CriterionState.COMPLETED);
         String independent = s.actorWith("verify");
         assertThat(review(s, independent, "criterion", c.id(), 2, "MET").to()).isEqualTo("MET");
-        Expect.failure(() -> s.bean(ReviewService.class).review(Scenario.AUTHOR,
+        Expect.fails(() -> s.bean(ReviewService.class).review(Scenario.AUTHOR,
                 s.move("criterion", c.id(), 3, "UNKNOWN", null)), TransitionCode.EVIDENCE_REQUIRED);
         assertThat(s.bean(ReviewService.class).review(Scenario.AUTHOR,
                 s.withEvidence(Scenario.AUTHOR, s.move("criterion", c.id(), 3, "UNKNOWN", Scenario.EVIDENCE))).to()).isEqualTo("UNKNOWN");
@@ -351,7 +351,7 @@ class VerifyRulesTest {
         MergeFixture.merge(s, b.id(), s.issue(b.id()).version(), a.id());
         long version = s.issue(a.id()).version();
         for (String refused : List.of(observerOfB, recorderOfA, recorderOfB)) {
-            Expect.failure(() -> review(s, refused, "issue", a.id(), version, "VERIFIED"),
+            Expect.fails(() -> review(s, refused, "issue", a.id(), version, "VERIFIED"),
                     TransitionCode.SAME_SESSION);
         }
         assertThat(review(s, registrarOfB, "issue", a.id(), version, "VERIFIED").to()).isEqualTo("VERIFIED");
@@ -372,7 +372,7 @@ class VerifyRulesTest {
         assertThat(checkUpdate.transitionHistoryId()).isNull();
         assertThat(s.issue(i.id()).version()).isEqualTo(4);
         var stale = staleRead.transitioned(IssueStatus.VERIFIED, null, java.time.Instant.parse("2026-11-16T00:00:00Z"));
-        Expect.failure(() -> s.ctx().tx(() -> ScopedValue.where(ActorScope.CURRENT, AuthorId.OWNER)
+        Expect.fails(() -> s.ctx().tx(() -> ScopedValue.where(ActorScope.CURRENT, AuthorId.OWNER)
                 .call(() -> s.bean(Rows.class).saveIssue(stale))), ConflictCode.VERSION_CONFLICT);
         assertThat(s.issue(i.id()).status()).isEqualTo(IssueStatus.RESOLVED);
     }
@@ -394,7 +394,7 @@ class VerifyRulesTest {
         for (SaveResult i : List.of(open, resolved)) {
             assertThat(s.issue(i.id()).severity().value()).isEqualTo("UNRATED");
         }
-        Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.edit("issue", open.id(), s.issue(open.id()).version(), Map.of("title", "changed"))),
                 ValidationCode.CODE_INVALID);
     }
@@ -431,7 +431,7 @@ class VerifyRulesTest {
             assertThat(s.issue(i.id()).severity().value()).as(i.id()).isEqualTo("UNRATED");
         }
         assertThat(s.issue(merged.id()).status()).isEqualTo(IssueStatus.MERGED);
-        Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.edit("issue", notAnIssue.id(), s.issue(notAnIssue.id()).version(), Map.of("title", "changed"))),
                 ValidationCode.CODE_INVALID);
     }
@@ -467,10 +467,10 @@ class VerifyRulesTest {
         assertThat(review(s, reviewer, "issue", target.id(), 2, "VERIFIED").to()).isEqualTo("VERIFIED");
 
         SaveResult source = s.newIssue("source");
-        Expect.failure(() -> MergeFixture.merge(s, source.id(), 1, target.id()), TransitionCode.MERGE_TARGET_INVALID);
+        Expect.fails(() -> MergeFixture.merge(s, source.id(), 1, target.id()), TransitionCode.MERGE_TARGET_INVALID);
         assertThat(s.issue(source.id()).status()).isEqualTo(IssueStatus.OPEN);
 
-        Expect.failure(() -> s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR,
+        Expect.fails(() -> s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR,
                 new RecordCaseCommand(Scenario.uuid(), target.id(), "reopened case after verify",
                         Scenario.REASON, null, null, null)),
                 TransitionCode.VERIFIED_ENTITY);
@@ -499,7 +499,7 @@ class VerifyRulesTest {
         s.deliver(recorder, issue.id(), Scenario.ref('a'));
 
         long issueVersion = s.issue(issue.id()).version();
-        Expect.failure(() -> review(s, priorIssueOwner, "issue", issue.id(), issueVersion, "VERIFIED"),
+        Expect.fails(() -> review(s, priorIssueOwner, "issue", issue.id(), issueVersion, "VERIFIED"),
                 TransitionCode.SAME_SESSION);
         assertThat(review(s, independent, "issue", issue.id(), issueVersion, "VERIFIED").to()).isEqualTo("VERIFIED");
 
@@ -510,7 +510,7 @@ class VerifyRulesTest {
         s.bean(RecordDeliverableService.class).recordDeliverable(recorder,
                 s.withEvidence(recorder, deliverable("spec", spec.id(), Scenario.ref('b'), null, null, true)));
         long specVersion = s.spec(spec.id()).version();
-        Expect.failure(() -> review(s, priorSpecOwner, "spec", spec.id(), specVersion, "VERIFIED"),
+        Expect.fails(() -> review(s, priorSpecOwner, "spec", spec.id(), specVersion, "VERIFIED"),
                 TransitionCode.SAME_SESSION);
         assertThat(review(s, independent, "spec", spec.id(), specVersion, "VERIFIED").to()).isEqualTo("VERIFIED");
 
@@ -524,7 +524,7 @@ class VerifyRulesTest {
         s.bean(TransitionService.class).transition(recorder,
                 s.withEvidence(recorder, s.move("task", task.id(), s.task(task.id()).version(), "COMPLETED", Scenario.EVIDENCE)));
         long taskVersion = s.task(task.id()).version();
-        Expect.failure(() -> review(s, priorTaskOwner, "task", task.id(), taskVersion, "VERIFIED"),
+        Expect.fails(() -> review(s, priorTaskOwner, "task", task.id(), taskVersion, "VERIFIED"),
                 TransitionCode.SAME_SESSION);
         assertThat(review(s, independent, "task", task.id(), taskVersion, "VERIFIED").to()).isEqualTo("VERIFIED");
     }
@@ -540,9 +540,9 @@ class VerifyRulesTest {
                 s.edit("criterion", criterion.id(), 1, Map.of("criterion_text", "edited criterion text")));
         assertThat(edited.version()).isEqualTo(2);
 
-        Expect.failure(() -> review(s, editor, "criterion", criterion.id(), 2, "MET"),
+        Expect.fails(() -> review(s, editor, "criterion", criterion.id(), 2, "MET"),
                 TransitionCode.SAME_SESSION);
-        Expect.failure(() -> review(s, editor, "criterion", criterion.id(), 2, "NOT_MET"),
+        Expect.fails(() -> review(s, editor, "criterion", criterion.id(), 2, "NOT_MET"),
                 TransitionCode.SAME_SESSION);
         assertThat(s.criterion(criterion.id()).state()).isEqualTo(CriterionState.UNKNOWN);
 
@@ -568,9 +568,9 @@ class VerifyRulesTest {
         s.bean(TransitionService.class).transition(issueResolver,
                 s.move("issue", issue.id(), openVersion, "RESOLVED", null));
         long resolvedVersion = s.issue(issue.id()).version();
-        Expect.failure(() -> review(s, issueEditor, "issue", issue.id(), resolvedVersion, "VERIFIED"),
+        Expect.fails(() -> review(s, issueEditor, "issue", issue.id(), resolvedVersion, "VERIFIED"),
                 TransitionCode.SAME_SESSION);
-        Expect.failure(() -> review(s, issueResolver, "issue", issue.id(), resolvedVersion, "VERIFIED"),
+        Expect.fails(() -> review(s, issueResolver, "issue", issue.id(), resolvedVersion, "VERIFIED"),
                 TransitionCode.SAME_SESSION);
         assertThat(review(s, independent, "issue", issue.id(), resolvedVersion, "VERIFIED").to()).isEqualTo("VERIFIED");
 
@@ -579,7 +579,7 @@ class VerifyRulesTest {
                 s.edit("spec", spec.id(), 1, Map.of("acceptance_criteria", "tampered criteria")));
         s.bean(TransitionService.class).transition(recorder,
                 s.withEvidence(recorder, s.move("spec", spec.id(), 2, "COMPLETED", Scenario.EVIDENCE)));
-        Expect.failure(() -> review(s, specEditor, "spec", spec.id(), 3, "VERIFIED"), TransitionCode.SAME_SESSION);
+        Expect.fails(() -> review(s, specEditor, "spec", spec.id(), 3, "VERIFIED"), TransitionCode.SAME_SESSION);
         assertThat(review(s, independent, "spec", spec.id(), 3, "VERIFIED").to()).isEqualTo("VERIFIED");
 
         SaveResult task = s.newTask("verify-task");
@@ -587,7 +587,7 @@ class VerifyRulesTest {
                 s.edit("task", task.id(), 1, Map.of("success_condition", "tampered condition")));
         s.bean(TransitionService.class).transition(recorder,
                 s.withEvidence(recorder, s.move("task", task.id(), 2, "COMPLETED", Scenario.EVIDENCE)));
-        Expect.failure(() -> review(s, taskEditor, "task", task.id(), 3, "VERIFIED"), TransitionCode.SAME_SESSION);
+        Expect.fails(() -> review(s, taskEditor, "task", task.id(), 3, "VERIFIED"), TransitionCode.SAME_SESSION);
         assertThat(review(s, independent, "task", task.id(), 3, "VERIFIED").to()).isEqualTo("VERIFIED");
     }
 
@@ -604,7 +604,7 @@ class VerifyRulesTest {
         p2Fields.put("project_id", p2);
         SaveResult target = s.bean(SaveService.class).save(p2Author, s.create("issue", null, p2Fields));
 
-        Expect.failure(() -> s.bean(TransitionService.class).transition(p1Only,
+        Expect.fails(() -> s.bean(TransitionService.class).transition(p1Only,
                 s.withEvidence(p1Only, new org.veridger.application.write.TransitionCommand(Scenario.uuid(), "issue", source.id(), 1L,
                         "MERGED", Scenario.REASON, null, null, target.id()))),
                 TrustCode.SESSION_NOT_GRANTED);
@@ -634,22 +634,22 @@ class VerifyRulesTest {
                 "FREE-P2-" + Scenario.uuid().substring(0, 8), Map.of("project_id", p2, "title", "P2")));
 
         // Cross-project parent refused on create and edit
-        Expect.failure(() -> s.bean(SaveService.class).save(actor, s.create("spec", null,
+        Expect.fails(() -> s.bean(SaveService.class).save(actor, s.create("spec", null,
                 Map.of("project_id", s.projectId(), "title", "bad", "parent_id", otherProjectSpec.id()))),
                 ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> s.bean(SaveService.class).save(actor, s.edit("spec", specA.id(), 1,
+        Expect.fails(() -> s.bean(SaveService.class).save(actor, s.edit("spec", specA.id(), 1,
                 Map.of("parent_id", otherProjectSpec.id()))), ValidationCode.VALIDATION_FAILED);
 
         // 2-node and 3-node cycles refused
-        Expect.failure(() -> s.bean(SaveService.class).save(actor, s.edit("spec", specA.id(), 1,
+        Expect.fails(() -> s.bean(SaveService.class).save(actor, s.edit("spec", specA.id(), 1,
                 Map.of("parent_id", specB.id()))), ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> s.bean(SaveService.class).save(actor, s.edit("spec", specA.id(), 1,
+        Expect.fails(() -> s.bean(SaveService.class).save(actor, s.edit("spec", specA.id(), 1,
                 Map.of("parent_id", specC.id()))), ValidationCode.VALIDATION_FAILED);
 
         // Moving parent spec with children is forbidden; moving child with old parent_id is refused
-        Expect.failure(() -> s.bean(SaveService.class).save(actor, s.edit("spec", specA.id(), 1,
+        Expect.fails(() -> s.bean(SaveService.class).save(actor, s.edit("spec", specA.id(), 1,
                 Map.of("project_id", p2))), TransitionCode.PROJECT_MOVE_FORBIDDEN);
-        Expect.failure(() -> s.bean(SaveService.class).save(actor, s.edit("spec", specC.id(), 1,
+        Expect.fails(() -> s.bean(SaveService.class).save(actor, s.edit("spec", specC.id(), 1,
                 Map.of("project_id", p2))), ValidationCode.VALIDATION_FAILED);
 
         // Clearing parent_id while moving succeeds

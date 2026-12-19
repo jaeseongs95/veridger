@@ -7,7 +7,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.migrate1x.fixture.LegacyFixtures;
@@ -64,11 +66,11 @@ class HistoryOwnerKeyImportTest {
                 ImportReport report = service.importLegacy(TestOwners.OWNER);
 
                 assertThat(report.tables()).as("every table matched, owner_key is no part of a digest").isNotEmpty();
-                Map<Long, String> owners = new HashMap<>();
-                for (Map<String, Object> row : ctx.jdbc().sql("SELECT id, owner_key FROM history").query().listOfRows()) {
-                    owners.put(((Number) row.get("id")).longValue(), (String) row.get("owner_key"));
+                Map<Long, @Nullable String> owners = new HashMap<>();
+                for (Map<String, @Nullable Object> row : ctx.jdbc().sql("SELECT id, owner_key FROM history").query().listOfRows()) {
+                    owners.put(idOf(row), (String) row.get("owner_key"));
                 }
-                Map<Long, String> expected = new HashMap<>();
+                Map<Long, @Nullable String> expected = new HashMap<>();
                 // the rows of the fixture: the issue, task and fix rows of an entity itself and the plain numbers of a case and a
                 // fix have none; the link of the criterion OLD-C-1 to the task OLD-T-1 has the criterion
                 for (long id : new long[] {1, 2, 3, 5, 8, 13, 21, 55, 57}) {
@@ -86,11 +88,11 @@ class HistoryOwnerKeyImportTest {
                 }
                 assertThat(owners).containsExactlyInAnyOrderEntriesOf(expected);
 
-                Map<Long, String> projects = new HashMap<>();
-                for (Map<String, Object> row : ctx.jdbc().sql("SELECT id, project_id FROM history").query().listOfRows()) {
-                    projects.put(((Number) row.get("id")).longValue(), (String) row.get("project_id"));
+                Map<Long, @Nullable String> projects = new HashMap<>();
+                for (Map<String, @Nullable Object> row : ctx.jdbc().sql("SELECT id, project_id FROM history").query().listOfRows()) {
+                    projects.put(idOf(row), (String) row.get("project_id"));
                 }
-                Map<Long, String> expectedProjects = new HashMap<>();
+                Map<Long, @Nullable String> expectedProjects = new HashMap<>();
                 for (long id : new long[] {1, 2, 3, 8, 13, 21, 34, 101, 102, 103, 105, 106, 110}) {
                     expectedProjects.put(id, "old");
                 }
@@ -107,5 +109,10 @@ class HistoryOwnerKeyImportTest {
                 service.verifyMoved();
             });
         }
+    }
+
+    /** The key of a history row (never null). */
+    private static long idOf(Map<String, @Nullable Object> row) {
+        return ((Number) Objects.requireNonNull(row.get("id"), "history.id is the key")).longValue();
     }
 }

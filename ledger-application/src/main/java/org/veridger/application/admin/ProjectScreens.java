@@ -17,6 +17,7 @@ import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.domain.model.CommonCode;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.model.ProjectAttrInput;
+import org.veridger.domain.model.ProjectAttrValue;
 import org.veridger.domain.model.ProjectAttributes;
 import org.veridger.domain.rule.AttributeFormat;
 import org.veridger.domain.rule.CodeGroup;
@@ -183,7 +184,7 @@ public class ProjectScreens {
 
     private String titleOf(String id) {
         return choices.projects().stream().filter(project -> Objects.equals(project.id(), id))
-                .map(project -> project.title()).findFirst().orElse("");
+                .map(ProjectView::title).findFirst().orElse("");
     }
 
     private Map<String, Object> model(String formKey, Object form) {
@@ -242,7 +243,7 @@ public class ProjectScreens {
     private static Map<String, Object> storedValues(ProjectAttributes attrs) {
         Map<String, Object> values = new LinkedHashMap<>();
         for (ProjectAttrDef def : attrs.definitions()) {
-            List<String> stored = attrs.storedOf(def.name()).stream().map(v -> v.display()).toList();
+            List<String> stored = attrs.storedOf(def.name()).stream().map(ProjectAttrValue::display).toList();
             values.put(def.name(), stored.isEmpty() && def.defaultValue() != null ? List.of(def.defaultValue()) : stored);
             attrs.mainCode(def.name()).ifPresent(main -> values.put(def.name() + ".main", main));
         }

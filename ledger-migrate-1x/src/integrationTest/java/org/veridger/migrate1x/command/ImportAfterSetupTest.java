@@ -7,6 +7,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -105,7 +107,11 @@ class ImportAfterSetupTest {
     }
 
     private long count(String tableAndCondition) {
-        return ((Number) database.rows("SELECT COUNT(*) AS n FROM " + tableAndCondition).getFirst().get("n")).longValue();
+        return countOf(database.rows("SELECT COUNT(*) AS n FROM " + tableAndCondition));
+    }
+
+    private static long countOf(List<Map<String, @Nullable Object>> rows) {
+        return ((Number) Objects.requireNonNull(rows.getFirst().get("n"), "COUNT(*) is never null")).longValue();
     }
 
     @Test
@@ -128,7 +134,7 @@ class ImportAfterSetupTest {
         // overwrite the seed rows (the sort order of the seed was 10 and more, in 1.x it is 0)
         assertThat(count("common_code WHERE code_group = 'ISSUE_CATEGORY'")).isEqualTo(15);
         assertThat(count("common_code WHERE code_group = 'ISSUE_CATEGORY' AND sort_order <> 0")).isZero();
-        List<Map<String, Object>> audit = database.rows(AUDIT);
+        List<Map<String, @Nullable Object>> audit = database.rows(AUDIT);
         assertThat(audit.stream().filter(row -> "CODE_SET".equals(row.get("operation")))).hasSize(14);
         assertThat(audit.stream().filter(row -> "DRIVER_REGISTERED".equals(row.get("operation")))).hasSize(1);
         assertThat(audit.stream().filter(row -> "IMPORT".equals(row.get("operation")))).hasSize(1);
@@ -170,7 +176,7 @@ class ImportAfterSetupTest {
             assertThat(refused.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
             assertThat(refused.code()).contains(MigrationError.IMPORT_TARGET_NOT_EMPTY);
             assertThat(refused.refusal().orElseThrow().arguments().getFirst()).contains("project").doesNotContain("owner_audit");
-            assertThat(((Number) other.rows("SELECT COUNT(*) AS n FROM history").getFirst().get("n")).longValue()).isZero();
+            assertThat(countOf(other.rows("SELECT COUNT(*) AS n FROM history"))).isZero();
         }
     }
 }

@@ -77,8 +77,13 @@ public final class Parallel {
         }
     }
 
-    /** Starts the task on its own thread and returns the future. */
+    /**
+     * Starts the task on its own thread and returns the future. The executor only starts the thread: closing it right
+     * after (no termination timeout is set) refuses further tasks and leaves the started one running.
+     */
     public static <T> Future<T> start(Callable<T> task) {
-        return new SimpleAsyncTaskExecutor("parallel-").submit(task);
+        try (SimpleAsyncTaskExecutor executor = new SimpleAsyncTaskExecutor("parallel-")) {
+            return executor.submit(task);
+        }
     }
 }

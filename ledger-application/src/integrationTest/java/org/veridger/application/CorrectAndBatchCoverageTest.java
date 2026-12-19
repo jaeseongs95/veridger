@@ -101,21 +101,21 @@ class CorrectAndBatchCoverageTest {
         assertThat(r2.count()).isEqualTo(4);
 
         // Batch 3: Invalid entity/targetEntity/link kind hit BatchLockPlanner's defensive discovery/target guards
-        Expect.failure(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
+        Expect.fails(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
                 new BatchOpInput.Save("unknown_entity", Fields.of(Map.of("title", "x")), Scenario.REASON, null, 0L))),
                 ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
+        Expect.fails(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
                 new BatchOpInput.Transition("unknown_entity", "X-1", 1L, "OPEN", Scenario.REASON,
                         null, null, null, null))),
                 ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
+        Expect.fails(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
                 new BatchOpInput.RecordDeliverable("unknown_target", "X-1", "code_change", Scenario.ref('4'),
                         Scenario.REASON, "org/repo", "bad", null, null, null, null, null))),
                 ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
+        Expect.fails(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
                 new BatchOpInput.Link("", issueA.id(), taskA.id(), Scenario.REASON, false))),
                 ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
+        Expect.fails(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
                 new BatchOpInput.Correct(null, Scenario.REASON, null))),
                 ValidationCode.VALIDATION_FAILED);
     }
@@ -134,7 +134,7 @@ class CorrectAndBatchCoverageTest {
         RecordDeliverableService delivService = s.bean(RecordDeliverableService.class);
 
         // 1. Null history_id validation
-        Expect.failure(() -> correctService.correct(Scenario.AUTHOR,
+        Expect.fails(() -> correctService.correct(Scenario.AUTHOR,
                 new CorrectCommand(Scenario.uuid(), null, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
 
         // 2. MERGED issue transition correction (resolves both issueA and mergedInto=issueB)
@@ -215,7 +215,7 @@ class CorrectAndBatchCoverageTest {
             assertThat(correctService.correct(Scenario.AUTHOR,
                     new CorrectCommand(Scenario.uuid(), typed, Scenario.REASON)).corrects()).isEqualTo(typed);
             long untyped = insertLegacyHistory(s, "CRITERION_LINK", critA.id() + "|" + kindAndTarget[1]);
-            Expect.failure(() -> correctService.correct(Scenario.AUTHOR,
+            Expect.fails(() -> correctService.correct(Scenario.AUTHOR,
                     new CorrectCommand(Scenario.uuid(), untyped, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
         }
 
@@ -229,19 +229,19 @@ class CorrectAndBatchCoverageTest {
         long missingCritLink = insertLegacyHistory(s, "CRITERION_LINK", critA.id() + "|MISSING-T-9999",
                 "{\"kind\":[null,\"criterion_task\"]}");
 
-        Expect.failure(() -> correctService.correct(Scenario.AUTHOR,
+        Expect.fails(() -> correctService.correct(Scenario.AUTHOR,
                 new CorrectCommand(Scenario.uuid(), badIssueTask, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> correctService.correct(Scenario.AUTHOR,
+        Expect.fails(() -> correctService.correct(Scenario.AUTHOR,
                 new CorrectCommand(Scenario.uuid(), badIssueSpec, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> correctService.correct(Scenario.AUTHOR,
+        Expect.fails(() -> correctService.correct(Scenario.AUTHOR,
                 new CorrectCommand(Scenario.uuid(), badSpecTask, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> correctService.correct(Scenario.AUTHOR,
+        Expect.fails(() -> correctService.correct(Scenario.AUTHOR,
                 new CorrectCommand(Scenario.uuid(), badRelation, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> correctService.correct(Scenario.AUTHOR,
+        Expect.fails(() -> correctService.correct(Scenario.AUTHOR,
                 new CorrectCommand(Scenario.uuid(), badCritLink, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> correctService.correct(Scenario.AUTHOR,
+        Expect.fails(() -> correctService.correct(Scenario.AUTHOR,
                 new CorrectCommand(Scenario.uuid(), missingSpecTask, Scenario.REASON)), LookupCode.NOT_FOUND);
-        Expect.failure(() -> correctService.correct(Scenario.AUTHOR,
+        Expect.fails(() -> correctService.correct(Scenario.AUTHOR,
                 new CorrectCommand(Scenario.uuid(), missingCritLink, Scenario.REASON)), LookupCode.NOT_FOUND);
     }
 

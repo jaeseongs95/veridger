@@ -232,8 +232,8 @@ class WriteSchemaTest {
         assertThat(issueSave.at("severity").orElseThrow().allowed()).isEqualTo(CodeListing.codes(severities))
                 .doesNotContain("UNRATED");
         assertThat(issueSave.at("category").orElseThrow().description())
-                .contains(categories.stream().map(CodeListing::line).toList().toArray(new String[0]));
+                .contains(categories.stream().map(CodeListing::line).toArray(String[]::new));
         assertThat(issueSave.at("severity").orElseThrow().description())
-                .contains(severities.stream().map(CodeListing::line).toList().toArray(new String[0]));
+                .contains(severities.stream().map(CodeListing::line).toArray(String[]::new));
     }
 }

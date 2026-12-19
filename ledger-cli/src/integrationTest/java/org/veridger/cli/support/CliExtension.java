@@ -12,6 +12,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import javax.sql.DataSource;
 
+import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.ParameterContext;
 import org.junit.jupiter.api.extension.ParameterResolver;
@@ -242,12 +243,12 @@ public final class CliExtension implements ParameterResolver {
     }
 
     @Override
-    public boolean supportsParameter(ParameterContext parameter, ExtensionContext extension) {
+    public boolean supportsParameter(@NonNull ParameterContext parameter, @NonNull ExtensionContext extension) {
         return parameter.getParameter().getType() == Cli.class;
     }
 
     @Override
-    public Object resolveParameter(ParameterContext parameter, ExtensionContext extension) {
+    public Object resolveParameter(@NonNull ParameterContext parameter, @NonNull ExtensionContext extension) {
         return new Cli();
     }
 }

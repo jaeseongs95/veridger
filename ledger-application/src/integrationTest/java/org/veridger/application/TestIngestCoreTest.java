@@ -182,13 +182,13 @@ class TestIngestCoreTest {
         String ingestId = stage(s, actor, "ci-2", bytes).upload().ingestId();
         send(s, actor, ingestId, 0, Arrays.copyOfRange(bytes, 0, 10));
 
-        Expect.failure(() -> publish(s, actor, ingestId), ConflictCode.ARTIFACT_INCOMPLETE);
-        Expect.failure(() -> send(s, actor, ingestId, 1, bytes), ConflictCode.ARTIFACT_HASH_MISMATCH);
+        Expect.fails(() -> publish(s, actor, ingestId), ConflictCode.ARTIFACT_INCOMPLETE);
+        Expect.fails(() -> send(s, actor, ingestId, 1, bytes), ConflictCode.ARTIFACT_HASH_MISMATCH);
         String stranger = s.actorWith("test_upload");
-        Expect.failure(() -> publish(s, stranger, ingestId), LookupCode.NOT_FOUND);
-        Expect.failure(() -> send(s, stranger, ingestId, 1, Arrays.copyOfRange(bytes, 10, bytes.length)),
+        Expect.fails(() -> publish(s, stranger, ingestId), LookupCode.NOT_FOUND);
+        Expect.fails(() -> send(s, stranger, ingestId, 1, Arrays.copyOfRange(bytes, 10, bytes.length)),
                 LookupCode.NOT_FOUND);
-        Expect.failure(() -> stage(s, actor, "ci-3", bytes), ConflictCode.ARTIFACT_LIMIT);
+        Expect.fails(() -> stage(s, actor, "ci-3", bytes), ConflictCode.ARTIFACT_LIMIT);
         var both = Expect.failure(() -> s.bean(TestResultsFlow.class).record(actor, new TestResultsCommand(
                 UUID.randomUUID().toString(), s.projectId(), null, MILESTONE, null, null,
                 List.of(new TestResultsCommand.ResultInput(null, "acme::one", "PASS", null, null, null, null)), null,
@@ -348,14 +348,14 @@ class TestIngestCoreTest {
 
             s.ctx().clock().set(until);
             int files = store.list().size();
-            Expect.failure(() -> send(s, actor, ingestId, 1, Arrays.copyOfRange(bytes, 20, bytes.length)),
+            Expect.fails(() -> send(s, actor, ingestId, 1, Arrays.copyOfRange(bytes, 20, bytes.length)),
                     ConflictCode.ARTIFACT_EXPIRED);
             assertThat(store.list()).hasSize(files);
             assertThat(s.count("SELECT COUNT(*) FROM test_ingest_file WHERE ingest_id = ?", ingestId)).isEqualTo(1);
             s.ctx().clock().set(until.minusSeconds(1));
             send(s, actor, ingestId, 1, Arrays.copyOfRange(bytes, 20, bytes.length));
             s.ctx().clock().set(until);
-            Expect.failure(() -> publish(s, actor, ingestId), ConflictCode.ARTIFACT_EXPIRED);
+            Expect.fails(() -> publish(s, actor, ingestId), ConflictCode.ARTIFACT_EXPIRED);
             assertThat(state(s, "test_ingest", ingestId)).isEqualTo("STAGED");
         } finally {
             s.ctx().clock().set(TestClock.START);
@@ -436,7 +436,7 @@ class TestIngestCoreTest {
         s.ctx().jdbc().sql("INSERT INTO test_result (run_id, case_id, shard_no, outcome, flaky_flag, attempts) "
                 + "VALUES (?, ?, 1, 'FAIL', 0, 1)").params(runId, two).update();
 
-        Expect.failure(() -> publish(s, actor, ingestId), ConflictCode.CONCURRENT_MODIFICATION);
+        Expect.fails(() -> publish(s, actor, ingestId), ConflictCode.CONCURRENT_MODIFICATION);
         assertThat(state(s, "test_run", runId)).isEqualTo("ABANDONED");
         assertThat(state(s, "test_ingest", ingestId)).isEqualTo("FAILED");
         assertThat(s.count("SELECT COUNT(*) FROM test_run_shard WHERE run_id = ?", runId)).isEqualTo(2);

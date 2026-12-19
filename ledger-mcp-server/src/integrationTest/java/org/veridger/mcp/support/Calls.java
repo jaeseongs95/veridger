@@ -375,7 +375,7 @@ public final class Calls {
 
         public static TestResults pass(String projectId, String milestone, String testRef, String author) {
             return new TestResults(projectId, milestone,
-                    List.of(java.util.Map.<String, Object>of("test_ref", testRef, "outcome", "PASS")), Scenario.REASON,
+                    List.of(java.util.Map.of("test_ref", testRef, "outcome", "PASS")), Scenario.REASON,
                     freshKey(), author);
         }
     }

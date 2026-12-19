@@ -69,7 +69,7 @@ class LegacyImportSessionAndTablesTest {
             List<String> allTables = org.springframework.jdbc.core.simple.JdbcClient.create(schema.dataSource())
                     .sql("SELECT table_name FROM information_schema.tables WHERE table_schema = :schema AND table_type = 'BASE TABLE'")
                     .param("schema", schema.name())
-                    .query(String.class).list();
+                    .query((rs, _) -> rs.getString("table_name")).list();
 
             Set<String> expectedOperational = new TreeSet<>(allTables);
             expectedOperational.removeAll(NON_DATA_TABLES);
@@ -94,7 +94,7 @@ class LegacyImportSessionAndTablesTest {
                 GrantService grants = ctx.bean(GrantService.class);
                 List<String> importedGrantAuthors = ctx.jdbc()
                         .sql("SELECT DISTINCT author_id FROM session_grant ORDER BY author_id")
-                        .query(String.class).list();
+                        .query((rs, _) -> rs.getString("author_id")).list();
                 assertThat(importedGrantAuthors).isNotEmpty();
 
                 int total = grants.countSessions(SessionListFilter.ALL);

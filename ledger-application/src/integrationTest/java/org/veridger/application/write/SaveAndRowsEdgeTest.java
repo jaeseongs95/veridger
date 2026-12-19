@@ -122,6 +122,45 @@ class SaveAndRowsEdgeTest {
         }
     }
 
+    /**
+     * Rows whose first {@code pinSpecInProject} fails as a concurrent move would and whose later ones succeed; after the
+     * failure the spec {@code moved} reads as the spec {@code readAs} (it was moved meanwhile).
+     */
+    private static Rows pinFailsOnceThenSpecReadsAs(Rows real, SpecId moved, SpecId readAs) {
+        AtomicBoolean failedOnce = new AtomicBoolean();
+        return new DelegatingRows(real) {
+            @Override
+            public boolean pinSpecInProject(SpecId id, ProjectId project) {
+                return failedOnce.getAndSet(true);
+            }
+
+            @Override
+            public Spec spec(SpecId id) {
+                return failedOnce.get() && Objects.equals(moved, id) ? super.spec(readAs) : super.spec(id);
+            }
+        };
+    }
+
+    /**
+     * Rows whose every {@code pinSpecInProject} fails as a concurrent move would; after the first failure the spec
+     * {@code moved} reads as the spec {@code readAs}.
+     */
+    private static Rows pinAlwaysFailsThenSpecReadsAs(Rows real, SpecId moved, SpecId readAs) {
+        AtomicInteger attempts = new AtomicInteger();
+        return new DelegatingRows(real) {
+            @Override
+            public boolean pinSpecInProject(SpecId id, ProjectId project) {
+                attempts.incrementAndGet();
+                return false;
+            }
+
+            @Override
+            public Spec spec(SpecId id) {
+                return attempts.get() > 0 && Objects.equals(moved, id) ? super.spec(readAs) : super.spec(id);
+            }
+        };
+    }
+
     private SaveOperation saveOperationWith(Scenario s, Rows customRows) {
         return new SaveOperation(s.bean(WriteGate.class), s.bean(ReceiptService.class), s.bean(EntityEditors.class),
                 customRows, s.bean(CodeRules.class), s.bean(IssueRepository.class), s.bean(SpecRepository.class),
@@ -170,15 +209,15 @@ class SaveAndRowsEdgeTest {
         // Create with missing/blank project_id -> REQUIRED
         Map<String, String> noProject = s.issueFields("no-proj");
         noProject.remove("project_id");
-        Expect.failure(() -> saves.save(Scenario.AUTHOR, s.create("issue", null, noProject)),
+        Expect.fails(() -> saves.save(Scenario.AUTHOR, s.create("issue", null, noProject)),
                 ValidationCode.VALIDATION_FAILED);
         Map<String, String> blankProject = s.issueFields("blank-proj");
         blankProject.put("project_id", "   ");
-        Expect.failure(() -> saves.save(Scenario.AUTHOR, s.create("issue", null, blankProject)),
+        Expect.fails(() -> saves.save(Scenario.AUTHOR, s.create("issue", null, blankProject)),
                 ValidationCode.VALIDATION_FAILED);
 
         // Create with nonexistent milestone -> NOT_FOUND
-        Expect.failure(() -> saves.save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null, 0L,
+        Expect.fails(() -> saves.save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null, 0L,
                 Fields.of(s.issueFields("missing-ver")), Scenario.REASON, "v9.9.9")), LookupCode.NOT_FOUND);
 
         // Add real milestone and test both Channel.AUTHOR and Channel.ADMIN (via createForMilestone)
@@ -200,7 +239,7 @@ class SaveAndRowsEdgeTest {
                         Scenario.REASON, "v1.0.0")), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(editWithVer).reason()).isEqualTo(ValidationReason.EXISTS_ONLY_FOR);
 
-        Expect.failure(() -> saves.createForMilestone(TestOwners.OWNER, new SaveCommand(Scenario.uuid(), "issue",
+        Expect.fails(() -> saves.createForMilestone(TestOwners.OWNER, new SaveCommand(Scenario.uuid(), "issue",
                 authorCreated.id(), 1L, Fields.of("title", "new"), Scenario.REASON, "v1.0.0"), "v1.0.0"),
                 ValidationCode.VALIDATION_FAILED);
     }
@@ -215,13 +254,13 @@ class SaveAndRowsEdgeTest {
 
         // Explicit spec IDs: canonical, positive, ahead, duplicate, and valid next
         SaveResult spec1 = s.newSpec("spec-1");
-        Expect.failure(() -> saves.save(Scenario.AUTHOR, s.create("spec", s.code() + "-S-0000", s.specFields("zero"))),
+        Expect.fails(() -> saves.save(Scenario.AUTHOR, s.create("spec", s.code() + "-S-0000", s.specFields("zero"))),
                 ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> saves.save(Scenario.AUTHOR, s.create("spec", s.code() + "-S-2", s.specFields("non-can"))),
+        Expect.fails(() -> saves.save(Scenario.AUTHOR, s.create("spec", s.code() + "-S-2", s.specFields("non-can"))),
                 ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> saves.save(Scenario.AUTHOR, s.create("spec", spec1.id(), s.specFields("dup"))),
+        Expect.fails(() -> saves.save(Scenario.AUTHOR, s.create("spec", spec1.id(), s.specFields("dup"))),
                 ConflictCode.DUPLICATE_KEY);
-        Expect.failure(() -> saves.save(Scenario.AUTHOR, s.create("spec", s.specId(5), s.specFields("ahead"))),
+        Expect.fails(() -> saves.save(Scenario.AUTHOR, s.create("spec", s.specId(5), s.specFields("ahead"))),
                 ValidationCode.ID_NUMBER_AHEAD);
         SaveResult spec2 = saves.save(Scenario.AUTHOR, s.create("spec", s.specId(2), s.specFields("explicit-next")));
         assertThat(spec2.id()).isEqualTo(s.specId(2));
@@ -260,9 +299,9 @@ class SaveAndRowsEdgeTest {
 
         // Clearing category or severity on issue edit fails CODE_REQUIRED before NOTHING_CHANGES
         SaveResult issue = s.newIssue("clear-code");
-        Expect.failure(() -> saves.save(Scenario.AUTHOR, s.edit("issue", issue.id(), 1, Map.of("category", ""))),
+        Expect.fails(() -> saves.save(Scenario.AUTHOR, s.edit("issue", issue.id(), 1, Map.of("category", ""))),
                 ValidationCode.CODE_REQUIRED);
-        Expect.failure(() -> saves.save(Scenario.AUTHOR, s.edit("issue", issue.id(), 1, Map.of("severity", ""))),
+        Expect.fails(() -> saves.save(Scenario.AUTHOR, s.edit("issue", issue.id(), 1, Map.of("severity", ""))),
                 ValidationCode.CODE_REQUIRED);
 
         // Moving free-text task and criterion across projects, plus criterion duplicate milestone/code on edit
@@ -272,13 +311,13 @@ class SaveAndRowsEdgeTest {
                 s.edit("task", freeTask.id(), 1, Map.of("project_id", other)));
         assertThat(movedTask.version()).isEqualTo(2);
         assertThat(s.task(freeTask.id()).projectId().value()).isEqualTo(other);
-        Expect.failure(() -> saves.save(Scenario.AUTHOR, s.edit("task", freeTask.id(), 2, Map.of("title", "movable-task"))),
+        Expect.fails(() -> saves.save(Scenario.AUTHOR, s.edit("task", freeTask.id(), 2, Map.of("title", "movable-task"))),
                 TransitionCode.NOTHING_CHANGES);
 
         SaveResult c1 = s.newCriterion("mv-1", "M1", "CODE-A");
         SaveResult c2 = s.newCriterion("mv-2", "M1", "CODE-B");
         // Colliding edit on milestone_name/code -> DUPLICATE_KEY
-        Expect.failure(() -> saves.save(Scenario.AUTHOR, s.edit("criterion", c2.id(), 1, Map.of("code", "CODE-A"))),
+        Expect.fails(() -> saves.save(Scenario.AUTHOR, s.edit("criterion", c2.id(), 1, Map.of("code", "CODE-A"))),
                 ConflictCode.DUPLICATE_KEY);
         // Non-colliding code edit and cross-project move succeed
         assertThat(saves.save(Scenario.AUTHOR, s.edit("criterion", c2.id(), 1, Map.of("code", "CODE-C"))).version())
@@ -286,13 +325,13 @@ class SaveAndRowsEdgeTest {
         assertThat(saves.save(Scenario.AUTHOR, s.edit("criterion", c1.id(), 1, Map.of("project_id", other))).version())
                 .isEqualTo(2);
         assertThat(s.criterion(c1.id()).projectId().value()).isEqualTo(other);
-        Expect.failure(() -> saves.save(Scenario.AUTHOR, s.edit("criterion", c1.id(), 2, Map.of("project_id", other))),
+        Expect.fails(() -> saves.save(Scenario.AUTHOR, s.edit("criterion", c1.id(), 2, Map.of("project_id", other))),
                 TransitionCode.NOTHING_CHANGES);
         // Edit with unknown destination project fails NOT_FOUND
-        Expect.failure(() -> saves.save(Scenario.AUTHOR, s.edit("criterion", c1.id(), 2, Map.of("project_id", "nope"))),
+        Expect.fails(() -> saves.save(Scenario.AUTHOR, s.edit("criterion", c1.id(), 2, Map.of("project_id", "nope"))),
                 LookupCode.NOT_FOUND);
         // Criterion create with blank explicit id fails REQUIRED_FOR_CRITERION
-        Expect.failure(() -> saves.save(Scenario.AUTHOR, s.create("criterion", "   ", s.criterionFields("M2", "C9"))),
+        Expect.fails(() -> saves.save(Scenario.AUTHOR, s.create("criterion", "   ", s.criterionFields("M2", "C9"))),
                 ValidationCode.VALIDATION_FAILED);
     }
 
@@ -336,21 +375,7 @@ class SaveAndRowsEdgeTest {
         SpecId highId = SpecId.of(specInHigh.id());
 
         // 1. Concurrent move to already-pinned target project (low -> mid): second pinSpecInProject succeeds
-        AtomicBoolean failedOnce1 = new AtomicBoolean();
-        Rows alreadyPinnedRetry = new DelegatingRows(realRows) {
-            @Override
-            public boolean pinSpecInProject(SpecId id, ProjectId project) {
-                if (!failedOnce1.getAndSet(true)) {
-                    return false;
-                }
-                return true;
-            }
-
-            @Override
-            public Spec spec(SpecId id) {
-                return failedOnce1.get() && Objects.equals(lowId, id) ? super.spec(midId) : super.spec(id);
-            }
-        };
+        Rows alreadyPinnedRetry = pinFailsOnceThenSpecReadsAs(realRows, lowId, midId);
         SaveResult movedRetry1 = s.ctx().tx(() -> saveOperationWith(s, alreadyPinnedRetry).run(Scenario.AUTHOR,
                 Channel.AUTHOR, s.edit("spec", specInLow.id(), 4, Map.of("project_id", mid, "title", "retry-1"))));
         assertThat(movedRetry1.version()).isEqualTo(5);
@@ -359,21 +384,7 @@ class SaveAndRowsEdgeTest {
         saves.save(Scenario.AUTHOR, s.edit("spec", specInLow.id(), 5, Map.of("project_id", low)));
 
         // 2. Concurrent move to higher unpinned project (high > mid): pinProject(high) + pinSpecInProject succeeds
-        AtomicBoolean failedOnce2 = new AtomicBoolean();
-        Rows higherProjectRetry = new DelegatingRows(realRows) {
-            @Override
-            public boolean pinSpecInProject(SpecId id, ProjectId project) {
-                if (!failedOnce2.getAndSet(true)) {
-                    return false;
-                }
-                return true;
-            }
-
-            @Override
-            public Spec spec(SpecId id) {
-                return failedOnce2.get() && Objects.equals(lowId, id) ? super.spec(highId) : super.spec(id);
-            }
-        };
+        Rows higherProjectRetry = pinFailsOnceThenSpecReadsAs(realRows, lowId, highId);
         SaveResult movedRetry2 = s.ctx().tx(() -> saveOperationWith(s, higherProjectRetry).run(Scenario.AUTHOR,
                 Channel.AUTHOR, s.edit("spec", specInLow.id(), 6, Map.of("project_id", mid, "title", "retry-2"))));
         assertThat(movedRetry2.version()).isEqualTo(7);
@@ -382,19 +393,7 @@ class SaveAndRowsEdgeTest {
         saves.save(Scenario.AUTHOR, s.edit("spec", specInLow.id(), 7, Map.of("project_id", low)));
 
         // 3. Concurrent move to higher unpinned project (high) where second pinSpecInProject ALSO fails -> CONCURRENT_MODIFICATION
-        AtomicInteger attempts3 = new AtomicInteger();
-        Rows higherProjectDoubleFail = new DelegatingRows(realRows) {
-            @Override
-            public boolean pinSpecInProject(SpecId id, ProjectId project) {
-                attempts3.incrementAndGet();
-                return false;
-            }
-
-            @Override
-            public Spec spec(SpecId id) {
-                return attempts3.get() > 0 && Objects.equals(lowId, id) ? super.spec(highId) : super.spec(id);
-            }
-        };
+        Rows higherProjectDoubleFail = pinAlwaysFailsThenSpecReadsAs(realRows, lowId, highId);
         assertThatThrownBy(() -> s.ctx().tx(() -> saveOperationWith(s, higherProjectDoubleFail).run(Scenario.AUTHOR,
                 Channel.AUTHOR, s.edit("spec", specInLow.id(), 8, Map.of("project_id", mid)))))
                 .isInstanceOfSatisfying(ConflictException.class, e -> {
@@ -459,19 +458,19 @@ class SaveAndRowsEdgeTest {
                 .isInstanceOf(Resolution.Unresolved.class);
 
         // Not-found lookups on *ForWrite and direct loaders
-        Expect.failure(() -> rows.project(ProjectId.of("no-such-proj")), LookupCode.NOT_FOUND);
-        Expect.failure(() -> rows.issueForWrite(IssueId.of(s.issueId(99)), 1L), LookupCode.NOT_FOUND);
-        Expect.failure(() -> rows.specForWrite(SpecId.of(s.specId(99)), 1L), LookupCode.NOT_FOUND);
-        Expect.failure(() -> rows.taskForWrite(TaskId.of(s.taskId(99)), 1L), LookupCode.NOT_FOUND);
-        Expect.failure(() -> rows.criterionForWrite(CriterionId.of(s.criterionId("99")), 1L), LookupCode.NOT_FOUND);
+        Expect.fails(() -> rows.project(ProjectId.of("no-such-proj")), LookupCode.NOT_FOUND);
+        Expect.fails(() -> rows.issueForWrite(IssueId.of(s.issueId(99)), 1L), LookupCode.NOT_FOUND);
+        Expect.fails(() -> rows.specForWrite(SpecId.of(s.specId(99)), 1L), LookupCode.NOT_FOUND);
+        Expect.fails(() -> rows.taskForWrite(TaskId.of(s.taskId(99)), 1L), LookupCode.NOT_FOUND);
+        Expect.fails(() -> rows.criterionForWrite(CriterionId.of(s.criterionId("99")), 1L), LookupCode.NOT_FOUND);
 
         // Version checks on *ForWrite (null expected passes, stale expected fails VERSION_CONFLICT)
         assertThat(rows.specForWrite(specId, null).version()).isEqualTo(1L);
         assertThat(rows.taskForWrite(taskId, null).version()).isEqualTo(1L);
         assertThat(rows.criterionForWrite(critId, null).version()).isEqualTo(1L);
-        Expect.failure(() -> rows.specForWrite(specId, 9L), ConflictCode.VERSION_CONFLICT);
-        Expect.failure(() -> rows.taskForWrite(taskId, 9L), ConflictCode.VERSION_CONFLICT);
-        Expect.failure(() -> rows.criterionForWrite(critId, 9L), ConflictCode.VERSION_CONFLICT);
+        Expect.fails(() -> rows.specForWrite(specId, 9L), ConflictCode.VERSION_CONFLICT);
+        Expect.fails(() -> rows.taskForWrite(taskId, 9L), ConflictCode.VERSION_CONFLICT);
+        Expect.fails(() -> rows.criterionForWrite(critId, 9L), ConflictCode.VERSION_CONFLICT);
 
         // Stale saveSpec, saveTask, saveCriterion translate OptimisticLockingFailureException to VERSION_CONFLICT
         Spec staleSpec = s.spec(spec.id());

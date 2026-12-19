@@ -2,6 +2,7 @@
 
 package org.veridger.database.support;
 
+import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.extension.BeforeEachCallback;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.ParameterContext;
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.extension.ParameterResolver;
  * JVM run one after the other (the integration suite runs no test at the same time as another), so the reset never cuts into a
  * running test.
  */
+@NullMarked
 public final class LedgerDatabaseExtension implements ParameterResolver, BeforeEachCallback {
 
     private static final ExtensionContext.Namespace NAMESPACE = ExtensionContext.Namespace.create(

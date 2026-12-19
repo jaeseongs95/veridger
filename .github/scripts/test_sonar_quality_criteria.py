@@ -46,7 +46,8 @@ MEASURES = {metric: value for metric, value in PASSING.items()
 
 
 class JudgeTest(unittest.TestCase):
-    def failed(self, **changes):
+    @staticmethod
+    def failed(**changes):
         values = {**PASSING, **changes}
         return [description for passed, description in criteria.judge(values) if not passed]
 
@@ -111,7 +112,8 @@ class JudgeTest(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(["coverage missing (at least 95.0)"], self.failed(coverage=text))
 
-    def without(self, *metrics, **changes):
+    @staticmethod
+    def without(*metrics, **changes):
         values = {**PASSING, **changes}
         for metric in metrics:
             del values[metric]
@@ -176,6 +178,7 @@ class CheckTest(unittest.TestCase):
         self.calls = []
 
     def response(self, base, path, token, *, params, accept="application/json"):
+        self.assertEqual(("https://sonar.example.invalid", "application/json"), (base, accept))
         self.calls.append(path)
         match path:
             case "api/ce/task":
@@ -211,7 +214,7 @@ class CheckTest(unittest.TestCase):
                 self.assertEqual(list(criteria.EXCLUSION_SETTINGS), params["keys"].split(","))
                 return self.settings
             case _:
-                self.fail(f"Unexpected endpoint {path}")
+                raise self.failureException(f"Unexpected endpoint {path}")
 
     def test_the_measures_of_the_current_analysis_are_judged_between_two_confirmations(self):
         results = criteria.check(self.sonar, "task", SHA)
@@ -434,7 +437,8 @@ class CommandTest(unittest.TestCase):
         self.results = [(True, "coverage 96.5 (at least 95.0)")]
         self.check = self.enterContext(patch.object(criteria, "check", side_effect=lambda *args: self.results))
 
-    def run_command(self, *argv):
+    @staticmethod
+    def run_command(*argv):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = criteria.run(list(argv))

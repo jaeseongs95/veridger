@@ -108,7 +108,7 @@ public final class LegacySourceRepository {
         })) {
             return REQUIRED_STEPS;
         }
-        Set<String> present = new HashSet<>(jdbc.sql(migrationStepsSql()).query(String.class).list());
+        Set<@Nullable String> present = new HashSet<>(jdbc.sql(migrationStepsSql()).query(String.class).list());
         List<String> missing = new ArrayList<>();
         for (String step : REQUIRED_STEPS) {
             if (!present.contains(step)) {

@@ -14,7 +14,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
-import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -76,6 +75,8 @@ class AttachmentStoreEdgeUnitTest {
         assertThat(AttachmentStore.encryptedBytesUpperBound(4096L, 1)).isGreaterThan(4096L);
         assertThat(AttachmentStore.encryptedBytesUpperBound(Long.MAX_VALUE, 1)).isEqualTo(Long.MAX_VALUE);
         assertThat(AttachmentStore.encryptedBytesUpperBound(Long.MAX_VALUE - 5L, 1)).isEqualTo(Long.MAX_VALUE);
+        assertThat(AttachmentStore.encryptedBytesUpperBound(Long.MAX_VALUE - 4000L, 1)).isEqualTo(Long.MAX_VALUE);
+        assertThat(AttachmentStore.encryptedBytesUpperBound(4097L, 1)).isEqualTo(4097L + 3 * SegmentCipher.OVERHEAD);
     }
 
     @Test

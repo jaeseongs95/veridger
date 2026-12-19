@@ -53,8 +53,8 @@ class NoDriverTest {
         assertThat(result.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
         assertThat(result.code()).contains(ErrorCode.DRIVER_NOT_CONFIGURED);
         assertThat(captured.getAll()).contains("driver-register").doesNotContain("Hikari");
-        assertThat(result.context().getBeanFactory().getBeanNamesForType(Ledger.class)).isEmpty();
-        assertThat(result.context().containsBean("dataSource")).isFalse();
+        assertThat(result.startedContext().getBeanFactory().getBeanNamesForType(Ledger.class)).isEmpty();
+        assertThat(result.startedContext().containsBean("dataSource")).isFalse();
     }
 
     @Test

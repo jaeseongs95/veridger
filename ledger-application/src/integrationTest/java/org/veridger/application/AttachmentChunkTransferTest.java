@@ -46,8 +46,8 @@ class AttachmentChunkTransferTest {
         assertThat(Expect.message(refused)).contains("attachments-upload plan", "attachments-upload send", "artifact_finish",
                 "ledger.attachments.transfer.mcp-chunks");
         // a call with nothing valid in it gets the same answer: the refusal comes first
-        Expect.failure(() -> transfer.chunk(actor, "no-such-upload", null, null, "bad"), ConflictCode.ARTIFACT_MCP_CHUNK_DISABLED);
-        Expect.failure(() -> transfer.chunk(null, uploadId, 0L, base64(body), Uploads.sha(body)),
+        Expect.fails(() -> transfer.chunk(actor, "no-such-upload", null, null, "bad"), ConflictCode.ARTIFACT_MCP_CHUNK_DISABLED);
+        Expect.fails(() -> transfer.chunk(null, uploadId, 0L, base64(body), Uploads.sha(body)),
                 ConflictCode.ARTIFACT_MCP_CHUNK_DISABLED);
 
         Status status = flow.status(actor, uploadId, null);

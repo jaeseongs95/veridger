@@ -4,7 +4,6 @@ package org.veridger.application.admin;
 
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -145,7 +144,7 @@ public class TestCaseV17Renumbering {
                     flushToken(cur, out);
                     continue;
                 }
-                if (cur.length() > 0 && isCamelBoundary(input, i, input.charAt(i - 1), c)) {
+                if (!cur.isEmpty() && isCamelBoundary(input, i, input.charAt(i - 1), c)) {
                     flushToken(cur, out);
                 }
                 cur.append(Character.toLowerCase(c));
@@ -164,7 +163,7 @@ public class TestCaseV17Renumbering {
     }
 
     private static void flushToken(StringBuilder cur, java.util.Set<String> out) {
-        if (cur.length() > 0) {
+        if (!cur.isEmpty()) {
             out.add(cur.toString());
             cur.setLength(0);
         }

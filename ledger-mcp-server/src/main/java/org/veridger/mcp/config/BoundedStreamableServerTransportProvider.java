@@ -116,7 +116,6 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     }
 
     private final McpJsonMapper jsonMapper;
-    private final String mcpEndpoint;
     private final boolean disallowDelete;
     private final Duration sessionIdleTimeout;
     private final long maxSessions;
@@ -151,7 +150,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         this.clock = Objects.requireNonNull(clock, "clock");
         this.oauthTokens = Objects.requireNonNull(oauthTokens, "oauthTokens");
         this.endpointPolicy = Objects.requireNonNull(endpointPolicy, "endpointPolicy");
-        this.mcpEndpoint = streamableProperties.getMcpEndpoint();
+        String mcpEndpoint = streamableProperties.getMcpEndpoint();
         this.disallowDelete = streamableProperties.isDisallowDelete();
         Duration keepAliveInterval = McpTransportConfiguration.resolveKeepAlive(
                 streamableProperties.getKeepAliveInterval(), mcpProperties);
@@ -163,9 +162,9 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         this.maxSessionsPerPrincipal = computePerPrincipalCap(this.maxSessions);
         this.sessionMacKey = deriveSessionMacKey(mcpProperties.token());
         this.routerFunction = RouterFunctions.route()
-                .GET(this.mcpEndpoint, this::handleGet)
-                .POST(this.mcpEndpoint, this::handlePost)
-                .DELETE(this.mcpEndpoint, this::handleDelete)
+                .GET(mcpEndpoint, this::handleGet)
+                .POST(mcpEndpoint, this::handlePost)
+                .DELETE(mcpEndpoint, this::handleDelete)
                 .build();
         if (keepAliveInterval != null) {
             this.keepAliveScheduler = KeepAliveScheduler
@@ -431,8 +430,11 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
     private void closeEvictedSession(SessionEntry entry) {
         LOG.debug("evicting idle MCP session {}", redactSessionId(entry.session.getId()));
         try {
-            entry.session.closeGracefully().subscribe(ignored -> {
-            }, err -> LOG.debug("error closing evicted MCP session {}: {}", redactSessionId(entry.session.getId()), err.getMessage()));
+            entry.session.closeGracefully()
+                    .doOnError(err -> LOG.debug("error closing evicted MCP session {}: {}",
+                            redactSessionId(entry.session.getId()), err.getMessage()))
+                    .onErrorComplete()
+                    .subscribe();
         } catch (RuntimeException failure) {
             LOG.debug("error initiating close of evicted MCP session {}: {}", redactSessionId(entry.session.getId()),
                     failure.getMessage());
@@ -465,7 +467,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
         if (maxSessions <= 1L) {
             return 1L;
         }
-        return Math.max(1L, Math.min(DEFAULT_MAX_SESSIONS_PER_PRINCIPAL, maxSessions / 2L));
+        return Math.clamp(maxSessions / 2L, 1L, DEFAULT_MAX_SESSIONS_PER_PRINCIPAL);
     }
 
     private static SecretKeySpec deriveSessionMacKey(String secret) {
@@ -594,7 +596,7 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
                     method, principal.sessionKey());
             return null;
         }
-        CompletableFuture<SessionEntry> existingRecovery = null;
+        CompletableFuture<SessionEntry> existingRecovery;
         CompletableFuture<SessionEntry> ownRecovery = null;
         boolean reservationHeld = false;
         SessionEntry evicted = null;
@@ -1085,8 +1087,8 @@ public final class BoundedStreamableServerTransportProvider implements McpStream
                     null, rpcError);
             try {
                 sendMessage(response).block();
-            } catch (IllegalStateException ignoredClosed) {
-                LOG.debug("could not send MCP error frame to closed SSE stream {}", redactSessionId(sessionId), ignoredClosed);
+            } catch (IllegalStateException closed) {
+                LOG.debug("could not send MCP error frame to closed SSE stream {}", redactSessionId(sessionId), closed);
             }
         }
 

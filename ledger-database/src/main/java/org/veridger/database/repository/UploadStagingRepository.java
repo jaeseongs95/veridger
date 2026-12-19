@@ -232,10 +232,10 @@ public class UploadStagingRepository {
         }
         Set<StorageKey> found = new LinkedHashSet<>();
         for (List<String> chunk : InLists.chunks(storageKeys.stream().map(StorageKey::hex).toList())) {
-            jdbc.sql("SELECT storage_key FROM upload_staging WHERE storage_key IN (:keys)")
+            found.addAll(jdbc.sql("SELECT storage_key FROM upload_staging WHERE storage_key IN (:keys)")
                     .param("keys", chunk)
                     .query((rs, rowNum) -> StorageKey.of(rs.getString("storage_key")))
-                    .list().forEach(found::add);
+                    .list());
         }
         return Set.copyOf(found);
     }

@@ -92,11 +92,12 @@ class TestDatabaseTest {
     void theSweepDropsOnlyTheOldLeftovers(Databases databases) throws Exception {
         TestDatabase database = databases.database();
         Duration cutoff = TestDatabase.LEFTOVER_AGE;
-        TestSchema old = database.newSchema(Instant.now().minus(cutoff.plus(Duration.ofHours(1))));
-        TestSchema oldButActive = database.newSchema(Instant.now().minus(cutoff.plus(Duration.ofHours(1))));
         TestSchema young = databases.newSchema();
 
-        try (Connection holder = database.pool().getConnection()) {
+        // the sweep drops the old schema; closing it afterwards is a drop of a schema that is gone, which ends quietly
+        try (TestSchema old = database.newSchema(Instant.now().minus(cutoff.plus(Duration.ofHours(1))));
+                TestSchema oldButActive = database.newSchema(Instant.now().minus(cutoff.plus(Duration.ofHours(1))));
+                Connection holder = database.pool().getConnection()) {
             holder.setAutoCommit(false);
             try (Statement st = holder.createStatement()) {
                 st.execute("CREATE TABLE " + oldButActive.name() + ".probe (id INT)");
@@ -108,8 +109,6 @@ class TestDatabaseTest {
             assertThat(database.exists(old.name())).isFalse();
             assertThat(database.exists(oldButActive.name())).isTrue();
             assertThat(database.exists(young.name())).isTrue();
-        } finally {
-            oldButActive.close();
         }
     }
 
@@ -181,19 +180,23 @@ class TestDatabaseTest {
     @DisplayName("TDB-005 a drop of a schema that another session drops at the same time ends without an error: two test JVMs sweep the same leftover")
     void aDropRacingAnotherDropOfTheSameSchemaEndsQuietly(Databases databases) throws Exception {
         TestDatabase database = databases.database();
-        String name = database.newSchema(Instant.now().minus(TestDatabase.LEFTOVER_AGE.plus(Duration.ofHours(1)))).name();
-        try (Connection other = database.pool().getConnection()) {
-            other.setAutoCommit(false);
-            try (Statement statement = other.createStatement()) {
-                // the other JVM has dropped the schema and not yet committed: the schema is still visible to this one
-                statement.execute("DROP SCHEMA " + name + " CASCADE");
+        // both drops end the schema; closing it afterwards is a drop of a schema that is gone, which ends quietly
+        try (TestSchema leftover = database.newSchema(
+                Instant.now().minus(TestDatabase.LEFTOVER_AGE.plus(Duration.ofHours(1))))) {
+            String name = leftover.name();
+            try (Connection other = database.pool().getConnection()) {
+                other.setAutoCommit(false);
+                try (Statement statement = other.createStatement()) {
+                    // the other JVM has dropped the schema and not yet committed: the schema is still visible to this one
+                    statement.execute("DROP SCHEMA " + name + " CASCADE");
+                }
+                CompletableFuture<Void> drop = CompletableFuture.runAsync(() -> database.drop(name));
+                awaitLockWait(database, name, drop);
+                other.commit();
+                drop.get(60, TimeUnit.SECONDS);
             }
-            CompletableFuture<Void> drop = CompletableFuture.runAsync(() -> database.drop(name));
-            awaitLockWait(database, name, drop);
-            other.commit();
-            drop.get(60, TimeUnit.SECONDS);
+            assertThat(database.exists(name)).isFalse();
         }
-        assertThat(database.exists(name)).isFalse();
     }
 
     /** Waits until a session waits for a lock in a drop of the schema (or the drop already ended, which the caller sees). */

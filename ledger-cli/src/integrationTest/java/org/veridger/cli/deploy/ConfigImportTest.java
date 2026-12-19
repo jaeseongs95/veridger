@@ -12,6 +12,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
 import java.util.Properties;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -39,7 +40,7 @@ class ConfigImportTest {
     Path tmp;
 
     private static List<String> trees(String configImport) {
-        return List.of(configImport.split(",")).stream().filter(source -> source.startsWith(TREE))
+        return Stream.of(configImport.split(",")).filter(source -> source.startsWith(TREE))
                 .map(source -> source.substring(TREE.length())).toList();
     }
 

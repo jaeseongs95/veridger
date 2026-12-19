@@ -143,7 +143,8 @@ public final class UpdateService {
         boolean canApply = availability == Availability.UPDATE_AVAILABLE
                 && status.state() != UpdateStatus.State.STAGING
                 && status.state() != UpdateStatus.State.PENDING
-                && status.state() != UpdateStatus.State.RECOVERY_REQUIRED;
+                && status.state() != UpdateStatus.State.RECOVERY_REQUIRED
+                && status.state() != UpdateStatus.State.UNKNOWN;
         return new UpdateView(currentVersion, currentSchema, config.repository(),
                 availability, latest.version().text(), latest.htmlUrl(), latest.requiredSchemaVersion(),
                 canApply, status, effective.errorKey());
@@ -201,11 +202,15 @@ public final class UpdateService {
         return new ApplyResult(true, "updates.flash.started", target);
     }
 
-    /** The refusal of an update while the host updater has one pending or needs a recovery; none otherwise. */
+    /**
+     * The refusal of an update while the host updater has one pending or needs a recovery, or while its recorded state
+     * cannot be read; none otherwise.
+     */
     private static @Nullable ApplyResult refusedByQueue(UpdateStatus status) {
         return switch (status.state()) {
             case PENDING -> new ApplyResult(false, "updates.error.alreadyPending", status.targetVersion());
             case RECOVERY_REQUIRED -> new ApplyResult(false, "updates.queue.RECOVERY_REQUIRED", status.targetVersion());
+            case UNKNOWN -> new ApplyResult(false, "updates.queue.UNKNOWN", status.targetVersion());
             default -> null;
         };
     }
@@ -248,6 +253,7 @@ public final class UpdateService {
         if (!st.errorKey().isEmpty()
                 && fileStatus.state() != UpdateStatus.State.PENDING
                 && fileStatus.state() != UpdateStatus.State.RECOVERY_REQUIRED
+                && fileStatus.state() != UpdateStatus.State.UNKNOWN
                 && !isFileStatusNewer(fileStatus, st.updatedAt())) {
             return new EffectiveQueue(
                     new UpdateStatus(UpdateStatus.State.FAILED, st.targetVersion(), st.updatedAt().toString(), ""),

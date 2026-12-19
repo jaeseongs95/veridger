@@ -4,6 +4,7 @@ package org.veridger.cli.docs;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -250,7 +251,7 @@ class ReleaseSignatureScriptsTest {
         // a ssh-keygen on the PATH that says yes to everything: it is not asked, the real one refuses the forged signature
         Path shim = Files.createDirectories(tmp.resolve("shim"));
         Files.writeString(shim.resolve("ssh-keygen"), "#!/bin/sh\nexit 0\n");
-        shim.resolve("ssh-keygen").toFile().setExecutable(true);
+        assertThat(shim.resolve("ssh-keygen").toFile().setExecutable(true)).isTrue();
         assertThat(shell(tools, harness, tmp, Map.of("PATH", shim + File.pathSeparator + System.getenv("PATH")), "sig", sums, forged))
                 .startsWith("1 FAIL:the signature of SHA256SUMS is not valid");
 
@@ -273,21 +274,8 @@ class ReleaseSignatureScriptsTest {
     void rel04b_shellVersionLine(String script, @TempDir Path tmp) throws Exception {
         Tools tools = Tools.require();
         Path harness = Files.writeString(tmp.resolve("harness.sh"), harness("ssh-ed25519 AAAA test", shellFunctions(script)));
-        String body = "1111111111111111111111111111111111111111111111111111111111111111  ledger-cli.jar\n";
-        Map<String, String> manifests = new java.util.LinkedHashMap<>();
-        manifests.put("good", "# veridger-release v11.0.0\n" + body);
-        manifests.put("crlf", "# veridger-release v11.0.0\r\n" + body.replace("\n", "\r\n"));
-        manifests.put("other", "# veridger-release v11.0.1\n" + body);
-        manifests.put("none", body);
-        manifests.put("second", body + "# veridger-release v11.0.0\n");
-        manifests.put("nov", "# veridger-release 11.0.0\n" + body);
-        manifests.put("extra", "# veridger-release v11.0.0 x\n" + body);
-        manifests.put("space", " # veridger-release v11.0.0\n" + body);
-        manifests.put("empty", "");
-        Map<String, Path> files = new java.util.LinkedHashMap<>();
-        for (Map.Entry<String, String> entry : manifests.entrySet()) {
-            files.put(entry.getKey(), Files.writeString(tmp.resolve("sums-" + entry.getKey()), entry.getValue()));
-        }
+        Map<String, String> manifests = shellVersionManifests();
+        Map<String, Path> files = manifestFiles(tmp, manifests);
         assertThat(version(tools, harness, tmp, files.get("good"), "v11.0.0")).isEqualTo("0 PASS:v11.0.0");
         assertThat(version(tools, harness, tmp, files.get("crlf"), "v11.0.0")).isEqualTo("0 PASS:v11.0.0");
         assertThat(version(tools, harness, tmp, files.get("other"), "latest")).isEqualTo("0 PASS:v11.0.1");
@@ -391,11 +379,13 @@ class ReleaseSignatureScriptsTest {
                 "  cp \"$FAKE_RELEASE/$name\" \"$out\"",
                 "}",
                 fakePython
-                        ? "python3() {\n"
-                                + "  if [ $# -eq 4 ]; then FAKE_HOOK_JAVA=$2; FAKE_HOOK_JAR=$3;\n"
-                                + "  elif [ $# -eq 3 ] && [ -n \"${FAKE_HOOK_JAVA:-}\" ]; then printf \"'%s' -jar '%s' %s\" \"$FAKE_HOOK_JAVA\" \"$FAKE_HOOK_JAR\" \"$3\"; fi\n"
-                                + "  return 0\n"
-                                + "}"
+                        ? """
+                                python3() {
+                                  if [ $# -eq 4 ]; then FAKE_HOOK_JAVA=$2; FAKE_HOOK_JAR=$3;
+                                  elif [ $# -eq 3 ] && [ -n "${FAKE_HOOK_JAVA:-}" ]; then printf "'%s' -jar '%s' %s" "$FAKE_HOOK_JAVA" "$FAKE_HOOK_JAR" "$3"; fi
+                                  return 0
+                                }\
+                                """
                         : ":",
                 "systemctl() { return 0; }",
                 "launchctl() { return 0; }",
@@ -410,7 +400,7 @@ class ReleaseSignatureScriptsTest {
         Path java = Files.writeString(Files.createDirectories(dir).resolve("fake-java"), "#!/bin/sh\nfor last in \"$@\"; do :; done\n"
                 + "if [ \"$last\" = codex ]; then echo '" + ATTESTATION.replace("Y2xhdWRlOmluc3RhbGwtc21va2U", "Y29kZXg6aW5zdGFsbC1zbW9rZQ")
                 + "'; else echo '" + ATTESTATION + "'; fi\n");
-        java.toFile().setExecutable(true);
+        assertThat(java.toFile().setExecutable(true)).isTrue();
         return java;
     }
 
@@ -736,7 +726,7 @@ class ReleaseSignatureScriptsTest {
             }
             Path requestFile = Files.writeString(update.getParent().resolve("request.properties"), request.toString());
             Path java = Files.writeString(root.resolve("fake-java"), "#!/bin/sh\necho \"$*\" >> \"$TESTROOT/java.log\"\nexit 1\n");
-            java.toFile().setExecutable(true);
+            assertThat(java.toFile().setExecutable(true)).isTrue();
 
             String out = tools.runShell(tmp, Map.of("FAKE_RELEASE", posix(release), "TESTROOT", posix(root), "HOME", root.toString()),
                     script.toString(), "--java=" + posix(java));
@@ -820,19 +810,8 @@ class ReleaseSignatureScriptsTest {
                 .startsWith("1 FAIL:ssh-keygen.exe was not found in the System32\\OpenSSH folder of Windows")
                 .contains("OpenSSH Client").contains("The PATH is not searched");
 
-        String body = "1111111111111111111111111111111111111111111111111111111111111111  ledger-cli.jar\r\n";
-        Map<String, String> manifests = new java.util.LinkedHashMap<>();
-        manifests.put("good", "# veridger-release v11.0.0\r\n" + body);
-        manifests.put("lf", "# veridger-release v11.0.0\n" + body.replace("\r\n", "\n"));
-        manifests.put("other", "# veridger-release v11.0.1\r\n" + body);
-        manifests.put("none", body);
-        manifests.put("second", body + "# veridger-release v11.0.0\r\n");
-        manifests.put("nov", "# veridger-release 11.0.0\r\n" + body);
-        manifests.put("extra", "# veridger-release v11.0.0 x\r\n" + body);
-        Map<String, Path> files = new java.util.LinkedHashMap<>();
-        for (Map.Entry<String, String> entry : manifests.entrySet()) {
-            files.put(entry.getKey(), Files.writeString(tmp.resolve("sums-" + entry.getKey()), entry.getValue()));
-        }
+        Map<String, String> manifests = powerShellVersionManifests();
+        Map<String, Path> files = manifestFiles(tmp, manifests);
         assertThat(powershell(harness, "version", files.get("good"), "v11.0.0")).isEqualTo("0 PASS:v11.0.0");
         assertThat(powershell(harness, "version", files.get("lf"), "v11.0.0")).isEqualTo("0 PASS:v11.0.0");
         assertThat(powershell(harness, "version", files.get("other"), "latest")).isEqualTo("0 PASS:v11.0.1");
@@ -844,6 +823,45 @@ class ReleaseSignatureScriptsTest {
                         .startsWith("1 FAIL:The signed SHA256SUMS does not name its release");
             }
         }
+    }
+
+    /** The manifests of the version check of the shell scripts (LF lines), by name. */
+    private static Map<String, String> shellVersionManifests() {
+        String body = "1111111111111111111111111111111111111111111111111111111111111111  ledger-cli.jar\n";
+        Map<String, String> manifests = new java.util.LinkedHashMap<>();
+        manifests.put("good", "# veridger-release v11.0.0\n" + body);
+        manifests.put("crlf", "# veridger-release v11.0.0\r\n" + body.replace("\n", "\r\n"));
+        manifests.put("other", "# veridger-release v11.0.1\n" + body);
+        manifests.put("none", body);
+        manifests.put("second", body + "# veridger-release v11.0.0\n");
+        manifests.put("nov", "# veridger-release 11.0.0\n" + body);
+        manifests.put("extra", "# veridger-release v11.0.0 x\n" + body);
+        manifests.put("space", " # veridger-release v11.0.0\n" + body);
+        manifests.put("empty", "");
+        return manifests;
+    }
+
+    /** The manifests of the version check of the PowerShell scripts (CR LF lines), by name. */
+    private static Map<String, String> powerShellVersionManifests() {
+        String body = "1111111111111111111111111111111111111111111111111111111111111111  ledger-cli.jar\r\n";
+        Map<String, String> manifests = new java.util.LinkedHashMap<>();
+        manifests.put("good", "# veridger-release v11.0.0\r\n" + body);
+        manifests.put("lf", "# veridger-release v11.0.0\n" + body.replace("\r\n", "\n"));
+        manifests.put("other", "# veridger-release v11.0.1\r\n" + body);
+        manifests.put("none", body);
+        manifests.put("second", body + "# veridger-release v11.0.0\r\n");
+        manifests.put("nov", "# veridger-release 11.0.0\r\n" + body);
+        manifests.put("extra", "# veridger-release v11.0.0 x\r\n" + body);
+        return manifests;
+    }
+
+    /** Each manifest in a file of its own in {@code tmp}, by its name. */
+    private static Map<String, Path> manifestFiles(Path tmp, Map<String, String> manifests) throws IOException {
+        Map<String, Path> files = new java.util.LinkedHashMap<>();
+        for (Map.Entry<String, String> entry : manifests.entrySet()) {
+            files.put(entry.getKey(), Files.writeString(tmp.resolve("sums-" + entry.getKey()), entry.getValue()));
+        }
+        return files;
     }
 
     /** The copy of a Windows script whose pinned key is the key of the test. */
@@ -886,7 +904,10 @@ class ReleaseSignatureScriptsTest {
             ChildEnvironment.remove(builder.environment(), "PSModulePath");
             sandbox.apply(builder);
             Process process = builder.start();
-            String out = process.inputReader(StandardCharsets.UTF_8).lines().collect(java.util.stream.Collectors.joining("\n"));
+            String out;
+            try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
+                out = processReader.lines().collect(java.util.stream.Collectors.joining("\n"));
+            }
             assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(out).isTrue();
             if (state == Sig.GOOD) {
                 assertThat(process.exitValue()).as(out).isZero();
@@ -919,7 +940,10 @@ class ReleaseSignatureScriptsTest {
             ChildEnvironment.remove(builder.environment(), "PSModulePath");
             sandbox.apply(builder);
             Process process = builder.start();
-            String out = process.inputReader(StandardCharsets.UTF_8).lines().collect(java.util.stream.Collectors.joining("\n"));
+            String out;
+            try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
+                out = processReader.lines().collect(java.util.stream.Collectors.joining("\n"));
+            }
             assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(out).isTrue();
             assertThat(process.exitValue()).as(state + ": " + out).isNotZero();
             assertThat(out).as(state.toString()).containsAnyOf("is not signed", "is not valid for the Veridger release key");
@@ -935,13 +959,15 @@ class ReleaseSignatureScriptsTest {
         Tools tools = Tools.requireKeygen();
         Keys keys = Keys.make(tools, tmp);
         // the copy: the download function reads the directory FAKE_RELEASE and records the URLs
-        String override = "function Invoke-HttpsDownload($url, $dest) {\r\n"
-                + "  Add-Content -LiteralPath (Join-Path $env:FAKE_RELEASE '.requests') -Value $url\r\n"
-                + "  $name = $url.Substring($url.LastIndexOf('/') + 1)\r\n"
-                + "  $src = Join-Path $env:FAKE_RELEASE $name\r\n"
-                + "  if (-not (Test-Path -LiteralPath $src)) { throw ('HTTP 404 downloading ' + $name) }\r\n"
-                + "  Copy-Item -LiteralPath $src -Destination $dest -Force\r\n"
-                + "}\r\n";
+        String override = """
+                function Invoke-HttpsDownload($url, $dest) {\r
+                  Add-Content -LiteralPath (Join-Path $env:FAKE_RELEASE '.requests') -Value $url\r
+                  $name = $url.Substring($url.LastIndexOf('/') + 1)\r
+                  $src = Join-Path $env:FAKE_RELEASE $name\r
+                  if (-not (Test-Path -LiteralPath $src)) { throw ('HTTP 404 downloading ' + $name) }\r
+                  Copy-Item -LiteralPath $src -Destination $dest -Force\r
+                }\r
+                """;
         Path script = cmdCopyWithKey("deploy/install.cmd", tmp.resolve("install.cmd"), keys.aPublic, override);
 
         record Case(Sig sig, Updater updater, String refusal) {
@@ -1070,7 +1096,10 @@ class ReleaseSignatureScriptsTest {
             ChildEnvironment.put(localBuilder.environment(), "TMP", tempAsFile.toString());
             ChildEnvironment.remove(localBuilder.environment(), "PSModulePath");
             Process localProc = localBuilder.start();
-            String localOut = localProc.inputReader(StandardCharsets.UTF_8).lines().collect(java.util.stream.Collectors.joining("\n"));
+            String localOut;
+            try (BufferedReader localProcReader = localProc.inputReader(StandardCharsets.UTF_8)) {
+                localOut = localProcReader.lines().collect(java.util.stream.Collectors.joining("\n"));
+            }
             assertThat(localProc.waitFor(120, TimeUnit.SECONDS)).as(localOut).isTrue();
             assertThat(localProc.exitValue()).as(localOut).isEqualTo(10);
             assertThat(localOut).contains("Signature and SHA-256 verification passed.");
@@ -1080,12 +1109,14 @@ class ReleaseSignatureScriptsTest {
         }
 
         // Download mode also creates its download directory under ProgramData and never touches TEMP/TMP
-        String override = "function Invoke-HttpsDownload($url, $dest) {\r\n"
-                + "  $name = $url.Substring($url.LastIndexOf('/') + 1)\r\n"
-                + "  $src = Join-Path $env:FAKE_RELEASE $name\r\n"
-                + "  if (-not (Test-Path -LiteralPath $src)) { throw ('HTTP 404 downloading ' + $name) }\r\n"
-                + "  Copy-Item -LiteralPath $src -Destination $dest -Force\r\n"
-                + "}\r\n";
+        String override = """
+                function Invoke-HttpsDownload($url, $dest) {\r
+                  $name = $url.Substring($url.LastIndexOf('/') + 1)\r
+                  $src = Join-Path $env:FAKE_RELEASE $name\r
+                  if (-not (Test-Path -LiteralPath $src)) { throw ('HTTP 404 downloading ' + $name) }\r
+                  Copy-Item -LiteralPath $src -Destination $dest -Force\r
+                }\r
+                """;
         Path dlScript = cmdCopyWithKey("deploy/install.cmd", tmp.resolve("install-dl.cmd"), keys.aPublic, override);
         ProcessBuilder dlBuilder = new ProcessBuilder("cmd.exe", "/d", "/c", dlScript.toString(), "--download").redirectErrorStream(true);
         dlBuilder.redirectInput(ProcessBuilder.Redirect.from(Path.of("NUL").toFile()));
@@ -1095,7 +1126,10 @@ class ReleaseSignatureScriptsTest {
         ChildEnvironment.remove(dlBuilder.environment(), "PSModulePath");
         InstallerSandbox.in(tmp.resolve("sandbox-dl")).apply(dlBuilder);
         Process dlProc = dlBuilder.start();
-        String dlOut = dlProc.inputReader(StandardCharsets.UTF_8).lines().collect(java.util.stream.Collectors.joining("\n"));
+        String dlOut;
+        try (BufferedReader dlProcReader = dlProc.inputReader(StandardCharsets.UTF_8)) {
+            dlOut = dlProcReader.lines().collect(java.util.stream.Collectors.joining("\n"));
+        }
         assertThat(dlProc.waitFor(180, TimeUnit.SECONDS)).as(dlOut).isTrue();
         assertThat(dlOut).contains("The signature is valid for release " + tag(), "Signature and SHA-256 verification passed.");
         assertThat(Files.readString(tempAsFile)).isEqualTo("not-a-directory");
@@ -1217,7 +1251,10 @@ class ReleaseSignatureScriptsTest {
         ChildEnvironment.remove(builder.environment(), "PSModulePath");
         InstallerSandbox.in(tmp.resolve("sandbox")).apply(builder);
         Process process = builder.start();
-        String out = process.inputReader(StandardCharsets.UTF_8).lines().collect(java.util.stream.Collectors.joining("\n"));
+        String out;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
+            out = processReader.lines().collect(java.util.stream.Collectors.joining("\n"));
+        }
         assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(out).isTrue();
 
         assertThat(process.exitValue()).as(out).isEqualTo(1);
@@ -1257,7 +1294,10 @@ class ReleaseSignatureScriptsTest {
         sandbox.apply(builder);
 
         Process process = builder.start();
-        String out = process.inputReader(StandardCharsets.UTF_8).lines().collect(java.util.stream.Collectors.joining("\n"));
+        String out;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
+            out = processReader.lines().collect(java.util.stream.Collectors.joining("\n"));
+        }
         assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(out).isTrue();
         assertThat(process.exitValue()).as(out).isZero();
         assertThat(local.resolve("Programs/veridger-hook/local/ledger-client-hook.jar")).isRegularFile();
@@ -1339,7 +1379,10 @@ class ReleaseSignatureScriptsTest {
             ChildEnvironment.remove(juncBuilder.environment(), "PSModulePath");
             sandbox.apply(juncBuilder);
             Process juncProc = juncBuilder.start();
-            String juncOut = juncProc.inputReader(StandardCharsets.UTF_8).lines().collect(java.util.stream.Collectors.joining("\n"));
+            String juncOut;
+            try (BufferedReader juncProcReader = juncProc.inputReader(StandardCharsets.UTF_8)) {
+                juncOut = juncProcReader.lines().collect(java.util.stream.Collectors.joining("\n"));
+            }
             assertThat(juncProc.waitFor(120, TimeUnit.SECONDS)).as(juncOut).isTrue();
             assertThat(juncProc.exitValue()).as(juncOut).isNotZero();
             assertThat(juncOut).contains("is a link or junction");
@@ -1396,7 +1439,10 @@ class ReleaseSignatureScriptsTest {
             }
             ChildEnvironment.remove(builder.environment(), "PSModulePath");
             Process process = builder.start();
-            String out = process.inputReader(StandardCharsets.UTF_8).lines().collect(java.util.stream.Collectors.joining("\n")).strip();
+            String out;
+            try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
+                out = processReader.lines().collect(java.util.stream.Collectors.joining("\n")).strip();
+            }
             assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(out).isTrue();
             return process.exitValue() + " " + out;
         } finally {
@@ -1414,7 +1460,10 @@ class ReleaseSignatureScriptsTest {
         ChildEnvironment.remove(builder.environment(), "PSModulePath");
         InstallerSandbox.in(tmp.resolve("sandbox-" + release.getFileName())).apply(builder);
         Process process = builder.start();
-        String out = process.inputReader(StandardCharsets.UTF_8).lines().collect(java.util.stream.Collectors.joining("\n"));
+        String out;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
+            out = processReader.lines().collect(java.util.stream.Collectors.joining("\n"));
+        }
         assertThat(process.waitFor(180, TimeUnit.SECONDS)).as(out).isTrue();
         return out;
     }
@@ -1436,7 +1485,10 @@ class ReleaseSignatureScriptsTest {
         ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true);
         ChildEnvironment.remove(builder.environment(), "PSModulePath");
         Process process = builder.start();
-        String out = process.inputReader(StandardCharsets.UTF_8).lines().collect(java.util.stream.Collectors.joining("\n")).strip();
+        String out;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
+            out = processReader.lines().collect(java.util.stream.Collectors.joining("\n")).strip();
+        }
         assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(out).isTrue();
         return process.exitValue() + " " + out;
     }
@@ -1502,7 +1554,10 @@ class ReleaseSignatureScriptsTest {
             ProcessBuilder builder = new ProcessBuilder(command).directory(directory.toFile()).redirectErrorStream(true);
             ChildEnvironment.putAll(builder.environment(), environment);
             Process process = builder.start();
-            String out = process.inputReader(StandardCharsets.UTF_8).lines().collect(java.util.stream.Collectors.joining("\n")).strip();
+            String out;
+            try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
+                out = processReader.lines().collect(java.util.stream.Collectors.joining("\n")).strip();
+            }
             assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(out).isTrue();
             return process.exitValue() + " " + out;
         }

@@ -12,6 +12,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Consumer;
 import javax.sql.DataSource;
 import org.veridger.database.repository.SchemaHistoryRepository;
@@ -264,30 +265,30 @@ public class LegacyTargetRepository {
      * rev-0 {@code project_rules_head} row after {@link #fillWorkRules()}.
      */
     public void verifyWorkRuleBackfill() {
-        List<String> missingNamespace = jdbc.sql("""
+        List<String> missingNamespace = projectIds("""
                 SELECT p.id FROM project p
                 WHERE NOT EXISTS (
                     SELECT 1 FROM code_namespace n
                     WHERE n.code = p.code AND n.kind = 'PROJECT'
                 )
                 ORDER BY p.id
-                """).query(String.class).list();
-        List<String> missingSet = jdbc.sql("""
+                """);
+        List<String> missingSet = projectIds("""
                 SELECT p.id FROM project p
                 WHERE NOT EXISTS (
                     SELECT 1 FROM work_rule_set s
                     WHERE s.set_code = p.code AND s.kind = 'PROJECT' AND s.project_id = p.id
                 )
                 ORDER BY p.id
-                """).query(String.class).list();
-        List<String> missingHead = jdbc.sql("""
+                """);
+        List<String> missingHead = projectIds("""
                 SELECT p.id FROM project p
                 WHERE NOT EXISTS (
                     SELECT 1 FROM project_rules_head h
                     WHERE h.project_id = p.id AND h.rev_no = 0
                 )
                 ORDER BY p.id
-                """).query(String.class).list();
+                """);
         if (!missingNamespace.isEmpty() || !missingSet.isEmpty() || !missingHead.isEmpty()) {
             throw new InfrastructureException(InfrastructureCode.INTEGRITY_VIOLATION, List.of(
                     "work_rule_backfill",
@@ -295,6 +296,11 @@ public class LegacyTargetRepository {
                     String.join(",", missingSet),
                     String.join(",", missingHead)));
         }
+    }
+
+    /** The ids of a query on the project key ({@code p.id}, the primary key: never null). */
+    private List<String> projectIds(String sql) {
+        return jdbc.sql(sql).query(String.class).list().stream().<String>map(Objects::requireNonNull).toList();
     }
 
     /**

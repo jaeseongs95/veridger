@@ -51,7 +51,6 @@ import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TestCaseId;
 import org.veridger.domain.value.TestCaseKey;
 import org.veridger.domain.value.TestCaseText;
-import org.veridger.domain.value.Tokens;
 
 /**
  * Creates or updates a single project-owned test case ({@code ledger_test_case_save},
@@ -79,7 +78,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
     private final HistoryWriter history;
     private final Clock clock;
 
-    public TestCaseSaveOperation(WriteGate gate, ReceiptService receipts, Rows rows, IdAllocator ids,
+    TestCaseSaveOperation(WriteGate gate, ReceiptService receipts, Rows rows, IdAllocator ids,
             CommonCodeRepository codes, ProjectAttributeService attributes, TestMilestones milestones,
             MilestoneRepository milestoneRepo, TestCaseRepository cases, TestRunRepository runs,
             TestWaiverRepository waivers, TestMilestonePin milestonePin, TestScopes scopes, TestStandings standings,

@@ -212,18 +212,19 @@ class VerificationQueryPlanTest {
         Task task = ctx.tx(() -> seed.task(project, 1L, "Tie-break task"));
         String lowerVerHigherId = "ZZZ-VER-0001";
         String higherVerLowerId = "AAA-VER-0002";
+        List<Target> theTask = List.of(new Target(DeliverableTarget.TASK, task.id().value()));
 
         ctx.tx(() -> {
             verifications.insert(
                     new Stored(lowerVerHigherId, project.id().value(), 1L, VerificationVerdict.FAIL, "older ver_no",
                             "pg", T0, T0, "claude:tie"),
-                    List.of(new Target(DeliverableTarget.TASK, task.id().value())),
+                    theTask,
                     List.of(new Item(1, "check", "run", "fail", "fail", CheckOutcome.FAIL)),
                     List.of());
             verifications.insert(
                     new Stored(higherVerLowerId, project.id().value(), 2L, VerificationVerdict.PASS, "newer ver_no",
                             "pg", T0, T0, "claude:tie"),
-                    List.of(new Target(DeliverableTarget.TASK, task.id().value())),
+                    theTask,
                     List.of(new Item(1, "check", "run", "ok", "ok", CheckOutcome.PASS)),
                     List.of());
             return null;

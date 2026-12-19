@@ -104,7 +104,7 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
     private final Clock clock;
 
     @Autowired
-    public LinkOperation(WriteGate gate, ReceiptService receipts, Rows rows, CommonCodeRepository codes,
+    LinkOperation(WriteGate gate, ReceiptService receipts, Rows rows, CommonCodeRepository codes,
             LinkRepository links, MilestoneRepository milestones, WorkRuleReadRepository workRules,
             WorkRuleAckGate ackGate, HistoryRepository historyRows, HistoryWriter history,
             TestCaseRepository testCases, TestRunRepository testRuns, TestWaiverRepository testWaivers,
@@ -543,7 +543,7 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
         return switch (link) {
             case IssueTaskLink l -> links.tasksOf(l.issueId()).stream()
                     .filter(x -> Objects.equals(x.taskId(), l.taskId()))
-                    .findFirst().<Snapshot>map(Snapshot.IssueTaskRow::of);
+                    .findFirst().map(Snapshot.IssueTaskRow::of);
             case IssueSpecLink l -> links.specsOfIssue(l.issueId()).contains(l.specId().value())
                     ? Optional.of(new Snapshot.IssueSpecRow(l.issueId().value(), l.specId().value(),
                             latestCreator(ctx, HistoryEntity.ISSUE_SPEC, HistoryKey.entityId(l))))
@@ -555,13 +555,13 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
             case IssueRelation l -> links.relationsOf(l.a()).stream()
                     .filter(x -> Objects.equals(x.a(), l.a()) && Objects.equals(x.b(), l.b())
                             && Objects.equals(x.relation(), l.relation()))
-                    .findFirst().<Snapshot>map(Snapshot.IssueRelationRow::of);
+                    .findFirst().map(Snapshot.IssueRelationRow::of);
             case CriterionLink l -> links.linksOf(l.criterionId()).stream()
                     .filter(x -> Objects.equals(x.linkKey(), l.linkKey()))
-                    .findFirst().<Snapshot>map(Snapshot.CriterionLinkRow::of);
+                    .findFirst().map(Snapshot.CriterionLinkRow::of);
             case IssueRuleLink l -> links.rulesOfIssue(l.issueId()).stream()
                     .filter(x -> Objects.equals(x.ruleId(), l.ruleId()))
-                    .findFirst().<Snapshot>map(Snapshot.IssueRuleRow::of);
+                    .findFirst().map(Snapshot.IssueRuleRow::of);
         };
     }
 

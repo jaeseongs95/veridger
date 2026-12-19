@@ -181,7 +181,7 @@ def test_rerun_folding_and_failure_precedence(tmp_path: Path) -> None:
     )
 
     session = SimpleNamespace(config=SimpleNamespace(option=SimpleNamespace(collectonly=False)))
-    plugin.pytest_sessionfinish(session, 1)
+    plugin.pytest_sessionfinish(session)
 
     rows = _read_ndjson(results_out)
     by_ref = {r["test_ref"]: r for r in rows[1:]}
@@ -355,9 +355,13 @@ def test_write_ndjson_atomically_skips_unlink_after_move_and_preserves_primary_e
     assert unlink_calls == []
 
     def fail_replace(src: Path, dst: Path) -> None:
+        # the temporary file is written beside the target, so the replace is a rename within one directory
+        assert (Path(dst).name, Path(src).parent) == ("failed.ndjson", Path(dst).parent)
         raise OSError("primary replace failure")
 
     def fail_unlink(self: Path, missing_ok: bool = False) -> None:
+        # the cleanup must tolerate a temporary file that is already gone
+        assert missing_ok
         unlink_calls.append(self)
         raise OSError("cleanup unlink ebusy")
 
@@ -560,7 +564,7 @@ def test_teardown_error_promotion_setup_rerun_max_cases_and_keyword_skipif(
     plugin.pytest_runtest_logreport(SimpleNamespace(nodeid="a/test_td.py::test_setup_rerun", when="setup", outcome="failed", duration=0.02, longreprtext="E   ConnectionError: still unavailable"))
     plugin.pytest_runtest_logreport(SimpleNamespace(nodeid="a/test_td.py::test_setup_rerun", when="teardown", outcome="passed", duration=0.0))
 
-    plugin.pytest_sessionfinish(SimpleNamespace(config=SimpleNamespace(option=SimpleNamespace(collectonly=False))), 1)
+    plugin.pytest_sessionfinish(SimpleNamespace(config=SimpleNamespace(option=SimpleNamespace(collectonly=False))))
     by_ref = {r["test_ref"]: r for r in _read_ndjson(results_out)[1:]}
     assert by_ref["a.test_td.test_pass_then_td_fail"]["outcome"] == "ERROR"
     assert "teardown boom" in by_ref["a.test_td.test_pass_then_td_fail"]["message"]
@@ -618,9 +622,9 @@ def test_xdist_worker_controller_handoff_path_cache_and_cleanup_note(
         get_closest_marker=lambda _name: None,
         iter_markers=lambda *_a: [],
     )
-    worker.pytest_collection_modifyitems(None, None, [fake_item])
+    worker.pytest_collection_modifyitems([fake_item])
     worker.pytest_runtest_setup(fake_item)
-    worker.pytest_sessionfinish(SimpleNamespace(config=SimpleNamespace(option=SimpleNamespace(collectonly=False))), 0)
+    worker.pytest_sessionfinish(SimpleNamespace(config=SimpleNamespace(option=SimpleNamespace(collectonly=False))))
     assert not m_out.exists()
     assert not r_out.exists()
     assert any(k == "_veridger_meta" for k, _ in fake_item.user_properties)
@@ -632,7 +636,7 @@ def test_xdist_worker_controller_handoff_path_cache_and_cleanup_note(
     # Controller receives xdist report carrying user_properties and writes exact SDK metadata
     controller.pytest_runtest_logreport(SimpleNamespace(nodeid="pkg/test_x.py::test_guard", when="call", outcome="passed", duration=0.01, user_properties=list(fake_item.user_properties)))
     controller.pytest_runtest_logreport(SimpleNamespace(nodeid="pkg/test_x.py::test_guard", when="teardown", outcome="passed", duration=0.0, user_properties=list(fake_item.user_properties)))
-    controller.pytest_sessionfinish(SimpleNamespace(config=SimpleNamespace(option=SimpleNamespace(collectonly=False))), 0)
+    controller.pytest_sessionfinish(SimpleNamespace(config=SimpleNamespace(option=SimpleNamespace(collectonly=False))))
     c_rows = _read_ndjson(m_out)[1:]
     r_rows = _read_ndjson(r_out)[1:]
     assert c_rows[0]["test_ref"] == "xdist.auth.guard"
@@ -648,6 +652,7 @@ def test_xdist_worker_controller_handoff_path_cache_and_cleanup_note(
     leaked: list[Path] = []
 
     def fail_replace(src: Any, dst: Any) -> None:
+        assert Path(dst).name == "fail.ndjson"
         leaked.append(Path(src))
         raise OSError("simulated rename failure")
 

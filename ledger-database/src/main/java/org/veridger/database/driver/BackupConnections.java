@@ -73,10 +73,7 @@ public final class BackupConnections {
                 connection.setSchema(SchemaHistoryRepository.fold(connection.getMetaData(), schema));
             }
             result = work.run(connection);
-        } catch (SQLException e) {
-            rollbackSuppressing(connection, e);
-            throw e;
-        } catch (RuntimeException e) {
+        } catch (SQLException | RuntimeException e) {
             rollbackSuppressing(connection, e);
             throw e;
         }

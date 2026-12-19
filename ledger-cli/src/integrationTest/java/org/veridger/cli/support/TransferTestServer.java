@@ -12,10 +12,12 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A plain HTTP server on a free loopback port, in this process, that plays the attachment transfer paths of the product
@@ -27,11 +29,16 @@ public final class TransferTestServer implements AutoCloseable {
     /** One recorded request; {@code headers} are keyed by the lower-case name. */
     public record Request(String method, String path, String query, Map<String, String> headers, byte[] body) {
 
-        /** The text value of a field of a multipart body (the form fields of an upload chunk). */
-        public String field(String name) {
+        /** The text value of a field of a multipart body (the form fields of an upload chunk), or null if it has none. */
+        public @Nullable String field(String name) {
             Matcher matcher = Pattern.compile("name=\"" + Pattern.quote(name) + "\"\r\n\r\n(.*?)\r\n--",
                     Pattern.DOTALL).matcher(StandardCharsets.ISO_8859_1.decode(java.nio.ByteBuffer.wrap(body)).toString());
             return matcher.find() ? matcher.group(1) : null;
+        }
+
+        /** The text value of a field that the multipart body must have. */
+        public String requiredField(String name) {
+            return Objects.requireNonNull(field(name), () -> "the multipart body has no field " + name);
         }
 
         /** The bytes of the file part of a multipart body. */

@@ -134,7 +134,7 @@ class NormTest {
                 .recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(),
                         "code_change", Scenario.ref('a'), Scenario.REASON, "repo/e2e", "Deliverable summary", "   ",
                         "passed", null, null))), ValidationCode.VALIDATION_FAILED);
-        assertThat(e.issues().get(0).path()).isEqualTo("check_ref");
+        assertThat(e.issues().getFirst().path()).isEqualTo("check_ref");
     }
 
     /** A required field given blank: the write fails with this code and names this path. */
@@ -189,7 +189,7 @@ class NormTest {
     @DisplayName("SVC-NORM-02 / SVC-CAS-03: a blank required field is refused and named; long descriptive texts that may be empty follow")
     void norm02_blankRequiredFields(Required required, Scenario s) {
         LedgerException e = Expect.failure(() -> required.write().accept(s), required.code());
-        assertThat(((ValidationException) e).issues().get(0).path()).isEqualTo(required.path());
+        assertThat(((ValidationException) e).issues().getFirst().path()).isEqualTo(required.path());
         assertThat(s.count("SELECT COUNT(*) FROM issue_case WHERE issue_id IN (SELECT id FROM issue "
                 + "WHERE project_id = ?)", s.projectId())).isZero();
     }
@@ -198,7 +198,7 @@ class NormTest {
     @DisplayName("SVC-NORM-03: a blank evidence_uri equals none")
     void norm03_blankEvidence(Scenario s) {
         SaveResult i = s.resolvedIssue("i");
-        Expect.failure(() -> s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER, new TransitionCommand(
+        Expect.fails(() -> s.bean(ReviewService.class).review(Scenario.REVIEWER, s.withEvidence(Scenario.REVIEWER, new TransitionCommand(
                 Scenario.uuid(), "issue", i.id(), 2L, "VERIFIED", Scenario.REASON, "   ", null, null))),
                 TransitionCode.EVIDENCE_REQUIRED);
     }

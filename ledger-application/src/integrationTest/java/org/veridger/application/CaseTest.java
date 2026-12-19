@@ -95,8 +95,8 @@ class CaseTest {
     @DisplayName("SVC-CAS-04/05: missing grant and unknown issue")
     void cas04_05_authAndNotFound(Scenario s) {
         SaveResult i = s.newIssue("i");
-        Expect.failure(() -> record(s, Scenario.NOGRANT, observe(i.id(), "seen")), TrustCode.SESSION_NOT_GRANTED);
-        Expect.failure(() -> record(s, Scenario.AUTHOR, observe(s.issueId(9), "seen")), LookupCode.NOT_FOUND);
+        Expect.fails(() -> record(s, Scenario.NOGRANT, observe(i.id(), "seen")), TrustCode.SESSION_NOT_GRANTED);
+        Expect.fails(() -> record(s, Scenario.AUTHOR, observe(s.issueId(9), "seen")), LookupCode.NOT_FOUND);
     }
 
     @Test
@@ -109,7 +109,7 @@ class CaseTest {
         assertThat(record(s, Scenario.AUTHOR, command)).isEqualTo(first);
         assertThat(cases(s, i.id())).hasSize(1);
 
-        Expect.failure(() -> record(s, Scenario.AUTHOR, new RecordCaseCommand(key, i.id(), "seen differently",
+        Expect.fails(() -> record(s, Scenario.AUTHOR, new RecordCaseCommand(key, i.id(), "seen differently",
                 Scenario.REASON, null, null, null)), ConflictCode.OPERATION_CONFLICT);
     }
 

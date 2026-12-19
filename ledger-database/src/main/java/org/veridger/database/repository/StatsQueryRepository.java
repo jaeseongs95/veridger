@@ -52,8 +52,9 @@ public class StatsQueryRepository {
         if (ProjectScope.spansAllowed(project, allowedProjects)) {
             Map<String, Long> byStatus = new TreeMap<>();
             Map<String, Long> bySeverity = new TreeMap<>();
+            // across the allowed projects there is no project, and a milestone filter needs one (refused above)
             for (List<String> chunk : ProjectScope.chunks(allowedProjects, ProjectId::value, 1)) {
-                bindScope(jdbc.sql(sql.toString()), null, milestoneId, chunk).query(rs -> {
+                bindScope(jdbc.sql(sql.toString()), null, null, chunk).query(rs -> {
                     long n = rs.getLong("n");
                     bySeverity.merge(rs.getString("severity"), n, Long::sum);
                     byStatus.merge(rs.getString("status"), n, Long::sum);

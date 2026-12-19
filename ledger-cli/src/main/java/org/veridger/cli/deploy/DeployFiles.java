@@ -5,6 +5,7 @@ package org.veridger.cli.deploy;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.Serial;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.FileSystemException;
@@ -117,6 +118,7 @@ public final class DeployFiles {
      */
     static final class BackupDiffersException extends FileSystemException {
 
+        @Serial
         private static final long serialVersionUID = 1L;
 
         BackupDiffersException(Path file, Path backup) {

@@ -186,7 +186,7 @@ class HostKeyServiceTest {
         LedgerException noLabel = Expect.failure(() -> keys.register(new HostKeyService.RegisterCommand(null, text(pair),
                 null), CLI), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(noLabel).reason()).isEqualTo(ValidationReason.REQUIRED);
-        Expect.failure(() -> keys.register(command(fingerprint(pair), pair), CLI), ValidationCode.VALIDATION_FAILED);
+        Expect.fails(() -> keys.register(command(fingerprint(pair), pair), CLI), ValidationCode.VALIDATION_FAILED);
         for (String bad : new String[] {null, "", "not a key", "AAAA", "MCowBQYDK2VwAyEA"}) {
             LedgerException failure = Expect.failure(() -> keys.register(new HostKeyService.RegisterCommand(label(), bad,
                     null), CLI), ValidationCode.VALIDATION_FAILED);

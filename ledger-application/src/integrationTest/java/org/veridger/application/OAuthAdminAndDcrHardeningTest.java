@@ -49,6 +49,7 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.OAuthKeyRequest;
 import org.veridger.domain.model.OAuthSigningKey;
 import org.veridger.domain.model.OAuthTokenFamily;
+import org.veridger.domain.model.OwnerAuditEntry;
 import org.veridger.domain.rule.OAuthClientAuthMethod;
 import org.veridger.domain.rule.OAuthKeyState;
 import org.veridger.domain.rule.OAuthOperationalState;
@@ -359,7 +360,7 @@ class OAuthAdminAndDcrHardeningTest {
         assertThat(tokens.authenticateAccessToken(t2.accessToken(), OAuthFlows.POLICY)).isEmpty();
 
         AuditPage audit = admin.auditPage(null, 50);
-        assertThat(audit.rows()).extracting(entry -> entry.operation())
+        assertThat(audit.rows()).extracting(OwnerAuditEntry::operation)
                 .contains(OwnerAction.OAUTH_DCR_PRUNED, OwnerAction.OAUTH_GRANT_REV_ALL);
     }
 }

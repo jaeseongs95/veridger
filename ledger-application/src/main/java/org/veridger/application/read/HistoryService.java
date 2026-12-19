@@ -159,7 +159,7 @@ public class HistoryService {
                 .orElseGet(() -> queries.positions(filter, maxRows, dates, null, selectedMilestoneId));
         Long matchingCount = null;
         if (countMatches) {
-            matchingCount = after.isEmpty() && !positions.truncated() ? Long.valueOf(positions.rows().size())
+            matchingCount = after.isEmpty() && !positions.truncated() ? positions.rows().size()
                     : queries.count(filter, dates, milestoneId);
         }
         if (positions.rows().isEmpty()) {

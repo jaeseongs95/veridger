@@ -58,27 +58,27 @@ class TransitionLinkDeliverableEdgeTest {
         // Malformed IDs across all 4 entities
         for (String entity : List.of("issue", "spec", "task", "criterion")) {
             String malformed = "issue".equals(entity) ? "not-an-issue" : "   ";
-            Expect.failure(() -> transitions.transition(Scenario.AUTHOR,
+            Expect.fails(() -> transitions.transition(Scenario.AUTHOR,
                     new TransitionCommand(Scenario.uuid(), entity, malformed, 1L, "OPEN", Scenario.REASON, null, null,
                             null)), ValidationCode.VALIDATION_FAILED);
         }
 
         // Not-found IDs across all 4 entities
-        Expect.failure(() -> transitions.transition(Scenario.AUTHOR,
+        Expect.fails(() -> transitions.transition(Scenario.AUTHOR,
                 s.move("issue", s.issueId(99), 1, "OPEN", null)), LookupCode.NOT_FOUND);
-        Expect.failure(() -> transitions.transition(Scenario.AUTHOR,
+        Expect.fails(() -> transitions.transition(Scenario.AUTHOR,
                 s.move("spec", s.specId(99), 1, "ACTIVE", null)), LookupCode.NOT_FOUND);
-        Expect.failure(() -> transitions.transition(Scenario.AUTHOR,
+        Expect.fails(() -> transitions.transition(Scenario.AUTHOR,
                 s.move("task", s.taskId(99), 1, "ACTIVE", null)), LookupCode.NOT_FOUND);
-        Expect.failure(() -> transitions.transition(Scenario.AUTHOR,
+        Expect.fails(() -> transitions.transition(Scenario.AUTHOR,
                 s.move("criterion", s.criterionId("99"), 1, "ACTIVE", null)), LookupCode.NOT_FOUND);
 
         // Unknown target states on spec, task, and criterion
-        Expect.failure(() -> transitions.transition(Scenario.AUTHOR,
+        Expect.fails(() -> transitions.transition(Scenario.AUTHOR,
                 s.move("spec", spec.id(), 1, "BOGUS", null)), ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> transitions.transition(Scenario.AUTHOR,
+        Expect.fails(() -> transitions.transition(Scenario.AUTHOR,
                 s.move("task", task.id(), 1, "BOGUS", null)), ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> transitions.transition(Scenario.AUTHOR,
+        Expect.fails(() -> transitions.transition(Scenario.AUTHOR,
                 s.move("criterion", crit.id(), 1, "BOGUS", null)), ValidationCode.VALIDATION_FAILED);
 
         // Missing expected_version fails REQUIRED
@@ -89,19 +89,19 @@ class TransitionLinkDeliverableEdgeTest {
         assertThat(missingVer.issues().getFirst().path()).isEqualTo("expected_version");
 
         // Blank mergedInto normalizes to null (-> MERGE_TARGET_INVALID); malformed mergedInto fails validation
-        Expect.failure(() -> transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue",
+        Expect.fails(() -> transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue",
                 issue1.id(), 1L, "MERGED", Scenario.REASON, null, null, "   ", null)),
                 TransitionCode.MERGE_TARGET_INVALID);
-        Expect.failure(() -> transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue",
+        Expect.fails(() -> transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue",
                 issue1.id(), 1L, "MERGED", Scenario.REASON, null, null, "bad-target", null)),
                 ValidationCode.VALIDATION_FAILED);
 
         // Valid 64-hex evidence_sha256 without uri/attachment fails EVIDENCE_REQUIRED; uri+sha without attachment fails attachment guard; with attachment succeeds
         String sha = "a".repeat(64);
-        Expect.failure(() -> transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue",
+        Expect.fails(() -> transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue",
                 issue1.id(), 1L, "DISPUTED", Scenario.REASON, null, sha, null, null)),
                 TransitionCode.EVIDENCE_REQUIRED);
-        Expect.failure(() -> transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue",
+        Expect.fails(() -> transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "issue",
                 issue1.id(), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, sha, null, null)),
                 ValidationCode.VALIDATION_FAILED);
         TransitionResult disputed = transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(),
@@ -146,12 +146,12 @@ class TransitionLinkDeliverableEdgeTest {
         LinkService links = s.bean(LinkService.class);
 
         // Null kind fails unknownKind validation
-        Expect.failure(() -> links.link(Scenario.AUTHOR,
+        Expect.fails(() -> links.link(Scenario.AUTHOR,
                 new LinkCommand(Scenario.uuid(), null, i1.id(), t1.id(), Scenario.REASON, false)),
                 ValidationCode.VALIDATION_FAILED);
 
         // Unknown relation kind in a batch exercises directionOf orElseThrow
-        Expect.failure(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
+        Expect.fails(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
                 List.of(new BatchOpInput.Link("nonexistent_rel", i1.id(), i2.id(), Scenario.REASON, false))),
                 ValidationCode.VALIDATION_FAILED);
 
@@ -167,16 +167,16 @@ class TransitionLinkDeliverableEdgeTest {
         links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "blocks", i1.id(), i3.id(), Scenario.REASON, false));
         links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "caused_by", i1.id(), i2.id(), Scenario.REASON, false));
 
-        Expect.failure(() -> links.link(Scenario.AUTHOR,
+        Expect.fails(() -> links.link(Scenario.AUTHOR,
                 new LinkCommand(Scenario.uuid(), "issue_task", i1.id(), t1.id(), Scenario.REASON, false)),
                 TransitionCode.NOTHING_CHANGES);
-        Expect.failure(() -> links.link(Scenario.AUTHOR,
+        Expect.fails(() -> links.link(Scenario.AUTHOR,
                 new LinkCommand(Scenario.uuid(), "issue_spec", i1.id(), sp1.id(), Scenario.REASON, false)),
                 TransitionCode.NOTHING_CHANGES);
-        Expect.failure(() -> links.link(Scenario.AUTHOR,
+        Expect.fails(() -> links.link(Scenario.AUTHOR,
                 new LinkCommand(Scenario.uuid(), "spec_task", sp1.id(), t1.id(), Scenario.REASON, false)),
                 TransitionCode.NOTHING_CHANGES);
-        Expect.failure(() -> links.link(Scenario.AUTHOR,
+        Expect.fails(() -> links.link(Scenario.AUTHOR,
                 new LinkCommand(Scenario.uuid(), "criterion_task", crit.id(), t1.id(), Scenario.REASON, false)),
                 TransitionCode.NOTHING_CHANGES);
 
@@ -192,13 +192,13 @@ class TransitionLinkDeliverableEdgeTest {
                 .isTrue();
 
         // Unlink absent links -> NOTHING_CHANGES across issue_spec, spec_task, criterion_link
-        Expect.failure(() -> links.link(Scenario.AUTHOR,
+        Expect.fails(() -> links.link(Scenario.AUTHOR,
                 new LinkCommand(Scenario.uuid(), "issue_spec", i1.id(), sp2.id(), Scenario.REASON, true)),
                 TransitionCode.NOTHING_CHANGES);
-        Expect.failure(() -> links.link(Scenario.AUTHOR,
+        Expect.fails(() -> links.link(Scenario.AUTHOR,
                 new LinkCommand(Scenario.uuid(), "spec_task", sp2.id(), t2.id(), Scenario.REASON, true)),
                 TransitionCode.NOTHING_CHANGES);
-        Expect.failure(() -> links.link(Scenario.AUTHOR,
+        Expect.fails(() -> links.link(Scenario.AUTHOR,
                 new LinkCommand(Scenario.uuid(), "criterion_spec", crit.id(), sp1.id(), Scenario.REASON, true)),
                 TransitionCode.NOTHING_CHANGES);
 
@@ -253,13 +253,13 @@ class TransitionLinkDeliverableEdgeTest {
         String ref = Scenario.ref('e');
 
         // Missing attachment on new deliverable fails across issue, spec, and task
-        Expect.failure(() -> deliv.recordDeliverable(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(),
+        Expect.fails(() -> deliv.recordDeliverable(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(),
                 "issue", issue.id(), "code_change", ref, Scenario.REASON, "repo/a", "sum", null, null, null, false)),
                 ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> deliv.recordDeliverable(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(),
+        Expect.fails(() -> deliv.recordDeliverable(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(),
                 "spec", spec.id(), "document", ref, Scenario.REASON, "repo/a", "sum", null, null, null, false)),
                 ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> deliv.recordDeliverable(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(),
+        Expect.fails(() -> deliv.recordDeliverable(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(),
                 "task", task.id(), "code_change", ref, Scenario.REASON, "repo/a", "sum", null, null, null, false)),
                 ValidationCode.VALIDATION_FAILED);
 
@@ -281,7 +281,7 @@ class TransitionLinkDeliverableEdgeTest {
         assertThat(deliv.recordDeliverable(creatorOnly, createCmd)).isEqualTo(created);
         // Replay of EDIT succeeds for updaterOnly (targetsAnswered picks DELIVERABLE_EDIT) and fails for creatorOnly
         assertThat(deliv.recordDeliverable(updaterOnly, amendCmd)).isEqualTo(amended);
-        Expect.failure(() -> deliv.recordDeliverable(creatorOnly, new RecordDeliverableCommand(Scenario.uuid(),
+        Expect.fails(() -> deliv.recordDeliverable(creatorOnly, new RecordDeliverableCommand(Scenario.uuid(),
                 "issue", issue.id(), "code_change", ref, Scenario.REASON, "repo/a", "first", "chk-2", "passed", null,
                 false)), TrustCode.SESSION_NOT_GRANTED);
 

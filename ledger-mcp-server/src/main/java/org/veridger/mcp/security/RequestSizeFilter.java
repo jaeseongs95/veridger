@@ -27,6 +27,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentUploadPolicy;
 import org.veridger.mcp.config.LedgerMcpProperties;
 import org.springframework.beans.factory.ObjectProvider;
@@ -55,6 +57,7 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
  * <p>The filter is a component; {@code McpWebConfiguration} registers it (URL pattern and order).
  */
 @Component
+@NullMarked
 public final class RequestSizeFilter extends OncePerRequestFilter {
 
     private static final long DEFAULT_MAX_BYTES = 1024L * 1024L;
@@ -107,7 +110,7 @@ public final class RequestSizeFilter extends OncePerRequestFilter {
         chain.doFilter(request, response);
     }
 
-    private byte[] readUnknownLengthBody(HttpServletRequest request) throws IOException {
+    private byte @Nullable [] readUnknownLengthBody(HttpServletRequest request) throws IOException {
         byte[] head = request.getInputStream().readNBytes(Math.toIntExact(maxBytes + 1));
         if (head.length <= maxBytes) {
             return head;
@@ -138,8 +141,8 @@ public final class RequestSizeFilter extends OncePerRequestFilter {
         if (manifestKiB <= 1024) {
             return maxBytes;
         }
-        return Math.min(Integer.MAX_VALUE - 1L,
-                Math.max(maxBytes, (long) manifestKiB * 1024L + MANIFEST_ENVELOPE_HEADROOM));
+        // maxBytes is at most Integer.MAX_VALUE - 1 (validated by LedgerMcpProperties), so the bounds are in order
+        return Math.clamp((long) manifestKiB * 1024L + MANIFEST_ENVELOPE_HEADROOM, maxBytes, Integer.MAX_VALUE - 1L);
     }
 
     private static Charset resolveCharset(HttpServletRequest request) {
@@ -165,7 +168,7 @@ public final class RequestSizeFilter extends OncePerRequestFilter {
 
         private final byte[] body;
         private final Charset charset;
-        private Map<String, String[]> cachedParameters;
+        private @Nullable Map<String, String[]> cachedParameters;
 
         BufferedBodyRequest(HttpServletRequest request, byte[] body, Charset charset) {
             super(request);
@@ -232,13 +235,13 @@ public final class RequestSizeFilter extends OncePerRequestFilter {
         }
 
         @Override
-        public String getParameter(String name) {
+        public @Nullable String getParameter(String name) {
             String[] values = getParameterValues(name);
             return values != null && values.length > 0 ? values[0] : null;
         }
 
         @Override
-        public String[] getParameterValues(String name) {
+        public String @Nullable [] getParameterValues(String name) {
             String[] values = getParameterMap().get(name);
             return values == null ? null : values.clone();
         }

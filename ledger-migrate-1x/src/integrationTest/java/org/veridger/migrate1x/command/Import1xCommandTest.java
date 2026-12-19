@@ -10,7 +10,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -73,7 +75,8 @@ class Import1xCommandTest {
     }
 
     private long count(String table) {
-        return ((Number) database.rows("SELECT COUNT(*) AS n FROM " + table).getFirst().get("n")).longValue();
+        return ((Number) Objects.requireNonNull(database.rows("SELECT COUNT(*) AS n FROM " + table).getFirst().get("n"),
+                "COUNT(*) is never null")).longValue();
     }
 
     @Test
@@ -102,7 +105,7 @@ class Import1xCommandTest {
         assertThat(count("request_receipt")).isZero();
         // the relation of the fixture has a kind without a direction, so there is nothing to check (CLI-DIR-02)
         assertThat(output.info()).doesNotContain("Check ").doesNotContain("relations_of_unknown_direction");
-        List<Map<String, Object>> audit = database.rows(AUDIT);
+        List<Map<String, @Nullable Object>> audit = database.rows(AUDIT);
         assertThat(audit).hasSize(1);
         assertThat(audit.getFirst().get("actor")).isEqualTo("cli:" + USER);
         assertThat(audit.getFirst().get("operation")).isEqualTo("IMPORT");
@@ -122,7 +125,7 @@ class Import1xCommandTest {
         assertThat(output.info()).contains("Check 2 relations of a kind that has a direction")
                 .contains("relation E2E-D-0007|OLD-D-0001|caused_by").contains("relation OLD-D-0001|OLD-D-0002|blocks")
                 .doesNotContain("old_custom").doesNotContain("same_site");
-        assertThat(database.rows(AUDIT).getFirst().get("detail").toString()).endsWith("relations_of_unknown_direction=2");
+        assertThat(database.rows(AUDIT).getFirst().get("detail")).asString().endsWith("relations_of_unknown_direction=2");
         RecordingOutput verified = new RecordingOutput();
         assertThat(run(tool, verified, "import-1x", "--verify-only").exitCode()).isZero();
         assertThat(verified.info()).contains("Check 2 relations of a kind that has a direction");
@@ -251,7 +254,7 @@ class Import1xCommandTest {
         assertThat(imported.exitCode()).isZero();
         assertThat(refused.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
         assertThat(debug.exitCode()).isZero();
-        assertThat(imported.context().getEnvironment().getProperty(SOURCE_PASSWORD_NAME)).isEqualTo(SOURCE_PASSWORD);
+        assertThat(imported.startedContext().getEnvironment().getProperty(SOURCE_PASSWORD_NAME)).isEqualTo(SOURCE_PASSWORD);
         assertThat(captured.getAll()).doesNotContain(SOURCE_PASSWORD);
         assertThat(output.info()).doesNotContain(SOURCE_PASSWORD);
     }

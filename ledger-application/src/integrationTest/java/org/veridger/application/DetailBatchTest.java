@@ -245,11 +245,11 @@ class DetailBatchTest {
 
         GetService.Item ghost = new GetService.Item("issue", s.issueId(98), s.projectId(), "OPEN", 1, null);
         GetService.Item ghostToo = new GetService.Item("issue", s.issueId(99), s.projectId(), "OPEN", 1, null);
-        LedgerException first = Expect.failure(() -> service.details(List.of(found.get(0), ghostToo, ghost)),
+        LedgerException first = Expect.failure(() -> service.details(List.of(found.getFirst(), ghostToo, ghost)),
                 LookupCode.NOT_FOUND);
         assertThat(first.args()).containsExactly("issue", s.issueId(99));
         GetService.Item ghostTask = new GetService.Item("task", s.taskId(98), s.projectId(), "PLANNED", 1, null);
-        LedgerException task = Expect.failure(() -> service.details(List.of(found.get(0), ghostTask)),
+        LedgerException task = Expect.failure(() -> service.details(List.of(found.getFirst(), ghostTask)),
                 LookupCode.NOT_FOUND);
         assertThat(task.args()).containsExactly("task", s.taskId(98));
         GetService.Item ghostSpec = new GetService.Item("spec", s.specId(98), s.projectId(), "PLANNED", 1, null);
@@ -259,7 +259,7 @@ class DetailBatchTest {
                 "UNKNOWN", 1, null);
         assertThat(Expect.failure(() -> service.details(List.of(ghostCriterion)), LookupCode.NOT_FOUND).args())
                 .containsExactly("criterion", s.criterionId("98"));
-        Expect.failure(() -> service.issue(s.issueId(97)), LookupCode.NOT_FOUND);
+        Expect.fails(() -> service.issue(s.issueId(97)), LookupCode.NOT_FOUND);
     }
 
     @Test
@@ -282,7 +282,7 @@ class DetailBatchTest {
         Details details = s.bean(DetailService.class)
                 .details(items(s, many.id(), imports.id(), oneImport.id()));
 
-        IssueDetail dMany = details.issues().get(0);
+        IssueDetail dMany = details.issues().getFirst();
         List<Long> newestFive = s.history(HistoryEntity.ISSUE, many.id()).stream().map(HistoryEntry::id)
                 .sorted(Comparator.reverseOrder()).limit(5).toList();
         assertThat(dMany.recentChanges()).extracting(DetailService.ChangeSummary::id).containsExactlyElementsOf(newestFive);
@@ -295,7 +295,7 @@ class DetailBatchTest {
         IssueDetail dOne = details.issues().get(2);
         assertThat(dOne.recentChanges()).extracting(DetailService.ChangeSummary::op).containsExactly("IMPORT",
                 "CREATE");
-        assertThat(dOne.recentChanges().get(0).id()).isEqualTo(singleImport);
+        assertThat(dOne.recentChanges().getFirst().id()).isEqualTo(singleImport);
         assertThat(dOne.lastChange().op()).isEqualTo("CREATE");
     }
 
@@ -341,7 +341,7 @@ class DetailBatchTest {
     @DisplayName("the statements of the details are one set for each kind plus one history digest for each issue, spec and criterion (4 ids, or 20 ids)")
     void statementsDoNotFollowTheIds(Scenario s) {
         List<List<String>> sets = Stream.of(1, 2, 3, 4, 5).map(n -> featured(s, n)).toList();
-        List<String> one = sets.get(0);
+        List<String> one = sets.getFirst();
         List<String> all = sets.stream().flatMap(List::stream).toList();
 
         int forFour = statementsOfDetails(s, one);
@@ -385,7 +385,7 @@ class DetailBatchTest {
         assertThat(details.issues()).extracting(IssueDetail::id).containsExactly(there.id(), here.id());
         assertThat(details.issues().get(0).milestones()).extracting(MilestoneRef::name).containsExactly("9.0.0");
         assertThat(details.issues().get(1).milestones()).extracting(MilestoneRef::name).containsExactly("0.9.0", "1.0.0");
-        assertThat(details.specs().get(0).milestones()).extracting(MilestoneRef::name).containsExactly("1.0.0");
+        assertThat(details.specs().getFirst().milestones()).extracting(MilestoneRef::name).containsExactly("1.0.0");
     }
 
     /** A chain d into c into b into a: one case on each, the ones of b and c observed at the same instant. */
@@ -473,7 +473,7 @@ class DetailBatchTest {
 
         Details details = s.bean(DetailService.class).details(items(s, a, b));
 
-        List<CaseView> ofA = details.issues().get(0).cases();
+        List<CaseView> ofA = details.issues().getFirst().cases();
         assertThat(order(ofA)).containsExactly("case:" + b, "case:" + c, "case:" + a, "merged_symptom:" + b,
                 "merged_symptom:" + c, "merged_symptom:" + d, "case:" + d);
         assertThat(ofA).filteredOn(v -> "case".equals(v.source())).extracting(CaseView::observation)
@@ -495,9 +495,9 @@ class DetailBatchTest {
         List<String> first = chain(s, "p");
         List<String> second = chain(s, "q");
 
-        Details details = s.bean(DetailService.class).details(items(s, second.get(0), first.get(0)));
+        Details details = s.bean(DetailService.class).details(items(s, second.getFirst(), first.getFirst()));
 
-        assertThat(details.issues()).extracting(IssueDetail::id).containsExactly(second.get(0), first.get(0));
+        assertThat(details.issues()).extracting(IssueDetail::id).containsExactly(second.getFirst(), first.getFirst());
         assertThat(details.issues().get(0).cases()).filteredOn(v -> "case".equals(v.source()))
                 .extracting(CaseView::observation).containsExactly("q b1", "q c1", "q a1", "q d1");
         assertThat(details.issues().get(1).cases()).filteredOn(v -> "case".equals(v.source()))
@@ -513,8 +513,8 @@ class DetailBatchTest {
         List<String> second = chain(s, "s");
         List<String> third = chain(s, "t");
 
-        int one = statementsOfDetails(s, List.of(first.get(0)));
-        int three = statementsOfDetails(s, List.of(first.get(0), second.get(0), third.get(0)));
+        int one = statementsOfDetails(s, List.of(first.getFirst()));
+        int three = statementsOfDetails(s, List.of(first.getFirst(), second.getFirst(), third.getFirst()));
 
         assertThat(one).isPositive();
         // the levels of the chains are read together (the same statements); each root has its own history digest read

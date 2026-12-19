@@ -141,7 +141,7 @@ class ReadGateIsolationRegressionTest {
 
         GetWithDetailsService.Detailed getWithDetails = detailReads.get(readerA, List.of(issueA1, issueA4), true);
         assertThat(getWithDetails.result().items().get(0).mergedInto()).isNull();
-        assertThat(getWithDetails.details().issues().get(0).mergedInto()).isNull();
+        assertThat(getWithDetails.details().issues().getFirst().mergedInto()).isNull();
         assertThat(getWithDetails.result().items().get(1).mergedInto()).isEqualTo(issueA3);
 
         Page<IssueItem> listedA = catalogReads.issues(readerA,
@@ -168,7 +168,7 @@ class ReadGateIsolationRegressionTest {
         assertThat(localTaskPage.items()).extracting(IssueItem::id).containsExactly(issueA3);
 
         // 3. readerAB (projA + projB) sees cross-project mergedInto and can filter by taskB1
-        assertThat(detailReads.get(readerAB, List.of(issueA1), false).result().items().get(0).mergedInto())
+        assertThat(detailReads.get(readerAB, List.of(issueA1), false).result().items().getFirst().mergedInto())
                 .isEqualTo(issueB1);
         Page<IssueItem> listedAB = catalogReads.issues(readerAB,
                 new IssuesQuery(projA, null, null, null, null, null, null, null, null, null, 50, null));
@@ -212,51 +212,51 @@ class ReadGateIsolationRegressionTest {
         assertThat(readGate.openAnyRead(readerA).allowedProjects()).containsExactly(ProjectId.of(projA));
 
         // Wrong-project and nonexistent-project produce identical SESSION_NOT_GRANTED (no existence oracle)
-        Expect.failure(() -> readGate.openProjectRead(readerA, projB), TrustCode.SESSION_NOT_GRANTED);
-        Expect.failure(() -> readGate.openProjectRead(readerA, ghostProject), TrustCode.SESSION_NOT_GRANTED);
+        Expect.fails(() -> readGate.openProjectRead(readerA, projB), TrustCode.SESSION_NOT_GRANTED);
+        Expect.fails(() -> readGate.openProjectRead(readerA, ghostProject), TrustCode.SESSION_NOT_GRANTED);
 
         // Ungranted, expired, and revoked callers are refused on openProjectRead and openAnyRead
         for (String denied : List.of(ungranted, expiredReader, revokedReader)) {
-            Expect.failure(() -> readGate.openProjectRead(denied, projA), TrustCode.SESSION_NOT_GRANTED);
-            Expect.failure(() -> readGate.openAnyRead(denied), TrustCode.SESSION_NOT_GRANTED);
+            Expect.fails(() -> readGate.openProjectRead(denied, projA), TrustCode.SESSION_NOT_GRANTED);
+            Expect.fails(() -> readGate.openAnyRead(denied), TrustCode.SESSION_NOT_GRANTED);
         }
 
         // McpCatalogReadService enforces ReadGate across all project-scoped and any-read endpoints
         for (String denied : List.of(ungranted, expiredReader, revokedReader)) {
-            Expect.failure(() -> catalogReads.issues(denied, new IssuesQuery(projA, null, null, null, null, null, 10, null)),
+            Expect.fails(() -> catalogReads.issues(denied, new IssuesQuery(projA, null, null, null, null, null, 10, null)),
                     TrustCode.SESSION_NOT_GRANTED);
-            Expect.failure(() -> catalogReads.specs(denied, new SpecsQuery(projA, null, null, null, null, null, 10, null)),
+            Expect.fails(() -> catalogReads.specs(denied, new SpecsQuery(projA, null, null, null, null, null, 10, null)),
                     TrustCode.SESSION_NOT_GRANTED);
-            Expect.failure(() -> catalogReads.tasks(denied, new TasksQuery(projA, null, null, null, 10, null)),
+            Expect.fails(() -> catalogReads.tasks(denied, new TasksQuery(projA, null, null, null, 10, null)),
                     TrustCode.SESSION_NOT_GRANTED);
-            Expect.failure(() -> catalogReads.criteria(denied, new CriteriaQuery(projA, null, null, 10, null)),
+            Expect.fails(() -> catalogReads.criteria(denied, new CriteriaQuery(projA, null, null, 10, null)),
                     TrustCode.SESSION_NOT_GRANTED);
-            Expect.failure(() -> catalogReads.tests(denied, new TestReadService.Query(projA, null, null, "catalog",
+            Expect.fails(() -> catalogReads.tests(denied, new TestReadService.Query(projA, null, null, "catalog",
                     null, null, null, 10, null)), TrustCode.SESSION_NOT_GRANTED);
-            Expect.failure(() -> catalogReads.rules(denied, projA, null, null, null, null, null, null),
+            Expect.fails(() -> catalogReads.rules(denied, projA, null, null, null, null, null, null),
                     TrustCode.SESSION_NOT_GRANTED);
-            Expect.failure(() -> catalogReads.renderRulesMarkdown(denied, projA, "en"), TrustCode.SESSION_NOT_GRANTED);
-            Expect.failure(() -> catalogReads.codes(denied, new CatalogService.CodesQuery(null, null, 10, null)),
+            Expect.fails(() -> catalogReads.renderRulesMarkdown(denied, projA, "en"), TrustCode.SESSION_NOT_GRANTED);
+            Expect.fails(() -> catalogReads.codes(denied, new CatalogService.CodesQuery(null, null, 10, null)),
                     TrustCode.SESSION_NOT_GRANTED);
         }
 
         // Wrong-project isolation on McpCatalogReadService, McpDetailReadService, and McpQueryReadService
-        Expect.failure(() -> catalogReads.issues(readerA, new IssuesQuery(projB, null, null, null, null, null, 10, null)),
+        Expect.fails(() -> catalogReads.issues(readerA, new IssuesQuery(projB, null, null, null, null, null, 10, null)),
                 TrustCode.SESSION_NOT_GRANTED);
-        Expect.failure(() -> catalogReads.issues(readerA, new IssuesQuery(ghostProject, null, null, null, null, null, 10, null)),
+        Expect.fails(() -> catalogReads.issues(readerA, new IssuesQuery(ghostProject, null, null, null, null, null, 10, null)),
                 TrustCode.SESSION_NOT_GRANTED);
-        Expect.failure(() -> detailReads.adrs(readerA, new AdrReadService.ListQuery(projB, null, null, 10, null)),
+        Expect.fails(() -> detailReads.adrs(readerA, new AdrReadService.ListQuery(projB, null, null, 10, null)),
                 TrustCode.SESSION_NOT_GRANTED);
-        Expect.failure(() -> detailReads.get(ungranted, List.of(s.issueId(1)), false), TrustCode.SESSION_NOT_GRANTED);
-        Expect.failure(() -> queryReads.search(readerA, new SearchService.SearchQuery(projB, null, List.of("test"),
+        Expect.fails(() -> detailReads.get(ungranted, List.of(s.issueId(1)), false), TrustCode.SESSION_NOT_GRANTED);
+        Expect.fails(() -> queryReads.search(readerA, new SearchService.SearchQuery(projB, null, List.of("test"),
                 null, null, null, null, 10, null)), TrustCode.SESSION_NOT_GRANTED);
-        Expect.failure(() -> queryReads.attention(readerA, new AttentionService.AttentionQuery(projB, null, 10, null), false),
+        Expect.fails(() -> queryReads.attention(readerA, new AttentionService.AttentionQuery(projB, null, 10, null), false),
                 TrustCode.SESSION_NOT_GRANTED);
-        Expect.failure(() -> queryReads.stats(readerA, new StatsService.StatsQuery(projB, null)),
+        Expect.fails(() -> queryReads.stats(readerA, new StatsService.StatsQuery(projB, null)),
                 TrustCode.SESSION_NOT_GRANTED);
-        Expect.failure(() -> queryReads.history(readerA, new HistoryService.HistoryQuery(null, null, null, null, null,
+        Expect.fails(() -> queryReads.history(readerA, new HistoryService.HistoryQuery(null, null, null, null, null,
                 projB, null, null, null, null, null, 10, null)), TrustCode.SESSION_NOT_GRANTED);
-        Expect.failure(() -> queryReads.verifications(readerA, new VerificationReadService.Query(projB, null, null, null,
+        Expect.fails(() -> queryReads.verifications(readerA, new VerificationReadService.Query(projB, null, null, null,
                 null, null, null, 10, null)), TrustCode.SESSION_NOT_GRANTED);
     }
 }

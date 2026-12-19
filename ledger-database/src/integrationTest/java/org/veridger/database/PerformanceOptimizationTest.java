@@ -17,6 +17,7 @@ import java.util.TreeSet;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import javax.sql.DataSource;
+import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -311,6 +312,7 @@ class PerformanceOptimizationTest {
         assertThat(alreadyFinished).isEqualTo(items.getFirst().operationKey());
     }
 
+    @NullMarked
     @Test
     @DisplayName("PERF-DB-09: ReceiptCompletionRepository.finishAll fails closed if batch driver returns SUCCESS_NO_INFO")
     void receiptCompletionFinishAllFailsClosedOnSuccessNoInfo() {
@@ -390,7 +392,7 @@ class PerformanceOptimizationTest {
 
         var summaries = historyQueries.newestSummariesOfEntity(HistoryEntity.SPEC, entityId, false, 5);
         assertThat(summaries).hasSize(2);
-        assertThat(summaries.get(0).id()).isEqualTo(h2);
+        assertThat(summaries.getFirst().id()).isEqualTo(h2);
         assertThat(summaries.get(0).op()).isEqualTo(org.veridger.domain.rule.HistoryOp.TRANSITION);
         assertThat(summaries.get(0).reason()).isEqualTo("spec completed transition");
         assertThat(summaries.get(1).id()).isEqualTo(h1);

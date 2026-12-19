@@ -2,6 +2,7 @@
 
 package org.veridger.mcp.support;
 
+import org.jspecify.annotations.NullMarked;
 import org.veridger.application.admin.CommonCodeService;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -54,6 +55,7 @@ public class McpTestInfrastructure {
      * precedence, the initializer's is unordered, so this one runs first.
      */
     @Order(Ordered.HIGHEST_PRECEDENCE)
+    @NullMarked
     public static class SchedulerStoppedFirst implements ApplicationListener<ContextClosedEvent> {
 
         private final TaskScheduler scheduler;

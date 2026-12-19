@@ -50,6 +50,6 @@ public sealed interface Patch<T> {
 
     /** True when the patch is set to a value that is not {@code null}. */
     default boolean hasValue() {
-        return this instanceof Set<T> s && s.value() != null;
+        return this instanceof Set<T>(T value) && value != null;
     }
 }

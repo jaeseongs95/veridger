@@ -93,9 +93,9 @@ class UploadTicketChunkTest {
         String uploadId = begun.files().getFirst().uploadId();
         String sha = Sha256.ofBytes(BODY).hex();
 
-        Expect.failure(() -> flow.ticketChunk(AuthorId.of(stranger), binding(begun), uploadId, 0, BODY, sha),
+        Expect.fails(() -> flow.ticketChunk(AuthorId.of(stranger), binding(begun), uploadId, 0, BODY, sha),
                 LookupCode.ARTIFACT_NOT_FOUND);
-        Expect.failure(() -> flow.ticketUploadStatus(AuthorId.of(stranger), binding(begun), uploadId), LookupCode.ARTIFACT_NOT_FOUND);
+        Expect.fails(() -> flow.ticketUploadStatus(AuthorId.of(stranger), binding(begun), uploadId), LookupCode.ARTIFACT_NOT_FOUND);
     }
 
     @Test
@@ -108,13 +108,13 @@ class UploadTicketChunkTest {
         String uploadId = begun.files().getFirst().uploadId();
         String sha = Sha256.ofBytes(BODY).hex();
 
-        Expect.failure(() -> flow.ticketChunk(owner, binding(begun), uploadId, 0, BODY, Sha256.ofBytes(new byte[] {1}).hex()),
+        Expect.fails(() -> flow.ticketChunk(owner, binding(begun), uploadId, 0, BODY, Sha256.ofBytes(new byte[] {1}).hex()),
                 ConflictCode.CHUNK_HASH_MISMATCH);
-        Expect.failure(() -> flow.ticketChunk(owner, binding(begun), uploadId, 3, BODY, sha), ConflictCode.ARTIFACT_CHUNK_CONFLICT);
+        Expect.fails(() -> flow.ticketChunk(owner, binding(begun), uploadId, 3, BODY, sha), ConflictCode.ARTIFACT_CHUNK_CONFLICT);
 
         s.bean(GrantService.class).revoke(new RevokeCommand(author, s.projectId(), null), TestOwners.OWNER);
-        Expect.failure(() -> flow.ticketChunk(owner, binding(begun), uploadId, 0, BODY, sha), TrustCode.SESSION_NOT_GRANTED);
-        Expect.failure(() -> flow.ticketUploadStatus(owner, binding(begun), uploadId), TrustCode.SESSION_NOT_GRANTED);
+        Expect.fails(() -> flow.ticketChunk(owner, binding(begun), uploadId, 0, BODY, sha), TrustCode.SESSION_NOT_GRANTED);
+        Expect.fails(() -> flow.ticketUploadStatus(owner, binding(begun), uploadId), TrustCode.SESSION_NOT_GRANTED);
     }
 
     @Test
@@ -131,8 +131,8 @@ class UploadTicketChunkTest {
         for (TicketBinding wrong : List.of(new TicketBinding(Scenario.uuid(), good.size(), good.sha256()),
                 new TicketBinding(good.attachmentId(), good.size() + 1, good.sha256()),
                 new TicketBinding(good.attachmentId(), good.size(), Sha256.ofBytes(new byte[] {9}).hex()))) {
-            Expect.failure(() -> flow.ticketChunk(owner, wrong, uploadId, 0, BODY, sha), LookupCode.ARTIFACT_NOT_FOUND);
-            Expect.failure(() -> flow.ticketUploadStatus(owner, wrong, uploadId), LookupCode.ARTIFACT_NOT_FOUND);
+            Expect.fails(() -> flow.ticketChunk(owner, wrong, uploadId, 0, BODY, sha), LookupCode.ARTIFACT_NOT_FOUND);
+            Expect.fails(() -> flow.ticketUploadStatus(owner, wrong, uploadId), LookupCode.ARTIFACT_NOT_FOUND);
         }
         assertThat(flow.ticketUploadStatus(owner, good, uploadId).received()).isZero();
     }

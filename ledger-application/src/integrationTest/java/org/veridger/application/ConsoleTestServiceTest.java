@@ -86,7 +86,7 @@ class ConsoleTestServiceTest {
         HistoryRepository history = s.bean(HistoryRepository.class);
 
         // Disabled project is refused
-        Expect.failure(() -> console.createCase(TestOwners.OWNER,
+        Expect.fails(() -> console.createCase(TestOwners.OWNER,
                 new CreateCaseCommand(s.projectId(), "MANUAL", "Disabled Case", "Verify disabled guard", null, null,
                         null, null, null, null, null, null, List.of())),
                 TransitionCode.TESTS_DISABLED);
@@ -109,7 +109,7 @@ class ConsoleTestServiceTest {
         assertThat(history.findByEntityAndEntityIdOrderById(HistoryEntity.TEST_CASE, catalogOnly.id())).hasSize(1);
 
         // Duplicate testRef refused
-        Expect.failure(() -> console.createCase(TestOwners.OWNER,
+        Expect.fails(() -> console.createCase(TestOwners.OWNER,
                 new CreateCaseCommand(s.projectId(), "UNIT", "Dup Case", "Verify duplicate refusal", null, null, null,
                         null, "manual::catalog_case", "junit", null, null, List.of())),
                 ConflictCode.DUPLICATE_KEY);
@@ -134,7 +134,7 @@ class ConsoleTestServiceTest {
                 .isEqualTo(1);
 
         // Edit case with optimistic locking
-        Expect.failure(() -> console.editCase(TestOwners.OWNER,
+        Expect.fails(() -> console.editCase(TestOwners.OWNER,
                 new EditCaseCommand(s.projectId(), planned.id(), planned.version() + 9, "Updated Title",
                         "Updated purpose", null, null, null, "P1", null, null, null, null, "ACTIVE", OWNER_REASON)),
                 ConflictCode.VERSION_CONFLICT);
@@ -166,7 +166,7 @@ class ConsoleTestServiceTest {
         // Closed milestone refuses new linked case creation
         s.bean(MilestoneService.class).changeStatus(s.projectId(), milestoneId, MilestoneStatus.CLOSED, true,
                 TestOwners.OWNER);
-        Expect.failure(() -> console.createCase(TestOwners.OWNER,
+        Expect.fails(() -> console.createCase(TestOwners.OWNER,
                 new CreateCaseCommand(s.projectId(), "MANUAL", "Closed Case", "Verify closed milestone guard", null,
                         null, null, null, null, null, null, null, List.of(milestoneId))),
                 TransitionCode.MILESTONE_NOT_ACTIVE);
@@ -252,13 +252,13 @@ class ConsoleTestServiceTest {
         // Agent same-session waiver approval is still refused over MCP
         s.grant(Scenario.AUTHOR, s.projectId(), "issue", "spec", "task", "deliverable", "verify",
                 "test_sync", "test_upload", "test_scope", "test_review");
-        Expect.failure(() -> s.bean(ReviewService.class).review(Scenario.AUTHOR,
+        Expect.fails(() -> s.bean(ReviewService.class).review(Scenario.AUTHOR,
                 new TransitionCommand(UUID.randomUUID().toString(), "test_waiver", w1.waiverId(), w1.version(),
                         "APPROVED", Scenario.REASON, null, null, null)),
                 TransitionCode.SAME_SESSION);
 
         // Stale version rejected on console too
-        Expect.failure(() -> console.decideWaiver(TestOwners.OWNER, null, w1.waiverId(), "APPROVED",
+        Expect.fails(() -> console.decideWaiver(TestOwners.OWNER, null, w1.waiverId(), "APPROVED",
                 w1.version() + 99, OWNER_REASON), ConflictCode.VERSION_CONFLICT);
 
         // Owner approves w1 and rejects w2 at the admin console

@@ -280,7 +280,7 @@ public final class LegacySchemaRepository {
         Map<String, Object> parameters = Map.of(SCHEMA_PARAMETER, schema);
         Set<String> names = new TreeSet<>();
         for (String sql : List.of(NOT_OWNED_RELATIONS, NOT_OWNED_ROUTINES, NOT_OWNED_SCHEMA)) {
-            names.addAll(jdbc.sql(sql).params(parameters).query(String.class).list());
+            names.addAll(names(jdbc.sql(sql).params(parameters).query(String.class).list()));
         }
         return List.copyOf(names);
     }
@@ -301,11 +301,16 @@ public final class LegacySchemaRepository {
         return List.copyOf(sessions);
     }
 
+    /** The names of a catalog query: a catalog name column ({@code name NOT NULL}) is never null. */
+    private static List<String> names(List<@Nullable String> column) {
+        return column.stream().<String>map(Objects::requireNonNull).toList();
+    }
+
     private List<String> existingRoles() {
         if (roles.isEmpty()) {
             return List.of();
         }
-        return jdbc.sql(EXISTING_ROLES).param(ROLES_PARAMETER, roles).query(String.class).list().stream().sorted()
+        return names(jdbc.sql(EXISTING_ROLES).param(ROLES_PARAMETER, roles).query(String.class).list()).stream().sorted()
                 .toList();
     }
 

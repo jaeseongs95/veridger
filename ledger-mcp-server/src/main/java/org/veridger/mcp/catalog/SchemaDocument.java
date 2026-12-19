@@ -2,6 +2,7 @@
 
 package org.veridger.mcp.catalog;
 
+import java.io.Serial;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -319,6 +320,7 @@ final class SchemaDocument {
     /** An object of a JSON schema: a map of keywords, and the class that tells the maps of the document from other values. */
     private static final class SchemaNode extends LinkedHashMap<String, Object> {
 
+        @Serial
         private static final long serialVersionUID = 1L;
     }
 }

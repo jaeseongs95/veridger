@@ -211,8 +211,7 @@ public class DetailScreens {
             RuleCheckStatus ruleStatus = transitions.rulesCheckStatus(entity.token(), id);
             if (ruleStatus != null && ruleStatus.hasMissing()) {
                 model.put("ruleCheckWarning", ruleStatus);
-                model.put("ruleCheckCompletion",
-                        entity == HistoryEntity.ISSUE ? IssueStatus.RESOLVED.name() : TaskState.COMPLETED.name());
+                model.put("ruleCheckCompletion", completion);
             }
         }
         model.put("statusOperationKey", refused != null && refused.operationKey() != null ? refused.operationKey()

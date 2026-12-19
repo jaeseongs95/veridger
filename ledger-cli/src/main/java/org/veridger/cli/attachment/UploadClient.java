@@ -101,8 +101,8 @@ public class UploadClient {
             UploadStatusPayload status = readStatus(client, base, uploadId, ticket);
             String attachmentId = status.attachmentId();
             int seq = status.seq() == null ? 0 : status.seq();
+            long received = status.received() == null ? 0L : status.received();
             if ("COMPLETED".equals(status.state())) {
-                long received = status.received() == null ? 0L : status.received();
                 return new Sent(uploadId, attachmentId, seq, received);
             }
             if (status.size() == null || status.size() != local.size()
@@ -110,9 +110,8 @@ public class UploadClient {
                 throw new UsageException(ErrorCode.ATTACHMENTS_FILE_INVALID, String.valueOf(file),
                         "does not match declared size/sha256 on server; prepare and begin a new upload");
             }
-            long offset = status.received() == null ? 0L : status.received();
             long sequence = status.sequence() == null ? 0L : status.sequence();
-            return sendAndVerify(client, base, ticket, file, uploadId, attachmentId, seq, local, offset, sequence);
+            return sendAndVerify(client, base, ticket, file, uploadId, attachmentId, seq, local, received, sequence);
         }
     }
 

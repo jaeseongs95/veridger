@@ -168,7 +168,7 @@ public class OAuthAccessTokenCodec {
         } catch (JacksonException malformedHeader) {
             return null;
         }
-        if (members == null || members.size() != HEADER_MEMBERS.size() || !HEADER_MEMBERS.containsAll(members.keySet())
+        if (members == null || !HEADER_MEMBERS.equals(members.keySet())
                 || !(members.get("alg") instanceof String alg) || !(members.get("typ") instanceof String typ)
                 || !(members.get("kid") instanceof String kid)) {
             return null;

@@ -103,7 +103,7 @@ class HostKeyRevokeRaceTest {
 
         // every write that verifies after the close is refused and leaves nothing
         String lateKey = newKey();
-        Expect.failure(() -> save(s, host.token(author, lateKey, s.ctx().clock().instant()), lateKey, "late"),
+        Expect.fails(() -> save(s, host.token(author, lateKey, s.ctx().clock().instant()), lateKey, "late"),
                 TrustCode.ATTESTATION_SIGNATURE_INVALID);
         assertThat(issues(s)).isEqualTo(1);
         assertThat(s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ?", lateKey)).isZero();
@@ -119,7 +119,7 @@ class HostKeyRevokeRaceTest {
 
         s.bean(HostKeyService.class).revoke(host.label(), TestOwners.OWNER);
 
-        Expect.failure(() -> save(s, token, key, "after the close"), TrustCode.ATTESTATION_SIGNATURE_INVALID);
+        Expect.fails(() -> save(s, token, key, "after the close"), TrustCode.ATTESTATION_SIGNATURE_INVALID);
         assertThat(issues(s)).isZero();
         assertThat(s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ?", key)).isZero();
     }
@@ -153,7 +153,7 @@ class HostKeyRevokeRaceTest {
 
             String lateKey = newKey();
             String lateToken = host.token(author, lateKey, s.ctx().clock().instant());
-            Expect.failure(() -> save(s, lateToken, lateKey, "after the close"), TrustCode.ATTESTATION_SIGNATURE_INVALID);
+            Expect.fails(() -> save(s, lateToken, lateKey, "after the close"), TrustCode.ATTESTATION_SIGNATURE_INVALID);
         }
         assertThat(issues(s)).isEqualTo(written);
     }

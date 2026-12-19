@@ -100,7 +100,7 @@ class LegacyRetireAfterUseTest {
     private static String refusedTable(LedgerAppContext ctx) {
         LedgerException failure = Expect.failure(() -> retirer(ctx).plan(NO_ACCOUNTS), InfrastructureCode.INTEGRITY_VIOLATION);
         assertThat(failure.args()).hasSize(5);
-        return failure.args().get(0);
+        return failure.args().getFirst();
     }
 
     @Test

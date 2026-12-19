@@ -183,7 +183,7 @@ class TestRunRepositoryTest {
             return null;
         });
 
-        List<Map.Entry<Run, Result>> page = runs.caseResultsPage(project, cases.get(0), Long.MAX_VALUE, 10);
+        List<Map.Entry<Run, Result>> page = runs.caseResultsPage(project, cases.getFirst(), Long.MAX_VALUE, 10);
         assertThat(page).extracting(entry -> entry.getKey().id()).containsExactly(second.id(), first.id());
         assertThat(page).extracting(entry -> entry.getValue().outcome()).containsExactly(TestOutcome.PASS, TestOutcome.FAIL);
         assertThat(page.getFirst().getKey().state()).isEqualTo(TestRunState.PUBLISHED);
@@ -200,7 +200,7 @@ class TestRunRepositoryTest {
         published(2, later, List.of(result(0, TestOutcome.PASS)));
 
         ctx.tx(() -> {
-            runs.deleteCaseState(project, milestone, cases.get(0));
+            runs.deleteCaseState(project, milestone, cases.getFirst());
             return null;
         });
         assertThat(runs.countedStates(project, milestone)).containsOnlyKeys(cases.get(1), cases.get(2));

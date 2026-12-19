@@ -110,7 +110,7 @@ class AttachmentsUploadCommandsTest {
                         + upload.declared.length + ",\"sha256\":\"" + Sha256.ofBytes(upload.declared).hex()
                         + "\",\"received\":" + upload.received.size() + ",\"sequence\":" + upload.sequence.get() + "}");
             }
-            long sequence = Long.parseLong(request.field("sequence"));
+            long sequence = Long.parseLong(request.requiredField("sequence"));
             byte[] chunk = request.file();
             if (sequence != upload.sequence.get()
                     || !Objects.equals(Sha256.ofBytes(chunk).hex(), request.field("chunkSha256"))) {
@@ -174,9 +174,9 @@ class AttachmentsUploadCommandsTest {
             assertThat(secondUpload.received.toByteArray()).isEqualTo(second);
             List<Request> posts = server.requests().stream().filter(request -> "POST".equals(request.method())).toList();
             assertThat(posts).hasSize(2);
-            assertThat(posts.get(0).field("sequence")).isEqualTo("1");
-            assertThat(posts.get(0).file()).isEqualTo(Arrays.copyOfRange(first, 4, first.length));
-            assertThat(posts.get(0).headers()).containsEntry("x-veridger-upload", TICKET_A)
+            assertThat(posts.getFirst().field("sequence")).isEqualTo("1");
+            assertThat(posts.getFirst().file()).isEqualTo(Arrays.copyOfRange(first, 4, first.length));
+            assertThat(posts.getFirst().headers()).containsEntry("x-veridger-upload", TICKET_A)
                     .containsEntry("x-veridger-client-version", org.veridger.attestation.ProductVersion.current().text());
             assertThat(posts.get(1).headers()).containsEntry("x-veridger-upload", TICKET_B);
             assertThat(server.requests()).allSatisfy(request -> assertThat(request.headers())

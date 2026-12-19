@@ -5,6 +5,7 @@ package org.veridger.mcp.oauth;
 import java.io.Serial;
 import java.util.List;
 import java.util.Objects;
+import org.jspecify.annotations.NullMarked;
 import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.veridger.application.oauth.OAuthTokenService.AuthenticatedOAuthCaller;
@@ -13,6 +14,7 @@ import org.veridger.domain.value.AuthorId;
 /**
  * Authenticated Spring Security token representing a verified OAuth 2.1 EdDSA access-token caller on {@code /mcp}.
  */
+@NullMarked
 public final class OAuthCallerAuthentication extends AbstractAuthenticationToken {
 
     @Serial

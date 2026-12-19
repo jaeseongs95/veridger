@@ -47,7 +47,7 @@ public class TestIngestService {
     private final TestIngestProperties limits;
     private final TestSyncService publisher;
 
-    public TestIngestService(TestIngestSteps steps, TestIngestStore store, TestIngestProperties limits,
+    TestIngestService(TestIngestSteps steps, TestIngestStore store, TestIngestProperties limits,
             TestSyncService publisher) {
         this.steps = steps;
         this.store = store;

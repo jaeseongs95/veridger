@@ -34,6 +34,7 @@ import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.value.CodeValue;
+import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.MaxRows;
 
 /**
@@ -130,7 +131,7 @@ class AttentionSingleSourceTest {
                     .map(AttentionQueryRepository.Item::id).toList();
             List<String> filtered = queries.page(project.id(), new Filter(null, null, null, null, null, null, kind),
                     MaxRows.DEFAULT, Order.OLDEST_FIRST, null).rows().stream().map(IssueSummary::id)
-                    .map(id -> id.value()).toList();
+                    .map(IssueId::value).toList();
             assertThat(filtered).as("the issue list filtered by %s", kind).containsExactlyInAnyOrderElementsOf(listed);
             assertThat(counts.get(kind).count()).as("the count of %s", kind).isEqualTo(listed.size());
             assertThat(counts.get(kind).atLeast()).isFalse();

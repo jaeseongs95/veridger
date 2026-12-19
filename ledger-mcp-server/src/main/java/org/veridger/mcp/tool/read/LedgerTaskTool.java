@@ -26,7 +26,7 @@ public class LedgerTaskTool implements ToolAdapter {
 
     @McpTool(name = "ledger_task", description = "tool.ledger_task", generateOutputSchema = true)
     public ReadOutputs.Task task(
-            @McpToolParam(description = "param.task_id", required = true) String id,
+            @McpToolParam(description = "param.task_id") String id,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return ReadOutputs.task(reads.task(_hostAttestation, id));
     }

@@ -156,7 +156,7 @@ class ReadListTest {
         Scenario s = fixture(ctx);
         ValidationException e = (ValidationException) Expect.failure(() -> call(s, tool, limit, null, false),
                 ValidationCode.VALIDATION_FAILED);
-        assertThat(e.issues().get(0).path()).isEqualTo("max_rows");
+        assertThat(e.issues().getFirst().path()).isEqualTo("max_rows");
     }
 
     @ParameterizedTest
@@ -270,7 +270,7 @@ class ReadListTest {
         };
         ValidationException e = (ValidationException) Expect.failure(() -> call(s, tool, 10, bad, false),
                 ValidationCode.VALIDATION_FAILED);
-        assertThat(e.issues().get(0).path()).isEqualTo("cursor");
+        assertThat(e.issues().getFirst().path()).isEqualTo("cursor");
     }
 
     @ParameterizedTest
@@ -281,6 +281,6 @@ class ReadListTest {
         String cursor = call(s, tool, 10, null, false).nextCursor();
         ValidationException e = (ValidationException) Expect.failure(() -> call(s, tool, 10, cursor, true),
                 ValidationCode.VALIDATION_FAILED);
-        assertThat(e.issues().get(0).path()).isEqualTo("cursor");
+        assertThat(e.issues().getFirst().path()).isEqualTo("cursor");
     }
 }

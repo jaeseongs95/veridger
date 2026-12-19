@@ -200,7 +200,7 @@ final class JavaSourceTestScanner {
                     if (isPunctAt(tokens, afterParams, "{") || isPunctAt(tokens, afterParams, ";")) {
                         String methodName = tok.text;
                         String paramList = extractSimpleParameterTypes(tokens, i + 2, closeParen);
-                        TypeFrame enclosing = typeStack.peek();
+                        TypeFrame enclosing = typeStack.getFirst();
                         String framework = testNgImported ? "testng" : "junit";
                         ScannedTestCase found = buildCase(enclosing, methodName, paramList, pendingAnnotations,
                                 pendingDoc, framework, relativePath);
@@ -351,10 +351,9 @@ final class JavaSourceTestScanner {
     private static int skipThrowsClause(List<Tok> tokens, int start) {
         int k = start;
         if (k < tokens.size() && tokens.get(k).isIdent("throws")) {
-            k++;
-            while (k < tokens.size() && !tokens.get(k).isPunct("{") && !tokens.get(k).isPunct(";")) {
+            do {
                 k++;
-            }
+            } while (k < tokens.size() && !tokens.get(k).isPunct("{") && !tokens.get(k).isPunct(";"));
         }
         return k;
     }

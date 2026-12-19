@@ -73,9 +73,9 @@ class GateTest {
     void gate01_noAttestationIsRefusedAndLeavesNothing(WriteCall call, Scenario s) {
         long receipts = s.count("SELECT COUNT(*) FROM request_receipt");
         long history = s.count("SELECT COUNT(*) FROM history");
-        Expect.failure(() -> call.invoke().accept(s, null), TrustCode.HOST_ATTESTATION_REQUIRED);
-        Expect.failure(() -> call.invoke().accept(s, ""), TrustCode.HOST_ATTESTATION_REQUIRED);
-        Expect.failure(() -> call.invoke().accept(s, "   "), TrustCode.HOST_ATTESTATION_REQUIRED);
+        Expect.fails(() -> call.invoke().accept(s, null), TrustCode.HOST_ATTESTATION_REQUIRED);
+        Expect.fails(() -> call.invoke().accept(s, ""), TrustCode.HOST_ATTESTATION_REQUIRED);
+        Expect.fails(() -> call.invoke().accept(s, "   "), TrustCode.HOST_ATTESTATION_REQUIRED);
         assertThat(s.count("SELECT COUNT(*) FROM request_receipt")).isEqualTo(receipts);
         assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
     }
@@ -84,7 +84,7 @@ class GateTest {
     @org.junit.jupiter.params.provider.ValueSource(strings = {"claude", "user:someone", "claude:bad id", "Claude:x", "claude:"})
     @DisplayName("SVC-GATE-02: a malformed author id")
     void gate02_badFormat(String actor, Scenario s) {
-        Expect.failure(() -> s.bean(SaveService.class).save(actor, s.create("issue", null, s.issueFields("t"))),
+        Expect.fails(() -> s.bean(SaveService.class).save(actor, s.create("issue", null, s.issueFields("t"))),
                 TrustCode.AUTHOR_ID_FORMAT);
     }
 
@@ -138,7 +138,7 @@ class GateTest {
     @MethodSource("verificationsThroughTheAuthorChannel")
     @DisplayName("SVC-GATE-04 / SVC-BAT-05: a verification needs the reviewer channel even with a verify grant")
     void gate04_verificationNeedsTheReviewerChannel(Consumer<Scenario> attempt, Scenario s) {
-        Expect.failure(() -> attempt.accept(s), TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN);
+        Expect.fails(() -> attempt.accept(s), TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN);
     }
 
     @Test
@@ -155,7 +155,7 @@ class GateTest {
     @DisplayName("SVC-GATE-05: a verification through the reviewer channel needs the verify grant")
     void gate05_verificationNeedsTheVerifyGrant(Scenario s) {
         SaveResult i = s.resolvedIssue("i");
-        Expect.failure(() -> s.bean(ReviewService.class).review(Scenario.ISSUE_ONLY,
+        Expect.fails(() -> s.bean(ReviewService.class).review(Scenario.ISSUE_ONLY,
                 s.withEvidence(Scenario.ISSUE_ONLY, s.move("issue", i.id(), 2, "VERIFIED", Scenario.EVIDENCE))), TrustCode.SESSION_NOT_GRANTED);
     }
 
@@ -431,7 +431,7 @@ class GateTest {
     void gate11_revokeAndRegrant(Scenario s) {
         String actor = s.actorWith("issue");
         s.bean(GrantService.class).revoke(new RevokeCommand(actor, s.projectId(), "issue"), TestOwners.OWNER);
-        Expect.failure(() -> s.bean(SaveService.class).save(actor, s.create("issue", null, s.issueFields("t"))),
+        Expect.fails(() -> s.bean(SaveService.class).save(actor, s.create("issue", null, s.issueFields("t"))),
                 TrustCode.SESSION_NOT_GRANTED);
         s.grant(actor, s.projectId(), "issue");
         assertThat(s.bean(SaveService.class).save(actor, s.create("issue", null, s.issueFields("t"))).version())
@@ -447,7 +447,7 @@ class GateTest {
         SaveResult first = s.bean(SaveService.class).save(actor, command);
         assertThat(s.bean(SaveService.class).save(actor, command)).isEqualTo(first);
         s.bean(GrantService.class).revoke(new RevokeCommand(actor, null, null), TestOwners.OWNER);
-        Expect.failure(() -> s.bean(SaveService.class).save(actor, command), TrustCode.SESSION_NOT_GRANTED);
+        Expect.fails(() -> s.bean(SaveService.class).save(actor, command), TrustCode.SESSION_NOT_GRANTED);
     }
 
     @Test
@@ -458,13 +458,13 @@ class GateTest {
         String reference = Scenario.ref('a');
         RecordDeliverableService service = s.bean(RecordDeliverableService.class);
         RecordDeliverableCommand create = s.deliverableCommand(issue, reference);
-        Expect.failure(() -> service.recordDeliverable(editor, s.withEvidence(editor, create)), TrustCode.SESSION_NOT_GRANTED);
+        Expect.fails(() -> service.recordDeliverable(editor, s.withEvidence(editor, create)), TrustCode.SESSION_NOT_GRANTED);
         var created = service.recordDeliverable(creator, s.withEvidence(creator, create));
         assertThat(service.recordDeliverable(creator, s.withEvidence(creator, create))).isEqualTo(created);
 
         var update = new RecordDeliverableCommand(Scenario.uuid(), "issue", issue, "code_change", reference,
                 Scenario.REASON, "repo/e2e", "Deliverable for " + issue, "check/result", "passed", null, null);
-        Expect.failure(() -> service.recordDeliverable(creator, s.withEvidence(creator, update)), TrustCode.SESSION_NOT_GRANTED);
+        Expect.fails(() -> service.recordDeliverable(creator, s.withEvidence(creator, update)), TrustCode.SESSION_NOT_GRANTED);
         var amended = service.recordDeliverable(editor, s.withEvidence(editor, update));
         assertThat(service.recordDeliverable(editor, s.withEvidence(editor, update))).isEqualTo(amended);
     }
@@ -481,7 +481,7 @@ class GateTest {
         assertThat(grants).extracting(SessionGrant::scope).containsExactlyInAnyOrder(Scope.ISSUE_UPDATE,
                 Scope.MILESTONE_CREATE, Scope.MILESTONE_UPDATE);
         assertThat(grants).allMatch(grant -> grant.expiresAt() == null);
-        Expect.failure(() -> s.bean(SaveService.class).save(actor, s.create("issue", null, s.issueFields("forbidden"))),
+        Expect.fails(() -> s.bean(SaveService.class).save(actor, s.create("issue", null, s.issueFields("forbidden"))),
                 TrustCode.SESSION_NOT_GRANTED);
     }
 
@@ -496,7 +496,7 @@ class GateTest {
         String actor = s.actorWith("issue");
         assertThat(issueGrant(s, actor).lastUsedAt()).isNull();
         SaveCommand tooShort = new SaveCommand(Scenario.uuid(), "issue", null, 0L, Fields.of(s.issueFields("t")), "short");
-        Expect.failure(() -> s.bean(SaveService.class).save(actor, tooShort), ValidationCode.REASON_INVALID);
+        Expect.fails(() -> s.bean(SaveService.class).save(actor, tooShort), ValidationCode.REASON_INVALID);
         assertThat(issueGrant(s, actor).lastUsedAt()).as("rolled back with the failed write").isNull();
         s.ctx().clock().set(java.time.Instant.parse("2026-11-05T12:34:56Z"));
         s.bean(SaveService.class).save(actor, s.create("issue", null, s.issueFields("t")));
@@ -519,7 +519,7 @@ class GateTest {
     @DisplayName("SVC-GATE-14: author ids are compared case-sensitively")
     void gate14_caseSensitiveAuthors(Scenario s) {
         s.grant("claude:ABC", s.projectId(), "issue");
-        Expect.failure(() -> s.bean(SaveService.class).save("claude:abc", s.create("issue", null,
+        Expect.fails(() -> s.bean(SaveService.class).save("claude:abc", s.create("issue", null,
                 s.issueFields("t"))), TrustCode.SESSION_NOT_GRANTED);
         assertThat(s.bean(SaveService.class).save("claude:ABC", s.create("issue", null, s.issueFields("t")))
                 .version()).isEqualTo(1);
@@ -528,9 +528,9 @@ class GateTest {
     @Test
     @DisplayName("SVC-GATE-16: user:owner is reserved for direct owner operations and refused as an agent session author")
     void gate16_ownerNeedsAGrantToo(Scenario s) {
-        Expect.failure(() -> s.bean(SaveService.class).save("user:owner", s.create("issue", null,
+        Expect.fails(() -> s.bean(SaveService.class).save("user:owner", s.create("issue", null,
                 s.issueFields("t"))), TrustCode.AUTHOR_ID_FORMAT);
-        Expect.failure(() -> s.grant("user:owner", s.projectId(), "issue"), TrustCode.AUTHOR_ID_FORMAT);
+        Expect.fails(() -> s.grant("user:owner", s.projectId(), "issue"), TrustCode.AUTHOR_ID_FORMAT);
     }
 
     @Test
@@ -541,7 +541,7 @@ class GateTest {
         LedgerException e = Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.create("issue", null, fields)), ValidationCode.VALIDATION_FAILED);
         assertThat(e.args()).first().isEqualTo("project_id");
-        Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.edit("issue", s.issueId(99), 1, java.util.Map.of("title", "x"))), LookupCode.NOT_FOUND);
     }
 
@@ -550,42 +550,42 @@ class GateTest {
     void gate17_attestationBeforeProject(Scenario s) {
         var fields = s.issueFields("t");
         fields.put("project_id", "no-such-project");
-        Expect.failure(() -> s.bean(SaveService.class).save(null, s.create("issue", null, fields)),
+        Expect.fails(() -> s.bean(SaveService.class).save(null, s.create("issue", null, fields)),
                 TrustCode.HOST_ATTESTATION_REQUIRED);
         for (String malformed : List.of("no-such-id", "x", "")) {
-            Expect.failure(() -> s.bean(TransitionService.class).transition(null, s.withEvidence(null, s.move("issue", malformed, 1,
+            Expect.fails(() -> s.bean(TransitionService.class).transition(null, s.withEvidence(null, s.move("issue", malformed, 1,
                     "DISPUTED", Scenario.EVIDENCE))), TrustCode.HOST_ATTESTATION_REQUIRED);
-            Expect.failure(() -> s.bean(ReviewService.class).review(null, s.move("task", malformed, 1, "ACTIVE", null)),
+            Expect.fails(() -> s.bean(ReviewService.class).review(null, s.move("task", malformed, 1, "ACTIVE", null)),
                     TrustCode.HOST_ATTESTATION_REQUIRED);
-            Expect.failure(() -> s.bean(TransitionService.class).transition(null, s.withEvidence(null, s.move("criterion", malformed, 1,
+            Expect.fails(() -> s.bean(TransitionService.class).transition(null, s.withEvidence(null, s.move("criterion", malformed, 1,
                     "MET", Scenario.EVIDENCE))), TrustCode.HOST_ATTESTATION_REQUIRED);
         }
-        Expect.failure(() -> s.bean(TransitionService.class).transition(null, s.withEvidence(null, s.move("nothing", s.issueId(1), 1,
+        Expect.fails(() -> s.bean(TransitionService.class).transition(null, s.withEvidence(null, s.move("nothing", s.issueId(1), 1,
                 "DISPUTED", Scenario.EVIDENCE))), TrustCode.HOST_ATTESTATION_REQUIRED);
         SaveResult i = s.newIssue("i");
-        Expect.failure(() -> s.bean(TransitionService.class).transition(null, s.withEvidence(null, s.move("issue", i.id(), 1, "NOWHERE",
+        Expect.fails(() -> s.bean(TransitionService.class).transition(null, s.withEvidence(null, s.move("issue", i.id(), 1, "NOWHERE",
                 Scenario.EVIDENCE))), TrustCode.HOST_ATTESTATION_REQUIRED);
-        Expect.failure(() -> s.bean(TransitionService.class).transition("claude", s.withEvidence("claude", s.move("issue", "no-such-id", 1,
+        Expect.fails(() -> s.bean(TransitionService.class).transition("claude", s.withEvidence("claude", s.move("issue", "no-such-id", 1,
                 "DISPUTED", Scenario.EVIDENCE))), TrustCode.AUTHOR_ID_FORMAT);
-        Expect.failure(() -> s.bean(CorrectService.class).correct(null, new CorrectCommand(Scenario.uuid(), null,
+        Expect.fails(() -> s.bean(CorrectService.class).correct(null, new CorrectCommand(Scenario.uuid(), null,
                 Scenario.REASON)), TrustCode.HOST_ATTESTATION_REQUIRED);
-        Expect.failure(() -> s.bean(ReviewService.class).reviewCorrect(null, new CorrectCommand(Scenario.uuid(), null,
+        Expect.fails(() -> s.bean(ReviewService.class).reviewCorrect(null, new CorrectCommand(Scenario.uuid(), null,
                 Scenario.REASON)), TrustCode.HOST_ATTESTATION_REQUIRED);
-        Expect.failure(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.move("issue",
+        Expect.fails(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.move("issue",
                 "no-such-id", 1, "DISPUTED", Scenario.EVIDENCE))), ValidationCode.VALIDATION_FAILED);
     }
 
     @Test
     @DisplayName("SVC-GATE-17: a bad format beats a missing grant")
     void gate17_formatBeforeGrant(Scenario s) {
-        Expect.failure(() -> s.bean(SaveService.class).save("claude", s.create("issue", null,
+        Expect.fails(() -> s.bean(SaveService.class).save("claude", s.create("issue", null,
                 s.issueFields("t"))), TrustCode.AUTHOR_ID_FORMAT);
     }
 
     @Test
     @DisplayName("SVC-GATE-17: a missing grant beats a short reason")
     void gate17_grantBeforeReason(Scenario s) {
-        Expect.failure(() -> s.bean(SaveService.class).save(Scenario.NOGRANT, new SaveCommand(Scenario.uuid(), "issue", null,
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.NOGRANT, new SaveCommand(Scenario.uuid(), "issue", null,
                 0L, Fields.of(s.issueFields("t")), "short")), TrustCode.SESSION_NOT_GRANTED);
     }
 
@@ -593,7 +593,7 @@ class GateTest {
     @DisplayName("SVC-GATE-17: a short reason beats a stale version")
     void gate17_reasonBeforeVersion(Scenario s) {
         SaveResult i = s.newIssue("i");
-        Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", i.id(),
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", i.id(),
                 99L, Fields.of("title", "x"), "short")), ValidationCode.REASON_INVALID);
     }
 
@@ -717,20 +717,14 @@ class GateTest {
     @MethodSource("linkKinds")
     @DisplayName("SVC-GATE-44 (VRF-032): both ends in one project need the scope there once, to link and to unlink")
     void gate44_oneProjectIsOneCheck(LinkKindCase kind, Scenario s) {
-        Ends ends;
-        if ("issue_task".equals(kind.kind())) {
-            ends = new Ends(s.newIssue("one").id(), s.newTask("one").id());
-        } else if ("issue_spec".equals(kind.kind())) {
-            ends = new Ends(s.newIssue("one").id(), s.newSpec("one").id());
-        } else if ("spec_task".equals(kind.kind())) {
-            ends = new Ends(s.newSpec("one").id(), s.newTask("one").id());
-        } else if ("criterion_task".equals(kind.kind())) {
-            ends = new Ends(s.newCriterion("1", "r1", "c1").id(), s.newTask("one").id());
-        } else if ("criterion_issue".equals(kind.kind())) {
-            ends = new Ends(s.newCriterion("1", "r1", "c1").id(), s.newIssue("one").id());
-        } else {
-            ends = new Ends(s.newCriterion("1", "r1", "c1").id(), s.newSpec("one").id());
-        }
+        Ends ends = switch (kind.kind()) {
+            case "issue_task" -> new Ends(s.newIssue("one").id(), s.newTask("one").id());
+            case "issue_spec" -> new Ends(s.newIssue("one").id(), s.newSpec("one").id());
+            case "spec_task" -> new Ends(s.newSpec("one").id(), s.newTask("one").id());
+            case "criterion_task" -> new Ends(s.newCriterion("1", "r1", "c1").id(), s.newTask("one").id());
+            case "criterion_issue" -> new Ends(s.newCriterion("1", "r1", "c1").id(), s.newIssue("one").id());
+            default -> new Ends(s.newCriterion("1", "r1", "c1").id(), s.newSpec("one").id());
+        };
         String actor = newActor("lk");
         s.grant(actor, s.projectId(), kind.scope().token());
         assertThat(s.bean(LinkService.class).link(actor, link(kind.kind(), ends, null)).removed()).isFalse();
@@ -786,7 +780,7 @@ class GateTest {
         String both = newActor("mg");
         s.grant(both, s.projectId(), "issue");
         s.grant(both, other, "issue");
-        Expect.failure(() -> s.bean(TransitionService.class).transition(both, s.withEvidence(both, merge.apply(source.id(), s.issueId(99)))),
+        Expect.fails(() -> s.bean(TransitionService.class).transition(both, s.withEvidence(both, merge.apply(source.id(), s.issueId(99)))),
                 LookupCode.NOT_FOUND);
         s.bean(TransitionService.class).transition(both, s.withEvidence(both, merge.apply(source.id(), target.id())));
         assertThat(s.issue(source.id()).mergedInto().value()).isEqualTo(target.id());

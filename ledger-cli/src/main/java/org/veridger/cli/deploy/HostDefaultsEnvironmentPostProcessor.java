@@ -4,6 +4,7 @@ package org.veridger.cli.deploy;
 
 import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
+import org.jspecify.annotations.NonNull;
 import org.springframework.boot.EnvironmentPostProcessor;
 import org.springframework.boot.SpringApplication;
 import org.springframework.core.Ordered;
@@ -46,7 +47,7 @@ public class HostDefaultsEnvironmentPostProcessor implements EnvironmentPostProc
     }
 
     @Override
-    public void postProcessEnvironment(ConfigurableEnvironment environment, SpringApplication application) {
+    public void postProcessEnvironment(@NonNull ConfigurableEnvironment environment, @NonNull SpringApplication application) {
         String programData = environment.getProperty("ProgramData");
         environment.getPropertySources().addLast(new MapPropertySource(SOURCE_NAME,
                 HostDefaults.settingsPlaceholders(fileSystem, programData)));

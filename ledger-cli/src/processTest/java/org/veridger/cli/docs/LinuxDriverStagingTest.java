@@ -4,6 +4,7 @@ package org.veridger.cli.docs;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -74,7 +75,10 @@ class LinuxDriverStagingTest {
         ProcessBuilder builder = new ProcessBuilder("sh", slash(probe), slash(driver), slash(replaced)).redirectErrorStream(true);
         ChildEnvironment.put(builder.environment(), "TMPDIR", slash(stageRoot));
         Process process = builder.start();
-        String out = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
+        String out;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
+            out = processReader.lines().collect(Collectors.joining("\n"));
+        }
         assertThat(process.waitFor(60, TimeUnit.SECONDS)).as(out).isTrue();
         return new Run(process.exitValue(), out);
     }
@@ -220,7 +224,10 @@ class LinuxDriverStagingTest {
         ProcessBuilder builder = new ProcessBuilder("sh", slash(probe), slash(jarsDir)).redirectErrorStream(true);
         ChildEnvironment.put(builder.environment(), "TMPDIR", slash(stageRoot));
         Process process = builder.start();
-        String out = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
+        String out;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
+            out = processReader.lines().collect(Collectors.joining("\n"));
+        }
         assertThat(process.waitFor(60, TimeUnit.SECONDS)).as(out).isTrue();
 
         assertThat(process.exitValue()).as(out).isZero();
@@ -243,7 +250,10 @@ class LinuxDriverStagingTest {
                     .redirectErrorStream(true);
             ChildEnvironment.put(juncJars.environment(), "TMPDIR", slash(stageRoot));
             Process juncProc = juncJars.start();
-            String juncOut = juncProc.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
+            String juncOut;
+            try (BufferedReader juncProcReader = juncProc.inputReader(StandardCharsets.UTF_8)) {
+                juncOut = juncProcReader.lines().collect(Collectors.joining("\n"));
+            }
             assertThat(juncProc.waitFor(60, TimeUnit.SECONDS)).as(juncOut).isTrue();
             assertThat(juncProc.exitValue()).as(juncOut).isEqualTo(1);
             assertThat(juncOut).contains("crosses a symbolic link").doesNotContain("STAGED_JARS=");

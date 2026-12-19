@@ -50,7 +50,7 @@ class FileLocksProcessTest {
             assertThat(out.readLine()).isEqualTo("HELD");
 
             long started = System.nanoTime();
-            assertThatThrownBy(() -> FileLocks.lock(file, Duration.ofMillis(300))).isInstanceOf(FileLocks.Busy.class);
+            assertThatThrownBy(() -> FileLocks.lock(file, Duration.ofMillis(300)).close()).isInstanceOf(FileLocks.Busy.class);
             assertThat(Duration.ofNanos(System.nanoTime() - started)).as("the wait for another process ends at its limit")
                     .isLessThan(Duration.ofSeconds(20));
 

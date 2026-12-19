@@ -16,7 +16,7 @@ import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
-import xml.etree.ElementTree as ET
+from xml.etree import ElementTree
 from pathlib import Path
 
 
@@ -117,7 +117,7 @@ def validate_svg(name, content, secrets):
         if "<?" in raw or "<!" in raw:
             raise ValueError
         values = [raw, text[:len(text) - len(markup)]]
-        svg = ET.fromstring(text)
+        svg = ElementTree.fromstring(text)
         if svg.tag != SVG_NS + "svg":
             raise ValueError
         labels = set()
@@ -146,7 +146,7 @@ def validate_svg(name, content, secrets):
             decoded = urllib.parse.unquote(value).lower()
             if URL_OR_CREDENTIAL.search(decoded) or any(secret.lower() in decoded for secret in secrets if secret):
                 raise ValueError
-    except (ValueError, ET.ParseError):
+    except (ValueError, ElementTree.ParseError):
         raise BadgeError(f"Invalid or sensitive content in {name}.svg.") from None
     return badge_value
 

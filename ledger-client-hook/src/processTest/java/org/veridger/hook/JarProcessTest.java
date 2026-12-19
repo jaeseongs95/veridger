@@ -16,6 +16,7 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -49,28 +50,28 @@ class JarProcessTest {
         return text.getBytes(StandardCharsets.UTF_8);
     }
 
-    /** Three answers of every host that do not depend on the clock: denied, passed and silent for empty input. */
+    /** Three answers of every host that do not depend on the clock: denied, passed and silent for empty input (no document). */
     static Stream<Arguments> cleanChannelCases() {
         return Hosts.ALL.stream().flatMap(host -> Stream.of(
                 Arguments.argumentSet(host + " deny", host,
                         host.event(host.toolName("issue_save"), Json.tree(Map.of(Json.RESERVED_KEY, Json.of("null")))),
-                        host.denied(Refusal.RESERVED_FIELD)),
+                        host.denied(Refusal.RESERVED_FIELD).orElse(null)),
                 Arguments.argumentSet(host + " pass-through", host,
                         host.event(host.toolName("get").replace("ledger_get", "artifact_download_chunk"), Json.of("{}")),
-                        host.untouched()),
-                Arguments.argumentSet(host + " empty input", host, new byte[0], Optional.empty())));
+                        host.untouched().orElse(null)),
+                Arguments.argumentSet(host + " empty input", host, new byte[0], null)));
     }
 
     @ParameterizedTest
     @MethodSource("cleanChannelCases")
     @DisplayName("HK-016 real jar: stdout is at most one line of JSON, stderr is empty, exit 0 (deny, pass-through, empty input)")
-    void cleanChannels(HostScenario host, byte[] stdin, Optional<JsonNode> expected, HookJar jar) throws IOException {
+    void cleanChannels(HostScenario host, byte[] stdin, @Nullable JsonNode expected, HookJar jar) throws IOException {
         jar.prepareResident();
         Run run = jar.run(stdin, host.client().argument());
         assertThat(run.err()).as("stderr").isEmpty();
         assertThat(run.exit()).as("exit code").isZero();
         assertThat(run.out()).matches("(?s)|[^\\n]*\\n");
-        assertThat(run.document()).isEqualTo(expected);
+        assertThat(run.document()).isEqualTo(Optional.ofNullable(expected));
     }
 
     @ParameterizedTest

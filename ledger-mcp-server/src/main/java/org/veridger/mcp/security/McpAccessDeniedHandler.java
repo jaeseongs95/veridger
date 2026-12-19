@@ -6,6 +6,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import org.jspecify.annotations.NullMarked;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.InsufficientAuthenticationException;
@@ -22,6 +23,7 @@ import org.springframework.security.web.csrf.CsrfException;
  * not a browser), that refusal is the bearer challenge (401) of the entry point, as for any request without a token. A
  * request with a cookie (what a browser attaches by itself), one of an authenticated caller, and any other refusal get 403.
  */
+@NullMarked
 final class McpAccessDeniedHandler implements AccessDeniedHandler {
 
     private final AuthenticationEntryPoint bearerEntryPoint;

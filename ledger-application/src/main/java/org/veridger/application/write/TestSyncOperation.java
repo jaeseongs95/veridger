@@ -98,7 +98,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
     private final TestIngestProperties limits;
     private final TestIngestRoom room;
 
-    public TestSyncOperation(WriteGate gate, ReceiptService receipts, Rows rows, IdAllocator ids,
+    TestSyncOperation(WriteGate gate, ReceiptService receipts, Rows rows, IdAllocator ids,
             CommonCodeRepository codes, ProjectAttributeService attributes, TestMilestones milestones,
             TestCaseRepository caseRepo, TestRunRepository runs, TestWaiverRepository waivers,
             TestMilestonePin milestonePin, TestStandings standings, TestScopes scopes, HistoryWriter history,

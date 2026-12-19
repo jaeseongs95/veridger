@@ -26,7 +26,7 @@ public class LedgerRuleDraftsTool implements ToolAdapter {
 
     @McpTool(name = "ledger_rule_drafts", description = "tool.ledger_rule_drafts", generateOutputSchema = true)
     public WorkRuleOutputs.RuleDrafts readDrafts(
-            @McpToolParam(description = "param.rule_project_id", required = true) String project_id,
+            @McpToolParam(description = "param.rule_project_id") String project_id,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return WorkRuleOutputs.drafts(drafts.drafts(_hostAttestation, project_id));
     }

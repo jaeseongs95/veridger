@@ -181,7 +181,7 @@ class UploadClientBoundaryTest {
     @Test
     @DisplayName("reports failed transfer when status response stream is truncated before completion")
     void truncatedStatusBodyFailsTransfer() throws IOException {
-        Path file = Files.write(tmp.resolve("truncated.bin"), "abc".getBytes(StandardCharsets.UTF_8));
+        Path file = Files.writeString(tmp.resolve("truncated.bin"), "abc", StandardCharsets.UTF_8);
         String uploadId = UUID.randomUUID().toString();
 
         try (TransferTestServer server = TransferTestServer.start(

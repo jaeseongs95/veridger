@@ -103,9 +103,10 @@ class TestsSyncCommandTest {
         Path empty = Files.writeString(tmp.resolve("empty.ndjson"), HEADER);
         assertThat(run(cli, new RecordingOutput(), "tests-sync", "plan", empty.toString()).code())
                 .contains(ErrorCode.TESTS_FILE_INVALID);
-        Path v1Manifest = Files.writeString(tmp.resolve("v1.ndjson"),
-                "{\"format_version\":1,\"kind\":\"header\",\"tool\":\"old\"}\n"
-                        + "{\"format_version\":1,\"kind\":\"case\",\"key\":\"acme::one\",\"name\":\"one\"}\n");
+        Path v1Manifest = Files.writeString(tmp.resolve("v1.ndjson"), """
+                {"format_version":1,"kind":"header","tool":"old"}
+                {"format_version":1,"kind":"case","key":"acme::one","name":"one"}
+                """);
         Outcome v1Refused = run(cli, new RecordingOutput(), "tests-sync", "plan", v1Manifest.toString());
         assertThat(v1Refused.code()).contains(ErrorCode.TESTS_FILE_INVALID);
         assertThat(v1Refused.refusal().orElseThrow().getCause()).isInstanceOfSatisfying(IngestFormatException.class,
@@ -156,8 +157,8 @@ class TestsSyncCommandTest {
                     Map.of("ok", true, "data", Map.of("unchanged", false, "upload", upload))));
             String url = "--url=" + server.url();
 
-            Path other = Files.write(tmp.resolve("other.ndjson"), (HEADER + testCase("acme::one") + testCase("acme::six"))
-                    .getBytes(StandardCharsets.UTF_8));
+            Path other = Files.writeString(tmp.resolve("other.ndjson"), HEADER + testCase("acme::one") + testCase("acme::six"),
+                    StandardCharsets.UTF_8);
             assertThat(run(cli, new RecordingOutput(), "tests-sync", "send", other.toString(), "--staging=" + staging, url)
                     .code()).contains(ErrorCode.TESTS_UPLOAD_MISMATCH);
             assertThat(server.requests()).isEmpty();

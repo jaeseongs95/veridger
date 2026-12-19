@@ -123,7 +123,7 @@ public class TransitionOperation extends WriteOperation<TransitionCommand, Trans
     private final WorkRuleCheckGate workRuleCheckGate;
     private final Clock clock;
 
-    public TransitionOperation(WriteGate gate, ReceiptService receipts, Rows rows,
+    TransitionOperation(WriteGate gate, ReceiptService receipts, Rows rows,
             DeliverableRepository deliverables, IssueCaseRepository cases, MergeChainRepository mergeChain,
             MilestoneRepository milestones, HistoryRepository historyRows, HistoryQueryRepository historyQueries,
             HistoryWriter history, LedgerJson json, AttachmentLinks attachments, ReviewReversals reversals,

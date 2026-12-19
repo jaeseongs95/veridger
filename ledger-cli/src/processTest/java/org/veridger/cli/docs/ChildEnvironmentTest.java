@@ -4,6 +4,7 @@ package org.veridger.cli.docs;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.BufferedReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.HashMap;
@@ -72,8 +73,11 @@ class ChildEnvironmentTest {
         ChildEnvironment.put(environment, "ProgramW6432", tmp.toString());
 
         Process process = builder.start();
-        List<String> lines = process.inputReader(StandardCharsets.ISO_8859_1).lines()
-                .filter(line -> line.toLowerCase(Locale.ROOT).startsWith("programfiles=")).toList();
+        List<String> lines;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.ISO_8859_1)) {
+            lines = processReader.lines()
+                    .filter(line -> line.toLowerCase(Locale.ROOT).startsWith("programfiles=")).toList();
+        }
         assertThat(process.waitFor(30, TimeUnit.SECONDS)).isTrue();
         assertThat(lines).containsExactly("ProgramFiles=" + tmp);
     }
@@ -110,11 +114,14 @@ class ChildEnvironmentTest {
         ChildEnvironment.remove(environment, ChildEnvironment.JVM_OPTION_VARIABLES);
 
         Process process = builder.start();
-        List<String> lines = process.inputReader(StandardCharsets.ISO_8859_1).lines()
-                .map(line -> line.toUpperCase(Locale.ROOT))
-                .filter(line -> line.startsWith("PSMODULEPATH=") || line.startsWith("CLASSPATH=")
-                        || line.startsWith("JAVA_TOOL_OPTIONS="))
-                .toList();
+        List<String> lines;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.ISO_8859_1)) {
+            lines = processReader.lines()
+                    .map(line -> line.toUpperCase(Locale.ROOT))
+                    .filter(line -> line.startsWith("PSMODULEPATH=") || line.startsWith("CLASSPATH=")
+                            || line.startsWith("JAVA_TOOL_OPTIONS="))
+                    .toList();
+        }
         assertThat(process.waitFor(30, TimeUnit.SECONDS)).isTrue();
         assertThat(lines).isEmpty();
     }

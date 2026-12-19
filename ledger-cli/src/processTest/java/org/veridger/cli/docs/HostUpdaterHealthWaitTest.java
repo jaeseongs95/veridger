@@ -4,6 +4,7 @@ package org.veridger.cli.docs;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -174,7 +175,10 @@ class HostUpdaterHealthWaitTest {
     void theCeilingOptionIsValidated() throws Exception {
         Path script = Repository.resolve(UPDATER);
         Process process = new ProcessBuilder("sh", slash(script), "--health-ceiling=soon").redirectErrorStream(true).start();
-        String out = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
+        String out;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
+            out = processReader.lines().collect(Collectors.joining("\n"));
+        }
         assertThat(process.waitFor(60, TimeUnit.SECONDS)).as(out).isTrue();
         assertThat(process.exitValue()).as(out).isEqualTo(1);
         assertThat(out).contains("invalid health-ceiling");
@@ -244,7 +248,10 @@ class HostUpdaterHealthWaitTest {
         Files.writeString(file, harness, StandardCharsets.UTF_8);
 
         Process process = new ProcessBuilder("sh", slash(file)).redirectErrorStream(true).start();
-        String out = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
+        String out;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
+            out = processReader.lines().collect(Collectors.joining("\n"));
+        }
         assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(out).isTrue();
         assertThat(process.exitValue()).as(out).isZero();
         Map<String, String> report = out.lines().filter(line -> line.contains("="))

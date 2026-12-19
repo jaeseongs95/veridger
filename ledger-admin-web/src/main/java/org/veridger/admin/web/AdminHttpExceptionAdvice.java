@@ -61,6 +61,13 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
     private static final Logger LOG = LoggerFactory.getLogger(AdminHttpExceptionAdvice.class);
     private static final String RECOVERY_ATTRIBUTE = AdminHttpExceptionAdvice.class.getName() + ".htmlFormRecovery";
     static final String ERROR_VIEW = "error";
+    /**
+     * The headers that a problem of a standard exception of Spring carries: the methods of a 405 ({@code Allow}) and the
+     * media types of a 415 or a 406 ({@code Accept}, {@code Accept-Patch}). No other header of the base handler's response
+     * is copied into the problem response.
+     */
+    private static final List<String> PROBLEM_HEADERS =
+            List.of(HttpHeaders.ALLOW, HttpHeaders.ACCEPT, HttpHeaders.ACCEPT_PATCH);
 
     /** {@code inputs} maps the wire path of a failed input to the name of its input in the form; null when the form does not mark inputs. */
     private record HtmlRecovery(String view, Supplier<Map<String, Object>> model, @Nullable Map<String, String> inputs) {
@@ -145,13 +152,19 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
         ResponseEntity<Object> response = super.handleExceptionInternal(failure, body, headers, status, request);
         // the base class makes the problem of a standard exception here (the body that is passed in is null), so the
         // code is added to what it answers with, and Content-Type is forced to application/problem+json so strict
-        // Accept headers cannot convert a 4xx problem detail into 406 Not Acceptable
+        // Accept headers cannot convert a 4xx problem detail into 406 Not Acceptable; of the headers of the base class's
+        // response only the ones a problem is meant to carry are kept
         if (response != null && response.getBody() instanceof ProblemDetail problem) {
             if (problem.getProperties() == null) {
                 problem.setProperty("code", HttpErrorCode.of(status).name());
             }
             HttpHeaders updated = new HttpHeaders();
-            updated.putAll(response.getHeaders());
+            for (String name : PROBLEM_HEADERS) {
+                List<String> values = response.getHeaders().getOrEmpty(name);
+                if (!values.isEmpty()) {
+                    updated.addAll(name, values);
+                }
+            }
             updated.setContentType(MediaType.APPLICATION_PROBLEM_JSON);
             return new ResponseEntity<>(problem, updated, response.getStatusCode());
         }

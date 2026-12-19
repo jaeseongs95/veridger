@@ -107,7 +107,7 @@ class PrinciplesTest {
         importedTransition(s, task.id(), null, "COMPLETED");
         importedTransition(s, task.id(), "WEIRD", "WEIRD2");
 
-        Expect.failure(() -> s.bean(ReviewService.class).review(Scenario.AUTHOR,
+        Expect.fails(() -> s.bean(ReviewService.class).review(Scenario.AUTHOR,
                 s.withEvidence(Scenario.AUTHOR, s.move("task", task.id(), 2, "VERIFIED", Scenario.EVIDENCE))), TransitionCode.SAME_SESSION);
         var verified = s.bean(ReviewService.class).review(Scenario.REVIEWER,
                 s.withEvidence(Scenario.REVIEWER, s.move("task", task.id(), 2, "VERIFIED", Scenario.EVIDENCE)));
@@ -123,7 +123,7 @@ class PrinciplesTest {
         assertThat(s.count("SELECT next_task_no FROM project WHERE id = ?", s.projectId())).isZero();
 
         String issued = s.code() + "-T-123456789012345678";
-        Expect.failure(() -> save.save(Scenario.AUTHOR, s.create("task", issued, s.taskFields("max"))),
+        Expect.fails(() -> save.save(Scenario.AUTHOR, s.create("task", issued, s.taskFields("max"))),
                 ValidationCode.ID_NUMBER_AHEAD);
         assertThat(s.count("SELECT next_task_no FROM project WHERE id = ?", s.projectId())).isZero();
         assertThat(s.newTask("automatic").id()).isEqualTo(s.taskId(1));
@@ -236,7 +236,7 @@ class PrinciplesTest {
     @DisplayName("SVC-PRN-11: finishing a receipt that was never reserved is an INTEGRITY_VIOLATION of the infrastructure, not an IllegalStateException")
     void prn11_receiptIntegrity(Scenario s) {
         ReceiptService receipts = s.bean(ReceiptService.class);
-        Expect.failure(() -> s.ctx().tx(() -> {
+        Expect.fails(() -> s.ctx().tx(() -> {
             receipts.finish(new OperationKey(UUID.randomUUID().toString()), AuthorId.of(Scenario.AUTHOR), Map.of());
             return null;
         }), InfrastructureCode.INTEGRITY_VIOLATION);

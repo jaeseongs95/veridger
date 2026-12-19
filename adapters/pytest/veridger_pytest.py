@@ -61,7 +61,7 @@ _RESERVED_WINDOWS_NAMES = frozenset(
     }
 )
 
-_BUILTIN_MARKERS = frozenset(
+BUILTIN_MARKERS = frozenset(
     {
         "parametrize",
         "skip",
@@ -521,13 +521,13 @@ def parse_test_kind_map(text: str) -> TestKindMap:
 def load_test_kind_map(project_root: str | os.PathLike[str]) -> TestKindMap:
     """Reads veridger-test-kinds.txt at project_root without following a link; raises ValueError when missing or invalid."""
     file = Path(os.path.abspath(project_root)) / TEST_KIND_MAP_FILE
-    st = _lstat_or_none(file)
+    st = lstat_or_none(file)
     if st is None:
         raise ValueError(
             f"the test kind map {file} is missing: create it with one '<glob> = <KIND>' rule per line "
             "(for example '**/src/integrationTest/** = INT')"
         )
-    if _is_link_or_reparse(st) or not stat.S_ISREG(st.st_mode):
+    if is_link_or_reparse(st) or not stat.S_ISREG(st.st_mode):
         raise ValueError(f"the test kind map {file} is not a regular file")
     if st.st_size > _TEST_KIND_MAP_MAX_BYTES:
         raise ValueError(f"the test kind map {file} is larger than {_TEST_KIND_MAP_MAX_BYTES} bytes")
@@ -649,14 +649,14 @@ def _is_reserved_windows_name(segment: str) -> bool:
     return base.upper() in _RESERVED_WINDOWS_NAMES
 
 
-def _lstat_or_none(target: Path) -> os.stat_result | None:
+def lstat_or_none(target: Path) -> os.stat_result | None:
     try:
         return os.lstat(target)
     except FileNotFoundError:
         return None
 
 
-def _is_link_or_reparse(st: os.stat_result) -> bool:
+def is_link_or_reparse(st: os.stat_result) -> bool:
     if stat.S_ISLNK(st.st_mode):
         return True
     attrs = getattr(st, "st_file_attributes", 0)
@@ -691,20 +691,20 @@ def _reject_links_along_ancestors(directory: Path) -> None:
     current = Path(parts[0])
     for part in parts[1:]:
         current = current / part
-        st = _lstat_or_none(current)
+        st = lstat_or_none(current)
         if st is None:
             continue
-        if _is_link_or_reparse(st):
+        if is_link_or_reparse(st):
             raise OSError(f"refusing to traverse symlink or reparse point: {current}")
         if not stat.S_ISDIR(st.st_mode):
             raise OSError(f"ancestor is not a directory: {current}")
 
 
 def _reject_link_or_dir_target(target: Path) -> None:
-    st = _lstat_or_none(target)
+    st = lstat_or_none(target)
     if st is None:
         return
-    if _is_link_or_reparse(st):
+    if is_link_or_reparse(st):
         raise OSError(f"refusing to write through symlink or reparse point: {target}")
     if stat.S_ISDIR(st.st_mode):
         raise OSError(f"output target is a directory: {target}")
@@ -886,7 +886,7 @@ def _collect_item_tags(item: Any) -> list[str]:
     names: list[str] = []
     for marker in item.iter_markers():
         name = getattr(marker, "name", None)
-        if isinstance(name, str) and name not in _BUILTIN_MARKERS:
+        if isinstance(name, str) and name not in BUILTIN_MARKERS:
             names.append(name)
     for target in _iter_sdk_targets(item):
         meta = _get_sdk_meta(target)
@@ -972,7 +972,7 @@ class VeridgerPytestPlugin:
     def enabled(self) -> bool:
         return self.manifest_out is not None or self.results_out is not None
 
-    def pytest_collection_modifyitems(self, session: Any, config: Any, items: Sequence[Any]) -> None:
+    def pytest_collection_modifyitems(self, items: Sequence[Any]) -> None:
         if not self.enabled:
             return
         for item in items:
@@ -1145,7 +1145,7 @@ class VeridgerPytestPlugin:
             self._folds[nodeid] = fold
         fold.add_attempt(outcome, duration_ms=duration_ms, message=message)
 
-    def pytest_sessionfinish(self, session: Any, exitstatus: int) -> None:
+    def pytest_sessionfinish(self, session: Any) -> None:
         if not self.enabled or self.is_xdist_worker:
             return
         for nodeid, state in list(self._in_progress.items()):

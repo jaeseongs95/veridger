@@ -11,10 +11,13 @@ import java.sql.Statement;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import javax.sql.DataSource;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.jdbc.datasource.DelegatingDataSource;
 
 /** A DataSource that records every SQL text that passes through it (test spy; the proxies are test-only). */
+@NullMarked
 public final class RecordingDataSource extends DelegatingDataSource {
 
     /** Puts the recording data source in place of the one Spring Boot configures. */
@@ -63,7 +66,7 @@ public final class RecordingDataSource extends DelegatingDataSource {
 
     private Connection wrap(Connection connection) {
         return (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(), new Class<?>[] {Connection.class},
-                (proxy, method, args) -> {
+                (_, method, args) -> {
                     Object result = invoke(connection, method, args);
                     if ("prepareStatement".equals(method.getName()) && args != null && args[0] instanceof String sql) {
                         statements.add(sql);
@@ -77,7 +80,7 @@ public final class RecordingDataSource extends DelegatingDataSource {
 
     private Statement wrapStatement(Statement statement) {
         return (Statement) Proxy.newProxyInstance(Statement.class.getClassLoader(), new Class<?>[] {Statement.class},
-                (proxy, method, args) -> {
+                (_, method, args) -> {
                     if (method.getName().startsWith("execute") && args != null && args.length > 0
                             && args[0] instanceof String sql) {
                         statements.add(sql);
@@ -86,7 +89,7 @@ public final class RecordingDataSource extends DelegatingDataSource {
                 });
     }
 
-    private static Object invoke(Object target, Method method, Object[] args) throws Throwable {
+    private static @Nullable Object invoke(Object target, Method method, Object @Nullable [] args) throws Throwable {
         try {
             return method.invoke(target, args);
         } catch (InvocationTargetException e) {

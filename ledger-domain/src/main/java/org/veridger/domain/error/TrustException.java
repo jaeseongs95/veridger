@@ -2,12 +2,14 @@
 
 package org.veridger.domain.error;
 
+import java.io.Serial;
 import java.util.List;
 import java.util.Map;
 
 /** Failure of category {@link ErrorCategory#TRUST}. */
 public final class TrustException extends LedgerException {
 
+    @Serial
     private static final long serialVersionUID = 1L;
 
     public TrustException(TrustCode code, List<String> args) {

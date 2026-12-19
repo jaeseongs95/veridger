@@ -30,6 +30,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import javax.sql.DataSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
@@ -381,8 +382,11 @@ public final class TestDatabases {
 
     // ---- the base database and the end of the JVM ------------------------------------------------------------------
 
-    /** The pool of the owner account on the base database; the first use sweeps the leftovers of earlier runs. */
-    private HikariDataSource admin() {
+    /**
+     * The pool of the owner account on the base database; the first use sweeps the leftovers of earlier runs. The pool stays owned
+     * by this class (closed by {@link #shutDown}): callers borrow connections from it and never close it.
+     */
+    private DataSource admin() {
         synchronized (lock) {
             if (admin == null) {
                 admin = Pools.open(settings, settings.baseDatabase(), settings.user(), settings.ownerPassword().orElse(null),

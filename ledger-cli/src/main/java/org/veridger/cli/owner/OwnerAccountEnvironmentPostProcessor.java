@@ -3,6 +3,7 @@
 package org.veridger.cli.owner;
 
 import java.util.Set;
+import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import org.springframework.boot.EnvironmentPostProcessor;
 import org.springframework.boot.SpringApplication;
@@ -64,7 +65,7 @@ public class OwnerAccountEnvironmentPostProcessor implements EnvironmentPostProc
     }
 
     @Override
-    public void postProcessEnvironment(ConfigurableEnvironment environment, SpringApplication application) {
+    public void postProcessEnvironment(@NonNull ConfigurableEnvironment environment, @NonNull SpringApplication application) {
         if (!appliesTo(application)) {
             return;
         }

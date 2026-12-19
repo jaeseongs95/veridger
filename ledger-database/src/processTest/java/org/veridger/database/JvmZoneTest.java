@@ -4,6 +4,7 @@ package org.veridger.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -29,7 +30,7 @@ class JvmZoneTest {
     /** What the entry point of a program does first, and then the check of the database layer. */
     public static final class EntryPoint {
 
-        public static void main(String[] arguments) {
+        static void main(String[] arguments) {
             JvmZone.pinUtc();
             UtcSessionCheck.verifyJvmZone();
             System.out.println("UTC");
@@ -39,7 +40,7 @@ class JvmZoneTest {
     /** What an entry point that leaves the zone to the host does (the program as it was). */
     public static final class EntryPointWithoutPin {
 
-        public static void main(String[] arguments) {
+        static void main(String[] arguments) {
             UtcSessionCheck.verifyJvmZone();
             System.out.println("UTC");
         }
@@ -52,7 +53,10 @@ class JvmZoneTest {
         Path java = Path.of(ProcessHandle.current().info().command().orElseThrow());
         Process process = new ProcessBuilder(List.of(java.toString(), "-Duser.timezone=" + zone, "-cp",
                 System.getProperty("java.class.path"), main.getName())).redirectErrorStream(true).start();
-        String output = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
+        String output;
+        try (BufferedReader reader = process.inputReader(StandardCharsets.UTF_8)) {
+            output = reader.lines().collect(Collectors.joining("\n"));
+        }
         assertThat(process.waitFor(60, TimeUnit.SECONDS)).isTrue();
         return new Ran(process.exitValue(), output);
     }

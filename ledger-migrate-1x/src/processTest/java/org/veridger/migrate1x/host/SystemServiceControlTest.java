@@ -158,18 +158,7 @@ class SystemServiceControlTest {
         SystemServiceControl control = new SystemServiceControl();
 
         // 1. Failing InputStream during drain -> recorded in readFailure -> wrapped in SERVICE_COMMAND_FAILED
-        InputStream failingStream = new InputStream() {
-            @Override
-            public int read() throws IOException {
-                throw new IOException("simulated pipe read failure");
-            }
-
-            @Override
-            public int read(byte[] b, int off, int len) throws IOException {
-                throw new IOException("simulated pipe read failure");
-            }
-        };
-        Process failingReadProcess = new StubProcess(failingStream, true, false, new AtomicBoolean());
+        Process failingReadProcess = failingReadProcess();
         assertThatThrownBy(() -> control.execute(() -> failingReadProcess, "systemctl status veridger"))
                 .isInstanceOfSatisfying(FailureException.class, e -> {
                     assertThat(e.code()).isEqualTo(MigrationError.SERVICE_COMMAND_FAILED);
@@ -192,6 +181,22 @@ class SystemServiceControlTest {
             Thread.interrupted();
             releaseDrainer.countDown();
         }
+    }
+
+    /** A process that has exited and whose output fails on every read. */
+    private static Process failingReadProcess() {
+        InputStream failingStream = new InputStream() {
+            @Override
+            public int read() throws IOException {
+                throw new IOException("simulated pipe read failure");
+            }
+
+            @Override
+            public int read(byte[] b, int off, int len) throws IOException {
+                throw new IOException("simulated pipe read failure");
+            }
+        };
+        return new StubProcess(failingStream, true, false, new AtomicBoolean());
     }
 
     private static InputStream blockingStream(CountDownLatch release) {

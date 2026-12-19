@@ -4,6 +4,7 @@ package org.veridger.cli.docs;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -56,7 +57,7 @@ class LinuxRootScriptsPathTest {
         for (String program : List.of("systemctl", "java", "curl", "ssh-keygen", "mktemp")) {
             Path decoy = decoys.resolve(program);
             Files.writeString(decoy, "#!/bin/sh\necho DECOY\n", StandardCharsets.UTF_8);
-            decoy.toFile().setExecutable(true);
+            assertThat(decoy.toFile().setExecutable(true)).isTrue();
         }
         String text = Repository.read(script).replace("\r\n", "\n");
         assertThat(text).as("%s exports TMPDIR", script).contains(END_OF_PRELUDE);
@@ -82,7 +83,10 @@ class LinuxRootScriptsPathTest {
 
         ProcessBuilder builder = new ProcessBuilder("sh", slash(probe)).redirectErrorStream(true);
         Process process = builder.start();
-        String out = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
+        String out;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
+            out = processReader.lines().collect(Collectors.joining("\n"));
+        }
         assertThat(process.waitFor(60, TimeUnit.SECONDS)).as(out).isTrue();
 
         assertThat(process.exitValue()).as(out).isZero();

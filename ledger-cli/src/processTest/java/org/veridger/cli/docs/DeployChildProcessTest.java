@@ -4,6 +4,7 @@ package org.veridger.cli.docs;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -79,7 +80,10 @@ class DeployChildProcessTest {
         ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true);
         ChildEnvironment.remove(builder.environment(), "PSModulePath");
         Process process = builder.start();
-        List<String> output = process.inputReader(StandardCharsets.UTF_8).lines().toList();
+        List<String> output;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
+            output = processReader.lines().toList();
+        }
         assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(String.join("\n", output)).isTrue();
         assertThat(process.exitValue()).as(String.join("\n", output)).isZero();
         return output;

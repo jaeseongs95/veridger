@@ -10,6 +10,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -97,7 +98,8 @@ class LegacySchemaRepositoryTest {
     @DisplayName("RET-004 a role stays when it is the account that runs the command or an account of the 2.0 settings, and is listed with the reason; a role that does not exist is not listed at all")
     void rolesThatMustStayAreListedWithTheReason() {
         try (LegacyLedger legacy = LegacyFixtures.rich()) {
-            String running = (String) legacy.rows("SELECT CURRENT_USER AS account").getFirst().get("account");
+            String running = (String) Objects.requireNonNull(
+                    legacy.rows("SELECT CURRENT_USER AS account").getFirst().get("account"), "CURRENT_USER is never null");
             String application = TestDatabase.shared().settings().appUser();
 
             LegacyInventory inventory = repository(legacy, List.of(running, ABSENT_ROLE)).inventory(Set.of());

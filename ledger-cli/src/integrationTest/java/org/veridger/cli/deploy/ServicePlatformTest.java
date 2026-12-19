@@ -21,18 +21,7 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 class ServicePlatformTest {
 
     /** A platform that does nothing: what a context has when somebody adds a second component for a platform. */
-    private static final class Extra implements ServicePlatform {
-
-        private final Platform platform;
-
-        Extra(Platform platform) {
-            this.platform = platform;
-        }
-
-        @Override
-        public Platform platform() {
-            return platform;
-        }
+    private record Extra(Platform platform) implements ServicePlatform {
 
         @Override
         public Path hostPath(Path root, String path) {

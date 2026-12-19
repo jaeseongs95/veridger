@@ -70,7 +70,7 @@ class AttachmentRaceTest {
         byte[] body = Uploads.body(2 * CHUNK, seed);
         List<byte[]> parts = Uploads.parts(body, CHUNK);
         String id = flow.begin(actor, Uploads.begin(body)).files().getFirst().uploadId();
-        Uploads.send(flow, actor, id, 0, parts.get(0));
+        Uploads.send(flow, actor, id, 0, parts.getFirst());
         return new Upload(actor, id, body, parts);
     }
 
@@ -138,10 +138,10 @@ class AttachmentRaceTest {
             HeldTransaction<Boolean> first = HeldTransaction.start(ctx,
                     () -> uploads.advance(u.id(), 1, stored, 2 * CHUNK, sha, now.plus(Duration.ofMinutes(10)), now));
             first.awaitHeld();
-            Expect.failure(() -> Uploads.send(flow, u.actor(), u.id(), 1, other), ConflictCode.ARTIFACT_CHUNK_CONFLICT);
+            Expect.fails(() -> Uploads.send(flow, u.actor(), u.id(), 1, other), ConflictCode.ARTIFACT_CHUNK_CONFLICT);
             assertThat(first.release()).isTrue();
 
-            Expect.failure(() -> Uploads.send(flow, u.actor(), u.id(), 1, other), ConflictCode.ARTIFACT_CHUNK_CONFLICT);
+            Expect.fails(() -> Uploads.send(flow, u.actor(), u.id(), 1, other), ConflictCode.ARTIFACT_CHUNK_CONFLICT);
             assertAppliedOnce(s, u);
             Finished finished = flow.finish(u.actor(), Uploads.row(ctx, u.id()).attachmentId());
             assertThat(finished.files().getFirst().sha256()).isEqualTo(Uploads.sha(u.body()));
@@ -156,7 +156,7 @@ class AttachmentRaceTest {
             Upload u = started(s, 400L + round);
             byte[] part = u.parts().get(1);
 
-            List<Outcome<Received>> outcomes = Parallel.<Received>all(List.of(() -> Uploads.send(flow, u.actor(), u.id(), 1, part),
+            List<Outcome<Received>> outcomes = Parallel.all(List.of(() -> Uploads.send(flow, u.actor(), u.id(), 1, part),
                     () -> Uploads.send(flow, u.actor(), u.id(), 1, part)));
 
             long successes = outcomes.stream().filter(Outcome::succeeded).count();
@@ -188,7 +188,7 @@ class AttachmentRaceTest {
             byte[] declared = u.parts().get(1);
             byte[] other = Uploads.body(CHUNK, 600L + round);
 
-            List<Outcome<Received>> outcomes = Parallel.<Received>all(List.of(() -> Uploads.send(flow, u.actor(), u.id(), 1, declared),
+            List<Outcome<Received>> outcomes = Parallel.all(List.of(() -> Uploads.send(flow, u.actor(), u.id(), 1, declared),
                     () -> Uploads.send(flow, u.actor(), u.id(), 1, other)));
 
             long successes = outcomes.stream().filter(Outcome::succeeded).count();
@@ -202,22 +202,14 @@ class AttachmentRaceTest {
                 Finished finished = flow.finish(u.actor(), attachmentId);
                 assertThat(finished.files().getFirst().sha256()).as("the declared content won").isEqualTo(Uploads.sha(u.body()));
             } else {
-                Expect.failure(() -> flow.finish(u.actor(), attachmentId), ConflictCode.ARTIFACT_HASH_MISMATCH);
+                Expect.fails(() -> flow.finish(u.actor(), attachmentId), ConflictCode.ARTIFACT_HASH_MISMATCH);
             }
         }
     }
 
     // ------------------------------------------------------------------------------------------------ ATA-033
 
-    private static final class Rekeyed {
-
-        private final String attachmentId;
-        private final AttachmentStorage first;
-
-        Rekeyed(String attachmentId, AttachmentStorage first) {
-            this.attachmentId = attachmentId;
-            this.first = first;
-        }
+    private record Rekeyed(String attachmentId, AttachmentStorage first) {
     }
 
     private static Rekeyed attachment(Scenario s, long seed) {
@@ -238,23 +230,23 @@ class AttachmentRaceTest {
             StorageKey loserKey = s.bean(StorageKeys.class).next();
 
             HeldTransaction<Boolean> winner = HeldTransaction.start(ctx,
-                    () -> maintenance.addRekeyedFile(target.attachmentId, 0, target.first.storageKey(), winnerKey,
+                    () -> maintenance.addRekeyedFile(target.attachmentId(), 0, target.first().storageKey(), winnerKey,
                             keyId, TestOwners.OWNER));
             int holder = winner.awaitHeld();
             Future<Boolean> loser = Parallel.start(
-                    () -> maintenance.addRekeyedFile(target.attachmentId, 0, target.first.storageKey(), loserKey,
+                    () -> maintenance.addRekeyedFile(target.attachmentId(), 0, target.first().storageKey(), loserKey,
                             keyId, TestOwners.OWNER));
             LockWaits.awaitWaitingFor(ctx.jdbc(), holder);
             assertThat(winner.release()).isTrue();
 
             assertThatThrownBy(() -> loser.get(60, TimeUnit.SECONDS)).isInstanceOf(ExecutionException.class)
                     .hasCauseInstanceOf(DuplicateKeyException.class);
-            AttachmentStorage current = Uploads.currentStorage(ctx, target.attachmentId);
+            AttachmentStorage current = Uploads.currentStorage(ctx, target.attachmentId());
             assertThat(current.rev()).isEqualTo(1);
             assertThat(current.storageKey()).as("the current file is the winner's").isEqualTo(winnerKey);
-            assertThat(s.count("SELECT COUNT(*) FROM attachment_storage WHERE attachment_id = ?", target.attachmentId)).isEqualTo(2);
+            assertThat(s.count("SELECT COUNT(*) FROM attachment_storage WHERE attachment_id = ?", target.attachmentId())).isEqualTo(2);
             assertThat(s.count("SELECT COUNT(*) FROM owner_audit WHERE operation = 'ATTACHMENT_REKEY' AND subject = ?",
-                    target.attachmentId)).as("the failed rekey left no audit row").isEqualTo(1);
+                    target.attachmentId())).as("the failed rekey left no audit row").isEqualTo(1);
         }
     }
 
@@ -269,10 +261,10 @@ class AttachmentRaceTest {
             StorageKey firstKey = s.bean(StorageKeys.class).next();
             StorageKey secondKey = s.bean(StorageKeys.class).next();
 
-            List<Outcome<Boolean>> outcomes = Parallel.<Boolean>all(List.of(
-                    () -> maintenance.addRekeyedFile(target.attachmentId, 0, target.first.storageKey(), firstKey,
+            List<Outcome<Boolean>> outcomes = Parallel.all(List.of(
+                    () -> maintenance.addRekeyedFile(target.attachmentId(), 0, target.first().storageKey(), firstKey,
                             keyId, TestOwners.OWNER),
-                    () -> maintenance.addRekeyedFile(target.attachmentId, 0, target.first.storageKey(), secondKey,
+                    () -> maintenance.addRekeyedFile(target.attachmentId(), 0, target.first().storageKey(), secondKey,
                             keyId, TestOwners.OWNER)));
 
             long winners = outcomes.stream().filter(outcome -> outcome.succeeded() && Boolean.TRUE.equals(outcome.value())).count();
@@ -285,10 +277,10 @@ class AttachmentRaceTest {
                 }
             }
             StorageKey winner = Boolean.TRUE.equals(outcomes.getFirst().value()) ? firstKey : secondKey;
-            assertThat(Uploads.currentStorage(ctx, target.attachmentId).storageKey()).isEqualTo(winner);
-            assertThat(s.count("SELECT COUNT(*) FROM attachment_storage WHERE attachment_id = ?", target.attachmentId)).isEqualTo(2);
+            assertThat(Uploads.currentStorage(ctx, target.attachmentId()).storageKey()).isEqualTo(winner);
+            assertThat(s.count("SELECT COUNT(*) FROM attachment_storage WHERE attachment_id = ?", target.attachmentId())).isEqualTo(2);
             assertThat(s.count("SELECT COUNT(*) FROM owner_audit WHERE operation = 'ATTACHMENT_REKEY' AND subject = ?",
-                    target.attachmentId)).isEqualTo(1);
+                    target.attachmentId())).isEqualTo(1);
         }
     }
 
@@ -370,16 +362,7 @@ class AttachmentRaceTest {
         long existingOpen = uploads.declaredOpenBytes();
         long remaining = stagingBudget - existingOpen;
         long targetBundleBytes = (remaining / 2L) + 1L;
-        List<BeginFile> bundleFiles = new java.util.ArrayList<>();
-        String sha = "a".repeat(64);
-        long left = targetBundleBytes;
-        int fileIdx = 0;
-        while (left > 0) {
-            long size = Math.min(maxFile, left);
-            bundleFiles.add(new BeginFile("part-" + fileIdx + ".bin", "application/octet-stream", size, sha));
-            left -= size;
-            fileIdx++;
-        }
+        List<BeginFile> bundleFiles = filesOf(targetBundleBytes, maxFile);
         String ownerA = s.actorWith("issue");
         String ownerB = s.actorWith("issue");
         Begin beginA = new Begin("begin-stage-a-" + Scenario.uuid(), List.copyOf(bundleFiles), null);
@@ -401,5 +384,20 @@ class AttachmentRaceTest {
                 }
             }
         }
+    }
+
+    /** Files that declare {@code total} bytes together, none larger than {@code maxFile}. */
+    private static List<BeginFile> filesOf(long total, long maxFile) {
+        List<BeginFile> files = new java.util.ArrayList<>();
+        String sha = "a".repeat(64);
+        long left = total;
+        int fileIdx = 0;
+        while (left > 0) {
+            long size = Math.min(maxFile, left);
+            files.add(new BeginFile("part-" + fileIdx + ".bin", "application/octet-stream", size, sha));
+            left -= size;
+            fileIdx++;
+        }
+        return files;
     }
 }

@@ -144,7 +144,7 @@ class TestCaseV17Test {
         assertThat(auto.id()).isEqualTo(s.code() + "-TC-UNIT-0001");
         assertThat(auto.milestoneIds()).isEmpty();
 
-        Expect.failure(() -> sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
+        Expect.fails(() -> sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
                 Scenario.uuid(), s.projectId(), null, null, "UNIT",
                 "Duplicate ref", "Should fail", null, null, null, null, "auth::tokenRefresh", "junit",
                 null, null, null, null, null, Scenario.REASON)), ConflictCode.DUPLICATE_KEY);
@@ -161,7 +161,7 @@ class TestCaseV17Test {
                 null, null, null, null, null, null, null, null, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(missingVer).reason()).isEqualTo(ValidationReason.REQUIRED);
 
-        Expect.failure(() -> sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
+        Expect.fails(() -> sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
                 Scenario.uuid(), s.projectId(), manual.id(), 99L, null, "New title", null, null, null, null,
                 null, null, null, null, null, null, null, null, Scenario.REASON)), ConflictCode.VERSION_CONFLICT);
 
@@ -170,7 +170,7 @@ class TestCaseV17Test {
                 null, null, null, null, null, null, null, null, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(immutableKind).reason()).isEqualTo(ValidationReason.NOT_AN_EDITABLE_FIELD_OF);
 
-        Expect.failure(() -> sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
+        Expect.fails(() -> sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
                 Scenario.uuid(), s.projectId(), manual.id(), 0L, null, "   ", null, null, null, null,
                 null, null, null, null, null, null, null, null, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
 
@@ -248,7 +248,7 @@ class TestCaseV17Test {
         assertThat(linkedInBatch.removed()).isFalse();
 
         // Duplicate link is refused with NOTHING_CHANGES
-        Expect.failure(() -> links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "test_case_milestone",
+        Expect.fails(() -> links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "test_case_milestone",
                 existing.id(), ms2Id, Scenario.REASON, false)), TransitionCode.NOTHING_CHANGES);
 
         // Verify case detail lists both milestones
@@ -780,29 +780,29 @@ class TestCaseV17Test {
                 null, "rn::blankTags", "junit", "src/BlankTagsTest.java", Arrays.asList(" ", "", null), null,
                 null, null, Scenario.REASON));
         assertThat(caseRepo.findCase(s.projectId(), blankTags.id()).orElseThrow().tags()).isNull();
-        Expect.failure(() -> sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
+        Expect.fails(() -> sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
                 Scenario.uuid(), s.projectId(), blankTags.id(), blankTags.version(), null, null, null, null, null,
                 null, null, "rn::retired_updated_ref", null, null, null, null, null, null, Scenario.REASON)),
                 ConflictCode.DUPLICATE_KEY);
 
         // 9. ConsoleTestCaseOperation link boundary guards: NOTHING_CHANGES, RETIRED case, and CLOSED milestone
-        Expect.failure(() -> console.changeCaseMilestone(TestOwners.OWNER, blankTags.id(), ms1Id, true),
+        Expect.fails(() -> console.changeCaseMilestone(TestOwners.OWNER, blankTags.id(), ms1Id, true),
                 TransitionCode.NOTHING_CHANGES);
         console.changeCaseMilestone(TestOwners.OWNER, blankTags.id(), ms1Id, false);
-        Expect.failure(() -> console.changeCaseMilestone(TestOwners.OWNER, blankTags.id(), ms1Id, false),
+        Expect.fails(() -> console.changeCaseMilestone(TestOwners.OWNER, blankTags.id(), ms1Id, false),
                 TransitionCode.NOTHING_CHANGES);
         TestCaseRepository.Case btStored = caseRepo.findCase(s.projectId(), blankTags.id()).orElseThrow();
         console.editCase(TestOwners.OWNER, new EditCaseCommand(s.projectId(), btStored.id(), btStored.version(),
                 btStored.title(), btStored.purpose(), null, null, null, null, btStored.testRef(), btStored.framework(),
                 btStored.sourcePath(), btStored.tags(), "RETIRED", "Retire for link check"));
-        Expect.failure(() -> console.changeCaseMilestone(TestOwners.OWNER, blankTags.id(), ms2Id, false),
+        Expect.fails(() -> console.changeCaseMilestone(TestOwners.OWNER, blankTags.id(), ms2Id, false),
                 ValidationCode.VALIDATION_FAILED);
 
         s.bean(MilestoneService.class).add(s.projectId(), "16.9.0", null);
         String closedMsId = milestoneId(s, "16.9.0");
         s.bean(MilestoneService.class).changeStatus(s.projectId(), closedMsId,
                 org.veridger.domain.rule.MilestoneStatus.CLOSED, true, TestOwners.OWNER);
-        Expect.failure(() -> console.changeCaseMilestone(TestOwners.OWNER, failing.id(), closedMsId, false),
+        Expect.fails(() -> console.changeCaseMilestone(TestOwners.OWNER, failing.id(), closedMsId, false),
                 TransitionCode.MILESTONE_NOT_ACTIVE);
 
         // 10. TestMilestones activeMilestones / activeMilestonesByIds validation and filtering
@@ -812,9 +812,9 @@ class TestCaseV17Test {
         assertThat(tm.activeMilestonesByIds(s.projectId(),
                 Arrays.asList(null, " ", ms1Id, ms1Id, closedMsId, "missing-id")))
                 .extracting(TestMilestones.Milestone::id).containsExactly(ms1Id);
-        Expect.failure(() -> tm.activeMilestones(s.projectId(), null, null, List.of(" "), null),
+        Expect.fails(() -> tm.activeMilestones(s.projectId(), null, null, List.of(" "), null),
                 ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> tm.activeMilestones(s.projectId(), null, null, null, List.of(" ")),
+        Expect.fails(() -> tm.activeMilestones(s.projectId(), null, null, null, List.of(" ")),
                 ValidationCode.VALIDATION_FAILED);
 
         // 11. TestSyncOperation: rename from unknown ref & self-rename are no-ops; full metadata merge updates optional QA fields
@@ -852,7 +852,7 @@ class TestCaseV17Test {
                 null, null, null, "P1", "v1707::alpha", "junit", "src/AlphaTest.java", List.of("core"),
                 null, List.of(ms1Id), null, Scenario.REASON));
         long histBeforeNoOp = s.count("SELECT COUNT(*) FROM history WHERE project_id = ?", s.projectId());
-        Expect.failure(() -> sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
+        Expect.fails(() -> sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
                 Scenario.uuid(), s.projectId(), c1.id(), c1.version(), null, "Alpha case", "Alpha purpose",
                 null, null, null, "P1", "v1707::alpha", "junit", "src/AlphaTest.java", List.of("core"),
                 "ACTIVE", null, null, Scenario.REASON)), TransitionCode.NOTHING_CHANGES);
@@ -963,18 +963,18 @@ class TestCaseV17Test {
                 Scenario.REASON));
         msSvc.changeStatus(s.projectId(), ms2Id, org.veridger.domain.rule.MilestoneStatus.CLOSED, true, TestOwners.OWNER);
 
-        Expect.failure(() -> s.bean(LinkService.class).link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(),
+        Expect.fails(() -> s.bean(LinkService.class).link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(),
                 "test_case_milestone", closedCase.id(), ms2Id, Scenario.REASON, true)),
                 TransitionCode.MILESTONE_NOT_ACTIVE);
-        Expect.failure(() -> sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
+        Expect.fails(() -> sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
                 Scenario.uuid(), s.projectId(), closedCase.id(), closedCase.version(), null, null, null, null, null,
                 null, null, null, null, null, null, "RETIRED", null, null, Scenario.REASON)),
                 TransitionCode.MILESTONE_NOT_ACTIVE);
-        Expect.failure(() -> sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
+        Expect.fails(() -> sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
                 Scenario.uuid(), s.projectId(), closedCase.id(), closedCase.version(), null, null, null, null, null,
                 null, null, "v1707::closedMsTampered", null, null, null, null, null, null, Scenario.REASON)),
                 TransitionCode.MILESTONE_NOT_ACTIVE);
-        Expect.failure(() -> sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
+        Expect.fails(() -> sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
                 Scenario.uuid(), s.projectId(), closedCase.id(), closedCase.version(), null, null, null, null, null,
                 null, null, null, null, null, List.of("other-tag"), null, null, null, Scenario.REASON)),
                 TransitionCode.MILESTONE_NOT_ACTIVE);
@@ -1009,14 +1009,14 @@ class TestCaseV17Test {
         assertThat(atCap.totalCases()).isEqualTo(1);
 
         // Rename guards: from == to and from still present in cases are rejected
-        Expect.failure(() -> sync.sync(Scenario.AUTHOR, new TestSyncCommand(Scenario.uuid(),
+        Expect.fails(() -> sync.sync(Scenario.AUTHOR, new TestSyncCommand(Scenario.uuid(),
                 s.projectId(), null, MS1, null, null, false,
                 List.of(new CaseInput("UNIT", "cap::c1", "Cap case", "Same ref",
                         null, null, null, null, null, null, null, false)),
                 List.of(new RenameInput("cap::c1", "cap::c1")), null, Scenario.REASON)),
                 ValidationCode.VALIDATION_FAILED);
 
-        Expect.failure(() -> sync.sync(Scenario.AUTHOR, new TestSyncCommand(Scenario.uuid(),
+        Expect.fails(() -> sync.sync(Scenario.AUTHOR, new TestSyncCommand(Scenario.uuid(),
                 s.projectId(), null, MS1, null, null, false,
                 List.of(
                         new CaseInput("UNIT", "cap::c1", "Cap case", "Still present",
@@ -1031,7 +1031,7 @@ class TestCaseV17Test {
         sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(saveOpKey, s.projectId(), null, null, "UNIT",
                 "Receipt test", "Verify comma-safe receipt digest", null, null, null, null, null, null, null, null,
                 null, null, List.of("a,b"), Scenario.REASON));
-        Expect.failure(() -> sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(saveOpKey, s.projectId(), null, null,
+        Expect.fails(() -> sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(saveOpKey, s.projectId(), null, null,
                 "UNIT", "Receipt test", "Verify comma-safe receipt digest", null, null, null, null, null, null, null,
                 null, null, null, List.of("a", "b"), Scenario.REASON)), ConflictCode.OPERATION_CONFLICT);
 
@@ -1040,7 +1040,7 @@ class TestCaseV17Test {
                 false, List.of(new CaseInput("UNIT", "cap::rcpt", "Receipt sync", "Comma-safe sync receipt",
                         null, null, null, null, null, null, null, false)),
                 List.of(), null, Scenario.REASON));
-        Expect.failure(() -> sync.sync(Scenario.AUTHOR, new TestSyncCommand(syncOpKey, s.projectId(), null, null, null,
+        Expect.fails(() -> sync.sync(Scenario.AUTHOR, new TestSyncCommand(syncOpKey, s.projectId(), null, null, null,
                 List.of("a", "b"), false,
                 List.of(new CaseInput("UNIT", "cap::rcpt", "Receipt sync", "Comma-safe sync receipt",
                         null, null, null, null, null, null, null, false)),

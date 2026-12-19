@@ -360,9 +360,11 @@ public class CiTestsController {
     }
 
     private IngestResponse toIngestResponse(CiCaller caller, String projectId, String milestoneId, String runId,
-            WriteResult.TestResultsResult.Upload file) {
+            WriteResult.TestResultsResult.Upload staged) {
+        // a command with an upload always answers its file (a new staged file, or the one of the same upload sent again)
+        WriteResult.TestResultsResult.Upload file = Objects.requireNonNull(staged, "the staged upload");
         TestIngestTickets issuer = tickets.getIfAvailable();
-        boolean open = issuer != null && file != null && Objects.equals(file.state(), TestIngestState.STAGED.name())
+        boolean open = issuer != null && Objects.equals(file.state(), TestIngestState.STAGED.name())
                 && file.stagedUntil() != null && file.stagedUntil().isAfter(clock.instant());
         String ticketVal = null;
         Instant expiresAt = null;

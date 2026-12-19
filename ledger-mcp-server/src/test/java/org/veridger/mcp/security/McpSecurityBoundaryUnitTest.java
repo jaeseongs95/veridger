@@ -10,10 +10,12 @@ import static org.mockito.Mockito.when;
 import jakarta.servlet.ReadListener;
 import jakarta.servlet.ServletInputStream;
 import jakarta.servlet.http.HttpServletRequest;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -24,6 +26,7 @@ import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.context.support.MessageSourceAccessor;
 import org.springframework.context.support.StaticMessageSource;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
@@ -37,7 +40,10 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.server.resource.authentication.BearerTokenAuthenticationToken;
 import org.springframework.security.web.access.intercept.RequestAuthorizationContext;
 import org.springframework.util.unit.DataSize;
+import org.springframework.web.ErrorResponseException;
+import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.HandlerExceptionResolver;
@@ -170,6 +176,48 @@ class McpSecurityBoundaryUnitTest {
                 .isInstanceOf(NullPointerException.class).hasMessage("errors");
         assertThatThrownBy(() -> new RequestSizeFilter(props, resolver, null))
                 .isInstanceOf(NullPointerException.class).hasMessage("uploadPolicy");
+    }
+
+    @Test
+    @DisplayName("McpHttpExceptionAdvice keeps Allow, Accept and Accept-Patch of a standard error and forwards no other header of it")
+    void mcpHttpExceptionAdviceForwardsOnlyTheHeadersOfAProblem() throws Exception {
+        McpHttpExceptionAdvice advice = new McpHttpExceptionAdvice(
+                new MessageSourceAccessor(new StaticMessageSource(), Locale.ENGLISH), UUID::randomUUID);
+        ServletWebRequest webRequest = new ServletWebRequest(new MockHttpServletRequest("POST", "/mcp"));
+
+        ResponseEntity<Object> methodNotAllowed = advice.handleException(
+                new HttpRequestMethodNotSupportedException("DELETE", List.of("GET", "POST")), webRequest);
+        assertThat(methodNotAllowed).isNotNull();
+        assertThat(methodNotAllowed.getStatusCode()).isEqualTo(HttpStatus.METHOD_NOT_ALLOWED);
+        assertThat(methodNotAllowed.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
+        assertThat(methodNotAllowed.getHeaders().getAllow()).containsExactly(HttpMethod.GET, HttpMethod.POST);
+
+        ResponseEntity<Object> unsupported = advice.handleException(new HttpMediaTypeNotSupportedException(
+                MediaType.TEXT_PLAIN, List.of(MediaType.APPLICATION_JSON), HttpMethod.PATCH), webRequest);
+        assertThat(unsupported).isNotNull();
+        assertThat(unsupported.getStatusCode()).isEqualTo(HttpStatus.UNSUPPORTED_MEDIA_TYPE);
+        assertThat(unsupported.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
+        assertThat(unsupported.getHeaders().getAccept()).containsExactly(MediaType.APPLICATION_JSON);
+        assertThat(unsupported.getHeaders().getAcceptPatch()).containsExactly(MediaType.APPLICATION_JSON);
+
+        ResponseEntity<Object> notAcceptable = advice.handleException(
+                new HttpMediaTypeNotAcceptableException(List.of(MediaType.APPLICATION_JSON)), webRequest);
+        assertThat(notAcceptable).isNotNull();
+        assertThat(notAcceptable.getStatusCode()).isEqualTo(HttpStatus.NOT_ACCEPTABLE);
+        assertThat(notAcceptable.getHeaders().getAccept()).containsExactly(MediaType.APPLICATION_JSON);
+
+        ErrorResponseException withOtherHeaders = new ErrorResponseException(HttpStatus.BAD_REQUEST);
+        withOtherHeaders.getHeaders().setLocation(URI.create("https://elsewhere.example/next"));
+        withOtherHeaders.getHeaders().set("X-Other", "value");
+        withOtherHeaders.getHeaders().setAllow(Set.of(HttpMethod.GET));
+        ResponseEntity<Object> otherHeaders = advice.handleException(withOtherHeaders, webRequest);
+        assertThat(otherHeaders).isNotNull();
+        assertThat(otherHeaders.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(otherHeaders.getBody()).isInstanceOf(ProblemDetail.class);
+        assertThat(otherHeaders.getHeaders().headerNames())
+                .containsExactlyInAnyOrder(HttpHeaders.CONTENT_TYPE, HttpHeaders.ALLOW);
+        assertThat(otherHeaders.getHeaders().getLocation()).isNull();
+        assertThat(otherHeaders.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
     }
 
     @Test

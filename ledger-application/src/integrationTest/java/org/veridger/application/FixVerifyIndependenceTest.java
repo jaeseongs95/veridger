@@ -59,7 +59,7 @@ class FixVerifyIndependenceTest {
         SaveResult issue = s.newIssue("own fix " + result);
         record(s, Scenario.AUTHOR, deliverable(issue.id(), 'a', "chk-1", result));
 
-        Expect.failure(() -> verify(s, Scenario.AUTHOR, issue.id(), 2), TransitionCode.SAME_SESSION);
+        Expect.fails(() -> verify(s, Scenario.AUTHOR, issue.id(), 2), TransitionCode.SAME_SESSION);
         assertThat(s.issue(issue.id()).status()).as("the refused verification changed nothing").isEqualTo(IssueStatus.RESOLVED);
 
         verify(s, Scenario.REVIEWER, issue.id(), 2);

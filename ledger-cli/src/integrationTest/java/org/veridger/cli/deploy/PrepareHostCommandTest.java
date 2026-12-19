@@ -67,7 +67,7 @@ class PrepareHostCommandTest {
         }
         Files.createDirectories(jars);
         for (String jar : List.of(DeployLayout.CLI_JAR, DeployLayout.MCP_JAR, DeployLayout.ADMIN_JAR, "driver.jar", "WinSW.exe")) {
-            Files.write(jars.resolve(jar), ("content of " + jar).getBytes(StandardCharsets.UTF_8));
+            Files.writeString(jars.resolve(jar), "content of " + jar, StandardCharsets.UTF_8);
         }
         return jars;
     }
@@ -299,8 +299,8 @@ class PrepareHostCommandTest {
 
     /** Whether this process may change what only an administrator may: it can list the configuration of the system. */
     private static boolean elevated() {
-        try (DirectoryStream<Path> configuration = Files.newDirectoryStream(Path.of("C:/Windows/System32/config"))) {
-            return configuration != null;
+        try (DirectoryStream<Path> _ = Files.newDirectoryStream(Path.of("C:/Windows/System32/config"))) {
+            return true;
         } catch (IOException e) {
             return false;
         }

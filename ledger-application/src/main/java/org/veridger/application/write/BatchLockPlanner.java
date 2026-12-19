@@ -26,6 +26,7 @@ import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.model.CodeCatalog;
+import org.veridger.domain.model.Criterion;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.rule.CodeDirection;
 import org.veridger.domain.rule.CodeGroup;
@@ -496,7 +497,7 @@ class BatchLockPlanner {
         }
         CriterionId.parse(raw).ifPresent(id -> {
             Optional<ProjectId> foundProject = discoveredCriteria.computeIfAbsent(id,
-                    key -> rows.findCriterion(key).map(row -> row.projectId()));
+                    key -> rows.findCriterion(key).map(Criterion::projectId));
             foundProject.ifPresent(project -> {
                 criterionIds.add(id);
                 if (pinProject) {
@@ -608,7 +609,7 @@ class BatchLockPlanner {
                 case SPEC -> specProjects.put(s.id(), dest);
                 case TASK -> taskProjects.put(s.id(), dest);
                 case CRITERION -> criterionProjects.put(s.id(), dest);
-                case ISSUE, DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK,
+                case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK,
                         ISSUE_CASE, MILESTONE, ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN,
                         TEST_SCOPE, RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK -> {
                 }

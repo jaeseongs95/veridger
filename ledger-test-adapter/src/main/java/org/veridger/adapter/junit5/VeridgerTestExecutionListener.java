@@ -6,7 +6,6 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -16,6 +15,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
+import org.jspecify.annotations.NonNull;
 import org.junit.platform.engine.TestExecutionResult;
 import org.junit.platform.engine.support.descriptor.MethodSource;
 import org.junit.platform.launcher.TestExecutionListener;
@@ -75,7 +75,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
             toolName = tool == null ? DEFAULT_TOOL_NAME : tool;
             String ver = blankToNull(toolVersion);
             toolVersion = ver == null ? ManifestFormat.DEFAULT_TOOL_VERSION : ver;
-            sourceRoots = sourceRoots == null ? List.of() : Collections.unmodifiableList(new ArrayList<>(sourceRoots));
+            sourceRoots = sourceRoots == null ? List.of() : List.copyOf(sourceRoots);
         }
 
         public static Config fromEnvironment() {
@@ -151,7 +151,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     }
 
     @Override
-    public void testPlanExecutionStarted(TestPlan testPlan) {
+    public void testPlanExecutionStarted(@NonNull TestPlan testPlan) {
         synchronized (lock) {
             String rawManifest = fixedConfig != null
                     ? fixedConfig.manifestOut()
@@ -228,7 +228,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     }
 
     @Override
-    public void dynamicTestRegistered(TestIdentifier testIdentifier) {
+    public void dynamicTestRegistered(@NonNull TestIdentifier testIdentifier) {
         synchronized (lock) {
             if (activeConfig == null || fatalError != null) {
                 return;
@@ -245,7 +245,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     }
 
     @Override
-    public void executionStarted(TestIdentifier testIdentifier) {
+    public void executionStarted(@NonNull TestIdentifier testIdentifier) {
         if (activeConfig == null || fatalError != null) {
             return;
         }
@@ -255,7 +255,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     }
 
     @Override
-    public void executionSkipped(TestIdentifier testIdentifier, String reason) {
+    public void executionSkipped(@NonNull TestIdentifier testIdentifier, @NonNull String reason) {
         synchronized (lock) {
             if (activeConfig == null || fatalError != null) {
                 return;
@@ -292,7 +292,8 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     }
 
     @Override
-    public void executionFinished(TestIdentifier testIdentifier, TestExecutionResult testExecutionResult) {
+    public void executionFinished(@NonNull TestIdentifier testIdentifier,
+            @NonNull TestExecutionResult testExecutionResult) {
         Long durationMs = elapsedMillis(testIdentifier);
         synchronized (lock) {
             if (activeConfig == null || fatalError != null) {
@@ -368,7 +369,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     }
 
     @Override
-    public void testPlanExecutionFinished(TestPlan testPlan) {
+    public void testPlanExecutionFinished(@NonNull TestPlan testPlan) {
         Config configToWrite;
         RuntimeException recordedFatal;
         String failedManifestOut;

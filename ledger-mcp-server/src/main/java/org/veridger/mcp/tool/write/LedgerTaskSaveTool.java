@@ -40,8 +40,8 @@ public class LedgerTaskSaveTool implements ToolAdapter {
             @McpToolParam(description = "param.save_milestone_id", required = false) String milestone_id,
             @McpToolParam(description = "param.task_save_id", required = false) String id,
             @McpToolParam(description = "param.save_expected_version", required = false) Long expected_version,
-            @McpToolParam(description = "param.reason", required = true) String reason,
-            @McpToolParam(description = "param.operation_key", required = true) String operationKey,
+            @McpToolParam(description = "param.reason") String reason,
+            @McpToolParam(description = "param.operation_key") String operationKey,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return WriteOutputs.saved(save.save(_hostAttestation,
                 new SaveCommand(operationKey, HistoryEntity.TASK.token(), id, expected_version,

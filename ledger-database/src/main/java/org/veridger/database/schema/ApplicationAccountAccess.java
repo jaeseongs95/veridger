@@ -55,7 +55,7 @@ public final class ApplicationAccountAccess {
             verifier.verify();
             return true;
         } catch (InfrastructureException | DataAccessException cannot) {
-            LOG.warn("the application account {} cannot use the ledger schema: {}", account, cannot.toString(), cannot);
+            LOG.warn("the application account {} cannot use the ledger schema: {}", account, cannot, cannot);
             return false;
         }
     }

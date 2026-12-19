@@ -2,6 +2,7 @@
 
 package org.veridger.database.driver;
 
+import com.zaxxer.hikari.HikariDataSource;
 import javax.sql.DataSource;
 import org.veridger.database.schema.SchemaProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -39,7 +40,7 @@ public class LedgerDataSourceConfiguration {
      */
     @Bean(destroyMethod = "close")
     @Primary
-    DataSource dataSource(RegisteredDriver registeredDriver, LedgerJdbcProperties properties,
+    HikariDataSource dataSource(RegisteredDriver registeredDriver, LedgerJdbcProperties properties,
             SchemaProperties schema) {
         return DriverDataSources.create(registeredDriver, properties, schema.name());
     }

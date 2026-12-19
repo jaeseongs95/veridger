@@ -125,9 +125,9 @@ public class SearchQueryRepository {
                     List.of("title", "context_text", "decision_text", "alternatives", "consequences"), filter, hasAfter,
                     milestoneId));
         }
-        StringBuilder sql = new StringBuilder("SELECT kind, id, project_id, title, state, created_at FROM (")
-                .append(String.join(" UNION ALL ", selects)).append(") hits ORDER BY created_at DESC, id DESC, kind DESC");
-        String limitedSql = sqlBuilder.applyLimit(sql.toString(), ":row_count");
+        String sql = "SELECT kind, id, project_id, title, state, created_at FROM (" + String.join(" UNION ALL ", selects)
+                + ") hits ORDER BY created_at DESC, id DESC, kind DESC";
+        String limitedSql = sqlBuilder.applyLimit(sql, ":row_count");
         if (ProjectScope.spansAllowed(filter.project(), filter.allowedProjects())) {
             return InLists.firstRows(ProjectScope.chunks(filter.allowedProjects(), ProjectId::value,
                     Math.max(1, selects.size())),
@@ -154,12 +154,10 @@ public class SearchQueryRepository {
     }
 
     private List<Hit> fetchCriteria(Filter filter, int limit, Position criterionAfter, String milestoneId) {
-        StringBuilder sql = new StringBuilder(select(HistoryEntity.CRITERION, "criterion_text", "state", null,
-                "milestone_criterion",
+        String sql = select(HistoryEntity.CRITERION, "criterion_text", "state", null, "milestone_criterion",
                 List.of("criterion_text", "code", "goal_label", CriterionQueryRepository.MILESTONE_NAME),
-                filter, criterionAfter != null, milestoneId));
-        sql.append(" ORDER BY id DESC");
-        String limitedSql = sqlBuilder.applyLimit(sql.toString(), ":row_count");
+                filter, criterionAfter != null, milestoneId) + " ORDER BY id DESC";
+        String limitedSql = sqlBuilder.applyLimit(sql, ":row_count");
         if (ProjectScope.spansAllowed(filter.project(), filter.allowedProjects())) {
             return InLists.firstRows(ProjectScope.chunks(filter.allowedProjects(), ProjectId::value, 1),
                     chunk -> runCriteria(limitedSql, filter, limit, criterionAfter, milestoneId, chunk), CRITERION_ORDER,

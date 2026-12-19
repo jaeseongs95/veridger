@@ -26,7 +26,7 @@ public class LedgerIssueTool implements ToolAdapter {
 
     @McpTool(name = "ledger_issue", description = "tool.ledger_issue", generateOutputSchema = true)
     public ReadOutputs.Issue issue(
-            @McpToolParam(description = "param.issue_id", required = true) String id,
+            @McpToolParam(description = "param.issue_id") String id,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return ReadOutputs.issue(reads.issue(_hostAttestation, id));
     }

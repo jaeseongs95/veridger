@@ -434,8 +434,9 @@ public final class HostDatabaseUpdate {
             Path temporary = temp.path();
             try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
                 ByteBuffer buffer = ByteBuffer.wrap(keyBytes);
-                while (buffer.hasRemaining()) {
-                    channel.write(buffer);
+                long unwritten = buffer.remaining();
+                while (unwritten > 0) {
+                    unwritten -= channel.write(buffer);
                 }
                 channel.force(true);
             }
@@ -461,8 +462,9 @@ public final class HostDatabaseUpdate {
             byte[] encoded = content.getBytes(StandardCharsets.UTF_8);
             try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
                 ByteBuffer buffer = ByteBuffer.wrap(encoded);
-                while (buffer.hasRemaining()) {
-                    channel.write(buffer);
+                long unwritten = buffer.remaining();
+                while (unwritten > 0) {
+                    unwritten -= channel.write(buffer);
                 }
                 channel.force(true);
             }

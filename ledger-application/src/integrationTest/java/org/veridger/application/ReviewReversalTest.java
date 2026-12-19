@@ -153,7 +153,7 @@ class ReviewReversalTest {
         returned(s, reviewer, kind, record.id());
         s.grant(Scenario.AUTHOR, s.projectId(), "verify");
 
-        Expect.failure(() -> review(s, Scenario.AUTHOR, kind, record.id(), 3, "VERIFIED", EVIDENCE),
+        Expect.fails(() -> review(s, Scenario.AUTHOR, kind, record.id(), 3, "VERIFIED", EVIDENCE),
                 TransitionCode.SAME_SESSION);
         assertThat(state(s, kind, record.id())).isEqualTo(working(kind));
     }
@@ -166,9 +166,9 @@ class ReviewReversalTest {
         String reviewer = s.actorWith("verify");
         returned(s, reviewer, kind, record.id());
 
-        Expect.failure(() -> review(s, reviewer, kind, record.id(), 3, "VERIFIED", null),
+        Expect.fails(() -> review(s, reviewer, kind, record.id(), 3, "VERIFIED", null),
                 TransitionCode.EVIDENCE_REQUIRED);
-        Expect.failure(() -> review(s, reviewer, kind, record.id(), 3, reported(kind), null),
+        Expect.fails(() -> review(s, reviewer, kind, record.id(), 3, reported(kind), null),
                 TransitionCode.EVIDENCE_REQUIRED);
         assertThat(state(s, kind, record.id())).isEqualTo(working(kind));
     }
@@ -182,10 +182,10 @@ class ReviewReversalTest {
         returned(s, reviewer, kind, record.id());
         workerEdits(s, kind, record.id(), 3);
 
-        Expect.failure(() -> review(s, reviewer, kind, record.id(), 4, "VERIFIED", EVIDENCE),
+        Expect.fails(() -> review(s, reviewer, kind, record.id(), 4, "VERIFIED", EVIDENCE),
                 TransitionCode.TRANSITION_INVALID);
         // restoring the reported state is no reviewer's right any more: it needs the update permission of the record
-        Expect.failure(() -> review(s, reviewer, kind, record.id(), 4, reported(kind), EVIDENCE),
+        Expect.fails(() -> review(s, reviewer, kind, record.id(), 4, reported(kind), EVIDENCE),
                 TrustCode.SESSION_NOT_GRANTED);
         assertThat(state(s, kind, record.id())).isEqualTo(working(kind));
     }
@@ -200,7 +200,7 @@ class ReviewReversalTest {
                 new RecordDeliverableCommand(Scenario.uuid(), "issue", first.id(), "code_change", Scenario.ref('b'),
                         Scenario.REASON, "repo/e2e", "more", null, null, null, Boolean.FALSE, null)));
         assertThat(state(s, HistoryEntity.ISSUE, first.id())).isEqualTo("OPEN");
-        Expect.failure(() -> review(s, reviewer, HistoryEntity.ISSUE, first.id(), 4, "VERIFIED", EVIDENCE),
+        Expect.fails(() -> review(s, reviewer, HistoryEntity.ISSUE, first.id(), 4, "VERIFIED", EVIDENCE),
                 TransitionCode.TRANSITION_INVALID);
 
         SaveResult second = s.resolvedIssue("case");
@@ -208,7 +208,7 @@ class ReviewReversalTest {
         s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR,
                 s.withEvidence(Scenario.AUTHOR, new RecordCaseCommand(Scenario.uuid(),
                         second.id(), "seen again", Scenario.REASON, null, null, null, null)));
-        Expect.failure(() -> review(s, reviewer, HistoryEntity.ISSUE, second.id(), 3, "VERIFIED", EVIDENCE),
+        Expect.fails(() -> review(s, reviewer, HistoryEntity.ISSUE, second.id(), 3, "VERIFIED", EVIDENCE),
                 TransitionCode.TRANSITION_INVALID);
     }
 
@@ -222,12 +222,12 @@ class ReviewReversalTest {
             default -> s.newTask("fresh");
         };
         String reviewer = s.actorWith("verify");
-        Expect.failure(() -> review(s, reviewer, kind, record.id(), 1, "VERIFIED", EVIDENCE),
+        Expect.fails(() -> review(s, reviewer, kind, record.id(), 1, "VERIFIED", EVIDENCE),
                 TransitionCode.TRANSITION_INVALID);
         if (kind != HistoryEntity.ISSUE) {
             s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR,
                     s.move(kind.token(), record.id(), 1, "ACTIVE", null)));
-            Expect.failure(() -> review(s, reviewer, kind, record.id(), 2, "VERIFIED", EVIDENCE),
+            Expect.fails(() -> review(s, reviewer, kind, record.id(), 2, "VERIFIED", EVIDENCE),
                     TransitionCode.TRANSITION_INVALID);
         }
     }
@@ -240,9 +240,9 @@ class ReviewReversalTest {
         String reviewer = s.actorWith("verify");
         returned(s, reviewer, kind, record.id());
 
-        Expect.failure(() -> s.bean(TransitionService.class).transition(reviewer, s.withEvidence(reviewer,
+        Expect.fails(() -> s.bean(TransitionService.class).transition(reviewer, s.withEvidence(reviewer,
                 s.move(kind.token(), record.id(), 3, "VERIFIED", EVIDENCE))), TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN);
-        Expect.failure(() -> s.bean(TransitionService.class).transition(reviewer, s.withEvidence(reviewer,
+        Expect.fails(() -> s.bean(TransitionService.class).transition(reviewer, s.withEvidence(reviewer,
                 s.move(kind.token(), record.id(), 3, reported(kind), EVIDENCE))), TrustCode.SESSION_NOT_GRANTED);
     }
 
@@ -258,7 +258,7 @@ class ReviewReversalTest {
         s.bean(CorrectService.class).correct(Scenario.AUTHOR, new CorrectCommand(Scenario.uuid(), created,
                 Scenario.REASON));
 
-        Expect.failure(() -> review(s, reviewer, HistoryEntity.ISSUE, record.id(), 3, "VERIFIED", EVIDENCE),
+        Expect.fails(() -> review(s, reviewer, HistoryEntity.ISSUE, record.id(), 3, "VERIFIED", EVIDENCE),
                 TransitionCode.TRANSITION_INVALID);
 
         SaveResult other = s.resolvedIssue("reviewer correction only");
@@ -282,7 +282,7 @@ class ReviewReversalTest {
 
         assertThat(reviews.review(reviewer, command)).isEqualTo(restored);
         var correction = new CorrectCommand(Scenario.uuid(), restored.historyId(), Scenario.REASON);
-        Expect.failure(() -> s.bean(CorrectService.class).correct(Scenario.AUTHOR, correction),
+        Expect.fails(() -> s.bean(CorrectService.class).correct(Scenario.AUTHOR, correction),
                 TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN);
         assertThat(reviews.reviewCorrect(reviewer, correction).corrects()).isEqualTo(restored.historyId());
     }
@@ -303,7 +303,7 @@ class ReviewReversalTest {
         SaveResult reopened = s.resolvedIssue("reopened by the author");
         s.bean(TransitionService.class).transition(Scenario.AUTHOR,
                 s.move("issue", reopened.id(), 2, "OPEN", null));
-        Expect.failure(() -> review(s, reviewer, HistoryEntity.ISSUE, reopened.id(), 3, "VERIFIED", EVIDENCE),
+        Expect.fails(() -> review(s, reviewer, HistoryEntity.ISSUE, reopened.id(), 3, "VERIFIED", EVIDENCE),
                 TransitionCode.TRANSITION_INVALID);
     }
 }

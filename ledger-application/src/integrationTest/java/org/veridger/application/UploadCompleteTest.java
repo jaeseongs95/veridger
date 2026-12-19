@@ -93,7 +93,7 @@ class UploadCompleteTest {
 
         assertThat(ctx.bean(AttachmentRepository.class).findById(attachmentId)).as("no attachment row").isEmpty();
         assertThat(ctx.bean(AttachmentFileRepository.class).ofAttachment(attachmentId)).isEmpty();
-        assertThat(Uploads.row(ctx, begun.files().get(0).uploadId()).state()).as("the first row was not completed for good")
+        assertThat(Uploads.row(ctx, begun.files().getFirst().uploadId()).state()).as("the first row was not completed for good")
                 .isEqualTo(UploadState.STAGING);
         assertThat(ctx.bean(UploadStagingRepository.class).quotaCounters())
                 .as("the rolled back completion moved no bytes from the open uploads to the kept files").isEqualTo(counters);

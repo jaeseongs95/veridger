@@ -337,12 +337,14 @@ class OAuthAccessTokenProviderBoundaryTest {
             OAuthAccessTokenProvider provider = provider("interrupted", Clock.systemUTC(),
                     uri -> Thread.currentThread().interrupt());
 
+            boolean restored;
             try {
                 assertOAuthFailure(provider, server.endpoint("/mcp"));
-                assertThat(Thread.currentThread().isInterrupted()).isTrue();
             } finally {
-                Thread.interrupted();
+                // reads and clears the flag, so that no later test runs on an interrupted thread
+                restored = Thread.interrupted();
             }
+            assertThat(restored).as("the interrupt flag was restored").isTrue();
         }
     }
 

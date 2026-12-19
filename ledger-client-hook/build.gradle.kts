@@ -107,7 +107,7 @@ val springAotJar = tasks.register<Jar>("springAotJar") {
         exclude("previous-compilation-data.bin")
     }
     from(processAot.flatMap { it.classesOutput })
-    from(resources.text.fromString("org.veridger.hook.HookLoggingSystem\$LogbackConfigurator\n")) {
+    from(resources.text.fromString($$"org.veridger.hook.HookLoggingSystem$LogbackConfigurator\n")) {
         into("META-INF/services")
         rename { "ch.qos.logback.classic.spi.Configurator" }
     }

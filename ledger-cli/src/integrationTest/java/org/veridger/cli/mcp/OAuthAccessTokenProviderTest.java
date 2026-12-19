@@ -92,9 +92,8 @@ class OAuthAccessTokenProviderTest {
             assertThat(server.codeRequests().getFirst()).containsKeys("client_id", "code_verifier", "resource");
             assertPkce(authorizationRequests.getFirst(), server.codeRequests().getFirst());
             assertThat(server.registrationRequests().getFirst()).contains("refresh_token");
-            assertThat(output).allSatisfy(line -> {
-                assertThat(line).doesNotContain("access-one").doesNotContain("refresh-one");
-            });
+            assertThat(output).allSatisfy(line ->
+                    assertThat(line).doesNotContain("access-one").doesNotContain("refresh-one"));
             assertPrivateCache(home);
         }
     }
@@ -1041,7 +1040,7 @@ class OAuthAccessTokenProviderTest {
             org.mockito.Mockito.doThrow(new IOException("release denied")).when(locked).close();
             RecordingOutput output = new RecordingOutput();
 
-            String access = providerWith(failingCache(locked), output, authorizationUri -> completeSignIn(authorizationUri),
+            String access = providerWith(failingCache(locked), output, OAuthAccessTokenProviderTest::completeSignIn,
                     Clock.systemUTC()).login(server.endpoint("/mcp"));
 
             assertThat(access).isEqualTo("access-one");
@@ -1060,7 +1059,7 @@ class OAuthAccessTokenProviderTest {
             org.mockito.Mockito.doThrow(new IOException()).when(locked).write(any());
             RecordingOutput output = new RecordingOutput();
 
-            String access = providerWith(failingCache(locked), output, authorizationUri -> completeSignIn(authorizationUri),
+            String access = providerWith(failingCache(locked), output, OAuthAccessTokenProviderTest::completeSignIn,
                     Clock.systemUTC()).login(server.endpoint("/mcp"));
 
             assertThat(access).isEqualTo("access-one");
@@ -1079,7 +1078,7 @@ class OAuthAccessTokenProviderTest {
             org.mockito.Mockito.doThrow(new IOException("release denied")).when(locked).close();
             RecordingOutput output = new RecordingOutput();
 
-            String access = providerWith(failingCache(locked), output, authorizationUri -> completeSignIn(authorizationUri),
+            String access = providerWith(failingCache(locked), output, OAuthAccessTokenProviderTest::completeSignIn,
                     Clock.systemUTC()).login(server.endpoint("/mcp"));
 
             assertThat(access).isEqualTo("access-one");
@@ -1099,7 +1098,7 @@ class OAuthAccessTokenProviderTest {
             org.mockito.Mockito.doThrow(new IOException("drop denied")).when(locked).invalidate();
             RecordingOutput output = new RecordingOutput();
 
-            String access = providerWith(failingCache(locked), output, authorizationUri -> completeSignIn(authorizationUri),
+            String access = providerWith(failingCache(locked), output, OAuthAccessTokenProviderTest::completeSignIn,
                     Clock.systemUTC()).login(server.endpoint("/mcp"));
 
             assertThat(access).isEqualTo("access-fresh");
@@ -1237,8 +1236,8 @@ class OAuthAccessTokenProviderTest {
         return authorizationUri -> {
             Map<String, String> parameters = query(authorizationUri.getRawQuery());
             URI callback = URI.create(parameters.get("redirect_uri") + "?" + queryFor.apply(parameters.get("state")));
-            try {
-                HttpClient.newHttpClient().send(HttpRequest.newBuilder(callback).timeout(java.time.Duration.ofSeconds(5))
+            try (HttpClient client = HttpClient.newHttpClient()) {
+                client.send(HttpRequest.newBuilder(callback).timeout(java.time.Duration.ofSeconds(5))
                         .GET().build(), HttpResponse.BodyHandlers.discarding());
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
@@ -1249,7 +1248,7 @@ class OAuthAccessTokenProviderTest {
 
     private OAuthAccessTokenProvider provider(Path home, List<String> output,
             List<Map<String, String>> authorizationRequests, AtomicInteger browserCalls) {
-        return provider(home, (CliOutput) output::add, authorizationRequests, browserCalls);
+        return provider(home, output::add, authorizationRequests, browserCalls);
     }
 
     private OAuthAccessTokenProvider provider(Path home, CliOutput output,
@@ -1270,8 +1269,8 @@ class OAuthAccessTokenProviderTest {
             URI callback = URI.create(parameters.get("redirect_uri") + "?code="
                     + URLEncoder.encode("one-time-code", StandardCharsets.UTF_8) + "&state="
                     + URLEncoder.encode(parameters.get("state"), StandardCharsets.UTF_8));
-            try {
-                HttpResponse<Void> response = HttpClient.newHttpClient().send(
+            try (HttpClient client = HttpClient.newHttpClient()) {
+                HttpResponse<Void> response = client.send(
                         HttpRequest.newBuilder(callback).timeout(java.time.Duration.ofSeconds(5)).GET().build(),
                         HttpResponse.BodyHandlers.discarding());
                 if (response.statusCode() != 200) {

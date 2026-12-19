@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
+import org.jspecify.annotations.NonNull;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
@@ -25,7 +26,7 @@ public final class Tokens {
     }
 
     /** The constant of a token, or none when the token is not one of them; nothing is thrown. */
-    public static <T extends Enum<T> & Token> Optional<T> find(String raw, T[] values) {
+    public static <T extends Enum<T> & Token> Optional<@NonNull T> find(String raw, T[] values) {
         return raw == null ? Optional.empty() : Arrays.stream(values).filter(value -> Objects.equals(value.token(), raw))
                 .findFirst();
     }

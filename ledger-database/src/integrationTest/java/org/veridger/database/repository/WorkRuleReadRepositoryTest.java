@@ -37,7 +37,6 @@ class WorkRuleReadRepositoryTest {
     private WorkRuleReadRepository rules;
     private WorkRuleMutationRepository write;
     private Seed seed;
-    private Project project;
     private String pid;
     private String shared;
     private String everywhere;
@@ -49,7 +48,7 @@ class WorkRuleReadRepositoryTest {
         rules = ctx.bean(WorkRuleReadRepository.class);
         write = ctx.bean(WorkRuleMutationRepository.class);
         seed = new Seed(ctx);
-        project = seed.project();
+        Project project = seed.project();
         pid = project.id().value();
         shared = "S" + project.code().value() + "A";
         everywhere = "S" + project.code().value() + "B";

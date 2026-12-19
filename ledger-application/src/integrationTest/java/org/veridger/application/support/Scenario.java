@@ -332,8 +332,8 @@ public final class Scenario {
 
     public long count(String sql, String... values) {
         var statement = ctx.jdbc().sql(sql);
-        for (int i = 0; i < values.length; i++) {
-            statement = statement.param(values[i]);
+        for (String value : values) {
+            statement = statement.param(value);
         }
         return statement.query(Long.class).single();
     }

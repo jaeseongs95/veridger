@@ -3,6 +3,7 @@
 package org.veridger.mcp.archfixture;
 
 import java.util.List;
+import java.util.stream.Stream;
 import org.veridger.mcp.tool.ToolAdapter;
 import org.springframework.ai.mcp.annotation.McpTool;
 
@@ -63,8 +64,8 @@ public final class FatTool implements ToolAdapter {
 
     @McpTool(name = "fixture_method_reference", description = "one call, one more by a method reference")
     public List<String> methodReference(String value, List<String> values) {
-        values.stream().map(service::second).toList();
-        return List.of(service.first(value));
+        List<String> seconds = values.stream().map(service::second).toList();
+        return Stream.concat(Stream.of(service.first(value)), seconds.stream()).toList();
     }
 
     @McpTool(name = "fixture_no_call", description = "no call")

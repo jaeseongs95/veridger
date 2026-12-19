@@ -735,8 +735,8 @@ class TestOperationsBoundaryTest {
         TestCaseSaveOperation saveOp = mock(TestCaseSaveOperation.class);
         LinkOperation linkOp = mock(LinkOperation.class);
         MilestoneRepository msRepo = mock(MilestoneRepository.class);
-        ConsoleTestCaseOperation consoleCases = new ConsoleTestCaseOperation(rows, saveOp, linkOp, milestones, msRepo,
-                cases, runs, waivers, milestonePin, scopes, standings, history, CLOCK);
+        ConsoleTestCaseOperation consoleCases = new ConsoleTestCaseOperation(rows, saveOp, linkOp, milestones,
+                cases, runs, milestonePin, scopes, standings, history, CLOCK);
         ConsoleTestService consoleSvc = new ConsoleTestService(reviewOp, consoleCases);
         OwnerIdentity ownerId = OwnerIdentity.of("admin");
         assertThatThrownBy(() -> consoleSvc.decideWaiver(ownerId, null, wUuid, null, 0L, "r"))

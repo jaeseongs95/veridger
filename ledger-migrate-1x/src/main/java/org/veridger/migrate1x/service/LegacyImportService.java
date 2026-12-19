@@ -102,7 +102,7 @@ public class LegacyImportService {
     private final CommonCodeRepository codes;
     private final MilestoneOrderBackfill milestoneOrder;
 
-    public LegacyImportService(ObjectProvider<LegacySourceRepository> sources, LegacySnapshotService snapshot,
+    LegacyImportService(ObjectProvider<LegacySourceRepository> sources, LegacySnapshotService snapshot,
             LegacyTargetRepository target, IdAllocator ids, CodeRevisionRepository revision, OwnerAuditWriter audit,
             LegacyRowMapper mapper, CommonCodeRepository codes, MilestoneOrderBackfill milestoneOrder) {
         this.sources = sources;

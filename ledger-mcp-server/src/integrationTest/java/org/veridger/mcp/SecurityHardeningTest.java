@@ -129,14 +129,16 @@ class SecurityHardeningTest {
     @Test
     @DisplayName("SEC-MCP-03: atomic maxSessions admission under concurrency never exceeds cap, and POST-only sessions survive keep-alive ticks")
     void mcp03_atomicMaxSessionsAndPostOnlySurvival(RawHttp http) throws Exception {
-        ExecutorService pool = Executors.newFixedThreadPool(6);
         List<String> opened = new ArrayList<>();
         try {
             List<Callable<Reply>> tasks = new ArrayList<>();
             for (int i = 0; i < 6; i++) {
                 tasks.add(() -> http.initialize(BEARER));
             }
-            List<Future<Reply>> futures = pool.invokeAll(tasks);
+            List<Future<Reply>> futures;
+            try (ExecutorService pool = Executors.newFixedThreadPool(6)) {
+                futures = pool.invokeAll(tasks);
+            }
             int ok = 0;
             int rejected = 0;
             for (Future<Reply> f : futures) {
@@ -173,7 +175,6 @@ class SecurityHardeningTest {
                 assertThat(http.listTools(session, BEARER).status()).isEqualTo(200);
             }
         } finally {
-            pool.shutdownNow();
             for (String session : opened) {
                 if (session != null) {
                     http.delete("/mcp", BEARER, Header.session(session));

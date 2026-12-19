@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.beans.PropertyEditor;
+import java.net.URI;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -18,6 +19,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.context.support.StaticMessageSource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
@@ -26,6 +28,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.ErrorResponseException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.WebDataBinder;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.servlet.DispatcherServlet;
@@ -191,6 +195,39 @@ class HttpErrorAndExceptionAdviceTest {
         assertThat(advice.handleExceptionInternal(new ErrorResponseException(HttpStatus.NOT_FOUND), null,
                 new HttpHeaders(), HttpStatus.NOT_FOUND,
                 new ServletWebRequest(dispatcherRequest(MediaType.TEXT_HTML_VALUE), committed))).isNull();
+    }
+
+    @Test
+    @DisplayName("Exception advice keeps Allow on a 405 and Accept on a 415 and forwards no other header of the base response")
+    void adviceForwardsOnlyTheHeadersAProblemCarries() throws Exception {
+        AdminHttpExceptionAdvice advice = advice();
+        ServletWebRequest webRequest = new ServletWebRequest(dispatcherRequest(MediaType.APPLICATION_JSON_VALUE));
+
+        ResponseEntity<Object> notAllowed = advice.handleException(
+                new HttpRequestMethodNotSupportedException("DELETE", List.of("GET", "POST")), webRequest);
+        assertThat(notAllowed).isNotNull();
+        assertThat(notAllowed.getStatusCode()).isEqualTo(HttpStatus.METHOD_NOT_ALLOWED);
+        assertThat(notAllowed.getHeaders().getOrEmpty(HttpHeaders.ALLOW)).containsExactly("GET, POST");
+        assertThat(notAllowed.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
+
+        ResponseEntity<Object> unsupported = advice.handleException(new HttpMediaTypeNotSupportedException(
+                MediaType.TEXT_PLAIN, List.of(MediaType.APPLICATION_JSON), HttpMethod.PATCH), webRequest);
+        assertThat(unsupported).isNotNull();
+        assertThat(unsupported.getStatusCode()).isEqualTo(HttpStatus.UNSUPPORTED_MEDIA_TYPE);
+        assertThat(unsupported.getHeaders().getAccept()).containsExactly(MediaType.APPLICATION_JSON);
+        assertThat(unsupported.getHeaders().getOrEmpty(HttpHeaders.ACCEPT_PATCH))
+                .containsExactly(MediaType.APPLICATION_JSON_VALUE);
+        assertThat(unsupported.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
+
+        ErrorResponseException withLocation = new ErrorResponseException(HttpStatus.BAD_REQUEST);
+        withLocation.getHeaders().setLocation(URI.create("https://elsewhere.invalid/"));
+        withLocation.getHeaders().add(HttpHeaders.ALLOW, "GET");
+        ResponseEntity<Object> filtered = advice.handleException(withLocation, webRequest);
+        assertThat(filtered).isNotNull();
+        assertThat(filtered.getHeaders().containsHeader(HttpHeaders.LOCATION)).isFalse();
+        assertThat(filtered.getHeaders().getOrEmpty(HttpHeaders.ALLOW)).containsExactly("GET");
+        assertThat(filtered.getHeaders().headerNames())
+                .containsExactlyInAnyOrder(HttpHeaders.ALLOW, HttpHeaders.CONTENT_TYPE);
     }
 
     @Test

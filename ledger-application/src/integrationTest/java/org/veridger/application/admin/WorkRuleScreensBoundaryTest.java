@@ -21,6 +21,7 @@ import org.veridger.application.support.Scenario;
 import org.veridger.application.workrule.WorkRuleDraftService;
 import org.veridger.application.workrule.WorkRuleModels.DraftInput;
 import org.veridger.application.workrule.WorkRuleModels.DraftItemView;
+import org.veridger.application.workrule.WorkRuleModels.LinkedSetView;
 import org.veridger.application.workrule.WorkRuleModels.ProposalView;
 import org.veridger.application.workrule.WorkRuleModels.RevertResult;
 import org.veridger.application.workrule.WorkRulePublishService;
@@ -113,7 +114,7 @@ class WorkRuleScreensBoundaryTest {
             assertThatThrownBy(() -> screens.reorderProjectSets(s.projectId(), null, TestOwners.OWNER, fail))
                     .isInstanceOf(ValidationException.class);
             screens.reorderProjectSets(s.projectId(), " " + setB + " , , " + setA + " ", TestOwners.OWNER, fail);
-            assertThat(read.linkedSetsOfProject(s.projectId())).extracting(l -> l.setCode()).containsExactly(setB, setA);
+            assertThat(read.linkedSetsOfProject(s.projectId())).extracting(LinkedSetView::setCode).containsExactly(setB, setA);
 
             // Project rules: one overriding sharedA1 + one plain; also create & delete a draft through screens
             DraftForm tempDraft = new DraftForm(null, "ADD", "SHOULD", List.of("GENERAL"), "ALL", "PROCESS", null, null,

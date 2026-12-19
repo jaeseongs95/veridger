@@ -90,14 +90,14 @@ class PasskeyServiceTest {
         IssuedCode issued = reset(s);
 
         for (String code : new String[] {null, "", "AAAA-AAAA-AAAA-AAAA-AAAA"}) {
-            Expect.failure(() -> service.spendCode(code), AdminCode.PASSKEY_CODE_INVALID);
+            Expect.fails(() -> service.spendCode(code), AdminCode.PASSKEY_CODE_INVALID);
         }
         service.spendCode(issued.code().replace("-", "").toLowerCase(java.util.Locale.ROOT));
-        Expect.failure(() -> service.spendCode(issued.code()), AdminCode.PASSKEY_CODE_INVALID);
+        Expect.fails(() -> service.spendCode(issued.code()), AdminCode.PASSKEY_CODE_INVALID);
 
         IssuedCode late = reset(s);
         s.ctx().clock().set(TestClock.START.plus(Duration.ofMinutes(15)).plusSeconds(1));
-        Expect.failure(() -> service.spendCode(late.code()), AdminCode.PASSKEY_CODE_INVALID);
+        Expect.fails(() -> service.spendCode(late.code()), AdminCode.PASSKEY_CODE_INVALID);
         s.ctx().clock().set(TestClock.START);
     }
 
@@ -108,7 +108,7 @@ class PasskeyServiceTest {
         IssuedCode first = reset(s);
         IssuedCode second = service.issueCode(CLI, false);
 
-        Expect.failure(() -> service.spendCode(first.code()), AdminCode.PASSKEY_CODE_INVALID);
+        Expect.fails(() -> service.spendCode(first.code()), AdminCode.PASSKEY_CODE_INVALID);
         service.spendCode(second.code());
     }
 
@@ -122,7 +122,7 @@ class PasskeyServiceTest {
         int resets = audit(s, "PASSKEY_RESET").size();
         int rows = s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_passkey").query(Integer.class).single();
 
-        Expect.failure(() -> service.issueCode(CLI, false), AdminCode.PASSKEY_ALREADY_REGISTERED);
+        Expect.fails(() -> service.issueCode(CLI, false), AdminCode.PASSKEY_ALREADY_REGISTERED);
 
         assertThat(service.live()).as("a refused code touches no passkey").hasSize(2);
         assertThat(audit(s, "PASSKEY_RESET")).as("no reset row without the flag").hasSize(resets);
@@ -180,7 +180,7 @@ class PasskeyServiceTest {
         NewPasskey two = passkey("two");
         service.save(one, WEB);
 
-        Expect.failure(() -> service.revoke(one.credentialId(), null, WEB), AdminCode.PASSKEY_LAST_KEY);
+        Expect.fails(() -> service.revoke(one.credentialId(), null, WEB), AdminCode.PASSKEY_LAST_KEY);
         LegacyPasskeys.insert(s, two);
         service.revoke(one.credentialId(), null, WEB);
 
@@ -193,8 +193,8 @@ class PasskeyServiceTest {
                 .param("id", one.credentialId()).query(Integer.class).single()).as("the credential row stays").isEqualTo(1);
         assertThat(audit(s, "PASSKEY_REVOKED")).first().isEqualTo(WEB.value() + " "
                 + PasskeyService.fingerprint(one.publicKey()) + " label=one");
-        Expect.failure(() -> service.revoke(one.credentialId(), null, WEB), LookupCode.NOT_FOUND);
-        Expect.failure(() -> service.revoke("unknown", null, WEB), LookupCode.NOT_FOUND);
+        Expect.fails(() -> service.revoke(one.credentialId(), null, WEB), LookupCode.NOT_FOUND);
+        Expect.fails(() -> service.revoke("unknown", null, WEB), LookupCode.NOT_FOUND);
     }
 
     @Test
@@ -223,7 +223,7 @@ class PasskeyServiceTest {
         Expect.firstIssue(Expect.failure(() -> service.save(new NewPasskey(base.credentialId(), USER, base.publicKey(), 0, 1,
                 0, 0, "", base.attestationObject(), "l".repeat(OwnerPasskey.LABEL_MAX_LENGTH + 1)), WEB),
                 org.veridger.domain.error.ValidationCode.VALIDATION_FAILED));
-        Expect.failure(() -> service.save(new NewPasskey("c".repeat(OwnerPasskey.CREDENTIAL_ID_MAX_LENGTH + 1), USER,
+        Expect.fails(() -> service.save(new NewPasskey("c".repeat(OwnerPasskey.CREDENTIAL_ID_MAX_LENGTH + 1), USER,
                 base.publicKey(), 0, 1, 0, 0, "", base.attestationObject(), "x"), WEB),
                 org.veridger.domain.error.ValidationCode.VALIDATION_FAILED);
         assertThat(service.live()).isEmpty();
@@ -265,7 +265,7 @@ class PasskeyServiceTest {
         int auditRows = rows(s, "owner_audit");
         int revocations = rows(s, "owner_passkey_revocation");
 
-        Expect.failure(() -> service.save(passkey("second"), WEB), AdminCode.PASSKEY_ALREADY_REGISTERED);
+        Expect.fails(() -> service.save(passkey("second"), WEB), AdminCode.PASSKEY_ALREADY_REGISTERED);
 
         assertThat(rows(s, "owner_passkey")).isEqualTo(passkeyRows);
         assertThat(rows(s, "owner_passkey_counter")).isEqualTo(counterRows);
@@ -309,7 +309,7 @@ class PasskeyServiceTest {
         int codeRows = rows(s, "owner_passkey_code");
         int auditRows = rows(s, "owner_audit");
 
-        Expect.failure(() -> service.issueCode(CLI, false), AdminCode.PASSKEY_ALREADY_REGISTERED);
+        Expect.fails(() -> service.issueCode(CLI, false), AdminCode.PASSKEY_ALREADY_REGISTERED);
 
         assertThat(rows(s, "owner_passkey_code")).isEqualTo(codeRows);
         assertThat(rows(s, "owner_audit")).isEqualTo(auditRows);
@@ -334,11 +334,11 @@ class PasskeyServiceTest {
         assertThat(service.live()).hasSize(2);
         assertThat(service.findLive(one.credentialId())).isPresent();
         assertThat(service.findLive(two.credentialId())).isPresent();
-        Expect.failure(() -> service.save(passkey("third"), WEB), AdminCode.PASSKEY_ALREADY_REGISTERED);
+        Expect.fails(() -> service.save(passkey("third"), WEB), AdminCode.PASSKEY_ALREADY_REGISTERED);
         assertThat(service.live()).as("a refusal closes nothing").hasSize(2);
 
         service.revoke(one.credentialId(), null, WEB);
-        Expect.failure(() -> service.save(passkey("fourth"), WEB), AdminCode.PASSKEY_ALREADY_REGISTERED);
+        Expect.fails(() -> service.save(passkey("fourth"), WEB), AdminCode.PASSKEY_ALREADY_REGISTERED);
         assertThat(service.live()).singleElement().satisfies(live -> assertThat(live.credentialId())
                 .isEqualTo(two.credentialId()));
     }

@@ -213,8 +213,8 @@ class CatalogChangeTest {
         List<ReadOutputs.CodeRow> active = CodeListing.active(session, CodeChanges.CATEGORY);
 
         assertThat(active).extracting(ReadOutputs.CodeRow::code).contains("QUOTED", "TEMPLATE");
-        assertThat(category.description()).contains(active.stream().map(CodeListing::line).toList()
-                .toArray(new String[0]));
+        assertThat(category.description()).contains(active.stream().map(CodeListing::line)
+                .toArray(String[]::new));
         assertThat(category.description()).contains("QUOTED (say \"hi\" line\\two)");
         assertThat(category.description()).contains("TEMPLATE (@CODES:ISSUE_SEVERITY@)");
         assertThat(severity.allowed()).doesNotContain("UNRATED");

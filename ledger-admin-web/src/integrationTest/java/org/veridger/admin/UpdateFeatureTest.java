@@ -602,7 +602,7 @@ class UpdateFeatureTest {
                     StandardCharsets.UTF_8);
             UpdateStatus malformed = new FileUpdateQueue(props("https://api.github.com", statusDir, "4.1.0"))
                     .readStatus();
-            assertThat(malformed.state()).isEqualTo(UpdateStatus.State.IDLE);
+            assertThat(malformed.state()).isEqualTo(UpdateStatus.State.UNKNOWN);
         } finally {
             Files.deleteIfExists(statusDir.resolve("status.properties"));
             Files.deleteIfExists(statusDir);

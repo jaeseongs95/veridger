@@ -161,10 +161,10 @@ public class AttachmentStorageRepository {
         }
         Set<StorageKey> found = new LinkedHashSet<>();
         for (List<String> chunk : hexChunks(storageKeys)) {
-            jdbc.sql("SELECT storage_key FROM attachment_storage WHERE storage_key IN (:keys)")
+            found.addAll(jdbc.sql("SELECT storage_key FROM attachment_storage WHERE storage_key IN (:keys)")
                     .param("keys", chunk)
                     .query((rs, rowNum) -> StorageKey.of(rs.getString("storage_key")))
-                    .list().forEach(found::add);
+                    .list());
         }
         return Set.copyOf(found);
     }

@@ -441,8 +441,7 @@ class WindowsUpdaterHandlesTest {
                     "$ErrorActionPreference = 'Stop'\r\n" + helperRegion().replace("\n", "\r\n") + "\r\n" + HARNESS.replace("\n", "\r\n"));
 
             Process process = new ProcessBuilder(powershellCommand(harness, "hold", root.toString())).redirectErrorStream(true).start();
-            try {
-                BufferedReader reader = process.inputReader(StandardCharsets.UTF_8);
+            try (BufferedReader reader = process.inputReader(StandardCharsets.UTF_8)) {
                 List<String> transcript = new ArrayList<>();
                 String line = reader.readLine();
                 while (line != null && !"PINNED".equals(line)) {
@@ -602,7 +601,10 @@ class WindowsUpdaterHandlesTest {
         ProcessBuilder builder = new ProcessBuilder(powershellCommand(harness, arguments)).redirectErrorStream(true);
         ChildEnvironment.remove(builder.environment(), "PSModulePath");
         Process process = builder.start();
-        List<String> output = process.inputReader(StandardCharsets.UTF_8).lines().toList();
+        List<String> output;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
+            output = processReader.lines().toList();
+        }
         assertThat(process.waitFor(180, TimeUnit.SECONDS)).as(String.join("\n", output)).isTrue();
         assertThat(process.exitValue()).as(String.join("\n", output)).isZero();
         return output;

@@ -27,6 +27,7 @@ import org.veridger.application.write.WriteResult.CorrectResult;
 import org.veridger.database.repository.AdrRepository;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.VerificationRepository;
+import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.error.ValidationException;
@@ -410,8 +411,8 @@ public class CorrectOperation extends WriteOperation<CorrectCommand, CorrectResu
             HistoryEntry row = historyRows.findById(id)
                     .orElseThrow(() -> Rows.notFound("history", Long.toString(id)));
             ResolvedPlan plan = inspect(row);
-            if (plan.resolution() instanceof Resolution.Unresolved u) {
-                throw u.failure();
+            if (plan.resolution() instanceof Resolution.Unresolved(LedgerException failure)) {
+                throw failure;
             }
             boolean retraction = row.entity() == HistoryEntity.VERIFICATION;
             String primaryProject = pinAndAuthorize(ctx, plan.endpoints(), retraction);

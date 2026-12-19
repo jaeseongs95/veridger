@@ -150,16 +150,16 @@ class AttachmentServiceTest {
         Finished finished = Uploads.upload(flow, owner, body, 200);
 
         assertThat(Uploads.readAll(flow, owner, finished.attachmentId(), 100)).isEqualTo(body);
-        Expect.failure(() -> Uploads.readAll(flow, other, finished.attachmentId(), 100),
+        Expect.fails(() -> Uploads.readAll(flow, other, finished.attachmentId(), 100),
                 LookupCode.ARTIFACT_NOT_FOUND);
         Begun second = flow.begin(owner, Uploads.begin(Uploads.body(100, 13)));
         String secondUploadId = second.files().getFirst().uploadId();
-        Expect.failure(() -> Uploads.send(flow, other, secondUploadId, 0, Uploads.body(100, 13)),
+        Expect.fails(() -> Uploads.send(flow, other, secondUploadId, 0, Uploads.body(100, 13)),
                 LookupCode.ARTIFACT_NOT_FOUND);
-        Expect.failure(() -> flow.finish(other, second.attachmentId()), LookupCode.ARTIFACT_NOT_FOUND);
-        Expect.failure(() -> flow.uploadStatus(other, secondUploadId), LookupCode.ARTIFACT_NOT_FOUND);
-        Expect.failure(() -> flow.uploadStatus(owner, Scenario.uuid()), LookupCode.ARTIFACT_NOT_FOUND);
-        Expect.failure(() -> flow.read(owner, Scenario.uuid(), 0, 0, 10), LookupCode.ARTIFACT_NOT_FOUND);
+        Expect.fails(() -> flow.finish(other, second.attachmentId()), LookupCode.ARTIFACT_NOT_FOUND);
+        Expect.fails(() -> flow.uploadStatus(other, secondUploadId), LookupCode.ARTIFACT_NOT_FOUND);
+        Expect.fails(() -> flow.uploadStatus(owner, Scenario.uuid()), LookupCode.ARTIFACT_NOT_FOUND);
+        Expect.fails(() -> flow.read(owner, Scenario.uuid(), 0, 0, 10), LookupCode.ARTIFACT_NOT_FOUND);
     }
 
     // ------------------------------------------------------------------------------------------------ ATA-002
@@ -175,7 +175,7 @@ class AttachmentServiceTest {
         Begun begun = flow.begin(actor, Uploads.begin(body));
         String id = begun.files().getFirst().uploadId();
 
-        Expect.failure(() -> Uploads.send(flow, actor, id, 1, parts.get(1)), ConflictCode.ARTIFACT_CHUNK_CONFLICT);
+        Expect.fails(() -> Uploads.send(flow, actor, id, 1, parts.get(1)), ConflictCode.ARTIFACT_CHUNK_CONFLICT);
         Uploads.send(flow, actor, id, 0, parts.get(0));
         Uploads.send(flow, actor, id, 1, parts.get(1));
         Received last = Uploads.send(flow, actor, id, 2, parts.get(2));
@@ -184,12 +184,12 @@ class AttachmentServiceTest {
         assertThat(before.nextSequence()).isEqualTo(3);
         assertThat(sizeBefore).isEqualTo(before.storedBytes());
 
-        Expect.failure(() -> Uploads.send(flow, actor, id, 5, parts.get(3)), ConflictCode.ARTIFACT_CHUNK_CONFLICT);
+        Expect.fails(() -> Uploads.send(flow, actor, id, 5, parts.get(3)), ConflictCode.ARTIFACT_CHUNK_CONFLICT);
         assertThat(Uploads.send(flow, actor, id, 2, parts.get(2))).as("the last applied chunk again: the state as it is")
                 .isEqualTo(last);
-        Expect.failure(() -> Uploads.send(flow, actor, id, 2, Uploads.body(300, 99)), ConflictCode.ARTIFACT_CHUNK_CONFLICT);
-        Expect.failure(() -> Uploads.send(flow, actor, id, 0, parts.get(0)), ConflictCode.ARTIFACT_CHUNK_CONFLICT);
-        Expect.failure(() -> flow.chunk(actor, new Chunk(id, 3, Uploads.chunk(id, 3, parts.get(3)).data(),
+        Expect.fails(() -> Uploads.send(flow, actor, id, 2, Uploads.body(300, 99)), ConflictCode.ARTIFACT_CHUNK_CONFLICT);
+        Expect.fails(() -> Uploads.send(flow, actor, id, 0, parts.getFirst()), ConflictCode.ARTIFACT_CHUNK_CONFLICT);
+        Expect.fails(() -> flow.chunk(actor, new Chunk(id, 3, Uploads.chunk(id, 3, parts.get(3)).data(),
                 Uploads.sha(new byte[] {1}))), ConflictCode.CHUNK_HASH_MISMATCH);
 
         UploadStaging after = Uploads.row(ctx, id);
@@ -220,8 +220,8 @@ class AttachmentServiceTest {
         Uploads.sendParts(flow, actor, id, Uploads.parts(body, 200, 200), 0);
         long stored = Uploads.row(ctx, id).storedBytes();
 
-        Expect.failure(() -> flow.finish(actor, begun.attachmentId()), ConflictCode.ARTIFACT_HASH_MISMATCH);
-        Expect.failure(() -> flow.finish(actor, begun.attachmentId()), ConflictCode.ARTIFACT_HASH_MISMATCH);
+        Expect.fails(() -> flow.finish(actor, begun.attachmentId()), ConflictCode.ARTIFACT_HASH_MISMATCH);
+        Expect.fails(() -> flow.finish(actor, begun.attachmentId()), ConflictCode.ARTIFACT_HASH_MISMATCH);
 
         UploadStaging row = Uploads.row(ctx, id);
         assertThat(row.state()).isEqualTo(UploadState.STAGING);
@@ -243,7 +243,7 @@ class AttachmentServiceTest {
         Uploads.sendParts(flow, actor, id, parts.subList(0, 2), 0);
         long stored = Uploads.row(ctx, id).storedBytes();
 
-        Expect.failure(() -> flow.finish(actor, begun.attachmentId()), ConflictCode.ARTIFACT_INCOMPLETE);
+        Expect.fails(() -> flow.finish(actor, begun.attachmentId()), ConflictCode.ARTIFACT_INCOMPLETE);
 
         assertThat(Uploads.row(ctx, id).state()).isEqualTo(UploadState.STAGING);
         assertThat(Files.size(fileOf(ctx, id))).as("the bytes remain").isEqualTo(stored);
@@ -262,7 +262,7 @@ class AttachmentServiceTest {
         byte[] declared = Uploads.body(300, 34);
         String id = flow.begin(actor, Uploads.begin(declared)).files().getFirst().uploadId();
 
-        Expect.failure(() -> Uploads.send(flow, actor, id, 0, Uploads.body(400, 35)), ConflictCode.ARTIFACT_HASH_MISMATCH);
+        Expect.fails(() -> Uploads.send(flow, actor, id, 0, Uploads.body(400, 35)), ConflictCode.ARTIFACT_HASH_MISMATCH);
 
         assertThat(Uploads.row(ctx, id).storedBytes()).isZero();
         assertThat(Uploads.row(ctx, id).nextSequence()).isZero();
@@ -293,7 +293,7 @@ class AttachmentServiceTest {
         assertThat(row.nextSequence()).as("the row does not know the chunk").isEqualTo(1);
         assertThat(row.storedBytes()).isEqualTo(recorded);
         assertThat(withTail).as("the file is longer than the row says").isGreaterThan(recorded);
-        Expect.failure(() -> flow.finish(actor, begun.attachmentId()), ConflictCode.ARTIFACT_INCOMPLETE);
+        Expect.fails(() -> flow.finish(actor, begun.attachmentId()), ConflictCode.ARTIFACT_INCOMPLETE);
         assertThat(Files.size(fileOf(ctx, id))).as("the finish appended nothing").isEqualTo(withTail);
 
         assertThat(Uploads.send(flow, actor, id, 1, parts.get(1))).as("the same chunk again is accepted").isEqualTo(new Received(1, 500));
@@ -318,10 +318,10 @@ class AttachmentServiceTest {
         List<byte[]> parts = Uploads.parts(body, 200);
         Begun begun = flow.begin(actor, Uploads.begin(body));
         String id = begun.files().getFirst().uploadId();
-        assertThatThrownBy(() -> Uploads.send(failing, actor, id, 0, parts.get(0))).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> Uploads.send(failing, actor, id, 0, parts.getFirst())).isInstanceOf(IllegalStateException.class);
         long withTail = Files.size(fileOf(ctx, id));
 
-        Expect.failure(() -> Uploads.send(flow, actor, id, 0, Uploads.body(200, 43)), ConflictCode.ARTIFACT_CHUNK_CONFLICT);
+        Expect.fails(() -> Uploads.send(flow, actor, id, 0, Uploads.body(200, 43)), ConflictCode.ARTIFACT_CHUNK_CONFLICT);
 
         assertThat(Files.size(fileOf(ctx, id))).as("the tail stays: it may be the segment of a request that still runs").isEqualTo(withTail);
         Uploads.send(flow, actor, id, 0, parts.get(0));
@@ -380,11 +380,11 @@ class AttachmentServiceTest {
 
         assertThat(second).as("the same upload, with the expiry it had").isEqualTo(first);
         byte[] changed = Uploads.body(301, 62);
-        Expect.failure(() -> flow.begin(actor, Uploads.begin(operationKey, changed)), ConflictCode.ARTIFACT_OPERATION_CONFLICT);
-        Expect.failure(() -> flow.begin(actor, new Begin(operationKey,
+        Expect.fails(() -> flow.begin(actor, Uploads.begin(operationKey, changed)), ConflictCode.ARTIFACT_OPERATION_CONFLICT);
+        Expect.fails(() -> flow.begin(actor, new Begin(operationKey,
                 List.of(new BeginFile("other.md", Uploads.MEDIA_TYPE, body.length, Uploads.sha(body))), null)),
                 ConflictCode.ARTIFACT_OPERATION_CONFLICT);
-        Expect.failure(() -> flow.begin(actor, new Begin(operationKey,
+        Expect.fails(() -> flow.begin(actor, new Begin(operationKey,
                 List.of(new BeginFile(Uploads.NAME, Uploads.MEDIA_TYPE, body.length, Uploads.sha(Uploads.body(300, 63)))), null)),
                 ConflictCode.ARTIFACT_OPERATION_CONFLICT);
         assertThat(s.count("SELECT COUNT(*) FROM upload_staging WHERE owner = ? AND operation_key = ?", actor, operationKey))
@@ -453,7 +453,7 @@ class AttachmentServiceTest {
         List<byte[]> parts = Uploads.parts(body, 200, 150);
         Begun begun = flow.begin(actor, Uploads.begin(body));
         String id = begun.files().getFirst().uploadId();
-        Uploads.send(flow, actor, id, 0, parts.get(0));
+        Uploads.send(flow, actor, id, 0, parts.getFirst());
         Path file = fileOf(ctx, id);
         long stored = Files.size(file);
 
@@ -466,7 +466,7 @@ class AttachmentServiceTest {
             Status status = flow.uploadStatus(actor, id);
             assertThat(status.state()).as("the status of the same upload").isEqualTo("STAGING");
             assertThat(status.received()).isEqualTo(200);
-            Expect.failure(() -> Uploads.send(flow, actor, id, 1, parts.get(1)), ConflictCode.ARTIFACT_BUSY);
+            Expect.fails(() -> Uploads.send(flow, actor, id, 1, parts.get(1)), ConflictCode.ARTIFACT_BUSY);
             assertThat(Files.size(file)).as("nothing was appended while the lock was held").isEqualTo(stored);
         }
 
@@ -493,11 +493,11 @@ class AttachmentServiceTest {
             links.requireOwnedBy(null, AuthorId.of(actor));
             return null;
         });
-        Expect.failure(() -> ctx.tx(() -> {
+        Expect.fails(() -> ctx.tx(() -> {
             links.requireOwnedBy(theirs, AuthorId.of(actor));
             return null;
         }), LookupCode.ARTIFACT_NOT_FOUND);
-        Expect.failure(() -> ctx.tx(() -> {
+        Expect.fails(() -> ctx.tx(() -> {
             links.requireOwnedBy(Scenario.uuid(), AuthorId.of(actor));
             return null;
         }), LookupCode.ARTIFACT_NOT_FOUND);
@@ -528,8 +528,8 @@ class AttachmentServiceTest {
 
         ctx.clock().set(Uploads.row(ctx, id).expiresAt());
 
-        Expect.failure(() -> Uploads.send(flow, actor, id, 1, parts.get(1)), ConflictCode.ARTIFACT_EXPIRED);
-        Expect.failure(() -> flow.finish(actor, begun.attachmentId()), ConflictCode.ARTIFACT_EXPIRED);
+        Expect.fails(() -> Uploads.send(flow, actor, id, 1, parts.get(1)), ConflictCode.ARTIFACT_EXPIRED);
+        Expect.fails(() -> flow.finish(actor, begun.attachmentId()), ConflictCode.ARTIFACT_EXPIRED);
         assertThat(s.bean(UploadStagingRepository.class).findById(id)).isPresent();
     }
 
@@ -559,7 +559,7 @@ class AttachmentServiceTest {
         assertThat(Uploads.row(ctx, f1.uploadId()).expiresAt()).isEqualTo(TestClock.START.plus(Duration.ofMinutes(14)));
 
         // Finishing while file 1 is incomplete leaves zero rows in attachment/attachment_file/attachment_storage
-        Expect.failure(() -> flow.finish(actor, begun.attachmentId()), ConflictCode.ARTIFACT_INCOMPLETE);
+        Expect.fails(() -> flow.finish(actor, begun.attachmentId()), ConflictCode.ARTIFACT_INCOMPLETE);
         assertThat(s.count("SELECT COUNT(*) FROM attachment WHERE id = ?", begun.attachmentId())).isZero();
         assertThat(s.count("SELECT COUNT(*) FROM attachment_file WHERE attachment_id = ?", begun.attachmentId())).isZero();
         assertThat(s.count("SELECT COUNT(*) FROM attachment_storage WHERE attachment_id = ?", begun.attachmentId())).isZero();

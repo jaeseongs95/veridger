@@ -111,7 +111,7 @@ class RealShapesImportTest {
             // the link keys are the ones of a new link
             CriterionId criterion = CriterionId.of(LegacyFixtures.REAL_CONDITION_LONG);
             List<String> keys = ctx.jdbc().sql("SELECT link_key FROM criterion_link WHERE criterion_id = ? ORDER BY link_key")
-                    .param(criterion.value()).query(String.class).list();
+                    .param(criterion.value()).query((rs, _) -> rs.getString("link_key")).list();
             assertThat(keys).containsExactlyInAnyOrder(
                     CriterionLink.toTask(criterion, TaskId.of(LegacyFixtures.REAL_TASK_A01), AuthorId.OWNER).linkKey(),
                     CriterionLink.toTask(criterion, TaskId.of(LegacyFixtures.REAL_TASK_CHARS), AuthorId.OWNER).linkKey(),
@@ -243,21 +243,21 @@ class RealShapesImportTest {
             SaveService save = ctx.bean(SaveService.class);
 
             assertThat(detail.task(id).id()).isEqualTo(id);
-            Expect.failure(() -> detail.task(other), LookupCode.NOT_FOUND);
+            Expect.fails(() -> detail.task(other), LookupCode.NOT_FOUND);
             SaveResult edited = save.save(author, new SaveCommand(Scenario.uuid(), "task", id, 1L, Fields.of("title", "edited"),
                     Scenario.REASON));
             assertThat(edited.id()).isEqualTo(id);
             assertThat(edited.version()).isEqualTo(2);
-            Expect.failure(() -> save.save(author, new SaveCommand(Scenario.uuid(), "task", other, 1L,
+            Expect.fails(() -> save.save(author, new SaveCommand(Scenario.uuid(), "task", other, 1L,
                     Fields.of("title", "edited again"), Scenario.REASON)), LookupCode.NOT_FOUND);
             assertThat(ctx.bean(TransitionService.class).transition(author, new TransitionCommand(Scenario.uuid(), "task", id, 2L,
                     "ACTIVE", Scenario.REASON, null, null, null)).version()).isEqualTo(3);
-            Expect.failure(() -> ctx.bean(TransitionService.class).transition(author, new TransitionCommand(Scenario.uuid(), "task",
+            Expect.fails(() -> ctx.bean(TransitionService.class).transition(author, new TransitionCommand(Scenario.uuid(), "task",
                     other, 3L, "BLOCKED", Scenario.REASON, null, null, null)), LookupCode.NOT_FOUND);
             LinkService links = ctx.bean(LinkService.class);
             assertThat(links.link(author, new LinkCommand(Scenario.uuid(), "criterion_task", LegacyFixtures.REAL_CONDITION_LONG, id,
                     Scenario.REASON, null)).id()).isEqualTo(LegacyFixtures.REAL_CONDITION_LONG + "|" + id);
-            Expect.failure(() -> links.link(author, new LinkCommand(Scenario.uuid(), "criterion_task",
+            Expect.fails(() -> links.link(author, new LinkCommand(Scenario.uuid(), "criterion_task",
                     LegacyFixtures.REAL_CONDITION_LONG, other, Scenario.REASON, null)), LookupCode.NOT_FOUND);
 
             assertThat(count(ctx, "SELECT COUNT(*) FROM task WHERE id = ? AND title = 'edited' AND state = 'ACTIVE'", id))

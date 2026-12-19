@@ -351,7 +351,7 @@ class VerificationRuleTest {
         assertThat(projects.verificationRequired(project)).isFalse();
         assertThat(s.count("SELECT COUNT(*) FROM owner_audit WHERE subject = ? AND operation = 'PROJECT_EDITED' "
                 + "AND detail = 'verification_required=false'", project)).isEqualTo(1);
-        Expect.failure(() -> projects.setVerificationRequired("no-such-project", true, TestOwners.OWNER),
+        Expect.fails(() -> projects.setVerificationRequired("no-such-project", true, TestOwners.OWNER),
                 LookupCode.NOT_FOUND);
 
         String suffix = Long.toString(Math.abs(java.util.UUID.randomUUID().getMostSignificantBits() % 1_000_000L));
@@ -365,7 +365,7 @@ class VerificationRuleTest {
         s.requireVerification();
         String id = s.newIssue("deliverable only").id();
 
-        Expect.failure(() -> s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
+        Expect.fails(() -> s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
                 s.withEvidence(Scenario.AUTHOR, deliverable(s, "issue", id, 'c', null, null))),
                 TransitionCode.VERIFICATION_REQUIRED);
         assertThat(s.count("SELECT COUNT(*) FROM deliverable WHERE target_id = ?", id)).isZero();
@@ -432,13 +432,13 @@ class VerificationRuleTest {
         String task = target(s, HistoryEntity.TASK);
         BatchService batches = s.bean(BatchService.class);
 
-        Expect.failure(() -> batches.batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.RecordVerification(
+        Expect.fails(() -> batches.batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.RecordVerification(
                 s.projectId(), null, "Checked it.", List.of(item("a", "PASS")), "PASS", Scenario.REASON, null, null, null))),
                 ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> batches.batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.RecordVerification(
+        Expect.fails(() -> batches.batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.RecordVerification(
                 s.projectId(), Arrays.asList(new TargetInput("task", task), null), "Checked it.", List.of(item("a", "PASS")),
                 "PASS", Scenario.REASON, null, null, null))), ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> batches.batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.RecordVerification(
+        Expect.fails(() -> batches.batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.RecordVerification(
                 s.projectId(), List.of(new TargetInput("task", task)), "Checked it.", Arrays.asList(item("a", "PASS"), null),
                 "PASS", Scenario.REASON, null, null, null))), ValidationCode.VALIDATION_FAILED);
 
@@ -484,7 +484,7 @@ class VerificationRuleTest {
         assertThat(created.projectId()).isEqualTo(s.projectId());
         assertThat(detail.historyId()).isEqualTo(first.historyId());
         assertThat(s.changes(first.historyId()).entries().get("result").after()).isEqualTo("PASS");
-        Expect.failure(() -> s.bean(VerificationReadService.class).detail(s.code() + "-VER-0099"), LookupCode.NOT_FOUND);
+        Expect.fails(() -> s.bean(VerificationReadService.class).detail(s.code() + "-VER-0099"), LookupCode.NOT_FOUND);
     }
 
     static Stream<Arguments> invalidRecords() {
@@ -626,21 +626,21 @@ class VerificationRuleTest {
                 List.of(item("a", "PASS")))), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(otherProject).reason()).isEqualTo(ValidationReason.TARGET_IN_OTHER_PROJECT);
         assertThat(Expect.firstIssue(otherProject).path()).isEqualTo("targets[1].id");
-        Expect.failure(() -> service.recordVerification(Scenario.AUTHOR, verification(s, "PASS",
+        Expect.fails(() -> service.recordVerification(Scenario.AUTHOR, verification(s, "PASS",
                 List.of(new TargetInput("task", s.code() + "-T-9999")), List.of(item("a", "PASS")))), LookupCode.NOT_FOUND);
         assertThat(Expect.firstIssue(Expect.failure(() -> service.recordVerification(Scenario.AUTHOR, verification(s,
                 "PASS", List.of(new TargetInput("issue", issue), new TargetInput("issue", issue)),
                 List.of(item("a", "PASS")))), ValidationCode.VALIDATION_FAILED)).reason())
                 .isEqualTo(ValidationReason.LISTED_TWICE);
         String theirs = s.archivedAttachment(Scenario.REVIEWER);
-        Expect.failure(() -> service.recordVerification(Scenario.AUTHOR, new RecordVerificationCommand(Scenario.uuid(),
+        Expect.fails(() -> service.recordVerification(Scenario.AUTHOR, new RecordVerificationCommand(Scenario.uuid(),
                 s.projectId(), List.of(new TargetInput("issue", issue)), "m", List.of(item("a", "PASS")), "PASS",
                 Scenario.REASON, null, null, List.of(theirs))), LookupCode.ARTIFACT_NOT_FOUND);
         assertThat(Expect.firstIssue(Expect.failure(() -> service.recordVerification(Scenario.AUTHOR,
                 new RecordVerificationCommand(Scenario.uuid(), s.projectId(), List.of(new TargetInput("issue", issue)), "m",
                         List.of(item("a", "PASS")), "PASS", Scenario.REASON, "2999-01-01T00:00:00Z", null, null)),
                 ValidationCode.VALIDATION_FAILED)).reason()).isEqualTo(ValidationReason.MUST_NOT_BE_IN_FUTURE);
-        Expect.failure(() -> service.recordVerification(Scenario.ISSUE_ONLY, verification(s, "PASS",
+        Expect.fails(() -> service.recordVerification(Scenario.ISSUE_ONLY, verification(s, "PASS",
                 List.of(new TargetInput("issue", issue)), List.of(item("a", "PASS")))), TrustCode.SESSION_NOT_GRANTED);
         assertThat(s.count("SELECT COUNT(*) FROM verification WHERE project_id = ?", s.projectId())).isZero();
     }
@@ -661,7 +661,7 @@ class VerificationRuleTest {
 
         RecordVerificationResult first = service.recordVerification(Scenario.AUTHOR, command);
         assertThat(service.recordVerification(Scenario.AUTHOR, command)).isEqualTo(first);
-        Expect.failure(() -> service.recordVerification(Scenario.AUTHOR, new RecordVerificationCommand(
+        Expect.fails(() -> service.recordVerification(Scenario.AUTHOR, new RecordVerificationCommand(
                 command.operationKey(), command.projectId(), command.targets(), command.methodSummary(),
                 List.of(new ItemInput("a", "ran it", "it works", "it fails", "PASS")), command.result(), command.reason(),
                 null, command.environment(), null)), ConflictCode.OPERATION_CONFLICT);
@@ -680,7 +680,7 @@ class VerificationRuleTest {
     void retraction(Scenario s) {
         String issue = s.newIssue("i").id();
         RecordVerificationResult record = verify(s, "PASS", HistoryEntity.ISSUE, issue);
-        Expect.failure(() -> retract(s, Scenario.ISSUE_ONLY, record), TrustCode.SESSION_NOT_GRANTED);
+        Expect.fails(() -> retract(s, Scenario.ISSUE_ONLY, record), TrustCode.SESSION_NOT_GRANTED);
 
         var correction = s.bean(CorrectService.class).correct(Scenario.AUTHOR, new CorrectCommand(Scenario.uuid(),
                 record.historyId(), "Recorded against the wrong issue by mistake."));
@@ -691,8 +691,8 @@ class VerificationRuleTest {
         assertThat(detail.retraction().retractedBy()).isEqualTo(Scenario.AUTHOR);
         assertThat(s.historyRow(correction.historyId()).op()).isEqualTo(HistoryOp.CORRECT);
         assertThat(s.changes(correction.historyId()).entries().get("retracted").after()).isEqualTo("true");
-        Expect.failure(() -> retract(s, Scenario.AUTHOR, record), TransitionCode.NOTHING_CHANGES);
-        Expect.failure(() -> s.bean(CorrectService.class).correct(Scenario.AUTHOR, new CorrectCommand(Scenario.uuid(),
+        Expect.fails(() -> retract(s, Scenario.AUTHOR, record), TransitionCode.NOTHING_CHANGES);
+        Expect.fails(() -> s.bean(CorrectService.class).correct(Scenario.AUTHOR, new CorrectCommand(Scenario.uuid(),
                 correction.historyId(), Scenario.REASON)), TransitionCode.NOTHING_CHANGES);
     }
 
@@ -702,7 +702,7 @@ class VerificationRuleTest {
         String issue = s.newIssue("i").id();
         RecordVerificationResult record = verify(s, "PASS", HistoryEntity.ISSUE, issue);
 
-        Expect.failure(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
+        Expect.fails(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
                 new BatchOpInput.Correct(record.historyId(), Scenario.REASON, null),
                 new BatchOpInput.Correct(record.historyId(), Scenario.REASON, null))), TransitionCode.NOTHING_CHANGES);
         var result = s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
@@ -814,9 +814,9 @@ class VerificationRuleTest {
         assertThat(paged).containsExactly("W" + waived, retracted.id(), failed.id(), passed.id());
         String firstCursor = reads.list(new VerificationReadService.Query(s.projectId(), null, null, null, null, null, null,
                 1, null)).nextCursor();
-        Expect.failure(() -> reads.list(new VerificationReadService.Query(s.projectId(), null, null, "PASS", null, null,
+        Expect.fails(() -> reads.list(new VerificationReadService.Query(s.projectId(), null, null, "PASS", null, null,
                 null, 1, firstCursor)), ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> reads.list(query("no-such-project", null, null, null, null, null)), LookupCode.NOT_FOUND);
+        Expect.fails(() -> reads.list(query("no-such-project", null, null, null, null, null)), LookupCode.NOT_FOUND);
         // a blank project reads every project: the target narrows the list
         assertThat(ids(reads.list(query(" ", a, null, null, null, null)))).containsExactly(passed.id());
     }

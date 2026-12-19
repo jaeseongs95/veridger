@@ -29,11 +29,13 @@ import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServ
 import org.springframework.beans.BeansException;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.server.resource.BearerTokenError;
 import org.springframework.util.unit.DataSize;
 import org.veridger.application.oauth.OAuthSettingService;
 import org.veridger.application.oauth.OAuthSettingService.EffectiveSetting;
@@ -238,6 +240,30 @@ class OAuthEndpointPolicyDynamicTtlTest {
         assertThat(disabledResp.getStatus()).isEqualTo(401);
         assertThat(disabledResp.getHeader(HttpHeaders.WWW_AUTHENTICATE))
                 .doesNotContain("https://mcp.example.com/.well-known/oauth-protected-resource");
+    }
+
+    @Test
+    @DisplayName("OAuthBearerEntryPoint names no resource_metadata while OAuth is turned off at run time, and keeps the error of the challenge")
+    void bearerEntryPointNamesNoMetadataWhileOAuthIsOff() {
+        OAuthEndpointPolicy offPolicy = new OAuthEndpointPolicy(oauthProperties(true), providerOf(null),
+                mock(OAuthTokenPolicyService.class), Clock.systemUTC(), runtimeState(OAuthOperationalState.OFF));
+        OAuthBearerEntryPoint entryPoint = new OAuthBearerEntryPoint(offPolicy);
+
+        MockHttpServletResponse missing = new MockHttpServletResponse();
+        entryPoint.commence(new MockHttpServletRequest("POST", "/mcp"), missing, new BadCredentialsException("missing"));
+        assertThat(missing.getStatus()).isEqualTo(401);
+        assertThat(missing.getHeaders(HttpHeaders.WWW_AUTHENTICATE)).containsExactly("Bearer");
+
+        MockHttpServletRequest malformedRequest = new MockHttpServletRequest("POST", "/mcp");
+        malformedRequest.addHeader(HttpHeaders.AUTHORIZATION, "Bearer a b");
+        MockHttpServletResponse malformed = new MockHttpServletResponse();
+        entryPoint.commence(malformedRequest, malformed, new OAuth2AuthenticationException(new BearerTokenError(
+                "invalid_request", HttpStatus.BAD_REQUEST, "Bearer token is malformed", "https://errors.example/b",
+                "mcp:tools")));
+        assertThat(malformed.getStatus()).isEqualTo(400);
+        assertThat(malformed.getHeaders(HttpHeaders.WWW_AUTHENTICATE)).containsExactly("Bearer error=\"invalid_request\", "
+                + "error_description=\"Bearer token is malformed\", error_uri=\"https://errors.example/b\", "
+                + "scope=\"mcp:tools\"");
     }
 
     @Test

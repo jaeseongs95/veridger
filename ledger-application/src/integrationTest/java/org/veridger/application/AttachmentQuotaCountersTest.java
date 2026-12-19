@@ -58,9 +58,10 @@ class AttachmentQuotaCountersTest {
         ctx.clock().set(TestClock.START.plus(Duration.ofDays(30)));
         try {
             AttachmentReaper reaper = s.bean(AttachmentReaper.class);
-            while (reaper.reap() > 0) {
-                // until nothing is left to remove
-            }
+            int removed;
+            do {
+                removed = reaper.reap();
+            } while (removed > 0);
         } finally {
             ctx.clock().set(TestClock.START);
         }

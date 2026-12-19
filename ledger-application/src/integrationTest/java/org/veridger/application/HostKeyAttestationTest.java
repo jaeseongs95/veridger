@@ -83,10 +83,10 @@ class HostKeyAttestationTest {
                     TrustCode.ATTESTATION_UNSIGNED);
             assertThat(failure.args()).isEmpty();
             assertThat(Expect.message(failure)).doesNotContain(plain);
-            Expect.failure(() -> verifier.prove(plain, CALL, KEY), TrustCode.ATTESTATION_UNSIGNED);
+            Expect.fails(() -> verifier.prove(plain, CALL, KEY), TrustCode.ATTESTATION_UNSIGNED);
         }
         for (String missing : new String[] {null, "", "   ", "\t"}) {
-            Expect.failure(() -> verifier.verifyForWrite(missing, CALL, KEY), TrustCode.HOST_ATTESTATION_REQUIRED);
+            Expect.fails(() -> verifier.verifyForWrite(missing, CALL, KEY), TrustCode.HOST_ATTESTATION_REQUIRED);
         }
     }
 
@@ -132,7 +132,7 @@ class HostKeyAttestationTest {
                     new McpCallerResolver.Proof.MalformedAuthor(author));
         }
         // a text that is neither a token (no dot) nor an author is a malformed author too, not a malformed token
-        Expect.failure(() -> verifier.verifyForWrite("ala4", CALL, KEY), TrustCode.AUTHOR_ID_FORMAT);
+        Expect.fails(() -> verifier.verifyForWrite("ala4", CALL, KEY), TrustCode.AUTHOR_ID_FORMAT);
     }
 
     @Test
@@ -176,11 +176,11 @@ class HostKeyAttestationTest {
         KeyPair stranger = TestKeyRing.newPair();
         String forged = TestKeyRing.token(stranger, PublicKeys.fingerprint(stranger.getPublic()), ungranted, TOOL, "",
                 now(s));
-        Expect.failure(() -> gate.openWithAnyGrant(forged, Channel.AUTHOR), TrustCode.ATTESTATION_SIGNATURE_INVALID);
+        Expect.fails(() -> gate.openWithAnyGrant(forged, Channel.AUTHOR), TrustCode.ATTESTATION_SIGNATURE_INVALID);
         // a token of the host key for an author with no grant: the signature holds, the grant does not
         String good = keys.token(ungranted, "ledger_service_test", "", now(s));
-        Expect.failure(() -> gate.openWithAnyGrant(good, Channel.AUTHOR), TrustCode.ATTESTATION_BINDING_MISMATCH);
-        Expect.failure(() -> gate.openWithAnyGrant(ungranted, Channel.AUTHOR), TrustCode.SESSION_NOT_GRANTED);
+        Expect.fails(() -> gate.openWithAnyGrant(good, Channel.AUTHOR), TrustCode.ATTESTATION_BINDING_MISMATCH);
+        Expect.fails(() -> gate.openWithAnyGrant(ungranted, Channel.AUTHOR), TrustCode.SESSION_NOT_GRANTED);
     }
 
     @Test
@@ -201,7 +201,7 @@ class HostKeyAttestationTest {
                 TrustCode.ATTESTATION_BINDING_MISMATCH);
         assertThat(key.details()).containsEntry("field", List.of("operationKey"));
         // a call outside a tool binding matches nothing that was signed
-        Expect.failure(() -> verifier.verifyForWrite(token, new ToolCall.Outside(), KEY),
+        Expect.fails(() -> verifier.verifyForWrite(token, new ToolCall.Outside(), KEY),
                 TrustCode.ATTESTATION_BINDING_MISMATCH);
         // the token of one batch cannot be used for another operations list: the digest of its arguments differs
         String batch = keys.token("claude:s-1", "ledger_batch", "batch-1", "a".repeat(64), now(s));
@@ -243,10 +243,10 @@ class HostKeyAttestationTest {
         String swapped = String.join(".", parts[0], parts[1], parts[2], parts[3], parts[4], parts[5], parts[6], otherId,
                 parts[8]);
         assertThat(AttestationToken.parse(swapped).claims().keyId()).isEqualTo(otherId).isNotEqualTo(claims.keyId());
-        Expect.failure(() -> verifier.verifyForWrite(swapped, CALL, KEY), TrustCode.ATTESTATION_SIGNATURE_INVALID);
+        Expect.fails(() -> verifier.verifyForWrite(swapped, CALL, KEY), TrustCode.ATTESTATION_SIGNATURE_INVALID);
         // the signature of the same claims, with the registered key id but a changed operation key
         String forged = TestKeyRing.token(other, claims.keyId(), "claude:s-1", TOOL, "changed", now(s));
-        Expect.failure(() -> verifier.verifyForWrite(forged, CALL, "changed"), TrustCode.ATTESTATION_SIGNATURE_INVALID);
+        Expect.fails(() -> verifier.verifyForWrite(forged, CALL, "changed"), TrustCode.ATTESTATION_SIGNATURE_INVALID);
     }
 
     @Test
@@ -263,7 +263,7 @@ class HostKeyAttestationTest {
     void whoamiAsksForTheSignature(Scenario s) {
         TestKeyRing keys = host(s);
         SignedAttestationVerifier verifier = s.bean(SignedAttestationVerifier.class);
-        Expect.failure(() -> verifier.prove(Scenario.AUTHOR, new ToolCall.Digested("ledger_whoami",
+        Expect.fails(() -> verifier.prove(Scenario.AUTHOR, new ToolCall.Digested("ledger_whoami",
                 TestKeyRing.DIRECT_DIGEST), ""), TrustCode.ATTESTATION_UNSIGNED);
         String token = keys.token(Scenario.AUTHOR, "ledger_whoami", "", now(s));
         assertThat(verifier.prove(token, new ToolCall.Digested("ledger_whoami", TestKeyRing.DIRECT_DIGEST), ""))

@@ -3,6 +3,8 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import java.util.stream.Stream;
+import org.veridger.domain.model.HistoryEntry;
 import org.veridger.testing.TestOwners;
 
 import java.util.ArrayList;
@@ -77,7 +79,9 @@ class RaceTest {
             try {
                 T result = work.get();
                 finished.countDown();
-                release.await(60, TimeUnit.SECONDS);
+                if (!release.await(60, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("the held transaction was not released within 60 seconds");
+                }
                 return result;
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
@@ -139,7 +143,7 @@ class RaceTest {
         assertThat(caseResult.historyId()).as("the case was recorded before the merge").isLessThan(
                 mergeResult.historyId());
         assertThat(s.history(HistoryEntity.ISSUE, source.id()).stream().filter(h -> h.op() == HistoryOp.TRANSITION)
-                .mapToLong(h -> h.id()).max().orElseThrow()).isEqualTo(mergeResult.historyId());
+                .mapToLong(HistoryEntry::id).max().orElseThrow()).isEqualTo(mergeResult.historyId());
     }
 
     @Test
@@ -230,7 +234,7 @@ class RaceTest {
                 Optional.of(ConflictCode.VERSION_CONFLICT), Optional.of(TransitionCode.TRANSITION_INVALID)));
         assertThat(outcomes.stream().filter(Outcome::succeeded)).isNotEmpty();
         assertThat(s.count("SELECT COUNT(*) FROM deliverable WHERE target_entity = 'ISSUE' AND target_id = ?", i.id()))
-                .isEqualTo(outcomes.get(0).succeeded() ? 1 : 0);
+                .isEqualTo(outcomes.getFirst().succeeded() ? 1 : 0);
     }
 
     @Test
@@ -285,7 +289,7 @@ class RaceTest {
         release.countDown();
         assertThat(writing.get(60, TimeUnit.SECONDS).version()).isEqualTo(1);
         assertThat(revoking.get(60, TimeUnit.SECONDS)).isEqualTo(1);
-        Expect.failure(() -> s.bean(SaveService.class).save(actor, s.create("issue", null, s.issueFields("late"))),
+        Expect.fails(() -> s.bean(SaveService.class).save(actor, s.create("issue", null, s.issueFields("late"))),
                 TrustCode.SESSION_NOT_GRANTED);
     }
 
@@ -323,7 +327,7 @@ class RaceTest {
         List<Outcome<Object>> outcomes = Parallel.all(calls, 21);
         assertThat(codes(outcomes)).allSatisfy(c -> assertThat(c).isIn(Optional.empty(),
                 Optional.of(ValidationCode.CODE_INVALID)));
-        assertThat(outcomes.get(0).failure()).isNull();
+        assertThat(outcomes.getFirst().failure()).isNull();
     }
 
     @Test
@@ -378,7 +382,7 @@ class RaceTest {
         assertThat(linking.get(60, TimeUnit.SECONDS)).contains(TrustCode.SESSION_NOT_GRANTED);
         assertThat(s.count("SELECT COUNT(*) FROM issue_task WHERE issue_id = ? AND task_id = ?", i.id(), t.id()))
                 .isZero();
-        Expect.failure(() -> s.bean(LinkService.class).link(p1Only, new LinkCommand(Scenario.uuid(), "criterion_task",
+        Expect.fails(() -> s.bean(LinkService.class).link(p1Only, new LinkCommand(Scenario.uuid(), "criterion_task",
                 c.id(), t.id(), Scenario.REASON, null)), TrustCode.SESSION_NOT_GRANTED);
         assertThat(s.count("SELECT COUNT(*) FROM criterion_link WHERE criterion_id = ?", c.id())).isZero();
     }
@@ -689,7 +693,7 @@ class RaceTest {
             assertThat(outcomes.stream().filter(Outcome::succeeded)).hasSize(2);
             assertThat(codes(outcomes)).containsExactlyInAnyOrder(Optional.empty(), Optional.empty(),
                     Optional.of(ValidationCode.VALIDATION_FAILED));
-            long withParent = List.of(s.spec(a.id()), s.spec(b.id()), s.spec(c.id())).stream()
+            long withParent = Stream.of(s.spec(a.id()), s.spec(b.id()), s.spec(c.id()))
                     .filter(sp -> sp.parentId() != null).count();
             assertThat(withParent).as("at least one node remains a root (no 3-node cycle)").isEqualTo(2);
         }
@@ -901,7 +905,7 @@ class RaceTest {
         String p3 = s.otherProject();
         // Order pLow < pMid < pHigh so moving spec from pMid -> pLow while another tx attempts hierarchy edit on pMid
         // exercises the exact !pinned branch (movedProject < maxPinned).
-        List<String> sorted = List.of(p1, p2, p3).stream().sorted().toList();
+        List<String> sorted = Stream.of(p1, p2, p3).sorted().toList();
         String pLow = sorted.get(0);
         String pMid = sorted.get(1);
         String pHigh = sorted.get(2);

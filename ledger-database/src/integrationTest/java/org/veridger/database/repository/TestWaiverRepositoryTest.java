@@ -27,7 +27,6 @@ class TestWaiverRepositoryTest {
 
     private static final Instant T0 = Instant.parse("2026-12-10T09:00:00.250000Z");
 
-    private LedgerTestContext ctx;
     private TestWaiverRepository waivers;
     private JdbcClient jdbc;
     private String project;
@@ -38,10 +37,9 @@ class TestWaiverRepositoryTest {
 
     @BeforeEach
     void setUp(LedgerTestContext context) {
-        ctx = context;
-        waivers = ctx.bean(TestWaiverRepository.class);
-        jdbc = ctx.bean(JdbcClient.class);
-        Project created = new Seed(ctx).project();
+        waivers = context.bean(TestWaiverRepository.class);
+        jdbc = context.bean(JdbcClient.class);
+        Project created = new Seed(context).project();
         project = created.id().value();
         code = created.code().value();
         milestone = milestone("1.0", 1);
@@ -90,12 +88,12 @@ class TestWaiverRepositoryTest {
     @DisplayName("an asked waiver reads back whole as requested at version 0; a decision moves it once per version and records who, "
             + "when and why")
     void aWaiverIsAskedAndDecided() {
-        Waiver asked = ask(w("w-1"), milestone, cases.get(0), T0);
+        Waiver asked = ask(w("w-1"), milestone, cases.getFirst(), T0);
 
         assertThat(waivers.find(w("w-1"))).contains(asked);
         assertThat(waivers.decide(w("w-1"), 0, TestWaiverState.APPROVED, "user:owner", T0.plusSeconds(60), "known flake")).isTrue();
         assertThat(waivers.decide(w("w-1"), 0, TestWaiverState.REJECTED, "user:owner", T0.plusSeconds(61), "late")).isFalse();
-        assertThat(waivers.find(w("w-1"))).contains(new Waiver(w("w-1"), project, milestone, cases.get(0), TestWaiverKind.FLAKY, "flaky on CI",
+        assertThat(waivers.find(w("w-1"))).contains(new Waiver(w("w-1"), project, milestone, cases.getFirst(), TestWaiverKind.FLAKY, "flaky on CI",
                 TestWaiverState.APPROVED, "claude:alice", T0, "user:owner", T0.plusSeconds(60), "known flake", 1));
         assertThat(waivers.find(w("w-2"))).isEmpty();
     }
@@ -106,7 +104,7 @@ class TestWaiverRepositoryTest {
         ask(w("w-b"), milestone, cases.get(1), T0);
         ask(w("w-a2"), milestone, cases.get(0), T0.plusSeconds(5));
         ask(w("w-a1"), milestone, cases.get(0), T0);
-        ask(w("w-later"), later, cases.get(0), T0);
+        ask(w("w-later"), later, cases.getFirst(), T0);
         decide(w("w-a1"), TestWaiverState.REJECTED);
 
         assertThat(waivers.ofMilestone(project, milestone, List.of(TestWaiverState.REQUESTED, TestWaiverState.REJECTED)))
@@ -151,9 +149,9 @@ class TestWaiverRepositoryTest {
         decide(w("w-1"), TestWaiverState.APPROVED);
         decide(w("w-2"), TestWaiverState.APPROVED);
 
-        assertThat(waivers.ofCase(project, cases.get(0), 10)).extracting(Waiver::id).containsExactly(w("w-2"), w("w-1"));
-        assertThat(waivers.ofCase(project, cases.get(0), 1)).extracting(Waiver::id).containsExactly(w("w-2"));
-        assertThat(waivers.approvedCasesAmong(project, milestone, cases)).containsExactly(cases.get(0));
+        assertThat(waivers.ofCase(project, cases.getFirst(), 10)).extracting(Waiver::id).containsExactly(w("w-2"), w("w-1"));
+        assertThat(waivers.ofCase(project, cases.getFirst(), 1)).extracting(Waiver::id).containsExactly(w("w-2"));
+        assertThat(waivers.approvedCasesAmong(project, milestone, cases)).containsExactly(cases.getFirst());
         assertThat(waivers.approvedCasesAmong(project, milestone, List.of())).isEmpty();
     }
 
@@ -179,10 +177,10 @@ class TestWaiverRepositoryTest {
                 .containsExactly(TestWaiverState.EXPIRED, "system", T0.plusSeconds(900), 1L);
         assertThat(waivers.find(w("w-old")).orElseThrow().state()).isEqualTo(TestWaiverState.WITHDRAWN);
 
-        assertThat(waivers.expireStandingOfCaseInProject(project, cases.get(0), "system", T0.plusSeconds(901), "case retired"))
+        assertThat(waivers.expireStandingOfCaseInProject(project, cases.getFirst(), "system", T0.plusSeconds(901), "case retired"))
                 .isEqualTo(1);
         assertThat(waivers.find(w("w-2")).orElseThrow().state()).isEqualTo(TestWaiverState.EXPIRED);
         assertThat(waivers.find(w("w-3")).orElseThrow().state()).isEqualTo(TestWaiverState.REQUESTED);
-        assertThat(waivers.expireStandingOfCaseInProject(project, cases.get(0), "system", T0.plusSeconds(902), "again")).isZero();
+        assertThat(waivers.expireStandingOfCaseInProject(project, cases.getFirst(), "system", T0.plusSeconds(902), "again")).isZero();
     }
 }

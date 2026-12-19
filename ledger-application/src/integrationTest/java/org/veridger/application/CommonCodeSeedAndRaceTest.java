@@ -157,9 +157,9 @@ class CommonCodeSeedAndRaceTest {
         long before = revision(s);
         CodeCommand other = command(name, "다른 이름", "Other", 99);
 
-        Expect.failure(() -> s.ctx().tx(() -> service.addIfAbsent(other, TestOwners.OWNER)),
+        Expect.fails(() -> s.ctx().tx(() -> service.addIfAbsent(other, TestOwners.OWNER)),
                 ConflictCode.DUPLICATE_KEY);
-        Expect.failure(() -> s.ctx().tx(() -> service.set(other, TestOwners.OWNER)), ConflictCode.DUPLICATE_KEY);
+        Expect.fails(() -> s.ctx().tx(() -> service.set(other, TestOwners.OWNER)), ConflictCode.DUPLICATE_KEY);
 
         assertThat(codeRows(s, name)).isEqualTo(1);
         assertThat(addedRows(s, subject)).isEqualTo(1);

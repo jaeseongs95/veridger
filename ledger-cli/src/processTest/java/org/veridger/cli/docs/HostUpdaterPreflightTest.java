@@ -4,6 +4,7 @@ package org.veridger.cli.docs;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
@@ -71,8 +72,10 @@ class HostUpdaterPreflightTest {
 
         // Case 1: prefers 'host-update: ' line over earlier JVM noise, strips prefix, preserves full stderr
         ShOutcome prefixed = runShPreflight(shExecutable, tmp.resolve("case1"), blockFile, 1, "",
-                "Picked up JAVA_TOOL_OPTIONS: -Xmx512m\n"
-                        + "host-update: Refused conflicting duplicate setting 'ledger.jdbc.username' across YAML documents in local.yaml\n");
+                """
+                Picked up JAVA_TOOL_OPTIONS: -Xmx512m
+                host-update: Refused conflicting duplicate setting 'ledger.jdbc.username' across YAML documents in local.yaml
+                """);
         assertThat(prefixed.exit()).isEqualTo(1);
         assertThat(prefixed.detail()).isEqualTo(
                 "Schema preflight failed: Refused conflicting duplicate setting 'ledger.jdbc.username' across YAML documents in local.yaml");
@@ -203,7 +206,7 @@ class HostUpdaterPreflightTest {
         Path fakeJava = Files.writeString(caseDir.resolve("fake-java.sh"),
                 "#!/bin/sh\ncat '" + slash(outFixture) + "'\ncat '" + slash(errFixture) + "' >&2\nexit " + javaExit + "\n",
                 StandardCharsets.UTF_8);
-        fakeJava.toFile().setExecutable(true);
+        assertThat(fakeJava.toFile().setExecutable(true)).isTrue();
 
         String harness = """
                 set -eu
@@ -226,7 +229,10 @@ class HostUpdaterPreflightTest {
 
         Process process = new ProcessBuilder(shExecutable, slash(harnessFile))
                 .redirectError(stderrFile.toFile()).start();
-        String stdout = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
+        String stdout;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
+            stdout = processReader.lines().collect(Collectors.joining("\n"));
+        }
         assertThat(process.waitFor(60, TimeUnit.SECONDS)).as(stdout).isTrue();
         assertThat(process.exitValue()).as(stdout).isZero();
         String stderr = Files.readString(stderrFile, StandardCharsets.UTF_8);
@@ -251,7 +257,10 @@ class HostUpdaterPreflightTest {
         ProcessBuilder builder = new ProcessBuilder(command).redirectError(stderrFile.toFile());
         ChildEnvironment.remove(builder.environment(), "PSModulePath");
         Process process = builder.start();
-        String stdout = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
+        String stdout;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
+            stdout = processReader.lines().collect(Collectors.joining("\n"));
+        }
         assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(stdout).isTrue();
         String stderr = Files.readString(stderrFile, StandardCharsets.UTF_8);
         assertThat(process.exitValue()).as("stdout:\n%s\nstderr:\n%s", stdout, stderr).isZero();
@@ -333,10 +342,10 @@ class HostUpdaterPreflightTest {
                 if (probe.waitFor(20, TimeUnit.SECONDS) && probe.exitValue() == 0) {
                     return candidate;
                 }
-            } catch (IOException | InterruptedException ignored) {
-                if (ignored instanceof InterruptedException) {
-                    Thread.currentThread().interrupt();
-                }
+            } catch (IOException ignored) {
+                // the candidate does not run on this host: the next one is tried
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
             }
         }
         return null;

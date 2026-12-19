@@ -125,9 +125,21 @@ public final class LegacyLedger implements AutoCloseable {
     private final String schema;
     private final JdbcClient jdbc;
     private final List<HikariDataSource> pools = new ArrayList<>();
+    private final Runnable dropSchema;
 
+    /** A ledger on a schema that does not exist: {@link #close()} drops the name in case a test created it. */
     private LegacyLedger(String schema) {
+        this(schema, () -> TestDatabase.shared().drop(schema));
+    }
+
+    /** A ledger on a schema of its own: the ledger owns it from here and {@link #close()} closes it (drops it). */
+    private LegacyLedger(TestSchema created) {
+        this(created.name(), created::close);
+    }
+
+    private LegacyLedger(String schema, Runnable dropSchema) {
         this.schema = schema;
+        this.dropSchema = dropSchema;
         this.jdbc = JdbcClient.create(admin());
     }
 
@@ -139,19 +151,24 @@ public final class LegacyLedger implements AutoCloseable {
     /** A new legacy database with the whole schema and only these installer steps recorded in {@code _migration}. */
     public static LegacyLedger create(Collection<String> steps) {
         TestSchema created = TestDatabase.shared().newSchema();
-        LegacyLedger ledger = new LegacyLedger(created.name());
-        for (String statement : DDL) {
-            ledger.jdbc.sql(statement.replace(SCHEMA + ".", created.name() + ".")).update();
+        LegacyLedger ledger = new LegacyLedger(created);
+        try {
+            for (String statement : DDL) {
+                ledger.jdbc.sql(statement.replace(SCHEMA + ".", created.name() + ".")).update();
+            }
+            for (String step : steps) {
+                ledger.insert("_migration", "step", step, "done_at", OffsetDateTime.parse("2026-01-01T00:00:00Z"));
+            }
+            String reader = ledger.database.settings().appUser();
+            created.allowUsage(reader);
+            for (String table : TABLES) {
+                created.grantSelect(reader, table);
+            }
+            return ledger;
+        } catch (RuntimeException e) {
+            ledger.close();
+            throw e;
         }
-        for (String step : steps) {
-            ledger.insert("_migration", "step", step, "done_at", OffsetDateTime.parse("2026-01-01T00:00:00Z"));
-        }
-        String reader = ledger.database.settings().appUser();
-        created.allowUsage(reader);
-        for (String table : TABLES) {
-            created.grantSelect(reader, table);
-        }
-        return ledger;
     }
 
     /** A database that has no legacy schema at all (the name of the schema is one that does not exist). */
@@ -242,7 +259,7 @@ public final class LegacyLedger implements AutoCloseable {
     /** The names of the objects of the legacy schema (tables, views), for the check that the import creates none. */
     public List<String> objects() {
         return jdbc.sql("SELECT table_name FROM information_schema.tables WHERE table_schema = ? ORDER BY table_name")
-                .param(schema).query(String.class).list();
+                .param(schema).query((rs, _) -> rs.getString("table_name")).list();
     }
 
     /** A time value of the legacy columns, from ISO-8601 text with an offset (the instant it names is what the import keeps). */
@@ -254,6 +271,6 @@ public final class LegacyLedger implements AutoCloseable {
     @Override
     public void close() {
         pools.forEach(HikariDataSource::close);
-        database.drop(schema);
+        dropSchema.run();
     }
 }

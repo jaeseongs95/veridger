@@ -8,7 +8,6 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -157,7 +156,7 @@ public final class VeridgerJUnitDiscovery {
                 }
             }
         }
-        return Collections.unmodifiableList(new ArrayList<>(byRef.values()));
+        return List.copyOf(byRef.values());
     }
 
     /** Writes discovered cases as a Veridger test manifest v2 NDJSON file atomically. */

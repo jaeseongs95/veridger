@@ -30,6 +30,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
@@ -73,6 +74,7 @@ import org.veridger.testing.BroadAccess;
 import org.veridger.testing.OwnerOnlyFiles;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.context.properties.bind.BindException;
+import org.springframework.boot.context.properties.source.ConfigurationProperty;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.NestedExceptionUtils;
@@ -103,7 +105,8 @@ class DriverBoundaryTest {
                     NoDefaultConstructorDriver.class)) {
                 String entry = type.getName().replace('.', '/') + ".class";
                 jar.putNextEntry(new JarEntry(entry));
-                try (var in = DriverBoundaryTest.class.getClassLoader().getResourceAsStream(entry)) {
+                try (var in = Objects.requireNonNull(
+                        DriverBoundaryTest.class.getClassLoader().getResourceAsStream(entry), entry)) {
                     jar.write(in.readAllBytes());
                 }
                 jar.closeEntry();
@@ -278,7 +281,7 @@ class DriverBoundaryTest {
         DriverRegistration registration = new DriverRegistration(driverJar(), PostgresDriver.CLASS_NAME,
                 "0".repeat(64), NOW);
         InfrastructureException thrown = catchThrowableOfType(InfrastructureException.class,
-                () -> LOADER.load(registration));
+                () -> LOADER.load(registration).close());
         assertThat(thrown.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID);
         assertThat(thrown.args().getFirst()).contains("digest mismatch").contains(driverJar().toString());
     }
@@ -290,7 +293,7 @@ class DriverBoundaryTest {
         DriverRegistration registration = LOADER.describe(copy, PostgresDriver.CLASS_NAME, "jdbc:postgresql://127.0.0.1:1/g", NOW);
         Files.delete(copy);
         InfrastructureException thrown = catchThrowableOfType(InfrastructureException.class,
-                () -> LOADER.load(registration));
+                () -> LOADER.load(registration).close());
         assertThat(thrown.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID);
         assertThat(thrown.args().getFirst()).contains(copy.toString());
     }
@@ -305,7 +308,7 @@ class DriverBoundaryTest {
     @MethodSource("unfinishedRegistrations")
     void drv012_withoutARegistrationTheStartFailsFastAndNamesTheCommand(DriverRegistration none) {
         InfrastructureException thrown = catchThrowableOfType(InfrastructureException.class,
-                () -> LOADER.load(none));
+                () -> LOADER.load(none).close());
         assertThat(thrown.code()).isEqualTo(InfrastructureCode.DRIVER_NOT_CONFIGURED);
         assertThat(thrown.getMessage()).contains("driver-register");
     }
@@ -313,7 +316,7 @@ class DriverBoundaryTest {
     @Test
     void drv012_aHalfFilledRegistrationNamesTheMissingKey() {
         InfrastructureException thrown = catchThrowableOfType(InfrastructureException.class,
-                () -> LOADER.load(new DriverRegistration(driverJar(), null, null, null)));
+                () -> LOADER.load(new DriverRegistration(driverJar(), null, null, null)).close());
         assertThat(thrown.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID);
         assertThat(thrown.args().getFirst()).contains("ledger.jdbc.driver.class-name");
     }
@@ -600,13 +603,13 @@ class DriverBoundaryTest {
         Set<Path> before = jarsIn(copies);
 
         assertThat(codeOf(catchThrowableOfType(InfrastructureException.class, () -> loader.load(
-                new DriverRegistration(registered, FakeDriverA.class.getName(), "0".repeat(64), NOW)))))
+                new DriverRegistration(registered, FakeDriverA.class.getName(), "0".repeat(64), NOW)).close())))
                 .isEqualTo(InfrastructureCode.DRIVER_INVALID);
         assertThat(codeOf(catchThrowableOfType(InfrastructureException.class, () -> loader.load(
-                new DriverRegistration(notAnArchive, FakeDriverA.class.getName(), sha(notAnArchive), NOW)))))
+                new DriverRegistration(notAnArchive, FakeDriverA.class.getName(), sha(notAnArchive), NOW)).close())))
                 .isEqualTo(InfrastructureCode.DRIVER_INVALID);
         assertThat(codeOf(catchThrowableOfType(InfrastructureException.class, () -> loader.load(
-                new DriverRegistration(registered, "org.veridger.database.fake.Missing", sha(registered), NOW)))))
+                new DriverRegistration(registered, "org.veridger.database.fake.Missing", sha(registered), NOW)).close())))
                 .isEqualTo(InfrastructureCode.DRIVER_INVALID);
 
         assertThat(jarsIn(copies)).isEqualTo(before);
@@ -620,7 +623,7 @@ class DriverBoundaryTest {
 
         InfrastructureException described = describing(jar, PostgresDriver.CLASS_NAME, "jdbc:postgresql://127.0.0.1:1/p");
         InfrastructureException loaded = catchThrowableOfType(InfrastructureException.class,
-                () -> LOADER.load(new DriverRegistration(jar, PostgresDriver.CLASS_NAME, sha(jar), NOW)));
+                () -> LOADER.load(new DriverRegistration(jar, PostgresDriver.CLASS_NAME, sha(jar), NOW)).close());
 
         assertThat(described).as("describe refuses a path with ${").isNotNull();
         assertThat(codeOf(described)).isEqualTo(InfrastructureCode.DRIVER_INVALID);
@@ -689,9 +692,14 @@ class DriverBoundaryTest {
     @DisplayName("DRV-024: a jar value that is not a path stops the start with the binding failure naming the key")
     @Test
     void drv024_aJarValueThatIsNotAPathStopsTheStartWithTheBindingFailureNamingTheKey() throws IOException {
-        Path yaml = Files.writeString(temp.resolve("jdbc-driver-bad-path.yaml"),
-                "ledger:\n  jdbc:\n    url: jdbc:postgresql://127.0.0.1:1/cfg\n    driver:\n      jar: \"bad\\0path.jar\"\n"
-                        + "      class-name: org.postgresql.Driver\n");
+        Path yaml = Files.writeString(temp.resolve("jdbc-driver-bad-path.yaml"), """
+                ledger:
+                  jdbc:
+                    url: jdbc:postgresql://127.0.0.1:1/cfg
+                    driver:
+                      jar: "bad\\0path.jar"
+                      class-name: org.postgresql.Driver
+                """);
         Throwable failure = catchThrowableOfType(Throwable.class, () -> {
             try (ConfigurableApplicationContext context = new SpringApplicationBuilder(
                     LedgerDataSourceConfiguration.class).web(WebApplicationType.NONE)
@@ -706,7 +714,9 @@ class DriverBoundaryTest {
             cause = cause.getCause();
         }
         assertThat(cause).isInstanceOf(BindException.class);
-        assertThat(((BindException) cause).getProperty().getName().toString()).isEqualTo("ledger.jdbc.driver.jar");
+        ConfigurationProperty property = ((BindException) cause).getProperty();
+        assertThat(property).as("the property that could not be bound").isNotNull();
+        assertThat(property.getName().toString()).isEqualTo("ledger.jdbc.driver.jar");
     }
 
     @Test

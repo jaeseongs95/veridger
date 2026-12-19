@@ -282,9 +282,11 @@ class CiWorkflowTest {
         assertThat(job(rc, "sonar").containsKey("continue-on-error")).isFalse();
         assertThat(Repository.read(rc)).contains(",.github/scripts/sonar_quality_criteria.py \\");
         assertThat(Repository.read("AGENTS.md")).contains(
-                "  .\\gradlew.bat --no-daemon sonar '-Dsonar.qualitygate.wait=true'\n"
-                        + "  python -B .github/scripts/sonar_quality_criteria.py --project veridger"
-                        + " --report-task build/sonar/report-task.txt --revision (git rev-parse HEAD)\n");
+                """
+                          .\\gradlew.bat --no-daemon sonar '-Dsonar.qualitygate.wait=true'
+                          python -B .github/scripts/sonar_quality_criteria.py --project veridger \
+                        --report-task build/sonar/report-task.txt --revision (git rev-parse HEAD)
+                        """);
     }
 
     /** Whether a run saves the Gradle dependency cache: read-only except on main. */
@@ -385,7 +387,7 @@ class CiWorkflowTest {
             if (text(step, "uses").startsWith("actions/checkout@")) {
                 Map<?, ?> with = (Map<?, ?>) step.get("with");
                 assertThat(with.get("persist-credentials")).isEqualTo(false);
-                checkouts.add(String.valueOf(with.get("ref")) + "|" + with.get("path") + "|" + with.get("fetch-depth"));
+                checkouts.add(with.get("ref") + "|" + with.get("path") + "|" + with.get("fetch-depth"));
             }
             if ("release".equals(step.get("id"))) {
                 release = i;

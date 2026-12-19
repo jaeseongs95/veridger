@@ -9,6 +9,7 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
 import java.io.IOException;
+import java.io.Serial;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -17,6 +18,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
+import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -54,7 +56,9 @@ class DriverRegistrationFileTest {
     Path directory;
 
     /** A transaction manager on the PostgreSQL of the test whose commit can be refused (the work is rolled back then). */
+    @NullMarked
     private static final class CommitCanFail extends DataSourceTransactionManager {
+        @Serial
         private static final long serialVersionUID = 1L;
         private final boolean refuse;
 

@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Predicate;
+import java.util.stream.Stream;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.workrule.WorkRuleModels.RuleCheckStatus;
 import org.veridger.application.write.WriteResult.TransitionResult;
@@ -71,7 +72,7 @@ public class ConsoleTransitionService {
     private final WorkRuleCheckGate workRuleCheckGate;
     private final OwnerAuditWriter audit;
 
-    public ConsoleTransitionService(TransitionOperation operation, Rows rows, DeliverableRepository deliverables,
+    ConsoleTransitionService(TransitionOperation operation, Rows rows, DeliverableRepository deliverables,
             ReviewReversals reversals, WorkRuleCheckGate workRuleCheckGate, OwnerAuditWriter audit) {
         this.operation = operation;
         this.rows = rows;
@@ -172,8 +173,7 @@ public class ConsoleTransitionService {
 
     private static Choices criterionChoices(String id, CriterionState state, long version) {
         return new Choices(HistoryEntity.CRITERION.token(), id, state.name(), version,
-                List.of(CriterionState.values()).stream().filter(to -> to != state).map(CriterionState::name)
-                        .toList(),
+                Stream.of(CriterionState.values()).filter(to -> to != state).map(CriterionState::name).toList(),
                 state.verification() ? CriterionState.ACTIVE.name() : null);
     }
 

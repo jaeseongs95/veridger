@@ -244,28 +244,28 @@ class ApplicationAccountDriverBoundaryTest {
         String digest = Sha256.ofBytes(Files.readAllBytes(jar)).hex();
 
         assertThatThrownBy(() -> loader.load(new DriverRegistration(jar, NoDefaultConstructorDriver.class.getName(),
-                digest, NOW)))
+                digest, NOW)).close())
                 .isInstanceOfSatisfying(InfrastructureException.class, e -> {
                     assertThat(e.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID);
                     assertThat(e.args().getFirst()).contains("no public no-argument constructor");
                 });
 
         assertThatThrownBy(() -> loader.load(new DriverRegistration(jar, FailingConstructorDriver.class.getName(),
-                digest, NOW)))
+                digest, NOW)).close())
                 .isInstanceOfSatisfying(InfrastructureException.class, e -> {
                     assertThat(e.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID);
                     assertThat(e.args().getFirst()).contains("cannot be instantiated");
                 });
 
         assertThatThrownBy(() -> loader.load(new DriverRegistration(jar, AbstractFakeDriver.class.getName(),
-                digest, NOW)))
+                digest, NOW)).close())
                 .isInstanceOfSatisfying(InfrastructureException.class, e -> {
                     assertThat(e.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID);
                     assertThat(e.args().getFirst()).contains("cannot be instantiated");
                 });
 
         assertThatThrownBy(() -> loader.load(new DriverRegistration(jar,
-                "org.veridger.database.fake.CorruptDriver", digest, NOW)))
+                "org.veridger.database.fake.CorruptDriver", digest, NOW)).close())
                 .isInstanceOfSatisfying(InfrastructureException.class, e -> {
                     assertThat(e.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID);
                     assertThat(e.args().getFirst()).contains("cannot be instantiated");

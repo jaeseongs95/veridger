@@ -4,6 +4,7 @@ package org.veridger.cli.docs;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -96,7 +97,10 @@ class InstallHookCmdTest {
         // a variable that names no bash.exe is ignored: the Git of this PC must not be found in its place
         GitBashIsolation.apply(builder, tmp);
         Process process = builder.start();
-        String output = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
+        String output;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
+            output = processReader.lines().collect(Collectors.joining("\n"));
+        }
         assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(output).isTrue();
         return new Run(process.exitValue(), output);
     }
@@ -424,8 +428,11 @@ class InstallHookCmdTest {
         ChildEnvironment.put(env, "ProgramFiles(x86)", nothing.toString());
         ChildEnvironment.put(env, "LOCALAPPDATA", nothing.toString());
         Process process = builder.start();
-        List<String> lines = process.inputReader(StandardCharsets.UTF_8).lines().map(String::strip).filter(line -> !line.isEmpty())
-                .toList();
+        List<String> lines;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
+            lines = processReader.lines().map(String::strip).filter(line -> !line.isEmpty())
+                    .toList();
+        }
         assertThat(process.waitFor(60, TimeUnit.SECONDS)).as(String.join("\n", lines)).isTrue();
         String shown = String.join("\n", lines) + "\n" + Files.readString(errors, StandardCharsets.ISO_8859_1);
         assertThat(process.exitValue()).as(shown).isZero();
@@ -567,7 +574,10 @@ class InstallHookCmdTest {
             ChildEnvironment.put(builder.environment(), NO_CURRENT_DIRECTORY, "1");
         }
         Process process = builder.start();
-        String output = process.inputReader(StandardCharsets.ISO_8859_1).lines().collect(Collectors.joining("\n"));
+        String output;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.ISO_8859_1)) {
+            output = processReader.lines().collect(Collectors.joining("\n"));
+        }
         assertThat(process.waitFor(30, TimeUnit.SECONDS)).as(output).isTrue();
         return output + "\nexit=" + process.exitValue();
     }
@@ -655,7 +665,10 @@ class InstallHookCmdTest {
         ChildEnvironment.put(fullRun.environment(), pathKey, decoyDir + ";" + fullRun.environment().get(pathKey));
         GitBashIsolation.apply(fullRun, tmp);
         Process fullProc = fullRun.start();
-        String fullOut = fullProc.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
+        String fullOut;
+        try (BufferedReader fullProcReader = fullProc.inputReader(StandardCharsets.UTF_8)) {
+            fullOut = fullProcReader.lines().collect(Collectors.joining("\n"));
+        }
         assertThat(fullProc.waitFor(120, TimeUnit.SECONDS)).as(fullOut).isTrue();
         assertThat(fullProc.exitValue()).as(fullOut).isZero();
         assertThat(decoyLog).doesNotExist();

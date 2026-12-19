@@ -32,7 +32,6 @@ import org.veridger.domain.model.Project;
 import org.veridger.domain.model.Task;
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.dao.DataIntegrityViolationException;
-import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
@@ -116,7 +115,7 @@ class SchemaCatalogTest {
 
     private <T> T withConnection(ConnectionWork<T> work) {
         // Spring gets and releases the connection and turns a SQLException into a DataAccessException
-        return new JdbcTemplate(ctx.pool()).execute((ConnectionCallback<T>) work::run);
+        return new JdbcTemplate(ctx.pool()).execute(work::run);
     }
 
     interface ConnectionWork<T> {

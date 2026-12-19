@@ -4,6 +4,7 @@ package org.veridger.cli.deploy;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -114,7 +115,10 @@ class InstallCmdJavaOptionTest {
         // a run of a piece of the installer reaches no Scheduled Task of this machine either
         InstallerSandbox.in(tmp.resolve("sandbox")).apply(builder);
         Process process = builder.start();
-        String output = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
+        String output;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
+            output = processReader.lines().collect(Collectors.joining("\n"));
+        }
         assertThat(process.waitFor(120, TimeUnit.SECONDS)).isTrue();
         return new Run(process.exitValue(), output);
     }
@@ -466,8 +470,11 @@ class InstallCmdJavaOptionTest {
         ChildEnvironment.putAll(pb.environment(),
                 Map.of("PSModulePath", "", "VI_PROBE_FILE", file.toAbsolutePath().toString()));
         Process process = pb.start();
-        List<String> sids = process.inputReader(StandardCharsets.UTF_8).lines().map(String::strip)
-                .filter(line -> !line.isEmpty()).toList();
+        List<String> sids;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
+            sids = processReader.lines().map(String::strip)
+                    .filter(line -> !line.isEmpty()).toList();
+        }
         assertThat(process.waitFor(60, TimeUnit.SECONDS)).isTrue();
         assertThat(process.exitValue()).as("probe output: %s", sids).isZero();
         assertThat(sids).isNotEmpty().allSatisfy(sid -> assertThat(sid).matches("S-1-[0-9-]+"));
@@ -484,7 +491,10 @@ class InstallCmdJavaOptionTest {
         Process junction = new ProcessBuilder(Path.of(System.getenv("SystemRoot"), "System32", "cmd.exe").toString(), "/d", "/c",
                 "mklink /J \"" + link + "\" \"" + Path.of(System.getenv("SystemRoot"), "System32") + "\"").redirectErrorStream(true)
                 .start();
-        String made = junction.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
+        String made;
+        try (BufferedReader junctionReader = junction.inputReader(StandardCharsets.UTF_8)) {
+            made = junctionReader.lines().collect(Collectors.joining("\n"));
+        }
         assertThat(junction.waitFor(60, TimeUnit.SECONDS)).isTrue();
         assertThat(junction.exitValue()).as(made).isZero();
 

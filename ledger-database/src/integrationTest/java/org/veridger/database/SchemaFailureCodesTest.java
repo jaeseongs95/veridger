@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Properties;
 import javax.sql.DataSource;
+import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -97,6 +98,7 @@ class SchemaFailureCodesTest {
     }
 
     /** A resolver whose folder cannot be read, as an unreadable location of the files is. */
+    @NullMarked
     private static final class UnreadableFolder extends PathMatchingResourcePatternResolver {
 
         private final IOException problem = new IOException("the folder cannot be read");

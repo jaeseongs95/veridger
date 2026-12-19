@@ -78,7 +78,7 @@ public record WriteCase(String tool, Class<?> output, String actor, BiFunction<S
                         (seed, actor) -> Calls.TestSync.of(seed.project(), Seed.TEST_MILESTONE, Seed.TEST_CASES, actor)),
                 new WriteCase("ledger_test_results", WriteOutputs.TestResultsRecorded.class, Scenario.AUTHOR,
                         (seed, actor) -> Calls.TestResults.pass(seed.project(), Seed.TEST_MILESTONE,
-                                Seed.TEST_CASES.get(0), actor)),
+                                Seed.TEST_CASES.getFirst(), actor)),
                 new WriteCase("ledger_rule_propose", WorkRuleOutputs.RuleProposed.class, Scenario.RULE_PROPOSER,
                         (seed, actor) -> Calls.RulePropose.add(seed.project(), seed.setCode(), "proposed rule", actor)),
                 new WriteCase("ledger_rules_ack", WorkRuleOutputs.RulesAcked.class, Scenario.AUTHOR,

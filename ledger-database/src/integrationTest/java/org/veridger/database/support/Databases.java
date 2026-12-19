@@ -78,9 +78,14 @@ public final class Databases implements AutoCloseable {
         return name;
     }
 
-    /** A data source on a new, empty schema (the shared pool of the owner account, every connection in the schema). */
+    /**
+     * A data source on a new, empty schema (the shared pool of the owner account, every connection in the schema). The schema
+     * is kept with the others and dropped by {@link #close()}, like one of {@link #newSchema()}.
+     */
     public DataSource newDataSource() {
-        return newSchema().dataSource();
+        TestSchema schema = database().newSchema();
+        schemas.add(schema);
+        return schema.dataSource();
     }
 
     /** A pool whose sessions run in {@code zone}; the caller closes it. */

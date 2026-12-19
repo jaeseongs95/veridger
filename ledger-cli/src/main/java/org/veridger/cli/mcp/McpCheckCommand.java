@@ -19,7 +19,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
-import java.util.stream.Collectors;
 import org.veridger.attestation.ProductVersion;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.CliMessages;
@@ -171,9 +170,8 @@ public class McpCheckCommand implements Command {
     /** Lists tools once and resolves the direct or portal-prefixed namespace containing every required name. */
     public McpToolNamespace requireTools(McpSyncClient client, String shown, List<String> required) {
         List<String> names = callTool(client, shown, () -> {
-            List<String> listed = new ArrayList<>();
             ListToolsResult page = client.listTools();
-            listed.addAll(page.tools().stream().map(Tool::name).toList());
+            List<String> listed = new ArrayList<>(page.tools().stream().map(Tool::name).toList());
             while (page.nextCursor() != null) {
                 page = client.listTools(page.nextCursor());
                 listed.addAll(page.tools().stream().map(Tool::name).toList());
@@ -259,6 +257,6 @@ public class McpCheckCommand implements Command {
             return new FailureException(ErrorCode.MCP_UNREACHABLE, shown);
         }
         return new FailureException(ErrorCode.MCP_FAILED, shown,
-                chain.stream().collect(Collectors.joining(" <- ")));
+                String.join(" <- ", chain));
     }
 }

@@ -1094,10 +1094,11 @@ public class HistoryQueryRepository {
         String limitedSql = sqlBuilder.applyLimit(sql.toString(), ":row_count");
         int limit = maxRows.value() + 1;
         if (ProjectScope.spansAllowed(filter.project(), filter.allowedProjects())) {
+            // across the allowed projects there is no project, and a milestone filter needs one (refused above)
             List<List<String>> chunks = ProjectScope.chunks(filter.allowedProjects(), ProjectId::value,
                     Math.max(1, countOccurrences(limitedSql, ":allowedProjects")));
             return KeysetPage.of(InLists.firstRows(chunks,
-                    chunk -> fetchPositions(limitedSql, limit, filter, dates, after, milestoneId, chunk),
+                    chunk -> fetchPositions(limitedSql, limit, filter, dates, after, null, chunk),
                     positionOrder(dates), limit), maxRows.value());
         }
         return KeysetPage.of(fetchPositions(limitedSql, limit, filter, dates, after, milestoneId, null), maxRows.value());
@@ -1133,9 +1134,10 @@ public class HistoryQueryRepository {
         appendMatching(sql, filter, dates, milestoneId);
         String countSql = sql.toString();
         if (ProjectScope.spansAllowed(filter.project(), filter.allowedProjects())) {
+            // across the allowed projects there is no project, and a milestone filter needs one (refused above)
             return InLists.sum(ProjectScope.chunks(filter.allowedProjects(), ProjectId::value,
                     Math.max(1, countOccurrences(countSql, ":allowedProjects"))),
-                    chunk -> bindMatching(jdbc.sql(countSql), filter, dates, milestoneId, chunk).query(Long.class).single());
+                    chunk -> bindMatching(jdbc.sql(countSql), filter, dates, null, chunk).query(Long.class).single());
         }
         return bindMatching(jdbc.sql(countSql), filter, dates, milestoneId, null).query(Long.class).single();
     }
@@ -1371,12 +1373,11 @@ public class HistoryQueryRepository {
         }
         List<ActorId> authors = new ArrayList<>();
         for (List<String> chunk : InLists.chunks(entityIds)) {
-            jdbc.sql("SELECT DISTINCT author_id FROM history WHERE entity = :entity AND entity_id IN (:entityIds)")
+            authors.addAll(jdbc.sql("SELECT DISTINCT author_id FROM history WHERE entity = :entity AND entity_id IN (:entityIds)")
                     .param("entity", entity.name())
                     .param("entityIds", chunk)
                     .query((rs, n) -> ActorId.ofStored(rs.getString("author_id")))
-                    .list()
-                    .forEach(authors::add);
+                    .list());
         }
         return List.copyOf(authors);
     }

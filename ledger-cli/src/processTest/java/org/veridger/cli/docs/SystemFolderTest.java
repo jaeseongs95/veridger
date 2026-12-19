@@ -4,6 +4,7 @@ package org.veridger.cli.docs;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.BufferedReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -66,7 +67,10 @@ class SystemFolderTest {
 
     private static String run(ProcessBuilder builder) throws Exception {
         Process process = builder.redirectErrorStream(true).start();
-        String output = process.inputReader(StandardCharsets.ISO_8859_1).lines().collect(Collectors.joining("\n"));
+        String output;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.ISO_8859_1)) {
+            output = processReader.lines().collect(Collectors.joining("\n"));
+        }
         assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(output).isTrue();
         return process.exitValue() + " " + output;
     }

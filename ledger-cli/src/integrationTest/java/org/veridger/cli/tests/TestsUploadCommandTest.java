@@ -88,7 +88,7 @@ class TestsUploadCommandTest {
             }
             byte[] chunk = request.file();
             if (!Objects.equals(request.field("ingestId"), id)
-                    || Long.parseLong(request.field("sequence")) != sequence
+                    || Long.parseLong(request.requiredField("sequence")) != sequence
                     || !Objects.equals(Sha256.ofBytes(chunk).hex(), request.field("chunkSha256"))) {
                 return Reply.json(409, "{\"code\":\"ARTIFACT_CHUNK_CONFLICT\"}");
             }

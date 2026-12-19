@@ -88,7 +88,7 @@ class OAuthConsentEdgeTest {
         assertThat(consent.validateAuthorizeRequest(query(clientId, "code", " ", challenge, OAuthFlows.RESOURCE_URI,
                 null)).state()).isNull();
 
-        Expect.failure(() -> consent.validateAuthorizeRequest(query("oc_unknown", "code", null, challenge, null, null)),
+        Expect.fails(() -> consent.validateAuthorizeRequest(query("oc_unknown", "code", null, challenge, null, null)),
                 LookupCode.NOT_FOUND);
         assertThat(reason(s, new AuthorizeQuery(clientId, null, "code", null, challenge, "S256", null, null,
                 OAuthFlows.RESOURCE_URI))).isEqualTo(ValidationReason.OAUTH_REDIRECT_URI_INVALID);
@@ -107,9 +107,9 @@ class OAuthConsentEdgeTest {
 
         assertThat(s.bean(OAuthAdminService.class).revokeClient(clientId, OAuthFlows.OWNER)).isZero();
         // a client revoked already is no live client: the second revocation is refused and changes nothing
-        Expect.failure(() -> s.bean(OAuthAdminService.class).revokeClient(clientId, OAuthFlows.OWNER),
+        Expect.fails(() -> s.bean(OAuthAdminService.class).revokeClient(clientId, OAuthFlows.OWNER),
                 LookupCode.NOT_FOUND);
-        Expect.failure(() -> consent.validateAuthorizeRequest(query(clientId, "code", null, challenge, null, null)),
+        Expect.fails(() -> consent.validateAuthorizeRequest(query(clientId, "code", null, challenge, null, null)),
                 LookupCode.NOT_FOUND);
     }
 
@@ -123,9 +123,9 @@ class OAuthConsentEdgeTest {
 
         assertThat(Expect.firstIssue(Expect.failure(() -> consent.approve(null, OAuthFlows.OWNER),
                 ValidationCode.VALIDATION_FAILED)).reason()).isEqualTo(ValidationReason.REQUIRED);
-        Expect.failure(() -> consent.approve(new ApproveCommand(query, "not-an-author", List.of(), null),
+        Expect.fails(() -> consent.approve(new ApproveCommand(query, "not-an-author", List.of(), null),
                 OAuthFlows.OWNER), TrustCode.AUTHOR_ID_FORMAT);
-        Expect.failure(() -> consent.approve(new ApproveCommand(query, "oauth:edge-unknown", List.of(
+        Expect.fails(() -> consent.approve(new ApproveCommand(query, "oauth:edge-unknown", List.of(
                 new ProjectGrantSelection("NOPE", List.of("issue"))), null), OAuthFlows.OWNER),
                 LookupCode.NOT_FOUND);
 
@@ -160,7 +160,7 @@ class OAuthConsentEdgeTest {
                 .locationUri()).doesNotContain("state=");
         assertThat(consent.deny(new AuthorizeQuery(clientId, REDIRECT, "code", " ", null, null, null, null, null))
                 .locationUri()).doesNotContain("state=");
-        Expect.failure(() -> consent.deny(null), ValidationCode.VALIDATION_FAILED);
+        Expect.fails(() -> consent.deny(null), ValidationCode.VALIDATION_FAILED);
 
         for (String blank : Arrays.asList(null, " ")) {
             assertThat(Expect.firstIssue(Expect.failure(() -> consent.completeHandoff(blank, OAuthFlows.OWNER),
@@ -301,7 +301,7 @@ class OAuthConsentEdgeTest {
                 new UpdateManualClientCommand(dcrId, "Renamed", List.of("http://127.0.0.1:43299/cb")), OAuthFlows.OWNER),
                 ValidationCode.VALIDATION_FAILED)).reason()).isEqualTo(ValidationReason.CANNOT_BE_SAVED);
         admin.revokeClient(clientId, OAuthFlows.OWNER);
-        Expect.failure(() -> admin.updateManualClient(
+        Expect.fails(() -> admin.updateManualClient(
                 new UpdateManualClientCommand(clientId, "After Revoke", List.of(updatedPattern)), OAuthFlows.OWNER),
                 LookupCode.NOT_FOUND);
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'OAUTH_CLIENT_EDITED'")

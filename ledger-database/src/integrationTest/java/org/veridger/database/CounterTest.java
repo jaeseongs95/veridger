@@ -134,7 +134,7 @@ class CounterTest {
             ids.nextIssueNo(project.code());
             holding.countDown();
             try {
-                release.await(30, TimeUnit.SECONDS);
+                assertThat(release.await(30, TimeUnit.SECONDS)).as("released by the test within 30 seconds").isTrue();
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }

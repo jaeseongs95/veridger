@@ -4,6 +4,7 @@ package org.veridger.cli.docs;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -105,7 +106,10 @@ class InstallerSandboxTest {
         sandbox.apply(builder);
 
         Process process = builder.start();
-        List<String> output = process.inputReader(StandardCharsets.ISO_8859_1).lines().toList();
+        List<String> output;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.ISO_8859_1)) {
+            output = processReader.lines().toList();
+        }
         assertThat(process.waitFor(60, TimeUnit.SECONDS)).as(String.join("\n", output)).isTrue();
 
         assertThat(output.getFirst().toLowerCase(Locale.ROOT)).as("the first schtasks of the PATH: " + output)
@@ -154,7 +158,10 @@ class InstallerSandboxTest {
         sandbox.apply(builder);
 
         Process process = builder.start();
-        String output = process.inputReader(StandardCharsets.ISO_8859_1).lines().collect(Collectors.joining("\n"));
+        String output;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.ISO_8859_1)) {
+            output = processReader.lines().collect(Collectors.joining("\n"));
+        }
         assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(output).isTrue();
 
         assertThat(process.exitValue()).as(output).isZero();

@@ -46,9 +46,9 @@ class SeedTempDirectoryLinkTest {
         Path link = directory.resolve("linked");
         DirectoryLinks.createDirectoryLink(link, real);
         try {
-            assertThatThrownBy(() -> SeedBundle.TempDirectory.create(link)).isInstanceOf(IOException.class)
+            assertThatThrownBy(() -> SeedBundle.TempDirectory.create(link).close()).isInstanceOf(IOException.class)
                     .hasMessageContaining("symbolic link, junction, or non-directory");
-            assertThatThrownBy(() -> SeedBundle.TempDirectory.create(link.resolve("child"))).isInstanceOf(IOException.class)
+            assertThatThrownBy(() -> SeedBundle.TempDirectory.create(link.resolve("child")).close()).isInstanceOf(IOException.class)
                     .hasMessageContaining("symbolic link, junction, or non-directory");
             try (var made = Files.list(real.resolve("child"))) {
                 assertThat(made).isEmpty();

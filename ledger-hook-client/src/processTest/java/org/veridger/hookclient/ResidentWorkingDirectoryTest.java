@@ -55,7 +55,7 @@ class ResidentWorkingDirectoryTest {
 
         static final String MARKER = "stub-working-directory";
 
-        public static void main(String[] args) throws IOException {
+        static void main(String[] args) throws IOException {
             Files.writeString(Path.of(args[1]).resolve(MARKER), System.getProperty("user.dir"), StandardCharsets.UTF_8);
         }
     }

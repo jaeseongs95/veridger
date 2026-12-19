@@ -5,6 +5,8 @@ package org.veridger.mcp.security;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.UUID;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.security.web.csrf.DefaultCsrfToken;
@@ -14,6 +16,7 @@ import org.springframework.security.web.csrf.DefaultCsrfToken;
  * no HTTP session and sets no cookie. The default repository of Spring Security keeps its token in the HTTP session and
  * makes one for the first request that the CSRF filter checks; a chain that keeps no session must not let it.
  */
+@NullMarked
 public final class NoStoredCsrfTokens implements CsrfTokenRepository {
 
     private static final String HEADER_NAME = "X-CSRF-TOKEN";
@@ -25,12 +28,12 @@ public final class NoStoredCsrfTokens implements CsrfTokenRepository {
     }
 
     @Override
-    public void saveToken(CsrfToken token, HttpServletRequest request, HttpServletResponse response) {
+    public void saveToken(@Nullable CsrfToken token, HttpServletRequest request, HttpServletResponse response) {
         // stateless: nothing is kept between requests, and no session or cookie is made
     }
 
     @Override
-    public CsrfToken loadToken(HttpServletRequest request) {
+    public @Nullable CsrfToken loadToken(HttpServletRequest request) {
         return null;
     }
 }

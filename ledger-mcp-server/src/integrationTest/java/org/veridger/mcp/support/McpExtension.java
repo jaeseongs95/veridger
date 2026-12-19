@@ -2,6 +2,7 @@
 
 package org.veridger.mcp.support;
 
+import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.ParameterContext;
 import org.junit.jupiter.api.extension.ParameterResolutionException;
@@ -14,6 +15,7 @@ import tools.jackson.databind.json.JsonMapper;
  * Gives a test method of an {@link McpServerTest} class what it works with: a {@link McpSession} (a real client of
  * the running server, closed after the test), a {@link Scenario} (a project of its own) or the application context.
  */
+@NullMarked
 public final class McpExtension implements ParameterResolver {
 
     private static final ExtensionContext.Namespace NAMESPACE = ExtensionContext.Namespace

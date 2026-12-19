@@ -79,7 +79,7 @@ class OAuthClientCleanupLockTest {
             holderPid.set(LockWaits.backendPid(jdbc));
             held.countDown();
             try {
-                release.await(30, TimeUnit.SECONDS);
+                assertThat(release.await(30, TimeUnit.SECONDS)).as("released by the test within 30 seconds").isTrue();
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
             }

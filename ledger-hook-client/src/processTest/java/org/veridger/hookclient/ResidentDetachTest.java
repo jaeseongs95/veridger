@@ -5,6 +5,7 @@ package org.veridger.hookclient;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -33,7 +34,10 @@ class ResidentDetachTest {
     private static List<String> ps(long pid) throws Exception {
         Process process = new ProcessBuilder("ps", "-o", "sid=", "-o", "pgid=", "-p", Long.toString(pid))
                 .redirectErrorStream(true).start();
-        String output = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining(" ")).strip();
+        String output;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
+            output = processReader.lines().collect(Collectors.joining(" ")).strip();
+        }
         assertThat(process.waitFor(20, TimeUnit.SECONDS)).isTrue();
         return process.exitValue() == 0 && !output.isEmpty() ? List.of(output.split("\\s+")) : List.of();
     }
@@ -139,6 +143,6 @@ class ResidentDetachTest {
         assertThat(process.waitFor(20, TimeUnit.SECONDS)).isTrue();
         String[] facts = Files.readString(written).strip().split("\\s+");
         assertThat(facts[1]).as("the program is the leader of its session").isEqualTo(facts[0]);
-        assertThat(facts[1]).isNotEqualTo(client.get(0));
+        assertThat(facts[1]).isNotEqualTo(client.getFirst());
     }
 }

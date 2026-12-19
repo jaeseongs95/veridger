@@ -251,7 +251,7 @@ class TestsConvertCommandTest {
         Path outside = Files.createDirectory(tmp.resolve("outside"));
         Path outsideSub = Files.createDirectory(outside.resolve("sub"));
         Path linkDir = tmp.resolve("link-dir");
-        boolean linkCreated = false;
+        boolean linkCreated;
         try {
             Files.createSymbolicLink(linkDir, outside);
             linkCreated = true;

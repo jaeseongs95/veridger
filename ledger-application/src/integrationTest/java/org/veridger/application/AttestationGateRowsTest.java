@@ -153,7 +153,7 @@ class AttestationGateRowsTest {
         assertThat(verifier.verifyForWrite(token, SAVE_CALL, KEY)).isEqualTo(author);
         for (Instant moved : List.of(now.plusSeconds(301), now.minusSeconds(301), now.plusSeconds(86_400))) {
             s.ctx().clock().set(moved);
-            Expect.failure(() -> verifier.verifyForWrite(token, SAVE_CALL, KEY), TrustCode.ATTESTATION_TIME_WINDOW);
+            Expect.fails(() -> verifier.verifyForWrite(token, SAVE_CALL, KEY), TrustCode.ATTESTATION_TIME_WINDOW);
         }
     }
 
@@ -172,13 +172,13 @@ class AttestationGateRowsTest {
         s.bean(HostKeyService.class).revoke(old.label(), TestOwners.OWNER);
         String revokedKey = newKey();
         String revokedToken = old.token(author, SAVE_TOOL, revokedKey, DIGEST, now(s));
-        Expect.failure(() -> save(s, revokedToken, SAVE_TOOL, DIGEST, create(s, revokedKey, "revoked")),
+        Expect.fails(() -> save(s, revokedToken, SAVE_TOOL, DIGEST, create(s, revokedKey, "revoked")),
                 TrustCode.ATTESTATION_SIGNATURE_INVALID);
         assertThat(issues(s)).isEqualTo(1);
         assertThat(receipts(s, revokedKey)).isZero();
 
         Host fresh = register(s);
-        Expect.failure(() -> save(s, revokedToken, SAVE_TOOL, DIGEST, create(s, revokedKey, "old key again")),
+        Expect.fails(() -> save(s, revokedToken, SAVE_TOOL, DIGEST, create(s, revokedKey, "old key again")),
                 TrustCode.ATTESTATION_SIGNATURE_INVALID);
         assertThat(issues(s)).isEqualTo(1);
         String newKey = newKey();
@@ -199,7 +199,7 @@ class AttestationGateRowsTest {
 
         SaveResult first = save(s, token, SAVE_TOOL, DIGEST, original);
         assertThat(save(s, token, SAVE_TOOL, DIGEST, original)).isEqualTo(first);
-        Expect.failure(() -> save(s, token, SAVE_TOOL, DIGEST, create(s, key, "different content")),
+        Expect.fails(() -> save(s, token, SAVE_TOOL, DIGEST, create(s, key, "different content")),
                 ConflictCode.OPERATION_CONFLICT);
         String otherKey = newKey();
         LedgerException other = Expect.failure(
@@ -224,13 +224,13 @@ class AttestationGateRowsTest {
         // forged signature + unknown project + no grant
         String k1 = newKey();
         String forged = TestKeyRing.token(stranger, keys.keyId(), ungranted, SAVE_TOOL, k1, DIGEST, now(s));
-        Expect.failure(() -> save(s, forged, SAVE_TOOL, DIGEST, createInUnknownProject(s, k1)),
+        Expect.fails(() -> save(s, forged, SAVE_TOOL, DIGEST, createInUnknownProject(s, k1)),
                 TrustCode.ATTESTATION_SIGNATURE_INVALID);
 
         // unregistered key + wrong tool + stale time
         String k2 = newKey();
         String unregistered = TestKeyRing.token(stranger, strangerId, granted, "ledger_link", k2, DIGEST, stale);
-        Expect.failure(() -> save(s, unregistered, SAVE_TOOL, DIGEST, create(s, k2, "unregistered")),
+        Expect.fails(() -> save(s, unregistered, SAVE_TOOL, DIGEST, create(s, k2, "unregistered")),
                 TrustCode.ATTESTATION_SIGNATURE_INVALID);
 
         // wrong arguments digest + stale time: the digest is checked before the window
@@ -250,23 +250,23 @@ class AttestationGateRowsTest {
         // stale time + unknown project
         String k5 = newKey();
         String staleToken = keys.token(granted, SAVE_TOOL, k5, DIGEST, stale);
-        Expect.failure(() -> save(s, staleToken, SAVE_TOOL, DIGEST, createInUnknownProject(s, k5)),
+        Expect.fails(() -> save(s, staleToken, SAVE_TOOL, DIGEST, createInUnknownProject(s, k5)),
                 TrustCode.ATTESTATION_TIME_WINDOW);
 
         // valid attestation + unknown project
         String k6 = newKey();
         String valid = keys.token(granted, SAVE_TOOL, k6, DIGEST, now(s));
-        Expect.failure(() -> save(s, valid, SAVE_TOOL, DIGEST, createInUnknownProject(s, k6)), LookupCode.NOT_FOUND);
+        Expect.fails(() -> save(s, valid, SAVE_TOOL, DIGEST, createInUnknownProject(s, k6)), LookupCode.NOT_FOUND);
 
         // valid attestation + no grant
         String k7 = newKey();
         String noGrant = keys.token(ungranted, SAVE_TOOL, k7, DIGEST, now(s));
-        Expect.failure(() -> save(s, noGrant, SAVE_TOOL, DIGEST, create(s, k7, "no grant")),
+        Expect.fails(() -> save(s, noGrant, SAVE_TOOL, DIGEST, create(s, k7, "no grant")),
                 TrustCode.SESSION_NOT_GRANTED);
 
         // verification through the author channel + garbage attestation
         TransitionCommand verify = s.move("issue", s.newIssue("to verify").id(), 1, "VERIFIED", Scenario.EVIDENCE);
-        Expect.failure(() -> s.bean(TransitionService.class).transition("garbage", s.withEvidence("garbage", verify)),
+        Expect.fails(() -> s.bean(TransitionService.class).transition("garbage", s.withEvidence("garbage", verify)),
                 TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN);
 
         // none of the refused calls wrote anything (the issue of the verification case is the only one)
@@ -328,18 +328,18 @@ class AttestationGateRowsTest {
                 () -> asTool("ledger_link", DIGEST, () -> whoami.whoami(forWhoami, Channel.AUTHOR)),
                 TrustCode.ATTESTATION_BINDING_MISMATCH);
         assertThat(otherTool.details()).containsEntry("field", List.of("tool"));
-        Expect.failure(() -> whoami.whoami(forWhoami, Channel.AUTHOR), TrustCode.ATTESTATION_BINDING_MISMATCH);
+        Expect.fails(() -> whoami.whoami(forWhoami, Channel.AUTHOR), TrustCode.ATTESTATION_BINDING_MISMATCH);
 
         // a wrong key (a made-up signature under the key id of the host) and a key that is not registered
         KeyPair stranger = TestKeyRing.newPair();
         String wrongKey = TestKeyRing.token(stranger, keys.keyId(), author, WHOAMI, "", DIGEST, now(s));
-        Expect.failure(() -> asTool(WHOAMI, DIGEST, () -> whoami.whoami(wrongKey, Channel.AUTHOR)),
+        Expect.fails(() -> asTool(WHOAMI, DIGEST, () -> whoami.whoami(wrongKey, Channel.AUTHOR)),
                 TrustCode.ATTESTATION_SIGNATURE_INVALID);
         String unregistered = TestKeyRing.token(stranger, PublicKeys.fingerprint(stranger.getPublic()), author, WHOAMI,
                 "", DIGEST, now(s));
-        Expect.failure(() -> asTool(WHOAMI, DIGEST, () -> whoami.whoami(unregistered, Channel.AUTHOR)),
+        Expect.fails(() -> asTool(WHOAMI, DIGEST, () -> whoami.whoami(unregistered, Channel.AUTHOR)),
                 TrustCode.ATTESTATION_SIGNATURE_INVALID);
-        Expect.failure(() -> whoami.whoami(null, Channel.AUTHOR), TrustCode.HOST_ATTESTATION_REQUIRED);
+        Expect.fails(() -> whoami.whoami(null, Channel.AUTHOR), TrustCode.HOST_ATTESTATION_REQUIRED);
 
         // the reviewer channel is the tool ledger_review: a token for it is refused under ledger_transition
         String reviewer = s.actorWith("issue");
@@ -432,7 +432,7 @@ class AttestationGateRowsTest {
         String token = keys.token(author, SAVE_TOOL, key, signedDigest, now(s));
         SaveCommand failing = createInUnknownProject(s, key);
 
-        Expect.failure(() -> save(s, token, SAVE_TOOL, signedDigest, failing), LookupCode.NOT_FOUND);
+        Expect.fails(() -> save(s, token, SAVE_TOOL, signedDigest, failing), LookupCode.NOT_FOUND);
         assertThat(receipts(s, key)).isZero();
 
         LedgerException captured = Expect.failure(() -> save(s, token, SAVE_TOOL, otherDigest, create(s, key, "other")),
@@ -442,7 +442,7 @@ class AttestationGateRowsTest {
         assertThat(issues(s)).isZero();
 
         // the call with D is the only one that gets further: it is the same refusal of the business rule again
-        Expect.failure(() -> save(s, token, SAVE_TOOL, signedDigest, failing), LookupCode.NOT_FOUND);
+        Expect.fails(() -> save(s, token, SAVE_TOOL, signedDigest, failing), LookupCode.NOT_FOUND);
         assertThat(receipts(s, key)).isZero();
     }
 

@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
+import org.jspecify.annotations.NonNull;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
@@ -69,7 +70,7 @@ public class CliRunner implements ApplicationRunner {
     }
 
     @Override
-    public void run(ApplicationArguments arguments) {
+    public void run(@NonNull ApplicationArguments arguments) {
         refuseSecrets(arguments);
         List<String> operands = arguments.getNonOptionArgs();
         if (operands.isEmpty()) {

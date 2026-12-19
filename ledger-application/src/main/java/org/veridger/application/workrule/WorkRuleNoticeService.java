@@ -42,7 +42,7 @@ public class WorkRuleNoticeService {
             return List.of();
         }
         String authorText = authorOf(result);
-        if (authorText == null || !AuthorId.isSessionId(authorText)) {
+        if (!AuthorId.isSessionId(authorText)) {
             return List.of();
         }
         Set<String> projects = new LinkedHashSet<>();
@@ -77,7 +77,7 @@ public class WorkRuleNoticeService {
                 }
             }
         }
-        if (authorText == null || !AuthorId.isSessionId(authorText)) {
+        if (!AuthorId.isSessionId(authorText)) {
             return List.of();
         }
         return readService.noticesFor(AuthorId.of(authorText), projects);
@@ -86,7 +86,7 @@ public class WorkRuleNoticeService {
     /** Computes notices from MCP output metadata (author, explicit project IDs, history IDs, and linked entity IDs). */
     public List<RuleNotice> forHints(String authorText, Collection<String> projectIds, Collection<Long> historyIds,
             Collection<String> entityIds) {
-        if (authorText == null || !AuthorId.isSessionId(authorText)) {
+        if (!AuthorId.isSessionId(authorText)) {
             return List.of();
         }
         Set<String> projects = new LinkedHashSet<>();

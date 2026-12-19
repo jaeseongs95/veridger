@@ -286,13 +286,16 @@ class QueryRepositoryTest {
         Project project = seed.project();
         Issue root = seed.issue(project, 1, "root", LedgerTestContext.START);
         List<IssueId> chain = IntStream.rangeClosed(2, 51).mapToObj(i -> IssueId.of(project.code(), i)).toList();
-        chain.stream().reduce(root.id(), (target, id) -> {
+        // each issue of the chain is merged into the one before it
+        IssueId previous = root.id();
+        for (IssueId id : chain) {
             Issue child = seed.issue(project, IssueId.of(id.value()).number(), "link " + id.value(),
                     LedgerTestContext.START);
+            IssueId target = previous;
             LedgerTestContext.as(Seed.ALICE, () -> issues.save(
                     child.transitioned(IssueStatus.MERGED, target, LedgerTestContext.START)));
-            return id;
-        });
+            previous = id;
+        }
         spy.clear();
         assertThat(mergeChains.mergedInto(root.id())).containsExactlyInAnyOrderElementsOf(chain);
         assertThat(spy.statements()).noneMatch(s -> s.toUpperCase().contains("RECURSIVE"));

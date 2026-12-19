@@ -78,7 +78,7 @@ class CommonCodeTest {
     @Test
     @DisplayName("SVC-CC-01: any other group is refused")
     void cc01_otherGroup(Scenario s) {
-        Expect.failure(() -> s.bean(CommonCodeService.class).set(code("X", "CC01"), TestOwners.OWNER),
+        Expect.fails(() -> s.bean(CommonCodeService.class).set(code("X", "CC01"), TestOwners.OWNER),
                 ValidationCode.VALIDATION_FAILED);
     }
 
@@ -110,7 +110,7 @@ class CommonCodeTest {
                 "INACTIVE"), TestOwners.OWNER);
         assertThat(s.bean(CommonCodeRepository.class).find(CodeGroup.ISSUE_CATEGORY, CodeValue.of(category)))
                 .isPresent();
-        Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("issue", null, fields)),
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("issue", null, fields)),
                 ValidationCode.CODE_INVALID);
         assertThat(s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", issue.id(), 1,
                 Map.of("title", "kept"))).version()).isEqualTo(2);
@@ -222,7 +222,7 @@ class CommonCodeTest {
     @ValueSource(strings = {"1LEADING", "WITH SPACE"})
     @DisplayName("SVC-CC-05: code pattern refusal")
     void cc05_codePattern(String code, Scenario s) {
-        Expect.failure(() -> s.bean(CommonCodeService.class).set(code("RELATION_KIND", code), TestOwners.OWNER),
+        Expect.fails(() -> s.bean(CommonCodeService.class).set(code("RELATION_KIND", code), TestOwners.OWNER),
                 ValidationCode.VALIDATION_FAILED);
     }
 
@@ -271,7 +271,7 @@ class CommonCodeTest {
         long before = revision(s);
         List<CodeCommand> broken = List.of(named(first, "하나", "One", null), named(second, "둘", "Two", null),
                 named("CC14C_" + s.code(), "", "Three", null));
-        Expect.failure(() -> real.seed(broken, TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
+        Expect.fails(() -> real.seed(broken, TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
         assertThat(codeRows(s, first)).isZero();
         assertThat(revision(s)).isEqualTo(before);
         assertThat(real.seed(broken.subList(0, 2), TestOwners.OWNER)).isEqualTo(2);
@@ -292,7 +292,7 @@ class CommonCodeTest {
         // Service enforces reactivation confirmation atomically inside CommonCodeService.set
         CodeCommand reactivate = new CodeCommand("ISSUE_CATEGORY", seedName, "내 이름", "My name", "내 설명",
                 "My description", 77, "ACTIVE");
-        Expect.failure(() -> real.set(reactivate, false, TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
+        Expect.fails(() -> real.set(reactivate, false, TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
         assertThat(real.set(reactivate, true, TestOwners.OWNER).code().state()).isEqualTo(CodeState.ACTIVE);
     }
 

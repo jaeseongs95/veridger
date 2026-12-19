@@ -227,16 +227,13 @@ class OAuthTokenCacheTest {
         try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
             Future<OAuthTokenCache.Locked> second;
             OAuthTokenCache.Locked first = cache.lock(RESOURCE, RESOURCE, ISSUER);
-            try {
+            try (first) {
                 second = pool.submit(() -> cache.lock(RESOURCE, RESOURCE, ISSUER));
 
                 assertThatThrownBy(() -> second.get(300, TimeUnit.MILLISECONDS)).isInstanceOf(TimeoutException.class);
-
-                // released here; the close in the finally block finds it released and does nothing
-                first.close();
-            } finally {
-                first.close();
             }
+            // released at the end of the try; this close finds it released and does nothing
+            first.close();
             try (OAuthTokenCache.Locked acquired = second.get(10, TimeUnit.SECONDS)) {
                 assertThat(acquired).isNotNull();
             }
@@ -297,7 +294,7 @@ class OAuthTokenCacheTest {
         UserPrincipal stranger = () -> "stranger";
         OAuthTokenCache another = new OAuthTokenCache(JsonMapper.builder().build(), fileSystem -> stranger, directory,
                 WellKnownAccounts.host(), protection -> new FileProtection.Unprotected());
-        assertThatThrownBy(() -> another.lock(RESOURCE, RESOURCE, ISSUER)).isInstanceOf(IOException.class)
+        assertThatThrownBy(() -> lockExpectingFailure(another)).isInstanceOf(IOException.class)
                 .hasMessageContaining("home directory is unsafe");
         assertThat(home.resolve(".veridger")).doesNotExist();
 
@@ -305,7 +302,7 @@ class OAuthTokenCacheTest {
         OAuthTokenCache notADirectory = new OAuthTokenCache(JsonMapper.builder().build(), ownerOfHome,
                 fileHome.resolve(".veridger").resolve("oauth"), WellKnownAccounts.host(),
                 protection -> new FileProtection.Unprotected());
-        assertThatThrownBy(() -> notADirectory.lock(RESOURCE, RESOURCE, ISSUER)).isInstanceOf(IOException.class)
+        assertThatThrownBy(() -> lockExpectingFailure(notADirectory)).isInstanceOf(IOException.class)
                 .hasMessageContaining("home directory is unsafe");
     }
 
@@ -319,9 +316,9 @@ class OAuthTokenCacheTest {
         OAuthTokenCache acl = new OAuthTokenCache(JsonMapper.builder().build(), ownerOfHome, top.resolve("oauth"),
                 WellKnownAccounts.host(), protection -> new FileProtection.Acl(owner));
 
-        assertThatThrownBy(() -> plain.lock(RESOURCE, RESOURCE, ISSUER)).isInstanceOf(IOException.class)
+        assertThatThrownBy(() -> lockExpectingFailure(plain)).isInstanceOf(IOException.class)
                 .hasMessageContaining("home directory is unavailable");
-        assertThatThrownBy(() -> acl.lock(RESOURCE, RESOURCE, ISSUER)).isInstanceOf(IOException.class)
+        assertThatThrownBy(() -> lockExpectingFailure(acl)).isInstanceOf(IOException.class)
                 .hasMessageContaining("home directory is unavailable");
     }
 
@@ -331,7 +328,7 @@ class OAuthTokenCacheTest {
         Files.createDirectories(directory.getParent());
         Files.writeString(directory, "a file where the folder should be");
         OAuthTokenCache fileForFolder = plainCache();
-        assertThatThrownBy(() -> fileForFolder.lock(RESOURCE, RESOURCE, ISSUER)).isInstanceOf(IOException.class)
+        assertThatThrownBy(() -> lockExpectingFailure(fileForFolder)).isInstanceOf(IOException.class)
                 .hasMessageContaining("not a private directory");
         Files.delete(directory);
         Files.createDirectory(directory);
@@ -344,7 +341,7 @@ class OAuthTokenCacheTest {
         Files.delete(lock);
         Files.createDirectory(lock);
 
-        assertThatThrownBy(() -> cache.lock(RESOURCE, RESOURCE, ISSUER)).isInstanceOf(IOException.class)
+        assertThatThrownBy(() -> lockExpectingFailure(cache)).isInstanceOf(IOException.class)
                 .hasMessageContaining("not a private regular file");
     }
 
@@ -364,30 +361,44 @@ class OAuthTokenCacheTest {
         OAuthTokenCache cannotSettle = cache(answering("settle", Optional.of(exposure)));
         OAuthTokenCache exposed = cache(answering("openExposure", Optional.of(exposure)));
 
-        assertThatThrownBy(() -> cannotSettle.lock(RESOURCE, RESOURCE, ISSUER))
+        assertThatThrownBy(() -> lockExpectingFailure(cannotSettle))
                 .isInstanceOf(IOException.class).hasMessageContaining("not private");
         assertThat(home.resolve(".veridger")).as("what was made is left for the next run to judge").isDirectory();
 
-        assertThatThrownBy(() -> exposed.lock(RESOURCE, RESOURCE, ISSUER))
+        assertThatThrownBy(() -> lockExpectingFailure(exposed))
                 .isInstanceOf(IOException.class).hasMessageContaining("outside the current account");
+    }
+
+    /**
+     * A protection that answers as {@code real} does, and that creates the next missing folder of the cache (with the attributes
+     * of {@code real}) when the cache asks for the attributes of a folder: another process that creates the folder after this one
+     * has found it missing and before it creates it.
+     */
+    private UnaryOperator<FileProtection> racing(FileProtection real) {
+        return protection -> mock(real.getClass(), invocation -> {
+            if ("directoryAttributes".equals(invocation.getMethod().getName())) {
+                for (Path folder : List.of(directory.getParent(), directory)) {
+                    if (!Files.exists(folder)) {
+                        Files.createDirectory(folder, real.directoryAttributes());
+                        break;
+                    }
+                }
+            }
+            return invocation.getMethod().invoke(real, invocation.getArguments());
+        });
+    }
+
+    /** Locks where the cache must refuse; a lock that it gives after all is let go again. */
+    private static void lockExpectingFailure(OAuthTokenCache cache) throws IOException {
+        try (var _ = cache.lock(RESOURCE, RESOURCE, ISSUER)) {
+            throw new AssertionError("the cache was locked instead of refused");
+        }
     }
 
     @Test
     @DisplayName("a folder that another process made between the check and the creation is used when it is the folder the cache needs, and judged like any other")
     void aRaceForTheFolderIsAccepted() throws IOException {
-        FileProtection plain = new FileProtection.Unprotected();
-        UnaryOperator<FileProtection> racing = protection -> mock(FileProtection.Unprotected.class, invocation -> {
-            if ("directoryAttributes".equals(invocation.getMethod().getName())) {
-                // the other process creates the folder after this one has found it missing and before it creates it
-                for (Path folder : List.of(directory.getParent(), directory)) {
-                    if (!Files.exists(folder)) {
-                        Files.createDirectory(folder);
-                        break;
-                    }
-                }
-            }
-            return invocation.getMethod().invoke(plain, invocation.getArguments());
-        });
+        UnaryOperator<FileProtection> racing = racing(new FileProtection.Unprotected());
 
         try (OAuthTokenCache.Locked locked = cache(racing).lock(RESOURCE, RESOURCE, ISSUER)) {
             assertThat(locked).isNotNull();
@@ -401,18 +412,7 @@ class OAuthTokenCacheTest {
         assumeTrue(FileKind.of(root) == FileKind.ACL, "needs a file system with ACLs");
         UserPrincipal owner = Files.getOwner(home);
         AclAccess.set(home, ServicePrincipalAcl.ownerOnly(owner, true));
-        FileProtection.Acl real = new FileProtection.Acl(owner);
-        UnaryOperator<FileProtection> racing = protection -> mock(FileProtection.Acl.class, invocation -> {
-            if ("directoryAttributes".equals(invocation.getMethod().getName())) {
-                for (Path folder : List.of(directory.getParent(), directory)) {
-                    if (!Files.exists(folder)) {
-                        Files.createDirectory(folder, real.directoryAttributes());
-                        break;
-                    }
-                }
-            }
-            return invocation.getMethod().invoke(real, invocation.getArguments());
-        });
+        UnaryOperator<FileProtection> racing = racing(new FileProtection.Acl(owner));
 
         try (OAuthTokenCache.Locked locked = cache(racing).lock(RESOURCE, RESOURCE, ISSUER)) {
             locked.write(entry("client-1", "access-1"));
@@ -432,13 +432,13 @@ class OAuthTokenCacheTest {
 
         Files.createFile(home.resolve(".veridger"));
         OAuthTokenCache parentIsAFile = cache(acl);
-        assertThatThrownBy(() -> parentIsAFile.lock(RESOURCE, RESOURCE, ISSUER)).isInstanceOf(IOException.class)
+        assertThatThrownBy(() -> lockExpectingFailure(parentIsAFile)).isInstanceOf(IOException.class)
                 .hasMessageContaining("link or not a directory");
 
         Path fileAsHome = Files.createFile(root.resolve("file-home"));
         OAuthTokenCache homeIsAFile = new OAuthTokenCache(JsonMapper.builder().build(), ownerOfHome,
                 fileAsHome.resolve(".veridger").resolve("oauth"), WellKnownAccounts.host(), acl);
-        assertThatThrownBy(() -> homeIsAFile.lock(RESOURCE, RESOURCE, ISSUER)).isInstanceOf(IOException.class)
+        assertThatThrownBy(() -> lockExpectingFailure(homeIsAFile)).isInstanceOf(IOException.class)
                 .hasMessageContaining("link or not a directory");
 
         UserPrincipal stranger = () -> "NOBODY\\stranger";
@@ -446,7 +446,7 @@ class OAuthTokenCacheTest {
         Path otherHome = Files.createDirectories(root.resolve("other-home"));
         OAuthTokenCache foreignOwner = new OAuthTokenCache(JsonMapper.builder().build(), ignored -> stranger,
                 otherHome.resolve(".veridger").resolve("oauth"), nobody, protection -> new FileProtection.Acl(stranger));
-        assertThatThrownBy(() -> foreignOwner.lock(RESOURCE, RESOURCE, ISSUER)).isInstanceOf(IOException.class)
+        assertThatThrownBy(() -> lockExpectingFailure(foreignOwner)).isInstanceOf(IOException.class)
                 .hasMessageContaining("owned by another account");
     }
 }

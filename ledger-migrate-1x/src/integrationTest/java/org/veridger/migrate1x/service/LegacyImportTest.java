@@ -20,9 +20,11 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.read.DetailService;
@@ -102,8 +104,38 @@ class LegacyImportTest {
     /** Reads JSON text: the legacy columns are jsonb, which PostgreSQL prints in its own normalised form. */
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
-    /** The legacy ledger and the application context that imports it. */
-    private record Rig(LegacyLedger legacy, LedgerAppContext ctx) {
+    /**
+     * The application context that imports a legacy ledger, with read access to that ledger. The ledger is not handed out:
+     * whoever made the rig owns it and closes it ({@link #withRig}).
+     */
+    private static final class Rig {
+
+        private final LegacyLedger legacy;
+        private final LedgerAppContext ctx;
+
+        Rig(LegacyLedger legacy, LedgerAppContext ctx) {
+            this.legacy = legacy;
+            this.ctx = ctx;
+        }
+
+        LedgerAppContext ctx() {
+            return ctx;
+        }
+
+        /** The name of the legacy schema. */
+        String legacySchema() {
+            return legacy.schema();
+        }
+
+        /** The rows of a query on the legacy database. */
+        List<Map<String, @Nullable Object>> legacyRows(String sql) {
+            return legacy.rows(sql);
+        }
+
+        /** The number of rows of a legacy table. */
+        long legacyCount(String table) {
+            return legacy.count(table);
+        }
 
         LegacyImportService service() {
             return ctx.bean(LegacyImportService.class);
@@ -113,15 +145,16 @@ class LegacyImportTest {
             return service().importLegacy(TestOwners.OWNER);
         }
 
-        long count(String sql, Object... arguments) {
+        long count(String sql, @Nullable Object... arguments) {
             return ctx.jdbc().sql(sql).params(Arrays.asList(arguments)).query(Long.class).single();
         }
 
-        List<Map<String, Object>> rows(String sql) {
+        List<Map<String, @Nullable Object>> rows(String sql) {
             return ctx.jdbc().sql(sql).query().listOfRows();
         }
 
-        Instant instant(String sql, Object... arguments) {
+        /** The time of the column {@code t} of the first row; null when that column is NULL. */
+        @Nullable Instant instant(String sql, @Nullable Object... arguments) {
             return ctx.jdbc().sql(sql).params(Arrays.asList(arguments)).query((rs, n) -> UtcTime.read(rs, "t")).list().getFirst();
         }
 
@@ -151,7 +184,7 @@ class LegacyImportTest {
         withRig(LegacyFixtures.rich(), body, configurations);
     }
 
-    private static String text(Map<String, Object> row, String column) {
+    private static String text(Map<String, @Nullable Object> row, String column) {
         return String.valueOf(row.get(column));
     }
 
@@ -245,7 +278,7 @@ class LegacyImportTest {
 
             long total = 0;
             for (LegacyTable table : LegacyTable.values()) {
-                long legacyRows = rig.legacy().count(table.sourceName());
+                long legacyRows = rig.legacyCount(table.sourceName());
                 long expectedTargetRows = table == LegacyTable.COMMON_CODE ? legacyRows + 34 : legacyRows; // + the codes only the new schema seeds (project kinds, work rule kinds, rules enforcement, test case kinds)
                 assertThat(rig.count("SELECT COUNT(*) FROM " + table.targetName())).as(table.name())
                         .isEqualTo(expectedTargetRows);
@@ -254,7 +287,7 @@ class LegacyImportTest {
             assertThat(LegacyTable.values()).hasSize(12);
             assertThat(report.tables()).hasSize(12).hasSize(LegacyTable.values().length).allMatch(TableCheck::matches);
             assertThat(report.rows()).isEqualTo(total);
-            assertThat(report.schema()).isEqualTo(rig.legacy().schema());
+            assertThat(report.schema()).isEqualTo(rig.legacySchema());
         });
     }
 
@@ -267,8 +300,8 @@ class LegacyImportTest {
             for (TableCheck check : report.tables()) {
                 assertThat(check.sourceDigest()).as(check.table().name()).isEqualTo(check.targetDigest());
             }
-            List<List<String>> legacyRows = rig.legacy().rows("SELECT defect_id, task_id, created_by FROM "
-                    + rig.legacy().schema() + ".defect_task")
+            List<List<String>> legacyRows = rig.legacyRows("SELECT defect_id, task_id, created_by FROM "
+                    + rig.legacySchema() + ".defect_task")
                     .stream().map(row -> List.of(text(row, "defect_id"), text(row, "task_id"), text(row, "created_by"))).toList();
             TableCheck defectTask = report.tables().stream().filter(check -> check.table() == LegacyTable.DEFECT_TASK)
                     .findFirst().orElseThrow();
@@ -276,10 +309,11 @@ class LegacyImportTest {
             assertThat(defectTask.targetDigest().hex()).isEqualTo(documentedDigest(legacyRows));
             for (LegacyTable table : List.of(LegacyTable.HISTORY, LegacyTable.DEFECT_FIX, LegacyTable.DEFECT_CASE,
                     LegacyTable.SESSION_GRANT)) {
-                Set<Long> legacyIds = new HashSet<>(rig.legacy().rows("SELECT id FROM " + rig.legacy().schema() + "."
-                        + table.sourceName()).stream().map(row -> ((Number) row.get("id")).longValue()).toList());
+                Set<Long> legacyIds = new HashSet<>(rig.legacyRows("SELECT id FROM " + rig.legacySchema() + "."
+                        + table.sourceName()).stream()
+                        .map(row -> ((Number) Objects.requireNonNull(row.get("id"), "id is the key")).longValue()).toList());
                 Set<Long> ids = new HashSet<>(rig.ctx().jdbc().sql("SELECT id FROM " + table.targetName())
-                        .query(Long.class).list());
+                        .query((rs, _) -> rs.getLong("id")).list());
                 assertThat(ids).as(table.name()).isEqualTo(legacyIds);
             }
         });
@@ -300,17 +334,17 @@ class LegacyImportTest {
         withRich(rig -> {
             rig.importAll();
 
-            List<Map<String, Object>> legacyRows = rig.legacy().rows("SELECT id, author_id, login, actor_assurance, entity, "
+            List<Map<String, @Nullable Object>> legacyRows = rig.legacyRows("SELECT id, author_id, login, actor_assurance, entity, "
                     + "entity_id, op, from_state, to_state, changes, reason, evidence_uri, evidence_sha256, corrects_id, "
-                    + "request_id, legacy_ref FROM " + rig.legacy().schema() + ".history ORDER BY id");
-            List<Map<String, Object>> rows = rig.rows("SELECT id, author_id, login, actor_assurance, entity, entity_id, op, "
+                    + "request_id, legacy_ref FROM " + rig.legacySchema() + ".history ORDER BY id");
+            List<Map<String, @Nullable Object>> rows = rig.rows("SELECT id, author_id, login, actor_assurance, entity, entity_id, op, "
                     + "from_state, to_state, changes, before_data, reason, evidence_uri, evidence_sha256, corrects_id, "
                     + "operation_key, source_ref FROM history ORDER BY id");
 
             assertThat(rows).hasSameSizeAs(legacyRows).hasSize(10);
             for (int i = 0; i < rows.size(); i++) {
-                Map<String, Object> legacy = legacyRows.get(i);
-                Map<String, Object> row = rows.get(i);
+                Map<String, @Nullable Object> legacy = legacyRows.get(i);
+                Map<String, @Nullable Object> row = rows.get(i);
                 for (String column : List.of("id", "login", "entity_id", "changes",
                         "reason", "evidence_uri", "evidence_sha256", "corrects_id")) {
                     assertThat(text(row, column)).as("history %s of row %d", column, i).isEqualTo(text(legacy, column));
@@ -345,7 +379,7 @@ class LegacyImportTest {
         withRich(rig -> {
             rig.importAll();
 
-            List<String> legacyKeys = rig.legacy().rows("SELECT id, request_id FROM " + rig.legacy().schema()
+            List<String> legacyKeys = rig.legacyRows("SELECT id, request_id FROM " + rig.legacySchema()
                     + ".history ORDER BY id").stream().map(row -> text(row, "request_id")).toList();
             List<String> keys = rig.rows("SELECT id, operation_key FROM history ORDER BY id").stream()
                     .map(row -> text(row, "operation_key")).toList();
@@ -388,7 +422,7 @@ class LegacyImportTest {
             ctx.enroll(SEED);
             ctx.bean(GrantService.class).grant(new GrantCommand(SEED, "e2e", List.of("verify"), null, null), TestOwners.OWNER);
             // E2E-D-0007 is RESOLVED and its only deliverable is the one of this session
-            Expect.failure(() -> ctx.bean(ReviewService.class).review(SEED, new TransitionCommand(Scenario.uuid(), "issue", "E2E-D-0007",
+            Expect.fails(() -> ctx.bean(ReviewService.class).review(SEED, new TransitionCommand(Scenario.uuid(), "issue", "E2E-D-0007",
                     2L, "VERIFIED", Scenario.REASON, Scenario.EVIDENCE, null, null)), TransitionCode.SAME_SESSION);
         });
     }
@@ -402,7 +436,7 @@ class LegacyImportTest {
     @DisplayName("M1X-003 (replaces MIG-004; reworded for operationKey) the request receipts of 1.x are not imported, so no 1.x answer can be replayed: the old key is refused as an unknown argument by 2.0, a lost 1.x answer cannot cause a second write; the new request_receipt (keyed by operation_key) is empty after the import, the report names twelve tables and none of them is request_receipt, the table has no column origin, and the comparison of the other twelve is equal")
     void m1x003_receiptsAreNotImported() {
         withRich(rig -> {
-            assertThat(rig.legacy().count("request_receipt")).as("the 1.x fixture holds receipts").isEqualTo(3);
+            assertThat(rig.legacyCount("request_receipt")).as("the 1.x fixture holds receipts").isEqualTo(3);
 
             ImportReport report = rig.importAll();
 
@@ -420,7 +454,7 @@ class LegacyImportTest {
                     .doesNotContain("origin", "request_id");
             // the verification does not look at the receipts either, and the 1.x receipts are still there (nothing is changed)
             assertThat(rig.service().verify().tables()).hasSize(12).allMatch(TableCheck::matches);
-            assertThat(rig.legacy().count("request_receipt")).isEqualTo(3);
+            assertThat(rig.legacyCount("request_receipt")).isEqualTo(3);
         });
     }
 
@@ -432,7 +466,7 @@ class LegacyImportTest {
         withRich(rig -> {
             rig.importAll();
 
-            assertThat(rig.count("SELECT COUNT(*) FROM session_grant")).isEqualTo(rig.legacy().count("session_grant")).isEqualTo(5);
+            assertThat(rig.count("SELECT COUNT(*) FROM session_grant")).isEqualTo(rig.legacyCount("session_grant")).isEqualTo(5);
             assertThat(rig.ctx().jdbc().sql("SELECT active_key FROM session_grant ORDER BY id").query(String.class).list())
                     .containsExactly("claude:e2e-seed|old|issue", "claude:e2e-seed|old|task", "revoked:4",
                             "gemini:expired|old|verify", "claude:e2e-seed|e2e|issue");
@@ -463,7 +497,7 @@ class LegacyImportTest {
             SaveCommand command = new SaveCommand(operationKey, "issue", null, 0L, Fields.of(issueFields("old", "after the import")),
                     Scenario.REASON);
 
-            Expect.failure(() -> save.save("claude:ungranted", command), TrustCode.SESSION_NOT_GRANTED);
+            Expect.fails(() -> save.save("claude:ungranted", command), TrustCode.SESSION_NOT_GRANTED);
             assertThat(rig.count("SELECT COUNT(*) FROM issue WHERE title = ?", "after the import")).isZero();
             assertThat(rig.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ?", operationKey)).isZero();
 
@@ -483,14 +517,14 @@ class LegacyImportTest {
             for (LegacyTable table : List.of(LegacyTable.PROJECT, LegacyTable.COMMON_CODE, LegacyTable.TASK,
                     LegacyTable.DEFECT, LegacyTable.DEFECT_TASK, LegacyTable.DEFECT_RELATION, LegacyTable.RELEASE_CONDITION,
                     LegacyTable.CONDITION_LINK)) {
-                List<String> legacy = rig.legacy().rows("SELECT created_by FROM " + rig.legacy().schema() + "."
+                List<String> legacy = rig.legacyRows("SELECT created_by FROM " + rig.legacySchema() + "."
                         + table.sourceName()).stream().map(row -> text(row, "created_by")).toList();
                 String sql = table == LegacyTable.COMMON_CODE
                         ? "SELECT created_by FROM common_code WHERE code_group NOT IN ('DELIVERABLE_KIND', 'PROJECT_KIND', "
                                 + "'WORK_RULE_KIND', 'RULES_ENFORCEMENT', 'TEST_CASE_KIND') AND code <> 'same_work_unit'"
                         : "SELECT created_by FROM " + table.targetName();
                 List<String> imported = rig.ctx().jdbc().sql(sql)
-                        .query(String.class).list();
+                        .query((rs, _) -> rs.getString("created_by")).list();
                 assertThat(imported).as(table.name()).containsExactlyInAnyOrderElementsOf(legacy);
             }
             assertThat(rig.count("SELECT COUNT(*) FROM milestone_criterion WHERE id = 'OLD-C-3' AND created_by = 'unknown:legacy'"))
@@ -571,7 +605,7 @@ class LegacyImportTest {
         withRich(rig -> {
             rig.ctx().bean(ProjectService.class).add(new ProjectCommand("own", "OWN", "A project of its own"), TestOwners.OWNER);
 
-            Expect.failure(rig::importAll, ConflictCode.DUPLICATE_KEY);
+            Expect.fails(rig::importAll, ConflictCode.DUPLICATE_KEY);
 
             assertThat(rig.count("SELECT COUNT(*) FROM project")).isEqualTo(1);
             assertThat(rig.count("SELECT COUNT(*) FROM history")).isZero();
@@ -594,7 +628,7 @@ class LegacyImportTest {
             assertThat(report.tables()).allMatch(TableCheck::matches);
             assertThat(rig.count(REVISION)).isEqualTo(revision + 1);
             assertThat(rig.count("SELECT COUNT(*) FROM owner_audit WHERE operation = 'IMPORT'")).isEqualTo(1);
-            assertThat(rig.count("SELECT COUNT(*) FROM history")).isEqualTo(rig.legacy().count("history"));
+            assertThat(rig.count("SELECT COUNT(*) FROM history")).isEqualTo(rig.legacyCount("history"));
         });
     }
 
@@ -611,14 +645,14 @@ class LegacyImportTest {
 
             Category con = LegacyFixtures.categories().stream().filter(category -> "CON".equals(category.code())).findFirst()
                     .orElseThrow();
-            Map<String, Object> row = rig.rows("SELECT name_ko, name_en, description_ko, sort_order, state FROM common_code "
+            Map<String, @Nullable Object> row = rig.rows("SELECT name_ko, name_en, description_ko, sort_order, state FROM common_code "
                     + "WHERE code_group = 'ISSUE_CATEGORY' AND code = 'CON'").getFirst();
             assertThat(text(row, "name_ko")).isEqualTo(con.name());
             assertThat(text(row, "name_en")).isEqualTo("Concurrency and atomicity");
             assertThat(text(row, "description_ko")).isEqualTo(con.definition());
             assertThat(text(row, "sort_order")).isEqualTo("0");
             assertThat(text(row, "state")).isEqualTo("ACTIVE");
-            Map<String, Object> mine = rig.rows("SELECT name_ko, sort_order FROM common_code WHERE code = 'MINE'").getFirst();
+            Map<String, @Nullable Object> mine = rig.rows("SELECT name_ko, sort_order FROM common_code WHERE code = 'MINE'").getFirst();
             assertThat(text(mine, "name_ko")).isEqualTo("내 코드");
             assertThat(text(mine, "sort_order")).isEqualTo("3");
             assertThat(report.tables()).filteredOn(check -> check.table() == LegacyTable.COMMON_CODE).singleElement()
@@ -715,7 +749,7 @@ class LegacyImportTest {
             assertThat(categories).hasSize(14);
             assertThat(rig.count("SELECT COUNT(*) FROM common_code WHERE code_group = 'ISSUE_CATEGORY'")).isEqualTo(15);
             for (Category category : categories) {
-                Map<String, Object> row = rig.rows("SELECT name_ko, name_en, description_ko, description_en, sort_order, state "
+                Map<String, @Nullable Object> row = rig.rows("SELECT name_ko, name_en, description_ko, description_en, sort_order, state "
                         + "FROM common_code WHERE code_group = 'ISSUE_CATEGORY' AND code = '" + category.code() + "'").getFirst();
                 assertThat(text(row, "name_ko")).as(category.code()).isEqualTo(category.name());
                 assertThat(text(row, "description_ko")).isEqualTo(category.definition());
@@ -728,7 +762,7 @@ class LegacyImportTest {
                     .isEqualTo("Concurrency and atomicity");
             assertThat(rig.ctx().jdbc().sql("SELECT name_en FROM common_code WHERE code = 'EXC'").query(String.class).single())
                     .isEqualTo("Error cause suppression or substitution");
-            Map<String, Object> oldBug = rig.rows("SELECT name_ko, name_en, description_ko, description_en FROM common_code "
+            Map<String, @Nullable Object> oldBug = rig.rows("SELECT name_ko, name_en, description_ko, description_en FROM common_code "
                     + "WHERE code = 'OLDBUG'").getFirst();
             assertThat(text(oldBug, "name_en")).isEqualTo(text(oldBug, "name_ko"));
             assertThat(text(oldBug, "description_en")).isEqualTo(text(oldBug, "description_ko"));
@@ -789,7 +823,7 @@ class LegacyImportTest {
         withRich(rig -> {
             rig.importAll();
 
-            assertThat(rig.count("SELECT COUNT(*) FROM criterion_link")).isEqualTo(7).isEqualTo(rig.legacy().count("condition_link"));
+            assertThat(rig.count("SELECT COUNT(*) FROM criterion_link")).isEqualTo(7).isEqualTo(rig.legacyCount("condition_link"));
             assertThat(rig.ctx().jdbc().sql("SELECT link_key FROM criterion_link").query(String.class).list())
                     .containsExactlyInAnyOrder("T:7:OLD-C-1:OLD-T-1", "T:7:OLD-C-1:OLD-D-0001", "I:7:OLD-C-1:OLD-D-0001",
                             "I:7:OLD-C-2:OLD-D-0001", "T:7:OLD-C-3:OLD-T-1", "T:10:OLD-PIPE-C:A|T", "T:12:OLD-PIPE-C|A:T");
@@ -866,16 +900,18 @@ class LegacyImportTest {
                     {"session_grant", "revoked_at", "session_grant", "revoked_at"}}) {
                 // the request receipts of 1.x are not copied, so their times are not compared (M1X-003)
                 String key = "id";
-                List<Map<String, Object>> legacy = rig.legacy().rows("SELECT " + key + " AS k, EXTRACT(EPOCH FROM " + column[1]
-                        + ") AS e FROM " + rig.legacy().schema() + "." + column[0] + " ORDER BY " + key);
-                for (Map<String, Object> row : legacy) {
+                List<Map<String, @Nullable Object>> legacy = rig.legacyRows("SELECT " + key + " AS k, EXTRACT(EPOCH FROM " + column[1]
+                        + ") AS e FROM " + rig.legacySchema() + "." + column[0] + " ORDER BY " + key);
+                for (Map<String, @Nullable Object> row : legacy) {
                     Instant instant = rig.instant("SELECT " + column[3] + " AS t FROM " + column[2] + " WHERE " + key + " = ?",
                             row.get("k"));
-                    if (row.get("e") == null) {
+                    Object legacyEpoch = row.get("e");
+                    if (legacyEpoch == null) {
                         assertThat(instant).as("%s.%s %s", column[0], column[1], row.get("k")).isNull();
                     } else {
-                        assertThat(epoch(instant)).as("%s.%s %s", column[0], column[1], row.get("k"))
-                                .isEqualByComparingTo(new BigDecimal(row.get("e").toString()));
+                        assertThat(epoch(Objects.requireNonNull(instant, "the imported time is set where the 1.x one is")))
+                                .as("%s.%s %s", column[0], column[1], row.get("k"))
+                                .isEqualByComparingTo(new BigDecimal(legacyEpoch.toString()));
                     }
                 }
             }
@@ -1063,8 +1099,8 @@ class LegacyImportTest {
             assertThat(page.items()).allSatisfy(view -> assertThat(view.beforeData()).isNull());
             // the legacy column is jsonb: the changes are the text PostgreSQL printed for it, as imported
             String changes = page.items().stream().filter(view -> view.id() == 2).findFirst().orElseThrow().changes().text();
-            assertThat(changes).isEqualTo(rig.legacy().rows("SELECT changes FROM " + rig.legacy().schema()
-                    + ".history WHERE id = 2").getFirst().get("changes").toString());
+            assertThat(changes).isEqualTo(text(rig.legacyRows("SELECT changes FROM " + rig.legacySchema()
+                    + ".history WHERE id = 2").getFirst(), "changes"));
             assertSameJson(changes, "{\"title\":[\"old\",\"First old defect\"],\"quote\":\"\\\"x\\\"\"}");
             assertThat(page.items().stream().filter(view -> view.id() == 13).findFirst().orElseThrow().sourceRef())
                     .isEqualTo("older:1");
@@ -1132,11 +1168,13 @@ class LegacyImportTest {
                 ImportRunners.importing(legacy, source, ctx -> {
                     Rig rig = new Rig(legacy, ctx);
                     rig.importAll();
-                    for (Map<String, Object> row : legacy.rows("SELECT id AS k, EXTRACT(EPOCH FROM at) AS e FROM "
+                    for (Map<String, @Nullable Object> row : legacy.rows("SELECT id AS k, EXTRACT(EPOCH FROM at) AS e FROM "
                             + legacy.schema() + ".history")) {
                         Instant instant = rig.instant("SELECT occurred_at AS t FROM history WHERE id = ?", row.get("k"));
-                        assertThat(epoch(instant)).as("%s history %s", zone, row.get("k"))
-                                .isEqualByComparingTo(new BigDecimal(row.get("e").toString()));
+                        assertThat(epoch(Objects.requireNonNull(instant, "the imported time is set where the 1.x one is")))
+                                .as("%s history %s", zone, row.get("k"))
+                                .isEqualByComparingTo(new BigDecimal(
+                                        Objects.requireNonNull(row.get("e"), "history.at is NOT NULL").toString()));
                     }
                     snapshots.add(rig.rows("SELECT * FROM history ORDER BY id").toString() + rig.rows(
                             "SELECT * FROM task ORDER BY id") + rig.rows("SELECT * FROM session_grant ORDER BY id"));
@@ -1175,11 +1213,11 @@ class LegacyImportTest {
         withRich(rig -> {
             rig.importAll();
 
-            List<Map<String, Object>> audit = rig.rows("SELECT actor, operation, subject, detail FROM owner_audit ORDER BY id");
+            List<Map<String, @Nullable Object>> audit = rig.rows("SELECT actor, operation, subject, detail FROM owner_audit ORDER BY id");
             assertThat(audit).hasSize(1);
             assertThat(text(audit.getFirst(), "actor")).isEqualTo(TestOwners.OWNER.value());
             assertThat(text(audit.getFirst(), "operation")).isEqualTo("IMPORT");
-            assertThat(text(audit.getFirst(), "subject")).isEqualTo("legacy schema " + rig.legacy().schema());
+            assertThat(text(audit.getFirst(), "subject")).isEqualTo("legacy schema " + rig.legacySchema());
             assertThat(text(audit.getFirst(), "detail")).startsWith("rows=").contains("history=10").contains("project=2");
             assertThat(rig.count("SELECT revision FROM code_revision")).isEqualTo(1);
         });

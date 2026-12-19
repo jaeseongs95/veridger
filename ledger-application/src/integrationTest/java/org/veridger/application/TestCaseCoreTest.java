@@ -98,7 +98,7 @@ class TestCaseCoreTest {
     @DisplayName("TCM-APP-01: a project without test cases refuses a sync; the first sync populates the catalog with <CODE>-TC-<KIND>-<NNNN> ids and milestone links, and the same manifest again adds no duplicates")
     void firstSyncAndReplay(Scenario s) {
         s.grant(Scenario.AUTHOR, s.projectId(), "test_sync");
-        Expect.failure(() -> sync(s, keys(2)), TransitionCode.TESTS_DISABLED);
+        Expect.fails(() -> sync(s, keys(2)), TransitionCode.TESTS_DISABLED);
         enable(s);
 
         TestSyncResult first = sync(s, List.of(tc("b::two"), tc("a::one"), off("c::three")));

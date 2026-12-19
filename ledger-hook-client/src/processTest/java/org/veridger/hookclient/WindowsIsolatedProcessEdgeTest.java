@@ -15,7 +15,9 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -75,7 +77,7 @@ class WindowsIsolatedProcessEdgeTest {
     @DisplayName("Spawn rejects an empty command before native calls")
     void spawnRejectsAnEmptyCommand(@TempDir Path work) {
         Path logFile = work.resolve("resident.log");
-        assertThatThrownBy(() -> WindowsIsolatedProcess.spawn(List.of(), work, logFile))
+        assertThatThrownBy(() -> spawnExpectingFailure(List.of(), work, logFile))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("empty");
     }
@@ -86,7 +88,7 @@ class WindowsIsolatedProcessEdgeTest {
         Assumptions.assumeFalse(WindowsIsolatedProcess.isSupported(), "requires a host without kernel32");
         Path logFile = work.resolve("resident.log");
 
-        assertThatThrownBy(() -> WindowsIsolatedProcess.spawn(List.of("cmd.exe"), work, logFile))
+        assertThatThrownBy(() -> spawnExpectingFailure(List.of("cmd.exe"), work, logFile))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("kernel32");
     }
@@ -96,11 +98,11 @@ class WindowsIsolatedProcessEdgeTest {
     void fakeKernelCreateFileFailuresAndInvalidHandleBoundaries(@TempDir Path work) {
         Path logFile = work.resolve("resident.log");
 
-        for (Pointer invalid : new Pointer[] {null, Pointer.createConstant(0L), Pointer.createConstant(-1L)}) {
+        for (@Nullable Pointer invalid : new @Nullable Pointer[] {null, Pointer.createConstant(0L), Pointer.createConstant(-1L)}) {
             FakeKernel32 nulFail = new FakeKernel32();
             nulFail.nulHandle = invalid;
             nulFail.nulError = 5;
-            assertThatThrownBy(() -> WindowsIsolatedProcess.spawn(nulFail, List.of("java", "-version"), work, logFile))
+            assertThatThrownBy(() -> spawnExpectingFailure(nulFail, List.of("java", "-version"), work, logFile))
                     .isInstanceOf(IOException.class)
                     .hasMessage("CreateFileW(NUL) failed with error 5");
             assertThat(nulFail.closedHandles).isEmpty();
@@ -110,7 +112,7 @@ class WindowsIsolatedProcessEdgeTest {
         FakeKernel32 logFail = new FakeKernel32();
         logFail.logHandle = Pointer.createConstant(-1L);
         logFail.logError = 3;
-        assertThatThrownBy(() -> WindowsIsolatedProcess.spawn(logFail, List.of("java", "-version"), work, logFile))
+        assertThatThrownBy(() -> spawnExpectingFailure(logFail, List.of("java", "-version"), work, logFile))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("CreateFileW(")
                 .hasMessageContaining("failed with error 3");
@@ -127,7 +129,7 @@ class WindowsIsolatedProcessEdgeTest {
         FakeKernel32 sizeQueryErr = new FakeKernel32();
         sizeQueryErr.sizeQueryResult = 0;
         sizeQueryErr.sizeQueryError = 87;
-        assertThatThrownBy(() -> WindowsIsolatedProcess.spawn(sizeQueryErr, List.of("java"), work, logFile))
+        assertThatThrownBy(() -> spawnExpectingFailure(sizeQueryErr, List.of("java"), work, logFile))
                 .isInstanceOf(IOException.class)
                 .hasMessage("InitializeProcThreadAttributeList failed with error 87");
         assertThat(sizeQueryErr.closedHandles).containsExactly(LOG_HANDLE_ID, NUL_HANDLE_ID);
@@ -136,7 +138,7 @@ class WindowsIsolatedProcessEdgeTest {
         // 1st InitializeProcThreadAttributeList returns invalid non-positive size
         FakeKernel32 zeroSize = new FakeKernel32();
         zeroSize.attrListBytes = 0L;
-        assertThatThrownBy(() -> WindowsIsolatedProcess.spawn(zeroSize, List.of("java"), work, logFile))
+        assertThatThrownBy(() -> spawnExpectingFailure(zeroSize, List.of("java"), work, logFile))
                 .isInstanceOf(IOException.class)
                 .hasMessage("InitializeProcThreadAttributeList returned invalid size 0");
         assertThat(zeroSize.closedHandles).containsExactly(LOG_HANDLE_ID, NUL_HANDLE_ID);
@@ -146,7 +148,7 @@ class WindowsIsolatedProcessEdgeTest {
         secondInitFail.sizeQueryResult = 1;
         secondInitFail.initAttrListResult = 0;
         secondInitFail.initAttrListError = 8;
-        assertThatThrownBy(() -> WindowsIsolatedProcess.spawn(secondInitFail, List.of("java"), work, logFile))
+        assertThatThrownBy(() -> spawnExpectingFailure(secondInitFail, List.of("java"), work, logFile))
                 .isInstanceOf(IOException.class)
                 .hasMessage("InitializeProcThreadAttributeList failed with error 8");
         assertThat(secondInitFail.closedHandles).containsExactly(LOG_HANDLE_ID, NUL_HANDLE_ID);
@@ -156,7 +158,7 @@ class WindowsIsolatedProcessEdgeTest {
         FakeKernel32 updateFail = new FakeKernel32();
         updateFail.updateAttrResult = 0;
         updateFail.updateAttrError = 87;
-        assertThatThrownBy(() -> WindowsIsolatedProcess.spawn(updateFail, List.of("java"), work, logFile))
+        assertThatThrownBy(() -> spawnExpectingFailure(updateFail, List.of("java"), work, logFile))
                 .isInstanceOf(IOException.class)
                 .hasMessage("UpdateProcThreadAttribute failed with error 87");
         assertThat(updateFail.deleteAttrCalls).isEqualTo(1);
@@ -166,7 +168,7 @@ class WindowsIsolatedProcessEdgeTest {
         FakeKernel32 createFail = new FakeKernel32();
         createFail.createProcessResult = 0;
         createFail.createProcessError = 2;
-        assertThatThrownBy(() -> WindowsIsolatedProcess.spawn(createFail, List.of("java"), work, logFile))
+        assertThatThrownBy(() -> spawnExpectingFailure(createFail, List.of("java"), work, logFile))
                 .isInstanceOf(IOException.class)
                 .hasMessage("CreateProcessW failed with error 2");
         assertThat(createFail.deleteAttrCalls).isEqualTo(1);
@@ -181,7 +183,7 @@ class WindowsIsolatedProcessEdgeTest {
         // Closing thread handle fails with IOException -> closes process handle cleanly
         FakeKernel32 threadCloseFail = new FakeKernel32();
         threadCloseFail.failCloseHandles.add(THREAD_HANDLE_ID);
-        assertThatThrownBy(() -> WindowsIsolatedProcess.spawn(threadCloseFail, List.of("java"), work, logFile))
+        assertThatThrownBy(() -> spawnExpectingFailure(threadCloseFail, List.of("java"), work, logFile))
                 .isInstanceOf(IOException.class)
                 .hasMessage("CloseHandle failed with error 6")
                 .satisfies(failure -> assertThat(failure.getSuppressed()).isEmpty());
@@ -192,7 +194,7 @@ class WindowsIsolatedProcessEdgeTest {
         FakeKernel32 bothCloseFail = new FakeKernel32();
         bothCloseFail.failCloseHandles.add(THREAD_HANDLE_ID);
         bothCloseFail.failCloseHandles.add(PROCESS_HANDLE_ID);
-        assertThatThrownBy(() -> WindowsIsolatedProcess.spawn(bothCloseFail, List.of("java"), work, logFile))
+        assertThatThrownBy(() -> spawnExpectingFailure(bothCloseFail, List.of("java"), work, logFile))
                 .isInstanceOf(IOException.class)
                 .hasMessage("CloseHandle failed with error 6")
                 .satisfies(failure -> assertThat(failure.getSuppressed())
@@ -204,7 +206,7 @@ class WindowsIsolatedProcessEdgeTest {
         // RuntimeException during post-CreateProcessW thread close triggers best-effort process handle cleanup
         FakeKernel32 runtimeThreadFail = new FakeKernel32();
         runtimeThreadFail.throwOnCloseHandles.add(THREAD_HANDLE_ID);
-        assertThatThrownBy(() -> WindowsIsolatedProcess.spawn(runtimeThreadFail, List.of("java"), work, logFile))
+        assertThatThrownBy(() -> spawnExpectingFailure(runtimeThreadFail, List.of("java"), work, logFile))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("close boom");
         assertThat(runtimeThreadFail.closedHandles).contains(PROCESS_HANDLE_ID);
@@ -212,7 +214,7 @@ class WindowsIsolatedProcessEdgeTest {
         // SpawnResources.close() throws IOException when closing log handle fails
         FakeKernel32 logCloseFail = new FakeKernel32();
         logCloseFail.failCloseHandles.add(LOG_HANDLE_ID);
-        assertThatThrownBy(() -> WindowsIsolatedProcess.spawn(logCloseFail, List.of("java"), work, logFile))
+        assertThatThrownBy(() -> spawnExpectingFailure(logCloseFail, List.of("java"), work, logFile))
                 .isInstanceOf(IOException.class)
                 .hasMessage("CloseHandle failed with error 6");
         assertThat(logCloseFail.closedHandles)
@@ -223,7 +225,7 @@ class WindowsIsolatedProcessEdgeTest {
         multiReleaseFail.deleteAttrException = new IllegalStateException("delete attr boom");
         multiReleaseFail.failCloseHandles.add(LOG_HANDLE_ID);
         multiReleaseFail.failCloseHandles.add(NUL_HANDLE_ID);
-        assertThatThrownBy(() -> WindowsIsolatedProcess.spawn(multiReleaseFail, List.of("java"), work, logFile))
+        assertThatThrownBy(() -> spawnExpectingFailure(multiReleaseFail, List.of("java"), work, logFile))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("delete attr boom")
                 .satisfies(failure -> assertThat(failure.getSuppressed()).hasSize(2));
@@ -251,11 +253,12 @@ class WindowsIsolatedProcessEdgeTest {
 
         assertThat(kernel.capturedCommandLine).isEqualTo("java -jar \"resident app.jar\"");
         assertThat(kernel.capturedWorkDir).isEqualTo(work.toAbsolutePath().normalize().toString());
-        assertThat(kernel.capturedStartupInfo.startupInfo.dwFlags).isEqualTo(STARTF_USESTDHANDLES);
-        assertThat(Pointer.nativeValue(kernel.capturedStartupInfo.startupInfo.hStdInput)).isEqualTo(NUL_HANDLE_ID);
-        assertThat(Pointer.nativeValue(kernel.capturedStartupInfo.startupInfo.hStdOutput)).isEqualTo(LOG_HANDLE_ID);
-        assertThat(Pointer.nativeValue(kernel.capturedStartupInfo.startupInfo.hStdError)).isEqualTo(LOG_HANDLE_ID);
-        assertThat(kernel.capturedStartupInfo.lpAttributeList).isNotNull();
+        WindowsIsolatedProcess.StartupInfoExW startupInfo = Objects.requireNonNull(kernel.capturedStartupInfo);
+        assertThat(startupInfo.startupInfo.dwFlags).isEqualTo(STARTF_USESTDHANDLES);
+        assertThat(Pointer.nativeValue(startupInfo.startupInfo.hStdInput)).isEqualTo(NUL_HANDLE_ID);
+        assertThat(Pointer.nativeValue(startupInfo.startupInfo.hStdOutput)).isEqualTo(LOG_HANDLE_ID);
+        assertThat(Pointer.nativeValue(startupInfo.startupInfo.hStdError)).isEqualTo(LOG_HANDLE_ID);
+        assertThat(startupInfo.lpAttributeList).isNotNull();
         assertThat(kernel.closedHandles).containsExactly(THREAD_HANDLE_ID, LOG_HANDLE_ID, NUL_HANDLE_ID);
 
         // Running (WAIT_TIMEOUT)
@@ -320,7 +323,7 @@ class WindowsIsolatedProcessEdgeTest {
         Assumptions.assumeTrue(WindowsIsolatedProcess.isSupported(), "requires an ACL host");
         Path missingLog = work.resolve("no-such-directory").resolve("resident.log");
 
-        assertThatThrownBy(() -> WindowsIsolatedProcess.spawn(List.of("cmd.exe", "/c", "exit /b 0"), work, missingLog))
+        assertThatThrownBy(() -> spawnExpectingFailure(List.of("cmd.exe", "/c", "exit /b 0"), work, missingLog))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("CreateFileW")
                 .hasMessageContaining("error");
@@ -333,7 +336,7 @@ class WindowsIsolatedProcessEdgeTest {
         Path missingWorkDir = work.resolve("missing-workdir");
         Path logFile = work.resolve("resident.log");
 
-        assertThatThrownBy(() -> WindowsIsolatedProcess.spawn(
+        assertThatThrownBy(() -> spawnExpectingFailure(
                 List.of("cmd.exe", "/c", "exit /b 0"), missingWorkDir, logFile))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("CreateProcessW")
@@ -358,9 +361,25 @@ class WindowsIsolatedProcessEdgeTest {
         assertThat(logged).contains("prior-entry").contains("appended-entry");
     }
 
+    /** Spawns a process where the call must fail; a process it starts after all is closed again. */
+    private static void spawnExpectingFailure(List<String> command, Path workingDirectory, Path logFile)
+            throws IOException {
+        try (var _ = WindowsIsolatedProcess.spawn(command, workingDirectory, logFile)) {
+            throw new AssertionError("spawn started a process instead of failing");
+        }
+    }
+
+    /** Spawns through the fake kernel where the call must fail; a process it starts after all is closed again. */
+    private static void spawnExpectingFailure(FakeKernel32 kernel, List<String> command, Path workingDirectory,
+            Path logFile) throws IOException {
+        try (var _ = WindowsIsolatedProcess.spawn(kernel, command, workingDirectory, logFile)) {
+            throw new AssertionError("spawn started a process instead of failing");
+        }
+    }
+
     private static final class FakeKernel32 implements WindowsIsolatedProcess.Kernel32 {
 
-        Pointer nulHandle = Pointer.createConstant(NUL_HANDLE_ID);
+        @Nullable Pointer nulHandle = Pointer.createConstant(NUL_HANDLE_ID);
         int nulError = 5;
         Pointer logHandle = Pointer.createConstant(LOG_HANDLE_ID);
         int logError = 3;
@@ -371,11 +390,11 @@ class WindowsIsolatedProcessEdgeTest {
         int initAttrListError = 8;
         int updateAttrResult = 1;
         int updateAttrError = 87;
-        RuntimeException deleteAttrException;
+        @Nullable RuntimeException deleteAttrException;
         int createProcessResult = 1;
         int createProcessError = 2;
         Pointer processHandle = Pointer.createConstant(PROCESS_HANDLE_ID);
-        Pointer threadHandle = Pointer.createConstant(THREAD_HANDLE_ID);
+        @Nullable Pointer threadHandle = Pointer.createConstant(THREAD_HANDLE_ID);
         int waitResult = WAIT_TIMEOUT;
         int waitError = 6;
         int exitCodeResult = 1;
@@ -389,19 +408,19 @@ class WindowsIsolatedProcessEdgeTest {
         int deleteAttrCalls;
         int waitCalls;
         int waitMillis;
-        String capturedCommandLine;
-        String capturedWorkDir;
-        WindowsIsolatedProcess.StartupInfoExW capturedStartupInfo;
+        @Nullable String capturedCommandLine;
+        @Nullable String capturedWorkDir;
+        WindowsIsolatedProcess.@Nullable StartupInfoExW capturedStartupInfo;
 
         @Override
-        public Pointer CreateFileW(
+        public @Nullable Pointer CreateFileW(
                 Pointer lpFileName,
                 int dwDesiredAccess,
                 int dwShareMode,
-                WindowsIsolatedProcess.SecurityAttributes lpSecurityAttributes,
+                WindowsIsolatedProcess.@Nullable SecurityAttributes lpSecurityAttributes,
                 int dwCreationDisposition,
                 int dwFlagsAndAttributes,
-                Pointer hTemplateFile) {
+                @Nullable Pointer hTemplateFile) {
             String path = lpFileName.getWideString(0);
             if ("NUL".equals(path)) {
                 Native.setLastError(nulError);
@@ -413,7 +432,7 @@ class WindowsIsolatedProcessEdgeTest {
 
         @Override
         public int InitializeProcThreadAttributeList(
-                Pointer lpAttributeList,
+                @Nullable Pointer lpAttributeList,
                 int dwAttributeCount,
                 int dwFlags,
                 Pointer lpSize) {
@@ -437,8 +456,8 @@ class WindowsIsolatedProcessEdgeTest {
                 WindowsIsolatedProcess.SizeT attribute,
                 Pointer lpValue,
                 WindowsIsolatedProcess.SizeT cbSize,
-                Pointer lpPreviousValue,
-                Pointer lpReturnSize) {
+                @Nullable Pointer lpPreviousValue,
+                @Nullable Pointer lpReturnSize) {
             Native.setLastError(updateAttrError);
             return updateAttrResult;
         }
@@ -446,20 +465,21 @@ class WindowsIsolatedProcessEdgeTest {
         @Override
         public void DeleteProcThreadAttributeList(Pointer lpAttributeList) {
             deleteAttrCalls++;
-            if (deleteAttrException != null) {
-                throw deleteAttrException;
+            RuntimeException failure = deleteAttrException;
+            if (failure != null) {
+                throw failure;
             }
         }
 
         @Override
         public int CreateProcessW(
-                Pointer lpApplicationName,
+                @Nullable Pointer lpApplicationName,
                 Pointer lpCommandLine,
-                Pointer lpProcessAttributes,
-                Pointer lpThreadAttributes,
+                @Nullable Pointer lpProcessAttributes,
+                @Nullable Pointer lpThreadAttributes,
                 int bInheritHandles,
                 int dwCreationFlags,
-                Pointer lpEnvironment,
+                @Nullable Pointer lpEnvironment,
                 Pointer lpCurrentDirectory,
                 WindowsIsolatedProcess.StartupInfoExW lpStartupInfo,
                 WindowsIsolatedProcess.ProcessInformation lpProcessInformation) {

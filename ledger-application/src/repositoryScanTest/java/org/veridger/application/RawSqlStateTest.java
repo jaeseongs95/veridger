@@ -44,7 +44,7 @@ class RawSqlStateTest {
                 }
                 statements++;
                 String above = i == 0 ? "" : lines.get(i - 1).strip();
-                if (!above.startsWith(WHY) || above.length() <= WHY.length()) {
+                if (!above.startsWith(WHY) || above.length() == WHY.length()) {
                     unexplained.add(file + ":" + (i + 1));
                 }
             }

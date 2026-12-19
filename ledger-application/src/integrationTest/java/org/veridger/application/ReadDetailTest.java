@@ -104,9 +104,9 @@ class ReadDetailTest {
     @Test
     @DisplayName("MCR-G05: no ids and too many ids are refused")
     void g05_bounds(Scenario s) {
-        Expect.failure(() -> s.bean(GetService.class).get(List.of()), ValidationCode.VALIDATION_FAILED);
+        Expect.fails(() -> s.bean(GetService.class).get(List.of()), ValidationCode.VALIDATION_FAILED);
         List<String> tooMany = IntStream.rangeClosed(1, 201).mapToObj(n -> "X-I-" + n).toList();
-        Expect.failure(() -> s.bean(GetService.class).get(tooMany), ValidationCode.VALIDATION_FAILED);
+        Expect.fails(() -> s.bean(GetService.class).get(tooMany), ValidationCode.VALIDATION_FAILED);
         assertThat(s.bean(GetService.class).get(tooMany.subList(0, 200)).notFound()).hasSize(200);
     }
 
@@ -197,7 +197,7 @@ class ReadDetailTest {
         assertThat(detail.issues()).containsExactly(i.id());
         assertThat(detail.criteria()).containsExactly(c.id());
         assertThat(detail.deliverables()).hasSize(1);
-        Expect.failure(() -> s.bean(DetailService.class).spec(s.specId(99)), LookupCode.NOT_FOUND);
+        Expect.fails(() -> s.bean(DetailService.class).spec(s.specId(99)), LookupCode.NOT_FOUND);
     }
 
     @Test
@@ -287,7 +287,7 @@ class ReadDetailTest {
         assertThat(resolved.ownerActorId()).isEqualTo(Scenario.REVIEWER);
         assertThat(resolved.resolvedBy()).isEqualTo(Scenario.REVIEWER);
         assertThat(resolved.resolvedAt()).isNotNull();
-        Expect.failure(() -> s.bean(ReviewService.class).review(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.move("issue", i.id(), 3, "VERIFIED",
+        Expect.fails(() -> s.bean(ReviewService.class).review(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.move("issue", i.id(), 3, "VERIFIED",
                 Scenario.EVIDENCE))), TransitionCode.SAME_SESSION);
         String verifier = s.actorWith("verify");
         s.bean(ReviewService.class).review(verifier, s.withEvidence(verifier, s.move("issue", i.id(), 3, "VERIFIED", Scenario.EVIDENCE)));
@@ -300,7 +300,7 @@ class ReadDetailTest {
     @Test
     @DisplayName("MCR-D05: an unknown issue")
     void d05_notFound(Scenario s) {
-        Expect.failure(() -> s.bean(DetailService.class).issue(s.issueId(9)), LookupCode.NOT_FOUND);
+        Expect.fails(() -> s.bean(DetailService.class).issue(s.issueId(9)), LookupCode.NOT_FOUND);
     }
 
     @Test
@@ -342,7 +342,7 @@ class ReadDetailTest {
     @Test
     @DisplayName("MCR-T02: an unknown task")
     void t02_notFound(Scenario s) {
-        Expect.failure(() -> s.bean(DetailService.class).task(s.taskId(9)), LookupCode.NOT_FOUND);
+        Expect.fails(() -> s.bean(DetailService.class).task(s.taskId(9)), LookupCode.NOT_FOUND);
     }
 
     @Test

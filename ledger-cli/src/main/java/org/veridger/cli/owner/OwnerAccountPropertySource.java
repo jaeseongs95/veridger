@@ -3,6 +3,8 @@
 package org.veridger.cli.owner;
 
 import java.util.Arrays;
+import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.secret.SecretInput;
@@ -46,7 +48,7 @@ public final class OwnerAccountPropertySource extends PropertySource<SecretInput
     }
 
     @Override
-    public Object getProperty(String name) {
+    public @Nullable Object getProperty(@NonNull String name) {
         if (USERNAME_KEY.equals(name)) {
             return account;
         }
@@ -76,7 +78,7 @@ public final class OwnerAccountPropertySource extends PropertySource<SecretInput
 
     /** The password never appears in a text made from this source. */
     @Override
-    public String toString() {
+    public @NonNull String toString() {
         return "OwnerAccountPropertySource[account=" + account + ", password=<hidden>]";
     }
 }

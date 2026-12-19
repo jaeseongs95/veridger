@@ -64,7 +64,6 @@ import org.veridger.domain.workrule.WorkRulePhase;
 import org.veridger.domain.workrule.WorkRuleProposalState;
 import org.veridger.domain.workrule.WorkRuleRole;
 import org.veridger.domain.workrule.WorkRuleSetKind;
-import org.veridger.domain.workrule.WorkRuleSetState;
 
 /**
  * Pure read-only queries for project work rules (MCP {@code ledger_rules}, MCP resource/prompt, {@code rules_notice},
@@ -404,7 +403,12 @@ public class WorkRuleReadService {
                 }
             }
         }
+        return checkRows(required, items, waivedRuleIds);
+    }
 
+    /** One row for each required rule: passed or not applicable in the record, waived, checked in an older version, or missing. */
+    private static List<RuleCheckRow> checkRows(List<RuleVerRow> required, List<VerificationRepository.Item> items,
+            Set<String> waivedRuleIds) {
         List<RuleCheckRow> rows = new ArrayList<>(required.size());
         for (RuleVerRow rule : required) {
             VerificationRepository.Item matchedCurrent = null;
@@ -444,7 +448,7 @@ public class WorkRuleReadService {
     }
 
     /** Returns the set of rule IDs overridden by another rule present in {@code rules}. */
-    static Set<String> overriddenRuleIds(List<RuleVerRow> rules) {
+    public static Set<String> overriddenRuleIds(List<RuleVerRow> rules) {
         Set<String> present = new LinkedHashSet<>();
         for (RuleVerRow r : rules) {
             present.add(r.ruleId());

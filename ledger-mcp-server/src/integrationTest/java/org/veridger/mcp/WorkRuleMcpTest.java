@@ -148,7 +148,7 @@ class WorkRuleMcpTest {
                 Map.<String, Object>of("project", projectId, "format", "markdown", "phase", "GENERAL"),
                 Map.<String, Object>of("project", projectId, "format", "markdown", "role", "AUTHOR"),
                 Map.<String, Object>of("project", projectId, "format", "markdown", "since_rev", 1L),
-                Map.<String, Object>of("project", projectId, "format", "markdown", "fields", List.of("markdown")))) {
+                Map.of("project", projectId, "format", "markdown", "fields", List.of("markdown")))) {
             ToolError err = session.failed("ledger_rules", bad);
             assertThat(err.code()).as("conflict args %s", bad).isEqualTo("VALIDATION_FAILED");
         }

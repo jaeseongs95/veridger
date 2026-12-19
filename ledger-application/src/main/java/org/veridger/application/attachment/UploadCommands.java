@@ -89,15 +89,16 @@ public final class UploadCommands {
 
         @Override
         public boolean equals(Object o) {
-            return this == o || (o instanceof Page other
-                    && seq == other.seq
-                    && offsetBytes == other.offsetBytes
-                    && totalBytes == other.totalBytes
-                    && size == other.size
-                    && Objects.equals(attachmentId, other.attachmentId)
-                    && Arrays.equals(data, other.data)
-                    && Objects.equals(mediaType, other.mediaType)
-                    && Objects.equals(fileName, other.fileName));
+            return this == o || (o instanceof Page(String otherAttachmentId, int otherSeq, long otherOffsetBytes,
+                    long otherTotalBytes, int otherSize, byte[] otherData, String otherMediaType, String otherFileName)
+                    && seq == otherSeq
+                    && offsetBytes == otherOffsetBytes
+                    && totalBytes == otherTotalBytes
+                    && size == otherSize
+                    && Objects.equals(attachmentId, otherAttachmentId)
+                    && Arrays.equals(data, otherData)
+                    && Objects.equals(mediaType, otherMediaType)
+                    && Objects.equals(fileName, otherFileName));
         }
 
         @Override

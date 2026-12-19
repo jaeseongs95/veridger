@@ -34,7 +34,7 @@ public class LedgerTestSyncTool implements ToolAdapter {
 
     @McpTool(name = "ledger_test_sync", description = "tool.ledger_test_sync", generateOutputSchema = true)
     public WriteOutputs.TestSynced sync(
-            @McpToolParam(description = "param.test_project_id", required = true) String project_id,
+            @McpToolParam(description = "param.test_project_id") String project_id,
             @McpToolParam(description = "param.sync_milestone_id", required = false) String milestone_id,
             @McpToolParam(description = "param.sync_milestone", required = false) String milestone,
             @McpToolParam(description = "param.sync_milestone_ids", required = false) List<String> milestone_ids,
@@ -45,8 +45,8 @@ public class LedgerTestSyncTool implements ToolAdapter {
             @McpToolParam(description = "param.test_manifest_upload", required = false) TestManifestUploadInput upload,
             @McpToolParam(description = "param.test_manifest_ingest_id", required = false) String ingest_id,
             @McpToolParam(description = "param.test_source_ref", required = false) String source_ref,
-            @McpToolParam(description = "param.reason", required = true) String reason,
-            @McpToolParam(description = "param.operation_key", required = true) String operationKey,
+            @McpToolParam(description = "param.reason") String reason,
+            @McpToolParam(description = "param.operation_key") String operationKey,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return answers.answer(tests.sync(_hostAttestation, new TestSyncCommand(operationKey, project_id, milestone_id,
                 milestone, milestone_ids, milestones, unlink_missing, TestCaseInput.inputs(cases),

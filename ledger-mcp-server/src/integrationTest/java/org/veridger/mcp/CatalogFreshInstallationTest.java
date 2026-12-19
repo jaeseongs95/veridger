@@ -4,6 +4,7 @@ package org.veridger.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.modelcontextprotocol.spec.McpSchema.Tool;
 import java.util.Locale;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -25,7 +26,7 @@ class CatalogFreshInstallationTest {
                 .at("category").orElseThrow();
         String expected = messages.getMessage("catalog.empty", new Object[] {"ISSUE_CATEGORY"}, Locale.ENGLISH);
 
-        assertThat(session.tools()).extracting(tool -> tool.name()).containsExactlyInAnyOrderElementsOf(ToolNames.all());
+        assertThat(session.tools()).extracting(Tool::name).containsExactlyInAnyOrderElementsOf(ToolNames.all());
         assertThat(category.description()).contains(expected).contains("ledger-cli code-set ISSUE_CATEGORY");
         assertThat(category.allowed()).isEmpty();
     }

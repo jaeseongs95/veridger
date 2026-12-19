@@ -58,7 +58,7 @@ class SpecLifecycleTest {
         SaveResult child = save.save(Scenario.AUTHOR, s.create("spec", null, childFields));
 
         // Self-parent is refused
-        Expect.failure(() -> save.save(Scenario.AUTHOR, s.edit("spec", root.id(), 1,
+        Expect.fails(() -> save.save(Scenario.AUTHOR, s.edit("spec", root.id(), 1,
                 Map.of("parent_id", root.id()))), ValidationCode.VALIDATION_FAILED);
 
         SaveResult task = s.newTask("Draft scene script");
@@ -81,7 +81,7 @@ class SpecLifecycleTest {
         assertThat(recorded.targetState()).isEqualTo("COMPLETED");
 
         // Author who created & delivered cannot self-verify even if granted verify on reviewer channel
-        Expect.failure(() -> review.review(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.move("spec", child.id(), 3, "VERIFIED",
+        Expect.fails(() -> review.review(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.move("spec", child.id(), 3, "VERIFIED",
                 Scenario.EVIDENCE))), TransitionCode.SAME_SESSION);
 
         // Amend deliverable by a third actor -> that amender is also blocked from self-verifying (VRF-052)
@@ -89,7 +89,7 @@ class SpecLifecycleTest {
         deliverables.recordDeliverable(amender, s.withEvidence(amender, new RecordDeliverableCommand(Scenario.uuid(), "spec", child.id(),
                 "document", "docs/scene-1a-v1.pdf", Scenario.REASON, null, "Updated shot list PDF", "review-check-2",
                 "passed", null, false)));
-        Expect.failure(() -> review.review(amender, s.withEvidence(amender, s.move("spec", child.id(), 4, "VERIFIED", Scenario.EVIDENCE))),
+        Expect.fails(() -> review.review(amender, s.withEvidence(amender, s.move("spec", child.id(), 4, "VERIFIED", Scenario.EVIDENCE))),
                 TransitionCode.SAME_SESSION);
 
         // Independent reviewer verifies cleanly
@@ -97,7 +97,7 @@ class SpecLifecycleTest {
         assertThat(s.spec(child.id()).status().name()).isEqualTo("VERIFIED");
 
         // F6: verified spec cannot be edited until reopened by reviewer
-        Expect.failure(() -> save.save(Scenario.AUTHOR, s.edit("spec", child.id(), 5,
+        Expect.fails(() -> save.save(Scenario.AUTHOR, s.edit("spec", child.id(), 5,
                 Map.of("title", "Unauthorized edit"))), TransitionCode.VERIFIED_ENTITY);
 
         // Read surfaces: detail, get, list, search, stats
@@ -125,13 +125,13 @@ class SpecLifecycleTest {
         String other = s.otherProject();
         s.grant(Scenario.AUTHOR, other, "spec");
 
-        Expect.failure(() -> save.save(Scenario.AUTHOR, s.create("spec", "OTHER-S-0001", s.specFields("bad"))),
+        Expect.fails(() -> save.save(Scenario.AUTHOR, s.create("spec", "OTHER-S-0001", s.specFields("bad"))),
                 ValidationCode.ID_PREFIX_MISMATCH);
-        Expect.failure(() -> save.save(Scenario.AUTHOR, s.create("spec", "OTHER-S-0000", s.specFields("zero"))),
+        Expect.fails(() -> save.save(Scenario.AUTHOR, s.create("spec", "OTHER-S-0000", s.specFields("zero"))),
                 ValidationCode.ID_PREFIX_MISMATCH);
 
         SaveResult issued = s.newSpec("issued");
-        Expect.failure(() -> save.save(Scenario.AUTHOR, s.edit("spec", issued.id(), 1, Map.of("project_id", other))),
+        Expect.fails(() -> save.save(Scenario.AUTHOR, s.edit("spec", issued.id(), 1, Map.of("project_id", other))),
                 TransitionCode.PROJECT_MOVE_FORBIDDEN);
 
         SaveResult freeId = save.save(Scenario.AUTHOR, s.create("spec", s.code() + ":CUSTOM-SPEC",

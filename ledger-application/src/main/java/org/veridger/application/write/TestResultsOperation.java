@@ -87,7 +87,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
     private final WorkRuleAckGate workRuleAckGate;
     private final TestResultRows resultRows;
 
-    public TestResultsOperation(WriteGate gate, ReceiptService receipts, Rows rows, IdAllocator ids,
+    TestResultsOperation(WriteGate gate, ReceiptService receipts, Rows rows, IdAllocator ids,
             TestMilestones milestones, TestCaseRepository caseRepo, TestRunRepository runs,
             TestMilestonePin milestonePin, TestStandings standings, HistoryWriter history, Clock clock,
             TestIngestRepository ingests, ObjectProvider<TestIngestStore> store, TestIngestProperties limits,

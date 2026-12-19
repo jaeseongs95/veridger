@@ -54,24 +54,24 @@ class OAuthRevokeOnceTest {
         assertThat(s.count("SELECT COUNT(*) FROM oauth_token_family WHERE family_id = ? AND revocation_reason = 'OWNER_REVOKED'", single))
                 .isEqualTo(1);
         assertThat(audits(s, "OAUTH_GRANT_REVOKED", "oauth:once-a|" + clientId)).isEqualTo(1);
-        Expect.failure(() -> admin.revokeTokenFamily(single, OWNER), LookupCode.NOT_FOUND);
-        Expect.failure(() -> admin.revokeTokenFamily(" " + single + " ", OWNER), LookupCode.NOT_FOUND);
+        Expect.fails(() -> admin.revokeTokenFamily(single, OWNER), LookupCode.NOT_FOUND);
+        Expect.fails(() -> admin.revokeTokenFamily(" " + single + " ", OWNER), LookupCode.NOT_FOUND);
         assertThat(audits(s, "OAUTH_GRANT_REVOKED", "oauth:once-a|" + clientId)).isEqualTo(1);
 
         assertThat(admin.revokeClient(clientId, OWNER)).isEqualTo(1);
         assertThat(audits(s, "OAUTH_CLIENT_REVOKED", clientId)).isEqualTo(1);
-        Expect.failure(() -> admin.revokeClient(clientId, OWNER), LookupCode.NOT_FOUND);
+        Expect.fails(() -> admin.revokeClient(clientId, OWNER), LookupCode.NOT_FOUND);
         assertThat(audits(s, "OAUTH_CLIENT_REVOKED", clientId)).isEqualTo(1);
 
-        Expect.failure(() -> admin.revokeTokenFamily(cascaded, OWNER), LookupCode.NOT_FOUND);
+        Expect.fails(() -> admin.revokeTokenFamily(cascaded, OWNER), LookupCode.NOT_FOUND);
         assertThat(audits(s, "OAUTH_GRANT_REVOKED", "oauth:once-b|" + clientId)).isZero();
 
-        Expect.failure(() -> admin.revokeClient("oc_unknown", OWNER), LookupCode.NOT_FOUND);
-        Expect.failure(() -> admin.revokeTokenFamily("fam-unknown", OWNER), LookupCode.NOT_FOUND);
-        Expect.failure(() -> admin.revokeClient(" ", OWNER), ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> admin.revokeTokenFamily(null, OWNER), ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> admin.revokeClient(null, OWNER), ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> admin.revokeTokenFamily(" ", OWNER), ValidationCode.VALIDATION_FAILED);
+        Expect.fails(() -> admin.revokeClient("oc_unknown", OWNER), LookupCode.NOT_FOUND);
+        Expect.fails(() -> admin.revokeTokenFamily("fam-unknown", OWNER), LookupCode.NOT_FOUND);
+        Expect.fails(() -> admin.revokeClient(" ", OWNER), ValidationCode.VALIDATION_FAILED);
+        Expect.fails(() -> admin.revokeTokenFamily(null, OWNER), ValidationCode.VALIDATION_FAILED);
+        Expect.fails(() -> admin.revokeClient(null, OWNER), ValidationCode.VALIDATION_FAILED);
+        Expect.fails(() -> admin.revokeTokenFamily(" ", OWNER), ValidationCode.VALIDATION_FAILED);
     }
 
     @Test

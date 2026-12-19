@@ -16,19 +16,14 @@ import org.veridger.application.history.ChangeSet;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.write.WriteResult.TestCaseSaveResult;
-import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestRunRepository;
-import org.veridger.database.repository.TestWaiverRepository;
-import org.veridger.domain.error.TransitionCode;
-import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
-import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Evidence;
 import org.veridger.domain.value.MilestoneIds;
@@ -36,7 +31,6 @@ import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Reason;
-import org.veridger.domain.value.TestCaseId;
 
 /**
  * Owner console mutations for project-owned test cases and their multi-milestone links: single creation/editing,
@@ -79,28 +73,24 @@ public class ConsoleTestCaseOperation {
     private final TestCaseSaveOperation saveOp;
     private final LinkOperation linkOp;
     private final TestMilestones testMilestones;
-    private final MilestoneRepository milestoneRepo;
     private final TestCaseRepository caseRepo;
     private final TestRunRepository runs;
-    private final TestWaiverRepository waivers;
     private final TestMilestonePin milestonePin;
     private final TestScopes scopes;
     private final TestStandings standings;
     private final HistoryWriter history;
     private final Clock clock;
 
-    public ConsoleTestCaseOperation(Rows rows, TestCaseSaveOperation saveOp, LinkOperation linkOp,
-            TestMilestones testMilestones, MilestoneRepository milestoneRepo, TestCaseRepository caseRepo,
-            TestRunRepository runs, TestWaiverRepository waivers, TestMilestonePin milestonePin, TestScopes scopes,
+    ConsoleTestCaseOperation(Rows rows, TestCaseSaveOperation saveOp, LinkOperation linkOp,
+            TestMilestones testMilestones, TestCaseRepository caseRepo,
+            TestRunRepository runs, TestMilestonePin milestonePin, TestScopes scopes,
             TestStandings standings, HistoryWriter history, Clock clock) {
         this.rows = rows;
         this.saveOp = saveOp;
         this.linkOp = linkOp;
         this.testMilestones = testMilestones;
-        this.milestoneRepo = milestoneRepo;
         this.caseRepo = caseRepo;
         this.runs = runs;
-        this.waivers = waivers;
         this.milestonePin = milestonePin;
         this.scopes = scopes;
         this.standings = standings;

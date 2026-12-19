@@ -96,7 +96,7 @@ class TestIngestRepositoryTest {
     @Test
     @DisplayName("a file reads back whole; the latest file of a run, and of several runs, is the newest one, a tie by id")
     void theLatestFileOfARun() {
-        Ingest first = results("i-1", runIds.get(0), T0, 10);
+        Ingest first = results("i-1", runIds.getFirst(), T0, 10);
         Ingest again = results("i-2", runIds.get(0), T0.plusSeconds(5), 10);
         Ingest tie = results("i-3", runIds.get(0), T0.plusSeconds(5), 10);
         Ingest other = results("i-4", runIds.get(1), T0, 10);
@@ -139,7 +139,7 @@ class TestIngestRepositoryTest {
         manifest("m-1", null, null, false, "claude:alice", T0);
         manifest("m-2", null, null, false, "codex:bob", T0);
         manifest("m-3", null, null, false, "claude:alice", T0.minus(Duration.ofHours(2)));
-        results("r-1", runIds.get(0), T0, 10);
+        results("r-1", runIds.getFirst(), T0, 10);
         ctx.tx(() -> {
             ingests.markFailed("r-1", "junit-2", T0.plusSeconds(60), 7L, "not XML");
             return null;
@@ -157,7 +157,7 @@ class TestIngestRepositoryTest {
     @DisplayName("the chunks of a file are recorded once per number and read in order; what was received sums their bytes and names "
             + "the hash of the last; the recorded storage keys are found among others")
     void theChunksOfAFile() {
-        results("r-1", runIds.get(0), T0, 30);
+        results("r-1", runIds.getFirst(), T0, 30);
         assertThat(ingests.received("r-1")).isEqualTo(new TestIngestRepository.Received(0, 0, null));
         ctx.tx(() -> {
             assertThat(ingests.insertChunk("r-1", new Chunk(1, "key-b", "k1", 20, "b".repeat(64)), T0)).isTrue();
@@ -201,7 +201,7 @@ class TestIngestRepositoryTest {
     @Test
     @DisplayName("a file that is no longer staged is neither parsed nor failed again")
     void onlyAStagedFileIsRead() {
-        results("r-1", runIds.get(0), T0, 30);
+        results("r-1", runIds.getFirst(), T0, 30);
         ctx.tx(() -> {
             ingests.markParsed("r-1", "junit-2", T0.plusSeconds(60));
             return null;

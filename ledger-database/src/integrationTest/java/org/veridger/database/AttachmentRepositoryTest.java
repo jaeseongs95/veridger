@@ -174,15 +174,14 @@ class AttachmentRepositoryTest {
             uploads.moveStagingToKept(200L);
             return null;
         });
-        assertThat(uploads.quotaCounters())
-                .isEqualTo(new QuotaCounters(start.stagingBytes() + 100L, start.keptBytes() + 200L));
+        QuotaCounters moved = new QuotaCounters(start.stagingBytes() + 100L, start.keptBytes() + 200L);
+        assertThat(uploads.quotaCounters()).isEqualTo(moved);
 
         assertThatThrownBy(() -> ctx.tx(() -> {
             uploads.addStagingBytes(-(start.stagingBytes() + 101L));
             return null;
         })).as("a counter below zero is refused by the CHECK of the schema").isInstanceOf(DataIntegrityViolationException.class);
-        assertThat(uploads.quotaCounters()).as("and the refused change left nothing behind")
-                .isEqualTo(new QuotaCounters(start.stagingBytes() + 100L, start.keptBytes() + 200L));
+        assertThat(uploads.quotaCounters()).as("and the refused change left nothing behind").isEqualTo(moved);
 
         ctx.tx(() -> {
             uploads.setQuotaCounters(start);

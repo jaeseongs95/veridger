@@ -4,6 +4,7 @@ package org.veridger.cli.docs;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -116,7 +117,10 @@ class InstallHookShTest {
         ChildEnvironment.remove(builder.environment(), ChildEnvironment.JVM_OPTION_VARIABLES);
         ChildEnvironment.putAll(builder.environment(), env);
         Process process = builder.start();
-        String output = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
+        String output;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
+            output = processReader.lines().collect(Collectors.joining("\n"));
+        }
         assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(output).isTrue();
         return new Run(process.exitValue(), output);
     }
@@ -131,7 +135,10 @@ class InstallHookShTest {
         Process process = builder.start();
         process.getOutputStream().write(event.getBytes(StandardCharsets.UTF_8));
         process.getOutputStream().close();
-        String output = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
+        String output;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
+            output = processReader.lines().collect(Collectors.joining("\n"));
+        }
         assertThat(process.waitFor(60, TimeUnit.SECONDS)).isTrue();
         return new Run(process.exitValue(), output);
     }
@@ -293,7 +300,12 @@ class InstallHookShTest {
                 base.resolve("data/veridger-hook/4.1.0/ledger-client-hook.jar").toString(), "start");
         String text = Files.readString(plist);
         assertThat(text).contains("<key>RunAtLoad</key><true/>", "<key>AbandonProcessGroup</key><true/>");
-        String uid = new ProcessBuilder("id", "-u").start().inputReader(StandardCharsets.UTF_8).readLine().strip();
+        Process idProcess = new ProcessBuilder("id", "-u").start();
+        String uid;
+        try (BufferedReader idReader = idProcess.inputReader(StandardCharsets.UTF_8)) {
+            uid = idReader.readLine().strip();
+        }
+        assertThat(idProcess.waitFor(30, TimeUnit.SECONDS)).isTrue();
         assertThat(Files.readAllLines(tmp.resolve("launchctl.log"))).containsExactly(
                 "bootout gui/" + uid + "/org.veridger.hook-resident", "bootstrap gui/" + uid + " " + plist);
         assertThat(tmp.resolve("systemctl.log")).as("macOS has no systemd").doesNotExist();

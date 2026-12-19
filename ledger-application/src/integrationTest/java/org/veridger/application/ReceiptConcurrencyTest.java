@@ -82,7 +82,15 @@ class ReceiptConcurrencyTest {
     @Test
     @DisplayName("SVC-RCP-11: after stress and 200 mixed writes every receipt is complete")
     void rcp11_everyReceiptIsComplete(Scenario s) {
-        String actor = s.actorWith("issue", "task");
+        List<Outcome<Object>> outcomes = Parallel.all(stressAndMixedWrites(s, s.actorWith("issue", "task")), 12);
+        assertThat(outcomes).allSatisfy(o -> assertThat(o.failure()).satisfiesAnyOf(
+                failure -> assertThat(failure).isNull(),
+                failure -> assertThat(failure).isInstanceOf(LedgerException.class)));
+        assertThat(s.count("SELECT COUNT(*) FROM request_receipt WHERE response IS NULL")).isZero();
+    }
+
+    /** Eight saves that share one operation key (four different bodies), then 200 saves of issues and tasks, each its own. */
+    private static List<Callable<Object>> stressAndMixedWrites(Scenario s, String actor) {
         String id = Scenario.uuid();
         List<Callable<Object>> calls = new ArrayList<>();
         for (int i = 0; i < 8; i++) {
@@ -96,10 +104,6 @@ class ReceiptConcurrencyTest {
                     : s.bean(SaveService.class).save(actor, new SaveCommand(Scenario.uuid(), "task", null, 0L,
                             Fields.of(s.taskFields("mixed " + n)), Scenario.REASON)));
         }
-        List<Outcome<Object>> outcomes = Parallel.all(calls, 12);
-        assertThat(outcomes).allSatisfy(o -> assertThat(o.failure()).satisfiesAnyOf(
-                failure -> assertThat(failure).isNull(),
-                failure -> assertThat(failure).isInstanceOf(LedgerException.class)));
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt WHERE response IS NULL")).isZero();
+        return calls;
     }
 }

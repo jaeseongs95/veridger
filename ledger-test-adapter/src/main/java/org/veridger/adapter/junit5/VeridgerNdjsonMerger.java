@@ -543,10 +543,9 @@ public final class VeridgerNdjsonMerger {
                     throw new IllegalArgumentException("leading zero in JSON number at line " + lineNo);
                 }
             } else if (firstDigit >= '1' && firstDigit <= '9') {
-                pos++;
-                while (pos < s.length() && s.charAt(pos) >= '0' && s.charAt(pos) <= '9') {
+                do {
                     pos++;
-                }
+                } while (pos < s.length() && s.charAt(pos) >= '0' && s.charAt(pos) <= '9');
             } else {
                 throw new IllegalArgumentException("invalid JSON number at line " + lineNo);
             }

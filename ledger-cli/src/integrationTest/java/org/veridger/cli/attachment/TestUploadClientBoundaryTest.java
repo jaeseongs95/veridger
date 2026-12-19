@@ -150,7 +150,7 @@ class TestUploadClientBoundaryTest {
         Path fTrunc = Files.write(tmp.resolve("trunc.ndjson"), content);
         try (TransferTestServer server = TransferTestServer.start(req -> {
             try {
-                Files.write(fTrunc, "short".getBytes(StandardCharsets.UTF_8));
+                Files.writeString(fTrunc, "short", StandardCharsets.UTF_8);
             } catch (IOException io) {
                 throw new UncheckedIOException(io);
             }
@@ -168,7 +168,7 @@ class TestUploadClientBoundaryTest {
                 return Reply.json(200, progressJson(id, "STAGED", content.length, sha, 0, 0));
             }
             try {
-                Files.write(fMutated, "fedcba9876543210".getBytes(StandardCharsets.UTF_8));
+                Files.writeString(fMutated, "fedcba9876543210", StandardCharsets.UTF_8);
             } catch (IOException io) {
                 throw new UncheckedIOException(io);
             }

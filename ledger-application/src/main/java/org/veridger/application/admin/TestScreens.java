@@ -291,7 +291,7 @@ public class TestScreens {
     @Transactional(readOnly = true)
     public CaseDetailResult caseDetail(String id, int limit, String cursor) {
         String raw = id == null ? null : id.strip();
-        if (raw != null && TestCaseId.isPreV17Format(raw)) {
+        if (TestCaseId.isPreV17Format(raw)) {
             Optional<TestCaseRepository.Case> migrated = caseRepo.findByPriorId(raw);
             if (migrated.isPresent()) {
                 TestCaseRepository.Case found = migrated.orElseThrow();

@@ -21,6 +21,7 @@ import org.veridger.application.read.CatalogService;
 import org.veridger.application.read.CatalogService.MilestoneView;
 import org.veridger.application.read.CatalogService.ProjectsQuery;
 import org.veridger.application.read.DetailService;
+import org.veridger.application.read.HistoryService.HistoryView;
 import org.veridger.application.read.HistoryService;
 import org.veridger.application.read.HistoryService.HistoryQuery;
 import org.veridger.application.read.SearchService;
@@ -72,10 +73,10 @@ class MilestoneUnificationTest {
                 .filter(m -> "v13.0".equals(m.name())).findFirst().orElseThrow().id();
         SaveResult criterion = s.newCriterion("lc-1", "v13.0", "GATE-1");
 
-        Expect.failure(() -> milestones.changeStatus(s.projectId(), "NO-SUCH", MilestoneStatus.CLOSED, false, TestOwners.OWNER),
+        Expect.fails(() -> milestones.changeStatus(s.projectId(), "NO-SUCH", MilestoneStatus.CLOSED, false, TestOwners.OWNER),
                 LookupCode.NOT_FOUND);
         // Criterion is still PLANNED (BLOCKED) -> force=false refuses with MILESTONE_NOT_READY
-        Expect.failure(() -> milestones.changeStatus(s.projectId(), msId, MilestoneStatus.CLOSED, false, TestOwners.OWNER),
+        Expect.fails(() -> milestones.changeStatus(s.projectId(), msId, MilestoneStatus.CLOSED, false, TestOwners.OWNER),
                 TransitionCode.MILESTONE_NOT_READY);
 
         assertThat(milestones.changeStatus(s.projectId(), msId, MilestoneStatus.CLOSED, true, TestOwners.OWNER)).isTrue();
@@ -121,31 +122,31 @@ class MilestoneUnificationTest {
         for (MilestoneStatus blocked : List.of(MilestoneStatus.CLOSED, MilestoneStatus.ARCHIVED)) {
             milestones.changeStatus(s.projectId(), msId, blocked, true, TestOwners.OWNER);
 
-            Expect.failure(() -> saves.save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null, 0L,
+            Expect.fails(() -> saves.save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null, 0L,
                     Fields.of(s.issueFields("blocked-issue")), Scenario.REASON, "M-ACT")),
                     TransitionCode.MILESTONE_NOT_ACTIVE);
-            Expect.failure(() -> saves.save(Scenario.AUTHOR, s.create("criterion", s.criterionId("blk-" + blocked),
+            Expect.fails(() -> saves.save(Scenario.AUTHOR, s.create("criterion", s.criterionId("blk-" + blocked),
                     s.criterionFields("M-ACT", "C-" + blocked))), TransitionCode.MILESTONE_NOT_ACTIVE);
-            Expect.failure(() -> saves.save(Scenario.AUTHOR, s.edit("criterion", criterion.id(), 1L,
+            Expect.fails(() -> saves.save(Scenario.AUTHOR, s.edit("criterion", criterion.id(), 1L,
                     Map.of("code", "C-NEW-" + blocked))), TransitionCode.MILESTONE_NOT_ACTIVE);
             // Moving a criterion out of a CLOSED/ARCHIVED milestone into an ACTIVE milestone is also refused
-            Expect.failure(() -> saves.save(Scenario.AUTHOR, s.edit("criterion", criterion.id(), 1L,
+            Expect.fails(() -> saves.save(Scenario.AUTHOR, s.edit("criterion", criterion.id(), 1L,
                     Map.of("milestone", "M-OTHER"))), TransitionCode.MILESTONE_NOT_ACTIVE);
             // Linking or authoring a transition on a criterion inside a CLOSED/ARCHIVED milestone is refused
-            Expect.failure(() -> links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "criterion_spec",
+            Expect.fails(() -> links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "criterion_spec",
                     criterion.id(), spec.id(), Scenario.REASON, false)), TransitionCode.MILESTONE_NOT_ACTIVE);
-            Expect.failure(() -> transitions.transition(Scenario.AUTHOR,
+            Expect.fails(() -> transitions.transition(Scenario.AUTHOR,
                     s.move("criterion", criterion.id(), 1L, "ACTIVE", null)), TransitionCode.MILESTONE_NOT_ACTIVE);
-            Expect.failure(() -> milestones.changeItemLink(s.projectId(), msId, HistoryEntity.SPEC, spec.id(), true),
+            Expect.fails(() -> milestones.changeItemLink(s.projectId(), msId, HistoryEntity.SPEC, spec.id(), true),
                     TransitionCode.MILESTONE_NOT_ACTIVE);
-            Expect.failure(() -> milestones.changeItemMilestone(HistoryEntity.SPEC, spec.id(), "M-ACT", true),
+            Expect.fails(() -> milestones.changeItemMilestone(HistoryEntity.SPEC, spec.id(), "M-ACT", true),
                     TransitionCode.MILESTONE_NOT_ACTIVE);
-            Expect.failure(() -> batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(
+            Expect.fails(() -> batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(
                     s.projectId(), "M-ACT", Scenario.REASON, false, null,
                     new BatchOpInput.MilestoneItems(null, List.of(spec.id()), null), null))),
                     TransitionCode.MILESTONE_NOT_ACTIVE);
             // Renaming or editing description of a CLOSED/ARCHIVED milestone via MCP batch is refused
-            Expect.failure(() -> batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(
+            Expect.fails(() -> batch.batch(actor, Scenario.uuid(), List.of(new BatchOpInput.Milestone(
                     s.projectId(), "M-RENAMED", Scenario.REASON, false, msId, "mutated", null, null, null, null,
                     null))),
                     TransitionCode.MILESTONE_NOT_ACTIVE);
@@ -299,7 +300,7 @@ class MilestoneUnificationTest {
         // HistoryService & SearchService milestone filters
         assertThat(s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, null, null,
                 s.projectId(), null, null, null, null, null, 100, null, "REL-1")).items())
-                .extracting(h -> h.entityId()).contains(openIssue.id(), cMet.id());
+                .extracting(HistoryView::entityId).contains(openIssue.id(), cMet.id());
         assertThat(s.bean(SearchService.class).search(new SearchQuery(s.projectId(), List.of("issue", "criterion"),
                 null, null, List.of(), null, null, 50, null, "REL-1")).items())
                 .extracting(SearchService.Hit::id).contains(openIssue.id(), cMet.id());
@@ -353,7 +354,7 @@ class MilestoneUnificationTest {
 
         // Mixing READY_TO_CLOSE + EMPTY with force=false fails atomically with MILESTONE_NOT_READY
         int auditsBefore = audits.findBySubjectOrderById(s.projectId()).size();
-        Expect.failure(() -> milestones.changeStatuses(s.projectId(), List.of(readyId, emptyId),
+        Expect.fails(() -> milestones.changeStatuses(s.projectId(), List.of(readyId, emptyId),
                 MilestoneStatus.CLOSED, false, TestOwners.OWNER), TransitionCode.MILESTONE_NOT_READY);
         assertThat(milestones.list(s.projectId(), false)).extracting(MilestoneService.Milestone::id)
                 .contains(readyId, emptyId);
@@ -387,7 +388,7 @@ class MilestoneUnificationTest {
         s.bean(ProjectService.class).add(new ProjectCommand(otherProject, s.code() + "X", "Other"), TestOwners.OWNER);
         milestones.add(otherProject, "OTHER-MS", null);
         String otherId = milestones.list(otherProject, true).getFirst().id();
-        Expect.failure(() -> milestones.changeStatuses(s.projectId(), List.of(blockedId, otherId),
+        Expect.fails(() -> milestones.changeStatuses(s.projectId(), List.of(blockedId, otherId),
                 MilestoneStatus.ARCHIVED, true, TestOwners.OWNER), LookupCode.NOT_FOUND);
         assertThat(milestones.list(s.projectId(), false)).extracting(MilestoneService.Milestone::id).contains(blockedId);
 

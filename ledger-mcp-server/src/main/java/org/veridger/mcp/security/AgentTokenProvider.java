@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.List;
+import org.jspecify.annotations.NullMarked;
 import org.veridger.mcp.config.LedgerMcpProperties;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -22,6 +23,7 @@ import org.springframework.stereotype.Component;
  * written to a message or a log.
  */
 @Component
+@NullMarked
 public final class AgentTokenProvider implements AuthenticationProvider {
 
     /** The shortest token that is accepted as the secret of the agents. */

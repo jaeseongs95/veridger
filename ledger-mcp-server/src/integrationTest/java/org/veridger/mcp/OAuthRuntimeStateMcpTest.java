@@ -209,14 +209,15 @@ class OAuthRuntimeStateMcpTest {
                     .append('=')
                     .append(URLEncoder.encode(entry.getValue(), StandardCharsets.UTF_8));
         }
-        HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
-                .connectTimeout(Duration.ofSeconds(15)).build();
         HttpRequest req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
                 .header("Content-Type", "application/x-www-form-urlencoded")
                 .POST(HttpRequest.BodyPublishers.ofString(form.toString()))
                 .build();
-        HttpResponse<String> resp = client.send(req, HttpResponse.BodyHandlers.ofString());
-        return new Reply(resp.statusCode(), resp.headers(), resp.body());
+        try (HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1)
+                .connectTimeout(Duration.ofSeconds(15)).build()) {
+            HttpResponse<String> resp = client.send(req, HttpResponse.BodyHandlers.ofString());
+            return new Reply(resp.statusCode(), resp.headers(), resp.body());
+        }
     }
 
     private static int mcpInitializeStatus(RawHttp http, String bearer) {

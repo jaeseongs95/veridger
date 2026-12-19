@@ -39,12 +39,24 @@ public final class Expect {
         return java.util.Optional.of(((LedgerException) failure).code());
     }
 
-    /** The call (run once) must fail with a {@link LedgerException} of exactly this code; it is returned. */
+    /** The call (run once) must fail with a {@link LedgerException} of exactly this code. */
+    public static void fails(ThrowingCallable call, ErrorCode code) {
+        check(catchThrowable(call), code);
+    }
+
+    /**
+     * The call (run once) must fail with a {@link LedgerException} of exactly this code; it is returned for further
+     * assertions. Use {@link #fails} when the failure itself is not inspected.
+     */
     public static LedgerException failure(ThrowingCallable call, ErrorCode code) {
         Throwable failure = catchThrowable(call);
+        check(failure, code);
+        return (LedgerException) failure;
+    }
+
+    private static void check(Throwable failure, ErrorCode code) {
         assertThat(failure).as("the call must fail with " + code).isInstanceOf(LedgerException.class);
         LedgerException ledger = (LedgerException) failure;
         assertThat(ledger.code()).as("error code of %s", ledger).isEqualTo(code);
-        return ledger;
     }
 }

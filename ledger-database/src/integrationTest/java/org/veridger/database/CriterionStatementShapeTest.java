@@ -53,7 +53,7 @@ class CriterionStatementShapeTest {
             + "range or order joins the grouped history; a date-ordered page after a position keeps the null rows")
     void criterionListReadsDatesPerRowOnlyWithoutDateCondition() {
         spy.clear();
-        criteria.page(project.id(), CriterionQueryRepository.Filter.NONE, new MaxRows(2), (CriterionId) null);
+        criteria.page(project.id(), CriterionQueryRepository.Filter.NONE, new MaxRows(2), null);
         assertThat(lastStatement()).doesNotContain("GROUP BY").contains("h.entity_id = c.id");
         criteria.count(project.id(), CriterionQueryRepository.Filter.NONE, DateQuery.NONE);
         assertThat(lastStatement()).doesNotContain("history");

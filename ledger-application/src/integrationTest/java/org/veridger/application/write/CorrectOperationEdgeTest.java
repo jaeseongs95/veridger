@@ -215,12 +215,12 @@ class CorrectOperationEdgeTest {
                 "{}", null, null);
 
         for (long badId : List.of(badIssue, badSpec, badTask, badCrit, badCase, caseOwnerDiffers)) {
-            Expect.failure(() -> correct.correct(Scenario.AUTHOR,
+            Expect.fails(() -> correct.correct(Scenario.AUTHOR,
                     new CorrectCommand(Scenario.uuid(), badId, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
         }
 
         // BatchService invokes prepare() execute lambda on a malformed history row (Resolution.Unresolved inside execute)
-        Expect.failure(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
+        Expect.fails(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
                 List.of(new BatchOpInput.Correct(badIssue, Scenario.REASON, null))), ValidationCode.VALIDATION_FAILED);
     }
 
@@ -261,7 +261,7 @@ class CorrectOperationEdgeTest {
             assertThat(Expect.firstIssue(refusal).reason()).isEqualTo(ValidationReason.HISTORY_KEY_UNREADABLE);
             assertThat(op.referencedEndpoints(badId)).as("no endpoint is guessed").isEmpty();
         }
-        Expect.failure(() -> correct.correct(Scenario.AUTHOR,
+        Expect.fails(() -> correct.correct(Scenario.AUTHOR,
                 new CorrectCommand(Scenario.uuid(), stOnlySpecExists, Scenario.REASON)), LookupCode.NOT_FOUND);
 
         // SPEC_TASK with owner_key: the same ambiguous key names exactly the pair whose spec is the owner
@@ -283,7 +283,7 @@ class CorrectOperationEdgeTest {
                 Scenario.AUTHOR)).text();
         long clSnapNoTarget = insertHistory(s, "CRITERION_LINK", crit.id() + "|none", "UNLINK", null, "{}",
                 critOnlySnap, null);
-        Expect.failure(() -> correct.correct(Scenario.AUTHOR,
+        Expect.fails(() -> correct.correct(Scenario.AUTHOR,
                 new CorrectCommand(Scenario.uuid(), clSnapNoTarget, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
 
         links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "criterion_task", crit.id(), task.id(),
@@ -299,12 +299,14 @@ class CorrectOperationEdgeTest {
         String unlinkSpecChanges = json.write(ChangeSet.empty().with("kind", "criterion_spec", null)).text();
         String linkIssueChanges = json.write(ChangeSet.empty().with("kind", null, "criterion_issue")).text();
         String unknownKindChanges = json.write(ChangeSet.empty().with("kind", null, "criterion_other")).text();
+        String critTaskKey = crit.id() + "|" + task.id();
+        String critSpecKey = crit.id() + "|" + spec.id();
 
-        long clTask = insertHistory(s, "CRITERION_LINK", crit.id() + "|" + task.id(), "UNLINK", null,
+        long clTask = insertHistory(s, "CRITERION_LINK", critTaskKey, "UNLINK", null,
                 unlinkTaskChanges, null, null);
         long clIssue = insertHistory(s, "CRITERION_LINK", crit.id() + "|" + issue.id(), "UNLINK", null,
                 unlinkIssueChanges, null, null);
-        long clSpec = insertHistory(s, "CRITERION_LINK", crit.id() + "|" + spec.id(), "UNLINK", null,
+        long clSpec = insertHistory(s, "CRITERION_LINK", critSpecKey, "UNLINK", null,
                 unlinkSpecChanges, null, null);
         for (long id : List.of(clTask, clIssue, clSpec)) {
             assertThat(correct.correct(Scenario.AUTHOR, new CorrectCommand(Scenario.uuid(), id, Scenario.REASON))
@@ -315,9 +317,9 @@ class CorrectOperationEdgeTest {
                 new CorrectOperation.EndpointRef.SpecRef(SpecId.of(spec.id()), Scope.CRITERION_UPDATE));
 
         // a row without a criterion kind does not say what its target is: it is refused, whatever rows exist
-        long clUnknownKind = insertHistory(s, "CRITERION_LINK", crit.id() + "|" + spec.id(), "LINK", null,
+        long clUnknownKind = insertHistory(s, "CRITERION_LINK", critSpecKey, "LINK", null,
                 unknownKindChanges, null, null);
-        long clNoKind = insertHistory(s, "CRITERION_LINK", crit.id() + "|" + task.id(), "LINK", null, "{}", null, null);
+        long clNoKind = insertHistory(s, "CRITERION_LINK", critTaskKey, "LINK", null, "{}", null, null);
         long clLeadingPipe = insertHistory(s, "CRITERION_LINK", "|" + task.id(), "LINK", null, linkIssueChanges, null,
                 null);
         save.save(Scenario.AUTHOR, s.create("criterion", crit.id() + "|MID", s.criterionFields("M1", "C1-MID")));
@@ -346,7 +348,7 @@ class CorrectOperationEdgeTest {
         long clMissingCriterion = insertHistory(s, "CRITERION_LINK", "MISSING-C|" + issue.id(), "LINK", null,
                 linkIssueChanges, null, null);
         for (long notFoundId : List.of(clMissingIssue, clMissingSpec, clMissingTask, clMissingCriterion)) {
-            Expect.failure(() -> correct.correct(Scenario.AUTHOR,
+            Expect.fails(() -> correct.correct(Scenario.AUTHOR,
                     new CorrectCommand(Scenario.uuid(), notFoundId, Scenario.REASON)), LookupCode.NOT_FOUND);
         }
         assertThat(op.referencedEndpoints(clMissingCriterion)).containsExactly(

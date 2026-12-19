@@ -50,8 +50,10 @@ class SchemaGuardRefusalTest {
     private static final String TWO = "CREATE TABLE t_two (id INTEGER NOT NULL, CONSTRAINT pk_t_two PRIMARY KEY (id));\n";
     private static final String THREE = "CREATE TABLE t_three (id INTEGER NOT NULL, "
             + "CONSTRAINT pk_t_three PRIMARY KEY (id));\n";
-    private static final String BROKEN_THREE = "CREATE TABLE t_half (id INTEGER NOT NULL);\n"
-            + "INSERT INTO no_such_table (id) VALUES (1);\n";
+    private static final String BROKEN_THREE = """
+            CREATE TABLE t_half (id INTEGER NOT NULL);
+            INSERT INTO no_such_table (id) VALUES (1);
+            """;
 
     @TempDir
     Path temp;

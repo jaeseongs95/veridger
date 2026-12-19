@@ -2,6 +2,7 @@
 
 package org.veridger.mcp.config;
 
+import org.jspecify.annotations.NullMarked;
 import org.veridger.application.attachment.AttachmentStartCheck;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.springframework.boot.ApplicationArguments;
@@ -20,6 +21,7 @@ import org.springframework.context.annotation.Configuration;
  */
 @Configuration(proxyBeanMethods = false)
 @ConditionalOnAttachments
+@NullMarked
 public class AttachmentStartConfiguration implements ApplicationRunner {
 
     private final AttachmentStartCheck check;

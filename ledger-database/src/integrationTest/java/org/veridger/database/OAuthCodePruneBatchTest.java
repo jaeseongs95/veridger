@@ -57,7 +57,7 @@ class OAuthCodePruneBatchTest {
 
         assertThat(ctx.tx(() -> codes.pruneExpired(cutoff, 0))).isZero();
         assertThat(ctx.tx(() -> codes.pruneExpired(cutoff, -1))).isZero();
-        assertThat(codes.findByHandoffHash(Sha256.ofText(handoffs.get(0)).hex())).isPresent();
+        assertThat(codes.findByHandoffHash(Sha256.ofText(handoffs.getFirst()).hex())).isPresent();
 
         assertThat(ctx.tx(() -> codes.pruneExpired(cutoff, 1))).isEqualTo(1);
         assertThat(codes.findByHandoffHash(Sha256.ofText(handoffs.get(0)).hex())).as("expired first").isEmpty();

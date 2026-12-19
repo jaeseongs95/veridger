@@ -156,7 +156,7 @@ class OAuthKeyRetireTest {
         assertThat(s.bean(OAuthSigningKeyRepository.class).findByKeyId(active.keyId()).orElseThrow().state())
                 .isEqualTo(OAuthKeyState.ACTIVE);
 
-        Expect.failure(() -> admin.retire("f".repeat(32), OAuthFlows.OWNER), LookupCode.NOT_FOUND);
+        Expect.fails(() -> admin.retire("f".repeat(32), OAuthFlows.OWNER), LookupCode.NOT_FOUND);
         assertThat(Expect.firstIssue(Expect.failure(() -> admin.retire("  ", OAuthFlows.OWNER), ValidationCode.VALIDATION_FAILED))
                 .reason()).isEqualTo(ValidationReason.REQUIRED);
         assertThat(Expect.firstIssue(Expect.failure(() -> admin.retire(null, OAuthFlows.OWNER), ValidationCode.VALIDATION_FAILED))
@@ -208,9 +208,9 @@ class OAuthKeyRetireTest {
         assertThat(retired.outcome()).isEqualTo(RetireOutcome.RETIRED);
 
         assertThat(admin.retire(old.keyId(), OAuthFlows.OWNER).outcome()).isEqualTo(RetireOutcome.ALREADY_RETIRED);
-        Expect.failure(() -> admin.retire(current.keyId(), OAuthFlows.OWNER), ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> admin.retire("f".repeat(32), OAuthFlows.OWNER), LookupCode.NOT_FOUND);
-        Expect.failure(() -> admin.retire(" ", OAuthFlows.OWNER), ValidationCode.VALIDATION_FAILED);
+        Expect.fails(() -> admin.retire(current.keyId(), OAuthFlows.OWNER), ValidationCode.VALIDATION_FAILED);
+        Expect.fails(() -> admin.retire("f".repeat(32), OAuthFlows.OWNER), LookupCode.NOT_FOUND);
+        Expect.fails(() -> admin.retire(" ", OAuthFlows.OWNER), ValidationCode.VALIDATION_FAILED);
         assertThat(auditRows(s)).as("a refusal and a key retired before are not audited").isEqualTo(before + 1);
     }
 }

@@ -57,7 +57,7 @@ class TransitionTest {
     void trn01_unknownEntity(Scenario s) {
         ValidationException e = (ValidationException) Expect.failure(() -> author(s, "ticket", s.issueId(1), 1,
                 "OPEN", null), ValidationCode.VALIDATION_FAILED);
-        assertThat(e.issues().get(0).allowed()).containsExactly("issue", "spec", "task", "criterion");
+        assertThat(e.issues().getFirst().allowed()).containsExactly("issue", "spec", "task", "criterion");
     }
 
     @Test
@@ -66,7 +66,7 @@ class TransitionTest {
         SaveResult i = s.newIssue("i");
         ValidationException e = (ValidationException) Expect.failure(() -> author(s, "issue", i.id(), 1, "FIXED",
                 null), ValidationCode.VALIDATION_FAILED);
-        assertThat(e.issues().get(0).allowed()).containsExactly("OPEN", "RESOLVED", "VERIFIED", "NOT_AN_ISSUE",
+        assertThat(e.issues().getFirst().allowed()).containsExactly("OPEN", "RESOLVED", "VERIFIED", "NOT_AN_ISSUE",
                 "DISPUTED", "MERGED");
     }
 
@@ -74,7 +74,7 @@ class TransitionTest {
     @DisplayName("E-15 / SVC-TRN-02: RESOLVED needs a recorded deliverable")
     void trn02_deliverableRequired(Scenario s) {
         SaveResult i = s.newIssue("i");
-        Expect.failure(() -> author(s, "issue", i.id(), 1, "RESOLVED", null), TransitionCode.DELIVERABLE_REQUIRED);
+        Expect.fails(() -> author(s, "issue", i.id(), 1, "RESOLVED", null), TransitionCode.DELIVERABLE_REQUIRED);
     }
 
     @Test
@@ -82,7 +82,7 @@ class TransitionTest {
     void trn03_versionConflict(Scenario s) {
         SaveResult i = s.newIssue("i");
         author(s, "issue", i.id(), 1, "DISPUTED", Scenario.EVIDENCE);
-        Expect.failure(() -> author(s, "issue", i.id(), 1, "OPEN", Scenario.EVIDENCE),
+        Expect.fails(() -> author(s, "issue", i.id(), 1, "OPEN", Scenario.EVIDENCE),
                 ConflictCode.VERSION_CONFLICT);
     }
 
@@ -90,14 +90,14 @@ class TransitionTest {
     @DisplayName("SVC-TRN-04: an issue already in the target state")
     void trn04_sameState(Scenario s) {
         SaveResult i = s.newIssue("i");
-        Expect.failure(() -> author(s, "issue", i.id(), 1, "OPEN", null), TransitionCode.TRANSITION_INVALID);
+        Expect.fails(() -> author(s, "issue", i.id(), 1, "OPEN", null), TransitionCode.TRANSITION_INVALID);
     }
 
     @Test
     @DisplayName("SVC-TRN-05: VERIFIED without evidence is refused by the service itself")
     void trn05_evidenceGuard(Scenario s) {
         SaveResult i = s.resolvedIssue("i");
-        Expect.failure(() -> review(s, Scenario.REVIEWER, "issue", i.id(), 2, "VERIFIED", null),
+        Expect.fails(() -> review(s, Scenario.REVIEWER, "issue", i.id(), 2, "VERIFIED", null),
                 TransitionCode.EVIDENCE_REQUIRED);
     }
 
@@ -107,7 +107,7 @@ class TransitionTest {
         SaveResult i = s.newIssue("i");
         // SQL, not a service: an issue enters RESOLVED only with its deliverable, so no service makes RESOLVED without one
         s.ctx().jdbc().sql("UPDATE issue SET status = 'RESOLVED' WHERE id = ?").param(i.id()).update();
-        Expect.failure(() -> review(s, Scenario.REVIEWER, "issue", i.id(), 1, "VERIFIED", Scenario.EVIDENCE),
+        Expect.fails(() -> review(s, Scenario.REVIEWER, "issue", i.id(), 1, "VERIFIED", Scenario.EVIDENCE),
                 TransitionCode.DELIVERABLE_REQUIRED);
     }
 
@@ -115,7 +115,7 @@ class TransitionTest {
     @DisplayName("SVC-TRN-06: the session that recorded the deliverable cannot verify")
     void trn06_sameSession(Scenario s) {
         SaveResult i = s.resolvedIssue("i");
-        Expect.failure(() -> review(s, Scenario.AUTHOR, "issue", i.id(), 2, "VERIFIED", Scenario.EVIDENCE),
+        Expect.fails(() -> review(s, Scenario.AUTHOR, "issue", i.id(), 2, "VERIFIED", Scenario.EVIDENCE),
                 TransitionCode.SAME_SESSION);
     }
 
@@ -123,7 +123,7 @@ class TransitionTest {
     @DisplayName("SVC-TRN-07: a session without grants cannot verify")
     void trn07_noGrant(Scenario s) {
         SaveResult i = s.resolvedIssue("i");
-        Expect.failure(() -> review(s, Scenario.NOGRANT, "issue", i.id(), 2, "VERIFIED", Scenario.EVIDENCE),
+        Expect.fails(() -> review(s, Scenario.NOGRANT, "issue", i.id(), 2, "VERIFIED", Scenario.EVIDENCE),
                 TrustCode.SESSION_NOT_GRANTED);
     }
 
@@ -153,7 +153,7 @@ class TransitionTest {
     @DisplayName("SVC-TRN-09: leaving VERIFIED needs evidence, with it the reviewer may do it")
     void trn09_leavingVerified(Scenario s) {
         SaveResult i = s.verifiedIssue("i");
-        Expect.failure(() -> review(s, Scenario.REVIEWER, "issue", i.id(), 3, "OPEN", null),
+        Expect.fails(() -> review(s, Scenario.REVIEWER, "issue", i.id(), 3, "OPEN", null),
                 TransitionCode.EVIDENCE_REQUIRED);
         assertThat(review(s, Scenario.REVIEWER, "issue", i.id(), 3, "OPEN", Scenario.EVIDENCE).to())
                 .isEqualTo("OPEN");
@@ -164,7 +164,7 @@ class TransitionTest {
     @DisplayName("SVC-TRN-10: NOT_AN_ISSUE and DISPUTED need evidence")
     void trn10_evidence(String to, Scenario s) {
         SaveResult i = s.newIssue("i");
-        Expect.failure(() -> author(s, "issue", i.id(), 1, to, null), TransitionCode.EVIDENCE_REQUIRED);
+        Expect.fails(() -> author(s, "issue", i.id(), 1, to, null), TransitionCode.EVIDENCE_REQUIRED);
     }
 
     @Test
@@ -182,7 +182,7 @@ class TransitionTest {
     @DisplayName("SVC-TRN-11: an issue cannot be merged into itself")
     void trn11_self(Scenario s) {
         SaveResult i = s.newIssue("i");
-        Expect.failure(() -> MergeFixture.merge(s, i.id(), 1, i.id()), TransitionCode.MERGE_TARGET_INVALID);
+        Expect.fails(() -> MergeFixture.merge(s, i.id(), 1, i.id()), TransitionCode.MERGE_TARGET_INVALID);
     }
 
     @Test
@@ -192,21 +192,21 @@ class TransitionTest {
         SaveResult b = s.newIssue("b");
         SaveResult c = s.newIssue("c");
         MergeFixture.merge(s, b.id(), 1, a.id());
-        Expect.failure(() -> MergeFixture.merge(s, c.id(), 1, b.id()), TransitionCode.MERGE_TARGET_INVALID);
+        Expect.fails(() -> MergeFixture.merge(s, c.id(), 1, b.id()), TransitionCode.MERGE_TARGET_INVALID);
     }
 
     @Test
     @DisplayName("SVC-TRN-11: an unknown merge target")
     void trn11_unknownTarget(Scenario s) {
         SaveResult i = s.newIssue("i");
-        Expect.failure(() -> MergeFixture.merge(s, i.id(), 1, s.issueId(77)), LookupCode.NOT_FOUND);
+        Expect.fails(() -> MergeFixture.merge(s, i.id(), 1, s.issueId(77)), LookupCode.NOT_FOUND);
     }
 
     @Test
     @DisplayName("SVC-TRN-11: MERGED without a target")
     void trn11_noTarget(Scenario s) {
         SaveResult i = s.newIssue("i");
-        Expect.failure(() -> author(s, "issue", i.id(), 1, "MERGED", null), TransitionCode.MERGE_TARGET_INVALID);
+        Expect.fails(() -> author(s, "issue", i.id(), 1, "MERGED", null), TransitionCode.MERGE_TARGET_INVALID);
     }
 
     @Test
@@ -226,13 +226,13 @@ class TransitionTest {
         SaveResult t = s.newTask("t");
         TransitionResult completed = author(s, "task", t.id(), 1, "COMPLETED", Scenario.EVIDENCE);
         assertThat(completed.version()).isEqualTo(2);
-        Expect.failure(() -> review(s, Scenario.AUTHOR, "task", t.id(), 2, "VERIFIED", Scenario.EVIDENCE),
+        Expect.fails(() -> review(s, Scenario.AUTHOR, "task", t.id(), 2, "VERIFIED", Scenario.EVIDENCE),
                 TransitionCode.SAME_SESSION);
         assertThat(review(s, Scenario.REVIEWER, "task", t.id(), 2, "VERIFIED", Scenario.EVIDENCE).version())
                 .isEqualTo(3);
         assertThat(review(s, Scenario.REVIEWER, "task", t.id(), 3, "COMPLETED", Scenario.EVIDENCE).version())
                 .isEqualTo(4);
-        Expect.failure(() -> review(s, Scenario.AUTHOR, "task", t.id(), 4, "VERIFIED", Scenario.EVIDENCE),
+        Expect.fails(() -> review(s, Scenario.AUTHOR, "task", t.id(), 4, "VERIFIED", Scenario.EVIDENCE),
                 TransitionCode.SAME_SESSION);
         assertThat(review(s, Scenario.REVIEWER, "task", t.id(), 4, "VERIFIED", Scenario.EVIDENCE).version())
                 .isEqualTo(5);
@@ -240,7 +240,7 @@ class TransitionTest {
 
         SaveResult sp = s.newSpec("sp");
         author(s, "spec", sp.id(), 1, "COMPLETED", Scenario.EVIDENCE);
-        Expect.failure(() -> review(s, Scenario.AUTHOR, "spec", sp.id(), 2, "VERIFIED", Scenario.EVIDENCE),
+        Expect.fails(() -> review(s, Scenario.AUTHOR, "spec", sp.id(), 2, "VERIFIED", Scenario.EVIDENCE),
                 TransitionCode.SAME_SESSION);
         assertThat(review(s, Scenario.REVIEWER, "spec", sp.id(), 2, "VERIFIED", Scenario.EVIDENCE).to())
                 .isEqualTo("VERIFIED");
@@ -254,7 +254,7 @@ class TransitionTest {
         fields.put("owner_actor_id", Scenario.REVIEWER);
         SaveResult t = s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("task", null, fields));
         author(s, "task", t.id(), 1, "COMPLETED", Scenario.EVIDENCE);
-        Expect.failure(() -> review(s, Scenario.REVIEWER, "task", t.id(), 2, "VERIFIED", Scenario.EVIDENCE),
+        Expect.fails(() -> review(s, Scenario.REVIEWER, "task", t.id(), 2, "VERIFIED", Scenario.EVIDENCE),
                 TransitionCode.SAME_SESSION);
     }
 
@@ -278,12 +278,12 @@ class TransitionTest {
         String from = issue ? "RESOLVED" : "COMPLETED";
         var command = s.move(entity, reported.id(), 2, target, Scenario.EVIDENCE);
         var reviewService = s.bean(ReviewService.class);
-        Expect.failure(() -> s.bean(TransitionService.class).transition(reviewer, s.withEvidence(reviewer, command)),
+        Expect.fails(() -> s.bean(TransitionService.class).transition(reviewer, s.withEvidence(reviewer, command)),
                 TrustCode.SESSION_NOT_GRANTED);
-        Expect.failure(() -> review(s, reviewer, entity, reported.id(), 2, target, null),
+        Expect.fails(() -> review(s, reviewer, entity, reported.id(), 2, target, null),
                 TransitionCode.EVIDENCE_REQUIRED);
         s.grant(Scenario.AUTHOR, s.projectId(), "verify");
-        Expect.failure(() -> reviewService.review(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, command)), TransitionCode.SAME_SESSION);
+        Expect.fails(() -> reviewService.review(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, command)), TransitionCode.SAME_SESSION);
 
         TransitionResult returned = reviewService.review(reviewer, s.withEvidence(reviewer, command));
         assertThat(returned.from()).isEqualTo(from);
@@ -292,7 +292,7 @@ class TransitionTest {
         assertThat(s.historyRow(returned.historyId()).involvesVerification()).isTrue();
         assertThat(reviewService.review(reviewer, s.withEvidence(reviewer, command))).isEqualTo(returned);
         var correction = new CorrectCommand(Scenario.uuid(), returned.historyId(), Scenario.REASON);
-        Expect.failure(() -> s.bean(CorrectService.class).correct(Scenario.AUTHOR, correction),
+        Expect.fails(() -> s.bean(CorrectService.class).correct(Scenario.AUTHOR, correction),
                 TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN);
         assertThat(reviewService.reviewCorrect(reviewer, correction).corrects()).isEqualTo(returned.historyId());
     }
@@ -303,12 +303,12 @@ class TransitionTest {
         author(s, "task", task.id(), 1, "COMPLETED", Scenario.EVIDENCE);
         var command = s.move("task", task.id(), 2, "ACTIVE", null);
         String editOnly = s.actorWith("task_update");
-        Expect.failure(() -> s.bean(ReviewService.class).review(editOnly, s.withEvidence(editOnly, command)), TrustCode.SESSION_NOT_GRANTED);
+        Expect.fails(() -> s.bean(ReviewService.class).review(editOnly, s.withEvidence(editOnly, command)), TrustCode.SESSION_NOT_GRANTED);
         var result = s.bean(TransitionService.class).transition(editOnly, s.withEvidence(editOnly, command));
         assertThat(result.to()).isEqualTo("ACTIVE");
         assertThat(s.historyRow(result.historyId()).involvesVerification()).isFalse();
         String verifyOnly = s.actorWith("verify");
-        Expect.failure(() -> review(s, verifyOnly, "task", task.id(), 3, "BLOCKED", Scenario.EVIDENCE),
+        Expect.fails(() -> review(s, verifyOnly, "task", task.id(), 3, "BLOCKED", Scenario.EVIDENCE),
                 TrustCode.SESSION_NOT_GRANTED);
     }
 
@@ -364,23 +364,23 @@ class TransitionTest {
     @DisplayName("SVC-TRN-15: a task cannot return to UNKNOWN")
     void trn15_toUnknown(Scenario s) {
         SaveResult t = s.newTask("t");
-        Expect.failure(() -> author(s, "task", t.id(), 1, "UNKNOWN", null), TransitionCode.TRANSITION_INVALID);
+        Expect.fails(() -> author(s, "task", t.id(), 1, "UNKNOWN", null), TransitionCode.TRANSITION_INVALID);
     }
 
     @Test
     @DisplayName("SVC-TRN-15: COMPLETED needs evidence")
     void trn15_doneNeedsEvidence(Scenario s) {
         SaveResult t = s.newTask("t");
-        Expect.failure(() -> author(s, "task", t.id(), 1, "COMPLETED", null), TransitionCode.EVIDENCE_REQUIRED);
+        Expect.fails(() -> author(s, "task", t.id(), 1, "COMPLETED", null), TransitionCode.EVIDENCE_REQUIRED);
     }
 
     @Test
     @DisplayName("SVC-TRN-16: criterion completion and MET/NOT_MET verification")
     void trn16_criterion(Scenario s) {
         SaveResult c = s.newCriterion("1", "r", "c");
-        Expect.failure(() -> author(s, "criterion", c.id(), 1, "COMPLETED", null), TransitionCode.EVIDENCE_REQUIRED);
+        Expect.fails(() -> author(s, "criterion", c.id(), 1, "COMPLETED", null), TransitionCode.EVIDENCE_REQUIRED);
         assertThat(author(s, "criterion", c.id(), 1, "COMPLETED", Scenario.EVIDENCE).to()).isEqualTo("COMPLETED");
-        Expect.failure(() -> review(s, Scenario.REVIEWER, "criterion", c.id(), 2, "MET", null),
+        Expect.fails(() -> review(s, Scenario.REVIEWER, "criterion", c.id(), 2, "MET", null),
                 TransitionCode.EVIDENCE_REQUIRED);
         assertThat(review(s, Scenario.REVIEWER, "criterion", c.id(), 2, "MET", Scenario.EVIDENCE).to())
                 .isEqualTo("MET");
@@ -391,7 +391,7 @@ class TransitionTest {
     void trn16_backToUnknownNeedsEvidence(Scenario s) {
         SaveResult c = s.newCriterion("1", "r", "c");
         review(s, Scenario.REVIEWER, "criterion", c.id(), 1, "MET", Scenario.EVIDENCE);
-        Expect.failure(() -> review(s, Scenario.REVIEWER, "criterion", c.id(), 2, "UNKNOWN", null),
+        Expect.fails(() -> review(s, Scenario.REVIEWER, "criterion", c.id(), 2, "UNKNOWN", null),
                 TransitionCode.EVIDENCE_REQUIRED);
         assertThat(review(s, Scenario.REVIEWER, "criterion", c.id(), 2, "UNKNOWN", Scenario.EVIDENCE).to())
                 .isEqualTo("UNKNOWN");
@@ -411,7 +411,7 @@ class TransitionTest {
     @DisplayName("SVC-TRN-18: a malformed evidence_sha256")
     void trn18_sha(Scenario s) {
         SaveResult i = s.newIssue("i");
-        Expect.failure(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new TransitionCommand(
+        Expect.fails(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new TransitionCommand(
                 Scenario.uuid(), "issue", i.id(), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, "xyz", null))),
                 ValidationCode.VALIDATION_FAILED);
     }

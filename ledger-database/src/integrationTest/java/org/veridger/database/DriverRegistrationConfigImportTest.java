@@ -102,13 +102,13 @@ class DriverRegistrationConfigImportTest {
         String sha = "a".repeat(64);
 
         InfrastructureException withoutJar = catchThrowableOfInfrastructure(
-                () -> loader.load(new DriverRegistration(null, "org.postgresql.Driver", sha, null)));
+                () -> loader.load(new DriverRegistration(null, "org.postgresql.Driver", sha, null)).close());
         InfrastructureException withoutClass = catchThrowableOfInfrastructure(
-                () -> loader.load(new DriverRegistration(jar, null, sha, null)));
+                () -> loader.load(new DriverRegistration(jar, null, sha, null)).close());
         InfrastructureException withoutDigest = catchThrowableOfInfrastructure(
-                () -> loader.load(new DriverRegistration(jar, "org.postgresql.Driver", null, null)));
+                () -> loader.load(new DriverRegistration(jar, "org.postgresql.Driver", null, null)).close());
         InfrastructureException nothing = catchThrowableOfInfrastructure(
-                () -> loader.load(new DriverRegistration(null, null, null, null)));
+                () -> loader.load(new DriverRegistration(null, null, null, null)).close());
 
         assertThat(withoutJar.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID);
         assertThat(withoutJar.args().getFirst()).contains("ledger.jdbc.driver.jar");

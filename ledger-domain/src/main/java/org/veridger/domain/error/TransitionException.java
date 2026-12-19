@@ -2,12 +2,14 @@
 
 package org.veridger.domain.error;
 
+import java.io.Serial;
 import java.util.List;
 import java.util.Map;
 
 /** Failure of category {@link ErrorCategory#TRANSITION}: state rules, evidence, fixes, merges, no-ops. */
 public final class TransitionException extends LedgerException {
 
+    @Serial
     private static final long serialVersionUID = 1L;
 
     public TransitionException(TransitionCode code, List<String> args) {

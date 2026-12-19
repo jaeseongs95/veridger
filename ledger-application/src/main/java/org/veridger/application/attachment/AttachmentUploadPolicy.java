@@ -36,7 +36,7 @@ public class AttachmentUploadPolicy {
             return false;
         }
         uploads.lockQuotaGate();
-        if (limit.intValue() != uploads.manifestLimitKiB()) {
+        if (limit != uploads.manifestLimitKiB()) {
             uploads.setManifestLimitKiB(limit);
             audit.record(owner, OwnerAction.ATTACHMENT_LIMIT, "attachments", limit.toString());
         }

@@ -210,7 +210,7 @@ class LegacySchemaRepositoryBoundaryTest {
         return stmt;
     }
 
-    private static long computeCount(String sql, String roleParam) {
+    private static long computeCount(String sql, @Nullable String roleParam) {
         if (sql.contains("information_schema.schemata")) {
             return 0L;
         }

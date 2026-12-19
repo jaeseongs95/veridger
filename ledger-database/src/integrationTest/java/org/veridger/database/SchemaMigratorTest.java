@@ -4,7 +4,6 @@ package org.veridger.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.awaitility.Awaitility.await;
 
@@ -33,6 +32,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -86,8 +87,10 @@ class SchemaMigratorTest {
             + "CONSTRAINT pk_t_three PRIMARY KEY (id));\n";
     private static final String FOUR = "CREATE TABLE t_four (id INTEGER NOT NULL, "
             + "CONSTRAINT pk_t_four PRIMARY KEY (id));\n";
-    private static final String BROKEN_THREE = "CREATE TABLE t_half (id INTEGER NOT NULL);\n"
-            + "INSERT INTO no_such_table (id) VALUES (1);\n";
+    private static final String BROKEN_THREE = """
+            CREATE TABLE t_half (id INTEGER NOT NULL);
+            INSERT INTO no_such_table (id) VALUES (1);
+            """;
 
     @TempDir
     Path temp;
@@ -146,7 +149,17 @@ class SchemaMigratorTest {
         return Sha256.ofText(text.replace("\r\n", "\n"));
     }
 
-    /** The code of the failure is the contract: the call must fail with an InfrastructureException of exactly this code. */
+    /**
+     * The code of the failure is the contract: the call must fail with an InfrastructureException of exactly this code. For a
+     * test that also looks at the refusal, {@link #refusedWith} returns it.
+     */
+    private static void assertRefusedWith(org.assertj.core.api.ThrowableAssert.ThrowingCallable call,
+            InfrastructureCode code) {
+        assertThat(catchThrowableOfType(InfrastructureException.class, call)).as("an InfrastructureException is thrown")
+                .isNotNull().extracting(InfrastructureException::code).isEqualTo(code);
+    }
+
+    /** Like {@link #assertRefusedWith}, and returns the refusal for the test to look at. */
     private static InfrastructureException refusedWith(org.assertj.core.api.ThrowableAssert.ThrowingCallable call,
             InfrastructureCode code) {
         InfrastructureException refused = catchThrowableOfType(InfrastructureException.class, call);
@@ -670,7 +683,7 @@ class SchemaMigratorTest {
         String named = "lt4_no_dialect";
         SchemaMigrator refusing = TestSchemaServices.migrator(pool, props(dir, named), clock, new SqlBuilder(derby));
 
-        refusedWith(refusing::migrate, InfrastructureCode.DATABASE_PRODUCT_UNSUPPORTED);
+        assertRefusedWith(refusing::migrate, InfrastructureCode.DATABASE_PRODUCT_UNSUPPORTED);
 
         SchemaHistoryRepository repository = TestSchemaServices.history(pool);
         assertThat(repository.schemaExists(named)).as("the named schema is not created").isFalse();
@@ -695,10 +708,12 @@ class SchemaMigratorTest {
      */
     @Test
     void run011_theFirstStatementClaimsTheAttemptAndTheLastOneTurnsThatRowToSucceeded() {
-        String seeing = "CREATE TABLE t_seen (version BIGINT NOT NULL, attempt INTEGER NOT NULL, outcome VARCHAR(10) NOT NULL, "
-                + "rows_now INTEGER NOT NULL);\n"
-                + "INSERT INTO t_seen (version, attempt, outcome, rows_now) SELECT version, attempt, outcome, "
-                + "(SELECT COUNT(*) FROM schema_history) FROM schema_history WHERE version = 2;\n";
+        String seeing = """
+                CREATE TABLE t_seen (version BIGINT NOT NULL, attempt INTEGER NOT NULL, outcome VARCHAR(10) NOT NULL, \
+                rows_now INTEGER NOT NULL);
+                INSERT INTO t_seen (version, attempt, outcome, rows_now) SELECT version, attempt, outcome, \
+                (SELECT COUNT(*) FROM schema_history) FROM schema_history WHERE version = 2;
+                """;
         Path dir = files(Map.of("V1__one.sql", ONE, "V2__seeing.sql", seeing));
 
         assertThat(migrator(dir).migrate()).containsExactly(1, 2);
@@ -865,10 +880,10 @@ class SchemaMigratorTest {
         assertThat(mismatch.args()).containsExactly("2", "V2__two.sql", digest(TWO).hex(), digest(editedTwo).hex());
         assertThat(history()).as("no row is added").isEqualTo(before);
         assertThat(tableExists("t_four")).as("the pending V4 was not applied").isFalse();
-        refusedWith(() -> verifier(edited).verify(), InfrastructureCode.SCHEMA_DIGEST_MISMATCH);
+        assertRefusedWith(() -> verifier(edited).verify(), InfrastructureCode.SCHEMA_DIGEST_MISMATCH);
         verifier(original).verify();
         // and again: still refused, still no row
-        refusedWith(() -> migrator(edited).migrate(), InfrastructureCode.SCHEMA_DIGEST_MISMATCH);
+        assertRefusedWith(() -> migrator(edited).migrate(), InfrastructureCode.SCHEMA_DIGEST_MISMATCH);
         assertThat(history()).isEqualTo(before);
         assertThat(tableExists("t_two")).isTrue();
     }
@@ -891,9 +906,9 @@ class SchemaMigratorTest {
         assertThat(tableExists("t_four")).as("V4 waits for V3").isFalse();
         // PostgreSQL has transactional DDL: the whole file is rolled back, the statement that ran before the failure is gone
         assertThat(tableExists("t_half")).as("no partial V3 objects (transactional DDL)").isFalse();
-        refusedWith(() -> verifier(broken).verify(), InfrastructureCode.SCHEMA_RECORDED_FAILED);
+        assertRefusedWith(() -> verifier(broken).verify(), InfrastructureCode.SCHEMA_RECORDED_FAILED);
         // a second try without a fix is attempt 2: a new row, the first one is kept
-        refusedWith(() -> migrator(broken).migrate(), InfrastructureCode.SCHEMA_MIGRATION_FAILED);
+        assertRefusedWith(() -> migrator(broken).migrate(), InfrastructureCode.SCHEMA_MIGRATION_FAILED);
         assertThat(history().stream().filter(r -> r.version() == 3).toList()).isEqualTo(List.of(
                 failed(3, 1, "V3__three.sql", BROKEN_THREE, T0), failed(3, 2, "V3__three.sql", BROKEN_THREE, T0)));
         // after the fix V3 and V4 apply: attempt 3
@@ -911,6 +926,7 @@ class SchemaMigratorTest {
     }
 
     /** A data source that refuses every connection once a connection of it was rolled back (the database is gone after the failure). */
+    @NullMarked
     private static DataSource refusingAfterRollback(DataSource target) {
         AtomicBoolean rolledBack = new AtomicBoolean();
         return new DelegatingDataSource(target) {
@@ -1104,10 +1120,16 @@ class SchemaMigratorTest {
     @DisplayName("SCH-008: comments blank lines and semicolons in literals are split correctly")
     @Test
     void sch008_commentsBlankLinesAndSemicolonsInLiteralsAreSplitCorrectly() {
-        String text = "-- a comment with a semicolon; inside\n\nCREATE TABLE t_text (id INTEGER NOT NULL, "
-                + "note VARCHAR(50), CONSTRAINT pk_t_text PRIMARY KEY (id));\n\n"
-                + "/* block; comment */\nINSERT INTO t_text (id, note) VALUES (1, 'one; two');\n"
-                + "INSERT INTO t_text (id, note) VALUES (2, 'it''s');\n";
+        String text = """
+                -- a comment with a semicolon; inside
+
+                CREATE TABLE t_text (id INTEGER NOT NULL, \
+                note VARCHAR(50), CONSTRAINT pk_t_text PRIMARY KEY (id));
+
+                /* block; comment */
+                INSERT INTO t_text (id, note) VALUES (1, 'one; two');
+                INSERT INTO t_text (id, note) VALUES (2, 'it''s');
+                """;
         migrator(files(Map.of("V1__text.sql", text))).migrate();
         assertThat(JdbcClient.create(pool).sql("SELECT note FROM t_text ORDER BY id").query(String.class).list())
                 .containsExactly("one; two", "it's");
@@ -1152,8 +1174,12 @@ class SchemaMigratorTest {
                 .containsExactly("2", "V2__two.sql");
     }
 
-    /** A database in some state, the files the starting application carries, and what the refusal must name. */
-    private record Refusal(String name, Map<String, String> applied, Map<String, String> running, String message) {
+    /**
+     * A database in some state, the files the starting application carries, and what the refusal must name. Bringing the
+     * database into its state fails with {@code applyFailure} when that is not null (a file that fails is that state).
+     */
+    private record Refusal(String name, Map<String, String> applied, @Nullable InfrastructureCode applyFailure,
+            Map<String, String> running, String message) {
         @Override
         public String toString() {
             return name;
@@ -1163,14 +1189,15 @@ class SchemaMigratorTest {
     static Stream<Refusal> refusals() {
         Map<String, String> two = Map.of("V1__one.sql", ONE, "V2__two.sql", TWO);
         return Stream.of(
-                new Refusal("a version is pending", two, Map.of("V1__one.sql", ONE, "V2__two.sql", TWO,
+                new Refusal("a version is pending", two, null, Map.of("V1__one.sql", ONE, "V2__two.sql", TWO,
                         "V3__three.sql", THREE), "SCHEMA_PENDING [3, V3__three.sql]"),
                 new Refusal("a version failed", Map.of("V1__one.sql", ONE, "V2__two.sql", TWO, "V3__three.sql",
-                        BROKEN_THREE), Map.of("V1__one.sql", ONE, "V2__two.sql", TWO, "V3__three.sql", BROKEN_THREE),
+                        BROKEN_THREE), InfrastructureCode.SCHEMA_MIGRATION_FAILED,
+                        Map.of("V1__one.sql", ONE, "V2__two.sql", TWO, "V3__three.sql", BROKEN_THREE),
                         "SCHEMA_RECORDED_FAILED [3, V3__three.sql]"),
-                new Refusal("an applied file was edited", two, Map.of("V1__one.sql", ONE, "V2__two.sql",
+                new Refusal("an applied file was edited", two, null, Map.of("V1__one.sql", ONE, "V2__two.sql",
                         TWO + "-- edited\n"), "SCHEMA_DIGEST_MISMATCH [2, V2__two.sql,"),
-                new Refusal("an applied version has no file", two, Map.of("V1__one.sql", ONE),
+                new Refusal("an applied version has no file", two, null, Map.of("V1__one.sql", ONE),
                         "SCHEMA_APPLIED_FILE_MISSING [2, V2__two.sql]"));
     }
 
@@ -1189,7 +1216,12 @@ class SchemaMigratorTest {
     @ParameterizedTest
     @MethodSource("refusals")
     void sch003_010_theApplicationRefusesToStartOnASchemaThatIsNotUpToDate(Refusal refusal) {
-        catchThrowable(() -> migrator(files(refusal.applied())).migrate());
+        Path applied = files(refusal.applied());
+        if (refusal.applyFailure() == null) {
+            migrator(applied).migrate();
+        } else {
+            assertRefusedWith(() -> migrator(applied).migrate(), refusal.applyFailure());
+        }
         Path running = files(refusal.running());
         assertThatThrownBy(() -> startApplication(running)).isInstanceOf(BeanCreationException.class)
                 .hasStackTraceContaining(refusal.message());
@@ -1208,7 +1240,7 @@ class SchemaMigratorTest {
     void sch010_aDatabaseThatWasNeverMigratedIsRefused() {
         Path two = files(Map.of("V1__one.sql", ONE, "V2__two.sql", TWO));
         DataSource empty = databases.newDataSource();
-        refusedWith(() -> TestSchemaServices.verifier(empty, props(two, null))
+        assertRefusedWith(() -> TestSchemaServices.verifier(empty, props(two, null))
                 .verify(), InfrastructureCode.SCHEMA_HISTORY_MISSING);
     }
 

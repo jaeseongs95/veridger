@@ -101,10 +101,10 @@ class DeliverableTest {
         ValidationException e = (ValidationException) Expect.failure(() -> record(s, Scenario.AUTHOR,
                 cmd("issue", i.id(), Scenario.ref('a'), "check-1", "green", null, null)),
                 ValidationCode.VALIDATION_FAILED);
-        assertThat(e.issues().get(0).allowed()).containsExactly("passed", "failed", "cancelled");
+        assertThat(e.issues().getFirst().allowed()).containsExactly("passed", "failed", "cancelled");
 
         for (String blank : new String[] {"", "   "}) {
-            Expect.failure(() -> record(s, Scenario.AUTHOR,
+            Expect.fails(() -> record(s, Scenario.AUTHOR,
                     cmd("issue", i.id(), Scenario.ref('a'), blank, "passed", null, null)),
                     ValidationCode.VALIDATION_FAILED);
         }
@@ -114,7 +114,7 @@ class DeliverableTest {
     @DisplayName("DLV-03: unknown DELIVERABLE_KIND code is refused with CODE_INVALID")
     void dlv03_unknownDeliverableKind(Scenario s) {
         SaveResult i = s.newIssue("i");
-        Expect.failure(() -> record(s, Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(),
+        Expect.fails(() -> record(s, Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(),
                 "UNKNOWN_KIND", "ref-1", Scenario.REASON, null, "Summary", null, null, null, null)),
                 ValidationCode.CODE_INVALID);
     }
@@ -139,7 +139,7 @@ class DeliverableTest {
     void dlv05_amendAndSelfVerifyGuard(Scenario s) {
         SaveResult i = s.newIssue("i");
         record(s, Scenario.AUTHOR, cmd("issue", i.id(), Scenario.ref('a'), "chk-1", "failed", null, null));
-        Expect.failure(() -> record(s, Scenario.AUTHOR,
+        Expect.fails(() -> record(s, Scenario.AUTHOR,
                 cmd("issue", i.id(), Scenario.ref('a'), null, null, null, null)),
                 TransitionCode.DELIVERABLE_ALREADY_RECORDED);
 
@@ -154,11 +154,11 @@ class DeliverableTest {
         assertThat(update.version()).isEqualTo(3);
 
         // Identical check facts change nothing
-        Expect.failure(() -> record(s, amender, cmd("issue", i.id(), Scenario.ref('a'), "chk-1", "passed",
+        Expect.fails(() -> record(s, amender, cmd("issue", i.id(), Scenario.ref('a'), "chk-1", "passed",
                 "2026-11-05T09:00:00Z", null)), TransitionCode.NOTHING_CHANGES);
 
         // VRF-052: amender cannot self-verify
-        Expect.failure(() -> s.bean(ReviewService.class).review(amender,
+        Expect.fails(() -> s.bean(ReviewService.class).review(amender,
                 s.withEvidence(amender, s.move("issue", i.id(), 3, "VERIFIED", Scenario.EVIDENCE))), TransitionCode.SAME_SESSION);
     }
 
@@ -222,13 +222,13 @@ class DeliverableTest {
                 Scenario.ref('a')));
         assertThat(row.evidenceUri()).isEqualTo("https://check.example/1");
 
-        Expect.failure(() -> record(s, Scenario.AUTHOR, cmd("issue", s.issueId(99), Scenario.ref('a'), null, null,
+        Expect.fails(() -> record(s, Scenario.AUTHOR, cmd("issue", s.issueId(99), Scenario.ref('a'), null, null,
                 null, null)), LookupCode.NOT_FOUND);
-        Expect.failure(() -> record(s, Scenario.ISSUE_ONLY, cmd("issue", i.id(), Scenario.ref('b'), null, null, null,
+        Expect.fails(() -> record(s, Scenario.ISSUE_ONLY, cmd("issue", i.id(), Scenario.ref('b'), null, null, null,
                 null)), TrustCode.SESSION_NOT_GRANTED);
 
         for (String naive : new String[] {"2026-11-05T10:00:00", "2026-11-05"}) {
-            Expect.failure(() -> record(s, Scenario.AUTHOR, cmd("issue", i.id(), Scenario.ref('c'), "chk", "passed",
+            Expect.fails(() -> record(s, Scenario.AUTHOR, cmd("issue", i.id(), Scenario.ref('c'), "chk", "passed",
                     naive, null)), ValidationCode.VALIDATION_FAILED);
         }
 

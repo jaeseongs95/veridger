@@ -214,8 +214,8 @@ public class TestsScanCommand implements Command {
                         null, null, true, oidc, oidcTokenFile, url));
                 output.info(response);
             } catch (IOException io) {
-                throw new FailureException(ErrorCode.TESTS_OUT_FAILED, io, outOption == null ? "temp" : outOption,
-                        io.getClass().getSimpleName());
+                // only the private temporary folder throws here: a manifest written to --out reports its own failure
+                throw new FailureException(ErrorCode.TESTS_OUT_FAILED, io, "temp", io.getClass().getSimpleName());
             } finally {
                 deleteQuietly(tempFile);
                 deleteQuietly(tempDir);

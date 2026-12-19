@@ -196,9 +196,9 @@ class ConsoleFilterLinksAndSessionTest {
         assertThat(SortDirection.fromWireValue("sideways")).isEmpty();
         assertThat(SortDirection.wireValues()).containsExactly("asc", "desc");
         assertThat(org.veridger.admin.update.UpdateStatus.State.parse(null))
-                .isEqualTo(org.veridger.admin.update.UpdateStatus.State.IDLE);
+                .isEqualTo(org.veridger.admin.update.UpdateStatus.State.UNKNOWN);
         assertThat(org.veridger.admin.update.UpdateStatus.State.parse("BOGUS"))
-                .isEqualTo(org.veridger.admin.update.UpdateStatus.State.IDLE);
+                .isEqualTo(org.veridger.admin.update.UpdateStatus.State.UNKNOWN);
         for (org.veridger.admin.update.UpdateStatus.State state : org.veridger.admin.update.UpdateStatus.State.values()) {
             assertThat(org.veridger.admin.update.UpdateStatus.State.parse(state.name())).isEqualTo(state);
         }

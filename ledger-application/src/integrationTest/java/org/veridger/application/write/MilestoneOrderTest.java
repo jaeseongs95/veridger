@@ -194,9 +194,9 @@ class MilestoneOrderTest {
         assertThat(replayed).isEqualTo(first);
         assertThat(order(s, s.projectId())).containsExactly(ids.get(2), ids.get(0), ids.get(1));
 
-        Expect.failure(() -> run(s, key, move(s, ids.get(2), null, null, "last")), ConflictCode.OPERATION_CONFLICT);
-        Expect.failure(() -> run(s, key, move(s, ids.get(1), null, null, "first")), ConflictCode.OPERATION_CONFLICT);
-        Expect.failure(() -> run(s, key, move(s, ids.get(2), ids.get(1), null, null)), ConflictCode.OPERATION_CONFLICT);
+        Expect.fails(() -> run(s, key, move(s, ids.get(2), null, null, "last")), ConflictCode.OPERATION_CONFLICT);
+        Expect.fails(() -> run(s, key, move(s, ids.get(1), null, null, "first")), ConflictCode.OPERATION_CONFLICT);
+        Expect.fails(() -> run(s, key, move(s, ids.get(2), ids.get(1), null, null)), ConflictCode.OPERATION_CONFLICT);
         assertThat(order(s, s.projectId())).containsExactly(ids.get(2), ids.get(0), ids.get(1));
     }
 

@@ -79,7 +79,7 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
     private final HistoryWriter history;
     private final Clock clock;
 
-    public TestScopeOperation(WriteGate gate, ReceiptService receipts, Rows rows, TestMilestones milestones,
+    TestScopeOperation(WriteGate gate, ReceiptService receipts, Rows rows, TestMilestones milestones,
             MilestoneRepository milestoneRows, TestScopeRepository scopes, TestScopes scoping, TestRunRepository runs,
             TestMilestonePin milestonePin, TestStandings standings, TestGate testGate, HistoryWriter history, Clock clock) {
         super(gate, receipts, ReceiptOperation.BATCH, TestScopeResult.class);
@@ -294,11 +294,11 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
             id = m.id();
             label = m.name();
         } else if (!current.isEmpty()) {
-            id = current.get(0).milestoneId();
+            id = current.getFirst().milestoneId();
             label = id;
         } else if (of.size() == 1) {
-            id = of.get(0).id();
-            label = of.get(0).name();
+            id = of.getFirst().id();
+            label = of.getFirst().name();
         } else {
             throw ValidationException.invalid("milestone_id", ValidationReason.TEST_SCOPE_MILESTONE,
                     of.isEmpty() ? "-" : String.join(", ", of.stream().map(MilestoneRepository.Stored::name).toList()));
@@ -307,7 +307,7 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
         MilestoneRepository.Stored stored = of.stream().filter(m -> Objects.equals(m.id(), wanted)).findFirst()
                 .orElseThrow(() -> ValidationException.invalid("milestone_id", ValidationReason.TEST_SCOPE_MILESTONE,
                         label));
-        if (!current.isEmpty() && !Objects.equals(current.get(0).milestoneId(), stored.id())) {
+        if (!current.isEmpty() && !Objects.equals(current.getFirst().milestoneId(), stored.id())) {
             throw ValidationException.invalid("milestone_id", ValidationReason.TEST_SCOPE_MILESTONE, stored.name());
         }
         if (!stored.status().acceptsWork()) {

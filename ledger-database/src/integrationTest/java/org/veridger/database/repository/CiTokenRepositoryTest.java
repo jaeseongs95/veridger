@@ -8,6 +8,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -98,7 +99,7 @@ class CiTokenRepositoryTest {
         for (CiToken each : List.of(old, newer, tie, foreign)) {
             insert(each);
         }
-        List<String> tiedFirst = List.of(newer.id(), tie.id()).stream().sorted().toList();
+        List<String> tiedFirst = Stream.of(newer.id(), tie.id()).sorted().toList();
 
         assertThat(tokens.listByProject(project.id().value())).extracting(CiToken::id)
                 .containsExactly(tiedFirst.get(0), tiedFirst.get(1), old.id());

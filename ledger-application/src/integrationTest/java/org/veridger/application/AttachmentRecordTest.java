@@ -301,7 +301,7 @@ class AttachmentRecordTest {
         State before = State.of(s, work.issueId());
         String operationKey = Scenario.uuid();
 
-        Expect.failure(() -> work.call().run(foreign, operationKey), LookupCode.ARTIFACT_NOT_FOUND);
+        Expect.fails(() -> work.call().run(foreign, operationKey), LookupCode.ARTIFACT_NOT_FOUND);
 
         assertThat(State.of(s, work.issueId())).isEqualTo(before);
         assertThat(receipts(s, operationKey)).isZero();
@@ -363,8 +363,8 @@ class AttachmentRecordTest {
 
         assertThat(again).isEqualTo(first);
         assertThat(historyOf(s, work.issueId())).isEqualTo(rows);
-        Expect.failure(() -> work.call().run(other, operationKey), ConflictCode.OPERATION_CONFLICT);
-        Expect.failure(() -> work.call().run(null, operationKey), ConflictCode.OPERATION_CONFLICT);
+        Expect.fails(() -> work.call().run(other, operationKey), ConflictCode.OPERATION_CONFLICT);
+        Expect.fails(() -> work.call().run(null, operationKey), ConflictCode.OPERATION_CONFLICT);
         assertThat(referencing(s, other)).isZero();
         assertThat(historyOf(s, work.issueId())).isEqualTo(rows);
     }

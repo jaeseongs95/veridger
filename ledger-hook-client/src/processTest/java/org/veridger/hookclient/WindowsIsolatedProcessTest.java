@@ -105,10 +105,18 @@ class WindowsIsolatedProcessTest {
         Assumptions.assumeTrue(WindowsIsolatedProcess.isSupported(), "requires an ACL host");
         Path logFile = work.resolve("missing.log");
 
-        assertThatThrownBy(() -> WindowsIsolatedProcess.spawn(
+        assertThatThrownBy(() -> spawnExpectingFailure(
                 List.of("nonexistent-binary-ledger-isolated-spawn-test.exe"), work, logFile))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("CreateProcessW")
                 .hasMessageContaining("error");
+    }
+
+    /** Spawns a process where the call must fail; a process it starts after all is closed again. */
+    private static void spawnExpectingFailure(List<String> command, Path workingDirectory, Path logFile)
+            throws IOException {
+        try (var _ = WindowsIsolatedProcess.spawn(command, workingDirectory, logFile)) {
+            throw new AssertionError("spawn started a process instead of failing");
+        }
     }
 }

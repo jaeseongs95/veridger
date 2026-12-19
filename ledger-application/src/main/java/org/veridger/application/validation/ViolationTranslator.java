@@ -5,6 +5,7 @@ package org.veridger.application.validation;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ElementKind;
 import jakarta.validation.Path;
+import java.io.Serial;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -35,6 +36,7 @@ public final class ViolationTranslator {
     /** The snake case of the wire names is Jackson's own: the same rule that writes and reads the JSON of the ledger. */
     private static final class WireNames extends PropertyNamingStrategies.SnakeCaseStrategy {
 
+        @Serial
         private static final long serialVersionUID = 1L;
 
         String of(String property) {

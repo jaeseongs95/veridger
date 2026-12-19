@@ -51,7 +51,7 @@ class LinkTest {
         LinkResult first = link(s, "same_family", i2.id(), i1.id(), null);
         assertThat(first.id()).isEqualTo(i1.id() + "|" + i2.id() + "|same_family");
         assertThat(first.entity()).isEqualTo("issue_relation");
-        Expect.failure(() -> link(s, "same_family", i1.id(), i2.id(), null), TransitionCode.NOTHING_CHANGES);
+        Expect.fails(() -> link(s, "same_family", i1.id(), i2.id(), null), TransitionCode.NOTHING_CHANGES);
         HistoryEntry row = s.historyRow(first.historyId());
         assertThat(row.op()).isEqualTo(HistoryOp.LINK);
         assertThat(row.beforeData()).isNull();
@@ -71,7 +71,7 @@ class LinkTest {
         assertThat(other.id()).isEqualTo(i1.id() + "|" + i2.id() + "|caused_by");
         assertThat(s.count("SELECT COUNT(*) FROM issue_relation WHERE kind = 'caused_by' AND a IN (?, ?)", i1.id(),
                 i2.id())).isEqualTo(2);
-        Expect.failure(() -> link(s, "caused_by", i2.id(), i1.id(), null), TransitionCode.NOTHING_CHANGES);
+        Expect.fails(() -> link(s, "caused_by", i2.id(), i1.id(), null), TransitionCode.NOTHING_CHANGES);
         assertThat(s.historyRow(first.historyId()).entityId()).isEqualTo(first.id());
         LinkResult blocks = link(s, "blocks", i2.id(), i1.id(), null);
         assertThat(blocks.id()).isEqualTo(i2.id() + "|" + i1.id() + "|blocks");
@@ -83,7 +83,7 @@ class LinkTest {
         SaveResult i1 = s.newIssue("one");
         SaveResult i2 = s.newIssue("two");
         link(s, "caused_by", i2.id(), i1.id(), null);
-        Expect.failure(() -> link(s, "caused_by", i1.id(), i2.id(), true), TransitionCode.NOTHING_CHANGES);
+        Expect.fails(() -> link(s, "caused_by", i1.id(), i2.id(), true), TransitionCode.NOTHING_CHANGES);
         assertThat(s.count("SELECT COUNT(*) FROM issue_relation WHERE kind = 'caused_by' AND a IN (?, ?)", i1.id(),
                 i2.id())).isEqualTo(1);
         LinkResult removed = link(s, "caused_by", i2.id(), i1.id(), true);
@@ -104,7 +104,7 @@ class LinkTest {
         SaveResult i2 = s.newIssue("two");
         LinkResult first = link(s, kind, i2.id(), i1.id(), null);
         assertThat(first.id()).isEqualTo(i1.id() + "|" + i2.id() + "|" + kind);
-        Expect.failure(() -> link(s, kind, i1.id(), i2.id(), null), TransitionCode.NOTHING_CHANGES);
+        Expect.fails(() -> link(s, kind, i1.id(), i2.id(), null), TransitionCode.NOTHING_CHANGES);
         assertThat(s.count("SELECT COUNT(*) FROM issue_relation WHERE a = ? AND b = ? AND kind = ?", i1.id(), i2.id(),
                 kind)).isEqualTo(1);
         assertThat(link(s, kind, i2.id(), i1.id(), true).removed()).isTrue();
@@ -124,8 +124,8 @@ class LinkTest {
         assertThat(link(s, kind, i2.id(), i1.id(), null).id()).isEqualTo(i2.id() + "|" + i1.id() + "|" + kind);
         codes.set(new CodeCommand("RELATION_KIND", kind, "방향", "Directed", null, null, 61, "INACTIVE"),
                 TestOwners.OWNER);
-        Expect.failure(() -> link(s, kind, i1.id(), i2.id(), null), ValidationCode.CODE_INVALID);
-        Expect.failure(() -> link(s, kind, i1.id(), i2.id(), true), TransitionCode.NOTHING_CHANGES);
+        Expect.fails(() -> link(s, kind, i1.id(), i2.id(), null), ValidationCode.CODE_INVALID);
+        Expect.fails(() -> link(s, kind, i1.id(), i2.id(), true), TransitionCode.NOTHING_CHANGES);
         assertThat(link(s, kind, i2.id(), i1.id(), true).removed()).isTrue();
         String plain = "PLN_" + s.code();
         codes.set(new CodeCommand("RELATION_KIND", plain, "일반", "Plain", null, null, 62, null), TestOwners.OWNER);
@@ -151,9 +151,9 @@ class LinkTest {
                 TestOwners.OWNER);
         codes.set(new CodeCommand("RELATION_KIND", kind, "사용 중", "In use", null, null, 63, "INACTIVE"),
                 TestOwners.OWNER);
-        Expect.failure(() -> codes.set(new CodeCommand("RELATION_KIND", kind, "사용 중", "In use", null, null, 63, null,
+        Expect.fails(() -> codes.set(new CodeCommand("RELATION_KIND", kind, "사용 중", "In use", null, null, 63, null,
                 "SIDEWAYS"), TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> codes.set(new CodeCommand("ISSUE_CATEGORY", "DIR_" + s.code(), "방향", "Dir", null, null, 64,
+        Expect.fails(() -> codes.set(new CodeCommand("ISSUE_CATEGORY", "DIR_" + s.code(), "방향", "Dir", null, null, 64,
                 null, "GIVEN"), TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
     }
 
@@ -196,7 +196,7 @@ class LinkTest {
         SaveResult i = s.newIssue("i");
         ValidationException e = (ValidationException) Expect.failure(() -> link(s, "related", i.id(), i.id(), null),
                 ValidationCode.VALIDATION_FAILED);
-        assertThat(e.issues().get(0).allowed()).startsWith("issue_task", "issue_spec", "spec_task", "criterion_task",
+        assertThat(e.issues().getFirst().allowed()).startsWith("issue_task", "issue_spec", "spec_task", "criterion_task",
                 "criterion_issue", "criterion_spec");
     }
 
@@ -207,7 +207,7 @@ class LinkTest {
                 "INACTIVE"), TestOwners.OWNER);
         SaveResult i1 = s.newIssue("one");
         SaveResult i2 = s.newIssue("two");
-        Expect.failure(() -> link(s, "old_kind", i1.id(), i2.id(), null), ValidationCode.CODE_INVALID);
+        Expect.fails(() -> link(s, "old_kind", i1.id(), i2.id(), null), ValidationCode.CODE_INVALID);
     }
 
     @Test
@@ -222,7 +222,7 @@ class LinkTest {
         assertThat(row.op()).isEqualTo(HistoryOp.UNLINK);
         assertThat(row.beforeData()).isNotNull();
         assertThat(s.count("SELECT COUNT(*) FROM issue_task WHERE issue_id = ?", i.id())).isZero();
-        Expect.failure(() -> link(s, "issue_task", i.id(), t.id(), true), TransitionCode.NOTHING_CHANGES);
+        Expect.fails(() -> link(s, "issue_task", i.id(), t.id(), true), TransitionCode.NOTHING_CHANGES);
     }
 
     /** A link to something that does not exist. */
@@ -254,7 +254,7 @@ class LinkTest {
         s.newIssue("i");
         s.newSpec("sp");
         s.newTask("t");
-        Expect.failure(() -> s.bean(LinkService.class).link(Scenario.AUTHOR, missing.command().apply(s)),
+        Expect.fails(() -> s.bean(LinkService.class).link(Scenario.AUTHOR, missing.command().apply(s)),
                 LookupCode.NOT_FOUND);
     }
 
@@ -262,7 +262,7 @@ class LinkTest {
     @DisplayName("SVC-LNK-08: a relation between an issue and itself")
     void lnk08_self(Scenario s) {
         SaveResult i = s.newIssue("i");
-        Expect.failure(() -> link(s, "blocks", i.id(), i.id(), null), ValidationCode.VALIDATION_FAILED);
+        Expect.fails(() -> link(s, "blocks", i.id(), i.id(), null), ValidationCode.VALIDATION_FAILED);
     }
 
     @ParameterizedTest

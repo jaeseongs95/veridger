@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.migrate1x.fixture.LegacyFixtures;
@@ -24,7 +25,7 @@ class LegacyPostgresSourceTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
-    private static String text(Map<String, Object> row, String column) {
+    private static String text(Map<String, @Nullable Object> row, String column) {
         return String.valueOf(row.get(column));
     }
 
@@ -43,22 +44,23 @@ class LegacyPostgresSourceTest {
                 String targetSchema = ctx.jdbc().sql("SELECT current_schema()").query(String.class).single();
                 assertThat(legacy.schema()).isNotEqualTo(targetSchema);
 
-                List<Map<String, Object>> types = legacy.rows("SELECT column_name, data_type FROM information_schema.columns "
+                List<Map<String, @Nullable Object>> types = legacy.rows("SELECT column_name, data_type FROM information_schema.columns "
                         + "WHERE table_schema = ? AND table_name = 'history' AND column_name IN ('changes', 'request_id', 'at') "
                         + "ORDER BY column_name", legacy.schema());
                 assertThat(types).extracting(row -> text(row, "column_name") + ":" + text(row, "data_type"))
                         .containsExactly("at:timestamp with time zone", "changes:jsonb", "request_id:uuid");
 
-                List<Map<String, Object>> legacyRows = legacy.rows("SELECT id, changes::text AS changes, request_id::text AS key, "
+                List<Map<String, @Nullable Object>> legacyRows = legacy.rows(
+                        "SELECT id, changes::text AS changes, request_id::text AS key, "
                         + "to_char(\"at\" AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI:SS.US') AS instant FROM " + legacy.schema()
                         + ".history ORDER BY id");
-                List<Map<String, Object>> rows = ctx.jdbc().sql("SELECT id, changes AS changes, operation_key AS key, "
+                List<Map<String, @Nullable Object>> rows = ctx.jdbc().sql("SELECT id, changes AS changes, operation_key AS key, "
                         + "to_char(occurred_at, 'YYYY-MM-DD HH24:MI:SS.US') AS instant FROM history ORDER BY id")
                         .query().listOfRows();
                 assertThat(rows).as("every legacy history row arrives").hasSameSizeAs(legacyRows).isNotEmpty();
                 for (int i = 0; i < rows.size(); i++) {
-                    Map<String, Object> source = legacyRows.get(i);
-                    Map<String, Object> target = rows.get(i);
+                    Map<String, @Nullable Object> source = legacyRows.get(i);
+                    Map<String, @Nullable Object> target = rows.get(i);
                     assertThat(text(target, "id")).as("id of row %d", i).isEqualTo(text(source, "id"));
                     assertThat((Object) JSON.readTree(text(target, "changes"))).as("changes of row %d", i)
                             .isEqualTo(JSON.readTree(text(source, "changes")));

@@ -15,6 +15,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.MilestoneNameRepairService.Renamed;
@@ -151,7 +152,7 @@ class MilestoneNameRepairServiceTest {
     @DisplayName("the repair of two projects and an owner command that pins the second project and then takes the counter of the audit trail both complete: the repair pins every project before it takes the counter, so the two never wait for each other")
     void repairTakesTheLocksInTheOrderOfTheOwnerCommands(Scenario s)
             throws InterruptedException, ExecutionException, TimeoutException {
-        List<String> projects = List.of(s.otherProject(), s.otherProject()).stream().sorted().toList();
+        List<String> projects = Stream.of(s.otherProject(), s.otherProject()).sorted().toList();
         String first = projects.get(0);
         String second = projects.get(1);
         String suffix = Scenario.uuid().substring(0, 8);

@@ -5,12 +5,14 @@ package org.veridger.testplatform.database;
 import java.sql.Connection;
 import java.sql.SQLException;
 import javax.sql.DataSource;
+import org.jspecify.annotations.NullMarked;
 import org.springframework.jdbc.datasource.DelegatingDataSource;
 
 /**
  * A {@link DataSource} whose connections all use one schema, chosen with JDBC {@code Connection.setSchema} as the product does for its
  * pool ({@code HikariConfig.setSchema}).
  */
+@NullMarked
 public final class SchemaDataSource extends DelegatingDataSource {
 
     private final String schema;

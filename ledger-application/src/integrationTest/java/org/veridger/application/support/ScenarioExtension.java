@@ -2,6 +2,7 @@
 
 package org.veridger.application.support;
 
+import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.extension.ExtensionContext;
 import org.junit.jupiter.api.extension.ParameterContext;
 import org.junit.jupiter.api.extension.ParameterResolutionException;
@@ -14,6 +15,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * JUnit extension of {@link LedgerServiceTest}. It hands the {@link LedgerAppContext} of the Spring test context of
  * the class and a new {@link Scenario} (a project of its own) to a test method as parameters.
  */
+@NullMarked
 public final class ScenarioExtension implements ParameterResolver {
 
     @Override

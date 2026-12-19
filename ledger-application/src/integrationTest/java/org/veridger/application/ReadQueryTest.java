@@ -362,8 +362,8 @@ class ReadQueryTest {
                 "ANY").items());
         ValidationException e = (ValidationException) Expect.failure(() -> search(s, List.of("alpha"), "any"),
                 ValidationCode.VALIDATION_FAILED);
-        assertThat(e.issues().get(0).allowed()).containsExactly("ANY", "ALL");
-        Expect.failure(() -> search(s, List.of("alpha"), "AND"), ValidationCode.VALIDATION_FAILED);
+        assertThat(e.issues().getFirst().allowed()).containsExactly("ANY", "ALL");
+        Expect.fails(() -> search(s, List.of("alpha"), "AND"), ValidationCode.VALIDATION_FAILED);
     }
 
     @Test
@@ -504,7 +504,7 @@ class ReadQueryTest {
                 null)).items()).extracting(ListService.IssueItem::id).containsExactly(urgent.id());
         ValidationException e = (ValidationException) Expect.failure(() -> lists.issues(new IssuesQuery(
                 s.projectId(), "FIXED", null, null, null, null, null, null)), ValidationCode.VALIDATION_FAILED);
-        assertThat(e.issues().get(0).allowed()).contains("OPEN", "RESOLVED");
+        assertThat(e.issues().getFirst().allowed()).contains("OPEN", "RESOLVED");
     }
 
     @Test
@@ -634,7 +634,7 @@ class ReadQueryTest {
         assertThat(days).extracting(StatsService.DayCount::day).containsExactly(LocalDate.of(2026, 11, 5),
                 LocalDate.of(2026, 11, 6));
         assertThat(days).extracting(StatsService.DayCount::issues).containsExactly(3L, 1L);
-        Expect.failure(() -> s.bean(StatsService.class).stats(new StatsQuery(s.projectId(), "hour")),
+        Expect.fails(() -> s.bean(StatsService.class).stats(new StatsQuery(s.projectId(), "hour")),
                 ValidationCode.VALIDATION_FAILED);
     }
 
@@ -704,7 +704,7 @@ class ReadQueryTest {
         assertThat(catalog.codes(new CodesQuery(null, true, 1000, null)).items()).extracting(
                 CatalogService.CodeView::group).containsOnly("ISSUE_CATEGORY", "ISSUE_SEVERITY", "DELIVERABLE_KIND",
                         "RELATION_KIND", "PROJECT_KIND", "WORK_RULE_KIND", "RULES_ENFORCEMENT", "TEST_CASE_KIND");
-        Expect.failure(() -> catalog.codes(new CodesQuery("X", null, null, null)), ValidationCode.VALIDATION_FAILED);
+        Expect.fails(() -> catalog.codes(new CodesQuery("X", null, null, null)), ValidationCode.VALIDATION_FAILED);
     }
 
     @Test

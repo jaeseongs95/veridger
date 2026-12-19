@@ -10,6 +10,7 @@ import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.MilestoneService;
@@ -84,12 +85,12 @@ class TestGateTest {
 
     private static void sync(Scenario s, String... keys) {
         s.bean(TestSyncService.class).sync(Scenario.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(),
-                s.projectId(), null, MILESTONE, null, null, null, List.of(keys).stream().map(TestGateTest::tc).toList(),
+                s.projectId(), null, MILESTONE, null, null, null, Stream.of(keys).map(TestGateTest::tc).toList(),
                 List.of(), "commit abc", Scenario.REASON));
     }
 
     private static void publish(Scenario s, String outcome, String... keys) {
-        List<ResultInput> results = List.of(keys).stream()
+        List<ResultInput> results = Stream.of(keys)
                 .map(k -> new ResultInput(null, k, outcome, null, null, 5L, null)).toList();
         s.bean(TestSyncService.class).results(Scenario.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(),
                 s.projectId(), null, MILESTONE, null, "linux", results, Scenario.REASON));
@@ -202,14 +203,14 @@ class TestGateTest {
         String task = taskIn(s);
         scope(s, task, "a::");
 
-        Expect.failure(() -> complete(s, task, "no rig for the check", null), TransitionCode.TESTS_INCOMPLETE);
-        Expect.failure(() -> complete(s, task, null, WAIVER), TransitionCode.VERIFICATION_REQUIRED);
+        Expect.fails(() -> complete(s, task, "no rig for the check", null), TransitionCode.TESTS_INCOMPLETE);
+        Expect.fails(() -> complete(s, task, null, WAIVER), TransitionCode.VERIFICATION_REQUIRED);
         TransitionResult both = complete(s, task, "no rig for the check", WAIVER);
         assertThat(s.changes(both.historyId()).entries()).containsKeys("verification_waived", "tests_waived");
 
         String delivered = taskIn(s);
         scope(s, delivered, "a::");
-        Expect.failure(() -> s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
+        Expect.fails(() -> s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
                 s.withEvidence(Scenario.AUTHOR, deliverable(delivered, "no rig for the check", null))),
                 TransitionCode.TESTS_INCOMPLETE);
         RecordDeliverableResult recorded = s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
@@ -221,7 +222,7 @@ class TestGateTest {
 
         String batched = taskIn(s);
         scope(s, batched, "a::");
-        Expect.failure(() -> batchComplete(s, batched, null), TransitionCode.TESTS_INCOMPLETE);
+        Expect.fails(() -> batchComplete(s, batched, null), TransitionCode.TESTS_INCOMPLETE);
         TransitionResult viaBatch = batchComplete(s, batched, WAIVER);
         assertThat(s.task(batched).state().name()).isEqualTo("COMPLETED");
         assertThat(s.bean(TestCompletionWaiverRepository.class).ofTarget(DeliverableTarget.TASK, batched))
@@ -260,7 +261,7 @@ class TestGateTest {
         assertThat(blocked.testsUnmet()).isEqualTo(1);
         assertThat(blocked.readinessState()).isEqualTo(MilestoneReadinessState.BLOCKED);
         MilestoneService milestones = s.bean(MilestoneService.class);
-        Expect.failure(() -> milestones.changeStatus(s.projectId(), blocked.id(), MilestoneStatus.CLOSED, false,
+        Expect.fails(() -> milestones.changeStatus(s.projectId(), blocked.id(), MilestoneStatus.CLOSED, false,
                 TestOwners.OWNER), TransitionCode.MILESTONE_NOT_READY);
 
         attribute(s, "test_gate", "N");

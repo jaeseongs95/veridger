@@ -37,7 +37,7 @@ public class TestIngestReaper {
     private final TestIngestProperties limits;
     private final Clock clock;
 
-    public TestIngestReaper(TestIngestSteps steps, TestIngestStore store, TestIngestProperties limits, Clock clock) {
+    TestIngestReaper(TestIngestSteps steps, TestIngestStore store, TestIngestProperties limits, Clock clock) {
         this.steps = steps;
         this.store = store;
         this.limits = limits;

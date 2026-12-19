@@ -4,6 +4,7 @@ package org.veridger.cli.deploy;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -171,7 +172,10 @@ class InstallCmdStagingTest {
         ChildEnvironment.remove(builder.environment(), "PSModulePath");
         InstallerSandbox.in(tmp.resolve("sandbox")).apply(builder);
         Process process = builder.start();
-        String output = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
+        String output;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
+            output = processReader.lines().collect(Collectors.joining("\n"));
+        }
         assertThat(process.waitFor(180, TimeUnit.SECONDS)).as(output).isTrue();
         return new Run(process.exitValue(), output);
     }
@@ -181,7 +185,10 @@ class InstallCmdStagingTest {
         Process process = new ProcessBuilder(Path.of(System.getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0",
                 "powershell.exe").toString(), "-NoProfile", "-Command",
                 "[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value").redirectErrorStream(true).start();
-        String sid = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining()).strip();
+        String sid;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
+            sid = processReader.lines().collect(Collectors.joining()).strip();
+        }
         assertThat(process.waitFor(60, TimeUnit.SECONDS)).isTrue();
         assertThat(sid).matches("S-1-5-[0-9-]+");
         return sid;
@@ -259,7 +266,10 @@ class InstallCmdStagingTest {
     private static void junction(Path link, Path target) throws Exception {
         Process process = new ProcessBuilder(Path.of(System.getenv("SystemRoot"), "System32", "cmd.exe").toString(), "/d", "/c",
                 "mklink /J \"" + link + "\" \"" + target + "\"").redirectErrorStream(true).start();
-        String made = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
+        String made;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
+            made = processReader.lines().collect(Collectors.joining("\n"));
+        }
         assertThat(process.waitFor(60, TimeUnit.SECONDS)).isTrue();
         assertThat(process.exitValue()).as(made).isZero();
     }

@@ -373,7 +373,7 @@ class WriteContextAndBatchBufferTest {
             assertThat(second.id()).isNotEqualTo(singleFirst.id());
             assertThat(second.historyId()).isPositive();
         });
-        Expect.failure(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, batchId, List.of(
+        Expect.fails(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, batchId, List.of(
                 new BatchOpInput.Save("issue", Fields.of(firstFields), Scenario.REASON, null, 0L))),
                 ConflictCode.OPERATION_CONFLICT);
     }

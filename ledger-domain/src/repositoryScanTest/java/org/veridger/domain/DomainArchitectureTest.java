@@ -123,7 +123,7 @@ class DomainArchitectureTest {
     @VeridgerCase(testRef = "org.veridger.domain.ArchitectureTest.arc022_aggregatesHaveNoSetters()")
     void arc022_aggregatesHaveNoSetters() {
         assertThat(MAIN.stream().filter(type -> "org.veridger.domain.model".equals(type.getPackageName()))
-                .flatMap(type -> type.getMethods().stream()).count()).as("the rule is not vacuous").isPositive();
+                .mapToLong(type -> type.getMethods().size()).sum()).as("the rule is not vacuous").isPositive();
         noMethods().that().areDeclaredInClassesThat().resideInAPackage("org.veridger.domain.model")
                 .should().haveNameMatching("set[A-Z].*").check(MAIN);
     }

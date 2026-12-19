@@ -6,6 +6,7 @@ import java.sql.Connection;
 import java.sql.Driver;
 import java.sql.SQLException;
 import java.util.Properties;
+import org.jspecify.annotations.NullMarked;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 
@@ -26,6 +27,7 @@ final class ApplicationAccountDataSource extends SimpleDriverDataSource {
         this.schema = schema;
     }
 
+    @NullMarked
     @Override
     protected Connection getConnectionFromDriver(Properties properties) throws SQLException {
         // No catch: the connection is closed again unless it is handed out (JDBC methods declare SQLException).

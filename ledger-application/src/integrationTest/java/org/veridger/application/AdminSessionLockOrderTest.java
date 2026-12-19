@@ -222,7 +222,7 @@ class AdminSessionLockOrderTest {
         List<String> passkeyFamilies = familiesCreated20MinutesAgo(s, PASSKEY, 3);
         List<String> tokenFamilies = familiesCreated20MinutesAgo(s, TOKEN, 1);
         int policyRows = audit(s, "SESSION_POLICY_SET").size();
-        assertThat(queuedOnTheAuditCounter(s, () -> passkeys.revoke(keys.get(0), null, OWNER),
+        assertThat(queuedOnTheAuditCounter(s, () -> passkeys.revoke(keys.getFirst(), null, OWNER),
                 () -> sessions.updatePolicy(15, "minutes", OWNER))).containsExactly(null, null);
         assertThat(passkeyFamilies).allSatisfy(id -> assertThat(repository.findFamily(id).orElseThrow()
                 .revocationReason()).isEqualTo(AdminSessionRevocationReason.PASSKEY_CHANGED));

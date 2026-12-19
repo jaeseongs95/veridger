@@ -6,7 +6,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -16,7 +15,6 @@ import org.veridger.application.admin.MilestoneService.ItemForm;
 import org.veridger.application.admin.MilestoneService.Readiness;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.workrule.WorkRuleReadService;
-import org.veridger.database.repository.TestRunRepository;
 import org.veridger.domain.model.ProjectAttributes;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.HistoryEntity;
@@ -51,22 +49,20 @@ public class MilestoneScreens {
     private final ChoiceLists choices;
     private final MilestoneService milestones;
     private final ProjectAttributeService attributes;
-    private final TestRunRepository testRuns;
     private final TestStandings testStandings;
     private final WorkRuleReadService workRules;
 
     public MilestoneScreens(ChoiceLists choices, MilestoneService milestones, ProjectAttributeService attributes,
-            TestRunRepository testRuns, TestStandings testStandings) {
-        this(choices, milestones, attributes, testRuns, testStandings, null);
+            TestStandings testStandings) {
+        this(choices, milestones, attributes, testStandings, null);
     }
 
     @Autowired
     public MilestoneScreens(ChoiceLists choices, MilestoneService milestones, ProjectAttributeService attributes,
-            TestRunRepository testRuns, TestStandings testStandings, WorkRuleReadService workRules) {
+            TestStandings testStandings, WorkRuleReadService workRules) {
         this.choices = choices;
         this.milestones = milestones;
         this.attributes = attributes;
-        this.testRuns = testRuns;
         this.testStandings = testStandings;
         this.workRules = workRules;
     }

@@ -224,7 +224,7 @@ class AnsiRulesTest {
     void theGuardIsTheOnlyReaderOfTheSessionClock() {
         assertThat(javaLiterals(REPOSITORY.resolve("SessionClockRepository.java")).raw())
                 .contains("SELECT MAX(LOCALTIMESTAMP) FROM schema_history");
-        assertThat(repositorySources().filter(s -> s.findings(Group.TIME_FUNCTION).size() > 0).map(SqlText::name))
+        assertThat(repositorySources().filter(s -> !s.findings(Group.TIME_FUNCTION).isEmpty()).map(SqlText::name))
                 .containsExactly("SessionClockRepository.java");
     }
 

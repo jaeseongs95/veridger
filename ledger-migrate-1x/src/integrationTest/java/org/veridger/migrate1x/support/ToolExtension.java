@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -46,7 +47,12 @@ import org.veridger.testing.database.TestDriverRegistration;
 public final class ToolExtension implements ParameterResolver {
 
     /** @param failure what {@code SpringApplication.run} threw, or null; @param context closed by the time the run returns */
-    public record Outcome(int exitCode, @Nullable RuntimeException failure, ConfigurableApplicationContext context) {
+    public record Outcome(int exitCode, @Nullable RuntimeException failure, @Nullable ConfigurableApplicationContext context) {
+
+        /** The context of the run; the run must have got as far as creating it (a start that failed earlier has none). */
+        public ConfigurableApplicationContext startedContext() {
+            return Objects.requireNonNull(context, "the run failed before its application context was created");
+        }
 
         /** The refusal in the failure chain, if the run was refused. */
         public Optional<CliException> refusal() {
@@ -73,19 +79,19 @@ public final class ToolExtension implements ParameterResolver {
 
     public static final class Tool {
 
-        private final DataSource database;
-        private final String processUser;
+        private final @Nullable DataSource database;
+        private final @Nullable String processUser;
         private final List<String> extraArguments;
-        private final LegacyReader legacySource;
-        private final byte[] standardInput;
-        private final ServiceControl serviceControl;
+        private final @Nullable LegacyReader legacySource;
+        private final byte @Nullable [] standardInput;
+        private final @Nullable ServiceControl serviceControl;
 
         Tool() {
             this(null, null, List.of(), null, null, null);
         }
 
-        private Tool(DataSource database, String processUser, List<String> extraArguments, LegacyReader legacySource,
-                byte[] standardInput, ServiceControl serviceControl) {
+        private Tool(@Nullable DataSource database, @Nullable String processUser, List<String> extraArguments,
+                @Nullable LegacyReader legacySource, byte @Nullable [] standardInput, @Nullable ServiceControl serviceControl) {
             this.database = database;
             this.processUser = processUser;
             this.extraArguments = extraArguments;
@@ -135,11 +141,11 @@ public final class ToolExtension implements ParameterResolver {
         }
 
         /** @param input null keeps the product Console input; @param output null keeps the product stream output */
-        public Outcome run(Path secretsDirectory, @Nullable SecretInput input, CliOutput output, String... args) {
+        public Outcome run(Path secretsDirectory, @Nullable SecretInput input, @Nullable CliOutput output, String... args) {
             List<String> all = new ArrayList<>(List.of(args));
             all.add("--ledger.secrets.directory=" + secretsDirectory);
             all.addAll(extraArguments);
-            AtomicReference<ConfigurableApplicationContext> started = new AtomicReference<>();
+            AtomicReference<@Nullable ConfigurableApplicationContext> started = new AtomicReference<>();
             ExitCodes exitCodes = new ExitCodes();
             SpringApplicationBuilder builder = new SpringApplicationBuilder(Migrate1xApplication.class)
                     .listeners(exitCodes)
@@ -157,7 +163,7 @@ public final class ToolExtension implements ParameterResolver {
                             // (LegacySourceConfiguration); the test owns it, so the context does not close it. The 1.x
                             // JdbcClient, its transaction manager and the repository are the production ones (LegacySourceWiring).
                             generic.registerBean(LegacySourceConfiguration.DATA_SOURCE, DataSource.class,
-                                    () -> legacySource.reader(), bd -> bd.setDestroyMethodName(""));
+                                    legacySource::reader, bd -> bd.setDestroyMethodName(""));
                             generic.registerBean(LegacySourceWiring.class);
                         }
                         if (processUser != null) {

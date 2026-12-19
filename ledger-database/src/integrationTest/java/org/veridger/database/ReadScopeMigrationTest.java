@@ -113,7 +113,7 @@ class ReadScopeMigrationTest {
                 .query().listOfRows();
         assertThat(reads).hasSize(3);
 
-        Map<String, Object> aliceP1 = reads.get(0);
+        Map<String, Object> aliceP1 = reads.getFirst();
         assertThat(aliceP1.get("author_id")).isEqualTo("claude:alice");
         assertThat(aliceP1.get("project_id")).isEqualTo("P1");
         assertThat(aliceP1.get("expires_at")).isNull();

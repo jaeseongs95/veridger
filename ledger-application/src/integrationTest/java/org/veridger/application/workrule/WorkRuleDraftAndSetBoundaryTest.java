@@ -121,7 +121,7 @@ class WorkRuleDraftAndSetBoundaryTest {
 
         List<DraftItemView> dryRun = drafts.importMarkdownAsOwner(s.code(), markdown, true, TestOwners.OWNER);
         assertThat(dryRun).hasSize(7);
-        assertThat(dryRun.get(0).kindCode()).isEqualTo("SECURITY");
+        assertThat(dryRun.getFirst().kindCode()).isEqualTo("SECURITY");
         assertThat(dryRun.get(0).level()).isEqualTo(WorkRuleLevel.MUST);
         assertThat(dryRun.get(0).sortOrder()).isEqualTo(60);
         assertThat(dryRun.get(1).level()).isEqualTo(WorkRuleLevel.MUST);

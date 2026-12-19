@@ -2,6 +2,7 @@
 
 package org.veridger.cli;
 
+import java.io.Serial;
 import java.util.List;
 
 /**
@@ -10,6 +11,7 @@ import java.util.List;
  */
 public abstract sealed class CliException extends RuntimeException permits UsageException, FailureException, OperatorStepException {
 
+    @Serial
     private static final long serialVersionUID = 1L;
 
     private final ErrorKey code;

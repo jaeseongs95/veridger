@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.ProjectAttributeService;
@@ -97,7 +98,7 @@ class TestScopeReviewTest {
     }
 
     private static void pass(Scenario s, String... keys) {
-        List<ResultInput> results = List.of(keys).stream()
+        List<ResultInput> results = Stream.of(keys)
                 .map(k -> new ResultInput(null, k, "PASS", null, null, 5L, null)).toList();
         s.bean(TestSyncService.class).results(Scenario.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(),
                 s.projectId(), null, MILESTONE, null, "linux", results, Scenario.REASON));
@@ -113,7 +114,7 @@ class TestScopeReviewTest {
 
     private static TestScopeResult scope(Scenario s, String task, BatchOpInput.TestScope op) {
         return (TestScopeResult) s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(op))
-                .results().get(0);
+                .results().getFirst();
     }
 
     private static BatchOpInput.TestScope add(Scenario s, String task, String mode, String kind, String pattern) {
@@ -128,7 +129,7 @@ class TestScopeReviewTest {
 
     private static TestWaiverResult waiver(Scenario s, BatchOpInput.TestWaiver op) {
         return (TestWaiverResult) s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(op))
-                .results().get(0);
+                .results().getFirst();
     }
 
     private static BatchOpInput.TestWaiver request(Scenario s, String key, String kind) {
@@ -245,13 +246,13 @@ class TestScopeReviewTest {
         assertThat(asked.caseId()).isNotNull();
         var twice = Expect.failure(() -> waiver(s, request(s, "a::two", "SKIP")), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(twice).reason()).isEqualTo(ValidationReason.TEST_WAIVER_STANDING);
-        Expect.failure(() -> waiver(s, request(s, "z::none", "FAIL")), LookupCode.NOT_FOUND);
+        Expect.fails(() -> waiver(s, request(s, "z::none", "FAIL")), LookupCode.NOT_FOUND);
 
         assertThat(view(s, "gaps", null).gaps()).filteredOn(g -> "a::two".equals(g.testRef()))
                 .extracting(TestReadService.GapRow::waiverState).containsExactly("REQUESTED");
 
         s.grant(Scenario.AUTHOR, s.projectId(), "test_review");
-        Expect.failure(() -> review(s, Scenario.AUTHOR, "test_waiver", asked.waiverId(), asked.version(), "APPROVED"),
+        Expect.fails(() -> review(s, Scenario.AUTHOR, "test_waiver", asked.waiverId(), asked.version(), "APPROVED"),
                 TransitionCode.SAME_SESSION);
         TransitionResult approved = review(s, Scenario.REVIEWER, "test_waiver", asked.waiverId(), asked.version(),
                 "APPROVED");
@@ -263,7 +264,7 @@ class TestScopeReviewTest {
         assertThat(scope(s, task, add(s, task, "EXCLUDE", "KEY", "a::two")).members()).isEqualTo(2);
 
         TestWaiverResult other = waiver(s, request(s, "a::three", "NOT_RUN"));
-        Expect.failure(() -> waiver(s, new BatchOpInput.TestWaiver(s.projectId(), "withdraw", null, null, null, null, null,
+        Expect.fails(() -> waiver(s, new BatchOpInput.TestWaiver(s.projectId(), "withdraw", null, null, null, null, null,
                 other.waiverId(), other.version() + 1, Scenario.REASON)), ConflictCode.VERSION_CONFLICT);
         TestWaiverResult withdrawn = waiver(s, new BatchOpInput.TestWaiver(s.projectId(), "withdraw", null, null, null,
                 null, null, other.waiverId(), other.version(), Scenario.REASON));

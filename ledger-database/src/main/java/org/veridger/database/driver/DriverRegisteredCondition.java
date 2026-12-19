@@ -2,6 +2,7 @@
 
 package org.veridger.database.driver;
 
+import org.jspecify.annotations.NullMarked;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.slf4j.Logger;
@@ -35,6 +36,7 @@ public class DriverRegisteredCondition implements Condition {
 
     private static final Logger LOG = LoggerFactory.getLogger(DriverRegisteredCondition.class);
 
+    @NullMarked
     @Override
     public boolean matches(ConditionContext context, AnnotatedTypeMetadata metadata) {
         if (!needsDatabase(context)) {

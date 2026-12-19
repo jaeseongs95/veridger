@@ -29,7 +29,7 @@ public class LedgerTasksTool implements ToolAdapter {
 
     @McpTool(name = "ledger_tasks", description = "tool.ledger_tasks", generateOutputSchema = true)
     public ReadOutputs.Items<ReadOutputs.TaskRow> tasks(
-            @McpToolParam(description = "param.project", required = true) String project,
+            @McpToolParam(description = "param.project") String project,
             @McpToolParam(description = "param.task_state", required = false)
             @Choice(from = TaskState.class) String state,
             @McpToolParam(description = "param.owner", required = false) String owner,

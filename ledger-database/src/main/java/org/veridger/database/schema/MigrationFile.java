@@ -63,7 +63,7 @@ public record MigrationFile(int version, String fileName, String text, Sha256 di
      */
     public static int latestVersion(ResourcePatternResolver resolver, String location) {
         List<MigrationFile> files = load(resolver, location);
-        return files.isEmpty() ? 0 : files.get(files.size() - 1).version();
+        return files.isEmpty() ? 0 : files.getLast().version();
     }
 
     /**

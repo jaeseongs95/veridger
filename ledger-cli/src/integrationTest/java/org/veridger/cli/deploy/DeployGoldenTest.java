@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
+import jakarta.validation.ValidatorFactory;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.cli.secret.ProcessUser;
@@ -206,33 +207,35 @@ class DeployGoldenTest {
     @Test
     @DisplayName("the production wiring (the components found by an ApplicationContextRunner: ServicePlatforms, both platforms, the reader and the renderer, no hand assembly) renders the files of SET-008 byte for byte")
     void w7sp01_theProductionWiringRendersTheSameFiles() {
-        new ApplicationContextRunner().withBean(ProcessUser.class, () -> fileSystem -> () -> "tester")
-                .withBean(Validator.class, () -> Validation.buildDefaultValidatorFactory().getValidator())
-                .withUserConfiguration(ServicePlatforms.class, LinuxPlatform.class, WindowsPlatform.class, DeployRenderer.class,
-                        DeployInputReader.class, DeployFiles.class, HostFiles.class, WindowsAccess.class,
-                        SystemHostAccounts.class, InstallDefaults.class, PackagedSeed.class)
-                .run(context -> {
-                    assertThat(context).hasNotFailed();
-                    Map<String, String> actual = new LinkedHashMap<>();
-                    targets().forEach((name, values) -> actual.put(name, digest(context.getBean(DeployRenderer.class)
-                            .render(context.getBean(DeployInputReader.class).parameters(values)))));
+        try (ValidatorFactory validation = Validation.buildDefaultValidatorFactory()) {
+            new ApplicationContextRunner().withBean(ProcessUser.class, () -> fileSystem -> () -> "tester")
+                    .withBean(Validator.class, validation::getValidator)
+                    .withUserConfiguration(ServicePlatforms.class, LinuxPlatform.class, WindowsPlatform.class, DeployRenderer.class,
+                            DeployInputReader.class, DeployFiles.class, HostFiles.class, WindowsAccess.class,
+                            SystemHostAccounts.class, InstallDefaults.class, PackagedSeed.class)
+                    .run(context -> {
+                        assertThat(context).hasNotFailed();
+                        Map<String, String> actual = new LinkedHashMap<>();
+                        targets().forEach((name, values) -> actual.put(name, digest(context.getBean(DeployRenderer.class)
+                                .render(context.getBean(DeployInputReader.class).parameters(values)))));
 
-                    assertThat(actual).isEqualTo(BEFORE_SETUP);
-        targets().forEach((name, values) -> {
-            List<RenderedFile> rendered = DeployTestBeans.render(values);
-            RenderedFile adminYaml = rendered.stream()
-                    .filter(f -> f.path().endsWith("/admin.yaml")).findFirst().orElseThrow();
-            assertThat(adminYaml.content()).as("update.directory and driver-state in %s", name)
-                    .contains("    driver-file: '").contains("/driver-state/jdbc-driver.yaml'\n")
-                    .contains("    update:\n      directory: '").contains("/update'\n");
-            List<RenderedFile> serviceUnits = rendered.stream()
-                    .filter(f -> f.path().endsWith(".service") || f.path().endsWith(".xml")).toList();
-            assertThat(serviceUnits).as("service definitions in %s", name).isNotEmpty()
-                    .allSatisfy(unit -> assertThat(unit.content()).as("ExitOnOutOfMemoryError and driver-state import in %s", unit.path())
-                            .contains("-XX:+ExitOnOutOfMemoryError", "-XX:TieredStopAtLevel=1")
-                            .contains("/driver-state/jdbc-driver.yaml"));
-        });
-                });
+                        assertThat(actual).isEqualTo(BEFORE_SETUP);
+            targets().forEach((name, values) -> {
+                List<RenderedFile> rendered = DeployTestBeans.render(values);
+                RenderedFile adminYaml = rendered.stream()
+                        .filter(f -> f.path().endsWith("/admin.yaml")).findFirst().orElseThrow();
+                assertThat(adminYaml.content()).as("update.directory and driver-state in %s", name)
+                        .contains("    driver-file: '").contains("/driver-state/jdbc-driver.yaml'\n")
+                        .contains("    update:\n      directory: '").contains("/update'\n");
+                List<RenderedFile> serviceUnits = rendered.stream()
+                        .filter(f -> f.path().endsWith(".service") || f.path().endsWith(".xml")).toList();
+                assertThat(serviceUnits).as("service definitions in %s", name).isNotEmpty()
+                        .allSatisfy(unit -> assertThat(unit.content()).as("ExitOnOutOfMemoryError and driver-state import in %s", unit.path())
+                                .contains("-XX:+ExitOnOutOfMemoryError", "-XX:TieredStopAtLevel=1")
+                                .contains("/driver-state/jdbc-driver.yaml"));
+            });
+                    });
+        }
     }
 
     @Test

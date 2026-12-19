@@ -276,7 +276,7 @@ class OAuthServerFlowTest {
         assertThat(whoReply.status()).isEqualTo(200);
         ApiResult<WriteOutputs.Whoami> whoResult = json.readValue(
                 json.writeValueAsString(rawHttp.toolResult(whoReply).structuredContent()),
-                new TypeReference<ApiResult<WriteOutputs.Whoami>>() {
+                new TypeReference<>() {
                 });
         assertThat(whoResult.ok()).isTrue();
         assertThat(whoResult.data().author()).isEqualTo(oauthAuthor1);
@@ -292,7 +292,7 @@ class OAuthServerFlowTest {
                         "sha256", attachmentSha))), bearer1);
         ApiResult<AttachmentOutputs.Begun> begun = json.readValue(
                 json.writeValueAsString(rawHttp.toolResult(beginReply).structuredContent()),
-                new TypeReference<ApiResult<AttachmentOutputs.Begun>>() {
+                new TypeReference<>() {
                 });
         assertThat(begun.ok()).isTrue();
         String uploadId = begun.data().files().getFirst().uploadId();
@@ -319,7 +319,7 @@ class OAuthServerFlowTest {
                 "reason", "Created via OAuth 2.1 without _hostAttestation"), bearer1);
         ApiResult<WriteOutputs.Saved> saved = json.readValue(
                 json.writeValueAsString(rawHttp.toolResult(saveReply).structuredContent()),
-                new TypeReference<ApiResult<WriteOutputs.Saved>>() {
+                new TypeReference<>() {
                 });
         assertThat(saved.ok()).as(() -> String.valueOf(saved.error())).isTrue();
         assertThat(saved.data().author()).isEqualTo(oauthAuthor1);
@@ -343,7 +343,7 @@ class OAuthServerFlowTest {
                         "operationKey", Calls.freshKey(),
                         "files", List.of(Map.of("fileName", "rev.txt", "mediaType", "text/plain",
                                 "size", revBytes.length, "sha256", revSha))), bearer2)).structuredContent()),
-                new TypeReference<ApiResult<AttachmentOutputs.Begun>>() {
+                new TypeReference<>() {
                 });
         rawHttp.callTool(oauthSession2, "artifact_chunk", Map.of(
                 "uploadId", revBegun.data().files().getFirst().uploadId(),
@@ -364,7 +364,7 @@ class OAuthServerFlowTest {
                 "reason", "Independently verified by second OAuth session"), bearer2);
         ApiResult<WriteOutputs.Transitioned> verified = json.readValue(
                 json.writeValueAsString(rawHttp.toolResult(reviewReply).structuredContent()),
-                new TypeReference<ApiResult<WriteOutputs.Transitioned>>() {
+                new TypeReference<>() {
                 });
         assertThat(verified.ok()).as(() -> String.valueOf(verified.error())).isTrue();
         assertThat(verified.data().to()).isEqualTo("VERIFIED");

@@ -56,7 +56,7 @@ public class CiOidcExchangeService {
     private final SecureRandom random = new SecureRandom();
     private final Map<String, Deque<Instant>> rateWindows = new ConcurrentHashMap<>();
 
-    public CiOidcExchangeService(CiOidcExchangeSteps steps, OidcJwtVerifier verifier, Clock clock) {
+    CiOidcExchangeService(CiOidcExchangeSteps steps, OidcJwtVerifier verifier, Clock clock) {
         this.steps = steps;
         this.verifier = verifier;
         this.clock = clock;

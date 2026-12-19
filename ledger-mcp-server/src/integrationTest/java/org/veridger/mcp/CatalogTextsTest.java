@@ -12,6 +12,7 @@ import java.lang.reflect.Parameter;
 import java.lang.reflect.RecordComponent;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import java.util.PropertyResourceBundle;
 import java.util.ResourceBundle;
 import java.util.regex.MatchResult;
@@ -42,7 +43,7 @@ class CatalogTextsTest {
     private static final Pattern TOOL_REFERENCE = Pattern.compile("\\b(?:ledger|artifact)_[a-z][a-z0-9_]*");
 
     private static List<String> descriptionsOf(SchemaView schema) {
-        return schema.nodes().map(SchemaView::description).filter(text -> text != null).toList();
+        return schema.nodes().map(SchemaView::description).filter(Objects::nonNull).toList();
     }
 
     @ParameterizedTest(name = "{0}")
@@ -136,7 +137,7 @@ class CatalogTextsTest {
 
     private static ResourceBundle messages(String path) throws IOException {
         try (var stream = CatalogTextsTest.class.getResourceAsStream(path)) {
-            return new PropertyResourceBundle(stream);
+            return new PropertyResourceBundle(Objects.requireNonNull(stream, path));
         }
     }
 }

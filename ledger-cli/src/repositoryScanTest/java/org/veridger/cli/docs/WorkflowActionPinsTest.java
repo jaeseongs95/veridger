@@ -151,8 +151,16 @@ class WorkflowActionPinsTest {
 
         // the blanks around a value: those inside stay, those at the ends go, a value of blanks only is empty and so unpinned;
         // a comment, a longer key and a dash without a blank are no uses line
-        String blanks = "steps:\n  - uses:\t actions/checkout@v5 \t \n    uses:   a  b\r\n  - uses:   \n  - uses:\n"
-                + "    # uses: actions/setup-java@v5\n    xuses: a\n    -uses: a\n";
+        String blanks = """
+                steps:
+                  - uses:\t actions/checkout@v5 \t\s
+                    uses:   a  b\r
+                  - uses:  \s
+                  - uses:
+                    # uses: actions/setup-java@v5
+                    xuses: a
+                    -uses: a
+                """;
         assertThat(externalUses(blanks)).containsExactly("actions/checkout@v5", "a  b", "", "");
         assertThat(unpinned(blanks)).containsExactly("actions/checkout@v5", "a  b", "", "");
         assertThat(externalUses("uses: x@y")).containsExactly("x@y");

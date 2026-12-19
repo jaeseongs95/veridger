@@ -147,7 +147,7 @@ class OAuthKeyFilesTest {
         assertThat(back.state()).isEqualTo(OAuthKeyState.ACTIVE);
         assertThat(rows.findByKeyId(current.keyId()).orElseThrow().state()).isEqualTo(OAuthKeyState.VERIFY_ONLY);
 
-        Expect.failure(() -> bootstrap.reconcileDatabase(List.of()), ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> bootstrap.reconcileDatabase(null), ValidationCode.VALIDATION_FAILED);
+        Expect.fails(() -> bootstrap.reconcileDatabase(List.of()), ValidationCode.VALIDATION_FAILED);
+        Expect.fails(() -> bootstrap.reconcileDatabase(null), ValidationCode.VALIDATION_FAILED);
     }
 }

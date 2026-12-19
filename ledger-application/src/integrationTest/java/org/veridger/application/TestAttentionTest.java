@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.ProjectAttributeService;
@@ -65,7 +66,7 @@ class TestAttentionTest {
 
     private static void sync(Scenario s, String milestone, String... keys) {
         s.bean(TestSyncService.class).sync(Scenario.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(),
-                s.projectId(), null, milestone, null, null, null, List.of(keys).stream()
+                s.projectId(), null, milestone, null, null, null, Stream.of(keys)
                         .map(k -> new CaseInput("UNIT", k, k, "Verify " + k, null, null, null, null, "junit", null,
                                 null, null))
                         .toList(),
@@ -74,7 +75,7 @@ class TestAttentionTest {
 
     private static void publish(Scenario s, String outcome, String... keys) {
         later(s);
-        List<ResultInput> results = List.of(keys).stream()
+        List<ResultInput> results = Stream.of(keys)
                 .map(k -> new ResultInput(null, k, outcome, null, null, 5L, null)).toList();
         s.bean(TestSyncService.class).results(Scenario.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(),
                 s.projectId(), null, MILESTONE, null, "linux", results, Scenario.REASON));

@@ -133,7 +133,7 @@ class AttachmentCheckPagingTest {
     /** The ids of the bundles that match, oldest bundle first: the creation time falls as the number rises. */
     private static List<String> bundlesWhere(java.util.function.IntPredicate match) {
         return java.util.stream.IntStream.range(0, BUNDLES).filter(match).boxed()
-                .sorted(Comparator.comparing((Integer i) -> T0.plusSeconds(BUNDLES - i)).thenComparing(i -> id(i)))
+                .sorted(Comparator.comparing((Integer i) -> T0.plusSeconds(BUNDLES - i)).thenComparing(AttachmentCheckPagingTest::id))
                 .map(AttachmentCheckPagingTest::id)
                 .toList();
     }

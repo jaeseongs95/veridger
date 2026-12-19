@@ -132,10 +132,10 @@ public class ReceiptService {
 
     /** Extracts a completed stored response for {@code operation} from an already-loaded receipt. */
     public <R> Optional<R> answered(LoadedReceipt loaded, ReceiptOperation operation, Class<R> responseType) {
-        if (loaded instanceof LoadedReceipt.Found found
-                && found.receipt().operation() == operation
-                && found.receipt().response() != null) {
-            return Optional.of(json.read(found.receipt().response(), responseType));
+        if (loaded instanceof LoadedReceipt.Found(Receipt receipt)
+                && receipt.operation() == operation
+                && receipt.response() != null) {
+            return Optional.of(json.read(receipt.response(), responseType));
         }
         return Optional.empty();
     }

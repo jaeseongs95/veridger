@@ -9,6 +9,7 @@ import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -122,10 +123,18 @@ class GrantTemplateTest {
     void ins009_anInvalidAccountNameIsRefused(String name) {
         assertThat(GrantApplier.isAccountName(name)).isFalse();
         // the data source is never touched: a refusal comes before the template is read
-        DataSource untouched = null;
-        GrantApplier applier = new GrantApplier(untouched);
+        GrantApplier applier = new GrantApplier(untouchedDataSource());
         assertThatThrownBy(() -> applier.apply(name)).isInstanceOf(IllegalArgumentException.class)
                 .hasMessageNotContaining(name.isEmpty() ? "\0" : name);
+    }
+
+    /** A data source whose every use fails the test: what a refusal before any statement must leave alone. */
+    private static DataSource untouchedDataSource() {
+        return (DataSource) Proxy.newProxyInstance(GrantTemplateTest.class.getClassLoader(),
+                new Class<?>[] {DataSource.class},
+                (proxy, method, arguments) -> {
+                    throw new AssertionError("the data source was used: " + method.getName());
+                });
     }
 
     @ParameterizedTest
@@ -134,8 +143,7 @@ class GrantTemplateTest {
     @DisplayName("the words that name no account but a group of them (PUBLIC, CURRENT_USER, SESSION_USER, CURRENT_ROLE, in any case) are not account names: a GRANT ... TO public would give every role the DML rights; refused before any statement runs")
     void aReservedGranteeIsNotAnAccountName(String name) {
         assertThat(GrantApplier.isAccountName(name)).isFalse();
-        DataSource untouched = null;
-        GrantApplier applier = new GrantApplier(untouched);
+        GrantApplier applier = new GrantApplier(untouchedDataSource());
         assertThatThrownBy(() -> applier.apply(name)).isInstanceOf(IllegalArgumentException.class);
     }
 

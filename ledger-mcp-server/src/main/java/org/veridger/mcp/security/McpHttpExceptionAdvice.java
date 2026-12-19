@@ -2,6 +2,9 @@
 
 package org.veridger.mcp.security;
 
+import java.util.List;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.support.MessageSourceAccessor;
@@ -31,9 +34,17 @@ import org.veridger.mcp.upload.ClientVersionRefusal;
  * (see {@code ToolErrorMapper}). The sentences are English: the client is a model (see {@code McpMessagesConfiguration}).
  */
 @RestControllerAdvice
+@NullMarked
 public class McpHttpExceptionAdvice extends ResponseEntityExceptionHandler {
 
     private static final Logger LOG = LoggerFactory.getLogger(McpHttpExceptionAdvice.class);
+
+    /**
+     * The headers that a standard error of Spring sets for its problem response: the methods ({@code Allow}, of a 405) or the
+     * media types ({@code Accept} and {@code Accept-Patch}, of a 415 or a 406) that the resource accepts.
+     */
+    private static final List<String> PROBLEM_HEADERS = List.of(HttpHeaders.ALLOW, HttpHeaders.ACCEPT,
+            HttpHeaders.ACCEPT_PATCH);
 
     private final MessageSourceAccessor messages;
     private final IdGenerator ids;
@@ -85,17 +96,27 @@ public class McpHttpExceptionAdvice extends ResponseEntityExceptionHandler {
                 .body(problem(status, McpHttpCode.PAYLOAD_TOO_LARGE));
     }
 
-    /** Standard Spring MVC errors (e.g. 415 from RequestSizeFilter; 413 of a multipart body over the limit, which carries the code PAYLOAD_TOO_LARGE like the other 413) also render as {@code application/problem+json} even when the caller sent {@code Accept: text/event-stream}. */
+    /**
+     * Standard Spring MVC errors (e.g. 415 from RequestSizeFilter; 413 of a multipart body over the limit, which carries the
+     * code PAYLOAD_TOO_LARGE like the other 413) also render as {@code application/problem+json} even when the caller sent
+     * {@code Accept: text/event-stream}. The problem response carries only the headers of {@link #PROBLEM_HEADERS}, the ones
+     * that tell the client what the resource accepts; any other header of the error is not forwarded.
+     */
     @Override
-    protected ResponseEntity<Object> handleExceptionInternal(Exception failure, Object body, HttpHeaders headers,
-            HttpStatusCode status, WebRequest request) {
+    protected @Nullable ResponseEntity<Object> handleExceptionInternal(Exception failure, @Nullable Object body,
+            HttpHeaders headers, HttpStatusCode status, WebRequest request) {
         ResponseEntity<Object> response = super.handleExceptionInternal(failure, body, headers, status, request);
         if (response != null && response.getBody() instanceof ProblemDetail problem) {
             if (failure instanceof MaxUploadSizeExceededException) {
                 problem.setProperty("code", McpHttpCode.PAYLOAD_TOO_LARGE.name());
             }
             HttpHeaders updated = new HttpHeaders();
-            updated.putAll(response.getHeaders());
+            for (String name : PROBLEM_HEADERS) {
+                List<String> values = response.getHeaders().getOrEmpty(name);
+                if (!values.isEmpty()) {
+                    updated.addAll(name, values);
+                }
+            }
             updated.setContentType(MediaType.APPLICATION_PROBLEM_JSON);
             return new ResponseEntity<>(problem, updated, response.getStatusCode());
         }

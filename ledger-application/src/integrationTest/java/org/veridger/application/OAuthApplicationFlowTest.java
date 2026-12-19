@@ -5,14 +5,11 @@ package org.veridger.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.net.URI;
-import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.util.Base64;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -79,17 +76,6 @@ class OAuthApplicationFlowTest {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(sha);
     }
 
-    private static Map<String, String> queryParams(String uriText) {
-        URI uri = URI.create(uriText);
-        Map<String, String> out = new LinkedHashMap<>();
-        for (String pair : uri.getRawQuery().split("&")) {
-            int eq = pair.indexOf('=');
-            out.put(URLDecoder.decode(pair.substring(0, eq), StandardCharsets.UTF_8),
-                    URLDecoder.decode(pair.substring(eq + 1), StandardCharsets.UTF_8));
-        }
-        return out;
-    }
-
     @Test
     @DisplayName("OAUTH-APP-01: OAuth 2.1 full application flow: disk key bootstrap, DCR, consent with initial grants, handoff, PKCE S256 exchange, CallerScope whoami/save, refresh rotation, reuse detection, and revocation")
     void fullOAuthLifecycleAndReuseRevocation(Scenario s, @TempDir Path tempDir) throws Exception {
@@ -142,7 +128,7 @@ class OAuthApplicationFlowTest {
         assertThatThrownBy(() -> consent.completeHandoff(handoff.rawHandoff(), OWNER))
                 .isInstanceOf(ValidationException.class);
 
-        Map<String, String> callbackParams = queryParams(completed.locationUri());
+        Map<String, String> callbackParams = OAuthFlows.queryParams(completed.locationUri());
         assertThat(callbackParams.get("state")).isEqualTo("state-xyz");
         String authCode = callbackParams.get("code");
         assertThat(authCode).isNotBlank();
@@ -180,15 +166,15 @@ class OAuthApplicationFlowTest {
                         ex -> assertThat(ex.code()).isEqualTo(TrustCode.HOST_ATTESTATION_REQUIRED));
 
         // Refresh token rotation issues a new refresh token
-        TokenOutcome refreshedOutcome = tokenService.exchange(new TokenRequest("refresh_token", null, null, null,
-                tokens1.refreshToken(), RESOURCE_URI, null, new ClientCredentials(null, clientId, null), POLICY));
+        TokenRequest refreshWithFirstToken = new TokenRequest("refresh_token", null, null, null,
+                tokens1.refreshToken(), RESOURCE_URI, null, new ClientCredentials(null, clientId, null), POLICY);
+        TokenOutcome refreshedOutcome = tokenService.exchange(refreshWithFirstToken);
         assertThat(refreshedOutcome).isInstanceOf(TokenOutcome.Issued.class);
         TokenOutcome.Issued tokens2 = (TokenOutcome.Issued) refreshedOutcome;
         assertThat(tokens2.refreshToken()).isNotEqualTo(tokens1.refreshToken());
 
         // Replaying the rotated refresh token revokes the entire token family as REUSE_DETECTED!
-        TokenOutcome reuseAttempt = tokenService.exchange(new TokenRequest("refresh_token", null, null, null,
-                tokens1.refreshToken(), RESOURCE_URI, null, new ClientCredentials(null, clientId, null), POLICY));
+        TokenOutcome reuseAttempt = tokenService.exchange(refreshWithFirstToken);
         assertThat(reuseAttempt).isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT));
         assertThat(tokenRepo.findFamily(verifiedCaller.familyId()).orElseThrow().revocationReason())
                 .isEqualTo(OAuthRevocationReason.REUSE_DETECTED);
@@ -223,7 +209,7 @@ class OAuthApplicationFlowTest {
                 "code", "st-2", pkceChallenge(verifier), "S256", null, null, RESOURCE_URI);
         ApprovalHandoff handoff = consent.approve(
                 new ApproveCommand(query, null, List.of(), null), OWNER);
-        String code = queryParams(consent.completeHandoff(handoff.rawHandoff(), OWNER).locationUri()).get("code");
+        String code = OAuthFlows.queryParams(consent.completeHandoff(handoff.rawHandoff(), OWNER).locationUri()).get("code");
 
         String basicHeader = "Basic " + Base64.getEncoder().encodeToString(
                 (confidential.client().clientId() + ":" + confidential.clientSecret()).getBytes(StandardCharsets.UTF_8));

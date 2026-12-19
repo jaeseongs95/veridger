@@ -64,12 +64,12 @@ class BatchTest {
         var link = new BatchOpInput.Milestone(s.projectId(), "1.0.0", Scenario.REASON, false, null,
                 new BatchOpInput.MilestoneItems(null, List.of(spec), null), null);
 
-        Expect.failure(() -> batch(s, editor, Scenario.uuid(), List.of(create)), TrustCode.SESSION_NOT_GRANTED);
+        Expect.fails(() -> batch(s, editor, Scenario.uuid(), List.of(create)), TrustCode.SESSION_NOT_GRANTED);
         assertThat(batch(s, creator, Scenario.uuid(), List.of(create)).results().getFirst())
                 .isInstanceOfSatisfying(MilestoneResult.class, result -> assertThat(result.created()).isTrue());
-        Expect.failure(() -> batch(s, creator, Scenario.uuid(), List.of(edit)), TrustCode.SESSION_NOT_GRANTED);
+        Expect.fails(() -> batch(s, creator, Scenario.uuid(), List.of(edit)), TrustCode.SESSION_NOT_GRANTED);
         assertThat(batch(s, editor, Scenario.uuid(), List.of(edit)).count()).isEqualTo(1);
-        Expect.failure(() -> batch(s, editor, Scenario.uuid(), List.of(link)), TrustCode.SESSION_NOT_GRANTED);
+        Expect.fails(() -> batch(s, editor, Scenario.uuid(), List.of(link)), TrustCode.SESSION_NOT_GRANTED);
         assertThat(batch(s, linker, Scenario.uuid(), List.of(link)).results().getFirst())
                 .isInstanceOfSatisfying(MilestoneResult.class, result -> assertThat(result.linked()).isEqualTo(1));
     }
@@ -87,7 +87,7 @@ class BatchTest {
         assertThat(((SaveResult) result.results().get(1)).id()).isEqualTo(s.issueId(4));
         assertThat(((LinkResult) result.results().get(2)).entity()).isEqualTo("issue_relation");
 
-        Expect.failure(() -> batch(s, Scenario.NOGRANT, Scenario.uuid(), List.of(saveIssue(s, "x"))),
+        Expect.fails(() -> batch(s, Scenario.NOGRANT, Scenario.uuid(), List.of(saveIssue(s, "x"))),
                 TrustCode.SESSION_NOT_GRANTED);
 
         for (List<BatchOpInput> ops : List.of(Arrays.asList((BatchOpInput) null),
@@ -117,7 +117,7 @@ class BatchTest {
         String batchKey = Scenario.uuid();
         ValidationException e = (ValidationException) Expect.failure(() -> s.bean(BatchService.class)
                 .batch(Scenario.AUTHOR, batchKey, ops), ValidationCode.VALIDATION_FAILED);
-        assertThat(e.issues().get(0).path()).startsWith(path);
+        assertThat(e.issues().getFirst().path()).startsWith(path);
         assertThat(s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId())).isEqualTo(count);
         assertThat(s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ?", batchKey)).isZero();
     }
@@ -166,16 +166,16 @@ class BatchTest {
             assertThat(byDerivedKey).isEqualTo(first.results().get(i));
         }
 
-        Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(
                 batchKey.derive(0).toString(), "issue", null, 0L, Fields.of(s.issueFields("other")),
                 Scenario.REASON)), ConflictCode.OPERATION_CONFLICT);
-        Expect.failure(() -> batch(s, Scenario.AUTHOR, batchId, List.of(saveIssue(s, "zero"))),
+        Expect.fails(() -> batch(s, Scenario.AUTHOR, batchId, List.of(saveIssue(s, "zero"))),
                 ConflictCode.OPERATION_CONFLICT);
 
         String saveKey = Scenario.uuid();
         s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(saveKey, "issue", null, 0L,
                 Fields.of(s.issueFields("a")), Scenario.REASON));
-        Expect.failure(() -> batch(s, Scenario.AUTHOR, saveKey, List.of(saveIssue(s, "a"))),
+        Expect.fails(() -> batch(s, Scenario.AUTHOR, saveKey, List.of(saveIssue(s, "a"))),
                 ConflictCode.OPERATION_CONFLICT);
     }
 

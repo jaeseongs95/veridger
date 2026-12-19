@@ -104,7 +104,7 @@ class ClientCommandEmptyInputTest {
 
         static final String MARKER = "stub-started";
 
-        public static void main(String[] args) throws IOException {
+        static void main(String[] args) throws IOException {
             Files.writeString(Path.of(args[1]).resolve(MARKER), "started", StandardCharsets.UTF_8);
         }
     }

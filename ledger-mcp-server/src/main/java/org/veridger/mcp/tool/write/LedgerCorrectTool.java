@@ -27,10 +27,10 @@ public class LedgerCorrectTool implements ToolAdapter {
 
     @McpTool(name = "ledger_correct", description = "tool.ledger_correct", generateOutputSchema = true)
     public WriteOutputs.Corrected correct(
-            @McpToolParam(description = "param.history_id", required = true) Long history_id,
-            @McpToolParam(description = "param.correct_reason", required = true) String reason,
+            @McpToolParam(description = "param.history_id") Long history_id,
+            @McpToolParam(description = "param.correct_reason") String reason,
             @McpToolParam(description = "param.attachment_id", required = false) String attachment_id,
-            @McpToolParam(description = "param.operation_key", required = true) String operationKey,
+            @McpToolParam(description = "param.operation_key") String operationKey,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return WriteOutputs.corrected(correct.correct(_hostAttestation,
                 new CorrectCommand(operationKey, history_id, reason, attachment_id)));

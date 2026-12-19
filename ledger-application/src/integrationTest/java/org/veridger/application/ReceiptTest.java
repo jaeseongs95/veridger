@@ -273,7 +273,7 @@ class ReceiptTest {
                 Scenario.REASON);
         s.bean(SaveService.class).save(Scenario.AUTHOR, base);
         long history = s.count("SELECT COUNT(*) FROM history");
-        Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, change.apply(s, base)),
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, change.apply(s, base)),
                 ConflictCode.OPERATION_CONFLICT);
         assertThat(s.issue(s.issueId(1)).title()).isEqualTo("edited");
         assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
@@ -284,7 +284,7 @@ class ReceiptTest {
     void rcp03_anotherOperation(Scenario s) {
         String id = Scenario.uuid();
         SaveResult i = s.bean(SaveService.class).save(Scenario.AUTHOR, create(s, id, "i"));
-        Expect.failure(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new TransitionCommand(id,
+        Expect.fails(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new TransitionCommand(id,
                 "issue", i.id(), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, null, null))),
                 ConflictCode.OPERATION_CONFLICT);
     }
@@ -310,7 +310,7 @@ class ReceiptTest {
         TransitionCommand dispute = new TransitionCommand(id, "issue", i.id(), 1L, "DISPUTED", Scenario.REASON,
                 Scenario.EVIDENCE, null, null);
         s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, dispute));
-        Expect.failure(() -> s.bean(ReviewService.class).review(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, dispute)),
+        Expect.fails(() -> s.bean(ReviewService.class).review(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, dispute)),
                 ConflictCode.OPERATION_CONFLICT);
     }
 
@@ -351,7 +351,7 @@ class ReceiptTest {
     void rcp06_versionConflict(Scenario s) {
         SaveResult i = s.newIssue("i");
         String id = Scenario.uuid();
-        Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(id, "issue", i.id(), 9L,
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(id, "issue", i.id(), 9L,
                 Fields.of("title", "x"), Scenario.REASON)), ConflictCode.VERSION_CONFLICT);
         assertThat(receipts(s, id)).isZero();
         assertThat(s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(id, "issue", i.id(), 1L,
@@ -364,7 +364,7 @@ class ReceiptTest {
     void rcp06_notFound(Scenario s) {
         SaveResult i = s.newIssue("i");
         String id = Scenario.uuid();
-        Expect.failure(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new TransitionCommand(id,
+        Expect.fails(() -> s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new TransitionCommand(id,
                 "issue", s.issueId(77), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, null, null))),
                 LookupCode.NOT_FOUND);
         assertThat(receipts(s, id)).isZero();
@@ -377,7 +377,7 @@ class ReceiptTest {
     void rcp06_grant(Scenario s) {
         String id = Scenario.uuid();
         String actor = "claude:late-grant";
-        Expect.failure(() -> s.bean(SaveService.class).save(actor, create(s, id, "i")),
+        Expect.fails(() -> s.bean(SaveService.class).save(actor, create(s, id, "i")),
                 TrustCode.SESSION_NOT_GRANTED);
         assertThat(receipts(s, id)).isZero();
         s.grant(actor, s.projectId(), "issue");
@@ -593,7 +593,7 @@ class ReceiptTest {
         long history = s.count("SELECT COUNT(*) FROM history");
         long receipts = s.count("SELECT COUNT(*) FROM request_receipt");
 
-        Expect.failure(() -> call.apply(key, "another reason, long enough"), ConflictCode.OPERATION_CONFLICT);
+        Expect.fails(() -> call.apply(key, "another reason, long enough"), ConflictCode.OPERATION_CONFLICT);
 
         assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
         assertThat(s.count("SELECT COUNT(*) FROM request_receipt")).isEqualTo(receipts);
@@ -611,7 +611,7 @@ class ReceiptTest {
             long history = s.count("SELECT COUNT(*) FROM history");
             BiFunction<String, String, Object> other = calls.get((i + 1) % calls.size());
 
-            Expect.failure(() -> other.apply(key, Scenario.REASON), ConflictCode.OPERATION_CONFLICT);
+            Expect.fails(() -> other.apply(key, Scenario.REASON), ConflictCode.OPERATION_CONFLICT);
 
             assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
         }
@@ -651,9 +651,9 @@ class ReceiptTest {
         s.bean(SaveService.class).save(other, create(s, key, "first"));
         long history = s.count("SELECT COUNT(*) FROM history");
 
-        Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, create(s, key, "other content")),
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, create(s, key, "other content")),
                 ConflictCode.OPERATION_CONFLICT);
-        Expect.failure(() -> s.bean(SaveService.class).save(other, create(s, key, "other content")),
+        Expect.fails(() -> s.bean(SaveService.class).save(other, create(s, key, "other content")),
                 ConflictCode.OPERATION_CONFLICT);
 
         assertThat(issues(s)).isEqualTo(2);
@@ -683,8 +683,8 @@ class ReceiptTest {
 
         List<BatchOpInput> changed = List.of(new BatchOpInput.Save("issue", Fields.of(s.issueFields("other")),
                 Scenario.REASON, null, null));
-        Expect.failure(() -> s.bean(BatchService.class).batch(other, key, changed), ConflictCode.OPERATION_CONFLICT);
-        Expect.failure(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, key, changed),
+        Expect.fails(() -> s.bean(BatchService.class).batch(other, key, changed), ConflictCode.OPERATION_CONFLICT);
+        Expect.fails(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, key, changed),
                 ConflictCode.OPERATION_CONFLICT);
         assertThat(issues(s)).isEqualTo(2);
     }

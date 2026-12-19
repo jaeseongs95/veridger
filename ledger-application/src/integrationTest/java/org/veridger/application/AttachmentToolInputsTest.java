@@ -59,7 +59,7 @@ class AttachmentToolInputsTest {
         assertThat(received.sequence()).isZero();
         assertThat(received.received()).isEqualTo(300L);
         assertThat(flow.chunk(actor, uploadId, 0L, base64(body), Uploads.sha(body))).isEqualTo(received);
-        Expect.failure(() -> flow.chunk(actor, uploadId, 1L, base64(body), "bad-sha"),
+        Expect.fails(() -> flow.chunk(actor, uploadId, 1L, base64(body), "bad-sha"),
                 ValidationCode.VALIDATION_FAILED);
     }
 
@@ -114,7 +114,7 @@ class AttachmentToolInputsTest {
         assertThat(second.file().seq()).isEqualTo(1);
         assertThat(second.file().fileName()).isEqualTo("second.md");
         assertThat(second.file().size()).isEqualTo(70L);
-        Expect.failure(() -> flow.requestDownload(actor, attachmentId, 5), LookupCode.ARTIFACT_NOT_FOUND);
+        Expect.fails(() -> flow.requestDownload(actor, attachmentId, 5), LookupCode.ARTIFACT_NOT_FOUND);
     }
 
     @Test
@@ -154,11 +154,11 @@ class AttachmentToolInputsTest {
         assertThat(part.offsetBytes()).isEqualTo(100L);
         assertThat(part).isEqualTo(flow.read(AuthorId.of(actor), attachmentId, 0, 100L, 50));
 
-        Expect.failure(() -> flow.readWithTicket(-1L, 10, ticket), ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> flow.readWithTicket(0L, 0, ticket), ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> flow.readWithTicket(0L, 10, () -> new TicketedRead(other, attachmentId, 0)),
+        Expect.fails(() -> flow.readWithTicket(-1L, 10, ticket), ValidationCode.VALIDATION_FAILED);
+        Expect.fails(() -> flow.readWithTicket(0L, 0, ticket), ValidationCode.VALIDATION_FAILED);
+        Expect.fails(() -> flow.readWithTicket(0L, 10, () -> new TicketedRead(other, attachmentId, 0)),
                 LookupCode.ARTIFACT_NOT_FOUND);
-        Expect.failure(() -> flow.readWithTicket(0L, 10, () -> new TicketedRead(actor, attachmentId, 1)),
+        Expect.fails(() -> flow.readWithTicket(0L, 10, () -> new TicketedRead(actor, attachmentId, 1)),
                 LookupCode.ARTIFACT_NOT_FOUND);
     }
 }

@@ -8,10 +8,12 @@ import static org.awaitility.Awaitility.await;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.PasskeyService;
@@ -100,12 +102,12 @@ class PasskeyRaceTest {
         PasskeyService service = s.bean(PasskeyService.class);
         List<String> keys = livePasskeys(s, 2);
 
-        List<Throwable> ended = runTogether(s, () -> service.revoke(keys.get(0), null, WEB),
+        List<Throwable> ended = runTogether(s, () -> service.revoke(keys.getFirst(), null, WEB),
                 () -> service.revoke(keys.get(1), null, WEB));
 
         assertThat(service.live()).as("the last live passkey is never closed").hasSize(1);
-        assertThat(ended).filteredOn(failure -> failure == null).hasSize(1);
-        assertThat(ended).filteredOn(failure -> failure != null).singleElement().isInstanceOfSatisfying(
+        assertThat(ended).filteredOn(Objects::isNull).hasSize(1);
+        assertThat(ended).filteredOn(Objects::nonNull).singleElement().isInstanceOfSatisfying(
                 AdminException.class, e -> assertThat(e.code()).isEqualTo(AdminCode.PASSKEY_LAST_KEY));
     }
 
@@ -115,12 +117,12 @@ class PasskeyRaceTest {
         PasskeyService service = s.bean(PasskeyService.class);
         List<String> keys = livePasskeys(s, 3);
 
-        List<Throwable> ended = runTogether(s, () -> service.revoke(keys.get(0), null, WEB),
-                () -> service.revoke(keys.get(0), null, WEB));
+        List<Throwable> ended = runTogether(s, () -> service.revoke(keys.getFirst(), null, WEB),
+                () -> service.revoke(keys.getFirst(), null, WEB));
 
         assertThat(service.live()).hasSize(2);
-        assertThat(ended).filteredOn(failure -> failure == null).hasSize(1);
-        assertThat(ended).filteredOn(failure -> failure != null).singleElement().isInstanceOfSatisfying(
+        assertThat(ended).filteredOn(Objects::isNull).hasSize(1);
+        assertThat(ended).filteredOn(Objects::nonNull).singleElement().isInstanceOfSatisfying(
                 LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
     }
 
@@ -133,7 +135,7 @@ class PasskeyRaceTest {
 
         runTogether(s, () -> issued[0] = service.issueCode(CLI, false), () -> issued[1] = service.issueCode(CLI, false));
 
-        long spendable = List.of(issued[0], issued[1]).stream().filter(code -> {
+        long spendable = Stream.of(issued[0], issued[1]).filter(code -> {
             try {
                 service.spendCode(code.code());
                 return true;
@@ -157,8 +159,8 @@ class PasskeyRaceTest {
         List<Throwable> ended = runTogether(s, () -> service.save(a, WEB), () -> service.save(b, WEB));
 
         assertThat(service.live()).as("one passkey is live, never two").hasSize(1);
-        assertThat(ended).filteredOn(failure -> failure == null).hasSize(1);
-        assertThat(ended).filteredOn(failure -> failure != null).singleElement().isInstanceOfSatisfying(
+        assertThat(ended).filteredOn(Objects::isNull).hasSize(1);
+        assertThat(ended).filteredOn(Objects::nonNull).singleElement().isInstanceOfSatisfying(
                 AdminException.class, e -> assertThat(e.code()).isEqualTo(AdminCode.PASSKEY_ALREADY_REGISTERED));
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_passkey WHERE credential_id IN (:a, :b)")
                 .param("a", a.credentialId()).param("b", b.credentialId()).query(Integer.class).single())

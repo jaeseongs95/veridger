@@ -91,7 +91,7 @@ class TestsScanCommandTest {
         }
     }
 
-    private Path write(String relativePath, String content) throws Exception {
+    private Path write(String relativePath, CharSequence content) throws Exception {
         Path file = tmp.resolve(relativePath);
         Files.createDirectories(file.getParent());
         Files.writeString(file, content, StandardCharsets.UTF_8);
@@ -135,10 +135,10 @@ class TestsScanCommandTest {
                     @DisplayName("Creates order for ACME-I-0042")
                     @Tags({@Tag("fast"), @Tag("core")})
                     void createsOrder() {
-                        String fake = \"\"\"
+                        String fake = \"""
                                 @Test
                                 void insideTextBlock() {}
-                                \"\"\";
+                                \""";
                     }
 
                     @ParameterizedTest
@@ -325,10 +325,10 @@ class TestsScanCommandTest {
                 import pytest
                 from veridger_sdk import veridger_case
 
-                \"\"\"
+                \"""
                 def test_inside_docstring():
                     pass
-                \"\"\"
+                \"""
 
                 @pytest.mark.slow
                 def test_top_level():
@@ -433,7 +433,7 @@ class TestsScanCommandTest {
             huge.append("0123456789abcdef");
         }
         huge.append("\nclass HugeTest { @org.junit.jupiter.api.Test void big() {} }\n");
-        write("mixed/src/HugeTest.java", huge.toString());
+        write("mixed/src/HugeTest.java", huge);
 
         // Preview without --out
         RecordingOutput preview = new RecordingOutput();
@@ -679,10 +679,10 @@ class TestsScanCommandTest {
                 /* @Test void blockCommented() {} */
                 @Tags({@Tag("suite"), @Tag("fast")})
                 class LexicalTest {
-                    private static final String BLOCK = \"\"\"
+                    private static final String BLOCK = \"""
                             @Test
                             void insideTextBlock() {}
-                            \"\"\";
+                            \""";
                     private static final char QUOTE = '\\"';
 
                     @Test
@@ -1041,21 +1041,36 @@ class TestsScanCommandTest {
         assertThat(plainCase.framework()).isEqualTo("jest");
 
         // Python UTF-8 BOM + raw / triple-quoted / implicitly concatenated strings
-        Path pyBom = write("py-edge/test_bom.py", "\uFEFF"
-                + "def test_bom_first():\n    assert True\n\n"
-                + "from veridger_sdk import veridger_case\n\n"
-                + "@veridger_case(test_ref=r\"raw.string.key\", tags=[r\"raw-tag\"])\n"
-                + "def test_raw():\n    pass\n\n"
-                + "@veridger_case(test_ref=\"\"\"triple.key\"\"\")\n"
-                + "def test_triple():\n    pass\n\n"
-                + "@veridger_case(test_ref=\"concat.\" \"second_part\")\n"
-                + "def test_concat():\n    pass\n\n"
-                + "@veridger_case(test_ref=(\"paren.\" \"concat\"))\n"
-                + "def test_paren():\n    pass\n\n"
-                + "@veridger_case(test_ref=r\"\"\"raw.triple\"\"\", tags=\"solo-tag\")\n"
-                + "def test_raw_triple():\n    pass\n\n"
-                + "@veridger_case(test_ref=\"\"\"esc.\\u0061\\\\x\"\"\", title=r'raw\\nquote')\n"
-                + "def test_esc_triple():\n    pass\n");
+        Path pyBom = write("py-edge/test_bom.py", """
+                \uFEFFdef test_bom_first():
+                    assert True
+
+                from veridger_sdk import veridger_case
+
+                @veridger_case(test_ref=r"raw.string.key", tags=[r"raw-tag"])
+                def test_raw():
+                    pass
+
+                @veridger_case(test_ref=\"""triple.key\""")
+                def test_triple():
+                    pass
+
+                @veridger_case(test_ref="concat." "second_part")
+                def test_concat():
+                    pass
+
+                @veridger_case(test_ref=("paren." "concat"))
+                def test_paren():
+                    pass
+
+                @veridger_case(test_ref=r\"""raw.triple\""", tags="solo-tag")
+                def test_raw_triple():
+                    pass
+
+                @veridger_case(test_ref=\"""esc.\\u0061\\\\x\""", title=r'raw\\nquote')
+                def test_esc_triple():
+                    pass
+                """);
         Path pyOut = tmp.resolve("py-edge.ndjson");
         assertThat(run(cli, new RecordingOutput(), "tests-scan", pyBom.toString(),
                 "--root=" + tmp.resolve("py-edge"), "--out=" + pyOut).exitCode()).isZero();
@@ -1174,10 +1189,12 @@ class TestsScanCommandTest {
                 .contains(ErrorCode.TESTS_OUT_INVALID);
 
         // 6. A source that Python cannot parse (an invalid escape) is refused with the file and the line, not guessed at
-        Path pyEsc = write("py-esc2/test_esc2.py",
-                "from veridger_sdk import veridger_case\n"
-                        + "@veridger_case(test_ref=\"bad.\\uZZZZ\", title=\"short\")\n"
-                        + "def test_bad_unicode():\n    pass\n");
+        Path pyEsc = write("py-esc2/test_esc2.py", """
+                from veridger_sdk import veridger_case
+                @veridger_case(test_ref="bad.\\uZZZZ", title="short")
+                def test_bad_unicode():
+                    pass
+                """);
         Outcome pyEscRefused = run(cli, new RecordingOutput(), "tests-scan", pyEsc.toString(),
                 "--root=" + tmp.resolve("py-esc2"), "--out=" + tmp.resolve("py-esc2.ndjson"));
         assertThat(pyEscRefused.code()).contains(ErrorCode.TESTS_DISCOVERY_FAILED);
@@ -1269,7 +1286,7 @@ class TestsScanCommandTest {
                 from veridger_sdk import veridger_case
 
                 def test_doc_purpose():
-                    \"\"\"Checks PRJ-S-0013 idempotent retry.\"\"\"
+                    \"""Checks PRJ-S-0013 idempotent retry.\"""
                     assert True
 
                 @pytest.mark.skipif(condition=True, reason="env gated")
@@ -1285,7 +1302,7 @@ class TestsScanCommandTest {
                     tags=["smoke"]
                 )
                 def test_full_meta():
-                    \"\"\"Ignored because explicit purpose is set.\"\"\"
+                    \"""Ignored because explicit purpose is set.\"""
                     pass
                 """);
 

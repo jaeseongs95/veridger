@@ -4,6 +4,7 @@ package org.veridger.cli.docs;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
@@ -90,7 +91,10 @@ class InstallHookCliCommandTest {
         ChildEnvironment.put(builder.environment(), "XDG_DATA_HOME", base.resolve("data").toString());
         ChildEnvironment.put(builder.environment(), "XDG_CONFIG_HOME", base.resolve("config").toString());
         Process process = builder.start();
-        String output = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
+        String output;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
+            output = processReader.lines().collect(Collectors.joining("\n"));
+        }
         assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(output).isTrue();
         return new Run(process.exitValue(), output);
     }
@@ -99,7 +103,10 @@ class InstallHookCliCommandTest {
         List<String> line = new ArrayList<>(List.of(command.toString()));
         line.addAll(List.of(arguments));
         Process process = new ProcessBuilder(line).redirectErrorStream(true).start();
-        String output = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
+        String output;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
+            output = processReader.lines().collect(Collectors.joining("\n"));
+        }
         assertThat(process.waitFor(60, TimeUnit.SECONDS)).as(output).isTrue();
         return new Run(process.exitValue(), output);
     }
@@ -180,7 +187,10 @@ class InstallHookCliCommandTest {
         ChildEnvironment.putAll(builder.environment(), env);
         sandbox.apply(builder);
         Process process = builder.start();
-        String output = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
+        String output;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
+            output = processReader.lines().collect(Collectors.joining("\n"));
+        }
         assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(output).isTrue();
         return new Run(process.exitValue(), output);
     }
@@ -190,7 +200,10 @@ class InstallHookCliCommandTest {
         Path runner = tmp.resolve("call-" + System.nanoTime() + ".cmd");
         Files.writeString(runner, "@echo off\r\ncall \"" + command + "\" " + arguments + "\r\n", StandardCharsets.UTF_8);
         Process process = new ProcessBuilder("cmd.exe", "/d", "/c", runner.toString()).redirectErrorStream(true).start();
-        String output = process.inputReader(Charset.defaultCharset()).lines().collect(Collectors.joining("\n"));
+        String output;
+        try (BufferedReader processReader = process.inputReader(Charset.defaultCharset())) {
+            output = processReader.lines().collect(Collectors.joining("\n"));
+        }
         assertThat(process.waitFor(60, TimeUnit.SECONDS)).as(output).isTrue();
         return new Run(process.exitValue(), output);
     }

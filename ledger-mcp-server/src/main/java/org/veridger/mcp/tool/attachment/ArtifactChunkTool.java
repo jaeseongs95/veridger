@@ -28,10 +28,10 @@ public class ArtifactChunkTool implements ToolAdapter {
 
     @McpTool(name = "artifact_chunk", description = "tool.artifact_chunk", generateOutputSchema = true)
     public AttachmentOutputs.Received chunk(
-            @McpToolParam(description = "param.artifact_upload_id", required = true) String uploadId,
-            @McpToolParam(description = "param.artifact_sequence", required = true) Long sequence,
-            @McpToolParam(description = "param.artifact_data", required = true) String data,
-            @McpToolParam(description = "param.artifact_chunk_sha256", required = true) String chunkSha256,
+            @McpToolParam(description = "param.artifact_upload_id") String uploadId,
+            @McpToolParam(description = "param.artifact_sequence") Long sequence,
+            @McpToolParam(description = "param.artifact_data") String data,
+            @McpToolParam(description = "param.artifact_chunk_sha256") String chunkSha256,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return AttachmentOutputs.of(chunks.chunk(_hostAttestation, uploadId, sequence, data, chunkSha256));
     }

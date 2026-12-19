@@ -100,7 +100,7 @@ class AttachmentReaperTest {
         String uploadId = begun.files().getFirst().uploadId();
         assertThat(begun.expiresAt()).isEqualTo(begin.plus(TTL));
         ctx.clock().set(begin.plus(Duration.ofMinutes(5)));
-        Uploads.send(flow, actor, uploadId, 0, parts.get(0));
+        Uploads.send(flow, actor, uploadId, 0, parts.getFirst());
 
         UploadStaging row = Uploads.row(ctx, uploadId);
         assertThat(row.expiresAt()).as("counted again from the last chunk, not from the begin").isEqualTo(begin.plus(Duration.ofMinutes(15)));

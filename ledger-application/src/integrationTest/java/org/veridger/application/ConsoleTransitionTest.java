@@ -104,11 +104,11 @@ class ConsoleTransitionTest {
         assertThat(console.choices("criterion", s.newCriterion("1", "m", "c").id()).targets())
                 .containsExactly("PLANNED", "ACTIVE", "COMPLETED", "MET", "NOT_MET");
 
-        Expect.failure(() -> console.choices("ticket", "x"), ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> console.choices("issue", "no-such-issue"), LookupCode.NOT_FOUND);
-        Expect.failure(() -> console.choices("spec", "no-such-spec"), LookupCode.NOT_FOUND);
-        Expect.failure(() -> console.choices("task", "no-such-task"), LookupCode.NOT_FOUND);
-        Expect.failure(() -> console.choices("criterion", "no-such-criterion"), LookupCode.NOT_FOUND);
+        Expect.fails(() -> console.choices("ticket", "x"), ValidationCode.VALIDATION_FAILED);
+        Expect.fails(() -> console.choices("issue", "no-such-issue"), LookupCode.NOT_FOUND);
+        Expect.fails(() -> console.choices("spec", "no-such-spec"), LookupCode.NOT_FOUND);
+        Expect.fails(() -> console.choices("task", "no-such-task"), LookupCode.NOT_FOUND);
+        Expect.fails(() -> console.choices("criterion", "no-such-criterion"), LookupCode.NOT_FOUND);
     }
 
     @ParameterizedTest
@@ -141,7 +141,7 @@ class ConsoleTransitionTest {
         SaveResult record = reportedRecord(s, kind);
         s.grant(Scenario.AUTHOR, s.projectId(), "verify");
 
-        Expect.failure(() -> s.bean(ReviewService.class).review(Scenario.AUTHOR,
+        Expect.fails(() -> s.bean(ReviewService.class).review(Scenario.AUTHOR,
                 s.withEvidence(Scenario.AUTHOR, s.move(kind.token(), record.id(), 2, "VERIFIED", Scenario.EVIDENCE))),
                 TransitionCode.SAME_SESSION);
         assertThat(state(s, kind, record.id())).isEqualTo(reported(kind));
@@ -174,10 +174,10 @@ class ConsoleTransitionTest {
         // while the verdict stands nobody writes to the record
         Map<String, String> fields = new LinkedHashMap<>();
         fields.put("title", "edited by the worker");
-        Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.edit(kind.token(), record.id(), 3, fields)), TransitionCode.VERIFIED_ENTITY);
         if (kind == HistoryEntity.ISSUE) {
-            Expect.failure(() -> s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
+            Expect.fails(() -> s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
                     s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", record.id(),
                             "code_change", Scenario.ref('c'), Scenario.REASON, "repo/e2e", "more", null, null, null,
                             Boolean.FALSE, null))), TransitionCode.VERIFIED_ENTITY);
@@ -205,37 +205,37 @@ class ConsoleTransitionTest {
     void refusals(Scenario s) {
         SaveResult issue = s.resolvedIssue("refusals");
         var console = console(s);
-        Expect.failure(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 2L, "VERIFIED", null),
+        Expect.fails(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 2L, "VERIFIED", null),
                 ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 2L, "VERIFIED", "  "),
+        Expect.fails(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 2L, "VERIFIED", "  "),
                 ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 2L, "VERIFIED", "short"),
+        Expect.fails(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 2L, "VERIFIED", "short"),
                 ValidationCode.REASON_INVALID);
-        Expect.failure(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 2L, null, Scenario.REASON),
+        Expect.fails(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 2L, null, Scenario.REASON),
                 ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 2L, "FIXED",
+        Expect.fails(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 2L, "FIXED",
                 Scenario.REASON), ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 1L, "VERIFIED",
+        Expect.fails(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 1L, "VERIFIED",
                 Scenario.REASON), ConflictCode.VERSION_CONFLICT);
-        Expect.failure(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), null, "VERIFIED",
+        Expect.fails(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), null, "VERIFIED",
                 Scenario.REASON), ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> console.change(PERSON, Scenario.uuid(), "issue", s.issueId(9999), 1L, "OPEN",
+        Expect.fails(() -> console.change(PERSON, Scenario.uuid(), "issue", s.issueId(9999), 1L, "OPEN",
                 Scenario.REASON), LookupCode.NOT_FOUND);
-        Expect.failure(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 2L, "RESOLVED",
+        Expect.fails(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 2L, "RESOLVED",
                 Scenario.REASON), TransitionCode.TRANSITION_INVALID);
-        Expect.failure(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 2L, "MERGED",
+        Expect.fails(() -> console.change(PERSON, Scenario.uuid(), "issue", issue.id(), 2L, "MERGED",
                 Scenario.REASON), TransitionCode.MERGE_TARGET_INVALID);
         assertThat(s.issue(issue.id()).status().name()).isEqualTo("RESOLVED");
 
         // a record that never reached the reported state cannot be verified: the rules are the rules of the agents
         SaveResult fresh = s.newIssue("fresh");
-        Expect.failure(() -> console.change(PERSON, Scenario.uuid(), "issue", fresh.id(), 1L, "VERIFIED",
+        Expect.fails(() -> console.change(PERSON, Scenario.uuid(), "issue", fresh.id(), 1L, "VERIFIED",
                 Scenario.REASON), TransitionCode.TRANSITION_INVALID);
         SaveResult task = s.newTask("task");
-        Expect.failure(() -> console.change(PERSON, Scenario.uuid(), "task", task.id(), 1L, "UNKNOWN",
+        Expect.fails(() -> console.change(PERSON, Scenario.uuid(), "task", task.id(), 1L, "UNKNOWN",
                 Scenario.REASON), TransitionCode.TRANSITION_INVALID);
         // an issue without a deliverable cannot be resolved, not even by the owner
-        Expect.failure(() -> console.change(PERSON, Scenario.uuid(), "issue", fresh.id(), 1L, "RESOLVED",
+        Expect.fails(() -> console.change(PERSON, Scenario.uuid(), "issue", fresh.id(), 1L, "RESOLVED",
                 Scenario.REASON), TransitionCode.DELIVERABLE_REQUIRED);
         assertThat(s.issue(fresh.id()).status().name()).isEqualTo("OPEN");
     }
@@ -250,7 +250,7 @@ class ConsoleTransitionTest {
         TransitionResult first = console.change(PERSON, key, "issue", issue.id(), 2L, "VERIFIED", Scenario.REASON);
 
         assertThat(console.change(PERSON, key, "issue", issue.id(), 2L, "VERIFIED", Scenario.REASON)).isEqualTo(first);
-        Expect.failure(() -> console.change(PERSON, key, "issue", issue.id(), 2L, "OPEN", Scenario.REASON),
+        Expect.fails(() -> console.change(PERSON, key, "issue", issue.id(), 2L, "OPEN", Scenario.REASON),
                 ConflictCode.OPERATION_CONFLICT);
     }
 
@@ -278,7 +278,7 @@ class ConsoleTransitionTest {
         fields.put("title", "edited after the return");
         s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", edited.id(), 3, fields));
         assertThat(console.choices("issue", edited.id()).targets()).doesNotContain("VERIFIED");
-        Expect.failure(() -> console.change(PERSON, Scenario.uuid(), "issue", edited.id(), 4L, "VERIFIED",
+        Expect.fails(() -> console.change(PERSON, Scenario.uuid(), "issue", edited.id(), 4L, "VERIFIED",
                 Scenario.REASON), TransitionCode.TRANSITION_INVALID);
     }
 

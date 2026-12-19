@@ -86,7 +86,7 @@ public final class TestCaseText {
 
     /** Parses an optional test case priority ({@code P1}, {@code P2}, {@code P3}). */
     public static TestCasePriority optionalPriority(String raw, String field) {
-        if (raw == null || !VisibleText.hasVisibleGlyph(raw)) {
+        if (!VisibleText.hasVisibleGlyph(raw)) {
             return null;
         }
         return Tokens.parse(field, VisibleText.stripEdges(raw).toUpperCase(Locale.ROOT), TestCasePriority.values());
@@ -94,7 +94,7 @@ public final class TestCaseText {
 
     /** Validates an optional automated runner reference ({@code test_ref}); blank returns {@code null}. */
     public static TestCaseKey optionalTestRef(String raw, String field) {
-        if (raw == null || !VisibleText.hasVisibleGlyph(raw)) {
+        if (!VisibleText.hasVisibleGlyph(raw)) {
             return null;
         }
         return TestCaseKey.of(raw, field);

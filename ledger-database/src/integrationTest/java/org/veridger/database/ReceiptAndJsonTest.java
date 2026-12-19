@@ -86,7 +86,7 @@ class ReceiptAndJsonTest {
             receipts.insert(reserve(id));
             holderPid.set(LockWaits.backendPid(jdbc));
             inserted.countDown();
-            awaitQuietly(release);
+            awaitRelease(release);
             status.setRollbackOnly();
             return null;
         }));
@@ -112,7 +112,7 @@ class ReceiptAndJsonTest {
             Receipt stored = receipts.insert(reserve(id));
             holderPid.set(LockWaits.backendPid(jdbc));
             inserted.countDown();
-            awaitQuietly(release);
+            awaitRelease(release);
             return stored;
         }));
         assertThat(inserted.await(10, TimeUnit.SECONDS)).isTrue();
@@ -123,9 +123,9 @@ class ReceiptAndJsonTest {
         assertThatThrownBy(() -> second.get(10, TimeUnit.SECONDS)).hasCauseInstanceOf(DuplicateKeyException.class);
     }
 
-    private static void awaitQuietly(CountDownLatch latch) {
+    private static void awaitRelease(CountDownLatch latch) {
         try {
-            latch.await(30, TimeUnit.SECONDS);
+            assertThat(latch.await(30, TimeUnit.SECONDS)).as("released by the test within 30 seconds").isTrue();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }

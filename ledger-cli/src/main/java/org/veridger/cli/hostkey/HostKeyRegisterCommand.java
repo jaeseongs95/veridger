@@ -60,7 +60,7 @@ public class HostKeyRegisterCommand implements Command {
         if (operands.size() > 3) {
             throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
         }
-        String label = operands.get(0);
+        String label = operands.getFirst();
         PublicKey key;
         Optional<String> server;
         if (KeyBlock.isBlock(operands.get(1))) {

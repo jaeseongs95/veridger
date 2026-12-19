@@ -126,14 +126,14 @@ class CiAuthAndGateIntegrationTest {
         assertThat(ciTokens.findById(issued.token().id()).orElseThrow().lastUsedAt()).isNotNull();
 
         // Refused on test_sync
-        Expect.failure(() -> testSync.syncAsCi(caller, new TestSyncCommand(UUID.randomUUID().toString(),
+        Expect.fails(() -> testSync.syncAsCi(caller, new TestSyncCommand(UUID.randomUUID().toString(),
                 s.projectId(), ms1, null, null, null, null,
                 List.of(new CaseInput("UNIT", "suite::case2", "case2", "Verify case2", null, null, null, null, "junit",
                         "Test.java", null, false)),
                 List.of(), null, Scenario.REASON)), TrustCode.CI_SCOPE_FORBIDDEN);
 
         // Refused on another milestone (ms2)
-        Expect.failure(() -> testSync.resultsAsCi(caller, new TestResultsCommand(UUID.randomUUID().toString(),
+        Expect.fails(() -> testSync.resultsAsCi(caller, new TestResultsCommand(UUID.randomUUID().toString(),
                 s.projectId(), ms2, null, "rk-other-ms", "ci-env",
                 List.of(new ResultInput(null, "suite::case1", "PASS", false, 1, 10L, null)),
                 Scenario.REASON)), TrustCode.CI_SCOPE_FORBIDDEN);
@@ -143,7 +143,7 @@ class CiAuthAndGateIntegrationTest {
                 "other-" + UUID.randomUUID().toString().substring(0, 6),
                 "OT" + UUID.randomUUID().toString().substring(0, 3).toUpperCase(Locale.ROOT), "Other", null, List.of()),
                 TestOwners.OWNER).id().value();
-        Expect.failure(() -> testSync.resultsAsCi(caller, new TestResultsCommand(UUID.randomUUID().toString(),
+        Expect.fails(() -> testSync.resultsAsCi(caller, new TestResultsCommand(UUID.randomUUID().toString(),
                 otherProject, ms1, null, "rk-other-proj", "ci-env",
                 List.of(new ResultInput(null, "suite::case1", "PASS", false, 1, 10L, null)),
                 Scenario.REASON)), TrustCode.CI_SCOPE_FORBIDDEN);
@@ -162,7 +162,7 @@ class CiAuthAndGateIntegrationTest {
         TestStandings standings = s.bean(TestStandings.class);
         assertThat(standings.of(s.projectId(), ms1).values().iterator().next().satisfied()).isFalse();
         TransitionService transitions = s.bean(TransitionService.class);
-        Expect.failure(() -> transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "task",
+        Expect.fails(() -> transitions.transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "task",
                 taskId, s.task(taskId).version(), "COMPLETED", Scenario.REASON, Scenario.EVIDENCE, null, null,
                 s.archivedAttachment(Scenario.AUTHOR), null, null)), TransitionCode.TESTS_INCOMPLETE);
 
@@ -181,7 +181,7 @@ class CiAuthAndGateIntegrationTest {
         // Immediate revoke stops all further requests
         ciTokens.revoke(issued.token().id(), TestOwners.OWNER);
         assertThat(ciAuth.authenticateBearer(issued.rawToken())).isEmpty();
-        Expect.failure(() -> testSync.resultsAsCi(caller, new TestResultsCommand(UUID.randomUUID().toString(),
+        Expect.fails(() -> testSync.resultsAsCi(caller, new TestResultsCommand(UUID.randomUUID().toString(),
                 s.projectId(), ms1, null, "ci-run-after-revoke", "linux-runner",
                 List.of(new ResultInput(null, "suite::case1", "PASS", false, 1, 10L, null)),
                 Scenario.REASON)), TrustCode.CI_CREDENTIAL_INVALID);
@@ -201,12 +201,12 @@ class CiAuthAndGateIntegrationTest {
         String aud = "veridger:test-server";
 
         // Wildcard-only subject with no claim rules -> rejected
-        Expect.failure(() -> trustService.create(new OidcTrustService.SavePolicyCommand(s.projectId(), "too broad",
+        Expect.fails(() -> trustService.create(new OidcTrustService.SavePolicyCommand(s.projectId(), "too broad",
                 issuer, aud, "*", List.of(), false, false, null, null, OidcTrustState.ACTIVE), TestOwners.OWNER),
                 ValidationCode.VALIDATION_FAILED);
 
         // allowSync without protected EXACT claim rule -> rejected (even with GLOB rule!)
-        Expect.failure(() -> trustService.create(new OidcTrustService.SavePolicyCommand(s.projectId(), "sync no prot",
+        Expect.fails(() -> trustService.create(new OidcTrustService.SavePolicyCommand(s.projectId(), "sync no prot",
                 issuer, aud, "job:build-*", List.of(new OidcClaimRule("branch", OidcClaimMatch.GLOB, "release/*", 0)),
                 true, false, null, null, OidcTrustState.ACTIVE), TestOwners.OWNER),
                 ValidationCode.VALIDATION_FAILED);
@@ -242,25 +242,25 @@ class CiAuthAndGateIntegrationTest {
         String noneJwt = unsignedJwt(json, Map.of("alg", "none"), Map.of("iss", issuer, "aud", aud,
                 "sub", "job:release-1", "branch", "main", "iat", now.getEpochSecond(),
                 "exp", now.plusSeconds(300).getEpochSecond(), "jti", "j-none"));
-        Expect.failure(() -> exchange.exchange(s.projectId(), noneJwt, null), TrustCode.CI_OIDC_REJECTED);
+        Expect.fails(() -> exchange.exchange(s.projectId(), noneJwt, null), TrustCode.CI_OIDC_REJECTED);
 
         // Reject lifetime > 1h
         String tooLongJwt = signJwt(json, "RS256", "rsa-1", rsaPair.getPrivate(), Map.of("iss", issuer, "aud", aud,
                 "sub", "job:release-1", "branch", "main", "iat", now.getEpochSecond(),
                 "exp", now.plusSeconds(3601).getEpochSecond(), "jti", "j-long"));
-        Expect.failure(() -> exchange.exchange(s.projectId(), tooLongJwt, null), TrustCode.CI_OIDC_REJECTED);
+        Expect.fails(() -> exchange.exchange(s.projectId(), tooLongJwt, null), TrustCode.CI_OIDC_REJECTED);
 
         // Reject expired > 5m skew
         String expiredJwt = signJwt(json, "RS256", "rsa-1", rsaPair.getPrivate(), Map.of("iss", issuer, "aud", aud,
                 "sub", "job:release-1", "branch", "main", "iat", now.minusSeconds(1000).getEpochSecond(),
                 "exp", now.minusSeconds(301).getEpochSecond(), "jti", "j-exp"));
-        Expect.failure(() -> exchange.exchange(s.projectId(), expiredJwt, null), TrustCode.CI_OIDC_REJECTED);
+        Expect.fails(() -> exchange.exchange(s.projectId(), expiredJwt, null), TrustCode.CI_OIDC_REJECTED);
 
         // Reject wrong claim value
         String wrongClaimJwt = signJwt(json, "ES256", "ec-1", ecPair.getPrivate(), Map.of("iss", issuer, "aud", aud,
                 "sub", "job:release-1", "branch", "feature", "iat", now.getEpochSecond(),
                 "exp", now.plusSeconds(300).getEpochSecond(), "jti", "j-claim"));
-        Expect.failure(() -> exchange.exchange(s.projectId(), wrongClaimJwt, null), TrustCode.CI_OIDC_REJECTED);
+        Expect.fails(() -> exchange.exchange(s.projectId(), wrongClaimJwt, null), TrustCode.CI_OIDC_REJECTED);
 
         // Valid RS256 exchange -> vdc_ token, and replay of same jti is rejected!
         String rsJwt = signJwt(json, "RS256", "rsa-1", rsaPair.getPrivate(), Map.of("iss", issuer, "aud", aud,
@@ -273,7 +273,7 @@ class CiAuthAndGateIntegrationTest {
         assertThat(exchangedRs.accessToken()).startsWith("vdc_");
         assertThat(exchangedRs.expiresInSeconds()).isEqualTo(1800);
         assertThat(exchangedRs.scopes()).containsExactly("test_upload", "test_sync");
-        Expect.failure(() -> exchange.exchange(s.projectId(), rsJwt, null), TrustCode.CI_OIDC_REJECTED);
+        Expect.fails(() -> exchange.exchange(s.projectId(), rsJwt, null), TrustCode.CI_OIDC_REJECTED);
 
         // Valid ES256 exchange -> syncs manifest and records CI metadata on test_run!
         String esJwt = signJwt(json, "ES256", "ec-1", ecPair.getPrivate(), Map.of("iss", issuer, "aud", aud,
@@ -339,7 +339,7 @@ class CiAuthAndGateIntegrationTest {
         String jwt61 = signJwt(json, "ES256", "ec-1", ecPair.getPrivate(), Map.of("iss", issuer, "aud", aud,
                 "sub", "job:release-rl", "branch", "main", "iat", now.getEpochSecond(),
                 "exp", now.plusSeconds(300).getEpochSecond(), "jti", "j-rl-61"));
-        Expect.failure(() -> freshExchange.exchange(s.projectId(), jwt61, null), TrustCode.CI_OIDC_RATE_LIMITED);
+        Expect.fails(() -> freshExchange.exchange(s.projectId(), jwt61, null), TrustCode.CI_OIDC_RATE_LIMITED);
         assertThat(reactivated.state()).isEqualTo(OidcTrustState.ACTIVE);
     }
 
@@ -375,18 +375,18 @@ class CiAuthAndGateIntegrationTest {
         assertThat(s.count("SELECT COUNT(*) FROM test_ci_exchange WHERE trust_id = ?", policy.id())).isEqualTo(1L);
 
         // Exact replay is refused
-        Expect.failure(() -> exchange.exchange(s.projectId(), canonicalJwt, null), TrustCode.CI_OIDC_REJECTED);
+        Expect.fails(() -> exchange.exchange(s.projectId(), canonicalJwt, null), TrustCode.CI_OIDC_REJECTED);
 
         // Padded signature variant (==) is refused and emits no second vdc_ token
         String paddedJwt = canonicalJwt + "==";
-        Expect.failure(() -> exchange.exchange(s.projectId(), paddedJwt, null), TrustCode.CI_OIDC_REJECTED);
+        Expect.fails(() -> exchange.exchange(s.projectId(), paddedJwt, null), TrustCode.CI_OIDC_REJECTED);
 
         // Non-zero unused trailing bit in last ES256 signature character is refused and emits no second vdc_ token
         String alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
         char lastChar = canonicalJwt.charAt(canonicalJwt.length() - 1);
         char mutatedChar = alphabet.charAt(alphabet.indexOf(lastChar) ^ 0x01);
         String trailingBitJwt = canonicalJwt.substring(0, canonicalJwt.length() - 1) + mutatedChar;
-        Expect.failure(() -> exchange.exchange(s.projectId(), trailingBitJwt, null), TrustCode.CI_OIDC_REJECTED);
+        Expect.fails(() -> exchange.exchange(s.projectId(), trailingBitJwt, null), TrustCode.CI_OIDC_REJECTED);
 
         assertThat(s.count("SELECT COUNT(*) FROM test_ci_exchange WHERE trust_id = ?", policy.id())).isEqualTo(1L);
     }
@@ -443,7 +443,7 @@ class CiAuthAndGateIntegrationTest {
                 .filter(r -> msId.equals(r.id())).findFirst().orElseThrow();
         assertThat(afterOff.testsUnmet()).isEqualTo(1L);
         assertThat(afterOff.readinessState()).isEqualTo(MilestoneReadinessState.BLOCKED);
-        Expect.failure(() -> milestones.changeStatus(s.projectId(), msId, MilestoneStatus.CLOSED, false,
+        Expect.fails(() -> milestones.changeStatus(s.projectId(), msId, MilestoneStatus.CLOSED, false,
                 TestOwners.OWNER), TransitionCode.MILESTONE_NOT_READY);
 
         // Toggle test_ci_gate N -> Y via ProjectService.edit: tests_unmet MUST drop back to 0 and close(force=false) MUST succeed!

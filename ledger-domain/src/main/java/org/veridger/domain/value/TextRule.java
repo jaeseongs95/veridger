@@ -170,7 +170,7 @@ public enum TextRule {
      * For a caller that only looks a stored value up by it; a value that is too long matches no stored value.
      */
     public String normalized(String raw) {
-        if (raw == null || !VisibleText.hasVisibleGlyph(raw)) {
+        if (!VisibleText.hasVisibleGlyph(raw)) {
             return null;
         }
         String value = multiLine() ? raw.replace("\r\n", "\n").replace('\r', '\n') : raw;

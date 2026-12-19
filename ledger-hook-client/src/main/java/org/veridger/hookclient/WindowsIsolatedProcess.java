@@ -294,7 +294,7 @@ final class WindowsIsolatedProcess {
         Pointer handle = kernel.CreateFileW(
                 widePath, desiredAccess, FILE_SHARE_ALL, securityAttributes,
                 creationDisposition, FILE_ATTRIBUTE_NORMAL, Pointer.NULL);
-        if (isInvalidHandle(handle)) {
+        if (handle == null || isInvalidHandle(handle)) {
             throw failure("CreateFileW(" + path + ")", Native.getLastError());
         }
         return handle;

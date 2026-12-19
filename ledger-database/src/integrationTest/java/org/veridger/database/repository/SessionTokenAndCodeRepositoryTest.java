@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import javax.sql.DataSource;
+import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -348,6 +349,7 @@ class SessionTokenAndCodeRepositoryTest {
                 .isInstanceOf(IncorrectResultSizeDataAccessException.class);
     }
 
+    @NullMarked
     @Test
     @DisplayName("receipt completion finishAll handles empty, single, fallback dialects, and short or partial batch counts")
     void receiptCompletionFinishAllCoversAllFallbackAndBatchErrorPaths() throws SQLException {

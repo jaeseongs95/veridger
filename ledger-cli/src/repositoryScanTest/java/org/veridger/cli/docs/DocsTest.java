@@ -380,8 +380,8 @@ class DocsTest {
     @EnumSource(Language.class)
     @DisplayName("PCS-023 (replaces) the README option table shows --mcp-host and --admin-host as one host name each, no comma list")
     void readmeShowsOneHostNameForEachService(Language language) {
-        assertThat(language.guide().codeSpans()).anyMatch(span -> "--mcp-host=<host>".equals(span))
-                .anyMatch(span -> "--admin-host=<host>".equals(span))
+        assertThat(language.guide().codeSpans()).anyMatch("--mcp-host=<host>"::equals)
+                .anyMatch("--admin-host=<host>"::equals)
                 .noneMatch(span -> (span.startsWith("--mcp-host=") || span.startsWith("--admin-host=")) && span.contains("[,"))
                 .noneMatch(span -> span.startsWith("render-deploy ") && span.contains("[,<host>...]"))
                 .noneMatch(span -> span.startsWith("prepare-host ") && span.contains("[,<host>...]"));

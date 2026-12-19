@@ -11,7 +11,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchema;
 import org.veridger.testing.database.TestSchemaServices;
-import java.io.IOException;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -329,24 +328,37 @@ class DmlAccountTest {
     @ParameterizedTest
     @MethodSource("statementsTheApplicationAccountMayRun")
     void repo023_theApplicationAccountMayAppendToTheHistoryAndReadTheSchemaHistory(String sql) {
-        assertThatCode(() -> allowed(shared().app(), sql)).doesNotThrowAnyException();
+        assertThatCode(() -> allowed(sharedApp(), sql)).doesNotThrowAnyException();
     }
 
     @DisplayName("REPO-023 / REPO-024 / REPO-038 / VER-26: the application account cannot change history, the verification records or the schema")
     @ParameterizedTest
     @MethodSource("statementsTheApplicationAccountMustNotRun")
-    void repo023_024_038_theApplicationAccountCannotChangeHistoryOrTheSchema(String sql) throws Exception {
-        refused(shared().app(), sql);
+    void repo023_024_038_theApplicationAccountCannotChangeHistoryOrTheSchema(String sql) {
+        refused(sharedApp(), sql);
         // the owner can run the DDL, which shows the refusal is about the right and not about the statement
-        assertThat(shared().schema()).isNotNull();
+        assertThat(sharedSchemaName()).isNotNull();
     }
 
-    /** One environment for the statement tests of the class, built on first use. */
-    private synchronized Env shared() throws SQLException, IOException {
+    /**
+     * The application account of the one environment of the statement tests. The environment is built on first use and
+     * owned by the field: {@link #closeSharedEnvironment()} closes it after the tests of the class.
+     */
+    private synchronized DataSource sharedApp() {
+        openShared();
+        return shared.app();
+    }
+
+    /** The schema name of the one environment of the statement tests (owned by the field, see {@link #sharedApp()}). */
+    private synchronized String sharedSchemaName() {
+        openShared();
+        return shared.name();
+    }
+
+    private void openShared() {
         if (shared == null) {
             shared = environment(true, true);
         }
-        return shared;
     }
 
     @AfterAll

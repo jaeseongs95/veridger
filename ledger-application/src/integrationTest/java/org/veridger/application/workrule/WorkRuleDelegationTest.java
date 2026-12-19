@@ -133,16 +133,16 @@ class WorkRuleDelegationTest {
 
         // Delegated publish succeeds with delegated=true; does NOT auto-ack PUBLISHER
         String pubKey = Scenario.uuid();
-        RulesPublishResult pub1 = writes.publish(PUBLISHER, new RulesPublishCommand(pubKey, s.projectId(),
-                dec1.draftRev(), "Delegated publish of rev 1"));
+        RulesPublishCommand publishRev1 = new RulesPublishCommand(pubKey, s.projectId(), dec1.draftRev(),
+                "Delegated publish of rev 1");
+        RulesPublishResult pub1 = writes.publish(PUBLISHER, publishRev1);
         assertThat(pub1.setRevNo()).isEqualTo(1L);
         assertThat(pub1.rulesRev()).isEqualTo(1L);
         assertThat(s.bean(WorkRuleReadRepository.class).findSetRev(s.code(), 1L).orElseThrow().delegated()).isTrue();
         assertThat(s.bean(WorkRuleReadRepository.class).latestAckRev(s.projectId(), PUBLISHER)).isEmpty();
 
         // Replay returns cached result; different reason or expected_draft_rev -> OPERATION_CONFLICT
-        RulesPublishResult replayed = writes.publish(PUBLISHER, new RulesPublishCommand(pubKey, s.projectId(),
-                dec1.draftRev(), "Delegated publish of rev 1"));
+        RulesPublishResult replayed = writes.publish(PUBLISHER, publishRev1);
         assertThat(replayed.setSha256()).isEqualTo(pub1.setSha256());
         assertThatThrownBy(() -> writes.publish(PUBLISHER, new RulesPublishCommand(pubKey, s.projectId(),
                 dec1.draftRev() + 1, "Delegated publish of rev 1")))

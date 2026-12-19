@@ -8,6 +8,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Function;
+import org.jspecify.annotations.NullMarked;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.value.ActorId;
 import org.veridger.domain.value.AuthorId;
@@ -60,6 +61,7 @@ final class LedgerConverters {
     }
 
     /** Instant to the zone-less UTC LocalDateTime, bound with JDBC 4.2 setObject. */
+    @NullMarked
     @WritingConverter
     static final class InstantWriter implements Converter<Instant, LocalDateTime> {
         @Override
@@ -69,6 +71,7 @@ final class LedgerConverters {
     }
 
     /** For drivers that return LocalDateTime from getObject. */
+    @NullMarked
     @ReadingConverter
     static final class LocalDateTimeReader implements Converter<LocalDateTime, Instant> {
         @Override
@@ -82,6 +85,7 @@ final class LedgerConverters {
      * the JVM (or session) zone, so toLocalDateTime() restores the stored wall clock; that is exact when both
      * zones are UTC, which the startup guard checks.
      */
+    @NullMarked
     @ReadingConverter
     static final class TimestampReader implements Converter<Timestamp, Instant> {
         @Override

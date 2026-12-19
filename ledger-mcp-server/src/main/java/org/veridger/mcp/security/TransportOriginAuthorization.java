@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.function.Supplier;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.veridger.mcp.config.LedgerMcpProperties;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.authorization.AuthorizationDecision;
@@ -22,6 +24,7 @@ import org.springframework.stereotype.Component;
  * not a browser request and passes.
  */
 @Component
+@NullMarked
 public final class TransportOriginAuthorization implements AuthorizationManager<RequestAuthorizationContext> {
 
     private final Set<String> allowed;
@@ -32,7 +35,7 @@ public final class TransportOriginAuthorization implements AuthorizationManager<
     }
 
     @Override
-    public AuthorizationDecision authorize(Supplier<? extends Authentication> authentication,
+    public AuthorizationDecision authorize(Supplier<? extends @Nullable Authentication> authentication,
             RequestAuthorizationContext context) {
         return new AuthorizationDecision(allows(context.getRequest()));
     }

@@ -177,9 +177,9 @@ class MilestoneReadsTest {
         assertThat(meta.projects()).containsExactly(java.util.Map.entry(row, s.projectId()));
         assertThat(meta.milestones()).containsExactly(java.util.Map.entry(row, List.of("a-second")));
         // without a project, a milestone is refused as before (the filter needs the project)
-        Expect.failure(() -> lists.history(new ListScreens.HistoryRequest(null, null, null, null, null, "gone", 50,
+        Expect.fails(() -> lists.history(new ListScreens.HistoryRequest(null, null, null, null, null, "gone", 50,
                 null), DateRange.NONE), ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> lists.history(new ListScreens.HistoryRequest(" ", null, null, null, null, "gone", 50,
+        Expect.fails(() -> lists.history(new ListScreens.HistoryRequest(" ", null, null, null, null, "gone", 50,
                 null), DateRange.NONE), ValidationCode.VALIDATION_FAILED);
     }
 }

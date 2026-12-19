@@ -2,6 +2,7 @@
 
 package org.veridger.cli;
 
+import java.io.Serial;
 import java.util.Optional;
 
 /**
@@ -11,6 +12,7 @@ import java.util.Optional;
  */
 public final class UsageException extends CliException {
 
+    @Serial
     private static final long serialVersionUID = 1L;
 
     private final CommandName command;

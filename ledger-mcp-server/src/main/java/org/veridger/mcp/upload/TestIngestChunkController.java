@@ -86,7 +86,7 @@ public class TestIngestChunkController {
     }
 
     /** Where the transfer of one staged file stands, as the client needs it to resume. */
-    record Progress(String ingestId, String state, long size, String sha256, long received, int sequence) {
+    public record Progress(String ingestId, String state, long size, String sha256, long received, int sequence) {
 
         static Progress of(TestIngestFlow.Progress p) {
             return new Progress(p.ingestId(), p.state(), p.size(), p.sha256(), p.received(), p.chunks());

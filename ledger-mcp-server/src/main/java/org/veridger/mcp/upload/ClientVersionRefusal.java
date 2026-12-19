@@ -2,6 +2,8 @@
 
 package org.veridger.mcp.upload;
 
+import java.io.Serial;
+
 /**
  * A request of a client of another major version than the server ({@link TransferClientVersion}). It carries the version of
  * the client as the client named it (or what stands in for it) and the major version of the server, which the answer names
@@ -9,6 +11,7 @@ package org.veridger.mcp.upload;
  */
 public final class ClientVersionRefusal extends RuntimeException {
 
+    @Serial
     private static final long serialVersionUID = 1L;
 
     private final String clientVersion;

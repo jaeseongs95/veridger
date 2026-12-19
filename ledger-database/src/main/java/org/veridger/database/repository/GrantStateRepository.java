@@ -122,7 +122,7 @@ public class GrantStateRepository {
         List<LiveRow> rows = new ArrayList<>(spec.query((rs, n) -> new LiveRow(rs.getLong("id"),
                 rs.getString("author_id"), ProjectId.of(rs.getString("project_id")),
                 Scope.valueOf(rs.getString("grant_scope")))).list());
-        rows.sort(LockOrder.<LiveRow>grant(LiveRow::project, LiveRow::scope).thenComparingLong(LiveRow::id));
+        rows.sort(LockOrder.grant(LiveRow::project, LiveRow::scope).thenComparingLong(LiveRow::id));
         for (LiveRow row : rows) {
             if (revoke(row.id(), now)) {
                 revoked++;

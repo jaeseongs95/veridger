@@ -111,7 +111,7 @@ class SaveTest {
     @ValueSource(strings = {"BGU", "RETIRED"})
     @DisplayName("SVC-SAV-04: an unknown or an inactive category on a new issue")
     void sav04_categoryIsChecked(String category, Scenario s) {
-        Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.create("issue", null, with(s.issueFields("i"), "category", category))),
                 ValidationCode.CODE_INVALID);
     }
@@ -120,7 +120,7 @@ class SaveTest {
     @DisplayName("SVC-SAV-04: an edit may not change a category to an inactive one")
     void sav04_editToInactive(Scenario s) {
         SaveResult i = s.newIssue("i");
-        Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", i.id(), 1,
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", i.id(), 1,
                 Map.of("category", "RETIRED"))), ValidationCode.CODE_INVALID);
     }
 
@@ -169,14 +169,14 @@ class SaveTest {
     @Test
     @DisplayName("SVC-SAV-07: an edit needs an id")
     void sav07_idRequired(Scenario s) {
-        Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", null, 1,
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", null, 1,
                 Map.of("title", "x"))), ValidationCode.VALIDATION_FAILED);
     }
 
     @Test
     @DisplayName("SVC-SAV-07: an unknown id")
     void sav07_unknownId(Scenario s) {
-        Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", s.issueId(5), 1,
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", s.issueId(5), 1,
                 Map.of("title", "x"))), LookupCode.NOT_FOUND);
     }
 
@@ -184,7 +184,7 @@ class SaveTest {
     @DisplayName("SVC-SAV-07: the id of another kind of entity")
     void sav07_idOfAnotherEntity(Scenario s) {
         SaveResult i = s.newIssue("i");
-        Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("task", i.id(), 1,
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("task", i.id(), 1,
                 Map.of("title", "x"))), LookupCode.NOT_FOUND);
     }
 
@@ -193,7 +193,7 @@ class SaveTest {
     void sav08_nothingChanges(Scenario s) {
         SaveResult i = s.newIssue("i");
         long history = s.count("SELECT COUNT(*) FROM history");
-        Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", i.id(), 1,
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", i.id(), 1,
                 Map.of("title", "i"))), TransitionCode.NOTHING_CHANGES);
         assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
         assertThat(s.issue(i.id()).version()).isEqualTo(1);
@@ -203,7 +203,7 @@ class SaveTest {
     @DisplayName("E-14 / SVC-SAV-09: an issue cannot move to another project")
     void sav09_projectMove(Scenario s) {
         SaveResult i = s.newIssue("i");
-        Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", i.id(), 1,
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", i.id(), 1,
                 Map.of("project_id", s.projectId()))), TransitionCode.PROJECT_MOVE_FORBIDDEN);
     }
 
@@ -220,7 +220,7 @@ class SaveTest {
                 Fields.of(with(s.issueFields("i"), key, "x")), Scenario.REASON);
         ValidationException e = (ValidationException) Expect.failure(
                 () -> s.bean(SaveService.class).save(Scenario.AUTHOR, command), ValidationCode.VALIDATION_FAILED);
-        assertThat(e.issues().get(0).path()).isEqualTo("fields." + key);
+        assertThat(e.issues().getFirst().path()).isEqualTo("fields." + key);
         assertThat(s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId())).isZero();
     }
 
@@ -232,7 +232,7 @@ class SaveTest {
         ValidationException e = (ValidationException) Expect.failure(
                 () -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), ops),
                 ValidationCode.VALIDATION_FAILED);
-        assertThat(e.issues().get(0).path()).isEqualTo("fields.purpose");
+        assertThat(e.issues().getFirst().path()).isEqualTo("fields.purpose");
         assertThat(e.details()).containsEntry("op_index", List.of("1")).containsEntry("op", List.of("save"));
         assertThat(s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId())).isZero();
     }
@@ -240,7 +240,7 @@ class SaveTest {
     @Test
     @DisplayName("SVC-SAV-11: owner_actor_id must be an author id")
     void sav11_owner(Scenario s) {
-        Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("issue", null,
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("issue", null,
                 with(s.issueFields("i"), "owner_actor_id", "someone"))), TrustCode.AUTHOR_ID_FORMAT);
         SaveResult ok = s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("issue", null,
                 with(s.issueFields("i"), "owner_actor_id", "codex:owner1")));
@@ -278,14 +278,14 @@ class SaveTest {
     @DisplayName("SVC-SAV-14: a criterion key (project, milestone, code) is unique")
     void sav14_duplicateCriterion(Scenario s) {
         s.newCriterion("1", "r1", "c1");
-        Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("criterion",
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("criterion",
                 s.criterionId("2"), s.criterionFields("r1", "c1"))), ConflictCode.DUPLICATE_KEY);
     }
 
     @Test
     @DisplayName("SVC-SAV-15: an unknown project on create")
     void sav15_unknownProject(Scenario s) {
-        Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("issue", null,
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("issue", null,
                 with(s.issueFields("i"), "project_id", "nowhere"))), LookupCode.NOT_FOUND);
     }
 
@@ -294,7 +294,7 @@ class SaveTest {
     @DisplayName("SVC-SAV-16: a reason outside 10..1000 characters leaves no receipt")
     void sav16_reasonLength(int length, Scenario s) {
         String id = Scenario.uuid();
-        Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(id, "issue", null, 0L,
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(id, "issue", null, 0L,
                 Fields.of(s.issueFields("i")), "r".repeat(length))), ValidationCode.REASON_INVALID);
         assertThat(s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ?", id)).isZero();
     }
@@ -342,7 +342,7 @@ class SaveTest {
     @DisplayName("SVC-SAV-17: a field over its limit is refused before any SQL write")
     void sav17_limits(TooLong tooLong, Scenario s) {
         s.ctx().spy().clear();
-        Expect.failure(() -> tooLong.create().accept(s), ValidationCode.VALIDATION_FAILED);
+        Expect.fails(() -> tooLong.create().accept(s), ValidationCode.VALIDATION_FAILED);
         assertThat(s.ctx().spy().statements()).noneMatch(sql -> sql.stripLeading().toUpperCase().startsWith("INSERT"));
     }
 

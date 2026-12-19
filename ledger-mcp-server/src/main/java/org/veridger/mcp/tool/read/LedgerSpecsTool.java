@@ -29,7 +29,7 @@ public class LedgerSpecsTool implements ToolAdapter {
 
     @McpTool(name = "ledger_specs", description = "tool.ledger_specs", generateOutputSchema = true)
     public ReadOutputs.Items<ReadOutputs.SpecRow> specs(
-            @McpToolParam(description = "param.project", required = true) String project,
+            @McpToolParam(description = "param.project") String project,
             @McpToolParam(description = "param.spec_status", required = false)
             @Choice(from = SpecStatus.class) String status,
             @McpToolParam(description = "param.parent_spec_id", required = false) String parent_id,

@@ -4,6 +4,7 @@ package org.veridger.cli.deploy;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -84,7 +85,7 @@ class InstallCmdFailureTest {
     @DisplayName("a service whose step failed after its uninstall is registered again before it is started:fail runs install and sc.exe config (the one service account) of each service that ran, then start, in that order; a service that was never removed answers the install with an error that is ignored")
     void aFailedUpgradeRegistersTheServicesAgain() throws IOException {
         List<String> code = code();
-        String line = routine(code, ":fail").get(0);
+        String line = routine(code, ":fail").getFirst();
 
         int install = line.indexOf("\"%WHOME%\\lib\\%%S.exe\" install");
         int config = line.indexOf("\"%VI_SYS32%\\sc.exe\" config %%S obj= \"%ACCOUNT%\"");
@@ -124,7 +125,10 @@ class InstallCmdFailureTest {
         // a run of a piece of the installer reaches no Scheduled Task of this machine either
         InstallerSandbox.in(tmp).apply(builder);
         Process process = builder.start();
-        String output = process.inputReader(StandardCharsets.ISO_8859_1).lines().collect(java.util.stream.Collectors.joining("\n"));
+        String output;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.ISO_8859_1)) {
+            output = processReader.lines().collect(java.util.stream.Collectors.joining("\n"));
+        }
         assertThat(process.waitFor(60, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
 
         assertThat(output).contains("RUNNING-RpcSs").doesNotContain("NOT-RUNNING-RpcSs").contains("NOT-RUNNING-none");

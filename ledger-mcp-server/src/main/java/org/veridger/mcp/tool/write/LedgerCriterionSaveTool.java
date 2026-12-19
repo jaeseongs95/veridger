@@ -30,15 +30,15 @@ public class LedgerCriterionSaveTool implements ToolAdapter {
     @McpTool(name = "ledger_criterion_save", description = "tool.ledger_criterion_save", generateOutputSchema = true)
     public WriteOutputs.Saved saveCriterion(
             @McpToolParam(description = "field.project_id", required = false) String project_id,
-            @McpToolParam(description = "param.criterion_save_id", required = true) String id,
+            @McpToolParam(description = "param.criterion_save_id") String id,
             @McpToolParam(description = "field.milestone", required = false) String milestone,
             @McpToolParam(description = "field.milestone_id", required = false) String milestone_id,
             @McpToolParam(description = "field.goal_label", required = false) String goal_label,
             @McpToolParam(description = "field.code", required = false) String code,
             @McpToolParam(description = "field.criterion_text", required = false) String criterion_text,
             @McpToolParam(description = "param.save_expected_version", required = false) Long expected_version,
-            @McpToolParam(description = "param.reason", required = true) String reason,
-            @McpToolParam(description = "param.operation_key", required = true) String operationKey,
+            @McpToolParam(description = "param.reason") String reason,
+            @McpToolParam(description = "param.operation_key") String operationKey,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return WriteOutputs.saved(save.save(_hostAttestation,
                 new SaveCommand(operationKey, HistoryEntity.CRITERION.token(), id, expected_version,

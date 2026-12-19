@@ -2,7 +2,6 @@
 
 package org.veridger.cli.mcp;
 
-import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -26,6 +25,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.UnaryOperator;
+import org.jspecify.annotations.NonNull;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.veridger.cli.TemporaryFile;
@@ -274,8 +274,11 @@ public final class OAuthTokenCache {
                 throw new IOException("OAuth cache record size is invalid");
             }
             ByteBuffer buffer = ByteBuffer.allocate((int) size);
-            while (buffer.hasRemaining() && channel.read(buffer) >= 0) {
+            while (buffer.hasRemaining()) {
                 // Read until EOF or the exact size checked above.
+                if (channel.read(buffer) < 0) {
+                    break;
+                }
             }
             if (buffer.hasRemaining()) {
                 throw new IOException("OAuth cache record ended unexpectedly");
@@ -298,8 +301,9 @@ public final class OAuthTokenCache {
             try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.WRITE,
                     LinkOption.NOFOLLOW_LINKS)) {
                 ByteBuffer buffer = ByteBuffer.wrap(contents);
-                while (buffer.hasRemaining()) {
-                    channel.write(buffer);
+                long unwritten = buffer.remaining();
+                while (unwritten > 0) {
+                    unwritten -= channel.write(buffer);
                 }
                 channel.force(true);
             }
@@ -343,49 +347,16 @@ public final class OAuthTokenCache {
         }
     }
 
-    /** A credential record whose implicit Java representation never contains secrets. */
-    static final class Entry {
-
-        private final String resource;
-        private final String requestedResource;
-        private final String issuer;
-        private final String clientId;
-        private final String redirectUri;
-        private final String tokenEndpoint;
-        private final String accessToken;
-        private final String refreshToken;
-        private final Long expiresAtEpochMillis;
-
-        @JsonCreator
-        Entry(@JsonProperty("requested_resource") String requestedResource, @JsonProperty("resource") String resource,
-                @JsonProperty("issuer") String issuer,
-                @JsonProperty("client_id") String clientId, @JsonProperty("redirect_uri") String redirectUri,
-                @JsonProperty("token_endpoint") String tokenEndpoint, @JsonProperty("access_token") String accessToken,
-                @JsonProperty("refresh_token") String refreshToken,
-                @JsonProperty("expires_at_epoch_millis") Long expiresAtEpochMillis) {
-            this.requestedResource = requestedResource;
-            this.resource = resource;
-            this.issuer = issuer;
-            this.clientId = clientId;
-            this.redirectUri = redirectUri;
-            this.tokenEndpoint = tokenEndpoint;
-            this.accessToken = accessToken;
-            this.refreshToken = refreshToken;
-            this.expiresAtEpochMillis = expiresAtEpochMillis;
-        }
-
-        @JsonProperty("requested_resource") public String requestedResource() { return requestedResource; }
-        @JsonProperty("resource") public String resource() { return resource; }
-        @JsonProperty("issuer") public String issuer() { return issuer; }
-        @JsonProperty("client_id") public String clientId() { return clientId; }
-        @JsonProperty("redirect_uri") public String redirectUri() { return redirectUri; }
-        @JsonProperty("token_endpoint") public String tokenEndpoint() { return tokenEndpoint; }
-        @JsonProperty("access_token") public String accessToken() { return accessToken; }
-        @JsonProperty("refresh_token") public String refreshToken() { return refreshToken; }
-        @JsonProperty("expires_at_epoch_millis") public Long expiresAtEpochMillis() { return expiresAtEpochMillis; }
+    /** A credential record; its text form names no value, so no secret ends up in a log or a failure. */
+    record Entry(@JsonProperty("requested_resource") String requestedResource, @JsonProperty("resource") String resource,
+            @JsonProperty("issuer") String issuer,
+            @JsonProperty("client_id") String clientId, @JsonProperty("redirect_uri") String redirectUri,
+            @JsonProperty("token_endpoint") String tokenEndpoint, @JsonProperty("access_token") String accessToken,
+            @JsonProperty("refresh_token") String refreshToken,
+            @JsonProperty("expires_at_epoch_millis") Long expiresAtEpochMillis) {
 
         @Override
-        public String toString() {
+        public @NonNull String toString() {
             return "OAuthTokenCache.Entry[redacted]";
         }
     }

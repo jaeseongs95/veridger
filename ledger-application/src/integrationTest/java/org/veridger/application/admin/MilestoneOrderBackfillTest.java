@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.MilestoneOrderBackfill.Numbered;
@@ -113,7 +114,7 @@ class MilestoneOrderBackfillTest {
     @Test
     @DisplayName("MSO-05: a run that stops part way leaves the projects it numbered numbered and the others as they were; the next run numbers only those, and a run after it changes nothing")
     void aRunThatStoppedIsCompletedByTheNextAndASecondRunChangesNothing(Scenario s) {
-        List<String> projects = List.of(s.otherProject(), s.otherProject()).stream().sorted().toList();
+        List<String> projects = Stream.of(s.otherProject(), s.otherProject()).sorted().toList();
         String first = projects.get(0);
         String second = projects.get(1);
         // milestone ids are unique across projects
@@ -127,28 +128,7 @@ class MilestoneOrderBackfillTest {
         milestone(s, second, n1, "z", -1);
         milestone(s, second, n2, "y", -2);
         milestone(s, second, n3, "x", 5);
-        // each project is numbered by the transactional service; the second one fails as a database failure would
-        MilestoneOrderNumbering real = s.bean(MilestoneOrderNumbering.class);
-        MilestoneOrderNumbering failing = new MilestoneOrderNumbering(null, null, null, null) {
-            @Override
-            public List<String> projectsToNumber() {
-                return real.projectsToNumber();
-            }
-
-            @Override
-            public Map<String, Instant> createdByReceipts() {
-                return real.createdByReceipts();
-            }
-
-            @Override
-            public Numbered number(String project, Map<String, Instant> createdByReceipts) {
-                if (project.equals(second)) {
-                    throw new IllegalStateException("stopped at the second project");
-                }
-                return real.number(project, createdByReceipts);
-            }
-        };
-        MilestoneOrderBackfill stopping = new MilestoneOrderBackfill(failing);
+        MilestoneOrderBackfill stopping = stoppingAt(s, second);
 
         assertThat(catchThrowable(stopping::backfill)).hasMessage("stopped at the second project");
         assertThat(orders(s, first)).containsExactly(Map.entry(m2, 1L), Map.entry(m1, 2L));
@@ -163,5 +143,33 @@ class MilestoneOrderBackfillTest {
         assertThat(backfill.backfill()).extracting(Numbered::projectId).doesNotContain(first, second);
         assertThat(orders(s, first)).containsExactly(Map.entry(m2, 1L), Map.entry(m1, 2L));
         assertThat(orders(s, second)).containsExactly(Map.entry(n3, 1L), Map.entry(n2, 2L), Map.entry(n1, 3L));
+    }
+
+    /**
+     * A backfill whose projects are numbered by the transactional service, except {@code stopAt}: numbering it fails as a
+     * database failure would.
+     */
+    private static MilestoneOrderBackfill stoppingAt(Scenario s, String stopAt) {
+        MilestoneOrderNumbering real = s.bean(MilestoneOrderNumbering.class);
+        MilestoneOrderNumbering failing = new MilestoneOrderNumbering(null, null, null, null) {
+            @Override
+            public List<String> projectsToNumber() {
+                return real.projectsToNumber();
+            }
+
+            @Override
+            public Map<String, Instant> createdByReceipts() {
+                return real.createdByReceipts();
+            }
+
+            @Override
+            public Numbered number(String project, Map<String, Instant> createdByReceipts) {
+                if (project.equals(stopAt)) {
+                    throw new IllegalStateException("stopped at the second project");
+                }
+                return real.number(project, createdByReceipts);
+            }
+        };
+        return new MilestoneOrderBackfill(failing);
     }
 }

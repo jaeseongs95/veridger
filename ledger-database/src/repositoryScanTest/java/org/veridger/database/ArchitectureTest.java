@@ -16,6 +16,7 @@ import com.tngtech.archunit.lang.ArchCondition;
 import com.tngtech.archunit.lang.ArchRule;
 import com.tngtech.archunit.lang.ConditionEvents;
 import com.tngtech.archunit.lang.SimpleConditionEvent;
+import java.lang.reflect.Method;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
@@ -178,7 +179,7 @@ class ArchitectureTest {
     @Test
     @DisplayName("ARC-011: the history repository can insert and read, nothing else")
     void historyIsInsertAndReadOnly() {
-        assertThat(Stream.of(HistoryRepository.class.getMethods()).map(m -> m.getName()).collect(
+        assertThat(Stream.of(HistoryRepository.class.getMethods()).map(Method::getName).collect(
                 java.util.stream.Collectors.toSet())).containsExactlyInAnyOrder("insert", "findById", "findByIdIn",
                 "findByEntityAndEntityIdOrderById", "findByOperationKeyOrderById");
         assertThat(HistoryRepository.class.getInterfaces()).extracting(Class::getSimpleName)
@@ -190,7 +191,7 @@ class ArchitectureTest {
             + "names the operation key only, while the primary key of the table is the pair, so no save, findById or deleteById by one key)")
     void receiptsAreInsertAndReadByTheAuthorAndKeyOnly() {
         Class<?> receipts = org.veridger.database.repository.ReceiptRepository.class;
-        assertThat(Stream.of(receipts.getMethods()).map(m -> m.getName()).collect(java.util.stream.Collectors.toSet()))
+        assertThat(Stream.of(receipts.getMethods()).map(Method::getName).collect(java.util.stream.Collectors.toSet()))
                 .containsExactlyInAnyOrder("insert", "findByAuthorIdAndOperationKey");
         assertThat(receipts.getInterfaces()).extracting(Class::getSimpleName)
                 .containsExactlyInAnyOrder("Repository", "Insertable");

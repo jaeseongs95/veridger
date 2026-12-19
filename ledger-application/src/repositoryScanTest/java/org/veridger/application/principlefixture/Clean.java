@@ -11,7 +11,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.transaction.annotation.Transactional;
 
 /** ARC-PRN-07: the clean counterparts of {@link Planted}; no rule finds anything here. */
-public final class Clean {
+public class Clean {
 
     /** A {@code @Bean} method of a type that is not ours (not a {@code @Configuration}: see {@link Planted.Wiring}). */
     public static class Wiring {

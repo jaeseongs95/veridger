@@ -136,7 +136,7 @@ public class ChoiceLists {
 
     /** The milestones of the project as a filter; {@code selected} is the milestone asked for, if any. */
     public MilestoneFilter milestoneFilter(String project, String selected) {
-        List<String> names = project != null && !project.isBlank() ? milestoneNames(project) : List.<String>of();
+        List<String> names = project != null && !project.isBlank() ? milestoneNames(project) : List.of();
         return new MilestoneFilter(names, selected == null || selected.isBlank() || names.contains(selected));
     }
 

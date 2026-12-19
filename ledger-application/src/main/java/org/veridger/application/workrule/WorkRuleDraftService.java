@@ -567,9 +567,6 @@ public class WorkRuleDraftService {
         if (upper.contains("MUST") || text.contains("반드시")) {
             return WorkRuleLevel.MUST;
         }
-        if (upper.contains("SHOULD") || text.contains("권장")) {
-            return WorkRuleLevel.SHOULD;
-        }
         return WorkRuleLevel.SHOULD;
     }
 }

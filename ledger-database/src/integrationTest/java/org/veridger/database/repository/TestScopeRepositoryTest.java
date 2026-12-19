@@ -30,7 +30,6 @@ class TestScopeRepositoryTest {
 
     private static final Instant T0 = Instant.parse("2026-12-10T09:00:00.123456Z");
 
-    private LedgerTestContext ctx;
     private TestScopeRepository scopes;
     private JdbcClient jdbc;
     private String project;
@@ -41,10 +40,9 @@ class TestScopeRepositoryTest {
 
     @BeforeEach
     void setUp(LedgerTestContext context) {
-        ctx = context;
-        scopes = ctx.bean(TestScopeRepository.class);
-        jdbc = ctx.bean(JdbcClient.class);
-        Project created = new Seed(ctx).project();
+        scopes = context.bean(TestScopeRepository.class);
+        jdbc = context.bean(JdbcClient.class);
+        Project created = new Seed(context).project();
         project = created.id().value();
         code = created.code().value();
         milestone = milestone("1.0", 1);
@@ -143,7 +141,7 @@ class TestScopeRepositoryTest {
         List<String> ids = cases(2);
         String later = milestone("2.0", 2);
         scopes.replaceMembers(issue, project, milestone, ids);
-        scopes.replaceMembers(task, project, later, List.of(ids.get(0)));
+        scopes.replaceMembers(task, project, later, List.of(ids.getFirst()));
 
         assertThat(scopes.ownersOfCase(project, ids.get(0), 10)).containsExactly(issue, task);
         assertThat(scopes.ownersOfCase(project, ids.get(0), 1)).containsExactly(issue);

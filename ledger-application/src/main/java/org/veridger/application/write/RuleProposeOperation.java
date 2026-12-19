@@ -179,23 +179,17 @@ public class RuleProposeOperation extends WriteOperation<RuleProposeCommand, Rul
                 }
                 if (c.adrRef() == null) {
                     adrRef = latest.adrRef();
-                } else if (c.adrRef().isBlank()) {
-                    adrRef = null;
-                } else {
+                } else if (!c.adrRef().isBlank()) { // a blank value clears it: adrRef stays null
                     adrRef = draftService.validateAdrRef(set.setCode(), c.adrRef());
                 }
                 if (c.sourceQuote() == null) {
                     sourceQuote = latest.sourceQuote();
-                } else if (c.sourceQuote().isBlank()) {
-                    sourceQuote = null;
-                } else {
+                } else if (!c.sourceQuote().isBlank()) { // a blank value clears it: sourceQuote stays null
                     sourceQuote = WorkRuleText.optionalSourceQuote(c.sourceQuote());
                 }
                 if (c.overridesRuleId() == null) {
                     overridesRuleId = latest.overridesRuleId();
-                } else if (c.overridesRuleId().isBlank()) {
-                    overridesRuleId = null;
-                } else {
+                } else if (!c.overridesRuleId().isBlank()) { // a blank value clears it: overridesRuleId stays null
                     overridesRuleId = WorkRuleId.of(c.overridesRuleId()).value();
                     if (Objects.equals(overridesRuleId, targetRuleId) || read.findRule(overridesRuleId).isEmpty()) {
                         throw ValidationException.invalid("overrides_rule_id",

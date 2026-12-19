@@ -11,7 +11,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.springframework.stereotype.Service;
@@ -167,7 +166,7 @@ public class OidcTrustService {
 
     @Transactional(readOnly = true)
     public List<OidcTrustPolicy> listAll(int limit) {
-        return trusts.listAll(Math.max(1, Math.min(limit, 500))).stream().map(this::toModel).toList();
+        return trusts.listAll(Math.clamp(limit, 1, 500)).stream().map(this::toModel).toList();
     }
 
     @Transactional(readOnly = true)

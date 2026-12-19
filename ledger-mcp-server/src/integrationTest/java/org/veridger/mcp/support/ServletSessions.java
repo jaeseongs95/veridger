@@ -2,6 +2,7 @@
 
 package org.veridger.mcp.support;
 
+import java.util.Objects;
 import org.apache.catalina.Container;
 import org.apache.catalina.Context;
 import org.springframework.boot.tomcat.TomcatWebServer;
@@ -20,7 +21,8 @@ public final class ServletSessions {
 
     /** The number of HTTP sessions that the server of this context has made since it started. */
     public static long created(ApplicationContext context) {
-        TomcatWebServer server = (TomcatWebServer) ((WebServerApplicationContext) context).getWebServer();
+        TomcatWebServer server = (TomcatWebServer) Objects.requireNonNull(
+                ((WebServerApplicationContext) context).getWebServer(), "the context runs no web server");
         long created = 0;
         for (Container child : server.getTomcat().getHost().findChildren()) {
             created += ((Context) child).getManager().getSessionCounter();

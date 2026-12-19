@@ -80,8 +80,11 @@ class ReleasePublishWorkflowTest {
         assertThat(sign).contains("          umask 077\n", "key=\"$RUNNER_TEMP/release-signing-key\"",
                 "trap 'rm -f -- \"$key\"' EXIT", "printf '%s\\n' \"$RELEASE_SIGNING_SSH_KEY\" > \"$key\"",
                 "ssh-keygen -Y sign -f \"$key\" -n veridger-release \"$dist/SHA256SUMS\"",
-                "      - name: Remove the signing key from the runner\n        if: always()\n"
-                        + "        run: rm -f -- \"$RUNNER_TEMP/release-signing-key\"\n");
+                """
+                              - name: Remove the signing key from the runner
+                                if: always()
+                                run: rm -f -- "$RUNNER_TEMP/release-signing-key"
+                        """);
 
         int recompute = index(sign, "cmp \"$RUNNER_TEMP/SHA256SUMS.expected\" \"$dist/SHA256SUMS\"");
         int signIndex = index(sign, "ssh-keygen -Y sign");

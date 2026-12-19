@@ -208,7 +208,7 @@ class FreeTextIdsTest {
         assertThat(s.changes(edited.historyId()).entries()).containsExactly(Map.entry("purpose",
                 new Change("purpose of t", null)));
         assertThat(s.before(edited.historyId(), Snapshot.TaskRow.class).purpose()).isEqualTo("purpose of t");
-        Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("task", task.id(), 2,
+        Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("task", task.id(), 2,
                 Map.of("purpose", ""))), TransitionCode.NOTHING_CHANGES);
         assertThat(s.bean(DetailService.class).task(task.id()).purpose()).isEmpty();
     }

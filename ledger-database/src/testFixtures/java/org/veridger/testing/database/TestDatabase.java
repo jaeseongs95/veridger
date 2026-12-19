@@ -91,8 +91,11 @@ public final class TestDatabase {
 
     // ---- pools --------------------------------------------------------------------------------------------------
 
-    /** The shared pool of the owner account; sessions run in UTC. Do not close it. */
-    public HikariDataSource pool() {
+    /**
+     * The shared pool of the owner account; sessions run in UTC. The pool belongs to this database, which closes it when the
+     * test JVM ends: it is handed out as a plain {@link DataSource}, with nothing to close.
+     */
+    public DataSource pool() {
         synchronized (lock) {
             requireOpen();
             if (pool == null) {
@@ -117,12 +120,13 @@ public final class TestDatabase {
     }
 
     /**
-     * The shared pool of the application account (the least-privilege login). Do not close it.
+     * The shared pool of the application account (the least-privilege login). Like {@link #pool()} it belongs to this
+     * database and is handed out as a plain {@link DataSource}.
      *
      * @throws IllegalStateException naming {@code ledger.test.app-user} when that account cannot log in; the owner
      *         account is never used instead
      */
-    public HikariDataSource appPool() {
+    public DataSource appPool() {
         synchronized (lock) {
             requireOpen();
             if (appPool == null) {

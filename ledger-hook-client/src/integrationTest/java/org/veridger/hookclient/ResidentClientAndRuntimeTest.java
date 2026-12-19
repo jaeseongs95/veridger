@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -33,12 +34,13 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class ResidentClientAndRuntimeTest {
 
-    private HttpServer server;
+    private @Nullable HttpServer server;
 
     @AfterEach
     void tearDown() {
-        if (server != null) {
-            server.stop(0);
+        HttpServer running = server;
+        if (running != null) {
+            running.stop(0);
             server = null;
         }
     }
@@ -81,8 +83,9 @@ class ResidentClientAndRuntimeTest {
         AtomicBoolean stopped = new AtomicBoolean(false);
         CountDownLatch answerLate = new CountDownLatch(1);
 
-        server = HttpServer.create(new InetSocketAddress(InetAddress.getByAddress(new byte[] { 127, 0, 0, 1 }), 0), 0);
-        server.createContext("/call", exchange -> {
+        HttpServer http = HttpServer.create(new InetSocketAddress(InetAddress.getByAddress(new byte[] { 127, 0, 0, 1 }), 0), 0);
+        server = http;
+        http.createContext("/call", exchange -> {
             try (exchange) {
                 String auth = exchange.getRequestHeaders().getFirst("Authorization");
                 if (!expectedAuth.equals(auth)) {
@@ -123,15 +126,15 @@ class ResidentClientAndRuntimeTest {
                 }
             }
         });
-        server.createContext("/stop", exchange -> {
+        http.createContext("/stop", exchange -> {
             try (exchange) {
                 stopped.set(true);
                 exchange.sendResponseHeaders(200, -1);
             }
         });
-        server.start();
+        http.start();
 
-        int port = server.getAddress().getPort();
+        int port = http.getAddress().getPort();
         ResidentAddress okAddress = new ResidentAddress(port, 1L, 2L, "b1", secret);
         ResidentClient client = new ResidentClient(wire, HookClient.ANSWER_TIMEOUT_MILLIS);
 
@@ -179,8 +182,9 @@ class ResidentClientAndRuntimeTest {
         Wire wire = new Wire();
         String secret = ResidentAddress.newSecret();
         AtomicBoolean stopped = new AtomicBoolean(false);
-        server = HttpServer.create(new InetSocketAddress(InetAddress.getByAddress(new byte[] { 127, 0, 0, 1 }), 0), 0);
-        server.createContext("/call", exchange -> {
+        HttpServer http = HttpServer.create(new InetSocketAddress(InetAddress.getByAddress(new byte[] { 127, 0, 0, 1 }), 0), 0);
+        server = http;
+        http.createContext("/call", exchange -> {
             try (exchange) {
                 wire.decodeCall(exchange.getRequestBody());
                 byte[] body = wire.encode(new HookAnswer(0, "ok-out".getBytes(StandardCharsets.UTF_8),
@@ -191,13 +195,13 @@ class ResidentClientAndRuntimeTest {
                 }
             }
         });
-        server.createContext("/stop", exchange -> {
+        http.createContext("/stop", exchange -> {
             try (exchange) {
                 stopped.set(true);
                 exchange.sendResponseHeaders(200, -1);
             }
         });
-        server.start();
+        http.start();
 
         Path stateDir = dir.resolve("state");
         OwnerOnlyFiles files = OwnerOnlyFiles.forFolder(stateDir,
@@ -206,7 +210,7 @@ class ResidentClientAndRuntimeTest {
         AddressFile addressFile = new AddressFile(stateDir.resolve("resident.address"));
         ResidentProcess processes = new ResidentProcess();
         long pid = ProcessHandle.current().pid();
-        addressFile.write(new ResidentAddress(server.getAddress().getPort(), pid, processes.startOfCurrent(), "build-1", secret),
+        addressFile.write(new ResidentAddress(http.getAddress().getPort(), pid, processes.startOfCurrent(), "build-1", secret),
                 files);
 
         ResidentFinder finder = new ResidentFinder(addressFile, processes);

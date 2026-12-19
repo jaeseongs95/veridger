@@ -454,7 +454,6 @@ class AdminServicesBranchTest {
         when(choiceLists.project("p1")).thenReturn(new ChoiceLists.ProjectChoice(List.of(), "p1"));
         MilestoneScreens msScreens = new MilestoneScreens(choiceLists, service,
                 mock(ProjectAttributeService.class),
-                mock(org.veridger.database.repository.TestRunRepository.class),
                 mock(org.veridger.application.tests.TestStandings.class));
         java.util.List<String> recoveredTabs = new java.util.ArrayList<>();
         FailurePage<PageModel> captureTab = supplier -> recoveredTabs.add((String) supplier.get().attributes().get("statusTab"));

@@ -35,7 +35,7 @@ class SearchCursorRestartTest {
     }
 
     /** The second JVM: prints the cursor of the first page of the search that the test asks for. */
-    public static void main(String[] args) {
+    static void main(String[] args) {
         System.out.println(new Cursors().encode(PageCursor.Kind.SEARCH, filter(), "2026-11-05T00:00:00Z|issue", "X-I-0001"));
     }
 

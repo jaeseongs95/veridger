@@ -17,7 +17,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  * ARC-PRN-07: classes that break the architecture rules of the development principles on purpose, so that a test can show that
  * each rule finds them. Nothing in the product uses this package, and the rules of the modules look at production classes only.
  */
-public final class Planted {
+public class Planted {
 
     /**
      * A class with a {@code @Bean} method of a type of ours. It is not annotated {@code @Configuration}, so that the component

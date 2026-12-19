@@ -11,8 +11,10 @@ import java.sql.Statement;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -94,8 +96,8 @@ class Retire1xCommandTest {
         return matcher.group(1);
     }
 
-    private long countOf(List<Map<String, Object>> rows) {
-        return ((Number) rows.getFirst().get("n")).longValue();
+    private long countOf(List<Map<String, @Nullable Object>> rows) {
+        return ((Number) Objects.requireNonNull(rows.getFirst().get("n"), "COUNT(*) is never null")).longValue();
     }
 
     /** Nothing was dropped: the schema, its tables, the view, the three functions and the trigger are there.
@@ -300,7 +302,8 @@ class Retire1xCommandTest {
     @DisplayName("RET-015 a role of the setting that is the running account stays: the list shows SKIPPED ROLE <account> RUNNING_ACCOUNT, no ROLE line, and after the confirmed run the account still exists")
     void keepsTheRunningAccount(Tool tool) {
         imported(tool);
-        String account = (String) legacy.rows("SELECT CURRENT_USER AS account").getFirst().get("account");
+        String account = (String) Objects.requireNonNull(
+                legacy.rows("SELECT CURRENT_USER AS account").getFirst().get("account"), "CURRENT_USER is never null");
         RecordingOutput listed = new RecordingOutput();
 
         Outcome outcome = runAs(tool, legacy.admin(), account, listed, "retire-1x");

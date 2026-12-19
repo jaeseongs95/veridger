@@ -49,6 +49,7 @@ import org.veridger.application.read.CatalogService.ProjectView;
 import org.veridger.application.read.DateRange;
 import org.veridger.application.read.DetailService;
 import org.veridger.application.read.HistoryService.HistoryView;
+import org.veridger.application.read.ListService.CriterionItem;
 import org.veridger.application.read.ListService.IssueItem;
 import org.veridger.application.read.ListService.MilestoneRollup;
 import org.veridger.application.read.ListService.SpecItem;
@@ -198,11 +199,12 @@ class ConsoleScreensTest {
         String unique = Long.toString(System.nanoTime());
         String inactiveId = "aaa-inactive-" + unique;
         String activeId = "zzz-active-" + unique;
+        String codeSuffix = unique.substring(Math.max(0, unique.length() - 6));
         var inactiveProj = projectService.add(
-                new ProjectCommand(inactiveId, "AAAA" + unique.substring(Math.max(0, unique.length() - 6)), "Inactive"),
+                new ProjectCommand(inactiveId, "AAAA" + codeSuffix, "Inactive"),
                 TestOwners.OWNER);
         projectService.add(
-                new ProjectCommand(activeId, "ZZZZ" + unique.substring(Math.max(0, unique.length() - 6)), "Active"),
+                new ProjectCommand(activeId, "ZZZZ" + codeSuffix, "Active"),
                 TestOwners.OWNER);
         projectService.setActive(new org.veridger.application.admin.ProjectService.ActiveCommand(
                 inactiveId, false, inactiveProj.version()), TestOwners.OWNER);
@@ -330,7 +332,7 @@ class ConsoleScreensTest {
         assertThat(tasks.page().items()).extracting(TaskItem::id).contains(task.id());
         assertThat(tasks.data()).containsKeys("milestoneOptions", "milestoneListed").doesNotContainKey("itemMilestones");
         assertThat(tasks.sessions()).isNotNull();
-        assertThat(known.page().items()).extracting(item -> item.id()).contains(criterion.id());
+        assertThat(known.page().items()).extracting(CriterionItem::id).contains(criterion.id());
         assertThat(known.data()).containsKeys("rollups", "linkCounts", "milestoneOptions", "milestoneListed")
                 .containsEntry("customMilestone", false);
         Map<?, ?> linkCounts = (Map<?, ?>) known.data().get("linkCounts");
@@ -389,7 +391,7 @@ class ConsoleScreensTest {
         var archived = screens.criteria(new CriterionRequest(s.projectId(), null, "OLD", 50, null, false), NO_DATES);
         var unnamed = screens.criteria(new CriterionRequest(s.projectId(), null, null, 50, null, false), NO_DATES);
 
-        assertThat(archived.page().items()).extracting(item -> item.id()).containsExactly(criterion.id());
+        assertThat(archived.page().items()).extracting(CriterionItem::id).containsExactly(criterion.id());
         assertThat((List<?>) archived.data().get("rollups")).singleElement()
                 .isInstanceOfSatisfying(MilestoneRollup.class, rollup -> {
                     assertThat(rollup.milestone()).isEqualTo("OLD");

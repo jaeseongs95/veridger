@@ -134,8 +134,9 @@ public class AttachmentKeySetup {
             byte[] encoded = content.getBytes(StandardCharsets.UTF_8);
             try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
                 ByteBuffer buffer = ByteBuffer.wrap(encoded);
-                while (buffer.hasRemaining()) {
-                    channel.write(buffer);
+                long unwritten = buffer.remaining();
+                while (unwritten > 0) {
+                    unwritten -= channel.write(buffer);
                 }
                 channel.force(true);
             }
@@ -171,8 +172,11 @@ public class AttachmentKeySetup {
                 throw new IOException("Refused oversized local settings file");
             }
             ByteBuffer buffer = ByteBuffer.allocate((int) size);
-            while (buffer.hasRemaining() && channel.read(buffer) >= 0) {
+            while (buffer.hasRemaining()) {
                 // Read until EOF or the validated size.
+                if (channel.read(buffer) < 0) {
+                    break;
+                }
             }
             buffer.flip();
             return StandardCharsets.UTF_8.decode(buffer).toString();

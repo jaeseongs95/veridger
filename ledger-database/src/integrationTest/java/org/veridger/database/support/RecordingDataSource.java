@@ -11,6 +11,7 @@ import java.sql.Statement;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import javax.sql.DataSource;
+import org.jspecify.annotations.NullMarked;
 import org.springframework.jdbc.datasource.DelegatingDataSource;
 
 /** A DataSource that records every SQL text and every parameter binding that passes through it (test spy). */
@@ -40,11 +41,13 @@ public final class RecordingDataSource extends DelegatingDataSource {
         bindings.clear();
     }
 
+    @NullMarked
     @Override
     public Connection getConnection() throws SQLException {
         return wrap(super.getConnection());
     }
 
+    @NullMarked
     @Override
     public Connection getConnection(String username, String password) throws SQLException {
         return wrap(super.getConnection(username, password));

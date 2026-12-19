@@ -426,11 +426,11 @@ class UpdateClientServiceQueueAndChecksumTest {
     @Test
     @DisplayName("File update queue handles empty or malformed state files, directory collisions, and full atomic staging")
     void fileUpdateQueueEdgeCasesAndAtomicStaging(@TempDir Path dir) throws IOException {
-        // Update directory is a regular file -> IDLE on read, IOException on create/stage
+        // Update directory is a regular file -> UNKNOWN on read, IOException on create/stage
         Path regularFileAsDir = dir.resolve("not-a-dir");
         Files.writeString(regularFileAsDir, "file", StandardCharsets.UTF_8);
         FileUpdateQueue fileDirQueue = new FileUpdateQueue(props(true, "https://api.github.com", regularFileAsDir, "4.3.0", null));
-        assertThat(fileDirQueue.readStatus().state()).isEqualTo(UpdateStatus.State.IDLE);
+        assertThat(fileDirQueue.readStatus().state()).isEqualTo(UpdateStatus.State.UNKNOWN);
         assertThatThrownBy(fileDirQueue::createVerificationDirectory).isInstanceOf(IOException.class);
         ReleaseInfo release = new ReleaseInfo("v4.3.1", new SemVer(4, 3, 1), "", List.of(), 12);
         assertThatThrownBy(() -> fileDirQueue.stageAndRequest(release, Map.of(), Map.of(), "", "owner", FIXED_NOW))
@@ -442,10 +442,10 @@ class UpdateClientServiceQueueAndChecksumTest {
 
         Path statusFile = updateDir.resolve("status.properties");
         Files.write(statusFile, new byte[0]);
-        assertThat(queue.readStatus().state()).isEqualTo(UpdateStatus.State.IDLE);
+        assertThat(queue.readStatus().state()).isEqualTo(UpdateStatus.State.UNKNOWN);
 
         Files.write(statusFile, new byte[] { (byte) 0xFF, (byte) 0xFE, (byte) 0xC0 });
-        assertThat(queue.readStatus().state()).isEqualTo(UpdateStatus.State.IDLE);
+        assertThat(queue.readStatus().state()).isEqualTo(UpdateStatus.State.UNKNOWN);
 
         String header = "state=RECOVERY_REQUIRED\ntargetVersion=4.3.1\ndetail=";
         Files.writeString(statusFile, header + "x".repeat(65_536 - header.length()));
@@ -455,7 +455,7 @@ class UpdateClientServiceQueueAndChecksumTest {
 
         Files.delete(statusFile);
         Files.createDirectory(statusFile);
-        assertThat(queue.readStatus().state()).isEqualTo(UpdateStatus.State.IDLE);
+        assertThat(queue.readStatus().state()).isEqualTo(UpdateStatus.State.UNKNOWN);
         Files.delete(statusFile);
 
         // Request file with BOM returns PENDING with targetVersion and requestedAt
@@ -489,6 +489,64 @@ class UpdateClientServiceQueueAndChecksumTest {
         assertThat(written.getProperty("tagName")).isEqualTo("v4.3.1");
         assertThat(written.getProperty("requestedBy")).isEqualTo("passkey:owner");
         assertThat(written.getProperty("sha256.ledger-cli.jar")).isEqualTo("a".repeat(64));
+    }
+
+    @Test
+    @DisplayName("A damaged update state file is UNKNOWN, not an empty PENDING or IDLE, and no update starts from it")
+    void damagedUpdateStateIsUnknownAndRefusesTheUpdate(@TempDir Path dir) throws IOException {
+        Path updateDir = Files.createDirectory(dir.resolve("queue"));
+        FileUpdateQueue queue = new FileUpdateQueue(props(true, "https://api.github.com", updateDir, "4.3.0", null));
+        Path requestFile = updateDir.resolve("request.properties");
+        Path statusFile = updateDir.resolve("status.properties");
+        Map<String, byte[]> damaged = new java.util.LinkedHashMap<>();
+        damaged.put("larger than 64 KiB",
+                ("state=SUCCEEDED\ntargetVersion=4.3.1\ndetail=" + "x".repeat(70_000)).getBytes(StandardCharsets.UTF_8));
+        damaged.put("a malformed escape", "state=SUCCEEDED\ntargetVersion=\\uZZZZ\n".getBytes(StandardCharsets.UTF_8));
+        damaged.put("not UTF-8", new byte[] { 's', 't', 'a', 't', 'e', '=', (byte) 0xFF, (byte) 0xFE, (byte) 0xC0 });
+
+        // a damaged request.properties was an empty PENDING; a damaged status.properties was IDLE
+        for (Map.Entry<String, byte[]> entry : damaged.entrySet()) {
+            Files.write(requestFile, entry.getValue());
+            assertThat(queue.readStatus().state()).as("request.properties %s", entry.getKey())
+                    .isEqualTo(UpdateStatus.State.UNKNOWN);
+            Files.delete(requestFile);
+            Files.write(statusFile, entry.getValue());
+            assertThat(queue.readStatus().state()).as("status.properties %s", entry.getKey())
+                    .isEqualTo(UpdateStatus.State.UNKNOWN);
+            Files.delete(statusFile);
+        }
+        // a request.properties that is not a plain file hid behind the status
+        Files.createDirectory(requestFile);
+        Files.writeString(statusFile, "state=SUCCEEDED\ntargetVersion=4.3.1\n", StandardCharsets.UTF_8);
+        assertThat(queue.readStatus().state()).isEqualTo(UpdateStatus.State.UNKNOWN);
+        Files.delete(requestFile);
+        // a status without a state of this version was IDLE
+        for (String status : List.of("targetVersion=4.3.1\n", "state=\n", "state=REPLACING\n")) {
+            Files.writeString(statusFile, status, StandardCharsets.UTF_8);
+            assertThat(queue.readStatus().state()).as(status).isEqualTo(UpdateStatus.State.UNKNOWN);
+        }
+
+        ReleaseInfo minorRelease = new ReleaseInfo("v4.4.0", new SemVer(4, 4, 0), "", List.of(), 12);
+        UpdateService service = service(props(true, "https://api.github.com", updateDir, "4.3.0", null),
+                new StubReleaseClient(minorRelease, Map.of()), queue);
+        Files.write(statusFile, damaged.get("a malformed escape"));
+        UpdateService.UpdateView view = service.inspect();
+        assertThat(view.availability()).isEqualTo(UpdateService.Availability.UPDATE_AVAILABLE);
+        assertThat(view.queueStatus().state()).isEqualTo(UpdateStatus.State.UNKNOWN);
+        assertThat(view.canApply()).isFalse();
+        UpdateService.StatusSnapshot snapshot = service.statusSnapshot();
+        assertThat(snapshot.state()).isEqualTo("UNKNOWN");
+        assertThat(snapshot.inProgress()).isFalse();
+        assertThat(service.startApplyLatest(OWNER))
+                .isEqualTo(new UpdateService.ApplyResult(false, "updates.queue.UNKNOWN", ""));
+        assertThat(service.applyLatest(OWNER))
+                .isEqualTo(new UpdateService.ApplyResult(false, "updates.queue.UNKNOWN", ""));
+        assertThat(requestFile).doesNotExist();
+        assertThat(updateDir.resolve("staged")).doesNotExist();
+
+        // the same service may update once the state can be read again
+        Files.delete(statusFile);
+        assertThat(service.inspect().canApply()).isTrue();
     }
 
     private static MockClientHttpResponse jsonResponse(String json) {

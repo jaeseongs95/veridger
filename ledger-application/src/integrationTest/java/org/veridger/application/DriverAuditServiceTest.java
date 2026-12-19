@@ -99,7 +99,7 @@ class DriverAuditServiceTest {
         String known = "jar=/drivers/c.jar sha256=cc";
 
         assertThat(first.recordIfMissing(OWNER, driver, known, WHEN)).isTrue();
-        Expect.failure(() -> s.ctx().tx(() -> blind.recordIfMissing(OWNER, driver, known, WHEN)),
+        Expect.fails(() -> s.ctx().tx(() -> blind.recordIfMissing(OWNER, driver, known, WHEN)),
                 ConflictCode.DUPLICATE_KEY);
 
         assertThat(audit(s, driver)).containsExactly(

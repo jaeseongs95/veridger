@@ -78,9 +78,9 @@ class GrantProjectTest {
     void grt13_earlierRefusalsKeepTheirCodes(Scenario s) {
         String author = "claude:grt13";
         GrantService grants = s.bean(GrantService.class);
-        Expect.failure(() -> grants.grant(new GrantCommand(author, "nowhere", List.of("issue"), null, null),
+        Expect.fails(() -> grants.grant(new GrantCommand(author, "nowhere", List.of("issue"), null, null),
                 TestOwners.OWNER), LookupCode.NOT_FOUND);
-        Expect.failure(() -> grants.grant(new GrantCommand(author, s.projectId(), List.of(), null, null),
+        Expect.fails(() -> grants.grant(new GrantCommand(author, s.projectId(), List.of(), null, null),
                 TestOwners.OWNER), ValidationCode.VALIDATION_FAILED);
     }
 
@@ -144,7 +144,7 @@ class GrantProjectTest {
     @Test
     @DisplayName("SVC-GRT-03: a scope without a project is refused")
     void grt03_scopeNeedsAProject(Scenario s) {
-        Expect.failure(() -> s.bean(GrantService.class).revoke(new RevokeCommand("claude:x", null, "issue"), TestOwners.OWNER),
+        Expect.fails(() -> s.bean(GrantService.class).revoke(new RevokeCommand("claude:x", null, "issue"), TestOwners.OWNER),
                 ValidationCode.VALIDATION_FAILED);
     }
 
@@ -252,9 +252,9 @@ class GrantProjectTest {
     @Test
     @DisplayName("SVC-GRT-05: a duplicate id or code")
     void grt05_duplicates(Scenario s) {
-        Expect.failure(() -> s.bean(ProjectService.class).add(new ProjectCommand(s.projectId(), "OTHERCODE", "t"), TestOwners.OWNER),
+        Expect.fails(() -> s.bean(ProjectService.class).add(new ProjectCommand(s.projectId(), "OTHERCODE", "t"), TestOwners.OWNER),
                 ConflictCode.DUPLICATE_KEY);
-        Expect.failure(() -> s.bean(ProjectService.class).add(new ProjectCommand("another-id", s.code(), "t"), TestOwners.OWNER),
+        Expect.fails(() -> s.bean(ProjectService.class).add(new ProjectCommand("another-id", s.code(), "t"), TestOwners.OWNER),
                 ConflictCode.DUPLICATE_KEY);
     }
 
@@ -300,7 +300,7 @@ class GrantProjectTest {
         assertThat(grants.live(author)).hasSize(1);
 
         // Unknown project is NOT_FOUND
-        Expect.failure(() -> grants.syncProjectScopes(
+        Expect.fails(() -> grants.syncProjectScopes(
                 new GrantService.SyncCommand(author, "no-such-project", List.of("issue"), null, null),
                 TestOwners.OWNER), LookupCode.NOT_FOUND);
     }

@@ -81,8 +81,8 @@ class AttestationGateTest {
     @DisplayName("missing attestation is HOST_ATTESTATION_REQUIRED, a malformed author is AUTHOR_ID_FORMAT and a malformed token is ATTESTATION_MALFORMED")
     void missingAndMalformedAttestationsRefused(Scenario s) {
         AttestationVerifier verifier = s.bean(AttestationVerifier.class);
-        Expect.failure(() -> verifier.verify(null, CALL, ""), TrustCode.HOST_ATTESTATION_REQUIRED);
-        Expect.failure(() -> verifier.verify("   ", CALL, ""), TrustCode.HOST_ATTESTATION_REQUIRED);
+        Expect.fails(() -> verifier.verify(null, CALL, ""), TrustCode.HOST_ATTESTATION_REQUIRED);
+        Expect.fails(() -> verifier.verify("   ", CALL, ""), TrustCode.HOST_ATTESTATION_REQUIRED);
         for (String text : List.of("claude", "user:someone", "claude:bad id")) {
             LedgerException failure = Expect.failure(() -> verifier.verify(text, CALL, ""), TrustCode.AUTHOR_ID_FORMAT);
             assertThat(failure.args()).isEmpty();
@@ -111,12 +111,12 @@ class AttestationGateTest {
         fields.put("project_id", "no-such-project");
         SaveCommand unknownProject = new SaveCommand(operationKey, "issue", null, 0L, Fields.of(fields), Scenario.REASON);
 
-        Expect.failure(() -> s.bean(SaveService.class).save(granted, unknownProject), LookupCode.NOT_FOUND);
-        Expect.failure(() -> s.bean(SaveService.class).save(ungranted, create(s, operationKey, "no grant")),
+        Expect.fails(() -> s.bean(SaveService.class).save(granted, unknownProject), LookupCode.NOT_FOUND);
+        Expect.fails(() -> s.bean(SaveService.class).save(ungranted, create(s, operationKey, "no grant")),
                 TrustCode.SESSION_NOT_GRANTED);
 
         TransitionCommand verify = s.move("issue", s.newIssue("to verify").id(), 1, "VERIFIED", Scenario.EVIDENCE);
-        Expect.failure(() -> s.bean(TransitionService.class).transition("garbage", s.withEvidence("garbage", verify)),
+        Expect.fails(() -> s.bean(TransitionService.class).transition("garbage", s.withEvidence("garbage", verify)),
                 TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN);
     }
 
@@ -127,7 +127,7 @@ class AttestationGateTest {
         String operationKey = newOperationKey();
         SaveResult first = s.bean(SaveService.class).save(author, create(s, operationKey, "original"));
         assertThat(s.bean(SaveService.class).save(author, create(s, operationKey, "original"))).isEqualTo(first);
-        Expect.failure(() -> s.bean(SaveService.class).save(author, create(s, operationKey, "different content")),
+        Expect.fails(() -> s.bean(SaveService.class).save(author, create(s, operationKey, "different content")),
                 ConflictCode.OPERATION_CONFLICT);
         assertThat(s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId())).isEqualTo(1);
     }
@@ -137,8 +137,8 @@ class AttestationGateTest {
     void batchChecksOrderAndDerivation(Scenario s) {
         String author = s.actorWith("issue");
         for (List<BatchOpInput> ops : List.of(oneSave(s), List.<BatchOpInput>of())) {
-            Expect.failure(() -> s.bean(BatchService.class).batch(null, "", ops), TrustCode.HOST_ATTESTATION_REQUIRED);
-            Expect.failure(() -> s.bean(BatchService.class).batch("claude", "", ops), TrustCode.AUTHOR_ID_FORMAT);
+            Expect.fails(() -> s.bean(BatchService.class).batch(null, "", ops), TrustCode.HOST_ATTESTATION_REQUIRED);
+            Expect.fails(() -> s.bean(BatchService.class).batch("claude", "", ops), TrustCode.AUTHOR_ID_FORMAT);
         }
         LedgerException emptyOps = Expect.failure(() -> s.bean(BatchService.class).batch(author, "", List.of()),
                 ValidationCode.VALIDATION_FAILED);
@@ -190,7 +190,7 @@ class AttestationGateTest {
         assertThat(whoami.whoami(author, Channel.AUTHOR).grants()).hasSize(1);
         assertThat(whoami.whoami(author, Channel.AUTHOR).author()).isEqualTo(author);
         assertThat(whoami.whoami("claude", Channel.AUTHOR).authorFormatOk()).isFalse();
-        Expect.failure(() -> whoami.whoami(null, Channel.AUTHOR), TrustCode.HOST_ATTESTATION_REQUIRED);
+        Expect.fails(() -> whoami.whoami(null, Channel.AUTHOR), TrustCode.HOST_ATTESTATION_REQUIRED);
 
         String reviewer = s.actorWith("issue");
         SaveResult issue = s.newIssue("to review");
@@ -219,7 +219,7 @@ class AttestationGateTest {
         LedgerException noDigest = Expect.failure(() -> ScopedValue.where(ToolScope.TOOL_NAME, "ledger_batch")
                 .run(() -> batch.batch(token, batchId, ops)), TrustCode.ATTESTATION_BINDING_MISMATCH);
         assertThat(noDigest.details()).containsEntry("field", List.of("arguments")).doesNotContainKey("op_index");
-        Expect.failure(() -> batch.batch(token, batchId, ops), TrustCode.ATTESTATION_BINDING_MISMATCH);
+        Expect.fails(() -> batch.batch(token, batchId, ops), TrustCode.ATTESTATION_BINDING_MISMATCH);
         assertThat(writtenBy(s, author)).isZero();
         assertThat(s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ?", batchId)).isZero();
 

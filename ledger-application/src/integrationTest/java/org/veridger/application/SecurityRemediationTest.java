@@ -77,7 +77,7 @@ class SecurityRemediationTest {
 
         // sourceEditor, sourceDeliverer, sourceAmender, and sourceResolver must all be blocked by SAME_SESSION
         for (String contributor : List.of(sourceEditor, sourceDeliverer, sourceAmender, sourceResolver)) {
-            Expect.failure(() -> review.review(contributor,
+            Expect.fails(() -> review.review(contributor,
                     s.withEvidence(contributor, s.move("issue", root.id(), rootVersion, "VERIFIED", Scenario.EVIDENCE))),
                     TransitionCode.SAME_SESSION);
         }
@@ -94,8 +94,8 @@ class SecurityRemediationTest {
         GrantService grants = s.bean(GrantService.class);
 
         for (String reserved : List.of("user:owner", "user:admin", "USER:owner")) {
-            Expect.failure(() -> verifier.verifyForWrite(reserved, new ToolCall.Named("ledger_issue_save"), ""), TrustCode.AUTHOR_ID_FORMAT);
-            Expect.failure(() -> grants.grant(new GrantCommand(reserved, s.projectId(), List.of("issue"), null, null),
+            Expect.fails(() -> verifier.verifyForWrite(reserved, new ToolCall.Named("ledger_issue_save"), ""), TrustCode.AUTHOR_ID_FORMAT);
+            Expect.fails(() -> grants.grant(new GrantCommand(reserved, s.projectId(), List.of("issue"), null, null),
                     TestOwners.OWNER), TrustCode.AUTHOR_ID_FORMAT);
         }
     }
@@ -114,6 +114,6 @@ class SecurityRemediationTest {
 
         // Once owner's grant is revoked, unsigned uploadStatus must be refused
         s.bean(GrantService.class).revoke(new RevokeCommand(actor, s.projectId(), null), TestOwners.OWNER);
-        Expect.failure(() -> flow.uploadStatus(null, uploadId), TrustCode.SESSION_NOT_GRANTED);
+        Expect.fails(() -> flow.uploadStatus(null, uploadId), TrustCode.SESSION_NOT_GRANTED);
     }
 }

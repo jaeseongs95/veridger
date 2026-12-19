@@ -45,7 +45,7 @@ class AttachmentFlowValidationTest {
         int originalLimit = staging.manifestLimitKiB();
         try {
             staging.setManifestLimitKiB(16);
-            Expect.failure(() -> flow.begin(Scenario.AUTHOR, new Begin(Scenario.uuid(), files, "evidence")),
+            Expect.fails(() -> flow.begin(Scenario.AUTHOR, new Begin(Scenario.uuid(), files, "evidence")),
                     ConflictCode.ARTIFACT_LIMIT);
             assertThat(flow.begin(Scenario.AUTHOR, first).attachmentId()).isEqualTo(begun.attachmentId());
             assertThat(flow.finish(Scenario.AUTHOR, begun.attachmentId()).files()).hasSize(95);
@@ -62,42 +62,42 @@ class AttachmentFlowValidationTest {
         BeginFile validFile = new BeginFile("a.txt", "text/plain", 0L, zeroSha);
 
         // Begin validation: null, blank/long operationKey, empty/oversized file list, unsupported purpose
-        Expect.failure(() -> flow.begin(Scenario.AUTHOR, null), ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> flow.begin(Scenario.AUTHOR, new Begin("", List.of(validFile), "evidence")),
+        Expect.fails(() -> flow.begin(Scenario.AUTHOR, null), ValidationCode.VALIDATION_FAILED);
+        Expect.fails(() -> flow.begin(Scenario.AUTHOR, new Begin("", List.of(validFile), "evidence")),
                 ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> flow.begin(Scenario.AUTHOR, new Begin("x".repeat(129), List.of(validFile), "evidence")),
+        Expect.fails(() -> flow.begin(Scenario.AUTHOR, new Begin("x".repeat(129), List.of(validFile), "evidence")),
                 ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> flow.begin(Scenario.AUTHOR, new Begin(Scenario.uuid(), List.of(), "evidence")),
+        Expect.fails(() -> flow.begin(Scenario.AUTHOR, new Begin(Scenario.uuid(), List.of(), "evidence")),
                 ValidationCode.VALIDATION_FAILED);
         List<BeginFile> tooMany = IntStream.range(0, 512)
                 .mapToObj(i -> new BeginFile("f".repeat(500) + i + ".txt", "text/plain", 0L, zeroSha)).toList();
-        Expect.failure(() -> flow.begin(Scenario.AUTHOR, new Begin(Scenario.uuid(), tooMany, "evidence")),
+        Expect.fails(() -> flow.begin(Scenario.AUTHOR, new Begin(Scenario.uuid(), tooMany, "evidence")),
                 ConflictCode.ARTIFACT_LIMIT);
-        Expect.failure(() -> flow.begin(Scenario.AUTHOR, new Begin(Scenario.uuid(), List.of(validFile), "unsupported")),
+        Expect.fails(() -> flow.begin(Scenario.AUTHOR, new Begin(Scenario.uuid(), List.of(validFile), "unsupported")),
                 ValidationCode.ARTIFACT_UNSUPPORTED_PURPOSE);
 
         // Status XOR validation
-        Expect.failure(() -> flow.status(Scenario.AUTHOR, null, null), ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> flow.status(Scenario.AUTHOR, "u1", "a1"), ValidationCode.VALIDATION_FAILED);
+        Expect.fails(() -> flow.status(Scenario.AUTHOR, null, null), ValidationCode.VALIDATION_FAILED);
+        Expect.fails(() -> flow.status(Scenario.AUTHOR, "u1", "a1"), ValidationCode.VALIDATION_FAILED);
 
         // Read boundary validation
-        Expect.failure(() -> flow.read(Scenario.AUTHOR, "att-1", 0, -1L, 10), ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> flow.read(Scenario.AUTHOR, "att-1", 0, 0L, 0), ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> flow.read(Scenario.AUTHOR, "att-1", 0, 0L, AttachmentProperties.CHUNK_BYTES + 1),
+        Expect.fails(() -> flow.read(Scenario.AUTHOR, "att-1", 0, -1L, 10), ValidationCode.VALIDATION_FAILED);
+        Expect.fails(() -> flow.read(Scenario.AUTHOR, "att-1", 0, 0L, 0), ValidationCode.VALIDATION_FAILED);
+        Expect.fails(() -> flow.read(Scenario.AUTHOR, "att-1", 0, 0L, AttachmentProperties.CHUNK_BYTES + 1),
                 ValidationCode.VALIDATION_FAILED);
 
         // Chunk validation: null, null data, invalid base64, empty bytes, bad sha, mismatched sha
-        Expect.failure(() -> flow.chunk(Scenario.AUTHOR, null), ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> flow.chunk(Scenario.AUTHOR, new Chunk("u1", 0L, null, zeroSha)),
+        Expect.fails(() -> flow.chunk(Scenario.AUTHOR, null), ValidationCode.VALIDATION_FAILED);
+        Expect.fails(() -> flow.chunk(Scenario.AUTHOR, new Chunk("u1", 0L, null, zeroSha)),
                 ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> flow.chunk(Scenario.AUTHOR, new Chunk("u1", 0L, "!!!not-base64!!!", zeroSha)),
+        Expect.fails(() -> flow.chunk(Scenario.AUTHOR, new Chunk("u1", 0L, "!!!not-base64!!!", zeroSha)),
                 ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> flow.chunk(Scenario.AUTHOR, new Chunk("u1", 0L, "", zeroSha)),
+        Expect.fails(() -> flow.chunk(Scenario.AUTHOR, new Chunk("u1", 0L, "", zeroSha)),
                 ValidationCode.VALIDATION_FAILED);
         String helloB64 = Base64.getEncoder().encodeToString("hello".getBytes(StandardCharsets.UTF_8));
-        Expect.failure(() -> flow.chunk(Scenario.AUTHOR, new Chunk("u1", 0L, helloB64, "bad-sha")),
+        Expect.fails(() -> flow.chunk(Scenario.AUTHOR, new Chunk("u1", 0L, helloB64, "bad-sha")),
                 ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> flow.chunk(Scenario.AUTHOR, new Chunk("u1", 0L, helloB64, zeroSha)),
+        Expect.fails(() -> flow.chunk(Scenario.AUTHOR, new Chunk("u1", 0L, helloB64, zeroSha)),
                 ConflictCode.CHUNK_HASH_MISMATCH);
 
         // Status dispatch & idempotent replay vs operation conflicts
@@ -106,28 +106,28 @@ class AttachmentFlowValidationTest {
         assertThat(flow.status(Scenario.AUTHOR, begun.files().getFirst().uploadId(), null)).isNotNull();
         assertThat(flow.begin(Scenario.AUTHOR, new Begin(opKey, List.of(validFile), "evidence")).attachmentId())
                 .isEqualTo(begun.attachmentId());
-        Expect.failure(() -> flow.begin(Scenario.AUTHOR, new Begin(opKey, List.of(validFile, validFile), "evidence")),
+        Expect.fails(() -> flow.begin(Scenario.AUTHOR, new Begin(opKey, List.of(validFile, validFile), "evidence")),
                 ConflictCode.ARTIFACT_OPERATION_CONFLICT);
-        Expect.failure(() -> flow.begin(Scenario.AUTHOR, new Begin(opKey,
+        Expect.fails(() -> flow.begin(Scenario.AUTHOR, new Begin(opKey,
                 List.of(new BeginFile("other.txt", "text/plain", 0L, zeroSha)), "evidence")),
                 ConflictCode.ARTIFACT_OPERATION_CONFLICT);
-        Expect.failure(() -> flow.begin(Scenario.AUTHOR, new Begin(opKey,
+        Expect.fails(() -> flow.begin(Scenario.AUTHOR, new Begin(opKey,
                 List.of(new BeginFile("a.txt", "application/json", 0L, zeroSha)), "evidence")),
                 ConflictCode.ARTIFACT_OPERATION_CONFLICT);
-        Expect.failure(() -> flow.begin(Scenario.AUTHOR, new Begin(opKey,
+        Expect.fails(() -> flow.begin(Scenario.AUTHOR, new Begin(opKey,
                 List.of(new BeginFile("a.txt", "text/plain", 5L, zeroSha)), "evidence")),
                 ConflictCode.ARTIFACT_OPERATION_CONFLICT);
 
         // validateFile: null item, blank name, backslash/control char, bad mediaType, negative size, bad sha256
-        Expect.failure(() -> flow.begin(Scenario.AUTHOR, new Begin(Scenario.uuid(),
+        Expect.fails(() -> flow.begin(Scenario.AUTHOR, new Begin(Scenario.uuid(),
                 Arrays.asList((BeginFile) null), "evidence")), ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> flow.begin(Scenario.AUTHOR, new Begin(Scenario.uuid(),
+        Expect.fails(() -> flow.begin(Scenario.AUTHOR, new Begin(Scenario.uuid(),
                 List.of(new BeginFile("", "not-a-mime", -1L, "not-sha")), "evidence")),
                 ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> flow.begin(Scenario.AUTHOR, new Begin(Scenario.uuid(),
+        Expect.fails(() -> flow.begin(Scenario.AUTHOR, new Begin(Scenario.uuid(),
                 List.of(new BeginFile("bad\\name", "text/plain", 0L, zeroSha)), "evidence")),
                 ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> flow.begin(Scenario.AUTHOR, new Begin(Scenario.uuid(),
+        Expect.fails(() -> flow.begin(Scenario.AUTHOR, new Begin(Scenario.uuid(),
                 List.of(new BeginFile("bad\u0007name", "text/plain", 0L, zeroSha)), "evidence")),
                 ValidationCode.VALIDATION_FAILED);
 
@@ -135,19 +135,19 @@ class AttachmentFlowValidationTest {
         UploadService svc = s.bean(UploadService.class);
         String uid = begun.files().getFirst().uploadId();
         Sha256 helloSha = Sha256.ofBytes("hello".getBytes(StandardCharsets.UTF_8));
-        Expect.failure(() -> svc.planChunk(Scenario.AUTHOR, uid, -1L, 5, helloSha), ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> svc.planChunk(Scenario.AUTHOR, uid, 0L, 0, helloSha), ValidationCode.VALIDATION_FAILED);
-        Expect.failure(() -> svc.planChunk(Scenario.AUTHOR, "not-a-uuid", 0L, 5, helloSha),
+        Expect.fails(() -> svc.planChunk(Scenario.AUTHOR, uid, -1L, 5, helloSha), ValidationCode.VALIDATION_FAILED);
+        Expect.fails(() -> svc.planChunk(Scenario.AUTHOR, uid, 0L, 0, helloSha), ValidationCode.VALIDATION_FAILED);
+        Expect.fails(() -> svc.planChunk(Scenario.AUTHOR, "not-a-uuid", 0L, 5, helloSha),
                 LookupCode.ARTIFACT_NOT_FOUND);
-        Expect.failure(() -> svc.planChunk(Scenario.AUTHOR, uid, 1L, 5, helloSha), ConflictCode.ARTIFACT_CHUNK_CONFLICT);
-        Expect.failure(() -> svc.planChunk(Scenario.AUTHOR, uid, 0L, 5, helloSha), ConflictCode.ARTIFACT_HASH_MISMATCH);
-        Expect.failure(() -> svc.planFinish(Scenario.AUTHOR, "not-a-uuid"), LookupCode.ARTIFACT_NOT_FOUND);
-        Expect.failure(() -> svc.readAttachmentStatus("not-a-uuid"), LookupCode.ARTIFACT_NOT_FOUND);
-        Expect.failure(() -> svc.readFileView("not-a-uuid", 0), LookupCode.ARTIFACT_NOT_FOUND);
-        Expect.failure(() -> svc.readFileView(begun.attachmentId(), -1), LookupCode.ARTIFACT_NOT_FOUND);
-        Expect.failure(() -> svc.resolveDuplicateBegin(Scenario.AUTHOR, null),
+        Expect.fails(() -> svc.planChunk(Scenario.AUTHOR, uid, 1L, 5, helloSha), ConflictCode.ARTIFACT_CHUNK_CONFLICT);
+        Expect.fails(() -> svc.planChunk(Scenario.AUTHOR, uid, 0L, 5, helloSha), ConflictCode.ARTIFACT_HASH_MISMATCH);
+        Expect.fails(() -> svc.planFinish(Scenario.AUTHOR, "not-a-uuid"), LookupCode.ARTIFACT_NOT_FOUND);
+        Expect.fails(() -> svc.readAttachmentStatus("not-a-uuid"), LookupCode.ARTIFACT_NOT_FOUND);
+        Expect.fails(() -> svc.readFileView("not-a-uuid", 0), LookupCode.ARTIFACT_NOT_FOUND);
+        Expect.fails(() -> svc.readFileView(begun.attachmentId(), -1), LookupCode.ARTIFACT_NOT_FOUND);
+        Expect.fails(() -> svc.resolveDuplicateBegin(Scenario.AUTHOR, null),
                 ConflictCode.ARTIFACT_OPERATION_CONFLICT);
-        Expect.failure(() -> svc.resolveDuplicateBegin(Scenario.AUTHOR,
+        Expect.fails(() -> svc.resolveDuplicateBegin(Scenario.AUTHOR,
                 new Begin(Scenario.uuid(), List.of(validFile), "evidence")),
                 ConflictCode.ARTIFACT_OPERATION_CONFLICT);
         assertThat(svc.resolveDuplicateBegin(Scenario.AUTHOR, new Begin(opKey, List.of(validFile), "evidence"))

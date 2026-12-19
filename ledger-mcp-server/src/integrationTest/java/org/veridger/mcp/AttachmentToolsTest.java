@@ -167,11 +167,11 @@ class AttachmentToolsTest {
                 Status.ofAttachment(finished.attachmentId(), author));
         assertThat(statusResult.isError()).isFalse();
         Map<String, Object> envelope = session.mapper().convertValue(statusResult.structuredContent(),
-                new TypeReference<Map<String, Object>>() {
+                new TypeReference<>() {
                 });
         assertThat(envelope.keySet()).containsExactlyInAnyOrder("schemaVersion", "ok", "data");
         Map<String, Object> wire = session.mapper().convertValue(envelope.get("data"),
-                new TypeReference<Map<String, Object>>() {
+                new TypeReference<>() {
                 });
         assertThat(wire.keySet()).containsExactlyInAnyOrder("kind", "attachmentId", "state", "files");
         AttachmentOutputs.Status kept = session.read(statusResult, AttachmentOutputs.Status.class);

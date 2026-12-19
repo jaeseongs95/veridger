@@ -26,7 +26,7 @@ public class LedgerSpecTool implements ToolAdapter {
 
     @McpTool(name = "ledger_spec", description = "tool.ledger_spec", generateOutputSchema = true)
     public ReadOutputs.Spec spec(
-            @McpToolParam(description = "param.spec_id", required = true) String id,
+            @McpToolParam(description = "param.spec_id") String id,
             @McpToolParam(description = "param.host_attestation", required = false) String _hostAttestation) {
         return ReadOutputs.spec(reads.spec(_hostAttestation, id));
     }

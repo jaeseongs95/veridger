@@ -269,17 +269,19 @@ class QueryRepositoriesBoundaryTest {
         HistoryEntry hCaseBothSep = insertHistory(HistoryEntity.ISSUE_RELATION, issue.id().value() + "@x|y",
                 HistoryOp.LINK, null, null, JsonDocument.EMPTY_OBJECT, null, null, null, null, null,
                 T0.plusSeconds(8));
-        HistoryEntry hSpecTaskOwned = insertHistory(HistoryEntity.SPEC_TASK, spec.id().value() + "|" + task.id().value(),
+        String specTask = spec.id().value() + "|" + task.id().value();
+        String criterionTask = criterion.id().value() + "|" + task.id().value();
+        HistoryEntry hSpecTaskOwned = insertHistory(HistoryEntity.SPEC_TASK, specTask,
                 HistoryOp.LINK, null, null, JsonDocument.EMPTY_OBJECT, null, null, null, null, spec.id().value(),
                 T0.plusSeconds(9));
-        HistoryEntry hSpecTaskLegacy = insertHistory(HistoryEntity.SPEC_TASK, spec.id().value() + "|" + task.id().value(),
+        HistoryEntry hSpecTaskLegacy = insertHistory(HistoryEntity.SPEC_TASK, specTask,
                 HistoryOp.LINK, null, null, JsonDocument.EMPTY_OBJECT, null, null, null, null, null,
                 T0.plusSeconds(10));
         HistoryEntry hCritLinkOwned = insertHistory(HistoryEntity.CRITERION_LINK,
-                criterion.id().value() + "|" + task.id().value(), HistoryOp.LINK, null, null,
+                criterionTask, HistoryOp.LINK, null, null,
                 JsonDocument.EMPTY_OBJECT, null, null, null, null, criterion.id().value(), T0.plusSeconds(11));
         HistoryEntry hCritLinkLegacy = insertHistory(HistoryEntity.CRITERION_LINK,
-                criterion.id().value() + "|" + task.id().value(), HistoryOp.LINK, null, null,
+                criterionTask, HistoryOp.LINK, null, null,
                 JsonDocument.EMPTY_OBJECT, null, null, null, null, null, T0.plusSeconds(12));
         HistoryEntry hDelivSpecOwned = insertHistory(HistoryEntity.DELIVERABLE,
                 "spec:" + spec.id().value() + "@CODE_PATCH:spec-ref-1", HistoryOp.CREATE, null, null,
@@ -524,9 +526,11 @@ class QueryRepositoriesBoundaryTest {
         // Single-kind: after.kind() > kind alphabetically -> cmp < 0 -> empty page
         assertThat(attention.page(project.id(), AttentionKind.OPEN_NO_OWNER, MaxRows.DEFAULT,
                 new AttentionQueryRepository.Position(AttentionKind.TASK_UNKNOWN, "Z")).rows()).isEmpty();
+        AttentionQueryRepository.Position afterI1 = new AttentionQueryRepository.Position(AttentionKind.OPEN_NO_OWNER,
+                i1.id().value());
         // Single-kind: after.kind() == kind -> cmp == 0 -> binds afterId
         assertThat(attention.page(project.id(), AttentionKind.OPEN_NO_OWNER, MaxRows.DEFAULT,
-                new AttentionQueryRepository.Position(AttentionKind.OPEN_NO_OWNER, i1.id().value())).rows())
+                afterI1).rows())
                 .extracting(AttentionQueryRepository.Item::id)
                 .containsExactly(i2.id().value());
         // Single-kind: after.kind() < kind -> cmp > 0 -> returns all of kind
@@ -541,7 +545,7 @@ class QueryRepositoriesBoundaryTest {
 
         // All-kinds with null project and mid-enum cursor
         assertThat(attention.page(null, null, new MaxRows(MaxRows.MAX),
-                new AttentionQueryRepository.Position(AttentionKind.OPEN_NO_OWNER, i1.id().value())).rows())
+                afterI1).rows())
                 .extracting(AttentionQueryRepository.Item::id)
                 .contains(i2.id().value(), t1.id().value());
 
@@ -689,7 +693,7 @@ class QueryRepositoriesBoundaryTest {
         assertThat(critQueries.page(project.id(), new CriterionQueryRepository.Filter(null, archId, true),
                 MaxRows.DEFAULT, DateQuery.NONE, null).rows())
                 .extracting(r -> r.id().value()).containsExactly(cArch.id().value());
-        assertThat(critQueries.page(project.id(), new CriterionQueryRepository.Filter(null, archId, (Boolean) null),
+        assertThat(critQueries.page(project.id(), new CriterionQueryRepository.Filter(null, archId, null),
                 MaxRows.DEFAULT, DateQuery.NONE, null).rows())
                 .extracting(r -> r.id().value()).containsExactly(cArch.id().value());
 
@@ -699,7 +703,7 @@ class QueryRepositoriesBoundaryTest {
             return null;
         });
         assertThat(criterionRepo.findById(cMet.id())).get().extracting(Criterion::milestoneId).isEqualTo(activeId);
-        assertThat(critQueries.page(project.id(), new CriterionQueryRepository.Filter(null, activeId, (Boolean) null),
+        assertThat(critQueries.page(project.id(), new CriterionQueryRepository.Filter(null, activeId, null),
                 MaxRows.DEFAULT, DateQuery.NONE, null).rows())
                 .extracting(CriterionQueryRepository.CriterionSummary::milestone).containsOnly("m-renamed");
         assertThat(milestones.items(project.id().value(), activeId, HistoryEntity.CRITERION, null, 10)).hasSize(6);

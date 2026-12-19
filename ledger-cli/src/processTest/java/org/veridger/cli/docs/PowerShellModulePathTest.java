@@ -4,6 +4,7 @@ package org.veridger.cli.docs;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.BufferedReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -31,8 +32,11 @@ import org.veridger.testing.InstallerSandbox;
  */
 class PowerShellModulePathTest {
 
-    private static final String PROBE = "$h = (Get-FileHash -LiteralPath $env:PSM_PROBE -Algorithm SHA256).Hash\r\n"
-            + "Write-Output ('HASH=' + $h)\r\n" + "exit 7\r\n";
+    private static final String PROBE = """
+            $h = (Get-FileHash -LiteralPath $env:PSM_PROBE -Algorithm SHA256).Hash\r
+            Write-Output ('HASH=' + $h)\r
+            exit 7\r
+            """;
 
     private static void requireWindows(Path tmp) {
         Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs Windows cmd.exe and PowerShell");
@@ -80,7 +84,10 @@ class PowerShellModulePathTest {
         sandbox.apply(builder);
 
         Process process = builder.start();
-        String output = process.inputReader(StandardCharsets.ISO_8859_1).lines().collect(Collectors.joining("\n"));
+        String output;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.ISO_8859_1)) {
+            output = processReader.lines().collect(Collectors.joining("\n"));
+        }
         assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(output).isTrue();
 
         assertThat(output).as(script).contains("HASH=" + expected).doesNotContain("Get-FileHash");

@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.function.LongFunction;
 import java.util.function.Supplier;
@@ -33,8 +34,6 @@ import org.veridger.database.repository.SpecRepository;
 import org.veridger.database.repository.TaskRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
-import org.veridger.domain.error.LookupCode;
-import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.error.ValidationCode;
@@ -330,9 +329,12 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         specs.findByIdKey(candidate.key()).ifPresent(existing -> {
             throw duplicate(HistoryEntity.SPEC, existing.id().value());
         });
-        candidate.numberIn(project.code()).ifPresent(number -> ids.takeSpecNo(project.code(), number).ifPresent(next -> {
-            throw idAhead(explicit, SpecId.issue(project.code(), next).value());
-        }));
+        OptionalLong explicitNumber = candidate.numberIn(project.code());
+        if (explicitNumber.isPresent()) {
+            ids.takeSpecNo(project.code(), explicitNumber.orElseThrow()).ifPresent(next -> {
+                throw idAhead(explicit, SpecId.issue(project.code(), next).value());
+            });
+        }
         return candidate;
     }
 
@@ -351,9 +353,12 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         tasks.findByIdKey(candidate.key()).ifPresent(existing -> {
             throw duplicate(HistoryEntity.TASK, existing.id().value());
         });
-        candidate.numberIn(project.code()).ifPresent(number -> ids.takeTaskNo(project.code(), number).ifPresent(next -> {
-            throw idAhead(explicit, TaskId.issue(project.code(), next).value());
-        }));
+        OptionalLong explicitNumber = candidate.numberIn(project.code());
+        if (explicitNumber.isPresent()) {
+            ids.takeTaskNo(project.code(), explicitNumber.orElseThrow()).ifPresent(next -> {
+                throw idAhead(explicit, TaskId.issue(project.code(), next).value());
+            });
+        }
         return candidate;
     }
 
@@ -547,8 +552,8 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 Spec row = rows.specForWrite(specId, expectedVersion);
                 row.requireNotVerified();
                 Spec after = row.edited(f, now);
-                if (!Objects.equals(row.projectId(), after.projectId())
-                        && (row.id().number().isPresent() || !specs.findByParentId(row.id()).isEmpty())) {
+                boolean moved = !Objects.equals(row.projectId(), after.projectId());
+                if (moved && (row.id().number().isPresent() || !specs.findByParentId(row.id()).isEmpty())) {
                     throw new TransitionException(TransitionCode.PROJECT_MOVE_FORBIDDEN, List.of());
                 }
                 validateSpecParent(row.id(), after.projectId(), after.parentId());
@@ -557,7 +562,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 requireChange(mentioned, beforeColumns, afterColumns);
                 before = Snapshot.SpecRow.of(row);
                 version = rows.saveSpec(after).version();
-                if (!Objects.equals(row.projectId(), after.projectId())) {
+                if (moved) {
                     movedOut = unlinkMilestones(row.projectId(), HistoryEntity.SPEC, row.id().value());
                 }
                 savedProject = after.projectId();
@@ -570,7 +575,8 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 Task row = rows.taskForWrite(taskId, expectedVersion);
                 row.requireNotVerified();
                 Task after = row.edited(f, now);
-                if (!Objects.equals(row.projectId(), after.projectId()) && row.id().number().isPresent()) {
+                boolean moved = !Objects.equals(row.projectId(), after.projectId());
+                if (moved && row.id().number().isPresent()) {
                     throw new TransitionException(TransitionCode.PROJECT_MOVE_FORBIDDEN, List.of());
                 }
                 beforeColumns = editors.columns(row);
@@ -578,7 +584,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 requireChange(mentioned, beforeColumns, afterColumns);
                 before = Snapshot.TaskRow.of(row);
                 version = rows.saveTask(after).version();
-                if (!Objects.equals(row.projectId(), after.projectId())) {
+                if (moved) {
                     movedOut = unlinkMilestones(row.projectId(), HistoryEntity.TASK, row.id().value());
                 }
                 savedProject = after.projectId();

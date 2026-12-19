@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -59,7 +60,7 @@ class TestCaseToolsTest {
     }
 
     private static List<Map<String, Object>> cases(String... refs) {
-        return List.of(refs).stream().map(ref -> Map.<String, Object>of(
+        return Stream.of(refs).map(ref -> Map.<String, Object>of(
                 "kind", "UNIT",
                 "test_ref", ref,
                 "title", "Test " + ref,

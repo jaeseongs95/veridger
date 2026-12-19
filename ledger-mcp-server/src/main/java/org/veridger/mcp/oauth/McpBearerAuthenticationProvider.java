@@ -3,6 +3,7 @@
 package org.veridger.mcp.oauth;
 
 import java.util.Optional;
+import org.jspecify.annotations.NullMarked;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.BadCredentialsException;
@@ -30,6 +31,7 @@ import org.veridger.mcp.security.AgentTokenProvider;
  * scopes do not hold {@code mcp:tools} is refused as {@code insufficient_scope} (RFC 6750 section 3.1).
  */
 @Component
+@NullMarked
 public final class McpBearerAuthenticationProvider implements AuthenticationProvider {
 
     private static final Logger LOG = LoggerFactory.getLogger(McpBearerAuthenticationProvider.class);

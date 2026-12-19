@@ -4,6 +4,7 @@ package org.veridger.cli.docs;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.BufferedReader;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -326,8 +327,14 @@ class InstallScriptsRowsTest {
         ProcessBuilder builder = new ProcessBuilder("sh", script.toString());
         ChildEnvironment.putAll(builder.environment(), environment);
         Process process = builder.start();
-        String out = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
-        String err = process.errorReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
+        String out;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
+            out = processReader.lines().collect(Collectors.joining("\n"));
+        }
+        String err;
+        try (BufferedReader processErrorReader = process.errorReader(StandardCharsets.UTF_8)) {
+            err = processErrorReader.lines().collect(Collectors.joining("\n"));
+        }
         assertThat(process.waitFor(60, TimeUnit.SECONDS)).isTrue();
         return new Run(process.exitValue(), out, err);
     }
@@ -490,7 +497,10 @@ class InstallScriptsRowsTest {
         }
         ChildEnvironment.put(builder.environment(), "FAKE_STATUS", String.valueOf(status));
         Process process = builder.start();
-        String out = process.inputReader(StandardCharsets.UTF_8).lines().collect(Collectors.joining("\n"));
+        String out;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
+            out = processReader.lines().collect(Collectors.joining("\n"));
+        }
         assertThat(process.waitFor(60, TimeUnit.SECONDS)).as(out).isTrue();
         return new Run(process.exitValue(), out, "");
     }

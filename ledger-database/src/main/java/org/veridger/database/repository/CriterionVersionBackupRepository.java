@@ -54,8 +54,9 @@ public class CriterionVersionBackupRepository {
 
         @Override
         public boolean equals(Object other) {
-            return other instanceof Access that && Objects.equals(url, that.url) && Objects.equals(account, that.account)
-                    && Arrays.equals(password, that.password) && Objects.equals(schema, that.schema);
+            return other instanceof Access(String thatUrl, String thatAccount, char[] thatPassword, String thatSchema)
+                    && Objects.equals(url, thatUrl) && Objects.equals(account, thatAccount)
+                    && Arrays.equals(password, thatPassword) && Objects.equals(schema, thatSchema);
         }
 
         @Override

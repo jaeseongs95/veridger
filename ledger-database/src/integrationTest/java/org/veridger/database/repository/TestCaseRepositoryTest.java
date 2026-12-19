@@ -85,7 +85,7 @@ class TestCaseRepositoryTest {
     void casesAreFound() {
         String prior = "TC-" + UUID.randomUUID();
         List<Case> stored = insert(testCase(1, "junit5", TestCaseState.ACTIVE, prior), testCase(2, "pytest", TestCaseState.ACTIVE, null));
-        Case first = stored.get(0);
+        Case first = stored.getFirst();
 
         assertThat(catalog.findCase(first.id())).contains(first);
         assertThat(catalog.findCase(project, first.id())).contains(first);
@@ -157,10 +157,10 @@ class TestCaseRepositoryTest {
         List<Case> stored = insert(testCase(1, "junit5", TestCaseState.ACTIVE, null), testCase(2, "junit5", TestCaseState.ACTIVE, null),
                 testCase(3, "junit5", TestCaseState.ACTIVE, null));
         link(milestone, false, stored.toArray(Case[]::new));
-        link(later, false, stored.get(0));
+        link(later, false, stored.getFirst());
 
-        assertThat(ctx.tx(() -> catalog.unlinkCase(project, stored.get(0).id(), milestone))).isTrue();
-        assertThat(ctx.tx(() -> catalog.unlinkCase(project, stored.get(0).id(), milestone))).isFalse();
+        assertThat(ctx.tx(() -> catalog.unlinkCase(project, stored.getFirst().id(), milestone))).isTrue();
+        assertThat(ctx.tx(() -> catalog.unlinkCase(project, stored.getFirst().id(), milestone))).isFalse();
         assertThat(ctx.tx(() -> catalog.unlinkCases(project, milestone, List.of(stored.get(1).id(), stored.get(2).id(), "none"))))
                 .isEqualTo(2);
         assertThat(catalog.milestoneLinks(project, milestone)).isEmpty();

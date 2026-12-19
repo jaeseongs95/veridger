@@ -206,10 +206,11 @@ class TestIngestTransferTest {
         scenario.bean(ProjectAttributeService.class).set(project,
                 List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null, TestOwners.OWNER);
         String author = scenario.actorWith("ingest", "test_sync", "test_upload");
-        byte[] bytes = ("{\"format_version\":2,\"kind\":\"header\",\"tool\":\"acme-discovery\"}\n"
-                + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"acme::one\",\"title\":\"Acme one\",\"purpose\":\"Verify one\",\"framework\":\"junit\"}\n"
-                + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"acme::two\",\"title\":\"Acme two\",\"purpose\":\"Verify two\",\"framework\":\"junit\"}\n")
-                .getBytes(StandardCharsets.UTF_8);
+        byte[] bytes = """
+                {"format_version":2,"kind":"header","tool":"acme-discovery"}
+                {"format_version":2,"kind":"case","case_kind":"UNIT","test_ref":"acme::one","title":"Acme one","purpose":"Verify one","framework":"junit"}
+                {"format_version":2,"kind":"case","case_kind":"UNIT","test_ref":"acme::two","title":"Acme two","purpose":"Verify two","framework":"junit"}
+                """.getBytes(StandardCharsets.UTF_8);
 
         WriteOutputs.TestSynced staged = session.ok("ledger_test_sync", call(author, "project_id", project, "milestone",
                 MILESTONE, "upload", Map.of("size", bytes.length, "sha256", AttachmentCalls.sha256(bytes))),

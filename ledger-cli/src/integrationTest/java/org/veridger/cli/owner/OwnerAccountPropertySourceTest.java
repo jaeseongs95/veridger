@@ -19,15 +19,25 @@ import org.veridger.database.driver.LedgerJdbcProperties;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.core.env.MapPropertySource;
+import org.springframework.core.env.PropertySource;
 import org.springframework.core.env.SimpleCommandLinePropertySource;
 import org.springframework.core.env.StandardEnvironment;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * INS-012: {@code --owner-account=<DDL account>} puts the account and its typed password in front of the other settings for
  * one run; the password is asked for when the DataSource asks for it, once, and is never stored.
  */
 class OwnerAccountPropertySourceTest {
+
+    /** The application Boot hands the post-processor when ledger-cli starts. */
+    private static final SpringApplication LEDGER_CLI = new SpringApplication(LedgerCliApplication.class);
+
+    private static Object ownerAccountSource(StandardEnvironment environment) {
+        PropertySource<?> source = environment.getPropertySources().get(OwnerAccountPropertySource.SOURCE_NAME);
+        return Objects.requireNonNull(source, "the post-processor added no owner account source").getSource();
+    }
 
     private static boolean allZero(char[] chars) {
         for (char c : chars) {
@@ -103,35 +113,35 @@ class OwnerAccountPropertySourceTest {
 
         StandardEnvironment with = new StandardEnvironment();
         with.getPropertySources().addFirst(new SimpleCommandLinePropertySource("--owner-account=ledger_ddl", "migrate"));
-        processor.postProcessEnvironment(with, null);
+        processor.postProcessEnvironment(with, LEDGER_CLI);
         assertThat(with.getPropertySources().iterator().next()).isInstanceOf(OwnerAccountPropertySource.class);
         assertThat(with.getProperty("ledger.jdbc.username")).isEqualTo("ledger_ddl");
 
         StandardEnvironment setup = new StandardEnvironment();
         setup.getPropertySources().addFirst(new SimpleCommandLinePropertySource("--owner-account=ledger_ddl", "setup"));
-        processor.postProcessEnvironment(setup, null);
+        processor.postProcessEnvironment(setup, LEDGER_CLI);
         assertThat(setup.getPropertySources().iterator().next()).as("SET-017 setup asks for the password too")
                 .isInstanceOf(OwnerAccountPropertySource.class);
 
         StandardEnvironment otherCommand = new StandardEnvironment();
         otherCommand.getPropertySources().addFirst(new SimpleCommandLinePropertySource("--owner-account=ledger_ddl", "secret-set"));
-        processor.postProcessEnvironment(otherCommand, null);
+        processor.postProcessEnvironment(otherCommand, LEDGER_CLI);
         assertThat(otherCommand.getPropertySources().stream()).as("only migrate and setup ask for the password")
                 .noneMatch(OwnerAccountPropertySource.class::isInstance);
 
         StandardEnvironment without = new StandardEnvironment();
         without.getPropertySources().addFirst(new SimpleCommandLinePropertySource("migrate"));
-        processor.postProcessEnvironment(without, null);
+        processor.postProcessEnvironment(without, LEDGER_CLI);
         assertThat(without.getPropertySources().stream()).noneMatch(OwnerAccountPropertySource.class::isInstance);
 
         StandardEnvironment blank = new StandardEnvironment();
         blank.getPropertySources().addFirst(new SimpleCommandLinePropertySource("--owner-account=", "migrate"));
-        processor.postProcessEnvironment(blank, null);
+        processor.postProcessEnvironment(blank, LEDGER_CLI);
         assertThat(blank.getPropertySources().stream()).noneMatch(OwnerAccountPropertySource.class::isInstance);
 
         StandardEnvironment fromEnvironment = new StandardEnvironment();
         fromEnvironment.getPropertySources().addLast(new MapPropertySource("systemEnvironment", Map.of("OWNER_ACCOUNT", "x")));
-        processor.postProcessEnvironment(fromEnvironment, null);
+        processor.postProcessEnvironment(fromEnvironment, LEDGER_CLI);
         assertThat(fromEnvironment.getPropertySources().stream()).noneMatch(OwnerAccountPropertySource.class::isInstance);
     }
 
@@ -160,14 +170,14 @@ class OwnerAccountPropertySourceTest {
         for (String command : new String[] { "migrate", "setup" }) {
             StandardEnvironment piped = new StandardEnvironment();
             piped.getPropertySources().addFirst(new SimpleCommandLinePropertySource("--owner-account=ledger_ddl", "--stdin", command));
-            processor.postProcessEnvironment(piped, null);
-            assertThat(piped.getPropertySources().get(OwnerAccountPropertySource.SOURCE_NAME).getSource())
+            processor.postProcessEnvironment(piped, LEDGER_CLI);
+            assertThat(ownerAccountSource(piped))
                     .as(command + " --stdin").isInstanceOf(StdinSecretInput.class);
 
             StandardEnvironment typed = new StandardEnvironment();
             typed.getPropertySources().addFirst(new SimpleCommandLinePropertySource("--owner-account=ledger_ddl", command));
-            processor.postProcessEnvironment(typed, null);
-            assertThat(typed.getPropertySources().get(OwnerAccountPropertySource.SOURCE_NAME).getSource())
+            processor.postProcessEnvironment(typed, LEDGER_CLI);
+            assertThat(ownerAccountSource(typed))
                     .as(command + " without --stdin").isInstanceOf(ConsoleSecretInput.class);
         }
     }
@@ -179,7 +189,7 @@ class OwnerAccountPropertySourceTest {
         StandardEnvironment environment = new StandardEnvironment();
         environment.getPropertySources().addFirst(new SimpleCommandLinePropertySource("--stdin", "migrate"));
 
-        processor.postProcessEnvironment(environment, null);
+        processor.postProcessEnvironment(environment, LEDGER_CLI);
 
         assertThat(environment.getPropertySources().stream()).noneMatch(OwnerAccountPropertySource.class::isInstance);
     }

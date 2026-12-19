@@ -8,7 +8,6 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import org.junit.platform.commons.PreconditionViolationException;
@@ -50,7 +49,7 @@ final class JUnitKeyBuilder {
         this.projectRoot = projectRoot == null ? null : projectRoot.toAbsolutePath().normalize();
         this.sourceRoots = sourceRoots == null || sourceRoots.isEmpty()
                 ? DEFAULT_SOURCE_ROOTS
-                : Collections.unmodifiableList(new ArrayList<>(sourceRoots));
+                : List.copyOf(sourceRoots);
     }
 
     /** Builds a normalized v2 {@link ManifestFormat.CaseEntry} from {@code identifier} and {@code plan}. */
@@ -82,16 +81,12 @@ final class JUnitKeyBuilder {
 
     /** Builds a deterministic Veridger test reference matching Gradle/Surefire JUnit naming conventions. */
     String keyOf(TestIdentifier identifier) {
-        Optional<TestSource> maybeSource = identifier.getSource();
-        if (maybeSource.isEmpty()) {
-            return ManifestFormat.normalizeTestRef(identifier.getUniqueId());
-        }
-        return switch (maybeSource.get()) {
+        return identifier.getSource().map(source -> switch (source) {
             case MethodSource method -> methodKey(method);
             case ClassSource type -> classKey(type);
             case FileSource file -> fileKey(file);
             default -> ManifestFormat.normalizeTestRef(identifier.getUniqueId());
-        };
+        }).orElseGet(() -> ManifestFormat.normalizeTestRef(identifier.getUniqueId()));
     }
 
     private String methodKey(MethodSource ms) {
@@ -265,16 +260,12 @@ final class JUnitKeyBuilder {
 
     /** Extracts a normalized relative source path when available. */
     String pathOf(TestIdentifier identifier) {
-        Optional<TestSource> maybeSource = identifier.getSource();
-        if (maybeSource.isEmpty()) {
-            return null;
-        }
-        return switch (maybeSource.get()) {
+        return identifier.getSource().map(source -> switch (source) {
             case FileSource file -> ManifestFormat.sanitizePath(relativize(file.getFile().toPath()));
             case MethodSource method -> resolveClassPath(method.getClassName());
             case ClassSource type -> resolveClassPath(type.getClassName());
             default -> null;
-        };
+        }).orElse(null);
     }
 
     /** Collects normalized tags from the identifier and its ancestors in {@code plan}. */

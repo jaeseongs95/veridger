@@ -113,7 +113,7 @@ class RecordDeliverableRowsTest {
         int issueHistory = s.history(HistoryEntity.ISSUE, issue.id()).size();
         String amender = s.actorWith("deliverable");
 
-        Expect.failure(() -> record(s, amender, command(issue.id(), ref, "https://ci.example/1", "passed",
+        Expect.fails(() -> record(s, amender, command(issue.id(), ref, "https://ci.example/1", "passed",
                 "2026-11-05T09:00:00Z", null)), TransitionCode.NOTHING_CHANGES);
 
         assertThat(s.history(HistoryEntity.DELIVERABLE, key)).hasSize(deliverableHistory);
@@ -168,12 +168,12 @@ class RecordDeliverableRowsTest {
         SaveResult issue = s.newIssue("granted elsewhere");
         int issueHistory = s.history(HistoryEntity.ISSUE, issue.id()).size();
 
-        Expect.failure(() -> record(s, Scenario.AUTHOR, command(s.issueId(99), Scenario.ref('a'), null, null, null,
+        Expect.fails(() -> record(s, Scenario.AUTHOR, command(s.issueId(99), Scenario.ref('a'), null, null, null,
                 null)), LookupCode.NOT_FOUND);
-        Expect.failure(() -> record(s, Scenario.ISSUE_ONLY, command(issue.id(), Scenario.ref('b'), null, null, null,
+        Expect.fails(() -> record(s, Scenario.ISSUE_ONLY, command(issue.id(), Scenario.ref('b'), null, null, null,
                 null)), TrustCode.SESSION_NOT_GRANTED);
         String nobody = s.actorWithoutGrants();
-        Expect.failure(() -> record(s, nobody, command(issue.id(), Scenario.ref('c'), null, null, null, null)),
+        Expect.fails(() -> record(s, nobody, command(issue.id(), Scenario.ref('c'), null, null, null, null)),
                 TrustCode.SESSION_NOT_GRANTED);
 
         assertThat(deliverablesOf(s, issue.id())).isEmpty();
@@ -196,7 +196,7 @@ class RecordDeliverableRowsTest {
         assertThat(stored).extracting(Deliverable::checkedAt).containsExactly(expected, expected);
 
         for (String naive : new String[] {"2026-11-05T10:00:00", "2026-11-05T10:00", "2026-11-05"}) {
-            Expect.failure(() -> record(s, Scenario.AUTHOR, command(issue.id(), Scenario.ref('c'),
+            Expect.fails(() -> record(s, Scenario.AUTHOR, command(issue.id(), Scenario.ref('c'),
                     "https://ci.example/c", "passed", naive, false)), ValidationCode.VALIDATION_FAILED);
         }
         assertThat(deliverablesOf(s, issue.id())).hasSize(2);
@@ -217,7 +217,7 @@ class RecordDeliverableRowsTest {
         assertThat(deliverablesOf(s, source.id())).hasSize(1);
 
         SaveResult verified = s.verifiedIssue("verified");
-        Expect.failure(() -> record(s, Scenario.AUTHOR, command(verified.id(), Scenario.ref('v'), null, null, null,
+        Expect.fails(() -> record(s, Scenario.AUTHOR, command(verified.id(), Scenario.ref('v'), null, null, null,
                 null)), TransitionCode.VERIFIED_ENTITY);
     }
 }
