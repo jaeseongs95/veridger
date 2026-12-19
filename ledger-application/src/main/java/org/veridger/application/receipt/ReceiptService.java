@@ -9,6 +9,7 @@ import java.util.Optional;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.database.repository.ReceiptCompletionRepository;
 import org.veridger.database.repository.ReceiptRepository;
+import org.veridger.database.repository.ReceiptReservationRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.InfrastructureCode;
@@ -19,7 +20,6 @@ import org.veridger.domain.rule.Channel;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.Sha256;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Component;
 
 /**
@@ -27,21 +27,26 @@ import org.springframework.stereotype.Component;
  * the operation key is read first (each author has the keys of its own, like the uploads of {@code artifact-begin}): a committed
  * receipt of an earlier call answers with its stored response (a replay) or, for another operation, payload or channel under the
  * same key, with OPERATION_CONFLICT. Without one the receipt is inserted, in the transaction of the write.
- * A second call at the very same moment meets the unique key of the author and the operation key (the insert waits until the first call
- * commits) and ends with the translated DUPLICATE_KEY; the caller sends the request again and then gets the replay. A
- * failed write rolls its receipt back with everything else, so a retry with a corrected payload is not a conflict.
+ * A second call at the very same moment (a client that timed out and sent the request again) meets the unique key of the author
+ * and the operation key: its insert waits until the first call ends and is skipped when that one commits, and the receipt of the
+ * first call, now committed and visible to the next statement (READ COMMITTED), answers it exactly as if it had been read
+ * first: a replay of the stored response, or OPERATION_CONFLICT for another operation, payload or channel. When the first call
+ * rolls back, the insert of the second is made and it writes as the first. A failed write rolls its receipt back with
+ * everything else, so a retry with a corrected payload is not a conflict.
  */
 @Component
 public class ReceiptService {
 
     private final ReceiptRepository receipts;
+    private final ReceiptReservationRepository reservations;
     private final ReceiptCompletionRepository completion;
     private final LedgerJson json;
     private final Clock clock;
 
-    public ReceiptService(ReceiptRepository receipts, ReceiptCompletionRepository completion, LedgerJson json,
-            Clock clock) {
+    public ReceiptService(ReceiptRepository receipts, ReceiptReservationRepository reservations,
+            ReceiptCompletionRepository completion, LedgerJson json, Clock clock) {
         this.receipts = receipts;
+        this.reservations = reservations;
         this.completion = completion;
         this.json = json;
         this.clock = clock;
@@ -81,15 +86,16 @@ public class ReceiptService {
 
     /**
      * Reserves the operation key: {@link Reservation.Reserved} when the caller is the first and writes,
-     * {@link Reservation.Replayed} with the stored response when the same request was answered before.
+     * {@link Reservation.Replayed} with the stored response when the same request was answered before, also by a call of
+     * this author that reserved the key at the very same moment and committed while this one waited for it.
      *
      * @throws ConflictException OPERATION_CONFLICT when the key of this author belongs to another operation, payload or
-     *         channel; DUPLICATE_KEY when another call of this author reserved the key at the very same moment
+     *         channel; DUPLICATE_KEY when the unique key of the database holds a key of this author that is not exactly this
+     *         one (a collation that compares without case)
      */
     public <R> Reservation<R> reserve(OperationKey id, ReceiptOperation operation, Sha256 digest, AuthorId author,
             Channel channel, Class<R> responseType) {
-        LoadedReceipt loaded = receipts.findByAuthorIdAndOperationKey(author, id)
-                .filter(stored -> Objects.equals(author, stored.authorId()) && Objects.equals(id, stored.operationKey()))
+        LoadedReceipt loaded = lookup(author, id)
                 .<LoadedReceipt>map(LoadedReceipt.Found::new)
                 .orElseGet(LoadedReceipt.Absent::new);
         return reserveWithLoaded(id, operation, digest, author, channel, responseType, loaded);
@@ -105,18 +111,23 @@ public class ReceiptService {
         return switch (loaded) {
             case LoadedReceipt.Found found -> new Reservation.Replayed<>(
                     storedResponse(found.receipt(), author, id, operation, digest, channel, responseType));
-            case LoadedReceipt.Absent absent -> insertReservation(id, operation, digest, author, channel);
+            case LoadedReceipt.Absent absent ->
+                    insertReservation(id, operation, digest, author, channel, responseType);
         };
     }
 
     /** Looks up a stored receipt once for reuse across answered-target resolution and reservation. */
     public LoadedReceipt find(AuthorId author, String operationKey) {
         return OperationKey.find(operationKey)
-                .flatMap(id -> receipts.findByAuthorIdAndOperationKey(author, id)
-                        .filter(stored -> Objects.equals(author, stored.authorId())
-                                && Objects.equals(id, stored.operationKey())))
+                .flatMap(id -> lookup(author, id))
                 .<LoadedReceipt>map(LoadedReceipt.Found::new)
                 .orElseGet(LoadedReceipt.Absent::new);
+    }
+
+    /** The receipt of exactly this author and key (the lookup of the database may compare without case). */
+    private Optional<Receipt> lookup(AuthorId author, OperationKey id) {
+        return receipts.findByAuthorIdAndOperationKey(author, id)
+                .filter(stored -> Objects.equals(author, stored.authorId()) && Objects.equals(id, stored.operationKey()));
     }
 
     /** Extracts a completed stored response for {@code operation} from an already-loaded receipt. */
@@ -140,14 +151,19 @@ public class ReceiptService {
         return answered(find(author, operationKey), operation, responseType);
     }
 
+    /**
+     * Inserts the reservation. When the key was taken between the read and the insert, the insert waited until the call that
+     * took it committed and was skipped; the receipt of that call is read now and answers as a receipt read first does. A
+     * skipped insert without an exact receipt met another key of this author that the database counts as the same.
+     */
     private <R> Reservation<R> insertReservation(OperationKey id, ReceiptOperation operation, Sha256 digest,
-            AuthorId author, Channel channel) {
-        try {
-            receipts.insert(Receipt.reserve(id, operation, digest, author, channel, clock.instant()));
-        } catch (DuplicateKeyException duplicate) {
-            throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("operationKey " + id), duplicate);
+            AuthorId author, Channel channel, Class<R> responseType) {
+        if (reservations.reserve(Receipt.reserve(id, operation, digest, author, channel, clock.instant()))) {
+            return new Reservation.Reserved<>();
         }
-        return new Reservation.Reserved<>();
+        Receipt winner = lookup(author, id).orElseThrow(
+                () -> new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("operationKey " + id)));
+        return new Reservation.Replayed<>(storedResponse(winner, author, id, operation, digest, channel, responseType));
     }
 
     /** The response stored for an operation key that this author reserved before; it must be the exact same request. */

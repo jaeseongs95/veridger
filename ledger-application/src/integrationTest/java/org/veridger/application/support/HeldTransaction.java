@@ -7,14 +7,16 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.veridger.testing.database.LockWaits;
 
 /**
  * A transaction on its own thread and its own connection that does its work and then stays open: the rows it changed stay locked until
- * {@link #release()}, which lets it commit. The test starts a second statement on another connection, waits until the database shows it
- * waiting for this connection ({@link LockWaits}), and then releases. This is the two-connection race of the tests, made deterministic by
+ * {@link #release()}, which lets it commit, or {@link #rollBack()}, which rolls it back. The test starts a second statement on another
+ * connection, waits until the database shows it waiting for this connection ({@link LockWaits}), and then releases. This is the two-connection race of the tests, made deterministic by
  * the database's own lock and not by the clock.
  */
 public final class HeldTransaction<T> {
@@ -24,16 +26,20 @@ public final class HeldTransaction<T> {
     private final CountDownLatch held = new CountDownLatch(1);
     private final CountDownLatch release = new CountDownLatch(1);
     private final AtomicInteger backend = new AtomicInteger();
+    private final AtomicBoolean rollBack = new AtomicBoolean();
     private final Future<T> result;
 
     private HeldTransaction(LedgerAppContext ctx, Supplier<T> work) {
-        this.result = Parallel.start(() -> ctx.tx(() -> {
+        this.result = Parallel.start(() -> ctx.bean(TransactionTemplate.class).execute(status -> {
             try {
                 T value = work.get();
                 backend.set(LockWaits.backendPid(ctx.jdbc()));
                 held.countDown();
                 if (!release.await(SECONDS, TimeUnit.SECONDS)) {
                     throw new IllegalStateException("the held transaction was not released");
+                }
+                if (rollBack.get()) {
+                    status.setRollbackOnly();
                 }
                 return value;
             } catch (InterruptedException interrupted) {
@@ -76,5 +82,11 @@ public final class HeldTransaction<T> {
     public T release() throws InterruptedException, ExecutionException, TimeoutException {
         release.countDown();
         return result.get(SECONDS, TimeUnit.SECONDS);
+    }
+
+    /** Lets the transaction end with a rollback, so nothing of its work stays, and returns what the work answered. */
+    public T rollBack() throws InterruptedException, ExecutionException, TimeoutException {
+        rollBack.set(true);
+        return release();
     }
 }

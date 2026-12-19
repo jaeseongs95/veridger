@@ -195,4 +195,17 @@ class SqlBuilderTest {
                 .contains("LOCK TABLE milestone IN EXCLUSIVE MODE");
         assertThat(new SqlBuilder(Reporting.of("MySQL").source()).generateWriteLock("milestone")).isEmpty();
     }
+
+    @Test
+    @DisplayName("the clause that skips a duplicate key: ON CONFLICT DO NOTHING on PostgreSQL, whose failed statement aborts the transaction, none on the products where a duplicate-key failure ends only the statement; the builder takes it for the product of the connection")
+    void theSkipOfADuplicateKeyOfEachProduct() throws SQLException {
+        assertThat(SqlBuilder.generateSkipDuplicateKey(Database.POSTGRESQL)).contains("ON CONFLICT DO NOTHING");
+        for (Database database : List.of(Database.H2, Database.ORACLE, Database.DB2, Database.SQLSERVER,
+                Database.MARIADB, Database.MYSQL)) {
+            assertThat(SqlBuilder.generateSkipDuplicateKey(database)).as(database.name()).isEmpty();
+        }
+        assertThat(new SqlBuilder(Reporting.of("PostgreSQL").source()).generateSkipDuplicateKey())
+                .contains("ON CONFLICT DO NOTHING");
+        assertThat(new SqlBuilder(Reporting.of("Oracle").source()).generateSkipDuplicateKey()).isEmpty();
+    }
 }

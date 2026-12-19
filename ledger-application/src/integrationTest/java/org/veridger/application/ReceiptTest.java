@@ -3,10 +3,17 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.stream.Stream;
@@ -15,10 +22,13 @@ import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Fields;
+import org.veridger.application.support.HeldTransaction;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.MergeFixture;
+import org.veridger.application.support.Parallel;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchResult;
@@ -39,14 +49,12 @@ import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.application.write.WriteResult.TransitionResult;
 import org.veridger.apptest.LedgerTestRunners;
-import org.veridger.database.repository.ReceiptRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.model.Receipt;
 import org.veridger.domain.model.ReceiptOperation;
 import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.HistoryEntity;
@@ -54,6 +62,7 @@ import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.Sha256;
+import org.veridger.testing.database.LockWaits;
 
 /** SVC-RCP-01 .. SVC-RCP-08, -12 .. -18, OPK-001 .. -004, OPK-020: idempotency of the write services. */
 @LedgerServiceTest
@@ -106,46 +115,113 @@ class ReceiptTest {
                 next.toString())).isEqualTo(1);
     }
 
-    private static ReceiptRepository blind(ReceiptRepository real) {
-        return new ReceiptRepository() {
-            @Override
-            public Receipt insert(Receipt aggregate) {
-                return real.insert(aggregate);
-            }
+    /** The reservation of {@code id} for the request {@code digest}, finished with {@code text}, in a transaction that stays open. */
+    private static HeldTransaction<Void> holdReservation(Scenario s, OperationKey id, Sha256 digest, String text) {
+        ReceiptService service = s.bean(ReceiptService.class);
+        AuthorId author = AuthorId.of(Scenario.AUTHOR);
+        return HeldTransaction.start(s.ctx(), () -> {
+            service.reserve(id, ReceiptOperation.SAVE, digest, author, Channel.AUTHOR, Answer.class);
+            service.finish(id, author, new Answer(text));
+            return null;
+        });
+    }
 
-            @Override
-            public java.util.Optional<Receipt> findByAuthorIdAndOperationKey(org.veridger.domain.value.ActorId authorId,
-                    OperationKey operationKey) {
-                return java.util.Optional.empty();
-            }
-        };
+    /**
+     * Starts {@code second} on its own connection once {@code held} holds its reservation and answers the future of it after the
+     * database shows it waiting for {@code held}; the test fails when it ended without waiting (the race was not made), and
+     * {@code held} is then let go first so that no transaction stays open.
+     */
+    private static <T> Future<T> waitingBehind(Scenario s, HeldTransaction<?> held, Callable<T> second) throws Exception {
+        int holder = held.awaitHeld();
+        Future<T> contender = Parallel.start(second);
+        await().atMost(Duration.ofSeconds(30)).pollInterval(Duration.ofMillis(10))
+                .until(() -> contender.isDone() || LockWaits.waitingFor(s.ctx().jdbc(), holder) > 0);
+        if (contender.isDone()) {
+            held.release();
+        }
+        assertThat(contender.isDone()).as("the second call waits for the reservation in flight").isFalse();
+        return contender;
     }
 
     @Test
-    @DisplayName("SVC-RCP-18 (TXF-001, principle 4.4): a reserve whose read missed the receipt of another call breaks the unique key and ends with DUPLICATE_KEY")
-    void rcp18_aReserveThatMissedTheReceiptEndsWithDuplicateKey(Scenario s) {
-        org.veridger.application.receipt.ReceiptService real = s.bean(
-                org.veridger.application.receipt.ReceiptService.class);
-        org.veridger.application.receipt.ReceiptService blind = new org.veridger.application.receipt.ReceiptService(
-                blind(s.bean(ReceiptRepository.class)),
-                s.bean(org.veridger.database.repository.ReceiptCompletionRepository.class),
-                s.bean(org.veridger.application.json.LedgerJson.class), s.bean(java.time.Clock.class));
+    @DisplayName("SVC-RCP-18 (OPK-003, TXF-001, principle 4.4): a reserve whose read missed the reservation of a call still in flight (the same key and the same request) waits at the unique key and, once that call commits, answers Replayed with its stored response, not DUPLICATE_KEY")
+    void rcp18_aConcurrentRetryOfTheSameRequestIsReplayed(Scenario s) throws Exception {
+        ReceiptService service = s.bean(ReceiptService.class);
         OperationKey id = OperationKey.parse(Scenario.uuid());
         AuthorId author = AuthorId.of(Scenario.AUTHOR);
         Sha256 digest = Sha256.ofText("payload " + id);
-        s.ctx().tx(() -> {
-            real.reserve(id, ReceiptOperation.SAVE, digest, author, Channel.AUTHOR, Answer.class);
-            real.finish(id, author, new Answer("winner"));
-            return null;
-        });
+        HeldTransaction<Void> first = holdReservation(s, id, digest, "first");
 
-        Expect.failure(() -> s.ctx().tx(() -> blind.reserve(id, ReceiptOperation.SAVE, digest, author, Channel.AUTHOR,
-                Answer.class)), ConflictCode.DUPLICATE_KEY);
+        Future<ReceiptService.Reservation<Answer>> second = waitingBehind(s, first, () -> s.ctx().tx(
+                () -> service.reserve(id, ReceiptOperation.SAVE, digest, author, Channel.AUTHOR, Answer.class)));
+        first.release();
 
+        assertThat(second.get(60, TimeUnit.SECONDS)).isEqualTo(new ReceiptService.Reservation.Replayed<>(
+                new Answer("first")));
         assertThat(receipts(s, id.toString())).isEqualTo(1);
-        assertThat(s.ctx().tx(() -> real.reserve(id, ReceiptOperation.SAVE, digest, author, Channel.AUTHOR, Answer.class)))
-                .as("a sequential repeat answers from the first call").isEqualTo(
-                        new org.veridger.application.receipt.ReceiptService.Reservation.Replayed<>(new Answer("winner")));
+    }
+
+    @Test
+    @DisplayName("SVC-RCP-19 (OPK-004, TXF-001): a reserve that waited for the reservation of a call in flight under the same key, with another payload, ends with OPERATION_CONFLICT once that call commits, and the receipt of that call stays as it was")
+    void rcp19_aConcurrentRequestWithOtherArgumentsIsAConflict(Scenario s) throws Exception {
+        ReceiptService service = s.bean(ReceiptService.class);
+        OperationKey id = OperationKey.parse(Scenario.uuid());
+        AuthorId author = AuthorId.of(Scenario.AUTHOR);
+        Sha256 digest = Sha256.ofText("payload " + id);
+        HeldTransaction<Void> first = holdReservation(s, id, digest, "first");
+
+        Future<ReceiptService.Reservation<Answer>> second = waitingBehind(s, first, () -> s.ctx().tx(
+                () -> service.reserve(id, ReceiptOperation.SAVE, Sha256.ofText("other payload " + id), author,
+                        Channel.AUTHOR, Answer.class)));
+        first.release();
+
+        assertThatThrownBy(() -> second.get(60, TimeUnit.SECONDS)).isInstanceOf(ExecutionException.class)
+                .cause().isInstanceOfSatisfying(LedgerException.class,
+                        failure -> assertThat(failure.code()).isEqualTo(ConflictCode.OPERATION_CONFLICT));
+        assertThat(receipts(s, id.toString())).isEqualTo(1);
+        assertThat(s.ctx().tx(() -> service.reserve(id, ReceiptOperation.SAVE, digest, author, Channel.AUTHOR,
+                Answer.class))).as("the receipt of the first call still answers its own request").isEqualTo(
+                        new ReceiptService.Reservation.Replayed<>(new Answer("first")));
+    }
+
+    @Test
+    @DisplayName("SVC-RCP-20 (OPK-003, TXF-001): a reserve that waited for the reservation of a call in flight under the same key reserves the key itself when that call rolls back, and its own response is the one stored")
+    void rcp20_aConcurrentRetryAfterARollbackWritesAsTheFirst(Scenario s) throws Exception {
+        ReceiptService service = s.bean(ReceiptService.class);
+        OperationKey id = OperationKey.parse(Scenario.uuid());
+        AuthorId author = AuthorId.of(Scenario.AUTHOR);
+        Sha256 digest = Sha256.ofText("payload " + id);
+        HeldTransaction<Void> first = holdReservation(s, id, digest, "rolled back");
+
+        Future<ReceiptService.Reservation<Answer>> second = waitingBehind(s, first, () -> s.ctx().tx(() -> {
+            ReceiptService.Reservation<Answer> reservation = service.reserve(id, ReceiptOperation.SAVE, digest, author,
+                    Channel.AUTHOR, Answer.class);
+            service.finish(id, author, new Answer("second"));
+            return reservation;
+        }));
+        first.rollBack();
+
+        assertThat(second.get(60, TimeUnit.SECONDS)).isEqualTo(new ReceiptService.Reservation.Reserved<Answer>());
+        assertThat(receipts(s, id.toString())).isEqualTo(1);
+        assertThat(s.ctx().tx(() -> service.reserve(id, ReceiptOperation.SAVE, digest, author, Channel.AUTHOR,
+                Answer.class))).isEqualTo(new ReceiptService.Reservation.Replayed<>(new Answer("second")));
+    }
+
+    @Test
+    @DisplayName("SVC-RCP-21 (OPK-003): a save sent again with the same operation key while the first save is still in flight waits for it and returns the same result once it commits; one issue, one receipt")
+    void rcp21_aSaveRetriedWhileTheFirstIsInFlightIsReplayed(Scenario s) throws Exception {
+        SaveService saves = s.bean(SaveService.class);
+        String id = Scenario.uuid();
+        HeldTransaction<SaveResult> first = HeldTransaction.start(s.ctx(),
+                () -> saves.save(Scenario.AUTHOR, create(s, id, "in flight")));
+
+        Future<SaveResult> second = waitingBehind(s, first,
+                () -> saves.save(Scenario.AUTHOR, create(s, id, "in flight")));
+        SaveResult written = first.release();
+
+        assertThat(second.get(60, TimeUnit.SECONDS)).isEqualTo(written);
+        assertThat(issues(s)).isEqualTo(1);
+        assertThat(receipts(s, id)).isEqualTo(1);
     }
 
     private static SaveCommand create(Scenario s, String operationKey, String title) {

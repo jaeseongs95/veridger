@@ -7,7 +7,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -21,13 +20,13 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.dao.DuplicateKeyException;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.application.receipt.ReceiptService.Finished;
 import org.veridger.application.receipt.ReceiptService.LoadedReceipt;
 import org.veridger.application.receipt.ReceiptService.Reservation;
 import org.veridger.database.repository.ReceiptCompletionRepository;
 import org.veridger.database.repository.ReceiptRepository;
+import org.veridger.database.repository.ReceiptReservationRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.InfrastructureCode;
@@ -59,6 +58,7 @@ class ReceiptServiceBranchTest {
     }
 
     private ReceiptRepository receipts;
+    private ReceiptReservationRepository reservations;
     private ReceiptCompletionRepository completion;
     private LedgerJson json;
     private ReceiptService service;
@@ -66,15 +66,17 @@ class ReceiptServiceBranchTest {
     @BeforeEach
     void setUp() {
         receipts = mock(ReceiptRepository.class);
+        reservations = mock(ReceiptReservationRepository.class);
         completion = mock(ReceiptCompletionRepository.class);
         json = new LedgerJson(JsonMapper.builder().build());
-        service = new ReceiptService(receipts, completion, json, Clock.fixed(NOW, ZoneOffset.UTC));
+        service = new ReceiptService(receipts, reservations, completion, json, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
     @Test
-    @DisplayName("reserve and find enforce exact author and key equality and translate duplicate key races")
+    @DisplayName("reserve and find enforce exact author and key equality")
     void reserveAndFindBranches() {
         JsonDocument body = json.write(new Payload("ok"));
+        when(reservations.reserve(any(Receipt.class))).thenReturn(true);
 
         // find with invalid blank key returns Absent without hitting repository
         assertThat(service.find(AUTHOR, "   ")).isEqualTo(new LoadedReceipt.Absent());
@@ -102,11 +104,31 @@ class ReceiptServiceBranchTest {
         assertThat(service.find(AUTHOR, KEY.toString())).isEqualTo(new LoadedReceipt.Found(exactRow));
         assertThat(service.reserve(KEY, ReceiptOperation.SAVE, DIGEST_A, AUTHOR, Channel.AUTHOR, Payload.class))
                 .isEqualTo(new Reservation.Replayed<>(new Payload("ok")));
+    }
 
-        // DuplicateKeyException during insert translates to ConflictCode.DUPLICATE_KEY
-        doThrow(new DuplicateKeyException("race")).when(receipts).insert(any(Receipt.class));
-        assertThatThrownBy(() -> service.reserveWithLoaded(KEY, ReceiptOperation.SAVE, DIGEST_A, AUTHOR,
+    @Test
+    @DisplayName("a reservation skipped because another call took the key at the same moment answers from the receipt of that call: a replay for the same request, OPERATION_CONFLICT for another payload, DUPLICATE_KEY when the key that won is not exactly this one")
+    void aSkippedReservationAnswersFromTheReceiptThatWon() {
+        JsonDocument body = json.write(new Payload("won"));
+        Receipt winner = new Receipt(KEY, ReceiptOperation.SAVE, DIGEST_A, AUTHOR, Channel.AUTHOR.login(), body, NOW);
+        when(reservations.reserve(any(Receipt.class))).thenReturn(false);
+        when(receipts.findByAuthorIdAndOperationKey(AUTHOR, KEY)).thenReturn(Optional.of(winner));
+
+        // the read before the insert saw nothing; the receipt is read again after the skipped insert
+        assertThat(service.reserveWithLoaded(KEY, ReceiptOperation.SAVE, DIGEST_A, AUTHOR, Channel.AUTHOR,
+                Payload.class, new LoadedReceipt.Absent())).isEqualTo(new Reservation.Replayed<>(new Payload("won")));
+        verify(reservations).reserve(Receipt.reserve(KEY, ReceiptOperation.SAVE, DIGEST_A, AUTHOR, Channel.AUTHOR, NOW));
+
+        assertThatThrownBy(() -> service.reserveWithLoaded(KEY, ReceiptOperation.SAVE, DIGEST_B, AUTHOR,
                 Channel.AUTHOR, Payload.class, new LoadedReceipt.Absent()))
+                .isInstanceOfSatisfying(ConflictException.class,
+                        e -> assertThat(e.code()).isEqualTo(ConflictCode.OPERATION_CONFLICT));
+
+        // a key of the author spelled otherwise (a lookup and a unique key that compare without case) holds the unique key
+        when(receipts.findByAuthorIdAndOperationKey(AUTHOR, KEY)).thenReturn(Optional.of(
+                new Receipt(OTHER_KEY, ReceiptOperation.SAVE, DIGEST_A, AUTHOR, Channel.AUTHOR.login(), body, NOW)));
+        assertThatThrownBy(() -> service.reserve(KEY, ReceiptOperation.SAVE, DIGEST_A, AUTHOR, Channel.AUTHOR,
+                Payload.class))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.DUPLICATE_KEY));
     }

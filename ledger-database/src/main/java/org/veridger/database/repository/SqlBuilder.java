@@ -302,6 +302,38 @@ public class SqlBuilder {
         };
     }
 
+    /** The clause that makes an INSERT skip a duplicate key, on the actual database; see {@link #generateSkipDuplicateKey(Database)}. */
+    public Optional<String> generateSkipDuplicateKey() {
+        return generateSkipDuplicateKey(database());
+    }
+
+    /**
+     * The clause appended to an INSERT so that a row whose unique key another row already holds is skipped (the statement
+     * affects no row) instead of failing; empty for a product where the duplicate-key failure of one statement leaves the
+     * transaction usable, so that the caller catches the failure and goes on in the same transaction. Either way the
+     * statement waits for a transaction still in flight that inserted the same key: it inserts when that one rolls back and
+     * skips (or fails) when it commits. PostgreSQL is the product that needs the clause: any failed statement aborts its
+     * whole transaction, so a caught unique violation could not be followed by the read that finds the row that won.
+     */
+    public static Optional<String> generateSkipDuplicateKey(Database database) {
+        // PostgreSQL: a failed statement aborts the transaction, every later command is refused until the rollback:
+        //   https://www.postgresql.org/docs/current/tutorial-transactions.html
+        //   ON CONFLICT DO NOTHING without a conflict target covers every unique constraint and, under READ COMMITTED,
+        //   waits for a conflicting insert in flight and then inserts or does nothing:
+        //   https://www.postgresql.org/docs/current/sql-insert.html#SQL-ON-CONFLICT
+        // Oracle: a failed statement is rolled back alone (statement-level rollback):
+        //   https://docs.oracle.com/en/database/oracle/oracle-database/23/cncpt/transactions.html
+        // Db2: a failed statement leaves the unit of work open; SQL Server: a constraint violation ends only the statement
+        //   while XACT_ABORT is OFF, its default: https://learn.microsoft.com/en-us/sql/t-sql/statements/set-xact-abort-transact-sql
+        // MariaDB, MySQL: a duplicate-key error rolls back the statement only:
+        //   https://dev.mysql.com/doc/refman/8.4/en/innodb-error-handling.html
+        // H2 is refused as the ledger database. None of these but PostgreSQL has been run here: the module tests run on PostgreSQL.
+        return switch (database) {
+            case POSTGRESQL -> Optional.of("ON CONFLICT DO NOTHING");
+            case H2, ORACLE, DB2, SQLSERVER, MARIADB, MYSQL -> Optional.empty();
+        };
+    }
+
     private static final Pattern ORDER_BY_CLAUSE = Pattern.compile("(?is)\\bORDER\\s+BY\\b");
 
     /** Appends the dialect's row limit to an otherwise complete query (it must end with an ORDER BY). */
