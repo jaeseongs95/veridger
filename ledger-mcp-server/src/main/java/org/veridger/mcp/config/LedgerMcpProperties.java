@@ -16,6 +16,7 @@ import org.springframework.util.unit.DataSize;
 import org.springframework.validation.annotation.Validated;
 import org.veridger.application.oauth.OAuthPruneService;
 import org.veridger.application.oauth.OAuthUriPolicy;
+import org.veridger.web.RequestBodyLimit;
 
 /**
  * Settings of the MCP server ({@code ledger.mcp.*}). The token is not part of any configuration file: in a
@@ -85,11 +86,14 @@ public record LedgerMcpProperties(String token,
         oauth = Objects.requireNonNull(oauth, "oauth");
     }
 
-    /** The maximum request size must be at least 1 byte and fit in an in-memory buffer check ({@code maxBytes + 1}). */
-    @AssertTrue(message = "ledger.mcp.max-request-size must be between 1B and 2147483646B")
+    /**
+     * The maximum request size is in the range that the request size filter can enforce ({@link RequestBodyLimit}), so a larger
+     * value stops the start instead of failing requests.
+     */
+    @AssertTrue(message = "ledger.mcp.max-request-size must be between " + RequestBodyLimit.MIN_BYTES + "B and "
+            + RequestBodyLimit.MAX_BYTES + "B")
     public boolean isMaxRequestSizeUsable() {
-        return maxRequestSize != null && maxRequestSize.toBytes() >= 1L
-                && maxRequestSize.toBytes() < Integer.MAX_VALUE;
+        return maxRequestSize != null && RequestBodyLimit.isUsable(maxRequestSize.toBytes());
     }
 
     /** The common-code poll interval must be strictly positive. */

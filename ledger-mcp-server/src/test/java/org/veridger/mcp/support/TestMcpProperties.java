@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
+import org.springframework.core.convert.ConversionService;
 import org.springframework.util.unit.DataSize;
 import org.veridger.mcp.config.LedgerMcpProperties;
 
@@ -35,7 +36,10 @@ public final class TestMcpProperties {
     public static LedgerMcpProperties bound(Map<String, String> settings) {
         Map<String, String> prefixed = new LinkedHashMap<>();
         settings.forEach((key, value) -> prefixed.put("ledger.mcp." + key, value));
-        return new Binder(new MapConfigurationPropertySource(prefixed))
+        // a converter of this Binder alone (an editor initializer makes one): the shared one of Boot fills its editors
+        // lazily without a lock, test classes run concurrently, and a lost race leaves "no converter" (for example
+        // String -> Path) cached for the whole JVM
+        return new Binder(List.of(new MapConfigurationPropertySource(prefixed)), null, (ConversionService) null, editors -> { })
                 .bindOrCreate("ledger.mcp", LedgerMcpProperties.class);
     }
 

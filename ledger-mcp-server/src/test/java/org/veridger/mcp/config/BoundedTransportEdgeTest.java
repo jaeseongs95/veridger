@@ -748,7 +748,10 @@ class BoundedTransportEdgeTest {
                 .isEqualTo(Duration.ofMinutes(1));
 
         Clock clock = Clock.fixed(Instant.parse("2026-12-01T00:00:00Z"), ZoneOffset.UTC);
-        transport = fixture.create("/mcp", true, Duration.ofMillis(20), Duration.ofSeconds(30), 2L, clock);
+        // the scheduler of the SDK gives each ping one interval to be answered, measured on a timer that is armed before the
+        // answer is seen: an interval of a few milliseconds lets a pause of the JVM (a collection, a busy machine) between the
+        // two count as an unanswered ping and release the stream, so the interval is long enough for no pause to reach it
+        transport = fixture.create("/mcp", true, Duration.ofMillis(250), Duration.ofSeconds(30), 2L, clock);
 
         assertThat(transport.hasListeningStream(null)).isFalse();
         assertThat(transport.hasListeningStream("unknown")).isFalse();
@@ -760,7 +763,7 @@ class BoundedTransportEdgeTest {
                 .thenReturn(Mono.empty());
         installSequenceFactory(transport, listening);
         assertThat(dispatch(transport, initRequest(1)).statusCode()).isEqualTo(HttpStatus.OK);
-        verify(listening, timeout(5_000).atLeast(3))
+        verify(listening, timeout(10_000).atLeast(3))
                 .sendRequest(eq("ping"), isNull(), ArgumentMatchers.<TypeRef<Object>>any());
         verify(listening, never()).releaseListeningStream();
 

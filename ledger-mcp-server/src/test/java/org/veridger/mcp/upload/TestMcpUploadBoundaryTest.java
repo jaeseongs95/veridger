@@ -3,7 +3,6 @@
 package org.veridger.mcp.upload;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.mock;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -12,21 +11,9 @@ import java.util.Collections;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.http.HttpStatus;
 import org.veridger.application.attachment.AttachmentTransferProperties;
-import org.veridger.application.write.TestIngestFlow;
 import org.veridger.application.write.WriteResult;
 import org.veridger.application.write.WriteStatus;
-import org.veridger.domain.error.AdminCode;
-import org.veridger.domain.error.AdminException;
-import org.veridger.domain.error.ConflictCode;
-import org.veridger.domain.error.ConflictException;
-import org.veridger.domain.error.LookupCode;
-import org.veridger.domain.error.LookupException;
-import org.veridger.domain.error.TrustCode;
-import org.veridger.domain.error.TrustException;
-import org.veridger.domain.error.ValidationException;
-import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.TestIngestState;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.value.Sha256;
@@ -42,22 +29,10 @@ class TestMcpUploadBoundaryTest {
     private static final String SHA = Sha256.ofText("chunk").hex();
 
     @Test
-    void testIngestChunkControllerMapsAllLedgerExceptionCategoriesAndTicketToStringRedactsToken() {
+    void testIngestTicketToStringRedactsToken() {
         TestIngestTickets tickets = new TestIngestTickets(CLOCK, JsonMapper.builder().build());
         TestIngestTickets.Ticket issued = tickets.issue("codex:a", "ing-1", 10L, SHA, NOW.plusSeconds(60));
         assertThat(issued.toString()).contains("expiresAt=").doesNotContain(issued.value());
-
-        TestIngestChunkController controller = new TestIngestChunkController(mock(TestIngestFlow.class), tickets);
-        assertThat(controller.ledgerError(new TrustException(TrustCode.AUTHOR_ID_FORMAT, List.of("x"))).getStatusCode())
-                .isEqualTo(HttpStatus.FORBIDDEN);
-        assertThat(controller.ledgerError(new LookupException(LookupCode.NOT_FOUND, List.of("x"))).getStatusCode())
-                .isEqualTo(HttpStatus.NOT_FOUND);
-        assertThat(controller.ledgerError(ValidationException.invalid("f", ValidationReason.REQUIRED)).getStatusCode())
-                .isEqualTo(HttpStatus.BAD_REQUEST);
-        assertThat(controller.ledgerError(new ConflictException(ConflictCode.VERSION_CONFLICT, List.of("x"))).getStatusCode())
-                .isEqualTo(HttpStatus.CONFLICT);
-        assertThat(controller.ledgerError(new AdminException(AdminCode.UNAUTHORIZED, List.of("x")))
-                .getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
     }
 
     @Test

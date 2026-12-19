@@ -21,6 +21,9 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+import org.veridger.domain.error.InfrastructureException;
+import org.veridger.domain.error.LedgerException;
+import org.veridger.domain.error.TrustCode;
 import org.veridger.mcp.oauth.OAuthErrorBody;
 import org.veridger.mcp.oauth.OAuthErrorCode;
 import org.veridger.mcp.oauth.OAuthProtocolException;
@@ -29,9 +32,11 @@ import org.veridger.mcp.upload.ClientVersionRefusal;
 /**
  * The one handler of HTTP errors of the server, with the same structure as the one of the admin web: the handler of Spring
  * renders the standard exceptions as problem details, this class adds the failures of the server itself (a request body
- * that is too large, or an OAuth 2.1 protocol error) and a last catch-all that logs the failure with a trace id and answers
- * with a plain sentence and nothing of the original failure. Tool failures are not HTTP errors; they are tool results
- * (see {@code ToolErrorMapper}). The sentences are English: the client is a model (see {@code McpMessagesConfiguration}).
+ * that is too large, or an OAuth 2.1 protocol error), the business failures that an HTTP endpoint of the server lets through
+ * (the CI API and the file transfers, {@link #status(LedgerException)}), and a last catch-all that logs the failure with a
+ * trace id and answers with a plain sentence and nothing of the original failure. Tool failures are not HTTP errors; they are
+ * tool results (see {@code ToolErrorMapper}). The sentences are English: the client is a model (see
+ * {@code McpMessagesConfiguration}).
  */
 @RestControllerAdvice
 @NullMarked
@@ -86,6 +91,48 @@ public class McpHttpExceptionAdvice extends ResponseEntityExceptionHandler {
         problem.setProperty("code", McpHttpCode.CLIENT_VERSION_UNSUPPORTED.name());
         problem.setProperty("serverMajor", refusal.serverMajor());
         return ResponseEntity.status(status).contentType(MediaType.APPLICATION_PROBLEM_JSON).body(problem);
+    }
+
+    /**
+     * A business failure of an HTTP endpoint (the CI API under {@code /api/ci/} and the file transfers under
+     * {@code /attachments/} and {@code /tests/ingest-chunk}): the status of {@link #status(LedgerException)}, no caching and
+     * a JSON body that carries only the code token, so nothing of the request or of the stored rows is echoed. An
+     * infrastructure failure is logged here with its cause; the others are refusals of the request.
+     */
+    @ExceptionHandler(LedgerException.class)
+    ResponseEntity<Object> refused(LedgerException failure) {
+        if (failure instanceof InfrastructureException) {
+            LOG.error("the request failed with {}", failure.code().token(), failure);
+        }
+        return ResponseEntity.status(status(failure)).cacheControl(CacheControl.noStore())
+                .contentType(MediaType.APPLICATION_JSON).body(new CodeBody(failure.code().token()));
+    }
+
+    /**
+     * The one mapping of a business failure to an HTTP status, for every HTTP endpoint of the server, so that one failure has
+     * one status whatever the path. A rejected or revoked CI credential is 401 and a rate-limited OIDC exchange is 429; else
+     * by category: TRUST 403, VALIDATION 400, LOOKUP 404, CONFLICT and TRANSITION 409, ADMIN 403 (the refusals of the owner's
+     * console; no endpoint of this server throws one, they are mapped so that the switch stays complete) and INFRASTRUCTURE
+     * 503. Only a 5xx asks the client to send the request again later.
+     */
+    public static HttpStatus status(LedgerException failure) {
+        if (failure.code() == TrustCode.CI_CREDENTIAL_INVALID || failure.code() == TrustCode.CI_OIDC_REJECTED) {
+            return HttpStatus.UNAUTHORIZED;
+        }
+        if (failure.code() == TrustCode.CI_OIDC_RATE_LIMITED) {
+            return HttpStatus.TOO_MANY_REQUESTS;
+        }
+        return switch (failure.category()) {
+            case TRUST, ADMIN -> HttpStatus.FORBIDDEN;
+            case VALIDATION -> HttpStatus.BAD_REQUEST;
+            case LOOKUP -> HttpStatus.NOT_FOUND;
+            case CONFLICT, TRANSITION -> HttpStatus.CONFLICT;
+            case INFRASTRUCTURE -> HttpStatus.SERVICE_UNAVAILABLE;
+        };
+    }
+
+    /** The body of a business failure of an HTTP endpoint: its code token, nothing else. */
+    public record CodeBody(String code) {
     }
 
     /** The body is larger than the limit: 413 with {@code application/problem+json} and code {@code PAYLOAD_TOO_LARGE}. */

@@ -9,12 +9,9 @@ import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.application.attachment.UploadCommands.Received;
 import org.veridger.application.attachment.UploadCommands.Status;
 import org.veridger.application.attachment.UploadCommands.TicketBinding;
-import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.value.AuthorId;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -29,7 +26,8 @@ import org.springframework.web.server.ResponseStatusException;
  * ticket of that file (header {@code X-Veridger-Upload}); it names the author, the attachment, the upload and the declared size
  * and SHA-256. The controller checks that the ticket is for the upload of the request, and the application that the author owns
  * the upload and that the attachment, the size and the SHA-256 are the ones the upload row declares; the grants of the author
- * are checked again on every call.
+ * are checked again on every call. A refusal of the application is answered by
+ * {@link org.veridger.mcp.security.McpHttpExceptionAdvice}, as on every HTTP endpoint of the server.
  */
 @RestController
 @ConditionalOnAttachments
@@ -78,21 +76,6 @@ public class AttachmentChunkController {
     private AttachmentUploadTickets.Claims authorize(String ticket, String uploadId) {
         return tickets.verify(ticket).filter(claims -> Objects.equals(claims.uploadId(), uploadId))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN));
-    }
-
-    @ExceptionHandler(LedgerException.class)
-    ResponseEntity<UploadError> ledgerError(LedgerException error) {
-        HttpStatus status = switch (error.category()) {
-            case TRUST -> HttpStatus.FORBIDDEN;
-            case LOOKUP -> HttpStatus.NOT_FOUND;
-            case VALIDATION -> HttpStatus.BAD_REQUEST;
-            case CONFLICT, TRANSITION -> HttpStatus.CONFLICT;
-            case ADMIN, INFRASTRUCTURE -> HttpStatus.SERVICE_UNAVAILABLE;
-        };
-        return ResponseEntity.status(status).body(new UploadError(error.code().token()));
-    }
-
-    record UploadError(String code) {
     }
 
     /** The state of one staged upload as the client needs it to resume. */

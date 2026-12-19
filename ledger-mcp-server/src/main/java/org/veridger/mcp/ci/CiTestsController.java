@@ -8,12 +8,10 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -28,23 +26,27 @@ import org.veridger.application.write.TestResultsCommand;
 import org.veridger.application.write.TestSyncCommand;
 import org.veridger.application.write.TestSyncService;
 import org.veridger.application.write.WriteResult;
-import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.TestIngestKind;
 import org.veridger.domain.rule.TestIngestState;
+import org.veridger.domain.value.OperationKey;
 import org.veridger.mcp.upload.TestIngestTickets;
 
 /**
  * Bearer-authenticated CI HTTP endpoints for staging test files, publishing test results, and (when permitted by an
- * OIDC trust policy with a protected condition) syncing test manifests.
+ * OIDC trust policy with a protected condition) syncing test manifests. Every request carries the caller's
+ * {@code operation_key}; a refusal is answered by {@link org.veridger.mcp.security.McpHttpExceptionAdvice}, as on every
+ * HTTP endpoint of the server.
  */
 @RestController
 public class CiTestsController {
 
     private static final String DEFAULT_CI_REASON = "CI automated test submission";
+    /** The wire name of the operation key in the bodies of this API, and the path of its refusal. */
+    static final String OPERATION_KEY = "operation_key";
 
     public record IngestRequest(
             @JsonProperty("project_id") String projectId,
@@ -192,7 +194,7 @@ public class CiTestsController {
             throw ValidationException.invalid("ingest", ValidationReason.REQUIRED);
         }
         String projectId = effectiveProject(caller, req.projectId());
-        String opKey = defaultOpKey(req.operationKey());
+        String opKey = requireOperationKey(req.operationKey());
         String reason = defaultReason(req.reason());
         TestIngestKind kind = TestIngestKind.parseOrDefault("kind", req.kind());
         TestResultsCommand.UploadInput upload = new TestResultsCommand.UploadInput(req.size(), req.sha256(),
@@ -229,7 +231,7 @@ public class CiTestsController {
             throw ValidationException.invalid("results", ValidationReason.REQUIRED);
         }
         String projectId = effectiveProject(caller, req.projectId());
-        String opKey = defaultOpKey(req.operationKey());
+        String opKey = requireOperationKey(req.operationKey());
         String reason = defaultReason(req.reason());
         List<TestResultsCommand.ResultInput> items = mapResults(req.results());
         TestResultsCommand cmd = new TestResultsCommand(opKey, projectId, req.milestoneId(), req.milestone(),
@@ -261,7 +263,7 @@ public class CiTestsController {
             throw ValidationException.invalid("sync", ValidationReason.REQUIRED);
         }
         String projectId = effectiveProject(caller, req.projectId());
-        String opKey = defaultOpKey(req.operationKey());
+        String opKey = requireOperationKey(req.operationKey());
         String reason = defaultReason(req.reason());
         List<TestSyncCommand.CaseInput> cases = mapCases(req.cases());
         List<TestSyncCommand.RenameInput> renames = mapRenames(req.renames());
@@ -284,13 +286,6 @@ public class CiTestsController {
                         res.updatedCases(), res.linked(), res.unlinked(), res.renamed(), res.disabled(), res.author()));
     }
 
-    @ExceptionHandler(LedgerException.class)
-    ResponseEntity<CiOidcExchangeController.CiErrorResponse> ledgerError(LedgerException error) {
-        return ResponseEntity.status(CiOidcExchangeController.mapStatus(error))
-                .header(HttpHeaders.CACHE_CONTROL, "no-store")
-                .body(new CiOidcExchangeController.CiErrorResponse(error.code().token()));
-    }
-
     private CiCaller requireCaller(String authorization) {
         String bearer = CiOidcExchangeController.extractBearer(authorization);
         return ciAuth.authenticateBearer(bearer)
@@ -304,8 +299,19 @@ public class CiTestsController {
         return requestedProject.strip();
     }
 
-    private static String defaultOpKey(String given) {
-        return given == null || given.isBlank() ? UUID.randomUUID().toString() : given.strip();
+    /**
+     * The operation key of the request as the caller chose it: one key per logical run, sent again unchanged on a retry, so
+     * the retry replays the stored answer, like {@code operationKey} of the write tools. The server never
+     * makes a key up: a missing or blank key is VALIDATION_FAILED on {@code operation_key}, a key longer than
+     * {@link OperationKey#MAX_LENGTH} characters as well, before anything is read or written.
+     */
+    private static String requireOperationKey(String given) {
+        if (given == null) {
+            throw ValidationException.invalid(OPERATION_KEY, ValidationReason.REQUIRED);
+        }
+        return OperationKey.find(given).map(OperationKey::value).orElseThrow(() -> ValidationException.invalid(
+                OPERATION_KEY, ValidationReason.MUST_BE_CHARS_RANGE, Integer.toString(OperationKey.MIN_LENGTH),
+                Integer.toString(OperationKey.MAX_LENGTH)));
     }
 
     private static String defaultReason(String given) {

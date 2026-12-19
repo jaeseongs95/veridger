@@ -111,6 +111,7 @@ class CiHttpApiTest {
 
         // 3. Rejected on /api/ci/tests/sync (upload token only grants test_upload)
         HttpResponse<String> syncRefused = postJson("/api/ci/tests/sync", bearer, Map.of(
+                "operation_key", "ci-http-op-1",
                 "project_id", scenario.projectId(),
                 "milestone_id", msId,
                 "cases", List.of(Map.of("kind", "UNIT", "test_ref", "ci::new-case", "title", "CI new case",
@@ -123,6 +124,7 @@ class CiHttpApiTest {
                 .getBytes(StandardCharsets.UTF_8);
         String sha256 = Sha256.ofBytes(junitXml).hex();
         HttpResponse<String> staged = postJson("/api/ci/tests/ingest", bearer, Map.of(
+                "operation_key", "ci-http-op-2",
                 "project_id", scenario.projectId(),
                 "milestone_id", msId,
                 "run_key", "ci-http-run-1",
@@ -143,6 +145,7 @@ class CiHttpApiTest {
 
         // 6. Publish via /api/ci/tests/results
         HttpResponse<String> published = postJson("/api/ci/tests/results", bearer, Map.of(
+                "operation_key", "ci-http-op-3",
                 "project_id", scenario.projectId(),
                 "milestone_id", msId,
                 "ingest_id", ingestId));
@@ -154,6 +157,7 @@ class CiHttpApiTest {
 
         // 7. Mid-upload revocation: stage a second file, revoke token BEFORE uploading chunk -> chunk AND publish fail!
         HttpResponse<String> staged2 = postJson("/api/ci/tests/ingest", bearer, Map.of(
+                "operation_key", "ci-http-op-4",
                 "project_id", scenario.projectId(),
                 "milestone_id", msId,
                 "run_key", "ci-http-run-revoked",
@@ -168,10 +172,11 @@ class CiHttpApiTest {
         ciTokens.revoke(issued.token().id(), TestOwners.OWNER);
 
         HttpResponse<String> chunkAfterRevoke = postChunk(ticket2, ingestId2, 0, sha256, junitXml);
-        assertThat(chunkAfterRevoke.statusCode()).isEqualTo(403);
+        assertThat(chunkAfterRevoke.statusCode()).isEqualTo(401);
         assertThat(chunkAfterRevoke.body()).contains("CI_CREDENTIAL_INVALID");
 
         HttpResponse<String> publishAfterRevoke = postJson("/api/ci/tests/results", bearer, Map.of(
+                "operation_key", "ci-http-op-5",
                 "project_id", scenario.projectId(),
                 "milestone_id", msId,
                 "ingest_id", ingestId2));
@@ -205,19 +210,19 @@ class CiHttpApiTest {
 
         // Null array elements -> HTTP 400 VALIDATION_FAILED (never 500 NPE)
         HttpResponse<String> nullResult = postRawJson("/api/ci/tests/results", bearer,
-                "{\"project_id\":\"" + projectId + "\",\"milestone_id\":\"" + msId + "\",\"results\":[null]}");
+                "{\"operation_key\":\"" + UUID.randomUUID() + "\",\"project_id\":\"" + projectId + "\",\"milestone_id\":\"" + msId + "\",\"results\":[null]}");
         assertThat(nullResult.statusCode()).isEqualTo(400);
         assertThat(nullResult.headers().firstValue("Cache-Control")).contains("no-store");
         assertThat(nullResult.body()).contains("VALIDATION_FAILED");
 
         HttpResponse<String> nullCase = postRawJson("/api/ci/tests/sync", bearer,
-                "{\"project_id\":\"" + projectId + "\",\"milestone_id\":\"" + msId + "\",\"cases\":[null]}");
+                "{\"operation_key\":\"" + UUID.randomUUID() + "\",\"project_id\":\"" + projectId + "\",\"milestone_id\":\"" + msId + "\",\"cases\":[null]}");
         assertThat(nullCase.statusCode()).isEqualTo(400);
         assertThat(nullCase.headers().firstValue("Cache-Control")).contains("no-store");
         assertThat(nullCase.body()).contains("VALIDATION_FAILED");
 
         HttpResponse<String> nullRename = postRawJson("/api/ci/tests/sync", bearer,
-                "{\"project_id\":\"" + projectId + "\",\"milestone_id\":\"" + msId
+                "{\"operation_key\":\"" + UUID.randomUUID() + "\",\"project_id\":\"" + projectId + "\",\"milestone_id\":\"" + msId
                         + "\",\"cases\":[{\"kind\":\"UNIT\",\"test_ref\":\"ci.val-case-1\",\"title\":\"CI validation case 1\",\"purpose\":\"Verify CI validation flow\",\"framework\":\"junit\"}],\"renames\":[null]}");
         assertThat(nullRename.statusCode()).isEqualTo(400);
         assertThat(nullRename.headers().firstValue("Cache-Control")).contains("no-store");
@@ -229,6 +234,7 @@ class CiHttpApiTest {
         String sha256 = Sha256.ofBytes(junitXml).hex();
         for (String badKind : List.of("bogus_kind", "manfiest")) {
             HttpResponse<String> badIngest = postJson("/api/ci/tests/ingest", bearer, Map.of(
+                "operation_key", "ci-http-op-6",
                     "project_id", projectId,
                     "milestone_id", msId,
                     "kind", badKind,
@@ -243,6 +249,7 @@ class CiHttpApiTest {
 
         // Explicit kind="results" and blank kind="   " both stage results ingests (publish first to free the per-project staging slot)
         HttpResponse<String> explicitResults = postJson("/api/ci/tests/ingest", bearer, Map.of(
+                "operation_key", "ci-http-op-7",
                 "project_id", projectId,
                 "milestone_id", msId,
                 "kind", "results",
@@ -256,11 +263,13 @@ class CiHttpApiTest {
         assertThat(postChunk(explicitJson.get("upload_ticket").asString(), explicitIngestId, 0, sha256, junitXml)
                 .statusCode()).isEqualTo(200);
         assertThat(postJson("/api/ci/tests/results", bearer, Map.of(
+                "operation_key", "ci-http-op-8",
                 "project_id", projectId,
                 "milestone_id", msId,
                 "ingest_id", explicitIngestId)).statusCode()).isEqualTo(200);
 
         HttpResponse<String> blankKind = postJson("/api/ci/tests/ingest", bearer, Map.of(
+                "operation_key", "ci-http-op-9",
                 "project_id", projectId,
                 "milestone_id", msId,
                 "kind", "   ",
@@ -271,6 +280,50 @@ class CiHttpApiTest {
         assertThat(blankKind.statusCode()).isEqualTo(200);
         assertThat(mapper.readTree(blankKind.body()).get("ingest_id").asString()).isNotBlank()
                 .isNotEqualTo(explicitIngestId);
+    }
+
+    @Test
+    @DisplayName("CI ingest refuses a request without operation_key with 400 VALIDATION_FAILED, and a retry with the same key "
+            + "replays the staged file instead of staging a second one")
+    void ciIngestNeedsTheCallersKeyAndARetryReplays(McpSession session, Scenario scenario) throws Exception {
+        attrs.set(scenario.projectId(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)),
+                null, TestOwners.OWNER);
+        milestones.add(scenario.projectId(), "ci-http-key-m1", null);
+        String msId = milestones.list(scenario.projectId(), true).stream()
+                .filter(m -> "ci-http-key-m1".equals(m.name())).findFirst().orElseThrow().id();
+        String alice = scenario.actorWith("ci-key-setup", "read", "test_sync", "test_upload");
+        Map<String, Object> syncArgs = new LinkedHashMap<>();
+        syncArgs.put("project_id", scenario.projectId());
+        syncArgs.put("milestone_id", msId);
+        syncArgs.put("cases", List.of(Map.of("kind", "UNIT", "test_ref", "ci.key-case-1", "title", "CI key case 1",
+                "purpose", "Verify the CI operation key", "framework", "junit")));
+        syncArgs.put("reason", Scenario.REASON);
+        syncArgs.put("operationKey", Calls.freshKey());
+        syncArgs.put("_hostAttestation", alice);
+        session.ok("ledger_test_sync", syncArgs, WriteOutputs.TestSynced.class);
+        String bearer = "Bearer " + ciTokens.issue(
+                new CiTokenService.IssueCommand(scenario.projectId(), msId, "key-runner", 14), TestOwners.OWNER).rawToken();
+        byte[] junitXml = "<testsuite name=\"ci\"><testcase classname=\"ci\" name=\"key-case-1\"/></testsuite>"
+                .getBytes(StandardCharsets.UTF_8);
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("project_id", scenario.projectId());
+        body.put("milestone_id", msId);
+        body.put("format", "JUNIT_XML");
+        body.put("size", junitXml.length);
+        body.put("sha256", Sha256.ofBytes(junitXml).hex());
+
+        HttpResponse<String> keyless = postJson("/api/ci/tests/ingest", bearer, body);
+        assertThat(keyless.statusCode()).isEqualTo(400);
+        assertThat(keyless.headers().firstValue("Cache-Control")).contains("no-store");
+        assertThat(mapper.readTree(keyless.body()).get("code").asString()).isEqualTo("VALIDATION_FAILED");
+
+        body.put("operation_key", "ci-run-" + UUID.randomUUID());
+        HttpResponse<String> first = postJson("/api/ci/tests/ingest", bearer, body);
+        HttpResponse<String> retry = postJson("/api/ci/tests/ingest", bearer, body);
+        assertThat(first.statusCode()).isEqualTo(200);
+        assertThat(retry.statusCode()).isEqualTo(200);
+        assertThat(mapper.readTree(retry.body()).get("ingest_id").asString())
+                .isEqualTo(mapper.readTree(first.body()).get("ingest_id").asString());
     }
 
     private HttpResponse<String> postChunk(String ticket, String ingestId, long sequence, String sha256, byte[] chunk)

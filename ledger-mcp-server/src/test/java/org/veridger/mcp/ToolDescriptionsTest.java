@@ -33,6 +33,7 @@ import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.beans.factory.config.YamlPropertiesFactoryBean;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
+import org.springframework.core.convert.ConversionService;
 import org.springframework.core.io.ClassPathResource;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.application.read.DetailService;
@@ -510,8 +511,11 @@ class ToolDescriptionsTest {
     private static long uploadTtlMinutes() {
         Map<String, String> source = Map.of("ledger.attachments.directory", Path.of("data", "files").toAbsolutePath().toString(),
                 "ledger.attachments.key-directory", Path.of("keys").toAbsolutePath().toString());
-        AttachmentProperties properties = new Binder(new MapConfigurationPropertySource(source))
-                .bind("ledger.attachments", AttachmentProperties.class).get();
+        // a converter of this Binder alone (an editor initializer makes one): the shared one of Boot fills its editors
+        // lazily without a lock, test classes run concurrently, and a lost race leaves "no converter" (for example
+        // String -> Path) cached for the whole JVM
+        AttachmentProperties properties = new Binder(List.of(new MapConfigurationPropertySource(source)), null,
+                (ConversionService) null, editors -> { }).bind("ledger.attachments", AttachmentProperties.class).get();
         return properties.uploadTtl().toMinutes();
     }
 

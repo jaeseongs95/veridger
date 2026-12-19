@@ -7,11 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import jakarta.servlet.ReadListener;
-import jakarta.servlet.ServletInputStream;
-import jakarta.servlet.http.HttpServletRequest;
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
@@ -52,7 +48,8 @@ import org.veridger.mcp.config.LedgerMcpProperties;
 import org.veridger.mcp.support.TestMcpProperties;
 
 /**
- * Unit tests covering boundary and error branches of {@link RequestSizeFilter}, {@link McpHttpExceptionAdvice},
+ * Unit tests covering boundary and error branches of {@link RequestSizeFilter} (its refusal and its limit; the reading and the
+ * replay of a body are tested once, in {@code BoundedBodyFilterTest} of ledger-web), {@link McpHttpExceptionAdvice},
  * {@link AgentTokenProvider}, and {@link TransportOriginAuthorization}.
  */
 class McpSecurityBoundaryUnitTest {
@@ -84,50 +81,6 @@ class McpSecurityBoundaryUnitTest {
             assertThat(chainCalled.get()).isFalse();
             assertThat(resolved.get()).isInstanceOf(HttpMediaTypeNotSupportedException.class);
         }
-    }
-
-    @Test
-    @DisplayName("RequestSizeFilter buffers unknown-length bodies, supports stream and reader methods, and skips wrapping empty bodies")
-    void requestSizeFilterBuffersUnknownLengthAndSkipsEmptyBody() throws Exception {
-        LedgerMcpProperties props = properties(DataSize.ofBytes(64));
-        RequestSizeFilter filter = new RequestSizeFilter(props, (req, res, h, ex) -> null, noAttachments());
-
-        // Empty unknown-length body passes original request unwrapped
-        MockHttpServletRequest emptyReq = unknownLengthRequest(new byte[0]);
-        emptyReq.setContentType("   ");
-        emptyReq.setCharacterEncoding("ISO-8859-1");
-        AtomicReference<HttpServletRequest> seen = new AtomicReference<>();
-        filter.doFilter(emptyReq, new MockHttpServletResponse(), (req, res) -> seen.set((HttpServletRequest) req));
-        assertThat(seen.get()).isSameAs(emptyReq);
-
-        // Non-empty unknown-length body with ISO-8859-1 Content-Type exercises BufferedBodyRequest stream & reader
-        byte[] isoBytes = "caf\u00e9".getBytes(StandardCharsets.ISO_8859_1);
-        MockHttpServletRequest bodyReq = unknownLengthRequest(isoBytes);
-        bodyReq.setContentType("text/plain; charset=ISO-8859-1");
-        AtomicReference<String> readerText = new AtomicReference<>();
-        AtomicReference<byte[]> streamBytes = new AtomicReference<>();
-        filter.doFilter(bodyReq, new MockHttpServletResponse(), (req, res) -> {
-            HttpServletRequest wrapped = (HttpServletRequest) req;
-            assertThat(wrapped).isNotSameAs(bodyReq);
-            readerText.set(wrapped.getReader().readLine());
-
-            ServletInputStream in = wrapped.getInputStream();
-            assertThat(in.isReady()).isTrue();
-            assertThat(in.isFinished()).isFalse();
-            assertThatThrownBy(() -> in.setReadListener(mock(ReadListener.class)))
-                    .isInstanceOf(IllegalStateException.class);
-            int first = in.read();
-            byte[] rest = new byte[isoBytes.length - 1];
-            int count = in.read(rest, 0, rest.length);
-            assertThat(count).isEqualTo(rest.length);
-            assertThat(in.isFinished()).isTrue();
-            byte[] all = new byte[isoBytes.length];
-            all[0] = (byte) first;
-            System.arraycopy(rest, 0, all, 1, rest.length);
-            streamBytes.set(all);
-        });
-        assertThat(readerText.get()).isEqualTo("caf\u00e9");
-        assertThat(streamBytes.get()).isEqualTo(isoBytes);
     }
 
     @Test
@@ -339,18 +292,6 @@ class McpSecurityBoundaryUnitTest {
         return TestMcpProperties.of(VALID_TOKEN, List.of("127.0.0.1"), List.of(), maxSize, Duration.ofSeconds(5));
     }
 
-    private static MockHttpServletRequest unknownLengthRequest(byte[] body) {
-        MockHttpServletRequest req = new MockHttpServletRequest("POST", "/mcp") {
-            @Override
-            public long getContentLengthLong() {
-                return -1L;
-            }
-        };
-        req.setContent(body);
-        return req;
-    }
-
-    /** The provider of a server without attachments: the upload policy bean does not exist. */
     private static ObjectProvider<AttachmentUploadPolicy> noAttachments() {
         return new StaticListableBeanFactory().getBeanProvider(AttachmentUploadPolicy.class);
     }

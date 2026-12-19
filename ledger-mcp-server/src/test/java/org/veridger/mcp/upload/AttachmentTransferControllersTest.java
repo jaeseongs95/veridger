@@ -27,22 +27,18 @@ import org.veridger.application.attachment.UploadCommands.Status;
 import org.veridger.application.attachment.UploadCommands.TicketBinding;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
-import org.veridger.domain.error.InfrastructureCode;
-import org.veridger.domain.error.InfrastructureException;
+import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
-import org.veridger.domain.error.TransitionCode;
-import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
-import org.veridger.domain.error.ValidationException;
-import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.AuthorId;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The controllers of the file transfers check the signed ticket themselves (the security chain does it first, before the
- * body is read) and map a refusal of the application to a status that carries nothing but a code.
+ * body is read) and let a refusal of the application through to the advice of the server, which answers it with the one
+ * status of its failure (LedgerFailureStatusTest).
  */
 class AttachmentTransferControllersTest {
 
@@ -102,27 +98,7 @@ class AttachmentTransferControllersTest {
     }
 
     @Test
-    void everyRefusalOfTheApplicationIsMappedToAStatusWithOnlyItsCode() {
-        AttachmentChunkController controller = new AttachmentChunkController(flow,
-                new AttachmentUploadTickets(clock, json));
-
-        assertThat(controller.ledgerError(new TrustException(TrustCode.SESSION_NOT_GRANTED, List.of("a"))).getStatusCode())
-                .isEqualTo(HttpStatus.FORBIDDEN);
-        assertThat(controller.ledgerError(new LookupException(LookupCode.ARTIFACT_NOT_FOUND, List.of("a")))
-                .getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
-        assertThat(controller.ledgerError(ValidationException.invalid("x", ValidationReason.REQUIRED)).getStatusCode())
-                .isEqualTo(HttpStatus.BAD_REQUEST);
-        var conflict = controller.ledgerError(new ConflictException(ConflictCode.ARTIFACT_CHUNK_CONFLICT, List.of()));
-        assertThat(conflict.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
-        assertThat(conflict.getBody()).isEqualTo(new AttachmentChunkController.UploadError("ARTIFACT_CHUNK_CONFLICT"));
-        assertThat(controller.ledgerError(new TransitionException(TransitionCode.TRANSITION_INVALID, List.of()))
-                .getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
-        assertThat(controller.ledgerError(new InfrastructureException(InfrastructureCode.INTERNAL_ERROR, List.of()))
-                .getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
-    }
-
-    @Test
-    void aDownloadWithoutTheTicketOfThisKindIsForbiddenAndTheApplicationRefusalsKeepTheirStatus() {
+    void aDownloadWithoutTheTicketOfThisKindIsForbiddenAndTheApplicationRefusalsGoToTheAdviceBeforeAnyByte() {
         AttachmentDownloadTickets tickets = new AttachmentDownloadTickets(clock, json);
         AttachmentDownloadController controller = new AttachmentDownloadController(flow, tickets);
         String ticket = tickets.issue(AUTHOR, ATTACHMENT, 0).value();
@@ -134,15 +110,15 @@ class AttachmentTransferControllersTest {
                     .isInstanceOfSatisfying(ResponseStatusException.class,
                             failure -> assertThat(failure.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
         }
+        LedgerException[] refusals = {new LookupException(LookupCode.ARTIFACT_NOT_FOUND, List.of(ATTACHMENT)),
+                new TrustException(TrustCode.SESSION_NOT_GRANTED, List.of("a")),
+                new ConflictException(ConflictCode.ARTIFACT_CHUNK_CONFLICT, List.of())};
         when(flow.authorizeDownload(any(), anyString(), anyInt()))
-                .thenThrow(new LookupException(LookupCode.ARTIFACT_NOT_FOUND, List.of(ATTACHMENT)))
-                .thenThrow(new TrustException(TrustCode.SESSION_NOT_GRANTED, List.of("a")))
-                .thenThrow(new ConflictException(ConflictCode.ARTIFACT_CHUNK_CONFLICT, List.of()));
-        HttpStatus[] expected = {HttpStatus.NOT_FOUND, HttpStatus.FORBIDDEN, HttpStatus.SERVICE_UNAVAILABLE};
-        for (HttpStatus status : expected) {
-            assertThatThrownBy(() -> controller.download(ticket, VERSION, new MockHttpServletResponse()))
-                    .isInstanceOfSatisfying(ResponseStatusException.class,
-                            failure -> assertThat(failure.getStatusCode()).isEqualTo(status));
+                .thenThrow(refusals[0]).thenThrow(refusals[1]).thenThrow(refusals[2]);
+        for (LedgerException refusal : refusals) {
+            MockHttpServletResponse response = new MockHttpServletResponse();
+            assertThatThrownBy(() -> controller.download(ticket, VERSION, response)).isSameAs(refusal);
+            assertThat(response.getHeader("Content-Disposition")).isNull();
         }
     }
 }
