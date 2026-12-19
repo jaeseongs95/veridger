@@ -151,7 +151,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 ### 설명 검토 게이트
 
 도구 설명 검토의 유일한 게이트는 SHA-256 지문입니다. 도구마다 하나, 모든 도구가 제공받는 스키마의 중앙 처리에 하나가 있습니다. 각 MCP 도구는 단일 도구 전용 `ToolAdapter` 클래스로 분리되어 있으며,
-`ledger-mcp-server/src/test/resources/tool-description-fingerprints.properties`에 도구 이름 순서로 `<tool>=<지문>` 한 줄씩 지문을
+`ledger-mcp-server/src/test/resources/tool-description-fingerprints.properties`에 도구 이름 순서로 `<tool>=<fingerprint>` 한 줄씩 지문을
 고정합니다. 지문은 모델이 읽는 문구가 아니므로 메시지 번들(`messages/mcp.properties`, `messages/mcp_ko.properties`)에 두지 않고, 시험만
 이 파일을 읽습니다. 지문은 도구 클래스 소스(줄바꿈 정규화)와 그 도구가 닿는 입출력 계약, 즉 파라미터, 노출하는 레코드·열거형·봉인 타입과 그
 위의 모든 런타임 어노테이션(값의 직렬화·역직렬화 방식을 바꾸는 Jackson 어노테이션 포함)을 함께 해시합니다.
