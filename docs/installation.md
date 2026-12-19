@@ -10,8 +10,8 @@ of the secret directory, in the folder of the use of its name, which the process
 stored under the name of its property, and a name that is no secret of the product is refused (`UNKNOWN_SECRET_NAME`). There is no
 command that prints a stored secret.
 
-The secret directory (`<settings folder>/secrets`) has one folder per use, and a process imports only the folders it needs, so the
-MCP server never has the secrets of the admin web in its settings and the admin web never has the token of the agents under that name:
+The secret directory (`<settings folder>/secrets`) has one folder per use, and a process imports only the folders it needs. The
+MCP server therefore never has the secrets of the admin web in its settings, and the admin web never has the token of the agents under that name:
 
 | Secret (the file name is the property) | Read by | Folder in the secret directory |
 |---|---|---|
@@ -105,7 +105,7 @@ through `spring.config.import`, which the installers put into the service defini
 
 There are two cases.
 
-**A new location inside the installation's attachment directory (no host work, no restart).** In the administrator's **Attachments** page type a name in **New location name** and press **Create and use**. The name is one step of lower-case letters, digits, underscores and hyphens (at most 63 characters; no dots, slashes, drive letters or device names such as `con`). The page records `<attachment directory>/locations/<name>` (`/var/lib/<name>/attachments/locations/<name>` on Linux) and the MCP server makes the folder, readable by the service account only (`0700` on Linux, an ACL of the service account on Windows), when the next upload begins. Uploads that begin afterwards use it; no setting changes and no service restarts. The page refuses a name that leads out of the attachment directory (a link or junction), and a folder of that name that already exists and holds anything but the folders of the product. Because the folder is inside the one directory that the service may write, a standard installation (including one made by an earlier version) needs no change of `ReadWritePaths` or of `local.yaml`, so an update that replaces the jars is enough.
+**A new location inside the installation's attachment directory (no host work, no restart).** In the administrator's **Attachments** page type a name in **New location name** and press **Create and use**. The name is one step of lower-case letters, digits, underscores and hyphens (at most 63 characters; no dots, slashes, drive letters or device names such as `con`). The page records `<attachment directory>/locations/<name>` (`/var/lib/<name>/attachments/locations/<name>` on Linux) and the MCP server makes the folder, readable by the service account only (`0700` on Linux, an ACL of the service account on Windows), when the next upload begins. Uploads that begin afterward use it; no setting changes and no service restarts. The page refuses a name that leads out of the attachment directory (a link or junction), and a folder of that name that already exists and holds anything but the folders of the product. Because the folder is inside the one directory that the service may write, a standard installation (including one made by an earlier version) needs no change of `ReadWritePaths` or of `local.yaml`, so an update that replaces the jars is enough.
 
 **A separate volume or another directory outside it (host work).** Prepare a directory dedicated to attachments on the host and grant the service account read and write access. On Linux include the directory in both systemd services' `ReadWritePaths`. For a separate volume, use a dedicated subdirectory and mount the volume before the services start.
 
@@ -125,15 +125,15 @@ What every target has in common:
   Linux the system user `veridger` (no login, not root), on Windows the predefined account LocalService (no password). Its purpose
   is to keep the secrets of the ledger, the admin token and the database password, away from the account of the person who works on
   the machine and from the agents that run under it: the secret directory is readable by the service account only (on Windows: by the installing user and, read only, by LocalService, and by nobody else). The secrets are
-  kept in one folder per use and each service imports only its own and the common one, so the process of the MCP server no longer holds
-  the admin token or the OpenID Connect client secret in its settings (and no key file of the attachments is a property of either
-  service). What this does not do: the two services run as one operating system user, so the file permissions do not keep one service from
+  kept in one folder per use and each service imports only its own and the common one. The process of the MCP server therefore no
+  longer holds the admin token or the OpenID Connect client secret in its settings, and no key file of the attachments is a property
+  of either service. What this does not do: the two services run as one operating system user, so the file permissions do not keep one service from
   reading the folder of the other; the personal edition trusts the whole installation target, and the change is that no process
   carries a secret of another use in its environment. The two
   services of an installation, called an instance, are named after it: the instance is `veridger` unless `--name=<name>` gives
   another name, and its services are `<name>` and `<name>-admin` (`veridger` and `veridger-admin` by default). The Linux user, the
-  directories (`/opt/<name>`, `/etc/<name>`, on Windows `C:\ProgramData\<name>`) and the WinSW ids follow the name, so a second instance, or an
-  installation next to a host that still runs 1.x under the default names, needs only its own `--name=<name>` and its own ports.
+  directories (`/opt/<name>`, `/etc/<name>`, on Windows `C:\ProgramData\<name>`) and the WinSW ids follow the name. A second instance, or an
+  installation next to a host that still runs 1.x under the default names, therefore needs only its own `--name=<name>` and its own ports.
 - **Two database accounts**, created beforehand with the tools of your DBMS (creating an account is not ANSI SQL and is not part of the
   product). The application account is used by both servers and by the owner commands of `ledger-cli`; `migrate` gives it the least
   privilege of `ledger-database/src/main/resources/db-templates/dml-grants.sql` (no DDL, no `UPDATE` or `DELETE` on the history). The
@@ -233,7 +233,7 @@ The release files are run with the rights of the host (the installers as root or
 - **The schema of a release.** The second line of `SHA256SUMS` is `# veridger-required-schema V<n>`: the highest schema file
   (`V<n>__*.sql`) of the release, written by the release workflow and signed with the rest of the file. The update page of the
   admin web reads the schema version that a release needs only from this line, after the signature and the release line are
-  verified, and never from the text of the GitHub Release, which is not signed. It refuses the update when the line is missing or
+  verified. It never reads it from the text of the GitHub Release, which is not signed. It refuses the update when the line is missing or
   malformed, and when `V<n>` is newer than the installed schema on a host that is not set up for
   [automatic schema updates](#automatic-postgresql-schema-updates). The installers and the host updater do not need the line:
   they ignore comment lines of `SHA256SUMS`, and the host updater compares the schema files of the verified jars.
@@ -249,12 +249,12 @@ The release files are run with the rights of the host (the installers as root or
   admin web is never a major upgrade (the admin web sends you to the installer for that), so every move to 11.0.0 runs the
   installer. An installation that was made before 11.0.0 keeps its old updater, which does not verify signatures, until the
   installer of 11.0.0 or later has been run once again on that host: run it after you have upgraded, and do not rely on the
-  Update button of an older installation. When the signed `SHA256SUMS` lists the updater, the installer has to download it and
-  it has to match; the copy that lies beside the installer is checked against `SHA256SUMS` too when a verified release is used.
+  Update button of an older installation. When the signed `SHA256SUMS` lists the updater, the installer has to download it,
+  and it has to match; the copy that lies beside the installer is checked against `SHA256SUMS` too when a verified release is used.
 - **The folders of the service.** The service account can modify the update folder (`etc\update` on Windows, with the folder
   `etc\update\staged` below it) and could put a directory junction where the staged folder was between two steps of the updater.
   The Windows host updater (`veridger-updater.cmd`, which runs as `SYSTEM`) therefore holds `etc\update` and `etc\update\staged`
-  open without `FILE_SHARE_DELETE` for the whole run: neither folder can be renamed, deleted or replaced by a junction while it
+  open without `FILE_SHARE_DELETE` for the whole run: neither folder can be renamed, deleted, nor replaced by a junction while it
   runs, and the service can still create, rename and delete files in them. It reads, copies and deletes the files in them only
   through handles that it has checked (a regular file, no reparse point, one link, the expected path), and it writes the status
   as a new file that it renames over `status.properties`; a file that fails a check is neither read nor deleted. The Linux
@@ -391,7 +391,7 @@ The home of the installation (`--home` of `render-deploy` and `prepare-host`, wh
 
 Run the current installer once with `--pg-dump=/absolute/path/to/pg_dump` on Linux or set `VERIDGER_PG_DUMP` to the absolute path of `pg_dump.exe` before running the Windows installer. Use a client from the database server major version and a single-host PostgreSQL JDBC URL with a database name. The URL can include `sslmode`. The installer uses the supplied database owner credential to set up the database and stores it in an updater-only directory. Existing installations also need this one-time setup. Re-run it after changing the endpoint, schema, or owner credentials.
 
-For an update within the current major version, the admin web first reads the schema version that the release needs from its signed `SHA256SUMS` and refuses the update when the host is not set up for schema updates and that version is newer than the installed one. The host compares the migrations packaged in the installed and verified release JARs. It stops both services for a schema change, makes a custom-format database backup, applies the new migrations and application grants, and starts and checks both services. Backups are kept in `/opt/<name>/backup-*` on Linux and `C:\ProgramData\<name>\lib\backup-*` on Windows.
+For an update within the current major version, the admin web first reads the schema version that the release needs from its signed `SHA256SUMS`. It refuses the update when the host is not set up for schema updates and that version is newer than the installed one. The host compares the migrations packaged in the installed and verified release JARs. It stops both services for a schema change, makes a custom-format database backup, applies the new migrations and application grants, and starts and checks both services. Backups are kept in `/opt/<name>/backup-*` on Linux and `C:\ProgramData\<name>\lib\backup-*` on Windows.
 
 If an update fails after migration begins, the recovery marker `.schema-update-in-progress` in the installation's JAR directory points to the backup and the target version. Examine `backup.log` and `migration.log` there. Recover either by completing the target migration and verifying both services, or by restoring the dump to a compatible database and restoring the matching JARs. Remove the marker only after the database and applications are running a consistent version. Major-version upgrades still use the documented installation procedure.
 
@@ -425,13 +425,13 @@ order:
 
 1. It migrates the schema exactly as `migrate` does, and applies the grants of the application account.
 2. It checks, over a connection of the application account, that this account can use the schema. The privilege to use a schema is a
-   statement of your database system and is not part of the product SQL, so when it is missing `setup` stops with exit code `3`, names
+   statement of your database system and is not part of the product SQL. When it is missing, `setup` stops with exit code `3`, names
    the account and says that an operator has to give it that privilege with the tools of the database system. Nothing else has been
-   changed at that point; run `setup` again after that step and it continues where it stopped.
+   changed at that point; run `setup` again after that step, and it continues where it stopped.
 3. It adds the codes of the seed that the ledger does not have yet, through the service of `code-set` and of the admin web, so that
    the code revision and the owner's audit trail are kept. A code that exists is never changed: a code that you renamed or retired
    stays as you left it.
-4. It compares the seed with the database by the number of codes and by a SHA-256 digest, and prints the report. Running `setup`
+4. It compares the seed with the database by the number of codes and by their SHA-256 digest, and prints the report. Running `setup`
    again changes nothing and prints the same report; a code of yours that differs from the seed is counted as changed and is kept.
 
 The defaults of an installation are written in one place, `src/seed/install-defaults.properties` of the seed bundle. `render-deploy` and `prepare-host` take the name
@@ -449,7 +449,7 @@ and the ports from it when an option is not given, and the installers ask for th
 4. Issue session grants directly with `grant` or on the grants page of the admin web. The host key proves the PC; the grants decide what each session may do.
 5. When you come from 1.x, `import-1x` leaves the old 1.x schema in the database. After you accept 2.0, remove it with `retire-1x` as step 10 of the [migration guide](migration.md) describes. That cannot be undone: make a `pg_dump` backup of the 1.x database and test its restore first. `import-1x` runs once; to import again, start from a schema that only `migrate` and `setup` have prepared (the section "Importing again" of the migration guide).
 
-When you upgrade a server whose clients still send the plain `<vendor>:<session-id>` (hooks before the signed form), update the server first (`migrate` applies the schema that holds the host keys), then the hook JARs, and then register the host key of each PC as above. Until then the older hooks are refused with `ATTESTATION_UNSIGNED`. Existing history and grants are unchanged. The tolerance of the clock between a PC and the server is `ledger.attestation.window` (default 5 minutes).
+When you upgrade a server whose clients still send the plain `<vendor>:<session-id>` (hooks before the signed form), update the server first: `migrate` applies the schema that holds the host keys. Then update the hook JARs, and then register the host key of each PC as above. Until then the older hooks are refused with `ATTESTATION_UNSIGNED`. Existing history and grants are unchanged. The tolerance of the clock between a PC and the server is `ledger.attestation.window` (default 5 minutes).
 
 `migrate` applies the files `V{n}__*.sql` in order and records every attempt, with the SHA-256 of the file, in the table
 `schema_history`: one row for each attempt of a version, with the columns `version`, `attempt`, `script`, `digest`, `applied_at` and

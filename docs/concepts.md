@@ -5,7 +5,7 @@
 ## Concepts
 
 - **Author identity is signed by the host hook, not claimed by the model.** Every MCP request authenticates over HTTP with the
-  configured `Bearer` token `ledger.mcp.token`, and every read, write, attachment (except ticket-authorized `artifact_download_chunk`), and `ledger_whoami` call carries the reserved key `_hostAttestation`,
+  configured `Bearer` token `ledger.mcp.token`. Every read, write, attachment (except ticket-authorized `artifact_download_chunk`), and `ledger_whoami` call carries the reserved key `_hostAttestation`,
   a token that the client host hook signs with the host key of its PC and that models must omit. The token names the author
   `<vendor>:<session-id>` and is bound to the tool, the `operationKey` and the arguments of the call. For example, the author is `claude:1f2e3d4c`
   or `codex:9a8b7c6d`; the owner of the ledger is `user:owner`. A tool has no `author_id` argument. The server accepts a signature
@@ -50,7 +50,7 @@
   to another project. Proposing needs `adr_create`; deciding, superseding, linking and correcting a row of their history need
   `adr_update`, and the owner may also decide in the admin console. A record is not a verification record: one says what was decided,
   the other how work was checked. See [architecture decision records](mcp.md#architecture-decision-records).
-- **Project work rules are immutable revisions.** Project-local, shared, and all-project rule sets share the code namespace with project codes; publishing creates an immutable numbered revision (`rules_rev`) with canonical SHA-256 digests (`rules_sha256`), delivered through `ledger_rules`. Each project sets `rules_enforce` to `NONE`, `ACK` (author writes require `ledger_rules_ack` on the current revision, else `RULES_NOT_ACKNOWLEDGED`), or `CHECK` (coupled to `verification_required`, additionally requiring passing verification check items for applicable `BEFORE_COMPLETE` rules or `rules_waived_reason`, else `RULES_UNCHECKED`). Because enforcement reads the project rule head locklessly under MVCC `READ COMMITTED`, concurrent writes racing a publish on the same project can commit against the prior revision, while publishes on disjoint projects do not block each other. Agents with `rule_propose` submit proposals only; a session granted `rule_publish` can review proposals and publish only the project's own rule set through `ledger_reviewer`, with session-level `SAME_SESSION` self-approval checks (two separate sessions of one person are not blocked, owner-authored or owner-edited drafts can be published by a delegated session, owner-only overrides remain owner-only, and revoking `rule_publish` keeps prior immutable revisions). See [work rules](mcp.md#work-rules).
+- **Project work rules are immutable revisions.** Project-local, shared, and all-project rule sets share the code namespace with project codes; publishing creates an immutable numbered revision (`rules_rev`) with canonical SHA-256 digests (`rules_sha256`), delivered through `ledger_rules`. Each project sets `rules_enforce` to `NONE`, `ACK` (author writes require `ledger_rules_ack` on the current revision, else `RULES_NOT_ACKNOWLEDGED`), or `CHECK` (coupled to `verification_required`, additionally requiring passing verification check items for applicable `BEFORE_COMPLETE` rules or `rules_waived_reason`, else `RULES_UNCHECKED`). Because enforcement reads the project rule head without row locks under MVCC `READ COMMITTED`, concurrent writes racing the publication of a revision on the same project can commit against the prior revision, while publications on disjoint projects do not block each other. Agents with `rule_propose` submit proposals only; a session granted `rule_publish` can review proposals and publish only the project's own rule set through `ledger_reviewer`, with session-level `SAME_SESSION` self-approval checks (two separate sessions of one person are not blocked, owner-authored or owner-edited drafts can be published by a delegated session, owner-only overrides remain owner-only, and revoking `rule_publish` keeps prior immutable revisions). See [work rules](mcp.md#work-rules).
 - **History is append-only.** Every write adds a history row: when, author, channel, operation, state change and reason. The
   application has no path that updates or deletes a history row, and the grant template of the database module (`migrate` applies it to
   the application account) gives that account no `UPDATE` or `DELETE` on it. A mistake is marked with a `CORRECT` row. An operation
@@ -60,7 +60,7 @@
   deliverable row is its history.
 - **Retries are safe.** Every write tool takes a required `operationKey` (1 to 128 characters, for example a UUID). Repeating the same
   request with the same key returns the stored result and writes nothing twice. The keys belong to the author (as the keys of
-  `artifact_begin` do): another author may use the same key for a write of its own. A key of the author that is already bound to
+  `artifact_begin` do): another author may use the same key for an operation of its own. A key of the author that is already bound to
   another operation, payload or channel is refused with `OPERATION_CONFLICT`. The server never makes a key up: a missing or empty
   key is refused with `VALIDATION_FAILED` (path `operationKey`). `ledger_batch` takes one key for the whole batch and the batch is
   one request: the same key with the same operations returns the stored results, the same key with other operations (one added,
@@ -83,7 +83,7 @@
 - **Common codes.** Issue category, issue severity, deliverable kind and relation kind are the four groups `ISSUE_CATEGORY`,
   `ISSUE_SEVERITY`, `DELIVERABLE_KIND` and `RELATION_KIND`, with Korean and English names. The active values are part of the tool
   definitions. A retired code stays on existing rows and is refused when newly assigned. A severity is required on every issue. Only a
-  write that stores a common code checks it; a transition does not, so an imported issue that still holds the retired `UNRATED` can be
+  write operation that stores a common code checks it; a transition does not, so an imported issue that still holds the retired `UNRATED` can be
   progressed and verified, and is rated by an edit (`ledger_issue_save`). A relation kind has a direction, which is part of its code:
   `caused_by` and `blocks` are directed (`GIVEN`), keep `a` and `b` in the order the caller gave them, and so (a, b) and (b, a) are two
   relations; `same_site`, `same_family`, `same_work_unit`, `same_fix_unit` and `regression_of` have no direction (`CANONICAL`) and are
@@ -91,8 +91,8 @@
 - **Creation provenance is immutable.** New rows receive `created_by` automatically; edits and reviewer transitions keep it.
 - **Time is UTC.** Timestamps are stored and transmitted in UTC (ISO-8601 with `Z`); the server converts no time zone. The JVM and
   the database session must run in UTC, and a server that finds otherwise does not start (`ledger.schema.require-utc`). Each program
-  sets the default time zone of its own JVM to UTC when it starts, so a command given as in this README needs no
-  `-Duser.timezone=UTC` whatever time zone the host has (the service definitions of the installers pass the option as well).
+  sets the default time zone of its own JVM to UTC when it starts. A command given as in this README therefore needs no
+  `-Duser.timezone=UTC`, whatever time zone the host has; the service definitions of the installers pass the option as well.
 - **ANSI SQL.** The product does not bundle a JDBC driver: the user obtains the JDBC driver of the database of their choice
   and registers it with `driver-register`. The SQL is ANSI and uses the JDBC standard, and no DBMS-specific feature is used: the
   schema files have no triggers, procedures, views, sequences, identity columns or boolean columns, and the rules that the database

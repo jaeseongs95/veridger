@@ -2,9 +2,9 @@
 
 [한국어](compatibility.ko.md)
 
-This reference states what Veridger keeps compatible between releases, how far an installation can upgrade in one step, which
-clients work with which server, how a part of the contract is retired, which releases get fixes, and on which platforms the product
-runs. The rules apply from 15.0.0 on.
+This reference states what Veridger keeps compatible between releases, how far an installation can upgrade in one step, and which
+clients work with which server. It also states how a part of the contract is retired, which releases get fixes, and on which
+platforms the product runs. The rules apply from 15.0.0 on.
 
 ## Version numbers
 
@@ -53,7 +53,7 @@ Upgrade step by step:
 4. Update the client hook and `ledger-cli` on every client PC to 17.x and start a new agent session so read, write and attachment
    calls carry 17.x `_hostAttestation` tokens.
 
-A database below `V55` without a project holds nothing that the upgrade could carry wrongly, and its history looks the same as the one
+A database below `V55` without a project holds nothing that the upgrade could carry wrongly. Its history looks the same as the one
 of a new installation that `migrate` is still building (for example while a second `migrate` runs at the same time, or after a first
 run that stopped early). It is migrated like a new installation, by the same files in the same order.
 
@@ -122,4 +122,4 @@ that gets security fixes is listed in [the security policy](../SECURITY.md#suppo
 
 See [Installation and configuration](installation.md#installation) for the steps on each platform.
 
-> **Note on MVCC `READ COMMITTED` work-rule enforcement:** `ledger_rules_ack` and write-path work-rule gates read the project's effective rule head without row locks. Enforcement provides project-level serializability while allowing concurrent publishes on disjoint projects; a write that races a publish on the same project can commit against the prior revision under MVCC `READ COMMITTED`.
+> **Note on MVCC `READ COMMITTED` work-rule enforcement:** `ledger_rules_ack` and write-path work-rule gates read the project's effective rule head without row locks. Enforcement provides project-level serializability while allowing concurrent publication on disjoint projects; a write operation that races the publication of a revision on the same project can commit against the prior revision under MVCC `READ COMMITTED`.

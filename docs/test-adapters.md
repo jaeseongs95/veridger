@@ -258,7 +258,7 @@ node --test --test-reporter=./adapters/js/veridger-node-reporter.js
 
 ## pytest plugin
 
-The pytest plugin lives in `adapters/pytest/` (`veridger_pytest.py` and `pyproject.toml`) and uses only the Python standard library plus pytest hooks.
+The pytest plugin lives in `adapters/pytest/` (`veridger_pytest.py`, the `veridger_sdk.py` it imports, and `pyproject.toml`) and uses only the Python standard library plus pytest hooks.
 
 ### Options and environment variables
 
@@ -271,7 +271,7 @@ The pytest plugin lives in `adapters/pytest/` (`veridger_pytest.py` and `pyproje
 
 ### Usage
 
-When installed via `pip install -e adapters/pytest` (or wheel), pytest auto-loads the `veridger` entry point — do **not** pass `-p veridger_pytest` (which would register the module a second time):
+When installed via `pip install -e adapters/pytest` (or from a wheel), pytest loads the `veridger` entry point automatically — do **not** pass `-p veridger_pytest` (which would register the module a second time):
 
 ```sh
 pytest \
@@ -329,7 +329,7 @@ java -jar ledger-cli.jar tests-scan src/test adapters/pytest/tests \
 
 Java sources are read by the scanner itself. JS/TS and Python sources are read by the parsers of their own languages: the scanner carries `adapters/js/veridger-js-discover.js` and `adapters/pytest/veridger_discover.py` (which parses with the Python `ast` module and imports nothing it reads) and runs them with `node` (18 or later) and `python3` or `python` (3.9 or later), without a shell and without the `NODE_*` and `PYTHON*` variables. The cases they write are the ones the runtime adapters write. A language with files to scan and no runtime is refused with the commands tried; leave its files out with `--lang`. A source that its language cannot parse is refused with the file and the line.
 
-The kind of each case follows [Test case kind](#test-case-kind) with `veridger-test-kinds.txt` at `--root` (the current folder when `--root` is not given). Omit `--out` to preview file counts, language breakdowns, and the first extracted keys without writing any file. Pass `--ci --project=<id> --operation-key=<key> [--milestone=<name>|--milestone-id=<id>]` to stage and sync the scanned manifest directly through CI credentials (`VERIDGER_CI_TOKEN` or `--oidc`). The operation key is yours to choose, one per run (for example the id of the CI job, at most 128 characters); the CLI never makes one up, so running the same command again with the same key after a failure replays what the server did instead of syncing twice. The scanner skips `.git`, `node_modules`, `build`, `target`, `dist`, `out`, `coverage`, `.venv`, `venv`, `__pycache__`, `.tox`, `.pytest_cache`, `.gradle`, `.idea`, `.next`, `.nuxt`, `.mypy_cache`, and source files larger than `2 MiB`, enforces a maximum directory walk depth of `64` and the merged tag limit when combining duplicate keys, refuses symbolic links and junctions on input, output, `--root`, `--oidc-token-file`, and all ancestor directories as well as UNC paths, drive-relative paths, and Windows reserved device names, and emits keys aligned with the language adapters above.
+The kind of each case follows [Test case kind](#test-case-kind) with `veridger-test-kinds.txt` at `--root` (the current folder when `--root` is not given). Omit `--out` to preview file counts, language breakdowns, and the first extracted keys without writing any file. Pass `--ci --project=<id> --operation-key=<key> [--milestone=<name>|--milestone-id=<id>]` to stage and sync the scanned manifest directly through CI credentials (`VERIDGER_CI_TOKEN` or `--oidc`). The operation key is yours to choose, one per run (for example the id of the CI job, at most 128 characters); the CLI never makes one up, so running the same command again with the same key after a failure replays what the server did instead of syncing twice. The scanner skips `.git`, `node_modules`, `build`, `target`, `dist`, `out`, `coverage`, `.venv`, `venv`, `__pycache__`, `.tox`, `.pytest_cache`, `.gradle`, `.idea`, `.next`, `.nuxt`, `.mypy_cache`, and source files larger than `2 MiB`. It enforces a maximum directory walk depth of `64` and the merged tag limit when combining duplicate keys. It refuses symbolic links and junctions on input, output, `--root`, `--oidc-token-file`, and all ancestor directories as well as UNC paths, drive-relative paths, and Windows reserved device names. It emits keys aligned with the language adapters above.
 
 ## Verification
 

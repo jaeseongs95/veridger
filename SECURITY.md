@@ -17,7 +17,7 @@ Security updates are provided for the current release line listed below, as patc
 
 Instead, please report them privately using GitHub **Private Vulnerability Reporting**:
 
-1. Open the repository's **Security** tab -> **Advisories** -> **Report a vulnerability** (`https://github.com/jaeseongs95/veridger/security/advisories/new`).
+1. Open the repository's **Security** tab → **Advisories** → **Report a vulnerability** (`https://github.com/jaeseongs95/veridger/security/advisories/new`).
 2. Include relevant details to help reproduce and assess the report:
    - Affected version(s), deployment model, and host environment (OS, Java runtime, client host)
    - High-level vulnerability class and expected impact
@@ -37,7 +37,7 @@ Attachment files are encrypted at rest with AES-256-GCM. The keys are files in t
 - Encrypt every backup medium.
 - A restore needs both backups. The steps are in [Back up and restore](docs/operations.md#back-up-and-restore).
 
-The key files are deliberately stored unwrapped: the services must start unattended, and a key backup must restore onto any host. Wrapping them with a secret that the running host can reach would not keep out anyone who can already read the key directory. Anyone who can read files as, or run as, the service account (on Windows this includes the installing user and other services that run as the built-in LocalService account), an administrator of the host, anyone who holds the key backup, and anyone who can read the memory of a running service can decrypt the attachments. A copy of an unencrypted host disk holds the keys beside the data, and only disk encryption protects it, so encrypt the disks of the host. Protecting the host is outside what this encryption provides.
+The key files are deliberately stored unwrapped: the services must start unattended, and a key backup must restore onto any host. Wrapping them with a secret that the running host can reach would not keep out anyone who can already read the key directory. Anyone who can read files as, or run as, the service account can decrypt the attachments. On Windows this includes the installing user and other services that run as the built-in LocalService account. So can an administrator of the host, anyone who holds the key backup, and anyone who can read the memory of a running service. A copy of an unencrypted host disk holds the keys beside the data, and only disk encryption protects it, so encrypt the disks of the host. Protecting the host is outside what this encryption provides.
 
 ## Scope Notes
 

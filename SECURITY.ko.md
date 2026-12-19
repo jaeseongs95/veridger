@@ -17,7 +17,7 @@
 
 반드시 GitHub **비공개 취약점 제보(Private Vulnerability Reporting)**를 이용해 주십시오:
 
-1. 저장소의 **Security** 탭 -> **Advisories** -> **Report a vulnerability** (`https://github.com/jaeseongs95/veridger/security/advisories/new`)로 이동합니다.
+1. 저장소의 **Security** 탭 → **Advisories** → **Report a vulnerability** (`https://github.com/jaeseongs95/veridger/security/advisories/new`)로 이동합니다.
 2. 원활한 재현과 영향 평가를 위해 아래 정보를 함께 기재해 주세요:
    - 영향받는 버전, 배포 방식 및 실행 환경(운영체제, Java 런타임, 클라이언트 호스트)
    - 취약점 유형 및 예상 영향 범위

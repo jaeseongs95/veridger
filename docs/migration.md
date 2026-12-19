@@ -61,7 +61,7 @@ the installer of 2.0 stops nothing of 1.x. Do the steps in this order.
    - **The public host names of 1.x.** The clients reach the 1.x server through the host names that the 1.x setting `DBHUB_ALLOWED_HOSTS`
      allows (the admin web of 1.1.0: `PGLEDGER_ADMIN_ALLOWED_HOSTS`), for example the name of your reverse proxy. The `Host` check of 2.0 allows
      `127.0.0.1`, `localhost` and the one name of `--mcp-host` and the one name of `--admin-host` only (the installer takes one host name for each
-     service), so a name of the file that the clients still use and that is not carried would be refused with HTTP 403 right after the migration.
+     service). A name of the file that the clients still use and that is not carried would therefore be refused with HTTP 403 right after the migration.
      With `--env=<file>` the command therefore tells, before it stops anything, each public host name of the file that the option does not carry
      as a name that 2.0 no longer accepts, naming the host names and the option; it refuses nothing for them and goes on. Give the one name that
      your proxy passes to the option (`--mcp-host=<name>`, one host name of the installer's form: lower case, no port, no list; `--mcp-host` can be given
@@ -165,8 +165,8 @@ the installer of 2.0 stops nothing of 1.x. Do the steps in this order.
   an earlier import is already there, and it lists every value of the old data that the new schema cannot hold; it never invents a value.
 - The ids of 1.x are kept as they are: an id of a task or a condition is 1 to 120 characters without whitespace or control
   characters, in any case and with any characters (`:`, `/`, `#`, `.`, `_`, `-` ...); defect ids keep their form (`<CODE>-D-0001`). Ids of one
-  kind that differ only in case are one id to the new schema (a lookup compares the id exactly, and the key of the id in upper case is
-  unique on every DBMS), so the import refuses such a pair and lists it.
+  kind that differ only in case are one id to the new schema: a lookup compares the id exactly, and the key of the id in upper case is
+  unique on every DBMS. The import therefore refuses such a pair and lists it.
 - An empty text of 1.x (`purpose`, `success_condition`, `behavior`, `root_cause` and `condition_text` allowed `''`) is stored as NULL and
   the tools return an empty string for it, as 1.x did. The `code` of a condition (200 characters) and the `ci_ref` (2000 characters) are
   longer than in the earlier 2.0 builds, and the `origin_ref` of a task is a long text (up to 20000 characters when written), so every value of 1.x fits.
@@ -178,8 +178,8 @@ the installer of 2.0 stops nothing of 1.x. Do the steps in this order.
   also in the audit row and with `--verify-only`). Check each one and, where it is the wrong way round, remove it and link it again with
   `ledger_link` with the right defect first.
 - The grants of 1.x are copied without a session key (step 7). The request receipts of 1.x are not carried over: every write of 2.0 needs an
-  `operationKey` and refuses the old `request_id` as an unknown argument, so a 1.x answer that was lost cannot cause a second write
-  in 2.0. The `request_id` of a 1.x history row is kept as its `operation_key`. The history rows that come from 1.x
+  `operationKey` and refuses the old `request_id` as an unknown argument, so a 1.x answer that was lost cannot make 2.0
+  write a second time. The `request_id` of a 1.x history row is kept as its `operation_key`. The history rows that come from 1.x
   carry the neutral names `IMPORT`, `IMPORTED_NOTE`, `IMPORTED_CHANGE`, `IMPORTED_LOGIN`, `IMPORTED_SHARED` and `IMPORTED_UNKNOWN`, and the field `legacy_ref` of 1.x is
   `source_ref` in the read tools.
 

@@ -46,7 +46,7 @@ The light client forwards the input of the host over the loopback to the residen
 
 ## Limits
 
-The hook prevents the model from spoofing `_hostAttestation` locally, while `ledger.mcp.token` protects the MCP endpoint on the network and the host key proves the PC. Another process of the same PC account can read the key file, so keep `ledger.mcp.token` and the key folder restricted to trusted owner hosts and accounts. The hook answers with exit code 0 for an allowance and for a denial. It cannot block a call when the hook process fails or when a call path avoids the hook; the refusal `HOST_ATTESTATION_REQUIRED` of the server is the defence in those cases.
+The hook prevents the model from spoofing `_hostAttestation` locally, while `ledger.mcp.token` protects the MCP endpoint on the network and the host key proves the PC. Another process of the same PC account can read the key file, so keep `ledger.mcp.token` and the key folder restricted to trusted owner hosts and accounts. The hook answers with exit code 0 for an allowance and for a denial. It cannot block a call when the hook process fails or when a call path avoids the hook; the refusal `HOST_ATTESTATION_REQUIRED` of the server is the defense in those cases.
 
 ## References
 

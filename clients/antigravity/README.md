@@ -19,7 +19,7 @@ The hook answers `allow` and never sets `auto_approve` or `permissionOverrides`,
 
 ## Requirements
 
-The hook command looks up `java` on the `PATH`, so the host that runs Antigravity needs JDK 25 or later on its `PATH`. Without `java` the command fails, and with an older JDK the JVM refuses the jar with `UnsupportedClassVersionError`. In both cases no `_hostAttestation` is added, and the server refuses the call with `HOST_ATTESTATION_REQUIRED`. A failing hook therefore never lets an unattested read or write through. This refusal of the server is the only defence, because Antigravity ignores a hook process that exits with an error.
+The hook command looks up `java` on the `PATH`, so the host that runs Antigravity needs JDK 25 or later on its `PATH`. Without `java` the command fails, and with an older JDK the JVM refuses the jar with `UnsupportedClassVersionError`. In both cases no `_hostAttestation` is added, and the server refuses the call with `HOST_ATTESTATION_REQUIRED`. A failing hook therefore never lets an unattested read or write through. This refusal of the server is the only defense, because Antigravity ignores a hook process that exits with an error.
 
 ## Installation
 

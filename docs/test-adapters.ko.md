@@ -258,7 +258,7 @@ node --test --test-reporter=./adapters/js/veridger-node-reporter.js
 
 ## pytest 플러그인
 
-pytest 플러그인은 `adapters/pytest/`(`veridger_pytest.py`와 `pyproject.toml`)에 있으며 Python 표준 라이브러리와 pytest 훅만 사용합니다.
+pytest 플러그인은 `adapters/pytest/`(`veridger_pytest.py`, 이 파일이 가져다 쓰는 `veridger_sdk.py`, `pyproject.toml`)에 있으며 Python 표준 라이브러리와 pytest 훅만 사용합니다.
 
 ### 옵션과 환경 변수
 

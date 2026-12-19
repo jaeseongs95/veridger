@@ -13,9 +13,9 @@ JDK 25 and the Gradle wrapper are all that is needed; the wrapper downloads Grad
 The build compiles with warnings as errors, runs every module test against the PostgreSQL that is installed on the machine
 (see the test database below; there is no embedded database and the build does not start one) and checks that no JDBC driver, JPA,
 migration tool or Lombok is on a runtime classpath. The documentation tests of
-`ledger-cli` check the READMEs, guides and release notes against the code.
+`ledger-cli` check the README files, guides and release notes against the code.
 
-The system test of `ledger-system-test` needs that same local PostgreSQL and the built jars: it runs the install
+The system test of `ledger-system-test` needs that same local PostgreSQL and the built jars: it runs the installation
 commands, `ledger-cli.jar`, `ledger-mcp-server.jar` and the hook jar as separate Java processes against the test database, so the build
 makes the jars before it runs the test. It is part of `./gradlew build`; `./gradlew :ledger-system-test:systemTest` runs it alone.
 
@@ -48,13 +48,13 @@ run left.
 
 ### The test database
 
-The module tests need a PostgreSQL 18 or later that is already installed and running. By default they connect to
+The module tests need a PostgreSQL 18 or later that is already installed and running. By default, they connect to
 `127.0.0.1:55432`, database `ledger_test`, as the owner of that database; a second login, the least-privilege application account,
 is used by the tests of the account rights. Each test works in a database or a schema of its own that it creates and drops, so
 nothing remains except inside that database server, and one test JVM holds at most 10 connections. A test that cannot reach the database fails with a
 connection error; it is not skipped and does not fall back to another database.
 
-The database tests apply the schema files once to a template database named after their digest (`<database>_tpl_<digest>`) and give each test, test class or Spring context a
+The database tests apply the schema files once to a template database named after their digest (`<database>_tpl_<digest>`). They give each test, test class or Spring context a
 database of its own copied from it (`<database>_c<time>_<random>`), which is several times faster than applying the schema files again.
 A test of an upgrade gets a copy of a template of an earlier schema version instead (`<database>_tpv<version>_<digest>`, built the
 first time a version is asked for). The templates stay for the next run and a change of a schema file makes new ones; the copies are
@@ -98,7 +98,7 @@ number, or is smaller than 1, fails the build at configuration time.
 nothing changed reuses the configuration and runs only the tasks whose inputs changed. The tests of the modules that use the test
 database (`ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`, `ledger-cli`, `ledger-migrate-1x`, `ledger-system-test` and `ledger-test-platform`) are the
 exception: the state of the database is an input that Gradle cannot see, so they run every time and are never taken from the build
-cache or stored in it. Because each test class or Spring context isolates itself in a database or a schema of its own and stays within 10 connections per JVM, up to 2 database test tasks run concurrently by default (set `-Pledger.test.dbParallel=1` if your test database role has a tight connection limit), and test connections enable session-level `synchronous_commit = off` for fast DDL and write tests. Tasks that do not use the database (the small tests, `processTest` and `repositoryScanTest` of every module, the `serverTest` of `ledger-cli`, and the modules without database tests) run alongside them and can be taken from the cache. The limits of a machine (the number of workers, the
+cache or stored in it. Because each test class or Spring context isolates itself in a database or a schema of its own and stays within 10 connections per JVM, up to 2 database test tasks run concurrently by default. Set `-Pledger.test.dbParallel=1` if your test database role has a tight connection limit. Test connections enable session-level `synchronous_commit = off` for fast DDL and write tests. Tasks that do not use the database (the small tests, `processTest` and `repositoryScanTest` of every module, the `serverTest` of `ledger-cli`, and the modules without database tests) run alongside them and can be taken from the cache. The limits of a machine (the number of workers, the
 test JVMs, the heap, the processors) are not repository settings: give them as command arguments, for example `--max-workers=1`
 together with the properties above.
 
@@ -110,7 +110,7 @@ must match a recorded SHA-256 checksum, or the build fails. Two kinds of file ar
 downloads them during Gradle sync so that you can browse library and Gradle code, and they are never on a compile or runtime
 classpath or in a release artifact. Javadoc jars and every other artifact stay verified. Because Gradle matches a trust rule
 against the file name alone, `./gradlew check` runs `verifyTrustedArtifactsOffClasspath`, which fails when a file that a trust rule
-matches is resolved on any configuration of a module or on the build script classpath, and the build accepts only trust rules by
+matches is resolved on any configuration of a module or on the build script classpath. The build accepts only trust rules by
 file name.
 
 When you add or upgrade a dependency, record the checksums of the new artifacts:
@@ -149,7 +149,7 @@ signed as the hook signs them, write the issues, specifications, tasks, release 
 decision record under the usual rules of states, grants and independent review. A headless Chrome or Edge (the browser of the
 browser tests) then signs in on the login page with an admin token made for the run and saves `project-overview.png`,
 `issue-detail.png` and `release-criteria.png` (1440 pixels wide), plus `project-overview-mobile.png` and
-`issue-detail-mobile.png` (390 pixels wide, mobile touch emulation): as high as the page, light colour scheme, English, UTC. The
+`issue-detail-mobile.png` (390 pixels wide, mobile touch emulation): as high as the page, light color scheme, English, UTC. The
 clock of the application stands still during the run, so a second run on the same machine writes the same images; the fonts are
 those of the operating system, so another machine can draw the text slightly differently.
 
@@ -161,7 +161,7 @@ it must show no token, path, e-mail address or real name. The alternative text a
 ## Layout
 
 - `ledger-domain`, `ledger-attestation`, `ledger-files`, `ledger-web`, `ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`,
-  `ledger-cli`, `ledger-seed`, `ledger-hook-client`, `ledger-client-hook`, `ledger-migrate-1x`, `ledger-test-adapter`: the modules above, each with `src/main` and `src/test`; `ledger-system-test` and `ledger-arch-checks` have `src/test` only. `ledger-test-platform` is test code only: the support that the tests of every module share. Its main part needs no module of the product (the shared architecture and source rules, and the `@VeridgerCase` marker of `ledger-test-adapter` that keeps a rewritten test linked to its ledger test case); its feature `database` holds the template and copied test databases and is used by the integration tests only. No main code depends on it.
+  `ledger-cli`, `ledger-seed`, `ledger-hook-client`, `ledger-client-hook`, `ledger-migrate-1x`, `ledger-test-adapter`: the modules above, each with `src/main` and `src/test`; `ledger-system-test` and `ledger-arch-checks` have `src/test` only. `ledger-test-platform` contains only test code: the support that the tests of every module share. Its main part needs no module of the product (the shared architecture and source rules, and the `@VeridgerCase` marker of `ledger-test-adapter` that keeps a rewritten test linked to its ledger test case); its feature `database` holds the template and copied test databases and is used by the integration tests only. No main code depends on it.
 - `adapters/`: file-only test client adapter wrappers and plugins for Gradle (`adapters/gradle`), Maven (`adapters/maven`), Jest and Vitest (`adapters/js`), and pytest (`adapters/pytest`).
 - `clients/claude`, `clients/codex`, `clients/antigravity`: the manifests and README of each client plugin; the build stages them with
   the hook jar into `ledger-client-hook/build/client-plugins`, with both jars of the hook.
