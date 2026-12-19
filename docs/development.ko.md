@@ -94,8 +94,9 @@ JVM이 인식하는 프로세서 수(`-Pledger.test.activeProcessorCount`)를 �
 ### 의존성 검증
 
 `gradle/verification-metadata.xml`은 Gradle 의존성 검증을 켭니다. 빌드가 해석하는 모든 jar, POM, 모듈 파일은 기록된 SHA-256 체크섬과
-일치해야 하며, 일치하지 않으면 빌드가 실패합니다. 소스 jar(`*-sources.jar`)만 신뢰 예외입니다. IntelliJ IDEA 같은 IDE는 라이브러리 코드를
-열람할 수 있도록 Gradle 동기화 때 소스 jar를 받으며, 소스 jar는 컴파일·런타임 클래스패스와 릴리스 산출물에 들어가지 않습니다. Javadoc jar와
+일치해야 하며, 일치하지 않으면 빌드가 실패합니다. 두 종류의 파일만 이름으로 신뢰합니다. 소스 jar(`*-sources.jar`)와 Gradle 배포판의 소스 압축 파일
+(`gradle-<version>-src.zip`)입니다. IntelliJ IDEA 같은 IDE는 라이브러리와 Gradle 코드를 열람할 수 있도록 Gradle 동기화 때 이 파일을 받으며,
+이 파일은 컴파일·런타임 클래스패스와 릴리스 산출물에 들어가지 않습니다. Javadoc jar와
 그 밖의 모든 산출물은 계속 검증합니다. Gradle은 신뢰 규칙을 파일 이름만으로 판단하므로, `./gradlew check`는 `verifyTrustedArtifactsOffClasspath`를
 실행합니다. 이 태스크는 신뢰 규칙에 해당하는 파일이 모듈의 어떤 구성이나 빌드 스크립트 클래스패스에서 해석되면 실패하며, 빌드는 파일 이름 기준
 신뢰 규칙만 받아들입니다.
@@ -108,6 +109,11 @@ JVM이 인식하는 프로세서 수(`-Pledger.test.activeProcessorCount`)를 �
 
 커밋하기 전에 `gradle/verification-metadata.xml`의 변경을 검토합니다. 바꾼 의존성의 산출물만 추가되어야 하며, 더 이상 쓰지 않는 버전의 항목은
 지울 수 있습니다.
+
+IDE 동기화는 이 명령보다 많은 파일을 해석합니다. 예를 들어 Kotlin 스크립트 모델과 Gradle API 모델이 읽는 POM과 모듈 파일입니다. 이 명령은
+그 파일을 기록하지 않으므로, 빌드는 통과해도 IDE 동기화가 `Dependency verification failed`로 실패할 수 있습니다. 의존성이나 Gradle을 올린 뒤에는
+IDE에서 프로젝트를 한 번 동기화합니다. 동기화가 체크섬 없는 파일을 알리면, 그 파일을 저장소가 공개한 체크섬과 비교한 뒤 SHA-256을
+`gradle/verification-metadata.xml`에 기록합니다. 그 파일에 신뢰 규칙을 더하지 않습니다. 신뢰 규칙은 위의 소스 파일에만 씁니다.
 
 ### README 스크린숏
 
@@ -138,7 +144,7 @@ README의 관리자 화면 이미지(`docs/screenshots/*.png`)는 Gradle 태스�
 
 ## 구성
 
-- `ledger-domain`, `ledger-attestation`, `ledger-files`, `ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`,
+- `ledger-domain`, `ledger-attestation`, `ledger-files`, `ledger-web`, `ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`,
   `ledger-cli`, `ledger-seed`, `ledger-hook-client`, `ledger-client-hook`, `ledger-migrate-1x`, `ledger-test-adapter`: 위의 모듈이며 각각 `src/main`과 `src/test`를 가집니다. `ledger-system-test`와 `ledger-arch-checks`는 `src/test`만 가집니다. `ledger-test-platform`은 시험 코드 전용으로, 모든 모듈의 시험이 함께 쓰는 지원 코드를 담습니다. 기본 부분은 제품 모듈에 의존하지 않으며 공유 아키텍처·소스 규칙과, 다시 쓴 시험을 장부 시험 사례에 계속 연결하는 `ledger-test-adapter`의 `@VeridgerCase` 표지를 제공합니다. 기능 `database`는 템플릿 시험 데이터베이스와 그 복제본을 담으며 통합 시험만 사용합니다. 어떤 main 코드도 이 모듈에 의존하지 않습니다.
 - `adapters/`: Gradle(`adapters/gradle`), Maven(`adapters/maven`), Jest·Vitest(`adapters/js`), pytest(`adapters/pytest`)용 파일 전용 테스트 클라이언트 어댑터 래퍼와 플러그인입니다.
 - `clients/claude`, `clients/codex`, `clients/antigravity`: 클라이언트별 플러그인의 매니페스트와 README이며, 빌드가 훅의 두 jar와 함께
@@ -191,7 +197,8 @@ README는 직전 릴리스의 분석을 보여 줍니다.
    않으므로 풀 리퀘스트의 필수 검사가 다시 실행되지 않습니다.
 3. `main`에서 태그만 입력으로 워크플로를 실행합니다. `gh workflow run release-publish.yml --ref main -f tag=vX.Y.Z`.
    `main`에 없는 태그, 빌드와 설치기 네 개의 버전과 다른 태그, 릴리스 노트가 없는 태그는 거부합니다. 잡 두 개가 돕니다. `build`는
-   비밀이 없고 `./gradlew assemble`을 실행해 `SHA256SUMS`(첫 줄은 `# veridger-release vX.Y.Z`, 이어서 jar 여섯 개와 스크립트 여섯 개)를
+   비밀이 없고 `./gradlew assemble`을 실행해 `SHA256SUMS`(첫 줄은 `# veridger-release vX.Y.Z`, 둘째 줄은 태그의 가장 높은 스키마 파일 `V<n>__*.sql`을 적은
+   `# veridger-required-schema V<n>`, 이어서 jar 여섯 개와 스크립트 여섯 개)를
    만들어 아티팩트로 넘깁니다. `sign`은 Environment `release`를 쓰며 저장소 코드를 실행하지 않습니다. 파일에서 `SHA256SUMS`를 다시
    계산해 같은 바이트인지 확인하고, `ssh-keygen -Y sign -n veridger-release`로 서명하고, 스크립트가 내장한 키로 서명을 확인한 뒤 모든
    자산과 `SHA256SUMS.sig`를 담은 초안 릴리스를 만듭니다.

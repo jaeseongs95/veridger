@@ -82,6 +82,12 @@ The value of `_hostAttestation` is a signed token, `ala5.<clientVersion>.<author
   request must carry the secret of the address file; it is compared in constant time and a request without it is refused with 401, so
   another account of the same PC cannot call the program. The folder and its files are owner-only (POSIX permissions, or an ACL for
   the owner, chosen by what the file system can do).
+- The program logs to `resident.log` from the level `WARN` on, so a program that works writes nothing there. To see more while
+  looking for a fault, set `LOGGING_LEVEL_<LOGGER>` in the environment of the process that starts the program, for example
+  `LOGGING_LEVEL_ORG_VERIDGER_HOOK=DEBUG` for the hook's own loggers or `LOGGING_LEVEL_ROOT=DEBUG` for all of them, then run
+  `java -jar ledger-client-hook.jar stop` and `java -jar ledger-client-hook.jar start` in that environment. The value is one of
+  `TRACE`, `DEBUG`, `INFO`, `WARN`, `ERROR`, `OFF` or `ALL`, in any case. Any other value stops the start: `start` fails, and
+  `resident.log` names the variable, its value and the accepted levels. The program reads no logging configuration file.
 - The program runs from a copy in `~/.veridger/resident-runtime/<build>/`, so a running program never locks the jars of the
   plugin folder: the plugin can be updated or removed at any time. A client whose program file is another build (an updated plugin)
   asks the running program to end, ends it if it does not, removes the copy of the old build once the old process has let go of

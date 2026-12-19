@@ -105,8 +105,9 @@ together with the properties above.
 ### Dependency verification
 
 `gradle/verification-metadata.xml` turns on Gradle dependency verification: every jar, POM and module file that the build resolves
-must match a recorded SHA-256 checksum, or the build fails. Source jars (`*-sources.jar`) are the one trusted exception. An IDE such
-as IntelliJ IDEA downloads them during Gradle sync so that you can browse library code, and they are never on a compile or runtime
+must match a recorded SHA-256 checksum, or the build fails. Two kinds of file are trusted by name instead: source jars
+(`*-sources.jar`) and the source archive of the Gradle distribution (`gradle-<version>-src.zip`). An IDE such as IntelliJ IDEA
+downloads them during Gradle sync so that you can browse library and Gradle code, and they are never on a compile or runtime
 classpath or in a release artifact. Javadoc jars and every other artifact stay verified. Because Gradle matches a trust rule
 against the file name alone, `./gradlew check` runs `verifyTrustedArtifactsOffClasspath`, which fails when a file that a trust rule
 matches is resolved on any configuration of a module or on the build script classpath, and the build accepts only trust rules by
@@ -120,6 +121,12 @@ When you add or upgrade a dependency, record the checksums of the new artifacts:
 
 Review the diff of `gradle/verification-metadata.xml` before you commit it: only the artifacts of the dependencies that you changed
 should be added, and the entries of versions that are no longer used can be removed.
+
+An IDE sync resolves more files than this command does, for example POM and module files that the Kotlin script model and the
+Gradle API model read. The command does not record them, so a build can pass while the IDE sync fails with
+`Dependency verification failed`. After a dependency or Gradle upgrade, sync the project in the IDE once. If the sync names a file
+without a checksum, record its SHA-256 in `gradle/verification-metadata.xml` after you compare the file with the checksum that its
+repository publishes. Do not add a trust rule for it: trust rules are only for the source files above.
 
 ### README screenshots
 
@@ -153,7 +160,7 @@ it must show no token, path, e-mail address or real name. The alternative text a
 
 ## Layout
 
-- `ledger-domain`, `ledger-attestation`, `ledger-files`, `ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`,
+- `ledger-domain`, `ledger-attestation`, `ledger-files`, `ledger-web`, `ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`,
   `ledger-cli`, `ledger-seed`, `ledger-hook-client`, `ledger-client-hook`, `ledger-migrate-1x`, `ledger-test-adapter`: the modules above, each with `src/main` and `src/test`; `ledger-system-test` and `ledger-arch-checks` have `src/test` only. `ledger-test-platform` is test code only: the support that the tests of every module share. Its main part needs no module of the product (the shared architecture and source rules, and the `@VeridgerCase` marker of `ledger-test-adapter` that keeps a rewritten test linked to its ledger test case); its feature `database` holds the template and copied test databases and is used by the integration tests only. No main code depends on it.
 - `adapters/`: file-only test client adapter wrappers and plugins for Gradle (`adapters/gradle`), Maven (`adapters/maven`), Jest and Vitest (`adapters/js`), and pytest (`adapters/pytest`).
 - `clients/claude`, `clients/codex`, `clients/antigravity`: the manifests and README of each client plugin; the build stages them with
@@ -212,7 +219,8 @@ release, which is cut from `develop`; until then the README of `main` shows the 
 3. Run the workflow from `main` with the tag as its only input: `gh workflow run release-publish.yml --ref main -f tag=vX.Y.Z`.
    It refuses a tag that is not on `main`, does not match the version of the build or of the four installers, or has no release
    note. Two jobs run: `build` has no secret; it runs `./gradlew assemble`, writes `SHA256SUMS` (its first line is
-   `# veridger-release vX.Y.Z`, then the six jars and the six scripts) and hands the files over as an artifact. `sign` uses the
+   `# veridger-release vX.Y.Z`, its second line `# veridger-required-schema V<n>` with the highest schema file
+   `V<n>__*.sql` of the tag, then the six jars and the six scripts) and hands the files over as an artifact. `sign` uses the
    Environment `release` and runs no code of the repository: it computes `SHA256SUMS` again from the files and requires the same
    bytes, signs it with `ssh-keygen -Y sign -n veridger-release`, checks the signature with the key that the scripts pin, and
    creates a draft release with every asset and `SHA256SUMS.sig`.

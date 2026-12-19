@@ -47,7 +47,7 @@ configuration tree (Spring Boot makes every file below a tree a property of the 
 | `ledger.mcp.oauth.enabled` | MCP server | turns on the built-in OAuth 2.1 authorization server for remote MCP clients: the discovery documents under `/.well-known/`, the signing key set, `/oauth/token`, `/oauth/revoke` (and `/oauth/register` with `ledger.mcp.oauth.dcr-enabled`), and OAuth access tokens on `/mcp` next to `ledger.mcp.token`, default false. Off, none of these paths exists and the other `ledger.mcp.oauth.*` settings are not checked. See [Connect a remote MCP client](remote-mcp-clients.md) |
 | `ledger.mcp.oauth.public-url` | MCP server | required when OAuth is on: the address of `/mcp` as the clients reach it, for example `https://mcp.example.com/mcp`. It is the protected resource that tokens are issued for, and its `scheme://host[:port]` is the issuer, under which `/.well-known/*` and `/oauth/*` are served. `https`, or plain `http` for a loopback host only (`localhost`, `127.0.0.0/8`, `[::1]`); no user information, query or fragment; an address without a path means `/mcp` |
 | `ledger.mcp.oauth.authorization-url` | MCP server | required when OAuth is on: the address of `/oauth/authorize` of the admin web as the owner's browser reaches it, for example `https://admin.example.com/oauth/authorize`; same `https` rule; an address without a path gets `/oauth/authorize` appended |
-| `ledger.mcp.oauth.key-directory` | MCP server | required when OAuth is on: the folder of the `Ed25519` signing key files (`<key-id>.ed25519`). It is made readable by the service account only when the server starts (a link or a folder that others can read is refused with `OAUTH_KEY_STORAGE_UNSAFE`), and a key is made in it when it holds none. Keep it outside `ledger.attachments.directory` and outside the secret directory, and back it up with the database |
+| `ledger.mcp.oauth.key-directory` | MCP server | required when OAuth is on: the folder of the `Ed25519` signing key files (`<key-id>.ed25519`). It is made readable by the service account only when the server starts (a link or a folder that others can read is refused with `OAUTH_KEY_STORAGE_UNSAFE`), and a key is made in it when it holds none. Keep it outside `ledger.attachments.directory` and outside the secret directory, and out of every backup that holds the database: a lost key is replaced by a new one at the next start |
 | `ledger.mcp.oauth.dcr-enabled` | MCP server | whether anyone who reaches the MCP server may register a client through `POST /oauth/register` (dynamic client registration, RFC 7591), default false: off, the path answers `404` and the metadata names no `registration_endpoint`; the owner registers clients on the `/oauth` page or with `ledger-cli oauth-client-add` |
 | `ledger.mcp.oauth.dcr-max-clients` | MCP server | the most dynamically registered clients that may be live (not revoked) at once, from 1 to 10000, default 100; a registration over it is answered `503` with `temporarily_unavailable`. Clients the owner registered do not count |
 | `ledger.mcp.oauth.access-token-ttl` | MCP server | how long an access token is accepted, default 15m; positive. A retired signing key still verifies the tokens it signed for 24h or this property, whichever is longer, whether or not the owner sets a database policy override. When the owner sets token lifetimes on the admin web `/oauth` page (`oauth_token_policy`, 1m–24h), the MCP server refreshes that database override within 5 seconds without restarting; retired signing keys and existing refresh-less connections keep an upper-bound retention window (at least 24h or this property, whichever is longer) so lowering the TTL never invalidates already-issued tokens |
@@ -230,6 +230,13 @@ The release files are run with the rights of the host (the installers as root or
   script or `--version=vX.Y.Z`; for the host updater and the admin web, the release that is being installed), or, for `latest`,
   any release, which the script prints. A signed `SHA256SUMS` and its jars of an older release cannot be put into a newer one
   (a rollback), and a file without the line is refused.
+- **The schema of a release.** The second line of `SHA256SUMS` is `# veridger-required-schema V<n>`: the highest schema file
+  (`V<n>__*.sql`) of the release, written by the release workflow and signed with the rest of the file. The update page of the
+  admin web reads the schema version that a release needs only from this line, after the signature and the release line are
+  verified, and never from the text of the GitHub Release, which is not signed. It refuses the update when the line is missing or
+  malformed, and when `V<n>` is newer than the installed schema on a host that is not set up for
+  [automatic schema updates](#automatic-postgresql-schema-updates). The installers and the host updater do not need the line:
+  they ignore comment lines of `SHA256SUMS`, and the host updater compares the schema files of the verified jars.
 - **ssh-keygen.** On Linux and macOS the root scripts (`install.sh`, `veridger-updater.sh`) run `/usr/bin/ssh-keygen` or
   `/bin/ssh-keygen` and never one found on the `PATH`; `install-hook.sh`, which runs as a user, uses the same places first and then
   the `PATH`. On Windows only `ssh-keygen.exe` in `System32\OpenSSH` of the system folder that Windows names is used (no environment
@@ -384,7 +391,7 @@ The home of the installation (`--home` of `render-deploy` and `prepare-host`, wh
 
 Run the current installer once with `--pg-dump=/absolute/path/to/pg_dump` on Linux or set `VERIDGER_PG_DUMP` to the absolute path of `pg_dump.exe` before running the Windows installer. Use a client from the database server major version and a single-host PostgreSQL JDBC URL with a database name. The URL can include `sslmode`. The installer uses the supplied database owner credential to set up the database and stores it in an updater-only directory. Existing installations also need this one-time setup. Re-run it after changing the endpoint, schema, or owner credentials.
 
-For an update within the current major version, the host compares the migrations packaged in the installed and verified release JARs. It stops both services for a schema change, makes a custom-format database backup, applies the new migrations and application grants, and starts and checks both services. Backups are kept in `/opt/<name>/backup-*` on Linux and `C:\ProgramData\<name>\lib\backup-*` on Windows.
+For an update within the current major version, the admin web first reads the schema version that the release needs from its signed `SHA256SUMS` and refuses the update when the host is not set up for schema updates and that version is newer than the installed one. The host compares the migrations packaged in the installed and verified release JARs. It stops both services for a schema change, makes a custom-format database backup, applies the new migrations and application grants, and starts and checks both services. Backups are kept in `/opt/<name>/backup-*` on Linux and `C:\ProgramData\<name>\lib\backup-*` on Windows.
 
 If an update fails after migration begins, the recovery marker `.schema-update-in-progress` in the installation's JAR directory points to the backup and the target version. Examine `backup.log` and `migration.log` there. Recover either by completing the target migration and verifying both services, or by restoring the dump to a compatible database and restoring the matching JARs. Remove the marker only after the database and applications are running a consistent version. Major-version upgrades still use the documented installation procedure.
 
@@ -404,12 +411,14 @@ without HTTPS.
 ### First setup
 
 The installers call `setup`, and you run it yourself after an upgrade or against a database that you prepared by hand. A new ledger
-has to start with some data, so `ledger-cli` carries a seed bundle: the file `ledger-seed.mv.db`, which the build writes with a Java
-program from the text files `src/seed/issue-categories.tsv` and `src/seed/install-defaults.properties` of the module `ledger-cli`
-and packs into `ledger-cli.jar`. It is never committed. The bundle holds the 14 default issue categories (code, Korean and English
-name and description) and the defaults of an installation (the instance name and the two ports); it holds no secret. The file has the
-format of the H2 database, and that is all H2 is here: the ledger is always kept by the database system that you install, and the
-registration of an H2 driver, or of a JDBC URL of H2, is refused by `driver-register` and by the driver page of the admin web.
+has to start with some data, so `ledger-cli` carries a seed bundle: the text files `src/seed/issue-categories.tsv` and
+`src/seed/install-defaults.properties` of the module `ledger-cli`, which the build packs into `ledger-cli.jar` as they are.
+`ledger-cli` reads them from its class path when a command first needs them and checks every line; a missing file or a bad line stops
+the command with `SEED_UNAVAILABLE` before the database is touched. The seed holds the 14 default issue categories (code, Korean and
+English name and description) and the defaults of an installation (the instance name and the two ports); it holds no secret. Reading
+the seed needs no database driver and no temporary file: the ledger is always kept by the database system that you install, and
+`ledger-cli.jar` carries no JDBC driver. The registration of an H2 driver, or of a JDBC URL of H2, is refused by `driver-register`
+and by the driver page of the admin web.
 
 `setup [--owner-account=<account>] [--app-account=<account>] [--stdin]` takes the options of `migrate` and does four things in this
 order:
@@ -425,7 +434,7 @@ order:
 4. It compares the seed with the database by the number of codes and by a SHA-256 digest, and prints the report. Running `setup`
    again changes nothing and prints the same report; a code of yours that differs from the seed is counted as changed and is kept.
 
-The defaults of an installation are written in one place, the seed bundle. `render-deploy` and `prepare-host` take the name
+The defaults of an installation are written in one place, `src/seed/install-defaults.properties` of the seed bundle. `render-deploy` and `prepare-host` take the name
 and the ports from it when an option is not given, and the installers ask for them with `install-default <name>` (`instance-name`,
 `mcp-port` or `admin-port`), so no script holds a second copy.
 

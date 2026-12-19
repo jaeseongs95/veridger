@@ -29,6 +29,16 @@ Instead, please report them privately using GitHub **Private Vulnerability Repor
 2. **Private Triage & Fix**: We validate the report privately, implement and test the fix, and prepare a patched release.
 3. **Release & Advisory**: Once the patched version and signed release assets are published, we publish release notes recommending upgrade and, when applicable, issue a GitHub Security Advisory (GHSA) crediting the reporter (unless anonymity is requested).
 
+## Threat Model
+
+Attachment files are encrypted at rest with AES-256-GCM. The keys are files in the attachment key directory (`ledger.attachments.key-directory`), outside the attachment directory, and are never stored in the database. This protects the attachments from someone who obtains the database or the attachment files, or a backup of them, without the keys. It does not protect them from someone who obtains both the files and the keys. The operator therefore has to keep the two apart:
+
+- Back up the attachment key directory separately from the database and the attachment files, on a separate medium with its own access control, and never in the same backup.
+- Encrypt every backup medium.
+- A restore needs both backups. The steps are in [Back up and restore](docs/operations.md#back-up-and-restore).
+
+The key files are deliberately stored unwrapped: the services must start unattended, and a key backup must restore onto any host. Wrapping them with a secret that the running host can reach would not keep out anyone who can already read the key directory. Anyone who can read files as, or run as, the service account (on Windows this includes the installing user and other services that run as the built-in LocalService account), an administrator of the host, anyone who holds the key backup, and anyone who can read the memory of a running service can decrypt the attachments. A copy of an unencrypted host disk holds the keys beside the data, and only disk encryption protects it, so encrypt the disks of the host. Protecting the host is outside what this encryption provides.
+
 ## Scope Notes
 
 - Reports solely involving unsupported versions, locally modified builds, or third-party host platforms outside this repository's control may be triaged as out of scope, though notifications that help improve defensive guidance are still welcome.

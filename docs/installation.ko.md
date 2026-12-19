@@ -44,7 +44,7 @@
 | `ledger.mcp.oauth.enabled` | MCP 서버 | 원격 MCP 클라이언트용 내장 OAuth 2.1 인가 서버를 켭니다. `/.well-known/` 아래의 탐색 문서, 서명 키 집합, `/oauth/token`, `/oauth/revoke`(`ledger.mcp.oauth.dcr-enabled`이면 `/oauth/register`도)를 제공하고, `/mcp`에서 `ledger.mcp.token`과 함께 OAuth 액세스 토큰을 받습니다. 기본 false. 꺼져 있으면 이 경로들은 없으며 다른 `ledger.mcp.oauth.*` 설정도 검사하지 않습니다. [원격 MCP 클라이언트 연결](remote-mcp-clients.ko.md)을 참고하세요 |
 | `ledger.mcp.oauth.public-url` | MCP 서버 | OAuth를 켜면 필수입니다. 클라이언트가 접근하는 `/mcp`의 주소이며 예를 들어 `https://mcp.example.com/mcp`입니다. 토큰을 발급하는 대상인 보호 리소스이고, 그 `scheme://host[:port]`가 발급자(issuer)이며 그 아래에서 `/.well-known/*`와 `/oauth/*`를 제공합니다. `https`를 쓰며 평문 `http`는 루프백 호스트(`localhost`, `127.0.0.0/8`, `[::1]`)에만 허용합니다. 사용자 정보, 쿼리, 프래그먼트는 쓸 수 없고, 경로가 없는 주소는 `/mcp`를 뜻합니다 |
 | `ledger.mcp.oauth.authorization-url` | MCP 서버 | OAuth를 켜면 필수입니다. 소유자의 브라우저가 접근하는 관리 웹 `/oauth/authorize`의 주소이며 예를 들어 `https://admin.example.com/oauth/authorize`입니다. `https` 규칙은 같고, 경로가 없는 주소에는 `/oauth/authorize`를 붙입니다 |
-| `ledger.mcp.oauth.key-directory` | MCP 서버 | OAuth를 켜면 필수입니다. `Ed25519` 서명 키 파일(`<key-id>.ed25519`)을 두는 폴더입니다. 서버가 시작할 때 서비스 계정만 읽을 수 있게 만들고(링크나 다른 계정이 읽을 수 있는 폴더는 `OAUTH_KEY_STORAGE_UNSAFE`로 거부), 키가 하나도 없으면 새 키를 만듭니다. `ledger.attachments.directory`와 비밀 디렉터리 밖에 두고 데이터베이스와 함께 백업합니다 |
+| `ledger.mcp.oauth.key-directory` | MCP 서버 | OAuth를 켜면 필수입니다. `Ed25519` 서명 키 파일(`<key-id>.ed25519`)을 두는 폴더입니다. 서버가 시작할 때 서비스 계정만 읽을 수 있게 만들고(링크나 다른 계정이 읽을 수 있는 폴더는 `OAUTH_KEY_STORAGE_UNSAFE`로 거부), 키가 하나도 없으면 새 키를 만듭니다. `ledger.attachments.directory`와 비밀 디렉터리 밖에 두고, 데이터베이스를 담은 어떤 백업에도 넣지 않습니다. 잃어버린 키는 다음 시작에서 새 키로 바뀝니다 |
 | `ledger.mcp.oauth.dcr-enabled` | MCP 서버 | MCP 서버에 닿는 누구나 `POST /oauth/register`(동적 클라이언트 등록, RFC 7591)로 클라이언트를 등록할 수 있는지 여부, 기본 false. 꺼져 있으면 이 경로는 `404`로 답하고 메타데이터에 `registration_endpoint`가 없습니다. 소유자는 `/oauth` 화면이나 `ledger-cli oauth-client-add`로 클라이언트를 등록합니다 |
 | `ledger.mcp.oauth.dcr-max-clients` | MCP 서버 | 동시에 살아 있을(해지되지 않은) 수 있는 동적 등록 클라이언트의 최대 수, 1부터 10000까지, 기본 100. 넘는 등록은 `503`과 `temporarily_unavailable`로 답합니다. 소유자가 등록한 클라이언트는 세지 않습니다 |
 | `ledger.mcp.oauth.access-token-ttl` | MCP 서버 | 액세스 토큰을 받아들이는 시간, 기본 15m, 양수. 은퇴한 서명 키는 데이터베이스 정책 덮어쓰기 여부와 관계없이 24h와 이 설정 중 더 긴 시간 동안 자신이 서명한 토큰을 계속 검증합니다. 소유자가 관리 웹 `/oauth` 화면에서 토큰 유효 시간을 저장하면(`oauth_token_policy`, 1m–24h) MCP 서버가 재시작 없이 최대 5초 이내에 새 설정을 읽어 우선 적용하며, 은퇴한 서명 키와 기존 무-리프레시 연결은 상한 보존 창(24h와 이 설정 중 더 긴 값)을 유지해 TTL을 줄여도 이미 발급된 토큰이 소급 무효화되지 않습니다 |
@@ -205,6 +205,12 @@ cp ledger-cli/build/libs/ledger-cli.jar ledger-mcp-server/build/libs/ledger-mcp-
   서명을 검증한 뒤 이 줄을 읽습니다. 줄은 요청한 릴리스(스크립트의 버전 또는 `--version=vX.Y.Z`, 호스트 업데이터와 관리 웹에서는
   설치하려는 릴리스)를 가리켜야 하며, `latest`이면 어느 릴리스든 되고 스크립트가 그 릴리스를 표시합니다. 이전 릴리스에 서명된
   `SHA256SUMS`와 jar를 새 릴리스에 끼워 넣을 수 없고(롤백), 이 줄이 없는 파일은 거부합니다.
+- **릴리스의 스키마.** `SHA256SUMS`의 둘째 줄은 `# veridger-required-schema V<n>`입니다. 릴리스의 가장 높은 스키마 파일
+  (`V<n>__*.sql`)을 릴리스 워크플로가 적으며, 파일의 나머지와 함께 서명됩니다. 관리 웹의 업데이트 화면은 릴리스에 필요한 스키마
+  버전을 서명과 릴리스 줄을 검증한 뒤 이 줄에서만 읽고, 서명되지 않은 GitHub Release 본문에서는 읽지 않습니다. 이 줄이 없거나
+  형식이 틀리면, 또는 [스키마 자동 업데이트](#postgresql-스키마-자동-업데이트)를 설정하지 않은 호스트에서 `V<n>`이 설치된 스키마보다
+  새로우면 업데이트를 거절합니다. 설치기와 호스트 업데이터에는 이 줄이 필요하지 않습니다. 이들은 `SHA256SUMS`의 주석 줄을 무시하며,
+  호스트 업데이터는 검증한 jar의 스키마 파일을 비교합니다.
 - **ssh-keygen.** Linux와 macOS에서 root로 도는 스크립트(`install.sh`, `veridger-updater.sh`)는 `/usr/bin/ssh-keygen` 또는
   `/bin/ssh-keygen`만 실행하고 `PATH`에서 찾은 것은 쓰지 않습니다. 사용자로 도는 `install-hook.sh`는 같은 위치를 먼저 쓰고 없을 때만
   `PATH`를 봅니다. Windows에서는 Windows가 알려 주는 시스템 폴더의 `System32\OpenSSH`에 있는 `ssh-keygen.exe`만 쓰며(`SystemRoot` 같은 환경 변수나
@@ -344,7 +350,7 @@ JDBC 드라이버는 사용자의 것입니다. Veridger의 서명이 이를 보
 
 Linux에서는 `--pg-dump=/absolute/path/to/pg_dump`를 추가하고 Windows에서는 `VERIDGER_PG_DUMP`에 `pg_dump.exe`의 절대 경로를 지정한 뒤 최신 설치기를 실행합니다. 기존 설치도 이 설정은 한 번 필요합니다. DB 서버와 메이저 버전이 같은 클라이언트와 단일 호스트 및 데이터베이스 이름이 있는 PostgreSQL JDBC URL을 사용합니다. URL에는 `sslmode`를 지정할 수 있습니다. 설치할 때 입력한 DB 소유자 자격 증명은 호스트 업데이터의 전용 디렉터리에 저장됩니다. DB 주소, 스키마 또는 소유자 자격 증명이 바뀌면 다시 설정합니다.
 
-같은 주 버전 내에서 업데이트할 때 호스트는 설치본과 새 JAR의 마이그레이션을 비교합니다. 변경이 있으면 두 서비스를 중지하고, DB를 백업한 뒤 마이그레이션과 앱 계정 권한 갱신을 적용합니다. 이후 두 서비스를 시작하고 상태를 확인합니다. 백업은 Linux의 `/opt/<name>/backup-*` 또는 Windows의 `C:\ProgramData\<name>\lib\backup-*`에 남습니다.
+같은 주 버전 내에서 업데이트할 때 관리 웹은 먼저 서명된 `SHA256SUMS`에서 릴리스에 필요한 스키마 버전을 읽고, 호스트에 스키마 업데이트가 설정되지 않았는데 그 버전이 설치된 스키마보다 새로우면 업데이트를 거절합니다. 호스트는 설치본과 새 JAR의 마이그레이션을 비교합니다. 변경이 있으면 두 서비스를 중지하고, DB를 백업한 뒤 마이그레이션과 앱 계정 권한 갱신을 적용합니다. 이후 두 서비스를 시작하고 상태를 확인합니다. 백업은 Linux의 `/opt/<name>/backup-*` 또는 Windows의 `C:\ProgramData\<name>\lib\backup-*`에 남습니다.
 
 마이그레이션 시작 후 실패하면 JAR 디렉터리의 `.schema-update-in-progress`에 백업 위치와 대상 버전이 기록됩니다. 백업 폴더의 `backup.log`와 `migration.log`를 확인해 대상 버전의 마이그레이션을 완료하거나 백업과 일치하는 DB 및 JAR를 복원합니다. DB와 두 서비스가 일치하는 버전으로 정상 동작할 때 복구 표시를 제거합니다. 주 버전 변경에는 기존 설치 절차를 적용합니다.
 
@@ -360,10 +366,11 @@ OpenID Connect로 로그인하고, 첫 패스키는 `passkey-code`로 등록합�
 ### 첫 설정
 
 설치 스크립트는 `setup`을 호출하며, 업그레이드한 뒤나 직접 준비한 데이터베이스에서는 운영자가 직접 실행합니다. 새 장부는 처음에 담을 데이터가 필요하므로 `ledger-cli`는
-시드 번들을 함께 가지고 있습니다. 시드 번들은 파일 `ledger-seed.mv.db`이며, 빌드가 `ledger-cli` 모듈의 텍스트 파일 `src/seed/issue-categories.tsv`와
-`src/seed/install-defaults.properties`에서 Java 프로그램으로 만들어 `ledger-cli.jar`에 넣습니다. 이 파일은 저장소에 커밋하지 않습니다. 번들에는 기본 이슈 분류 14개
-(코드, 한국어·영어 이름과 설명)와 설치 기본값(인스턴스 이름과 두 포트)이 들어 있으며, 비밀값은 없습니다. 파일 형식이 H2 데이터베이스일 뿐이며 H2는 여기서 그 용도로만
-쓰입니다. 장부는 언제나 운영자가 설치한 데이터베이스 시스템에 저장되고, H2 드라이버나 H2의 JDBC URL을 등록하려 하면 `driver-register`와 관리 웹의 드라이버 화면이
+시드 번들을 함께 가지고 있습니다. 시드 번들은 `ledger-cli` 모듈의 텍스트 파일 `src/seed/issue-categories.tsv`와 `src/seed/install-defaults.properties`이며,
+빌드가 이 파일을 그대로 `ledger-cli.jar`에 넣습니다. `ledger-cli`는 명령이 처음 필요로 할 때 클래스패스에서 이 파일을 읽고 모든 줄을 검사합니다. 파일이 없거나
+잘못된 줄이 있으면 데이터베이스를 건드리기 전에 `SEED_UNAVAILABLE`로 멈춥니다. 시드에는 기본 이슈 분류 14개(코드, 한국어·영어 이름과 설명)와 설치 기본값(인스턴스
+이름과 두 포트)이 들어 있으며, 비밀값은 없습니다. 시드를 읽는 데에는 데이터베이스 드라이버도 임시 파일도 필요하지 않습니다. 장부는 언제나 운영자가 설치한 데이터베이스
+시스템에 저장되며, `ledger-cli.jar`에는 JDBC 드라이버가 없습니다. H2 드라이버나 H2의 JDBC URL을 등록하려 하면 `driver-register`와 관리 웹의 드라이버 화면이
 거절합니다.
 
 `setup [--owner-account=<account>] [--app-account=<account>] [--stdin]`은 `migrate`의 옵션을 그대로 받고, 다음 네 가지를 이 순서로 합니다.
@@ -377,7 +384,7 @@ OpenID Connect로 로그인하고, 첫 패스키는 `passkey-code`로 등록합�
 4. 시드와 데이터베이스를 코드 개수와 SHA-256 다이제스트로 대조하고 보고를 출력합니다. `setup`을 다시 실행해도 아무것도 바뀌지 않고 같은 보고가 나옵니다. 시드와 다른 운영자의
    코드는 바뀐 것으로 세고 그대로 둡니다.
 
-설치 기본값은 시드 번들 한 곳에 적습니다. `render-deploy`와 `prepare-host`는 옵션을 주지 않으면 이름과 포트를 거기서 가져오고, 설치 스크립트는
+설치 기본값은 시드 번들의 `src/seed/install-defaults.properties` 한 곳에 적습니다. `render-deploy`와 `prepare-host`는 옵션을 주지 않으면 이름과 포트를 거기서 가져오고, 설치 스크립트는
 `install-default <name>`(`instance-name`, `mcp-port`, `admin-port`)으로 받으므로 어느 스크립트도 기본값의 사본을 갖지 않습니다.
 
 ### 설치 뒤

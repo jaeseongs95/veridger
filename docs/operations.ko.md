@@ -76,9 +76,23 @@ Windows에서는 `Get-Service veridger,veridger-admin`으로 WinSW 서비스 두
 
 ## 백업과 복구
 
-데이터베이스, 첨부 파일, 첨부 암호화 키, OAuth 서명 키 폴더(OAuth를 켰다면 `ledger.mcp.oauth.key-directory`), 인스턴스 기동에 필요한 설정과 비밀 값을 함께 백업합니다. 설치 버전과 스키마 버전도 기록합니다. 쓰기를 멈춘 상태에서 백업하거나 같은 시점의 일관된 사본을 확보할 수 있는 방식을 사용합니다. 백업에도 인스턴스와 같은 접근 제한을 적용합니다.
+인스턴스 백업은 서로 떨어뜨려 보관하는 두 부분으로 이루어집니다. 첨부 파일은 `ledger.attachments.key-directory`의 키로 암호화되므로, 파일과 그 키를 함께 담은 사본은 손에 넣은 누구나 읽을 수 있습니다. 키를 별도 백업에 두면 백업 하나를 잃거나 도난당해도 첨부가 드러나지 않습니다.
 
-호환되는 실행 파일과 설정을 갖춘 격리 인스턴스에 복구합니다. 두 서비스가 기동하고 복구한 기록을 읽을 수 있는지 확인합니다. `ledger-cli attachments-check`를 실행해 누락·손상이 0건인지 확인합니다. 스키마 업데이트가 만드는 덤프는 데이터베이스를 담으므로 첨부 파일과 키는 백업 계획에 따로 포함합니다. [첨부 저장소와 점검](mcp.ko.md#첨부)
+- **데이터 백업.** 데이터베이스, 첨부 폴더(`ledger.attachments.directory`), 인스턴스 기동에 필요한 설정과 비밀 값을 일관되게 백업하되, 첨부 키 폴더와 OAuth 서명 키 폴더(`ledger.mcp.oauth.key-directory`)는 넣지 않습니다. 서명 키는 백업할 필요가 없습니다. 폴더에 키가 없으면 서버가 시작할 때 새 키를 만들고, 데이터베이스의 공개 키가 이미 발급한 토큰을 계속 검증하므로 연결이 이어집니다. 데이터베이스를 담은 어떤 백업에도 서명 키 폴더를 넣지 않습니다. 설치기는 키 폴더를 설정 폴더 안(`<settings folder>/attachment-keys`)에 두므로, 설정 폴더를 통째로 복사하지 않습니다. 설정 폴더에서는 정확히 `application.yaml`, `mcp.yaml`, `admin.yaml`, `local.yaml`과 `secrets`, `drivers`, `driver-state` 폴더만 백업합니다. `update` 폴더에는 준비 중인 업데이트만 있으며 시작에 필요하지 않습니다. 쓰기를 멈춘 상태에서 백업하거나 같은 시점의 일관된 사본을 확보할 수 있는 방식을 사용합니다. 설치 버전, 스키마 버전, `ledger.attachments.active-key-id` 값(설정 폴더의 `local.yaml`에 있음)을 백업과 함께 기록합니다. 이 값은 키가 아니라 키 id입니다.
+- **키 백업.** 첨부 키 폴더(키마다 키 id를 이름으로 하는 32바이트 파일 하나)를 별도의 접근 통제를 갖춘 별도 매체에 복사합니다. 저장 위치와 자격 증명이 다르고, 키를 복원하는 사람만 읽을 수 있어야 합니다. 키 폴더를 데이터베이스나 첨부 파일과 같은 백업 세트, 압축 파일, 매체에 넣지 않습니다.
+- **암호화.** 두 백업을 모두 저장 시 암호화하고, 키 백업을 복호화하는 비밀 값은 데이터 백업과 떨어뜨려 둡니다. 호스트의 디스크도 암호화합니다. 호스트 디스크의 사본에는 키 폴더가 데이터와 함께 들어 있으며, 이를 보호하는 것은 디스크 암호화뿐입니다.
+- **키 변경.** `ledger-cli attachments-key-create` 뒤에는 `active-key-id`를 새 키로 바꾸기 전에 새 키 파일을 키 백업에 복사합니다. 그러지 않으면 백업된 어떤 키로도 읽을 수 없는 파일이 데이터 백업에 담길 수 있습니다. 보관 중인 데이터 백업 중 어느 하나라도 어떤 키로 쓴 파일을 담고 있으면, `attachments-rekey`로 현재 파일을 다른 키로 다시 쓴 뒤에도 그 키 파일을 키 백업에 남깁니다.
+
+스키마 업데이트가 만드는 덤프는 데이터베이스만 담습니다. 첨부 폴더는 데이터 백업에, 키 폴더는 키 백업에 포함합니다.
+
+복구에는 두 부분이 모두 필요합니다.
+
+1. 호환되는 실행 파일과 설정(`ledger.attachments.active-key-id`가 든 `local.yaml` 포함)을 갖춘 격리 인스턴스에 데이터 백업을 복구합니다.
+2. 별도 매체의 키 백업을 `ledger.attachments.key-directory`에 복구하고, 설치기가 그 폴더에 주는 것과 같은 권한을 둡니다([설치](installation.ko.md) 참고). 활성 키와 복구한 첨부가 쓰는 모든 키가 있어야 합니다.
+3. 두 서비스를 시작합니다. 키 파일이 없으면 시작이 `ARTIFACT_KEY_MISSING`으로 멈추고 키 id를 알립니다(키는 알리지 않습니다). 그 파일을 키 백업에서 복구하고 다시 시작합니다.
+4. `ledger-cli attachments-check`를 실행합니다.
+
+확인: 두 서비스가 기동하고 복구한 기록을 읽을 수 있는지, `attachments-check`가 누락·손상 0건을 알리는지 확인합니다. [첨부 저장소와 점검](mcp.ko.md#첨부)
 
 ## 장애 진단
 
@@ -95,7 +109,7 @@ Windows에서는 `Get-Service veridger,veridger-admin`으로 WinSW 서비스 두
 | 읽기·쓰기나 `ledger_whoami`가 `ATTESTATION_SIGNATURE_INVALID` 또는 `ATTESTATION_UNSIGNED`로 거절됨 | 클라이언트 PC의 호스트 키가 이 서버에 등록되지 않았거나, 폐기되었거나, 다른 서버 이름으로 만든 키이거나, 옛 훅이 평문 작성자를 보낸 경우입니다. `host-key-list`를 훅 명령 `host-key <server>`의 출력과 비교하고 [에이전트 연결 확인](client-hooks.ko.md#연결-확인) 단계를 따릅니다. |
 | 읽기·쓰기나 `ledger_whoami`가 `CLIENT_VERSION_UNSUPPORTED`로 거절됨 | 그 PC의 클라이언트 훅과 서버의 주 버전이 다릅니다. 메시지에 두 버전이 나옵니다. 그 PC에 서버와 같은 주 버전 릴리스의 클라이언트 훅을 설치하고 새 세션을 시작합니다. [호환성](compatibility.ko.md#클라이언트와-서버)을 참고합니다. |
 | `ledger-cli attachments-upload`, `attachments-download`, `mcp-check`가 `CLIENT_VERSION_UNSUPPORTED`로 멈춤 | 그 `ledger-cli`와 서버의 주 버전이 다릅니다. 메시지에 두 버전이 나옵니다(서버가 버전을 알리지 않으면 `-`). 서버와 같은 주 버전 릴리스의 `ledger-cli`를 설치하거나(훅 설치 프로그램이 설치합니다) 서버를 먼저 업그레이드합니다. [호환성](compatibility.ko.md#클라이언트와-서버)을 참고합니다. |
-| MCP 서버가 `OAUTH_SIGNING_KEY_UNUSABLE`, `OAUTH_KEY_STORAGE_UNSAFE`, `OAUTH_KEY_STORAGE_IO_ERROR`로 멈춤 | OAuth 서명 키 폴더나 키 파일을 쓸 수 없습니다. [OAuth 문제 해결 표](remote-mcp-clients.ko.md#문제-해결)를 따르고, 쓸 수 없는 키 파일은 백업에서 복구합니다. |
+| MCP 서버가 `OAUTH_SIGNING_KEY_UNUSABLE`, `OAUTH_KEY_STORAGE_UNSAFE`, `OAUTH_KEY_STORAGE_IO_ERROR`로 멈춤 | OAuth 서명 키 폴더나 키 파일을 쓸 수 없습니다. [OAuth 문제 해결 표](remote-mcp-clients.ko.md#문제-해결)를 따르고, 쓸 수 없는 키 파일은 폴더 밖으로 옮깁니다. 남은 키가 없으면 다음 시작에서 새 키를 만듭니다. |
 | 원격 OAuth 클라이언트가 연결하지 못하거나 호출이 `401` 또는 `403`으로 응답 | [OAuth 문제 해결 표](remote-mcp-clients.ko.md#문제-해결)를 따릅니다. |
 | 읽기나 쓰기가 `SESSION_NOT_GRANTED`로 거절됨 | **세션 권한**에서 실제 호스트·세션 ID, 대상 프로젝트, 필요한 권한(`read` 또는 쓰기·검수 권한)과 만료를 확인합니다. |
 

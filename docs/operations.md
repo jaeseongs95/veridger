@@ -76,9 +76,23 @@ To verify, run `list` again: the restored links show "restored already" and the 
 
 ## Back up and restore
 
-Keep a consistent backup of the database, attachment files, attachment keys, the OAuth signing key folder (`ledger.mcp.oauth.key-directory`, when OAuth is on), and the settings and secrets needed to start the instance. Record the installed release and schema version with the backup. Use a quiesced instance or a backup method that gives a consistent set. Protect the backup with the same access restrictions as the instance.
+A backup of an instance has two parts that are stored apart. The attachment files are encrypted with the keys in `ledger.attachments.key-directory`, so a copy that holds both the files and their keys can be read by anyone who gets it. Keeping the keys in a separate backup means that one lost or stolen backup does not expose the attachments.
 
-Restore to an isolated instance with matching binaries and settings. Confirm both services start and can read the restored records. Run `ledger-cli attachments-check` and confirm there are zero missing or damaged attachments. A dump created for a schema update covers the database; include the attachment files and keys in your backup plan. See [attachment storage and checks](mcp.md#attachments).
+- **Data backup.** Keep a consistent backup of the database, the attachment directory (`ledger.attachments.directory`), and the settings and secrets needed to start the instance, but neither the attachment key directory nor the OAuth signing key folder (`ledger.mcp.oauth.key-directory`). The signing key needs no backup: a start that finds no key in the folder makes a new one, and the public keys in the database keep verifying the tokens already issued, so connections continue. Keep it out of every backup that holds the database. The installer puts the key directory in the settings folder (`<settings folder>/attachment-keys`), so do not copy the settings folder as a whole: from it, back up exactly `application.yaml`, `mcp.yaml`, `admin.yaml`, `local.yaml` and the folders `secrets`, `drivers` and `driver-state`. The folder `update` holds only staged updates and is not needed to start. Use a quiesced instance or a backup method that gives a consistent set. Record the installed release, the schema version and the value of `ledger.attachments.active-key-id` (in `local.yaml` of the settings folder) with the backup. The value is a key id, not a key.
+- **Key backup.** Copy the attachment key directory (one 32-byte file per key, named by its key id) to a separate medium with its own access control: a different storage location, different credentials, and only the people who restore keys may read it. Never put the key directory in the same backup set, archive or medium as the database or the attachment files.
+- **Encryption.** Encrypt both backups at rest, and keep the secret that decrypts the key backup away from the data backup. Encrypt the disks of the host as well: a copy of a host disk holds the key directory beside the data, and only disk encryption protects it.
+- **Key changes.** After `ledger-cli attachments-key-create`, copy the new key file to the key backup before you set `active-key-id` to it. Otherwise a data backup can hold files that no backed-up key can read. Keep each key file in the key backup while any data backup you keep has files written with that key, also after `attachments-rekey` has written the current files with another key.
+
+A dump that the schema update makes covers the database only; the attachment directory belongs in the data backup and the key directory in the key backup.
+
+To restore, you need both parts:
+
+1. Restore the data backup to an isolated instance with matching binaries and settings, including `local.yaml` with `ledger.attachments.active-key-id`.
+2. Restore the key backup from its separate medium into `ledger.attachments.key-directory`, with the same permissions the installer gives that folder (see [installation](installation.md)). It has to hold the active key and every key that a restored attachment uses.
+3. Start both services. If a key file is missing, the start stops with `ARTIFACT_KEY_MISSING` and names the key id (never the key); restore that file from the key backup and start again.
+4. Run `ledger-cli attachments-check`.
+
+To verify, confirm that both services start and can read the restored records, and that `attachments-check` reports zero missing or damaged attachments. See [attachment storage and checks](mcp.md#attachments).
 
 ## Diagnose a failure
 
@@ -95,7 +109,7 @@ Restore to an isolated instance with matching binaries and settings. Confirm bot
 | A read, write, or `ledger_whoami` call returns `ATTESTATION_SIGNATURE_INVALID` or `ATTESTATION_UNSIGNED` | The host key of the client PC is not registered on this server, was revoked, or was made for another server name, or an older hook sends the plain author. Compare `host-key-list` with the output of the hook command `host-key <server>`, and follow the [agent integration checklist](client-hooks.md#verify-the-connection). |
 | A read, write, or `ledger_whoami` call returns `CLIENT_VERSION_UNSUPPORTED` | The client hook on that PC is of another major version than the server; the message names both. Install the client hook of a release of the server's major version on that PC and start a new session. See [compatibility](compatibility.md#client-and-server). |
 | `ledger-cli attachments-upload`, `attachments-download` or `mcp-check` stops with `CLIENT_VERSION_UNSUPPORTED` | That `ledger-cli` is of another major version than the server; the message names both (`-` when the server named none). Install the `ledger-cli` of a release of the server's major version (the hook installer installs it), or upgrade the server first. See [compatibility](compatibility.md#client-and-server). |
-| The MCP server stops with `OAUTH_SIGNING_KEY_UNUSABLE`, `OAUTH_KEY_STORAGE_UNSAFE` or `OAUTH_KEY_STORAGE_IO_ERROR` | The OAuth signing key folder or a key file cannot be used. Follow the [OAuth troubleshooting table](remote-mcp-clients.md#troubleshooting); restore an unusable key file from the backup. |
+| The MCP server stops with `OAUTH_SIGNING_KEY_UNUSABLE`, `OAUTH_KEY_STORAGE_UNSAFE` or `OAUTH_KEY_STORAGE_IO_ERROR` | The OAuth signing key folder or a key file cannot be used. Follow the [OAuth troubleshooting table](remote-mcp-clients.md#troubleshooting); move an unusable key file out of the folder: the next start makes a new key when none is left. |
 | A remote OAuth client cannot connect, or its calls answer `401` or `403` | Follow the [OAuth troubleshooting table](remote-mcp-clients.md#troubleshooting). |
 | Read or write returns `SESSION_NOT_GRANTED` | Check the actual host and session ID, target project, permission (`read` or the required write/review scope), and expiry in **Session grants**. |
 
