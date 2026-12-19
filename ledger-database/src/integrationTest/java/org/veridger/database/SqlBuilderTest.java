@@ -25,6 +25,7 @@ import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.repository.SqlBuilder.Database;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
+import org.springframework.dao.DuplicateKeyException;
 
 /**
  * SQB-002 .. SQB-006: the dialect of {@link SqlBuilder} without a real database. The pure parts (the clause of each product,
@@ -196,16 +197,130 @@ class SqlBuilderTest {
         assertThat(new SqlBuilder(Reporting.of("MySQL").source()).generateWriteLock("milestone")).isEmpty();
     }
 
+    private static final List<String> COLUMNS = List.of("project_id", "kind_code", "next_no");
+    private static final List<String> KEY = List.of("project_id", "kind_code");
+    private static final List<String> UPDATED = List.of("next_no");
+    private static final String PLAIN_INSERT = "INSERT INTO test_case_seq (project_id, kind_code, next_no) "
+            + "VALUES (:project_id, :kind_code, :next_no)";
+    private static final String MERGE_MATCH = "test_case_seq.project_id = :project_id AND test_case_seq.kind_code = :kind_code";
+    private static final String MERGE_INSERT = " WHEN NOT MATCHED THEN INSERT (project_id, kind_code, next_no) "
+            + "VALUES (:project_id, :kind_code, :next_no)";
+
+    /** A product, the insert that skips a taken key and whether a duplicate-key failure of it means skipped, and its upsert. */
+    private record KeyedWrite(Database database, String skip, boolean duplicateMeansSkipped, String upsert) {
+    }
+
+    static Stream<KeyedWrite> keyedWrites() {
+        return Stream.of(
+                new KeyedWrite(Database.POSTGRESQL, PLAIN_INSERT + " ON CONFLICT (project_id, kind_code) DO NOTHING", false,
+                        PLAIN_INSERT + " ON CONFLICT (project_id, kind_code) DO UPDATE SET next_no = EXCLUDED.next_no"),
+                new KeyedWrite(Database.MYSQL, PLAIN_INSERT, true,
+                        PLAIN_INSERT + " AS incoming ON DUPLICATE KEY UPDATE next_no = incoming.next_no"),
+                new KeyedWrite(Database.MARIADB, PLAIN_INSERT, true,
+                        PLAIN_INSERT + " ON DUPLICATE KEY UPDATE next_no = VALUES(next_no)"),
+                new KeyedWrite(Database.SQLSERVER,
+                        "MERGE INTO test_case_seq WITH (HOLDLOCK) USING (SELECT 1 AS one) AS source ON " + MERGE_MATCH
+                                + MERGE_INSERT + ";", true,
+                        "MERGE INTO test_case_seq WITH (HOLDLOCK) USING (SELECT 1 AS one) AS source ON " + MERGE_MATCH
+                                + " WHEN MATCHED THEN UPDATE SET next_no = :next_no" + MERGE_INSERT + ";"),
+                new KeyedWrite(Database.ORACLE, PLAIN_INSERT, true,
+                        "MERGE INTO test_case_seq USING DUAL ON (" + MERGE_MATCH + ") WHEN MATCHED THEN UPDATE SET "
+                                + "next_no = :next_no" + MERGE_INSERT),
+                new KeyedWrite(Database.DB2, PLAIN_INSERT, true,
+                        "MERGE INTO test_case_seq USING SYSIBM.SYSDUMMY1 ON " + MERGE_MATCH + " WHEN MATCHED THEN UPDATE SET "
+                                + "next_no = :next_no" + MERGE_INSERT),
+                new KeyedWrite(Database.H2, PLAIN_INSERT, true,
+                        "MERGE INTO test_case_seq USING (SELECT 1 AS one) AS source ON " + MERGE_MATCH
+                                + " WHEN MATCHED THEN UPDATE SET next_no = :next_no" + MERGE_INSERT));
+    }
+
+    @ParameterizedTest
+    @MethodSource("keyedWrites")
+    @DisplayName("the keyed writes of each of the seven products: the insert that skips a taken key (ON CONFLICT DO NOTHING on PostgreSQL, MERGE WITH (HOLDLOCK) on SQL Server, the plain insert whose duplicate-key failure is the skip elsewhere) and the upsert, every value a named parameter")
+    void theKeyedWritesOfEachProduct(KeyedWrite expected) {
+        SqlBuilder.InsertUnlessKey skip = SqlBuilder.generateInsertUnlessKey(expected.database(), "test_case_seq", COLUMNS, KEY);
+
+        assertThat(skip.sql()).isEqualTo(expected.skip());
+        assertThat(skip.duplicateMeansSkipped()).isEqualTo(expected.duplicateMeansSkipped());
+        assertThat(SqlBuilder.generateUpsert(expected.database(), "test_case_seq", COLUMNS, KEY, UPDATED))
+                .isEqualTo(expected.upsert());
+    }
+
     @Test
-    @DisplayName("the clause that skips a duplicate key: ON CONFLICT DO NOTHING on PostgreSQL, whose failed statement aborts the transaction, none on the products where a duplicate-key failure ends only the statement; the builder takes it for the product of the connection")
-    void theSkipOfADuplicateKeyOfEachProduct() throws SQLException {
-        assertThat(SqlBuilder.generateSkipDuplicateKey(Database.POSTGRESQL)).contains("ON CONFLICT DO NOTHING");
-        for (Database database : List.of(Database.H2, Database.ORACLE, Database.DB2, Database.SQLSERVER,
-                Database.MARIADB, Database.MYSQL)) {
-            assertThat(SqlBuilder.generateSkipDuplicateKey(database)).as(database.name()).isEmpty();
+    @DisplayName("every product has a keyed write and the builder takes it for the product of the connection")
+    void theKeyedWritesFollowTheConnection() throws SQLException {
+        assertThat(keyedWrites().map(KeyedWrite::database)).containsExactlyInAnyOrder(Database.values());
+        assertThat(new SqlBuilder(Reporting.of("PostgreSQL").source()).generateInsertUnlessKey("test_case_seq", COLUMNS, KEY)
+                .sql()).endsWith("ON CONFLICT (project_id, kind_code) DO NOTHING");
+        assertThat(new SqlBuilder(Reporting.of("MySQL").source()).generateUpsert("test_case_seq", COLUMNS, KEY, UPDATED))
+                .endsWith("ON DUPLICATE KEY UPDATE next_no = incoming.next_no");
+    }
+
+    @Test
+    @DisplayName("the outcome of the insert unless the key is taken: one affected row is an insert and none a skip; a duplicate-key failure is a skip only where the product says so, on PostgreSQL it is not caught")
+    void theOutcomeOfTheSkipIsReadByProduct() {
+        SqlBuilder.InsertUnlessKey postgres = SqlBuilder.generateInsertUnlessKey(Database.POSTGRESQL, "test_case_seq", COLUMNS,
+                KEY);
+        SqlBuilder.InsertUnlessKey oracle = SqlBuilder.generateInsertUnlessKey(Database.ORACLE, "test_case_seq", COLUMNS, KEY);
+        List<String> run = new java.util.ArrayList<>();
+
+        assertThat(postgres.insert(sql -> {
+            run.add(sql);
+            return 1;
+        })).isTrue();
+        assertThat(postgres.insert(_ -> 0)).isFalse();
+        assertThat(oracle.insert(_ -> 1)).isTrue();
+        assertThat(oracle.insert(_ -> {
+            throw new DuplicateKeyException("taken");
+        })).isFalse();
+        assertThatThrownBy(() -> postgres.insert(_ -> {
+            throw new DuplicateKeyException("not expected on PostgreSQL");
+        })).isInstanceOf(DuplicateKeyException.class);
+        assertThat(run).containsExactly(postgres.sql());
+    }
+
+    /** Names a keyed write refuses: the upsert always, the insert unless the key is taken too where {@code skipRefused}. */
+    private record Refused(String why, String table, List<String> columns, List<String> key, List<String> updated,
+            boolean skipRefused) {
+        @Override
+        public String toString() {
+            return why;
         }
-        assertThat(new SqlBuilder(Reporting.of("PostgreSQL").source()).generateSkipDuplicateKey())
-                .contains("ON CONFLICT DO NOTHING");
-        assertThat(new SqlBuilder(Reporting.of("Oracle").source()).generateSkipDuplicateKey()).isEmpty();
+    }
+
+    static Stream<Refused> refusedNames() {
+        return Stream.of(
+                new Refused("a statement in the table name", "test_case_seq; DROP TABLE x", COLUMNS, KEY, UPDATED, true),
+                new Refused("upper case", "Test_Case_Seq", COLUMNS, KEY, UPDATED, true),
+                new Refused("a space", "test_case_seq", List.of("project_id", "kind code", "next_no"), KEY, UPDATED, true),
+                new Refused("a parameter marker", "test_case_seq", List.of("project_id", "kind_code", ":next_no"), KEY, UPDATED,
+                        true),
+                new Refused("a quote", "test_case_seq", List.of("project_id", "kind_code", "next_no\""), KEY, UPDATED, true),
+                new Refused("a leading digit", "test_case_seq", List.of("project_id", "kind_code", "1next"), KEY, UPDATED, true),
+                new Refused("a column twice", "test_case_seq", List.of("project_id", "kind_code", "project_id"), KEY, UPDATED,
+                        true),
+                new Refused("no column", "test_case_seq", List.of(), List.of(), UPDATED, true),
+                new Refused("no key", "test_case_seq", COLUMNS, List.of(), UPDATED, true),
+                new Refused("a key outside the columns", "test_case_seq", COLUMNS, List.of("project_id", "other"), UPDATED, true),
+                new Refused("nothing to update", "test_case_seq", COLUMNS, KEY, List.of(), false),
+                new Refused("an update of the key", "test_case_seq", COLUMNS, KEY, List.of("kind_code"), false),
+                new Refused("an update outside the columns", "test_case_seq", COLUMNS, KEY, List.of("other"), false));
+    }
+
+    @ParameterizedTest
+    @MethodSource("refusedNames")
+    @DisplayName("a keyed write is refused before any text is made for a name that is not a lowercase identifier, a column given twice, a key that is empty or not a part of the columns, and updated columns that are empty, unknown or a part of the key")
+    void theNamesOfAKeyedWriteAreChecked(Refused refused) {
+        for (Database database : Database.values()) {
+            assertThatThrownBy(() -> SqlBuilder.generateUpsert(database, refused.table(), refused.columns(), refused.key(),
+                    refused.updated())).as(database.name()).isInstanceOf(IllegalArgumentException.class);
+            if (refused.skipRefused()) {
+                assertThatThrownBy(() -> SqlBuilder.generateInsertUnlessKey(database, refused.table(), refused.columns(),
+                        refused.key())).as(database.name()).isInstanceOf(IllegalArgumentException.class);
+            } else {
+                assertThatCode(() -> SqlBuilder.generateInsertUnlessKey(database, refused.table(), refused.columns(),
+                        refused.key())).as(database.name() + ": the insert has no updated columns").doesNotThrowAnyException();
+            }
+        }
     }
 }

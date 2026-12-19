@@ -33,7 +33,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.driver.BackupConnections;
 import org.veridger.database.driver.DriverLoader;
 import org.veridger.database.driver.DriverRegistration;
-import org.veridger.database.driver.LedgerJdbcProperties;
+import org.veridger.database.driver.DriverLoaders;
+import org.veridger.database.driver.RegisteredDriver;
 import org.veridger.database.repository.CriterionVersionArchiveRepository;
 import org.veridger.database.repository.CriterionVersionArchiveRepository.Archived;
 import org.veridger.database.repository.CriterionVersionArchiveRepository.SourceKind;
@@ -341,15 +342,23 @@ class CriterionVersionArchiveTest {
                 """).update();
     }
 
-    private static CriterionVersionBackupRepository backupRepository() {
+    /** The registration of the PostgreSQL driver of the test database. */
+    private static DriverRegistration registration() {
         Map<String, Object> driver = TestDriverRegistration.settings();
-        DriverRegistration registration = new DriverRegistration(Path.of((String) driver.get("ledger.jdbc.driver.jar")),
-                PostgresDriver.CLASS_NAME, (String) driver.get("ledger.jdbc.driver.sha256"), null);
+        return new DriverRegistration(Path.of((String) driver.get("ledger.jdbc.driver.jar")), PostgresDriver.CLASS_NAME,
+                (String) driver.get("ledger.jdbc.driver.sha256"), null);
+    }
+
+    /** The driver as the context of a program holds it: loaded once, closed by the caller. */
+    private static RegisteredDriver loadedDriver() {
+        return new DriverLoader().load(registration());
+    }
+
+    /** The repository as the context makes it, around the one driver of that context. */
+    private static CriterionVersionBackupRepository backupRepository(RegisteredDriver driver) {
         StaticListableBeanFactory beans = new StaticListableBeanFactory();
-        beans.addBean("loader", new DriverLoader());
-        beans.addBean("jdbc", new LedgerJdbcProperties("jdbc:postgresql://unused", "unused", null, 1, registration));
-        return new CriterionVersionBackupRepository(beans.getBeanProvider(DriverLoader.class),
-                beans.getBeanProvider(LedgerJdbcProperties.class));
+        beans.addBean("registeredDriver", driver);
+        return new CriterionVersionBackupRepository(beans.getBeanProvider(RegisteredDriver.class));
     }
 
     private static CriterionVersionBackupRepository.Access access(String schema) {
@@ -369,11 +378,11 @@ class CriterionVersionArchiveTest {
     @Test
     @DisplayName("CVL-05: a copy of a 12.x database (V31) is read over the registered driver: every criterion link to a version that is not the criterion's milestone, one entry per name of the version id, of every project or of one; a link to its own milestone, to a missing version or criterion, to an unnamed version, and a link of another kind are not read; the schema version is reported")
     void aCopyBeforeTheUpgradeIsRead() throws IOException {
-        try (UpgradeSchema schema = UpgradeSchema.at(31)) {
+        try (UpgradeSchema schema = UpgradeSchema.at(31); RegisteredDriver driver = loadedDriver()) {
             JdbcClient jdbc = JdbcClient.create(schema.dataSource());
             seedTwelve(jdbc);
 
-            CriterionVersionBackupRepository.Read all = backupRepository().read(access(schema), null);
+            CriterionVersionBackupRepository.Read all = backupRepository(driver).read(access(schema), null);
             assertThat(all.schemaVersion()).isEqualTo(31);
             assertThat(all.beforeUpgrade()).isTrue();
             assertThat(all.links()).containsExactly(
@@ -381,9 +390,9 @@ class CriterionVersionArchiveTest {
                     new BackupLink("p1", "P1-C-2", "v-3", "3.0"),
                     new BackupLink("p1", "P1-C-2", "v-3", "3.0-rc"),
                     new BackupLink("p2", "P2-C-1", "w-1", "1.0"));
-            assertThat(backupRepository().read(access(schema), "p2").links())
+            assertThat(backupRepository(driver).read(access(schema), "p2").links())
                     .containsExactly(new BackupLink("p2", "P2-C-1", "w-1", "1.0"));
-            assertThat(backupRepository().read(access(schema), "p9").links()).isEmpty();
+            assertThat(backupRepository(driver).read(access(schema), "p9").links()).isEmpty();
         }
     }
 
@@ -391,13 +400,13 @@ class CriterionVersionArchiveTest {
     @DisplayName("CVL-06: a copy past the upgrade (V39) is reported with its version and not read; a copy older than the links (V15) and a schema without a ledger report no links; the access never prints its password")
     void aCopyAfterTheUpgradeOrWithoutLinksIsReported() throws IOException {
         try (UpgradeSchema after = UpgradeSchema.at(39); UpgradeSchema old = UpgradeSchema.at(15);
-                TestSchema empty = TestDatabase.shared().newSchema()) {
+                TestSchema empty = TestDatabase.shared().newSchema(); RegisteredDriver driver = loadedDriver()) {
 
-            CriterionVersionBackupRepository.Read upgraded = backupRepository().read(access(after), null);
+            CriterionVersionBackupRepository.Read upgraded = backupRepository(driver).read(access(after), null);
             assertThat(upgraded).isEqualTo(new CriterionVersionBackupRepository.Read(39, false, List.of()));
-            assertThat(backupRepository().read(access(old), null))
+            assertThat(backupRepository(driver).read(access(old), null))
                     .isEqualTo(new CriterionVersionBackupRepository.Read(15, true, List.of()));
-            assertThat(backupRepository().read(access(empty.name()), null))
+            assertThat(backupRepository(driver).read(access(empty.name()), null))
                     .isEqualTo(new CriterionVersionBackupRepository.Read(0, true, List.of()));
 
             char[] secret = "not-printed-secret".toCharArray();
@@ -422,19 +431,15 @@ class CriterionVersionArchiveTest {
     }
 
     @Test
-    @DisplayName("CVL-07: the connection to the copy is read-only: a write in the read is refused by the database and leaves the copy as it was; a wrong password is SCHEMA_DATABASE_UNREACHABLE whose arguments hold neither password; without a registered driver or its settings the read is DRIVER_NOT_CONFIGURED; without a schema the connection is read-only as well")
+    @DisplayName("CVL-07: the connection to the copy is read-only: a write in the read is refused by the database and leaves the copy as it was; a wrong password is SCHEMA_DATABASE_UNREACHABLE whose arguments hold neither password; without a registered driver in the context the read is DRIVER_NOT_CONFIGURED; without a schema the connection is read-only as well")
     void theCopyIsReadOnly() throws IOException {
-        try (UpgradeSchema schema = UpgradeSchema.at(31)) {
+        try (UpgradeSchema schema = UpgradeSchema.at(31); RegisteredDriver driver = loadedDriver()) {
             JdbcClient jdbc = JdbcClient.create(schema.dataSource());
             seedTwelve(jdbc);
-            Map<String, Object> driver = TestDriverRegistration.settings();
-            DriverRegistration registration = new DriverRegistration(
-                    Path.of((String) driver.get("ledger.jdbc.driver.jar")), PostgresDriver.CLASS_NAME,
-                    (String) driver.get("ledger.jdbc.driver.sha256"), null);
             TestDatabase database = TestDatabase.shared();
             char[] password = database.settings().ownerPassword().orElseThrow().toCharArray();
 
-            assertThatThrownBy(() -> BackupConnections.read(new DriverLoader(), registration, schema.url(),
+            assertThatThrownBy(() -> BackupConnections.read(driver, schema.url(),
                     database.settings().user(), password, schema.name(), connection -> {
                         try (PreparedStatement write = connection.prepareStatement(
                                 "DELETE FROM project_version_item WHERE item_kind = 'criterion'")) {
@@ -448,7 +453,7 @@ class CriterionVersionArchiveTest {
                     .query(Long.class).single()).isEqualTo(9);
 
             char[] wrong = "wrong-password-value".toCharArray();
-            assertThatThrownBy(() -> backupRepository().read(new CriterionVersionBackupRepository.Access(
+            assertThatThrownBy(() -> backupRepository(driver).read(new CriterionVersionBackupRepository.Access(
                     schema.url(), database.settings().user(), wrong, schema.name()), null))
                     .isInstanceOfSatisfying(InfrastructureException.class, refused -> {
                         assertThat(refused.code()).isEqualTo(InfrastructureCode.SCHEMA_DATABASE_UNREACHABLE);
@@ -458,24 +463,46 @@ class CriterionVersionArchiveTest {
 
             StaticListableBeanFactory none = new StaticListableBeanFactory();
             CriterionVersionBackupRepository unwired = new CriterionVersionBackupRepository(
-                    none.getBeanProvider(DriverLoader.class), none.getBeanProvider(LedgerJdbcProperties.class));
+                    none.getBeanProvider(RegisteredDriver.class));
             assertThatThrownBy(() -> unwired.read(access(schema), null))
-                    .isInstanceOfSatisfying(InfrastructureException.class,
-                            refused -> assertThat(refused.code()).isEqualTo(InfrastructureCode.DRIVER_NOT_CONFIGURED));
-            StaticListableBeanFactory loaderOnly = new StaticListableBeanFactory();
-            loaderOnly.addBean("loader", new DriverLoader());
-            CriterionVersionBackupRepository unset = new CriterionVersionBackupRepository(
-                    loaderOnly.getBeanProvider(DriverLoader.class), loaderOnly.getBeanProvider(LedgerJdbcProperties.class));
-            assertThatThrownBy(() -> unset.read(access(schema), null))
                     .isInstanceOfSatisfying(InfrastructureException.class,
                             refused -> assertThat(refused.code()).isEqualTo(InfrastructureCode.DRIVER_NOT_CONFIGURED));
 
             // without a schema the connection keeps the account's own default schema, and it is read-only all the same
-            List<Boolean> state = BackupConnections.read(new DriverLoader(), registration, database.settings().url(),
+            List<Boolean> state = BackupConnections.read(driver, database.settings().url(),
                     database.settings().user(), password, null,
                     connection -> List.of(connection.isReadOnly(), connection.getAutoCommit()));
             assertThat(state)
                     .containsExactly(true, false);
+        }
+    }
+
+    @Test
+    @DisplayName("every read of a copy uses the one driver that the context loaded: while a read runs there is exactly the one private copy of that driver (no read loads the jar again), and after the reads the driver is still open with its copy, until its owner closes it")
+    void everyReadUsesTheOneLoadedDriver() throws IOException {
+        Path copies = Files.createDirectory(temp.resolve("driver-copies"));
+        List<Long> copiesDuringReads = new ArrayList<>();
+        try (UpgradeSchema schema = UpgradeSchema.at(15);
+                RegisteredDriver driver = DriverLoaders.copyingInto(copies).load(registration())) {
+            assertThat(jarsIn(copies)).as("the context loaded the driver once").isEqualTo(1L);
+            CriterionVersionBackupRepository repository = backupRepository(driver);
+            for (int read = 0; read < 3; read++) {
+                BackupConnections.read(driver, schema.url(), TestDatabase.shared().settings().user(),
+                        TestDatabase.shared().settings().ownerPassword().orElseThrow().toCharArray(), schema.name(),
+                        connection -> copiesDuringReads.add(jarsIn(copies)));
+                assertThat(repository.read(access(schema), null).schemaVersion()).isEqualTo(15);
+            }
+            assertThat(copiesDuringReads).containsExactly(1L, 1L, 1L);
+            assertThat(jarsIn(copies)).as("the reads left the driver of the context open").isEqualTo(1L);
+        }
+        assertThat(jarsIn(copies)).as("closing the driver removed its copy").isZero();
+    }
+
+    private static long jarsIn(Path directory) {
+        try (java.util.stream.Stream<Path> files = Files.list(directory)) {
+            return files.filter(file -> file.getFileName().toString().endsWith(".jar")).count();
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e);
         }
     }
 

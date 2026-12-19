@@ -137,6 +137,9 @@ class CiAndOAuthRepositoryBoundaryTest {
         assertThat(ctx.tx(() -> jtis.consume(policyId, jtiExpired, START.plusSeconds(10), START))).isTrue();
         assertThat(ctx.tx(() -> jtis.consume(policyId, jtiExpired, START.plusSeconds(10), START))).isFalse();
         assertThat(ctx.tx(() -> jtis.consume(policyId, jtiLive, START.plusSeconds(600), START))).isTrue();
+        // a replay leaves the transaction usable: the read after it, in the same transaction, answers
+        assertThat(ctx.tx(() -> jtis.consume(policyId, jtiLive, START.plusSeconds(600), START) ? null
+                : trusts.findById(policyId).orElseThrow().id())).isEqualTo(policyId);
         assertThat(ctx.tx(() -> jtis.pruneExpired(START.plusSeconds(60), 0))).isZero();
         assertThat(ctx.tx(() -> jtis.pruneExpired(START.plusSeconds(60), 10))).isEqualTo(1);
 

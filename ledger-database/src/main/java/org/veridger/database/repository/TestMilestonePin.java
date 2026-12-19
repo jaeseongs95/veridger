@@ -2,9 +2,6 @@
 
 package org.veridger.database.repository;
 
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -17,12 +14,12 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class TestMilestonePin {
 
-    private static final Logger LOG = LoggerFactory.getLogger(TestMilestonePin.class);
-
     private final JdbcClient jdbc;
+    private final SqlBuilder sqlBuilder;
 
-    public TestMilestonePin(JdbcClient jdbc) {
+    public TestMilestonePin(JdbcClient jdbc, SqlBuilder sqlBuilder) {
         this.jdbc = jdbc;
+        this.sqlBuilder = sqlBuilder;
     }
 
     /**
@@ -39,14 +36,8 @@ public class TestMilestonePin {
         if (!milestoneExists) {
             return false;
         }
-        try {
-            jdbc.sql("INSERT INTO test_ms_summary (project_id, milestone_id, member_count, pass_count, fail_count, "
-                    + "not_run_count, waived_count, publish_seq, version) "
-                    + "VALUES (:project, :milestone, 0, 0, 0, 0, 0, 0, 0)")
-                    .param("project", project).param("milestone", milestone).update();
-        } catch (DuplicateKeyException e) {
-            LOG.debug("concurrent transaction inserted test_ms_summary for {}/{}", project, milestone, e);
-        }
+        // a row that a transaction in flight inserts is waited for; either way the transaction stays usable for the lock
+        TestRunRepository.insertEmptySummary(sqlBuilder, jdbc, project, milestone);
         return lockRow(project, milestone);
     }
 

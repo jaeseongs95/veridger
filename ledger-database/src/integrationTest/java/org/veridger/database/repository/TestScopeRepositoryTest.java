@@ -18,6 +18,7 @@ import org.veridger.database.repository.TestScopeRepository.Owner;
 import org.veridger.database.repository.TestScopeRepository.Selector;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
+import org.veridger.database.support.RecordingDataSource;
 import org.veridger.database.support.Seed;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.Project;
@@ -32,6 +33,7 @@ class TestScopeRepositoryTest {
 
     private TestScopeRepository scopes;
     private JdbcClient jdbc;
+    private RecordingDataSource spy;
     private String project;
     private String code;
     private String milestone;
@@ -42,6 +44,7 @@ class TestScopeRepositoryTest {
     void setUp(LedgerTestContext context) {
         scopes = context.bean(TestScopeRepository.class);
         jdbc = context.bean(JdbcClient.class);
+        spy = context.spy();
         Project created = new Seed(context).project();
         project = created.id().value();
         code = created.code().value();
@@ -110,8 +113,12 @@ class TestScopeRepositoryTest {
         scopes.replaceMembers(issue, project, milestone, List.of(ids.get(1)));
         assertThat(scopes.members(issue)).containsExactly(ids.get(1));
 
+        spy.clear();
         scopes.addMember(issue, project, milestone, ids.get(3));
         scopes.addMember(issue, project, milestone, ids.get(3));
+        assertThat(spy.statements()).as("one insert that skips a taken key per add, no read of the key before it")
+                .filteredOn(sql -> sql.contains("test_scope_member")).hasSize(2)
+                .allSatisfy(sql -> assertThat(sql).startsWith("INSERT INTO test_scope_member").contains("ON CONFLICT"));
         assertThat(scopes.members(issue)).containsExactly(ids.get(1), ids.get(3));
 
         scopes.removeMember(issue, ids.get(1));

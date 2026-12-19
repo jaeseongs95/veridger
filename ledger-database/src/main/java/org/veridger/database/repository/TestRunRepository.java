@@ -79,6 +79,18 @@ public class TestRunRepository {
 
     private static final int BATCH = 1000;
 
+    private static final List<String> SHARD_COLUMNS = List.of("run_id", "shard_no", "payload_sha256", "row_count",
+            "uploaded_by", "created_at");
+
+    /** The primary key of {@code test_run_shard}, its only unique key. */
+    private static final List<String> SHARD_KEY = List.of("run_id", "shard_no");
+
+    private static final List<String> SUMMARY_COLUMNS = List.of("project_id", "milestone_id", "member_count", "pass_count",
+            "fail_count", "not_run_count", "waived_count", "publish_seq", "version");
+
+    /** The primary key of {@code test_ms_summary}, its only unique key. */
+    private static final List<String> SUMMARY_KEY = List.of("project_id", "milestone_id");
+
     private final JdbcClient jdbc;
     private final JdbcTemplate batchJdbc;
     private final SqlBuilder sqlBuilder;
@@ -173,16 +185,9 @@ public class TestRunRepository {
 
     /** Records a shard of a run; false when the shard was already recorded (a resend). */
     public boolean insertShard(String runId, int shardNo, String payloadSha256, int rows, String uploadedBy, Instant at) {
-        Integer seen = jdbc.sql("SELECT COUNT(*) FROM test_run_shard WHERE run_id = :run AND shard_no = :no")
-                .param("run", runId).param("no", shardNo).query(Integer.class).single();
-        if (seen > 0) {
-            return false;
-        }
-        jdbc.sql("INSERT INTO test_run_shard (run_id, shard_no, payload_sha256, row_count, uploaded_by, created_at) "
-                + "VALUES (:run, :no, :sha, :rows, :by, :at)")
-                .param("run", runId).param("no", shardNo).param("sha", payloadSha256).param("rows", rows)
-                .param("by", uploadedBy).param("at", UtcTime.toDb(at)).update();
-        return true;
+        return sqlBuilder.generateInsertUnlessKey("test_run_shard", SHARD_COLUMNS, SHARD_KEY).insert(statement -> jdbc
+                .sql(statement).param("run_id", runId).param("shard_no", shardNo).param("payload_sha256", payloadSha256)
+                .param("row_count", rows).param("uploaded_by", uploadedBy).param("created_at", UtcTime.toDb(at)).update());
     }
 
     /** Writes the results of a run, {@value #BATCH} rows per batch. */
@@ -579,15 +584,27 @@ public class TestRunRepository {
                 .param("project", project).param("milestone", milestone).query(TestRunRepository::summaryRow).optional();
     }
 
-    /** Ensures the eager 1:1 {@code test_ms_summary} row exists for a milestone and returns it. */
+    /**
+     * Ensures the eager 1:1 {@code test_ms_summary} row exists for a milestone and returns it. When there is none, the empty row
+     * is inserted unless a transaction in flight inserts it first (that one is waited for), and the row is read again: it is
+     * this transaction's or, committed, the other one's (READ COMMITTED).
+     */
     public Summary ensureSummary(String project, String milestone) {
         return summary(project, milestone).orElseGet(() -> {
-            jdbc.sql("INSERT INTO test_ms_summary (project_id, milestone_id, member_count, pass_count, fail_count, "
-                    + "not_run_count, waived_count, publish_seq, version) "
-                    + "VALUES (:project, :milestone, 0, 0, 0, 0, 0, 0, 0)")
-                    .param("project", project).param("milestone", milestone).update();
-            return new Summary(project, milestone, 0, 0, 0, 0, 0, 0L, 0L);
+            insertEmptySummary(sqlBuilder, jdbc, project, milestone);
+            return summary(project, milestone).orElseThrow();
         });
+    }
+
+    /**
+     * Inserts the empty summary row of a milestone unless it exists; true when this call inserted it. The one statement for it,
+     * shared with {@link TestMilestonePin}.
+     */
+    static boolean insertEmptySummary(SqlBuilder sqlBuilder, JdbcClient jdbc, String project, String milestone) {
+        return sqlBuilder.generateInsertUnlessKey("test_ms_summary", SUMMARY_COLUMNS, SUMMARY_KEY).insert(statement -> jdbc
+                .sql(statement).param("project_id", project).param("milestone_id", milestone).param("member_count", 0)
+                .param("pass_count", 0).param("fail_count", 0).param("not_run_count", 0).param("waived_count", 0)
+                .param("publish_seq", 0L).param("version", 0L).update());
     }
 
     /** Advances {@code publish_seq} on a milestone summary under project lock; returns the newly allocated sequence. */

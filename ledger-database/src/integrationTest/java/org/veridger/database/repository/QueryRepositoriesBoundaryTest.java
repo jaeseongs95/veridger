@@ -11,10 +11,6 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.lang.classfile.Attributes;
-import java.lang.classfile.ClassFile;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
 import java.sql.SQLException;
@@ -366,13 +362,9 @@ class QueryRepositoriesBoundaryTest {
                 .containsEntry(hCaseWithOwner.id(), project.id().value())
                 .containsEntry(hCaseBothSep.id(), project.id().value())
                 .containsEntry(hSpecTaskOwned.id(), project.id().value())
-                .containsEntry(hSpecTaskLegacy.id(), project.id().value())
                 .containsEntry(hCritLinkOwned.id(), project.id().value())
-                .containsEntry(hCritLinkLegacy.id(), project.id().value())
                 .containsEntry(hDelivSpecOwned.id(), project.id().value())
-                .containsEntry(hDelivSpecLegacy.id(), project.id().value())
                 .containsEntry(hDelivTaskOwned.id(), project.id().value())
-                .containsEntry(hDelivTaskLegacy.id(), project.id().value())
                 .containsEntry(hDelivIssuePrefix.id(), project.id().value())
                 .containsEntry(hDelivIssueLegacy.id(), project.id().value())
                 .containsEntry(hDelivIssueOwned.id(), project.id().value())
@@ -380,10 +372,16 @@ class QueryRepositoriesBoundaryTest {
                 .doesNotContainKey(hDelivIssueShort.id())
                 .doesNotContainKey(hDelivIssueNoAt.id())
                 .doesNotContainKey(hMissingIssue.id());
-        assertThat(historyQueries.milestones(List.of(hIssue.id(), hSpecTaskLegacy.id(), hCritLinkLegacy.id())))
+        // a spec_task, criterion_link or spec or task deliverable row without owner_key is about no entity, also when its
+        // key has one separator: its owner is never read from the key
+        assertThat(meta.projects()).doesNotContainKeys(hSpecTaskLegacy.id(), hCritLinkLegacy.id(),
+                hDelivSpecLegacy.id(), hDelivTaskLegacy.id());
+        assertThat(historyQueries.milestones(List.of(hIssue.id(), hSpecTaskOwned.id(), hCritLinkOwned.id(),
+                hSpecTaskLegacy.id(), hCritLinkLegacy.id())))
                 .containsEntry(hIssue.id(), List.of("1.0.0"))
-                .containsEntry(hSpecTaskLegacy.id(), List.of("1.0.0"))
-                .containsEntry(hCritLinkLegacy.id(), List.of("1.0.0"));
+                .containsEntry(hSpecTaskOwned.id(), List.of("1.0.0"))
+                .containsEntry(hCritLinkOwned.id(), List.of("1.0.0"))
+                .doesNotContainKeys(hSpecTaskLegacy.id(), hCritLinkLegacy.id());
 
         // inProjectFor every HistoryEntity kind via count()
         for (HistoryEntity entityKind : HistoryEntity.values()) {
@@ -432,22 +430,8 @@ class QueryRepositoriesBoundaryTest {
     }
 
     @Test
-    @DisplayName("history pageMeta covers compile-time unkeyed SQL constant, empty direct targets, missing owner kind, and owner key guards")
-    void historyPageMetaCoversUnkeyedConstantAndRemainingBranches() throws IOException {
-        // Verify UNKEYED_PROJECTS is folded as a compile-time ConstantValue in the bytecode (no runtime SQL assembly)
-        assertThat(HistoryQueryRepository.UNKEYED_PROJECTS)
-                .startsWith("SELECT h.id, CASE ")
-                .contains("'SPEC_TASK'", "'CRITERION_LINK'", "'spec:'", "'task:'", "'#'");
-        String classFile = HistoryQueryRepository.class.getSimpleName() + ".class";
-        try (InputStream in = HistoryQueryRepository.class.getResourceAsStream(classFile)) {
-            assertThat(in).as(classFile).isNotNull();
-            boolean hasConstantValue = ClassFile.of().parse(in.readAllBytes()).fields().stream()
-                    .filter(f -> f.fieldName().equalsString("UNKEYED_PROJECTS"))
-                    .map(f -> f.findAttribute(Attributes.constantValue()).isPresent())
-                    .findFirst().orElseThrow();
-            assertThat(hasConstantValue).isTrue();
-        }
-
+    @DisplayName("history pageMeta covers rows without owner, empty direct targets, missing owner kind, and owner key guards")
+    void historyPageMetaCoversRowsWithoutOwnerAndRemainingBranches() {
         Project project = seed.project();
         Issue issue = seed.issue(project, 1, "edge issue", T0);
         Spec spec = seed.spec(project, 1, "edge spec", T0);
@@ -484,11 +468,10 @@ class QueryRepositoriesBoundaryTest {
 
         HistoryQueryRepository historyQueries = ctx.bean(HistoryQueryRepository.class);
 
-        // Only unkeyed rows -> idsByKind.isEmpty() true in resolveDirectMeta; resolves valid unkeyed row and ignores ghost
+        // Only spec_task rows without owner -> idsByKind.isEmpty() true in resolveDirectMeta; neither is about an entity
         PageMeta unkeyedOnly = historyQueries.pageMeta(List.of(unkeyedSpecTask.id(), ghostUnkeyedSpecTask.id()));
-        assertThat(unkeyedOnly.projects())
-                .containsEntry(unkeyedSpecTask.id(), project.id().value())
-                .doesNotContainKey(ghostUnkeyedSpecTask.id());
+        assertThat(unkeyedOnly.projects()).isEmpty();
+        assertThat(unkeyedOnly.milestones()).isEmpty();
 
         // Only a missing direct entity -> resolveItemProjects returns empty -> kindProjects.get(kind) is null
         PageMeta missingKindOnly = historyQueries.pageMeta(List.of(ghostOnlyIssue.id()));

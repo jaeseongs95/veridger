@@ -13,8 +13,9 @@ import org.veridger.domain.error.InfrastructureException;
 /**
  * One read-only connection to a copy of a ledger database that the operator restored from a backup (another database than the
  * ledger, with an account and a password that the operator gives for one run and that are never stored). It is opened with the
- * registered driver, loaded for this read alone and closed after it, so the copy is reached exactly as the ledger is (the same
- * product, the same driver jar) and no pool or connection outlives the read. The connection is set read-only and leaves
+ * registered driver that the application has already loaded for the ledger (the one {@link RegisteredDriver} of the context, not
+ * loaded again and not closed here), so the copy is reached exactly as the ledger is (the same product, the same driver jar) and
+ * no pool or connection outlives the read. The connection is set read-only and leaves
  * auto-commit, so the whole read is one transaction that the driver may mark read-only (PostgreSQL: {@code setReadOnly(true)}
  * with auto-commit off starts the transactions {@code READ ONLY}, so the copy refuses a write); the transaction is rolled back
  * at the end whatever happened. Nothing of the read is written to the copy.
@@ -37,30 +38,28 @@ public final class BackupConnections {
      * Runs the work on one read-only connection to the copy and returns its answer. The password is used for the connection
      * and not kept; the caller wipes the array after the read.
      *
+     * @param registered the driver of the application; it stays open after the read (its owner, the context, closes it)
      * @param schema the schema of the ledger in the copy, or {@code null} for the default schema of the account
      *
-     * @throws InfrastructureException DRIVER_NOT_CONFIGURED or DRIVER_INVALID when the registered driver cannot be loaded or
-     *         does not accept the URL; SCHEMA_DATABASE_UNREACHABLE when the copy refuses the connection or the read (the URL in
-     *         the arguments has no password)
+     * @throws InfrastructureException DRIVER_INVALID when the driver does not accept the URL; SCHEMA_DATABASE_UNREACHABLE when
+     *         the copy refuses the connection or the read (the URL in the arguments has no password)
      */
-    public static <T> T read(DriverLoader loader, DriverRegistration registration, String url, String account,
-            char[] password, String schema, Work<T> work) {
-        try (RegisteredDriver registered = loader.load(registration)) {
-            EmbeddedDatabaseRefusal.require(url, registered.driver().getClass().getName());
-            registered.requireAccepts(url);
-            Properties properties = new Properties();
-            properties.setProperty("user", account);
-            if (password != null) {
-                // ceiling: the JDBC driver takes the password as a String, so one copy lives until the read ends
-                properties.setProperty("password", String.valueOf(password));
-            }
-            try (Connection connection = registered.driver().connect(url, properties)) {
-                return readOnly(connection, schema, work);
-            } catch (SQLException e) {
-                // the message of the driver may name the account, never the password; the URL is printed without one
-                throw new InfrastructureException(InfrastructureCode.SCHEMA_DATABASE_UNREACHABLE,
-                        List.of(RegisteredDriver.sanitize(url), e.getClass().getSimpleName()), e);
-            }
+    public static <T> T read(RegisteredDriver registered, String url, String account, char[] password, String schema,
+            Work<T> work) {
+        EmbeddedDatabaseRefusal.require(url, registered.driver().getClass().getName());
+        registered.requireAccepts(url);
+        Properties properties = new Properties();
+        properties.setProperty("user", account);
+        if (password != null) {
+            // ceiling: the JDBC driver takes the password as a String, so one copy lives until the read ends
+            properties.setProperty("password", String.valueOf(password));
+        }
+        try (Connection connection = registered.driver().connect(url, properties)) {
+            return readOnly(connection, schema, work);
+        } catch (SQLException e) {
+            // the message of the driver may name the account, never the password; the URL is printed without one
+            throw new InfrastructureException(InfrastructureCode.SCHEMA_DATABASE_UNREACHABLE,
+                    List.of(RegisteredDriver.sanitize(url), e.getClass().getSimpleName()), e);
         }
     }
 

@@ -5,6 +5,8 @@ package org.veridger.database.repository;
 import java.sql.Connection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.function.ToIntFunction;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
 import org.veridger.database.driver.DatabaseProductName;
@@ -12,6 +14,7 @@ import org.veridger.database.driver.RegisteredDriver;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.springframework.boot.jdbc.DatabaseDriver;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.datasource.DataSourceUtils;
 import org.springframework.stereotype.Component;
 
@@ -19,9 +22,11 @@ import org.springframework.stereotype.Component;
  * Builds the SQL that differs by database product, taking the product from the actual database the first time it is
  * needed. The ledger runs on the DBMS the user installs, so the places that differ by product, the row limit, the
  * declaration of the long text column type and the probe that proves the encoding of the database (see
- * {@link #generateEncodingProbe(Database)}), are the text of that product, never one product's text for all and never a
+ * {@link #generateEncodingProbe(Database)}), the write lock of a table and the insert of a row whose key another row may hold
+ * ({@link #generateInsertUnlessKey(Database, String, List, List)}, {@link #generateUpsert(Database, String, List, List, List)}),
+ * are the text of that product, never one product's text for all and never a
  * driver call that each driver may handle in its own way. Every value stays a bind parameter; the builder only joins fixed
- * fragments.
+ * fragments and the names of tables and columns that the code of the repositories gives (checked as lowercase identifiers).
  *
  * <p>Ported from the AGS SqlBuilder (AGS repository jaeseongs95/sennard-source, commit 1ad1b8e7; AGS is AGPL-3.0-or-later,
  * like the ledger 2.0). Changes for the ledger: its own business failures ({@link InfrastructureException}) instead of the
@@ -302,36 +307,193 @@ public class SqlBuilder {
         };
     }
 
-    /** The clause that makes an INSERT skip a duplicate key, on the actual database; see {@link #generateSkipDuplicateKey(Database)}. */
-    public Optional<String> generateSkipDuplicateKey() {
-        return generateSkipDuplicateKey(database());
+    /**
+     * The name of a table or a column that a keyed write may join into its text: a lowercase SQL identifier as the schema files
+     * write it. The names come from the code of the repositories, never from a value from outside; the check keeps anything else
+     * (a quote, a space, a parameter marker) out of the statement.
+     */
+    private static final Pattern IDENTIFIER = Pattern.compile("[a-z][a-z0-9_]*");
+
+    /**
+     * An INSERT of one row that is skipped when another row already holds its key, and how its outcome is read on the product it
+     * was made for. Every column is bound as the named parameter of its own name ({@code :column}); the statement holds no value.
+     * A row of the same key that a transaction still in flight inserted is waited for on every product: the row is inserted when
+     * that transaction rolls back and skipped when it commits. The key must be the only unique key of the table: where another
+     * unique key is taken, the products differ (PostgreSQL and SQL Server fail, the others answer "skipped").
+     *
+     * @param sql the statement
+     * @param duplicateMeansSkipped whether the statement of this product ends with a duplicate-key failure when the key is
+     *        taken: the products whose failed statement is rolled back alone and leaves the transaction usable
+     */
+    public record InsertUnlessKey(String sql, boolean duplicateMeansSkipped) {
+
+        /**
+         * Runs the statement and tells whether the row was inserted.
+         *
+         * @param execute binds the columns to the statement it is given and returns the affected rows
+         * @return true when the row was inserted, false when another row holds the key (committed before, or by a transaction
+         *         that this one waited for); the transaction stays usable either way
+         */
+        public boolean insert(ToIntFunction<String> execute) {
+            if (!duplicateMeansSkipped) {
+                return execute.applyAsInt(sql) == 1;
+            }
+            try {
+                return execute.applyAsInt(sql) == 1;
+            } catch (DuplicateKeyException taken) {
+                return false;
+            }
+        }
+    }
+
+    /** The insert of a row unless its key is taken, on the actual database; see {@link #generateInsertUnlessKey(Database, String, List, List)}. */
+    public InsertUnlessKey generateInsertUnlessKey(String table, List<String> columns, List<String> key) {
+        return generateInsertUnlessKey(database(), table, columns, key);
     }
 
     /**
-     * The clause appended to an INSERT so that a row whose unique key another row already holds is skipped (the statement
-     * affects no row) instead of failing; empty for a product where the duplicate-key failure of one statement leaves the
-     * transaction usable, so that the caller catches the failure and goes on in the same transaction. Either way the
-     * statement waits for a transaction still in flight that inserted the same key: it inserts when that one rolls back and
-     * skips (or fails) when it commits. PostgreSQL is the product that needs the clause: any failed statement aborts its
-     * whole transaction, so a caught unique violation could not be followed by the read that finds the row that won.
+     * The insert into {@code table} of {@code columns} that is skipped when another row holds the same values of {@code key} (a
+     * part of the columns that is the unique key of the table), in the text of {@code database}; see {@link InsertUnlessKey}.
+     *
+     * @throws IllegalArgumentException a name that is not a lowercase identifier, no column, a column twice, or a key that is
+     *         empty or not a part of the columns
      */
-    public static Optional<String> generateSkipDuplicateKey(Database database) {
-        // PostgreSQL: a failed statement aborts the transaction, every later command is refused until the rollback:
-        //   https://www.postgresql.org/docs/current/tutorial-transactions.html
-        //   ON CONFLICT DO NOTHING without a conflict target covers every unique constraint and, under READ COMMITTED,
-        //   waits for a conflicting insert in flight and then inserts or does nothing:
-        //   https://www.postgresql.org/docs/current/sql-insert.html#SQL-ON-CONFLICT
-        // Oracle: a failed statement is rolled back alone (statement-level rollback):
+    public static InsertUnlessKey generateInsertUnlessKey(Database database, String table, List<String> columns,
+            List<String> key) {
+        checkKeyedWrite(table, columns, key);
+        // PostgreSQL: a failed statement aborts the transaction, every later command is refused until the rollback, so the
+        //   duplicate key must not fail: https://www.postgresql.org/docs/current/tutorial-transactions.html
+        //   ON CONFLICT (key) DO NOTHING; the conflict target names the unique key, so a conflict on any other unique key still
+        //   fails: https://www.postgresql.org/docs/current/sql-insert.html#SQL-ON-CONFLICT
+        //   The unique check waits for a conflicting insert of a transaction in flight ("the would-be inserter must wait to see
+        //   if that transaction commits"): https://www.postgresql.org/docs/current/index-unique-checks.html; with ON CONFLICT
+        //   the commit of that transaction makes the statement do nothing instead of failing (run by SqlBuilderKeyedWriteTest)
+        // SQL Server: MERGE with HOLDLOCK (SERIALIZABLE on the target) holds the range of the key it read, which "will prevent
+        //   against unique key violations" where keys are inserted concurrently ("Concurrency considerations for MERGE"); a MERGE
+        //   ends with a semicolon ("Remarks"): https://learn.microsoft.com/en-us/sql/t-sql/statements/merge-transact-sql
+        //   The documentation says "in some scenarios", so a duplicate-key failure is read as skipped as well: with XACT_ABORT
+        //   OFF, its default, it ends only the statement:
+        //   https://learn.microsoft.com/en-us/sql/t-sql/statements/set-xact-abort-transact-sql
+        // MySQL, MariaDB (InnoDB): the plain INSERT. "If a duplicate-key error occurs, a shared lock on the duplicate index record
+        //   is set", so a row in flight is waited for: https://dev.mysql.com/doc/refman/8.4/en/innodb-locks-set.html; the error
+        //   rolls back the statement only: https://dev.mysql.com/doc/refman/8.4/en/innodb-error-handling.html.
+        //   Not INSERT IGNORE, which turns other errors into warnings as well:
+        //   https://dev.mysql.com/doc/refman/8.4/en/insert.html; and not ON DUPLICATE KEY UPDATE with a no-op, whose update count
+        //   cannot tell an insert from a skip: Connector/J sets CLIENT_FOUND_ROWS unless useAffectedRows is true (default false),
+        //   https://dev.mysql.com/doc/connector-j/en/connector-j-connp-props-connection.html, and then "the affected-rows value is
+        //   1 (not 0) if an existing row is set to its current values":
+        //   https://dev.mysql.com/doc/refman/8.4/en/insert-on-duplicate.html
+        // Oracle: the plain INSERT; a failed statement is rolled back alone (statement-level rollback):
         //   https://docs.oracle.com/en/database/oracle/oracle-database/23/cncpt/transactions.html
-        // Db2: a failed statement leaves the unit of work open; SQL Server: a constraint violation ends only the statement
-        //   while XACT_ABORT is OFF, its default: https://learn.microsoft.com/en-us/sql/t-sql/statements/set-xact-abort-transact-sql
-        // MariaDB, MySQL: a duplicate-key error rolls back the statement only:
-        //   https://dev.mysql.com/doc/refman/8.4/en/innodb-error-handling.html
-        // H2 is refused as the ledger database. None of these but PostgreSQL has been run here: the module tests run on PostgreSQL.
+        // Db2: the plain INSERT; a failed statement leaves the unit of work open (SQL0803N on the duplicate key).
+        // H2 is refused as the ledger database; the plain INSERT.
+        // None of these but PostgreSQL has been run here: the module tests run on PostgreSQL.
+        String insert = "INSERT INTO " + table + " (" + String.join(", ", columns) + ") VALUES (" + parameters(columns) + ")";
         return switch (database) {
-            case POSTGRESQL -> Optional.of("ON CONFLICT DO NOTHING");
-            case H2, ORACLE, DB2, SQLSERVER, MARIADB, MYSQL -> Optional.empty();
+            case POSTGRESQL -> new InsertUnlessKey(insert + " ON CONFLICT (" + String.join(", ", key) + ") DO NOTHING", false);
+            case SQLSERVER -> new InsertUnlessKey("MERGE INTO " + table + " WITH (HOLDLOCK) USING (SELECT 1 AS one) AS source ON "
+                    + match(table, key) + " WHEN NOT MATCHED THEN INSERT (" + String.join(", ", columns) + ") VALUES ("
+                    + parameters(columns) + ");", true);
+            case H2, ORACLE, DB2, MARIADB, MYSQL -> new InsertUnlessKey(insert, true);
         };
+    }
+
+    /** The upsert of a row on the actual database; see {@link #generateUpsert(Database, String, List, List, List)}. */
+    public String generateUpsert(String table, List<String> columns, List<String> key, List<String> updated) {
+        return generateUpsert(database(), table, columns, key, updated);
+    }
+
+    /**
+     * The statement that inserts into {@code table} the row of {@code columns}, or, when another row holds the same values of
+     * {@code key} (a part of the columns that is the unique key of the table), sets the columns {@code updated} of that row to
+     * the values given. Every column is bound as the named parameter of its own name ({@code :column}); the statement holds no
+     * value, so it can be run as a JDBC batch. The key must be the only unique key of the table (MySQL and MariaDB update the
+     * row of whichever unique key is taken).
+     *
+     * <p>On PostgreSQL, MySQL, MariaDB and SQL Server the statement inserts or updates even when another transaction inserts the
+     * same key at the same time. On Oracle, Db2 and H2 it is a MERGE that the documentation does not make atomic against a
+     * concurrent insert of the same key: when two transactions insert a new key at once, the one that waited ends with a
+     * duplicate-key failure (the statement is rolled back alone; the caller does not retry, principle 4.4). A caller that must
+     * not fail there serializes the writers of the key with a lock it already holds.
+     *
+     * @throws IllegalArgumentException a name that is not a lowercase identifier, no column, a column twice, a key that is empty
+     *         or not a part of the columns, or updated columns that are empty, not a part of the columns or a part of the key
+     */
+    public static String generateUpsert(Database database, String table, List<String> columns, List<String> key,
+            List<String> updated) {
+        checkKeyedWrite(table, columns, key);
+        checkNames("updated", updated);
+        if (updated.isEmpty() || !Set.copyOf(columns).containsAll(updated) || updated.stream().anyMatch(key::contains)) {
+            throw new IllegalArgumentException("the updated columns must be columns outside the key: " + updated);
+        }
+        // PostgreSQL: "ON CONFLICT DO UPDATE guarantees an atomic INSERT or UPDATE outcome; provided there is no independent
+        //   error, one of those two outcomes is guaranteed, even under high concurrency"; DO UPDATE needs the conflict target;
+        //   EXCLUDED is the row proposed for insertion: https://www.postgresql.org/docs/current/sql-insert.html#SQL-ON-CONFLICT
+        // MySQL: ON DUPLICATE KEY UPDATE takes "an exclusive lock rather than a shared lock" on the duplicate row, so it updates
+        //   the row that another transaction inserted: https://dev.mysql.com/doc/refman/8.4/en/innodb-locks-set.html
+        //   The new row is named by a row alias (8.0.19), as VALUES() is deprecated since 8.0.20:
+        //   https://dev.mysql.com/doc/refman/8.4/en/insert-on-duplicate.html
+        //   https://dev.mysql.com/doc/relnotes/mysql/8.0/en/news-8-0-20.html
+        // MariaDB: no row alias; VALUES(column) in ON DUPLICATE KEY UPDATE:
+        //   https://mariadb.com/docs/server/reference/sql-statements/data-manipulation/inserting-loading-data/insert-on-duplicate-key-update
+        // SQL Server: MERGE WITH (HOLDLOCK), see generateInsertUnlessKey:
+        //   https://learn.microsoft.com/en-us/sql/t-sql/statements/merge-transact-sql
+        // Oracle: MERGE INTO ... USING DUAL ON (...); the ON condition is in parentheses and a column of it cannot be updated:
+        //   https://docs.oracle.com/en/database/oracle/oracle-database/23/sqlrf/MERGE.html
+        // Db2: MERGE; "If an error occurs during execution of the MERGE statement, the whole statement is rolled back":
+        //   https://www.ibm.com/docs/en/db2/11.5?topic=statements-merge; the parameters stand where a column of the target is
+        //   their other side (the ON comparison, the SET, the VALUES of the INSERT) and not in a select list of the source,
+        //   whose example casts every marker; that Db2 types them from the column there has not been checked or run here.
+        // H2 is refused as the ledger database; the standard MERGE. None of these but PostgreSQL has been run here.
+        String insert = "INSERT INTO " + table + " (" + String.join(", ", columns) + ") VALUES (" + parameters(columns) + ")";
+        String set = String.join(", ", updated.stream().map(column -> column + " = :" + column).toList());
+        String whenNotMatched = " WHEN NOT MATCHED THEN INSERT (" + String.join(", ", columns) + ") VALUES ("
+                + parameters(columns) + ")";
+        return switch (database) {
+            case POSTGRESQL -> insert + " ON CONFLICT (" + String.join(", ", key) + ") DO UPDATE SET "
+                    + String.join(", ", updated.stream().map(column -> column + " = EXCLUDED." + column).toList());
+            case MYSQL -> insert + " AS incoming ON DUPLICATE KEY UPDATE "
+                    + String.join(", ", updated.stream().map(column -> column + " = incoming." + column).toList());
+            case MARIADB -> insert + " ON DUPLICATE KEY UPDATE "
+                    + String.join(", ", updated.stream().map(column -> column + " = VALUES(" + column + ")").toList());
+            case SQLSERVER -> "MERGE INTO " + table + " WITH (HOLDLOCK) USING (SELECT 1 AS one) AS source ON "
+                    + match(table, key) + " WHEN MATCHED THEN UPDATE SET " + set + whenNotMatched + ";";
+            case ORACLE -> "MERGE INTO " + table + " USING DUAL ON (" + match(table, key)
+                    + ") WHEN MATCHED THEN UPDATE SET " + set + whenNotMatched;
+            case DB2 -> "MERGE INTO " + table + " USING SYSIBM.SYSDUMMY1 ON " + match(table, key)
+                    + " WHEN MATCHED THEN UPDATE SET " + set + whenNotMatched;
+            case H2 -> "MERGE INTO " + table + " USING (SELECT 1 AS one) AS source ON " + match(table, key)
+                    + " WHEN MATCHED THEN UPDATE SET " + set + whenNotMatched;
+        };
+    }
+
+    private static void checkKeyedWrite(String table, List<String> columns, List<String> key) {
+        checkNames("table", List.of(table));
+        checkNames("columns", columns);
+        checkNames("key", key);
+        if (columns.isEmpty() || key.isEmpty() || !Set.copyOf(columns).containsAll(key)) {
+            throw new IllegalArgumentException("the key must be a non-empty part of the non-empty columns: " + key + " of "
+                    + columns);
+        }
+    }
+
+    private static void checkNames(String what, List<String> names) {
+        if (names.stream().distinct().count() != names.size()) {
+            throw new IllegalArgumentException(what + " names a column twice: " + names);
+        }
+        for (String name : names) {
+            if (name == null || !IDENTIFIER.matcher(name).matches()) {
+                throw new IllegalArgumentException(what + " holds a name that is not a lowercase identifier: " + name);
+            }
+        }
+    }
+
+    private static String parameters(List<String> columns) {
+        return String.join(", ", columns.stream().map(column -> ":" + column).toList());
+    }
+
+    private static String match(String table, List<String> key) {
+        return String.join(" AND ", key.stream().map(column -> table + "." + column + " = :" + column).toList());
     }
 
     private static final Pattern ORDER_BY_CLAUSE = Pattern.compile("(?is)\\bORDER\\s+BY\\b");

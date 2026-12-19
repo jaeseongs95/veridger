@@ -14,8 +14,6 @@ import java.util.Objects;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Repository;
 import org.veridger.database.driver.BackupConnections;
-import org.veridger.database.driver.DriverLoader;
-import org.veridger.database.driver.LedgerJdbcProperties;
 import org.veridger.database.driver.RegisteredDriver;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
@@ -30,7 +28,8 @@ import org.veridger.domain.error.InfrastructureException;
  * is the milestone name of the criterion. A version id with several names in one project stood for each of them, so such a
  * link is one entry per name. A link to a criterion or a version that the copy does not hold is not one.
  *
- * <p>The copy is read over one read-only connection of the registered driver ({@link BackupConnections}) with plain ANSI
+ * <p>The copy is read over one read-only connection of the registered driver ({@link BackupConnections}), the one that the
+ * context of the program loaded once for the ledger (it is not loaded again for a read), with plain ANSI
  * statements; it is a second database, so the reads do not take part in a transaction of the ledger. The schema version of the
  * copy is read first: a copy whose schema is already past the upgrade has no such links left and is reported, not read.
  */
@@ -90,13 +89,11 @@ public class CriterionVersionBackupRepository {
             """;
     private static final String ORDER = " ORDER BY pvi.project_id, pvi.item_id, pvi.version_id, pv.name";
 
-    private final ObjectProvider<DriverLoader> loader;
-    private final ObjectProvider<LedgerJdbcProperties> settings;
+    private final ObjectProvider<RegisteredDriver> driver;
 
-    public CriterionVersionBackupRepository(ObjectProvider<DriverLoader> loader,
-            ObjectProvider<LedgerJdbcProperties> settings) {
-        this.loader = loader;
-        this.settings = settings;
+    /** @param driver the registered driver of the context; absent in a program without a database */
+    public CriterionVersionBackupRepository(ObjectProvider<RegisteredDriver> driver) {
+        this.driver = driver;
     }
 
     /**
@@ -106,13 +103,12 @@ public class CriterionVersionBackupRepository {
      *         {@link BackupConnections#read}
      */
     public Read read(Access access, String project) {
-        DriverLoader drivers = loader.getIfAvailable();
-        LedgerJdbcProperties jdbc = settings.getIfAvailable();
-        if (drivers == null || jdbc == null) {
+        RegisteredDriver registered = driver.getIfAvailable();
+        if (registered == null) {
             throw new InfrastructureException(InfrastructureCode.DRIVER_NOT_CONFIGURED,
                     List.of("no registered driver to read the copy with"));
         }
-        return BackupConnections.read(drivers, jdbc.driver(), access.url(), access.account(), access.password(),
+        return BackupConnections.read(registered, access.url(), access.account(), access.password(),
                 access.schema(), connection -> {
             int version = schemaVersion(connection);
             if (version >= UPGRADE_VERSION) {

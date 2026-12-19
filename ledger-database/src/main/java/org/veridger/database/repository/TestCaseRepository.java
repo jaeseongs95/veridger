@@ -73,6 +73,12 @@ public class TestCaseRepository {
 
     private static final int BATCH = 1000;
 
+    private static final List<String> ALIAS_COLUMNS = List.of("project_id", "old_case_id", "new_case_id", "recorded_by",
+            "recorded_at");
+
+    /** The primary key of {@code test_case_alias}, its only unique key. */
+    private static final List<String> ALIAS_KEY = List.of("project_id", "old_case_id");
+
     private final JdbcClient jdbc;
     private final JdbcTemplate batchJdbc;
     private final SqlBuilder sqlBuilder;
@@ -396,16 +402,12 @@ public class TestCaseRepository {
 
     /** Records rename aliases that do not already exist for {@code (project, old_case_id)}; returns newly inserted count. */
     public int insertAliases(String project, List<Alias> aliases, String recordedBy, Instant recordedAt) {
+        SqlBuilder.InsertUnlessKey insert = sqlBuilder.generateInsertUnlessKey("test_case_alias", ALIAS_COLUMNS, ALIAS_KEY);
         int inserted = 0;
         for (Alias a : aliases) {
-            Integer seen = jdbc.sql("SELECT COUNT(*) FROM test_case_alias WHERE project_id = :project "
-                    + "AND old_case_id = :old").param("project", project).param("old", a.oldCaseId())
-                    .query(Integer.class).single();
-            if (seen == 0) {
-                jdbc.sql("INSERT INTO test_case_alias (project_id, old_case_id, new_case_id, recorded_by, recorded_at) "
-                        + "VALUES (:project, :old, :newId, :by, :at)")
-                        .param("project", project).param("old", a.oldCaseId()).param("newId", a.newCaseId())
-                        .param("by", recordedBy).param("at", UtcTime.toDb(recordedAt)).update();
+            if (insert.insert(statement -> jdbc.sql(statement).param("project_id", project)
+                    .param("old_case_id", a.oldCaseId()).param("new_case_id", a.newCaseId())
+                    .param("recorded_by", recordedBy).param("recorded_at", UtcTime.toDb(recordedAt)).update())) {
                 inserted++;
             }
         }

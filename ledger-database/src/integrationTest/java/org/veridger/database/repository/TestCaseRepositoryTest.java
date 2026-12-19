@@ -166,4 +166,27 @@ class TestCaseRepositoryTest {
         assertThat(catalog.milestoneLinks(project, milestone)).isEmpty();
         assertThat(catalog.milestoneLinks(project, later)).containsOnlyKeys(stored.get(0).id());
     }
+
+    @Test
+    @DisplayName("a rename alias is recorded once per old case: an old case that has one keeps it, the count is of the new ones, and each alias is one insert that skips a taken key with no read before it")
+    void aliasesAreRecordedOnce() {
+        List<Case> stored = insert(testCase(1, "junit5", TestCaseState.ACTIVE, null), testCase(2, "junit5", TestCaseState.ACTIVE, null),
+                testCase(3, "junit5", TestCaseState.ACTIVE, null));
+        String one = stored.get(0).id();
+        String two = stored.get(1).id();
+        String three = stored.get(2).id();
+        assertThat(ctx.tx(() -> catalog.insertAliases(project, List.of(new TestCaseRepository.Alias(one, two)), "claude:a", T0)))
+                .isEqualTo(1);
+        ctx.spy().clear();
+
+        int inserted = ctx.tx(() -> catalog.insertAliases(project, List.of(new TestCaseRepository.Alias(one, three),
+                new TestCaseRepository.Alias(two, three)), "claude:a", T0));
+
+        List<String> written = List.copyOf(ctx.spy().statements());
+
+        assertThat(inserted).isEqualTo(1);
+        assertThat(written).filteredOn(sql -> sql.contains("test_case_alias")).hasSize(2)
+                .allSatisfy(sql -> assertThat(sql).startsWith("INSERT INTO test_case_alias").contains("ON CONFLICT"));
+        assertThat(catalog.aliasesOf(project, List.of(one, two))).containsOnly(Map.entry(one, two), Map.entry(two, three));
+    }
 }

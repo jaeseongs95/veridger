@@ -44,11 +44,6 @@ public class LedgerSessionRepository {
     private record HostCount(String host, int total) {
     }
 
-    public List<LedgerSession> all() {
-        return jdbc.sql("SELECT " + COLUMNS + " FROM ledger_session ORDER BY author_id, session_no")
-                .query(ROW).list();
-    }
-
     /**
      * A listed session with what the list shows and sorts it by besides its row.
      *

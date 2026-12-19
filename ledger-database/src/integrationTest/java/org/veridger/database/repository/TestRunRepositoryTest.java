@@ -130,12 +130,16 @@ class TestRunRepositoryTest {
     @DisplayName("the shards of a run are recorded once each and listed in their order with their hash and row count")
     void shardsOfARun() {
         Run run = run(1, milestone, TestRunSource.CI, TestRunState.OPEN);
+        ctx.spy().clear();
         ctx.tx(() -> {
             assertThat(runs.insertShard(run.id(), 2, "c".repeat(64), 5, "ci:1", T0)).isTrue();
             assertThat(runs.insertShard(run.id(), 1, SHA, 3, "ci:1", T0)).isTrue();
             assertThat(runs.insertShard(run.id(), 1, SHA, 3, "ci:1", T0)).isFalse();
             return null;
         });
+        assertThat(ctx.spy().statements()).as("one insert that skips a taken key per shard, no read of the key before it")
+                .filteredOn(sql -> sql.contains("test_run_shard")).hasSize(3)
+                .allSatisfy(sql -> assertThat(sql).startsWith("INSERT INTO test_run_shard").contains("ON CONFLICT"));
 
         assertThat(runs.shardsOf(run.id())).containsExactly(new TestRunRepository.Shard(1, SHA, 3),
                 new TestRunRepository.Shard(2, "c".repeat(64), 5));

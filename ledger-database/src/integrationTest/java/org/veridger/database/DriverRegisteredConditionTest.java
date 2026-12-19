@@ -12,20 +12,28 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.veridger.database.driver.DriverRegisteredCondition;
+import org.veridger.database.driver.LedgerDataSourceConfiguration;
+import org.veridger.database.driver.RegisteredDriver;
 import org.veridger.domain.value.Sha256;
 import org.veridger.testing.OwnerOnlyFiles;
+import org.veridger.testing.database.CountingDriver;
+import org.veridger.testing.database.CountingDriverJar;
 import org.veridger.testing.database.PostgresDriver;
+import org.veridger.testing.database.TestDatabase;
+import org.veridger.testing.database.TestDatabaseSettings;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.ConditionContext;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 
 /**
  * DRV-050 .. DRV-054: the one condition of the admin web and the command line tool, tested with the Spring Boot
  * {@code ApplicationContextRunner} (principle 7.2: the condition of a bean is tested with the runner): a bean behind it
- * exists only with a registered driver that the loader accepts.
+ * exists only with a registered driver that the loader accepts, and the driver is loaded once per context.
  */
 class DriverRegisteredConditionTest {
 
@@ -37,6 +45,16 @@ class DriverRegisteredConditionTest {
         String database() {
             return "database";
         }
+    }
+
+    /**
+     * The data source of the product behind the condition, as the console of the admin web has it (its configuration carries
+     * the condition and imports the configuration of the data source); with {@link Guarded} the condition is on two classes.
+     */
+    @Configuration(proxyBeanMethods = false)
+    @Conditional(DriverRegisteredCondition.class)
+    @Import(LedgerDataSourceConfiguration.class)
+    static class GuardedDataSource {
     }
 
     /** The condition of a program that uses the database only for some commands: the hook of the subclass. */
@@ -106,6 +124,49 @@ class DriverRegisteredConditionTest {
         runner.withPropertyValues("ledger.jdbc.driver.jar=" + slashed(DRIVER_JAR),
                 "ledger.jdbc.driver.class-name=org.NoSuch", "ledger.jdbc.driver.sha256=" + sha())
                 .run(context -> assertThat(context).hasNotFailed().doesNotHaveBean("database"));
+    }
+
+    @TempDir
+    Path temp;
+
+    /** The connection of the data source: the test database. */
+    private static String[] connection() {
+        TestDatabaseSettings settings = TestDatabase.shared().settings();
+        return new String[] {"ledger.jdbc.url=" + settings.url(), "ledger.jdbc.username=" + settings.user(),
+                "ledger.jdbc.password=" + settings.ownerPassword().orElseThrow(), "ledger.jdbc.pool-size=1"};
+    }
+
+    @Test
+    @DisplayName("the registered driver is loaded once per context: the evaluations of the condition on two classes in both configuration phases and the registeredDriver bean share one load, the data source uses that driver, and closing the context closes it")
+    void theDriverIsLoadedOncePerContext() {
+        CountingDriverJar jar = CountingDriverJar.loading(temp);
+
+        new ApplicationContextRunner().withUserConfiguration(Guarded.class, GuardedDataSource.class)
+                .withPropertyValues(jar.registration()).withPropertyValues(connection())
+                .run(context -> {
+                    assertThat(context).hasNotFailed().hasBean("database").hasSingleBean(RegisteredDriver.class);
+                    assertThat(jar.loads()).as("one load for the whole context").hasSize(1);
+                    assertThat(context.getBean(RegisteredDriver.class).driver().getClass().getName())
+                            .isEqualTo(CountingDriver.class.getName());
+                    assertThat(jar.loads().getFirst()).as("the driver is open while the context runs").exists();
+                });
+
+        assertThat(jar.loads()).as("closing loads nothing").hasSize(1);
+        assertThat(jar.loads().getFirst()).as("the context closed the driver, which deleted its private copy")
+                .doesNotExist();
+    }
+
+    @Test
+    @DisplayName("DRV-053 with one attempt: a registered driver whose load fails after the jar was read is tried once per context, the database is not made and the context still starts")
+    void aFailedLoadIsTriedOncePerContext() {
+        CountingDriverJar jar = CountingDriverJar.refusing(temp);
+
+        new ApplicationContextRunner().withUserConfiguration(Guarded.class, GuardedDataSource.class)
+                .withPropertyValues(jar.registration()).withPropertyValues(connection())
+                .run(context -> assertThat(context).hasNotFailed().doesNotHaveBean("database")
+                        .doesNotHaveBean(RegisteredDriver.class));
+
+        assertThat(jar.loads()).as("the failed load was not tried again").hasSize(1);
     }
 
     @Test

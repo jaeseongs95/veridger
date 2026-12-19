@@ -25,6 +25,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestCaseV17BackfillRepository;
 import org.veridger.database.schema.GrantApplier;
@@ -211,7 +212,7 @@ class TestCaseUpgradeTest {
                     .query(Long.class).single()).isEqualTo(2L);
 
             // Stage 2 FK-safe backfill: renumber UPA-TC-000001..3 -> UPA-TC-UNIT-0001, UPA-TC-SEC-0001, UPA-TC-MANUAL-0001
-            TestCaseV17BackfillRepository backfill = new TestCaseV17BackfillRepository(jdbc);
+            TestCaseV17BackfillRepository backfill = new TestCaseV17BackfillRepository(jdbc, new SqlBuilder(owner));
             assertThat(backfill.projectsNeedingBackfill()).containsExactly(new TestCaseV17BackfillRepository.ProjectRef("up-a", "UPA"));
             List<TestCaseRepository.Case> oldCases = backfill.unmigratedCases("up-a");
             assertThat(oldCases).hasSize(3);

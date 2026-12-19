@@ -50,8 +50,10 @@ import org.springframework.stereotype.Component;
  * documentation says may be more restrictive than {@code File.createTempFile} but does not fix), and the class loader
  * opens the copy. A swap of the
  * registered file between the check and the load (a time-of-check to time-of-use race) therefore cannot change what
- * runs. The copy is deleted when the {@link RegisteredDriver} is closed (and, as a fallback, when the JVM ends). A
- * {@link URLClassLoader} opens an URL, not a byte array, so the copy is the file it opens.
+ * runs. The copy is deleted when the {@link RegisteredDriver} is closed, and only then: it is not handed to
+ * {@link java.io.File#deleteOnExit}, whose list the JDK keeps until the JVM ends and offers no way to shorten, so a process
+ * that loads and closes a driver again and again (a read of a backup copy, a check of a registration) would grow that list
+ * by one path for every load. A {@link URLClassLoader} opens an URL, not a byte array, so the copy is the file it opens.
  *
  * <p>Standard API used: {@link Files#newByteChannel(Path, Set, java.nio.file.attribute.FileAttribute[])}, {@link Channels#newInputStream} (https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/channels/Channels.html) and {@link Files#createTempFile(String, String,
  * java.nio.file.attribute.FileAttribute[])} (https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/file/Files.html),
@@ -225,13 +227,11 @@ public final class DriverLoader {
      */
     private Path createPrivateCopy() {
         try {
-            Path copy = copyDirectory == null
+            return copyDirectory == null
                     ? Files.createTempFile(COPY_PREFIX, COPY_SUFFIX,
                             FileModes.creation(defaultTempDirectory(), FileModes.PRIVATE))
                     : Files.createTempFile(copyDirectory, COPY_PREFIX, COPY_SUFFIX,
                             FileModes.creation(copyDirectory, FileModes.PRIVATE));
-            copy.toFile().deleteOnExit();
-            return copy;
         } catch (IOException e) {
             throw new InfrastructureException(InfrastructureCode.DRIVER_INVALID,
                     List.of("cannot make a private copy of the jar"), e);
@@ -301,7 +301,7 @@ public final class DriverLoader {
         try {
             Files.deleteIfExists(copy);
         } catch (IOException e) {
-            LOG.warn("cannot delete the private copy {} of a driver jar; it is removed when the process ends", copy,
+            LOG.warn("cannot delete the private copy {} of a driver jar; it is left in the temporary-file directory", copy,
                     e);
         }
     }
