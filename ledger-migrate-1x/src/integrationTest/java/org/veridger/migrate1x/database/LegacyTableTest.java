@@ -11,9 +11,12 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.database.repository.SqlBuilder;
 import org.veridger.migrate1x.fixture.LegacyLedger;
 import org.veridger.migrate1x.support.SqlText.Group;
 import org.veridger.migrate1x.support.SqlText;
@@ -62,7 +65,9 @@ class LegacyTableTest {
     @DisplayName("MIG-024 the new side of the catalogue lists exactly the columns of the tables of the migrated schema, and the database metadata gives NOT NULL and the width of the columns the import checks")
     void theTargetColumnsAreTheColumnsOfTheSchema() {
         try (TestLedgerDatabase database = TestLedgerDatabase.migrated()) {
-            checkTargetColumns(new LegacyTargetRepository(JdbcClient.create(database.dataSource()), database.dataSource()));
+            DataSource dataSource = database.dataSource();
+            checkTargetColumns(new LegacyTargetRepository(JdbcClient.create(dataSource), new JdbcTemplate(dataSource),
+                    dataSource, new SqlBuilder(dataSource)));
         }
     }
 

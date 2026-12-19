@@ -2,13 +2,18 @@
 
 package org.veridger.migrate1x.database;
 
+import java.sql.BatchUpdateException;
 import java.sql.Connection;
 import java.sql.DatabaseMetaData;
+import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.sql.Types;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -16,6 +21,7 @@ import java.util.Objects;
 import java.util.function.Consumer;
 import javax.sql.DataSource;
 import org.veridger.database.repository.SchemaHistoryRepository;
+import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.schema.HistoryOwnerKeyFill;
 import org.veridger.database.schema.HistoryProjectIdFill;
 import org.veridger.database.schema.WorkRuleFill;
@@ -23,16 +29,24 @@ import org.veridger.database.time.UtcTime;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.rule.OwnerAction;
+import org.springframework.dao.DataAccessException;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowCallbackHandler;
+import org.springframework.jdbc.core.SqlTypeValue;
+import org.springframework.jdbc.core.StatementCreatorUtils;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
+import org.springframework.jdbc.core.namedparam.SqlParameterSource;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 /**
  * The write side of the legacy import, in the new schema: the statements that tell whether the schema already holds
  * ledger data, what its columns accept, that insert a copied row, and that read the rows back for the comparison. Every
- * method runs in the transaction of the caller (the import service), so the whole import is one transaction. The rows are
- * written through Spring's {@link JdbcClient}; the times are bound as UTC ({@link UtcTime}), like every other write of this
- * module. A row is a {@link LegacyRow} in the column order of {@link LegacyTable#targetColumns()}.
+ * method runs in the transaction of the caller (the import service), so the whole import is one transaction. The copied rows
+ * are written in JDBC batches through Spring's {@link JdbcTemplate} (at most {@link #BATCH} rows per call, in the order given),
+ * the other statements through its {@link JdbcClient}; the times are bound as UTC ({@link UtcTime}), like every other write of
+ * this module. A row is a {@link LegacyRow} in the column order of {@link LegacyTable#targetColumns()}.
  */
 @Repository
 public class LegacyTargetRepository {
@@ -56,12 +70,33 @@ public class LegacyTargetRepository {
      */
     private static final String EARLIER_IMPORT = "SELECT COUNT(*) FROM " + OWNER_AUDIT + " WHERE operation = ?";
 
-    private final JdbcClient jdbc;
-    private final DataSource dataSource;
+    /**
+     * The most rows the caller hands to one {@link #insertAll} or {@link #putCommonCodes} call: one JDBC batch, so a table of N
+     * rows costs about N / BATCH round trips instead of N.
+     */
+    public static final int BATCH = 500;
 
-    public LegacyTargetRepository(JdbcClient jdbc, DataSource dataSource) {
+    /** The common code columns that are not its key ({@code code_group}, {@code code}): what a code of the same key gets. */
+    private static final List<LegacyColumn> CODE_VALUES = LegacyTable.COMMON_CODE.targetColumns()
+            .subList(2, LegacyTable.COMMON_CODE.targetColumns().size());
+
+    /** The key columns of a common code. */
+    private static final List<LegacyColumn> CODE_KEY = LegacyTable.COMMON_CODE.targetColumns().subList(0, 2);
+
+    private final JdbcClient jdbc;
+    private final JdbcTemplate batchJdbc;
+    private final DataSource dataSource;
+    private final SqlBuilder sqlBuilder;
+
+    public LegacyTargetRepository(JdbcClient jdbc, JdbcTemplate batchJdbc, DataSource dataSource, SqlBuilder sqlBuilder) {
         this.jdbc = jdbc;
+        this.batchJdbc = batchJdbc;
         this.dataSource = dataSource;
+        this.sqlBuilder = sqlBuilder;
+    }
+
+    private static List<String> names(List<LegacyColumn> columns) {
+        return columns.stream().map(LegacyColumn::name).toList();
     }
 
     static List<String> dataTables() {
@@ -185,29 +220,111 @@ public class LegacyTargetRepository {
         });
     }
 
-    /** Inserts one row of the table (a time value is stored as UTC). */
-    public void insert(LegacyTable table, LegacyRow row) {
-        bind(jdbc.sql(table.targetInsert()), table.targetColumns(), row).update();
+    /**
+     * Inserts the rows of the table, in the order given, as one JDBC batch (a time value is stored as UTC). The caller hands at
+     * most {@link #BATCH} rows and writes the tables a row refers to first.
+     *
+     * @throws LegacyRowWriteException the new schema refused a row: the table, the batch and the row where the driver tells it
+     */
+    public void insertAll(LegacyTable table, List<LegacyRow> rows) {
+        write(table, rows, batch -> batchJdbc.batchUpdate(table.targetInsert(), batch, batch.size(),
+                (statement, row) -> bind(statement, table.targetColumns(), row)));
     }
 
     /**
-     * Sets a common code: the row of the same key (a code that a fresh installation seeds) is overwritten with the legacy
-     * values, any other code is inserted.
+     * Sets the common codes: the row of the same key (a code that a fresh installation seeds, or one set earlier in the list) is
+     * overwritten with the legacy values, any other code is inserted. One upsert of the product ({@link SqlBuilder#generateUpsert})
+     * per code, as one JDBC batch; of codes that the list gives twice the last one is written, which is what writing them in
+     * order leaves (and an upsert batch that a driver rewrites into one statement may not touch a row twice).
+     *
+     * @throws LegacyRowWriteException the new schema refused a row: the table, the batch and the row where the driver tells it
      */
-    public void putCommonCode(LegacyRow row) {
+    public void putCommonCodes(List<LegacyRow> rows) {
+        Map<List<String>, LegacyRow> lastOfKey = new LinkedHashMap<>();
+        for (LegacyRow row : rows) {
+            // the key columns are NOT NULL: the validation refused a row without them before anything is written
+            List<String> key = List.of(Objects.requireNonNull(row.text(CODE_KEY.getFirst().name()), "code_group"),
+                    Objects.requireNonNull(row.text(CODE_KEY.get(1).name()), "code"));
+            lastOfKey.remove(key);
+            lastOfKey.put(key, row);
+        }
         List<LegacyColumn> columns = LegacyTable.COMMON_CODE.targetColumns();
-        List<LegacyColumn> values = new ArrayList<>(columns.subList(2, columns.size()));
-        List<LegacyColumn> keys = columns.subList(0, 2);
-        StringBuilder sql = new StringBuilder("UPDATE common_code SET ");
-        for (int i = 0; i < values.size(); i++) {
-            sql.append(i == 0 ? "" : ", ").append(values.get(i).name()).append(" = ?");
+        String upsert = sqlBuilder.generateUpsert(LegacyTable.COMMON_CODE.targetName(), names(columns), names(CODE_KEY),
+                names(CODE_VALUES));
+        NamedParameterJdbcTemplate named = new NamedParameterJdbcTemplate(batchJdbc);
+        write(LegacyTable.COMMON_CODE, List.copyOf(lastOfKey.values()), batch -> named.batchUpdate(upsert,
+                batch.stream().map(row -> parameters(columns, row)).toArray(SqlParameterSource[]::new)));
+    }
+
+    /** The named parameters of a row: each column by its name, a time as UTC, a null with the SQL type of its column. */
+    private static SqlParameterSource parameters(List<LegacyColumn> columns, LegacyRow row) {
+        MapSqlParameterSource parameters = new MapSqlParameterSource();
+        for (LegacyColumn column : columns) {
+            Object value = row.get(column.name());
+            if (value == null) {
+                parameters.addValue(column.name(), null, column.kind().sqlType());
+            } else if (value instanceof Instant instant) {
+                parameters.addValue(column.name(), UtcTime.toDb(instant));
+            } else {
+                parameters.addValue(column.name(), value);
+            }
         }
-        sql.append(" WHERE ").append(keys.get(0).name()).append(" = ? AND ").append(keys.get(1).name()).append(" = ?");
-        List<LegacyColumn> order = new ArrayList<>(values);
-        order.addAll(keys);
-        if (bind(jdbc.sql(sql.toString()), order, row).update() == 0) {
-            insert(LegacyTable.COMMON_CODE, row);
+        return parameters;
+    }
+
+    /**
+     * Runs {@code batch} on the rows: one statement per row as one JDBC batch. A failure names the table and the batch (the keys
+     * of its first and its last row), and the row when the update counts of the driver tell it ({@link #failedIndex}); the
+     * database error, the cause, names the row in its own words as it did for a write of the row alone. The import fails, and
+     * its transaction rolls back.
+     */
+    private void write(LegacyTable table, List<LegacyRow> rows, Consumer<List<LegacyRow>> batch) {
+        if (rows.isEmpty()) {
+            return;
         }
+        try {
+            batch.accept(rows);
+        } catch (DataAccessException failure) {
+            int failed = failedIndex(failure, rows.size());
+            throw new LegacyRowWriteException(table, failed < 0 ? List.of() : key(table, rows.get(failed)),
+                    key(table, rows.getFirst()), key(table, rows.getLast()), failure);
+        }
+    }
+
+    /**
+     * The index of the row of the batch that failed, as the update counts of the {@link BatchUpdateException} tell it (JDBC,
+     * {@code Statement.executeBatch}): fewer counts than rows when the driver stopped at the failed row, or exactly one
+     * {@link Statement#EXECUTE_FAILED} when it went on. Minus one when they do not tell it: no such exception, or every row
+     * marked failed (what a driver reports when the failure aborts the transaction, as PostgreSQL's does).
+     */
+    static int failedIndex(Throwable failure, int rows) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof BatchUpdateException batch) {
+                int[] counts = batch.getUpdateCounts();
+                if (counts == null) {
+                    return -1;
+                }
+                if (counts.length < rows) {
+                    return counts.length;
+                }
+                int failed = -1;
+                for (int i = 0; i < counts.length; i++) {
+                    if (counts[i] == Statement.EXECUTE_FAILED) {
+                        if (failed >= 0) {
+                            return -1;
+                        }
+                        failed = i;
+                    }
+                }
+                return failed;
+            }
+        }
+        return -1;
+    }
+
+    /** The key of the row in the new table, {@code column=value} per key column. */
+    private static List<String> key(LegacyTable table, LegacyRow row) {
+        return table.targetKey().stream().map(column -> column + "=" + row.get(column)).toList();
     }
 
     /**
@@ -332,19 +449,18 @@ public class LegacyTargetRepository {
         jdbc.sql(table.targetSelect()).query((RowCallbackHandler) rs -> consumer.accept(LegacyRow.ofTarget(rs, columns)));
     }
 
-    private static JdbcClient.StatementSpec bind(JdbcClient.StatementSpec statement, List<LegacyColumn> columns,
-            LegacyRow row) {
+    /** Binds the row to the statement as {@link JdbcClient} binds a positional value, a time as UTC. */
+    private static void bind(PreparedStatement statement, List<LegacyColumn> columns, LegacyRow row) throws SQLException {
         for (int i = 0; i < columns.size(); i++) {
             LegacyColumn column = columns.get(i);
             Object value = row.get(column.name());
             if (value == null) {
-                statement.param(i + 1, null, column.kind().sqlType());
+                StatementCreatorUtils.setParameterValue(statement, i + 1, column.kind().sqlType(), null);
             } else if (value instanceof Instant instant) {
-                statement.param(i + 1, UtcTime.toDb(instant));
+                StatementCreatorUtils.setParameterValue(statement, i + 1, SqlTypeValue.TYPE_UNKNOWN, UtcTime.toDb(instant));
             } else {
-                statement.param(i + 1, value);
+                StatementCreatorUtils.setParameterValue(statement, i + 1, SqlTypeValue.TYPE_UNKNOWN, value);
             }
         }
-        return statement;
     }
 }

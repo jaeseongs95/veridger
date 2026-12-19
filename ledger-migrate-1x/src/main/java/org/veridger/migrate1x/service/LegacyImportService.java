@@ -66,7 +66,8 @@ import org.springframework.transaction.annotation.Transactional;
  * (MIG-023, MIG-028). Nothing is written, no value is invented. The numbers the legacy ledger used are collected in the
  * same pass.</li>
  * <li>Copy pass: the tables are written in the order of {@link LegacyTable} (defects with the merge target first), the
- * rows through the repository of the new schema; then the owner of each history row is stored where it is certain
+ * rows through the repository of the new schema in batches of {@link LegacyTargetRepository#BATCH} rows (a refused row
+ * fails the import with its table and batch, {@link org.veridger.migrate1x.database.LegacyRowWriteException}); then the owner of each history row is stored where it is certain
  * ({@link LegacyTargetRepository#fillHistoryOwners}), so the imported database is in the state a migrated one is in;
  * the counters of the new schema continue after the highest legacy ids (MIG-007); the code revision is bumped so a running server reloads the common codes; the grants are copied without a
  * session key (the owner registers the key of each session, then the grant works).</li>
@@ -328,7 +329,9 @@ public class LegacyImportService {
 
     /**
      * The pass over the legacy tables that makes the legacy side of the comparison: every row is mapped to the row of the
-     * new schema, added to the digest of its table and, when {@code write} is set, written.
+     * new schema, added to the digest of its table and, when {@code write} is set, written. The rows of a table are written in
+     * the order of the pass, in batches of {@link LegacyTargetRepository#BATCH} ({@link Batch}), and the last batch of a table is
+     * written before the next table is read, so a row is written after every row it refers to.
      */
     private Map<LegacyTable, TableDigest> pass(LegacySourceRepository source,
             Map<LegacyTable, Map<String, ColumnRule>> rules, ImportCounters counters, boolean write,
@@ -338,13 +341,14 @@ public class LegacyImportService {
             TableDigest digest = digestOf.apply(table);
             digests.put(table, digest);
             Map<String, ColumnRule> tableRules = rules.get(table);
+            Batch batch = new Batch(table);
             if (table == LegacyTable.DEFECT) {
                 List<LegacyRow> defects = new ArrayList<>();
                 source.scan(table, row -> defects.add(mapper.map(table, row, tableRules, counters).row()));
                 for (LegacyRow row : DefectOrder.of(defects).ordered()) {
                     digest.add(row);
                     if (write) {
-                        target.insert(table, row);
+                        batch.add(row);
                     }
                 }
             } else {
@@ -352,25 +356,58 @@ public class LegacyImportService {
                     LegacyRow mapped = mapper.map(table, row, tableRules, counters).row();
                     digest.add(mapped);
                     if (write) {
-                        store(table, mapped);
+                        batch.add(mapped);
                     }
                 });
             }
+            batch.flush();
         }
         return digests;
     }
 
-    private void store(LegacyTable table, LegacyRow row) {
-        if (table == LegacyTable.COMMON_CODE) {
-            target.putCommonCode(row);
-        } else if (table == LegacyTable.RELEASE_CONDITION) {
-            // a criterion is stored only after the validation passed, which refuses a row without either
-            String project = Objects.requireNonNull(row.text("project_id"), "project_id");
-            String milestoneId = Objects.requireNonNull(row.text("milestone_id"), "milestone_id");
-            target.ensureImportedMilestone(project, milestoneId, LegacyRowMapper.importedMilestoneName(project, milestoneId));
-            target.insert(table, row);
-        } else {
-            target.insert(table, row);
+    /**
+     * The rows of one table that wait to be written, at most {@link LegacyTargetRepository#BATCH}: a full batch is written at
+     * once, the rest when the table ends ({@link #flush}). The milestone of a criterion is made before the criterion waits,
+     * so it is in the new schema before the batch that refers to it.
+     */
+    private final class Batch {
+
+        private final LegacyTable table;
+        private final List<LegacyRow> rows = new ArrayList<>(LegacyTargetRepository.BATCH);
+        /** The milestones of criteria made in this pass (project and milestone id): each is made once. */
+        private final Set<List<String>> milestones = new HashSet<>();
+
+        Batch(LegacyTable table) {
+            this.table = table;
+        }
+
+        void add(LegacyRow row) {
+            if (table == LegacyTable.RELEASE_CONDITION) {
+                // a criterion is stored only after the validation passed, which refuses a row without either
+                String project = Objects.requireNonNull(row.text("project_id"), "project_id");
+                String milestoneId = Objects.requireNonNull(row.text("milestone_id"), "milestone_id");
+                if (milestones.add(List.of(project, milestoneId))) {
+                    target.ensureImportedMilestone(project, milestoneId,
+                            LegacyRowMapper.importedMilestoneName(project, milestoneId));
+                }
+            }
+            rows.add(row);
+            if (rows.size() == LegacyTargetRepository.BATCH) {
+                flush();
+            }
+        }
+
+        void flush() {
+            if (rows.isEmpty()) {
+                return;
+            }
+            List<LegacyRow> written = List.copyOf(rows);
+            rows.clear();
+            if (table == LegacyTable.COMMON_CODE) {
+                target.putCommonCodes(written);
+            } else {
+                target.insertAll(table, written);
+            }
         }
     }
 

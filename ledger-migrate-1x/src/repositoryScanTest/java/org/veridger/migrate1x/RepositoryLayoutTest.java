@@ -27,10 +27,11 @@ class RepositoryLayoutTest {
     private static final String MODULE = "ledger-migrate-1x";
     /**
      * The modules of the body that the tool uses (the domain and the database come with the application module; ledger-cli is used
-     * for its command line machinery and secret store, without its libraries).
+     * for its command line machinery and secret store, without its libraries; ledger-seed gives the installation defaults, such as
+     * the instance name).
      */
     private static final Set<String> USED = Set.of(":ledger-application", ":ledger-attestation", ":ledger-domain",
-            ":ledger-database", ":ledger-cli");
+            ":ledger-database", ":ledger-cli", ":ledger-seed");
     /** The shared test support of every module: its tests may use it, the tool itself never. */
     private static final String TEST_PLATFORM = ":ledger-test-platform";
     private static final Pattern PROJECT = Pattern.compile("project\\((?:path\\s*=\\s*)?\"(:[a-z0-9-]+)\"");
@@ -49,7 +50,7 @@ class RepositoryLayoutTest {
     }
 
     @Test
-    @DisplayName("M1X-001 the module is included in settings.gradle.kts, its application jar is ledger-migrate-1x.jar, and it uses only the domain, database, application and attestation modules (its tests the test platform as well)")
+    @DisplayName("M1X-001 the module is included in settings.gradle.kts, its application jar is ledger-migrate-1x.jar, and it uses only the domain, database, application, attestation, command line and seed modules (its tests the test platform as well)")
     void m1x001_theModuleIsBuiltAsItsOwnJar() {
         assertThat(read(ROOT.resolve("settings.gradle.kts"))).contains("\"" + MODULE + "\"");
         String build = read(ROOT.resolve(MODULE).resolve("build.gradle.kts"));

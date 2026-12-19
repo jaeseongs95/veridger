@@ -3,6 +3,7 @@
 package org.veridger.migrate1x.fixture;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
@@ -10,7 +11,9 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.veridger.database.repository.SqlBuilder;
 import org.veridger.migrate1x.database.LegacyRow;
 import org.veridger.migrate1x.database.LegacyTable;
 import org.veridger.migrate1x.database.LegacyTargetRepository;
@@ -25,8 +28,8 @@ public class MisbehavingTarget extends LegacyTargetRepository {
     private final AtomicReference<Boolean> tamper = new AtomicReference<>(false);
     private int inserted;
 
-    public MisbehavingTarget(JdbcClient jdbc, DataSource dataSource) {
-        super(jdbc, dataSource);
+    public MisbehavingTarget(JdbcClient jdbc, JdbcTemplate batchJdbc, DataSource dataSource, SqlBuilder sqlBuilder) {
+        super(jdbc, batchJdbc, dataSource, sqlBuilder);
     }
 
     public void failAt(@Nullable LegacyTable table) {
@@ -42,18 +45,25 @@ public class MisbehavingTarget extends LegacyTargetRepository {
     }
 
     @Override
-    public void insert(LegacyTable table, LegacyRow row) {
+    public void insertAll(LegacyTable table, List<LegacyRow> rows) {
         if (table == failAt.get()) {
             throw new IllegalStateException("injected failure when " + table + " is written");
         }
-        inserted++;
-        if (tamper.get() && table == LegacyTable.DEFECT && "OLD-D-0003".equals(row.text("id"))) {
-            Map<String, @Nullable Object> changed = new LinkedHashMap<>(row.values());
-            changed.put("title", "tampered");
-            super.insert(table, new LegacyRow(changed));
+        inserted += rows.size();
+        if (tamper.get() && table == LegacyTable.DEFECT) {
+            super.insertAll(table, rows.stream().map(MisbehavingTarget::tampered).toList());
         } else {
-            super.insert(table, row);
+            super.insertAll(table, rows);
         }
+    }
+
+    private static LegacyRow tampered(LegacyRow row) {
+        if (!"OLD-D-0003".equals(row.text("id"))) {
+            return row;
+        }
+        Map<String, @Nullable Object> changed = new LinkedHashMap<>(row.values());
+        changed.put("title", "tampered");
+        return new LegacyRow(changed);
     }
 
     /** Puts the misbehaving write side in place of the real one. */
@@ -62,8 +72,9 @@ public class MisbehavingTarget extends LegacyTargetRepository {
 
         @Bean
         @Primary
-        MisbehavingTarget misbehavingTarget(JdbcClient jdbc, DataSource dataSource) {
-            return new MisbehavingTarget(jdbc, dataSource);
+        MisbehavingTarget misbehavingTarget(JdbcClient jdbc, JdbcTemplate batchJdbc, DataSource dataSource,
+                SqlBuilder sqlBuilder) {
+            return new MisbehavingTarget(jdbc, batchJdbc, dataSource, sqlBuilder);
         }
     }
 }

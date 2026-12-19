@@ -25,6 +25,9 @@ dependencies {
     implementation(project(":ledger-cli")) {
         isTransitive = false
     }
+    // The reader of the seed, for the instance name that the post-processor of ledger-cli takes from it (the seed resources come in the
+    // plain jar of ledger-cli).
+    implementation(project(":ledger-seed"))
 
     // The tests by size, each suite with what it needs:
     //  - src/test (small): the row mappers, the plans and the messages on plain values, mocks and temporary folders, and the

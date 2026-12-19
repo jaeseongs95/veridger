@@ -43,8 +43,10 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Primary;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceUtils;
+import org.veridger.database.repository.SqlBuilder;
 import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
 import org.springframework.transaction.interceptor.TransactionAttribute;
 
@@ -149,8 +151,9 @@ class LegacyRetireAfterUseTest {
         private final DataSource legacy;
         private final List<Seen> seen = new ArrayList<>();
 
-        public IsolationProbe(JdbcClient jdbc, DataSource ledger, DataSource legacy) {
-            super(jdbc, ledger);
+        public IsolationProbe(JdbcClient jdbc, JdbcTemplate batchJdbc, DataSource ledger, SqlBuilder sqlBuilder,
+                DataSource legacy) {
+            super(jdbc, batchJdbc, ledger, sqlBuilder);
             this.legacy = legacy;
         }
 
@@ -177,9 +180,9 @@ class LegacyRetireAfterUseTest {
 
             @Bean
             @Primary
-            IsolationProbe isolationProbe(JdbcClient jdbc, DataSource ledger,
+            IsolationProbe isolationProbe(JdbcClient jdbc, JdbcTemplate batchJdbc, DataSource ledger, SqlBuilder sqlBuilder,
                     @Qualifier(LegacySourceConfiguration.DATA_SOURCE) DataSource legacy) {
-                return new IsolationProbe(jdbc, ledger, legacy);
+                return new IsolationProbe(jdbc, batchJdbc, ledger, sqlBuilder, legacy);
             }
         }
     }
