@@ -4,6 +4,7 @@ package org.veridger.hook;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.fields;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -167,6 +168,12 @@ class ArchitectureTest {
     @DisplayName("HK-018 no mutable static state")
     void noMutableStatics() {
         fields().that().areStatic().should().beFinal().check(hook);
+    }
+
+    @Test
+    @DisplayName("the hook declares no limit of its input or output of its own: the limits of the standard input, the request and the answer are those of Wire (ledger-hook-client)")
+    void noLimitOfItsOwn() {
+        noFields().should().haveNameMatching("MAX_(STDIN|REQUEST|ANSWER).*").check(hook);
     }
 
     @Test

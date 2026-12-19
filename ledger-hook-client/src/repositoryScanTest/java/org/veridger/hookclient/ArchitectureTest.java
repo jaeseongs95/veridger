@@ -121,6 +121,12 @@ class ArchitectureTest {
     }
 
     @Test
+    @DisplayName("the limits of the standard input, the request and the answer of a hook call are declared in Wire and nowhere else")
+    void limitsOnlyInWire() {
+        fields().that().haveNameMatching("MAX_(STDIN|REQUEST|ANSWER).*").should().beDeclaredIn(Wire.class).check(classes);
+    }
+
+    @Test
     @DisplayName("TXF-001 no TransactionTemplate, no TransactionAspectSupport and no hand-made savepoint")
     void txf001_noHandMadeTransactions() {
         ArchitectureRules.noTransactionTemplate().check(classes);

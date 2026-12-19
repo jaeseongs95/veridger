@@ -176,6 +176,76 @@ class ResidentClientAndRuntimeTest {
                 .isInstanceOf(ResidentUnreachableException.class);
     }
 
+    /** Writes {@code count} zero bytes in pieces, so that a large answer is sent without being held in memory at once. */
+    private static void writeZeros(OutputStream out, long count) throws IOException {
+        byte[] piece = new byte[64 * 1024];
+        for (long left = count; left > 0; left -= piece.length) {
+            out.write(piece, 0, (int) Math.min(piece.length, left));
+        }
+    }
+
+    @Test
+    @DisplayName("HCL-RC-02 an answer whose standard output is at its limit and whose standard error is not empty is read whole over the loopback; an answer declared one byte over the limit of the answer body, or with a standard output one byte over its limit, is refused as too large, before its content is read")
+    void residentClientAnswerLimits() throws IOException, ResidentException {
+        String secret = ResidentAddress.newSecret();
+        AtomicInteger stdoutLength = new AtomicInteger(Wire.MAX_ANSWER_STREAM_BYTES);
+        AtomicBoolean declareOverTheBody = new AtomicBoolean(false);
+        // longer than the 64 bytes that the client once read beyond the limit of one output, so the whole answer is above it
+        byte[] stderr = "a warning after the largest output\n".repeat(30).getBytes(StandardCharsets.UTF_8);
+
+        HttpServer http = HttpServer.create(new InetSocketAddress(InetAddress.getByAddress(new byte[] { 127, 0, 0, 1 }), 0), 0);
+        server = http;
+        http.createContext("/call", exchange -> {
+            try (exchange) {
+                exchange.getRequestBody().readAllBytes();
+                if (declareOverTheBody.get()) {
+                    // the declared length alone is refused: the client reads nothing of the body, so none is written; the
+                    // JDK server buffers the headers until the body is flushed, and the close of the short body drops the
+                    // connection without a flush, so the headers are flushed here or the client never sees them
+                    exchange.sendResponseHeaders(200, Wire.MAX_ANSWER_BODY_BYTES + 1L);
+                    exchange.getResponseBody().flush();
+                    return;
+                }
+                int length = stdoutLength.get();
+                long body = Integer.BYTES + Integer.BYTES + (long) length + Integer.BYTES + stderr.length;
+                exchange.sendResponseHeaders(200, body);
+                try (java.io.DataOutputStream out = new java.io.DataOutputStream(exchange.getResponseBody())) {
+                    out.writeInt(0);
+                    out.writeInt(length);
+                    if (length > Wire.MAX_ANSWER_STREAM_BYTES) {
+                        // the client refuses the output by its length: the rest of the body is never read (the close of the
+                        // short body fails here, and the server drops the connection)
+                        out.flush();
+                        return;
+                    }
+                    writeZeros(out, length);
+                    out.writeInt(stderr.length);
+                    out.write(stderr);
+                }
+            }
+        });
+        http.start();
+        ResidentAddress address = new ResidentAddress(http.getAddress().getPort(), 1L, 2L, "b1", secret);
+        ResidentClient client = new ResidentClient(new Wire(), HookClient.ANSWER_TIMEOUT_MILLIS);
+        HookCall call = new HookCall(List.of("codex"), "{}".getBytes(StandardCharsets.UTF_8));
+
+        HookAnswer largest = client.call(address, call);
+        assertThat(largest.stdout()).hasSize(Wire.MAX_ANSWER_STREAM_BYTES);
+        assertThat(largest.stderr()).isEqualTo(stderr);
+
+        stdoutLength.set(Wire.MAX_ANSWER_STREAM_BYTES + 1);
+        assertThatThrownBy(() -> client.call(address, call)).isInstanceOf(ResidentException.class)
+                .isNotInstanceOf(ResidentUnreachableException.class)
+                .hasMessageContaining("larger than the client accepts").hasMessageContaining("standard output")
+                .hasCauseInstanceOf(Wire.LimitExceededException.class);
+
+        declareOverTheBody.set(true);
+        assertThatThrownBy(() -> client.call(address, call)).isInstanceOf(ResidentException.class)
+                .hasMessageContaining("larger than the client accepts")
+                .hasMessageContaining(String.valueOf(Wire.MAX_ANSWER_BODY_BYTES + 1L))
+                .hasCauseInstanceOf(Wire.LimitExceededException.class);
+    }
+
     @Test
     @DisplayName("HCL-CC-01 ClientCommand & HookClient forward stdout/stderr/exit, handle start and stop, and report closed stdout or unavailable resident")
     void clientCommandAndHookClientEndToEnd(@TempDir Path dir) throws IOException {

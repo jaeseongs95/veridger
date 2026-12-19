@@ -8,7 +8,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
@@ -68,10 +67,13 @@ class LoggingTest {
     }
 
     @Test
-    @DisplayName("HK-052 the logging configuration sends the log to stderr and not below WARN")
-    void configurationTargetsStderr() throws IOException {
-        String configuration = Files.readString(Path.of("src", "main", "resources", "logback-spring.xml"));
-        assertThat(configuration).contains("<target>System.err</target>").contains("<root level=\"WARN\">")
-                .doesNotContain("System.out");
+    @DisplayName("HK-052 a level variable whose value is not a log level (LOGGING_LEVEL_ORG_VERIDGER_HOOK=VERBOSE) stops the start of the resident program: the word start fails, and the log file of the state folder names the variable, its value and the accepted levels")
+    void invalidLevelStopsTheStart(HookJar jar) throws IOException {
+        Run started = jar.startResident(Map.of("LOGGING_LEVEL_ORG_VERIDGER_HOOK", "VERBOSE"));
+
+        assertThat(started.exit()).as("exit code of the word start").isNotZero();
+        String log = Files.readString(Residents.stateFolders(jar.home()).getFirst().resolve("resident.log"));
+        assertThat(log).contains("LOGGING_LEVEL_ORG_VERIDGER_HOOK").contains("'VERBOSE'")
+                .contains("TRACE, DEBUG, INFO, WARN, ERROR, OFF, ALL");
     }
 }

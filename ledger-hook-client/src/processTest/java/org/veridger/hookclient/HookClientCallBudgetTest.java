@@ -82,7 +82,7 @@ class HookClientCallBudgetTest {
             rig.write(new ResidentAddress(refusing.port(), brokenPid, 1L, rig.jar.build(), SECRET));
             ByteArrayOutputStream err = new ByteArrayOutputStream();
 
-            int exit = new ClientCommand(rig.hook(), ClientCommand.MAX_STDIN_BYTES,
+            int exit = new ClientCommand(rig.hook(), Wire.MAX_STDIN_BYTES,
                     () -> rig.ticker.nanoTime() - TimeUnit.MILLISECONDS.toNanos(8_700)).run(new String[] {"codex"},
                     new ByteArrayInputStream(CALL_INPUT), new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
                     new PrintStream(err, true, StandardCharsets.UTF_8));
@@ -178,10 +178,12 @@ class HookClientCallBudgetTest {
     @DisplayName("RHS-12 the request to the program waits for its answer only as long as the budget lasts, and a spent budget makes no request at all: with no answer timeout of its own, a client whose budget has 500 ms left gives up with the message of a late answer (only the budget can end that wait; the bound of 60 s only keeps a wait without end from hanging the build)")
     void theAnswerIsWaitedForWithinTheBudget() throws Exception {
         AtomicInteger requests = new AtomicInteger();
+        CountDownLatch arrived = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         HttpServer slow = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         slow.createContext("/call", exchange -> {
             requests.incrementAndGet();
+            arrived.countDown();
             try (exchange) {
                 // it never answers: the request waits until the test ends
                 release.await();
@@ -205,7 +207,10 @@ class HookClientCallBudgetTest {
             Deadline halfASecond = Deadline.from(0L, 500, () -> 0L);
             assertTimeoutPreemptively(Duration.ofSeconds(60), () -> assertThatThrownBy(() -> client.call(address, CALL, halfASecond))
                     .isInstanceOf(ResidentException.class).hasMessage("the resident hook program did not answer in time"));
-            assertThat(requests.get()).as("the request was made").isEqualTo(1);
+            // the server sees the request on a thread of its own, which a loaded machine may run only after the client has
+            // given up: the request is waited for, not assumed to have been handled by the time the client returns
+            assertThat(arrived.await(30, TimeUnit.SECONDS)).as("the request was made").isTrue();
+            assertThat(requests.get()).as("the request was made once").isEqualTo(1);
         } finally {
             release.countDown();
             slow.stop(0);

@@ -151,6 +151,7 @@ public final class OwnerOnlyFiles {
                 writeNew(file, new byte[0]);
             } catch (FileAlreadyExistsException existing) {
                 // another process made it between the check and the creation: it is used as it is
+                return;
             }
         }
     }

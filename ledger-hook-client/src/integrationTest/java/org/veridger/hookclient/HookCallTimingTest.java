@@ -46,7 +46,7 @@ class HookCallTimingTest {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         ByteArrayOutputStream err = new ByteArrayOutputStream();
         LongSupplier began = () -> rig.ticker.nanoTime() - TimeUnit.MILLISECONDS.toNanos(beganMillisAgo);
-        int exit = new ClientCommand(rig.hook(), ClientCommand.MAX_STDIN_BYTES, began).run(new String[] {"codex"},
+        int exit = new ClientCommand(rig.hook(), Wire.MAX_STDIN_BYTES, began).run(new String[] {"codex"},
                 new ByteArrayInputStream(input), new PrintStream(out, true, StandardCharsets.UTF_8),
                 new PrintStream(err, true, StandardCharsets.UTF_8));
         return new Result(exit, out.toString(StandardCharsets.UTF_8), err.toString(StandardCharsets.UTF_8));

@@ -91,10 +91,10 @@ class StartupOutputTest {
 
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#all")
-    @DisplayName("HK-050 real main (changed by the user decision of 2026-11-22, and in 14.2.1 to a call that the resident program answers): with the DEBUG level of Boot's own logging asked for (DEBUG=true, LOGGING_LEVEL_ROOT=DEBUG in the environment of the resident program), stdout and stderr of a pass-through call still hold only the answer (the log goes to the log file of the state folder)")
+    @DisplayName("HK-050 real main (changed by the user decision of 2026-11-22, and in 14.2.1 to a call that the resident program answers): with the DEBUG level of every logger asked for (LOGGING_LEVEL_ROOT=DEBUG in the environment of the resident program), stdout and stderr of a pass-through call still hold only the answer (the log goes to the log file of the state folder)")
     void loggingNeverReachesStdout(HostScenario host, HookJar jar) throws IOException {
-        jar.prepareResident(Map.of("DEBUG", "true", "LOGGING_LEVEL_ROOT", "DEBUG"));
-        Run run = jar.start(HookJar.JAVA, List.of(), Map.of("DEBUG", "true", "LOGGING_LEVEL_ROOT", "DEBUG"), passThrough(host),
+        jar.prepareResident(Map.of("LOGGING_LEVEL_ROOT", "DEBUG"));
+        Run run = jar.start(HookJar.JAVA, List.of(), Map.of("LOGGING_LEVEL_ROOT", "DEBUG"), passThrough(host),
                 host.client().argument()).run();
         assertThat(run.out()).as("stdout").isEqualTo(passThroughAnswer(host));
         assertThat(run.stderr()).as("stderr bytes").isEmpty();

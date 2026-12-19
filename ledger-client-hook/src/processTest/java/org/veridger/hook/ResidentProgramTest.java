@@ -427,7 +427,7 @@ class ResidentProgramTest {
         HttpResponse<byte[]> accepted = post(resident, "/call", "hook", resident.secret(), body);
         assertThat(accepted.statusCode()).isEqualTo(200);
         org.veridger.hookclient.HookAnswer decoded = new org.veridger.hookclient.Wire()
-                .decodeAnswer(new java.io.ByteArrayInputStream(accepted.body()));
+                .decodeAnswer(new java.io.ByteArrayInputStream(accepted.body()), accepted.body().length);
         assertThat(decoded.exit()).isZero();
         long now = java.time.Instant.now().getEpochSecond();
         Attestations.Stamp stamp = Attestations.verify(jar.keyDirectory(), new Attestations.Window(now - 120, now + 120),

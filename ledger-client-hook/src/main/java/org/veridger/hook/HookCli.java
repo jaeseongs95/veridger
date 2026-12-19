@@ -10,6 +10,7 @@ import java.util.List;
 import org.veridger.hook.keys.HostKeyException;
 import org.veridger.hook.keys.HostKeyStore;
 import org.veridger.hook.keys.KeyInfo;
+import org.veridger.hookclient.Wire;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -36,8 +37,6 @@ public final class HookCli {
     static final String HOST_KEY_COMMAND = "host-key";
 
     private static final Logger LOG = LoggerFactory.getLogger(HookCli.class);
-    /** Upper bound on stdin bytes accepted from the host process to prevent unbounded heap allocation. */
-    static final int MAX_STDIN_BYTES = 32 * 1024 * 1024;
     private static final int EXIT_OK = 0;
     private static final int EXIT_BLOCK_OR_USAGE = 2;
     private static final String USAGE = "usage: java -jar ledger-client-hook.jar <" + Client.choices() + "> | "
@@ -52,7 +51,7 @@ public final class HookCli {
 
     @org.springframework.beans.factory.annotation.Autowired
     HookCli(JsonCodec codec, LedgerHook hook, HostKeyStore keys) {
-        this(codec, hook, keys, MAX_STDIN_BYTES);
+        this(codec, hook, keys, Wire.MAX_STDIN_BYTES);
     }
 
     HookCli(JsonCodec codec, LedgerHook hook, HostKeyStore keys, int maxStdinBytes) {

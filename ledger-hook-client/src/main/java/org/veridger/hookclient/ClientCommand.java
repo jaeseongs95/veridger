@@ -26,8 +26,6 @@ public final class ClientCommand {
     static final String STOP = "stop";
     /** The word that starts the resident program of the key folder and waits until it is ready (the installation uses it). */
     static final String START = "start";
-    /** Upper bound on stdin bytes accepted from the host process to prevent unbounded heap allocation. */
-    static final int MAX_STDIN_BYTES = 32 * 1024 * 1024;
 
     /**
      * The most of the time before the first line of the client that a host call counts against its budget. The time is read off
@@ -44,7 +42,7 @@ public final class ClientCommand {
 
     /** A command whose host call begins when it runs ({@link System#nanoTime}). */
     public ClientCommand(HookClient hook) {
-        this(hook, MAX_STDIN_BYTES);
+        this(hook, Wire.MAX_STDIN_BYTES);
     }
 
     ClientCommand(HookClient hook, int maxStdinBytes) {

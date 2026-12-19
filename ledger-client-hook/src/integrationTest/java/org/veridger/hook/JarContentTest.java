@@ -39,9 +39,9 @@ class JarContentTest {
             + "|mssql-jdbc|HikariCP|spring-jdbc|spring-data-[a-z-]+|spring-tx|spring-web[a-z-]*|tomcat-[a-z-]+|jetty-[a-z-]+"
             + "|undertow-[a-z-]+|netty-[a-z-]+)-[0-9][A-Za-z0-9._-]*\\.jar");
     private static final List<Pattern> ALLOWED = List.of(
-            // the module's own classes, and the two settings files of the application (no secret: checked below)
+            // the module's own classes, and the one settings file of the application (no secret: checked below)
             Pattern.compile("BOOT-INF/classes/org/veridger/hook/.*"),
-            Pattern.compile("BOOT-INF/classes/(application\\.properties|logback-spring\\.xml)"),
+            Pattern.compile("BOOT-INF/classes/application\\.properties"),
             Pattern.compile("BOOT-INF/(classpath|layers)\\.idx"),
             // the launcher of Spring Boot that starts the application from the nested jars
             Pattern.compile("org/springframework/boot/loader/.*"),
@@ -108,16 +108,17 @@ class JarContentTest {
     }
 
     @Test
-    @DisplayName("HK-018 no JDBC driver, no web server, no secret or configuration file with secrets, no signature or module descriptor")
+    @DisplayName("HK-018 no JDBC driver, no web server, no secret or configuration file with secrets, no XML file (so no logback-spring.xml: the logging is configured in code only), no signature or module descriptor")
     void nothingElse() throws IOException {
         List<String> names = entries();
+        assertThat(names).doesNotContain(CLASSES + "logback-spring.xml", CLASSES + "logback.xml");
         assertThat(names).noneMatch(n -> n.startsWith(LIB) && FORBIDDEN_LIBRARY.matcher(n.substring(LIB.length())).matches())
                 .noneMatch(n -> n.startsWith("org/postgresql/") || n.startsWith("org/h2/") || n.startsWith("com/mysql/")
                         || n.startsWith("org/mariadb/") || n.startsWith("oracle/") || n.startsWith("com/microsoft/"))
                 .noneMatch(n -> n.endsWith(".yml") || n.endsWith(".yaml") || n.endsWith(".toml") || n.endsWith(".env")
                         || n.endsWith(".pem") || n.endsWith(".key") || n.endsWith(".json"))
                 .noneMatch(n -> n.endsWith(".properties") && !"BOOT-INF/classes/application.properties".equals(n))
-                .noneMatch(n -> n.endsWith(".xml") && !"BOOT-INF/classes/logback-spring.xml".equals(n))
+                .noneMatch(n -> n.endsWith(".xml"))
                 .noneMatch(n -> SIGNATURE_FILE.matcher(n).matches())
                 .noneMatch(n -> n.endsWith("module-info.class"))
                 // class names such as JsonToken are fine; a non-class resource with such a name is not

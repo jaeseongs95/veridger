@@ -27,7 +27,7 @@ public final class Main {
     private static int run(String[] arguments) {
         try {
             HookClient hook = HookClient.of(environment());
-            return new ClientCommand(hook, ClientCommand.MAX_STDIN_BYTES, ClientCommand::processStarted).run(arguments, System.in,
+            return new ClientCommand(hook, Wire.MAX_STDIN_BYTES, ClientCommand::processStarted).run(arguments, System.in,
                     System.out, System.err);
         } catch (IOException | URISyntaxException | IllegalArgumentException unusable) {
             byte[] message = ("ledger: the hook program is not available: " + unusable.getMessage() + "\n")

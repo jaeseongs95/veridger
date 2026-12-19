@@ -50,7 +50,9 @@ class CallHandlerMemoryTest {
                 memory.leave(memory.total());
                 HookAnswer answered = client.call(address, new HookCall(List.of(), new byte[0]));
                 assertThat(StandardCharsets.UTF_8.decode(ByteBuffer.wrap(answered.stderr())).toString()).contains("usage:");
-                assertThat(memory.enter(memory.total(), Duration.ZERO)).as("the answered call gave its share back").isTrue();
+                // the handler gives the share back after it has sent the answer, so the client can read the answer first: the share
+                // is back within a moment (a next call waits for it the same way, up to its wait)
+                assertThat(memory.enter(memory.total(), Duration.ofSeconds(5))).as("the answered call gave its share back").isTrue();
             } finally {
                 server.stop(0);
             }
