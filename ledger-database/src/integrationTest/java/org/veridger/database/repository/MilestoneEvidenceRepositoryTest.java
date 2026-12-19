@@ -44,54 +44,60 @@ class MilestoneEvidenceRepositoryTest {
         return new Seed(ctx).project();
     }
 
-    private static void history(String project, String entity, String entityId, String op, String changes, Instant at) {
+    private static long history(String project, String entity, String entityId, String op, String changes, Instant at) {
+        long id = 900_000 + nextHistoryId++;
         jdbc.sql("""
                 INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, op, changes, reason,
                                      operation_key, project_id)
                 VALUES (:id, :at, 'user:owner', 'ledger_admin', 'DECLARED', :entity, :entityId, :op, :changes,
                         'a reason of the test', :key, :project)
-                """).param("id", 900_000 + nextHistoryId++).param("at", UtcTime.toDb(at)).param("entity", entity)
+                """).param("id", id).param("at", UtcTime.toDb(at)).param("entity", entity)
                 .param("entityId", entityId).param("op", op).param("changes", changes).param("key", UUID.randomUUID().toString())
                 .param("project", project).update();
+        return id;
     }
 
-    private static void receipt(String operation, String response, Instant at) {
+    private static String receipt(String operation, String response, Instant at) {
+        String key = UUID.randomUUID().toString();
         jdbc.sql("""
                 INSERT INTO request_receipt (operation_key, operation, payload_sha256, author_id, login, response, created_at)
                 VALUES (:key, :operation, :sha, 'claude:test', 'ledger_author', :response, :at)
-                """).param("key", UUID.randomUUID().toString()).param("operation", operation).param("sha", "a".repeat(64))
+                """).param("key", key).param("operation", operation).param("sha", "a".repeat(64))
                 .param("response", response).param("at", UtcTime.toDb(at)).update();
+        return key;
     }
 
     @Test
-    @DisplayName("the stored answers of a batch that name a milestone are read with their time; other answers and other operations "
-            + "are not")
+    @DisplayName("the stored answers of a batch that name a milestone are read with their author, key and time; other answers and "
+            + "other operations are not")
     void theBatchAnswersThatNameAMilestoneAreRead() {
-        receipt("BATCH", "{\"results\":[{\"milestone_id\":\"m1\"}]}", T0);
+        String key = receipt("BATCH", "{\"results\":[{\"milestone_id\":\"m1\"}]}", T0);
         receipt("BATCH", "{\"results\":[{\"id\":\"P1-I-0001\"}]}", T0);
         receipt("SAVE", "{\"milestone_id\":\"m2\"}", T0);
 
         assertThat(evidence.milestoneReceipts()).containsExactly(
-                new MilestoneEvidenceRepository.Receipt("{\"results\":[{\"milestone_id\":\"m1\"}]}", T0));
+                new MilestoneEvidenceRepository.Receipt("claude:test", key, "{\"results\":[{\"milestone_id\":\"m1\"}]}",
+                        T0));
     }
 
     @Test
-    @DisplayName("the mentions of a milestone are the creations and links of issues, specs, tasks and criteria whose changes name one, "
-            + "in the project asked for")
+    @DisplayName("the mentions of a milestone are the creations and links (with their history row id) of issues, specs, tasks and "
+            + "criteria whose changes name one, in the project asked for")
     void theMentionsOfAMilestoneAreRead() {
         String project = project().id().value();
         String other = project().id().value();
-        history(project, "ISSUE", "P-I-1", "CREATE", "{\"milestone\":[null,\"1.0\"]}", T0);
-        history(project, "CRITERION", "P-C-1", "LINK", "{\"milestone\":[null,\"1.0\"]}", T0.plusSeconds(1));
+        long issue = history(project, "ISSUE", "P-I-1", "CREATE", "{\"milestone\":[null,\"1.0\"]}", T0);
+        long criterion = history(project, "CRITERION", "P-C-1", "LINK", "{\"milestone\":[null,\"1.0\"]}", T0.plusSeconds(1));
         history(project, "TASK", "P-T-1", "EDIT", "{\"milestone\":[null,\"1.0\"]}", T0);
         history(project, "SPEC", "P-S-1", "CREATE", "{\"title\":[null,\"x\"]}", T0);
         history(project, "MILESTONE", "m1", "CREATE", "{\"milestone\":[null,\"1.0\"]}", T0);
         history(other, "ISSUE", "Q-I-1", "CREATE", "{\"milestone\":[null,\"1.0\"]}", T0);
 
         assertThat(evidence.mentions(project)).containsExactlyInAnyOrder(
-                new MilestoneEvidenceRepository.Mention("ISSUE", "P-I-1", "CREATE", "{\"milestone\":[null,\"1.0\"]}", T0),
-                new MilestoneEvidenceRepository.Mention("CRITERION", "P-C-1", "LINK", "{\"milestone\":[null,\"1.0\"]}",
-                        T0.plusSeconds(1)));
+                new MilestoneEvidenceRepository.Mention(issue, "ISSUE", "P-I-1", "CREATE", "{\"milestone\":[null,\"1.0\"]}",
+                        T0),
+                new MilestoneEvidenceRepository.Mention(criterion, "CRITERION", "P-C-1", "LINK",
+                        "{\"milestone\":[null,\"1.0\"]}", T0.plusSeconds(1)));
     }
 
     @Test

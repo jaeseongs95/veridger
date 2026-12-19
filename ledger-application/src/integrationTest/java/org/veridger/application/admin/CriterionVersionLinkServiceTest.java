@@ -113,7 +113,7 @@ class CriterionVersionLinkServiceTest {
     }
 
     @Test
-    @DisplayName("CVL-10: the history holds, per criterion and version name, the last LINK row unless a later UNLINK row undid it: a 12.x row is HISTORY (no version id), a row of the upgrade decision keep is HISTORY_KEEP with its version id (a LINK row of another decision is HISTORY with it), a discard row of the upgrade undoes the 12.x link; rows whose changes are no JSON, name no version, an empty name or no project are not links; a project filter reads only that project")
+    @DisplayName("CVL-10: the history holds, per criterion and version name, the last LINK row unless a later UNLINK row undid it: a 12.x row is HISTORY (no version id), a row of the upgrade decision keep is HISTORY_KEEP with its version id (a LINK row of another decision is HISTORY with it), a discard row of the upgrade undoes the 12.x link; rows whose changes name no version, an empty name or no project are not links; a project filter reads only that project")
     void theHistoryHoldsTheLinksThatWereNotUndone(Scenario s) {
         String p = s.projectId();
         String q = s.otherProject();
@@ -131,7 +131,6 @@ class CriterionVersionLinkServiceTest {
         String c4 = s.criterionId("h4");
         long notKept = history(s, p, c4, "LINK", "{\"project_version\":[null,\"4.0\"],\"project_version_id\":[null,"
                 + "\"ID-4\"],\"criterion_version_link\":[null,\"discard\"]}");
-        history(s, p, c1, "LINK", "not json");
         history(s, p, c1, "LINK", "{\"milestone\":[null,\"x\"]}");
         history(s, p, c1, "LINK", linked(""));
         history(s, p, c1, "LINK", "{\"project_version\":[null,null]}");

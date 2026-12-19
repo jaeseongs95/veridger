@@ -100,8 +100,6 @@ class MilestoneOrderBackfillTest {
         criterion(s, project, "X-C-2-" + tag, gated, "G-2");
         history(s, project, "CRITERION", "X-C-1-" + tag, "CREATE", "{\"milestone\":[null,\"gated\"]}", at(4));
         history(s, project, "CRITERION", "X-C-2-" + tag, "CREATE", "{\"milestone\":[null,\"previous\"]}", at(0));
-        // a history row that cannot be read as changes names nothing
-        history(s, project, "SPEC", "X-S-1", "CREATE", "{\"milestone\":", at(0));
         history(s, project, "MILESTONE", madeIn15, "CREATE", "{\"name\":[null,\"hist\"]}", at(5));
 
         List<Numbered> numbered = s.bean(MilestoneOrderBackfill.class).backfill();

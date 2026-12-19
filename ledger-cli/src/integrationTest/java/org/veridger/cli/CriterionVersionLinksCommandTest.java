@@ -34,12 +34,14 @@ import org.veridger.cli.support.ScriptedSecretInput;
 import org.veridger.cli.support.TestLedgerDatabase;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaProperties;
+import org.veridger.domain.error.InfrastructureCode;
+import org.veridger.domain.error.InfrastructureException;
 import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchema;
 import org.veridger.testing.database.TestSchemaServices;
 
 /**
- * CVL-20 .. CVL-26: {@code criterion-version-links list|restore|discard} end to end through the real application, on the
+ * CVL-20 .. CVL-27: {@code criterion-version-links list|restore|discard} end to end through the real application, on the
  * PostgreSQL of the test PC: the ledger is a schema of the latest version, and the copy of the database from before the upgrade
  * a second schema of version V31 that the command reads over the registered driver with the password from standard input or
  * the hidden prompt.
@@ -392,5 +394,31 @@ class CriterionVersionLinksCommandTest {
         run(cli(cli), output, "criterion-version-links", "list");
         assertThat(output.info()).contains("criterion not in the ledger: project p1, criterion P1-C-?[2J, version \"2.0?\"")
                 .doesNotContain("\u001b").doesNotContain("\u0007");
+    }
+
+    @Test
+    @DisplayName("CVL-27: a history row whose changes cannot be read ends discard with LEDGER_REFUSED INTEGRITY_VIOLATION (exit 1), the history row named in the failure, and records nothing: the 2.0 link that the damaged UNLINK row may have undone is not recorded as given up")
+    void aDamagedHistoryRowEndsTheCommandAndWritesNothing(Cli cli) {
+        history(9_200_001, "p1", "P1-C-1", "LINK", "{\"project_version\":[null,\"2.0\"]}");
+        history(9_200_002, "p1", "P1-C-1", "UNLINK", "{\"project_version\":[\"2.0\",");
+
+        Outcome result = run(cli(cli), new RecordingOutput(), "criterion-version-links", "discard");
+
+        assertThat(result.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
+        assertThat(result.code()).contains(ErrorCode.LEDGER_REFUSED);
+        assertThat(result.refusal().orElseThrow().arguments()).containsExactly(InfrastructureCode.INTEGRITY_VIOLATION.token());
+        assertThat(damage(result).args()).singleElement().asString().endsWith("history row 9200002");
+        assertThat(count("SELECT COUNT(*) FROM owner_audit WHERE operation = 'CRIT_LINK_DISCARDED'")).isZero();
+        assertThat(count("SELECT COUNT(*) FROM criterion_version_link")).isZero();
+    }
+
+    /** The refusal of the ledger behind the command's failure. */
+    private static InfrastructureException damage(Outcome result) {
+        for (Throwable cause = result.failure(); cause != null; cause = cause.getCause()) {
+            if (cause instanceof InfrastructureException damaged) {
+                return damaged;
+            }
+        }
+        throw new AssertionError("no InfrastructureException behind " + result.failure());
     }
 }
