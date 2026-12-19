@@ -28,7 +28,7 @@ JDK 25와 Gradle 래퍼만 있으면 되며, 래퍼가 Gradle을 직접 내려�
 |---|---|---|
 | `test` | 시험의 JVM과 임시 디렉터리 아래의 파일 | 한 JVM에서 시험 클래스를 동시에 실행합니다. JVM 전체 상태(시스템 속성, 기본 로캘, 루트 로거)를 바꾸는 시험은 `@Isolated`로 표시해 혼자 실행합니다 |
 | `integrationTest` | 시험 데이터베이스, Spring 컨텍스트, 루프백 HTTP | 시험 JVM 두 개가 동시에 돌며, 시험 클래스나 Spring 컨텍스트마다 자기 데이터베이스를 씁니다 |
-| `processTest` | 자식 프로세스: Java 프로그램, 셸, 헤드리스 브라우저 | 시험 JVM 두 개가 동시에 돕니다. 시간을 재는 시험이 있는 모듈은 하나만 씁니다 |
+| `processTest` | 자식 프로세스: Java 프로그램, 셸, 헤드리스 브라우저 | 시험 JVM 두 개가 동시에 돕니다. 시간을 재는 시험이 있는 모듈은 하나만 씁니다. 이 태스크는 혼자 돕니다. 이번 실행의 다른 시험 태스크가 모두 끝난 뒤에 시작하고, 한 번에 한 모듈씩 돕니다. 시험이 제품의 실제 시간 제한을 그대로 지키게 하기 때문입니다 |
 | `repositoryScanTest` | 텍스트로 읽는 저장소 파일(소스, 빌드 파일, 문서) | 읽는 파일이 바뀔 때만 다시 실행합니다 |
 | `systemTest` | 시험 데이터베이스 위에 설치해 프로세스로 띄운 제품의 패키지 jar(`ledger-system-test`) | 시험 클래스 두 개가 동시에 돌며, 클래스마다 자기 설치본을 씁니다 |
 
@@ -88,7 +88,7 @@ JVM이 인식하는 프로세서 수(`-Pledger.test.activeProcessorCount`)를 �
 `org.gradle.parallel`). IDE 동기화의 모델 생성도 병렬로 합니다(`org.gradle.tooling.parallel`). Gradle 데몬과 파일 감시는 기본값을 그대로 씁니다. 아무것도 바꾸지 않고 `./gradlew build`를 두 번째로 실행하면
 구성을 다시 쓰고, 입력이 바뀐 태스크만 실행합니다. 시험 데이터베이스를 쓰는 모듈(`ledger-database`, `ledger-application`, `ledger-mcp-server`,
 `ledger-admin-web`, `ledger-cli`, `ledger-migrate-1x`, `ledger-system-test`, `ledger-test-platform`)의 시험은 예외입니다. 데이터베이스의 상태는 Gradle이 볼 수 없는 입력이므로 이 시험은
-매번 실행하며, 빌드 캐시에서 가져오지도 않고 캐시에 저장하지도 않습니다. 각 시험 클래스와 Spring 컨텍스트는 자기만의 데이터베이스나 스키마로 격리되고 JVM당 연결을 10개 이내로 유지하므로, 기본값으로 최대 2개의 데이터베이스 시험 태스크가 동시에 실행되며(역할 연결 수 제한이 좁은 환경에서는 `-Pledger.test.dbParallel=1`로 제한), 테스트 연결은 세션 수준 `synchronous_commit = off`로 빠른 DDL·쓰기 검증을 수행합니다. 데이터베이스를 쓰지 않는 태스크(모든 모듈의 소형 시험, `processTest`, `repositoryScanTest`, `ledger-cli`의 `serverTest`, 데이터베이스 시험이 없는 모듈)는 함께 병렬 실행되며 빌드 캐시에서 가져올 수 있습니다. 기계의 제한(워커 수,
+매번 실행하며, 빌드 캐시에서 가져오지도 않고 캐시에 저장하지도 않습니다. 각 시험 클래스와 Spring 컨텍스트는 자기만의 데이터베이스나 스키마로 격리되고 JVM당 연결을 10개 이내로 유지하므로, 기본값으로 최대 2개의 데이터베이스 시험 태스크가 동시에 실행되며(역할 연결 수 제한이 좁은 환경에서는 `-Pledger.test.dbParallel=1`로 제한), 테스트 연결은 세션 수준 `synchronous_commit = off`로 빠른 DDL·쓰기 검증을 수행합니다. 데이터베이스를 쓰지 않는 태스크(모든 모듈의 소형 시험, `repositoryScanTest`, `ledger-cli`의 `serverTest`, 데이터베이스 시험이 없는 모듈)는 함께 병렬 실행되며 빌드 캐시에서 가져올 수 있습니다. `processTest`도 데이터베이스를 쓰지 않고 빌드 캐시에서 가져올 수 있지만, 이번 실행의 다른 시험 태스크가 모두 끝날 때까지 기다렸다가 한 번에 한 모듈씩 돕니다. 기계의 제한(워커 수,
 시험 JVM, 힙, 프로세서)은 저장소 설정이 아니므로, 위 속성과 함께 예를 들어 `--max-workers=1`처럼 명령 인자로 줍니다.
 
 ### 의존성 검증
