@@ -16,16 +16,17 @@ import org.veridger.domain.rule.Deprecations;
  * <p>The marker is the version of the server, which is the version of the build, so it moves with every release by itself
  * and no tool declares a version of its own. It tells a client that holds a description with another version that it holds a
  * stale definition and has to connect again; it does not say that anybody read the description again. The review of the
- * descriptions is held by the SHA-256 fingerprint of each tool ({@code <tool>.descriptionSha256} in the English message
- * bundle): it changes only when the class of that tool or the input and output contract it reaches changes, and a test fails
- * for that tool alone until its descriptions were read again against the new contract. The schema that a client is served is
- * also shaped centrally for every tool (closed objects, the enumerations of the choices and codes, the response options, the
- * result envelope); that processing has one fingerprint of its own ({@value #SCHEMA_PROCESSING_SHA256_KEY}), which fails for
- * all tools at once until their descriptions were read again against the schema they are served.
+ * descriptions is held by the SHA-256 fingerprint of each tool, which the tests keep apart from the texts
+ * (docs/mcp.md, Description review gate): it changes only when the class of that tool or the input and output contract it
+ * reaches changes, and a test fails for that tool alone until its descriptions were read again against the new contract. The
+ * schema that a client is served is also shaped centrally for every tool (closed objects, the enumerations of the choices and
+ * codes, the response options, the result envelope); that processing has one fingerprint of its own, which fails for all
+ * tools at once until their descriptions were read again against the schema they are served.
  *
  * <p>A deprecated tool or top-level argument ({@link Deprecations}, docs/compatibility.md) gets the deprecation notice of the
  * bundle ({@code deprecated.notice}: since when, the major version that removes it, what replaces it) in front of its
- * description, right after the version marker, so a model reads it before anything else of the description.
+ * description, right after the version marker and followed by one space, so a model reads it before anything else of the
+ * description.
  */
 @Component
 public class DescriptionVersions {
@@ -33,14 +34,8 @@ public class DescriptionVersions {
     /** The name that stands in front of the version. */
     public static final String PRODUCT = "Veridger";
 
-    /** The end of the bundle key that pins the SHA-256 fingerprint of a tool's class and I/O contract. */
-    public static final String SHA256_KEY_SUFFIX = ".descriptionSha256";
-
     /** The bundle key of the notice in front of a deprecated tool or argument: {0} since, {1} removed in, {2} replacement. */
     static final String NOTICE_KEY = "deprecated.notice";
-
-    /** The bundle key that pins the SHA-256 fingerprint of the central processing of the served schema of every tool. */
-    public static final String SCHEMA_PROCESSING_SHA256_KEY = "catalog.schemaProcessing" + SHA256_KEY_SUFFIX;
 
     private final String serverVersion;
     private final Deprecations deprecations;
@@ -86,6 +81,6 @@ public class DescriptionVersions {
 
     private String notice(Deprecation deprecation) {
         return messages.getMessage(NOTICE_KEY, new Object[] {deprecation.since(),
-                Integer.toString(deprecation.removedIn()), deprecation.replacement()});
+                Integer.toString(deprecation.removedIn()), deprecation.replacement()}) + " ";
     }
 }

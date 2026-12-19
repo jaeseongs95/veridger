@@ -151,26 +151,27 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 ### 설명 검토 게이트
 
 도구 설명 검토의 유일한 게이트는 SHA-256 지문입니다. 도구마다 하나, 모든 도구가 제공받는 스키마의 중앙 처리에 하나가 있습니다. 각 MCP 도구는 단일 도구 전용 `ToolAdapter` 클래스로 분리되어 있으며,
-`ledger-mcp-server/src/main/resources/messages/mcp.properties`(영문 번들 단독)의 각 `tool.<tool>` 줄 바로 아래에 `<tool>.descriptionSha256`
-지문을 고정합니다. 지문은 도구 클래스 소스(줄바꿈 정규화)와 그 도구가 닿는 입출력 계약, 즉 파라미터, 노출하는 레코드·열거형·봉인 타입과 그
+`ledger-mcp-server/src/test/resources/tool-description-fingerprints.properties`에 도구 이름 순서로 `<tool>=<지문>` 한 줄씩 지문을
+고정합니다. 지문은 모델이 읽는 문구가 아니므로 메시지 번들(`messages/mcp.properties`, `messages/mcp_ko.properties`)에 두지 않고, 시험만
+이 파일을 읽습니다. 지문은 도구 클래스 소스(줄바꿈 정규화)와 그 도구가 닿는 입출력 계약, 즉 파라미터, 노출하는 레코드·열거형·봉인 타입과 그
 위의 모든 런타임 어노테이션(값의 직렬화·역직렬화 방식을 바꾸는 Jackson 어노테이션 포함)을 함께 해시합니다.
 
 클라이언트가 받는 스키마는 모든 도구에 똑같이 적용되는 처리도 거칩니다. `ToolCatalog`와 `SchemaDocument`가 입력 스키마의 모든 객체를
-닫고, 선택값과 공통 코드를 열거형으로 바꾸고, 응답 옵션을 더하고, 출력을 결과 봉투로 감쌉니다. 이 중앙 처리에는 같은 번들의
-`catalog.schemaProcessing.descriptionSha256` 지문 하나가 따로 있습니다. 이 지문은 `org.veridger.mcp.catalog`와 `org.veridger.mcp.reflection`
+닫고, 선택값과 공통 코드를 열거형으로 바꾸고, 응답 옵션을 더하고, 출력을 결과 봉투로 감쌉니다. 이 중앙 처리에는 같은 파일의
+`catalog.schemaProcessing` 지문 하나가 따로 있습니다. 이 지문은 `org.veridger.mcp.catalog`와 `org.veridger.mcp.reflection`
 패키지의 소스(공통 코드 변경을 알아채는 폴러 제외)와, 기본 스키마를 만드는 `gradle/libs.versions.toml`의 Spring AI·MCP SDK·Jackson 판을
 해시합니다. 이것이 바뀌면 모든 도구의 설명을 제공되는 스키마와 대조해 읽을 때까지 그 시험이 실패합니다.
 
 | | 판본 표기 | 지문 |
 |---|---|---|
-| 출처 | `ToolCatalog`가 붙이는 빌드 판본 | `messages/mcp.properties`의 `<tool>.descriptionSha256`과 `catalog.schemaProcessing.descriptionSha256` |
+| 출처 | `ToolCatalog`가 붙이는 빌드 판본 | `tool-description-fingerprints.properties`의 `<tool>`과 `catalog.schemaProcessing` |
 | 바뀌는 때 | 릴리스마다 | 도구 클래스나 그 입출력 계약이 바뀔 때, 그리고 모든 도구에 대해 한꺼번에, 제공 스키마의 중앙 처리가 바뀔 때 |
 | 보장하는 것 | 클라이언트가 낡은 정의와 현재 정의를 구별 | 바뀐 도구는 새 계약과 대조해 설명을 읽기 전까지 시험이 실패 |
 | 보장하지 않는 것 | 설명을 다시 읽었다는 사실 | 도구 뒤 서비스만 바뀐 경우나 열거형을 채우는 활성 공통 코드가 바뀐 경우에도 설명이 여전히 맞는다는 사실 |
 
 도구 클래스나 그 도구가 노출하는 타입이 바뀌면 그 도구의 지문 시험만 실패하며, 실패 메시지는 새 해시를 출력하지 않습니다.
 `./gradlew :ledger-mcp-server:inspectToolDescription -Ptool=<name>`으로 영문·한글 설명을 실제 입출력 계약과 나란히 읽고, 맞지 않는 설명을
-고친 뒤 `<tool>.descriptionSha256`을 갱신합니다. 설명 문구만 고치는 것은 그 자체가 검토이므로 지문을 바꾸지 않습니다. 릴리스마다 빌드 판본만
+고친 뒤 지문 파일의 `<tool>` 줄을 갱신합니다. 설명 문구만 고치는 것은 그 자체가 검토이므로 지문을 바꾸지 않습니다. 릴리스마다 빌드 판본만
 올리고 도구별로 할 일은 없습니다. 표기는 빌드를 따라가고, 지문 시험이 실패한 도구만 검토합니다.
 
 ## 검증 기록

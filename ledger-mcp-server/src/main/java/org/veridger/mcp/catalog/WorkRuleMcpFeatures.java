@@ -40,9 +40,10 @@ import org.veridger.mcp.oauth.OAuthCallerAuthentication;
  * {@code work_rules} prompt on {@link McpSyncServer}. Both render the exact same deterministic Markdown snapshot
  * returned by {@code ledger_rules(format=markdown)} and {@code ledger-cli rules-export}.
  *
- * <p>Both handlers fail closed through {@link ReadGate}: an OAuth 2.1 caller holding a live {@code read} grant on the
- * target project succeeds, while ungranted callers and non-OAuth static-token sessions (which cannot carry
- * {@code _hostAttestation} on MCP resource/prompt protocol calls) are refused without leaking project existence.
+ * <p>Both handlers fail closed through {@link org.veridger.application.gate.ReadGate}: an OAuth 2.1 caller holding a live
+ * {@code read} grant on the target project succeeds, while ungranted callers and non-OAuth static-token sessions (which
+ * cannot carry {@code _hostAttestation} on MCP resource/prompt protocol calls) are refused without leaking project
+ * existence.
  */
 @Component
 public class WorkRuleMcpFeatures implements SmartInitializingSingleton {
@@ -56,9 +57,9 @@ public class WorkRuleMcpFeatures implements SmartInitializingSingleton {
     public static final String PROMPT_NAME = "work_rules";
     public static final String PROMPT_ARG_PROJECT = "project";
 
-    public static final String RESOURCE_DESC_KEY = "resource." + RESOURCE_NAME;
-    public static final String PROMPT_DESC_KEY = "prompt." + PROMPT_NAME;
-    public static final String PROMPT_ARG_PROJECT_KEY = "prompt." + PROMPT_NAME + ".arg." + PROMPT_ARG_PROJECT;
+    public static final String RESOURCE_DESC_KEY = "resource.project_work_rules";
+    public static final String PROMPT_DESC_KEY = "prompt.work_rules";
+    public static final String PROMPT_ARG_PROJECT_KEY = "prompt.work_rules.arg.project";
 
     private final McpSyncServer server;
     private final McpCatalogReadService reads;

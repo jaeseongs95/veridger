@@ -26,6 +26,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Properties;
 import java.util.PropertyResourceBundle;
 import java.util.ResourceBundle;
 import java.util.TreeSet;
@@ -40,7 +41,6 @@ import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.veridger.application.json.PatchText;
 import org.veridger.domain.value.Patch;
-import org.veridger.mcp.catalog.DescriptionVersions;
 import org.veridger.mcp.support.ToolNames;
 import org.veridger.mcp.tool.Choice;
 import org.veridger.mcp.tool.ReadOutputs;
@@ -54,9 +54,9 @@ import tools.jackson.databind.ser.std.ToStringSerializer;
  * Per-tool SHA-256 change detection for MCP tool descriptions.
  *
  * <p>Each production MCP tool lives in its own {@link ToolAdapter} class and pins its expected SHA-256 fingerprint under
- * {@code <tool>.descriptionSha256} directly below {@code tool.<tool>} in {@code messages/mcp.properties}. Modifying either
- * the tool class source or any input or output contract type reachable from that tool changes only the affected tool's
- * SHA-256, forcing a focused review of its English and Korean descriptions without triggering noise on unchanged tools.
+ * its name in {@code tool-description-fingerprints.properties}, apart from the message bundles. Modifying either the tool
+ * class source or any input or output contract type reachable from that tool changes only the affected tool's SHA-256,
+ * forcing a focused review of its English and Korean descriptions without triggering noise on unchanged tools.
  */
 class ToolDescriptionFingerprintsTest {
 
@@ -74,17 +74,15 @@ class ToolDescriptionFingerprintsTest {
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("tools")
-    @DisplayName("every MCP tool class and I/O contract matches its recorded SHA-256 in mcp.properties")
+    @DisplayName("every MCP tool class and I/O contract matches its recorded SHA-256")
     void everyToolMatchesItsRecordedSha256(String tool) throws IOException {
-        ResourceBundle english = bundle("/messages/mcp.properties");
+        Properties recordedAll = ToolDescriptionFingerprints.recorded();
         Map<String, Class<?>> toolClasses = ToolDescriptionFingerprints.productionTools();
 
         assertThat(toolClasses).as("dedicated ToolAdapter class for %s", tool).containsKey(tool);
-        String key = tool + DescriptionVersions.SHA256_KEY_SUFFIX;
-        assertThat(english.containsKey(key))
-                .as("%s must declare its SHA-256 fingerprint (%s)", tool, key).isTrue();
-        String recorded = english.getString(key);
-        assertThat(recorded).as("format of %s", key).matches(SHA256_HEX);
+        String recorded = recordedAll.getProperty(tool);
+        assertThat(recorded).as("%s must have its SHA-256 fingerprint recorded", tool).isNotNull();
+        assertThat(recorded).as("format of %s", tool).matches(SHA256_HEX);
 
         Class<?> adapterClass = toolClasses.get(tool);
         String actual = ToolDescriptionFingerprints.compute(adapterClass, ToolDescriptionFingerprints.MAIN_JAVA);
@@ -94,36 +92,27 @@ class ToolDescriptionFingerprintsTest {
     }
 
     @Test
-    @DisplayName("the SHA-256 declarations match the registered tools 1:1, live in the English bundle only, and sit directly below each tool description")
+    @DisplayName("the recorded SHA-256 fingerprints match the registered tools 1:1, in the order of their names, and no message bundle holds one")
     void declarationsMatchRegisteredToolsOneToOne() throws IOException {
-        List<String> declared = bundle("/messages/mcp.properties").keySet().stream()
-                .filter(key -> key.endsWith(DescriptionVersions.SHA256_KEY_SUFFIX))
-                .filter(key -> !key.equals(DescriptionVersions.SCHEMA_PROCESSING_SHA256_KEY))
-                .map(key -> key.substring(0, key.length() - DescriptionVersions.SHA256_KEY_SUFFIX.length()))
-                .toList();
-
-        assertThat(new TreeSet<>(declared)).isEqualTo(new TreeSet<>(ToolNames.all()));
-        assertThat(declared).doesNotHaveDuplicates();
-        assertThat(bundle("/messages/mcp_ko.properties").keySet())
-                .noneMatch(key -> key.endsWith(DescriptionVersions.SHA256_KEY_SUFFIX));
-        assertThat(new ArrayList<>(ToolDescriptionFingerprints.productionTools().keySet()))
-                .containsExactlyElementsOf(new TreeSet<>(ToolNames.all()));
-
         List<String> lines;
-        try (InputStream stream = ToolDescriptionFingerprintsTest.class.getResourceAsStream("/messages/mcp.properties")) {
+        try (InputStream stream = ToolDescriptionFingerprintsTest.class.getResourceAsStream(
+                ToolDescriptionFingerprints.RECORDED)) {
             lines = Arrays.asList(StandardCharsets.UTF_8.decode(java.nio.ByteBuffer.wrap(
-                    Objects.requireNonNull(stream, "/messages/mcp.properties").readAllBytes()))
+                    Objects.requireNonNull(stream, ToolDescriptionFingerprints.RECORDED).readAllBytes()))
                     .toString().split("\\R"));
         }
-        for (int i = 0; i < lines.size(); i++) {
-            String line = lines.get(i);
-            if (line.startsWith("tool.")) {
-                String tool = line.substring("tool.".length(), line.indexOf('='));
-                assertThat(i + 1).as("line following tool.%s", tool).isLessThan(lines.size());
-                assertThat(lines.get(i + 1))
-                        .as("descriptionSha256 must sit directly below tool.%s", tool)
-                        .startsWith(tool + DescriptionVersions.SHA256_KEY_SUFFIX + "=");
-            }
+        List<String> declared = lines.stream().filter(line -> !line.isBlank() && !line.startsWith("#"))
+                .map(line -> line.substring(0, line.indexOf('=')))
+                .filter(key -> !key.equals(ToolDescriptionFingerprints.SCHEMA_PROCESSING_KEY))
+                .toList();
+
+        assertThat(declared).containsExactlyElementsOf(new TreeSet<>(ToolNames.all()));
+        assertThat(new ArrayList<>(ToolDescriptionFingerprints.productionTools().keySet()))
+                .containsExactlyElementsOf(new TreeSet<>(ToolNames.all()));
+        for (String path : List.of("/messages/mcp.properties", "/messages/mcp_ko.properties")) {
+            assertThat(bundle(path).keySet()).as("keys of %s", path)
+                    .noneMatch(key -> key.endsWith(".descriptionSha256"))
+                    .noneMatch(ToolNames.all()::contains);
         }
     }
 
@@ -290,10 +279,10 @@ class ToolDescriptionFingerprintsTest {
         String diagnostic = ToolDescriptionFingerprints.mismatchMessage("ledger_stats", statsClass);
 
         assertThat(diagnostic).contains("ledger_stats", statsClass.getName(), "tool.ledger_stats", "param.project",
-                "param.milestone", "inspectToolDescription -Ptool=ledger_stats")
+                "param.milestone", "inspectToolDescription -Ptool=ledger_stats", "tool-description-fingerprints.properties")
                 .doesNotContain(actual);
 
-        String report = ToolDescriptionInspector.formatReviewReport("ledger_stats", ToolDescriptionFingerprints.MAIN_JAVA);
+        String report = ToolDescriptionInspector.formatReviewReport("ledger_stats");
         assertThat(report).contains("MCP Tool Description Review: ledger_stats",
                 "[English Descriptions (messages/mcp.properties)]",
                 "[Korean Descriptions (messages/mcp_ko.properties)]",
@@ -302,8 +291,7 @@ class ToolDescriptionFingerprintsTest {
                 "current : " + actual,
                 "status  : MATCH");
 
-        assertThatThrownBy(() -> ToolDescriptionInspector.formatReviewReport("no_such_tool",
-                ToolDescriptionFingerprints.MAIN_JAVA))
+        assertThatThrownBy(() -> ToolDescriptionInspector.formatReviewReport("no_such_tool"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("Unknown MCP tool: no_such_tool");
         assertThatThrownBy(() -> ToolDescriptionInspector.main(new String[0]))
@@ -444,13 +432,11 @@ class ToolDescriptionFingerprintsTest {
     // ------------------------------------------------------------------ the central processing of the served schema
 
     @Test
-    @DisplayName("the central processing of the served schema matches its recorded SHA-256 in mcp.properties, which only the English bundle declares")
+    @DisplayName("the central processing of the served schema matches its recorded SHA-256")
     void theSchemaProcessingMatchesItsRecordedSha256() throws IOException {
-        String key = DescriptionVersions.SCHEMA_PROCESSING_SHA256_KEY;
-        ResourceBundle english = bundle("/messages/mcp.properties");
-        assertThat(english.containsKey(key)).as("%s is declared", key).isTrue();
-        assertThat(bundle("/messages/mcp_ko.properties").containsKey(key)).as("%s only in English", key).isFalse();
-        String recorded = english.getString(key);
+        String key = ToolDescriptionFingerprints.SCHEMA_PROCESSING_KEY;
+        String recorded = ToolDescriptionFingerprints.recorded().getProperty(key);
+        assertThat(recorded).as("%s is recorded", key).isNotNull();
         assertThat(recorded).as("format of %s", key).matches(SHA256_HEX);
 
         String actual = ToolDescriptionFingerprints.computeSchemaProcessing(ToolDescriptionFingerprints.MAIN_JAVA,
@@ -536,9 +522,9 @@ class ToolDescriptionFingerprintsTest {
     @Test
     @DisplayName("the diagnostic of the central processing names the packages, the libraries and the key and never prints a hash")
     void theSchemaProcessingDiagnosticNeverPrintsAHash() {
-        String message = ToolDescriptionFingerprints.schemaProcessingMismatchMessage(DescriptionVersions.SCHEMA_PROCESSING_SHA256_KEY);
+        String message = ToolDescriptionFingerprints.schemaProcessingMismatchMessage(ToolDescriptionFingerprints.SCHEMA_PROCESSING_KEY);
         assertThat(message).contains("org.veridger.mcp.catalog", "org.veridger.mcp.reflection", "springAi",
-                "catalog.schemaProcessing.descriptionSha256", "inspectToolDescription", "every tool")
+                "catalog.schemaProcessing", "tool-description-fingerprints.properties", "inspectToolDescription", "every tool")
                 .doesNotContainPattern("[0-9a-f]{64}");
     }
 }

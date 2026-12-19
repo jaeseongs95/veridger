@@ -15,6 +15,8 @@ import com.fasterxml.jackson.annotation.JsonValue;
 import com.tngtech.archunit.core.domain.JavaClass;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.lang.annotation.Annotation;
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Array;
@@ -46,6 +48,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Properties;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -89,6 +92,16 @@ final class ToolDescriptionFingerprints {
 
     static final Path MAIN_JAVA = Path.of("src", "main", "java");
 
+    /**
+     * The resource that records the reviewed fingerprints: {@code <tool>=<SHA-256>} for every tool and
+     * {@value #SCHEMA_PROCESSING_KEY} for the central processing. They are not texts of the model, so they stand apart from
+     * the message bundles, and only the tests read them.
+     */
+    static final String RECORDED = "/tool-description-fingerprints.properties";
+
+    /** The key of {@link #RECORDED} that holds the fingerprint of the central processing of the served schema. */
+    static final String SCHEMA_PROCESSING_KEY = "catalog.schemaProcessing";
+
     /** The version catalog of the build, whose library versions decide how the base schema of a tool is generated. */
     static final Path VERSION_CATALOG = Path.of("..", "gradle", "libs.versions.toml");
 
@@ -108,6 +121,16 @@ final class ToolDescriptionFingerprints {
     private static final Pattern VERSION_LINE = Pattern.compile("([A-Za-z0-9_-]+)\\s*=\\s*\"([^\"]*)\"\\s*(?:#.*)?");
 
     private ToolDescriptionFingerprints() {
+    }
+
+    /** The fingerprints of {@link #RECORDED}, as they were last reviewed. */
+    static Properties recorded() throws IOException {
+        try (InputStream stream = Objects.requireNonNull(ToolDescriptionFingerprints.class.getResourceAsStream(RECORDED),
+                RECORDED)) {
+            Properties recorded = new Properties();
+            recorded.load(new InputStreamReader(stream, StandardCharsets.UTF_8));
+            return recorded;
+        }
     }
 
     /**
@@ -186,7 +209,7 @@ final class ToolDescriptionFingerprints {
                 + SCHEMA_PROCESSING_PACKAGES + " or the versions " + SCHEMA_LIBRARIES + " of gradle/libs.versions.toml) "
                 + "changed since the descriptions were last reviewed. Read the EN/KO descriptions of every tool against the "
                 + "schema it is served now (./gradlew :ledger-mcp-server:inspectToolDescription -Ptool=<name>, and the "
-                + "tools/list of a running server) before updating " + key + " in messages/mcp.properties.";
+                + "tools/list of a running server) before updating " + key + " in " + RECORDED.substring(1) + ".";
     }
 
     /** Every concrete production {@link ToolAdapter} class in {@code org.veridger.mcp.tool..}, sorted by {@code @McpTool} name. */
@@ -337,7 +360,7 @@ final class ToolDescriptionFingerprints {
                 + "reviewed. Review these keys in BOTH messages/mcp.properties and messages/mcp_ko.properties: "
                 + messageKeys(adapterClass) + ". Run './gradlew :ledger-mcp-server:inspectToolDescription -Ptool="
                 + tool + "' to inspect the current EN/KO descriptions side by side with the live I/O contract before "
-                + "updating " + tool + ".descriptionSha256.";
+                + "updating " + tool + " in " + RECORDED.substring(1) + ".";
     }
 
     /** Builds the deterministic canonical representation of the tool's signature, annotations, and recursive I/O types. */

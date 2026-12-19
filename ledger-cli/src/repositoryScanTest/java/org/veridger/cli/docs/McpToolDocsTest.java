@@ -96,8 +96,9 @@ class McpToolDocsTest {
         String text = String.join("\n", paragraphs(language));
 
         assertThat(document).doesNotContain("descriptionVersion");
-        assertThat(text).contains("`<tool>.descriptionSha256`", "`ToolAdapter`",
-                "ledger-mcp-server/src/main/resources/messages/mcp.properties", "SHA-256",
+        assertThat(document).doesNotContain("descriptionSha256");
+        assertThat(text).contains("`<tool>=", "`ToolAdapter`",
+                "ledger-mcp-server/src/test/resources/tool-description-fingerprints.properties", "SHA-256",
                 "inspectToolDescription -Ptool=<name>");
         if (language == Language.KO) {
             assertThat(text).contains("유일한 게이트", "도구마다 판본을 선언하지도 않습니다", "릴리스마다 빌드 판본만",
@@ -118,7 +119,7 @@ class McpToolDocsTest {
         String document = Repository.read(file(language));
         String text = String.join("\n", paragraphs(language));
 
-        assertThat(text).contains("`catalog.schemaProcessing.descriptionSha256`", "`SchemaDocument`", "`org.veridger.mcp.catalog`",
+        assertThat(text).contains("`catalog.schemaProcessing`", "`SchemaDocument`", "`org.veridger.mcp.catalog`",
                 "`org.veridger.mcp.reflection`", "`gradle/libs.versions.toml`");
         if (language == Language.KO) {
             assertThat(text).contains("모든 도구의 설명을 제공되는 스키마와 대조해 읽을 때까지 그 시험이 실패합니다");
