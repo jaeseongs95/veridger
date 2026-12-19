@@ -130,7 +130,7 @@ public class VerificationReadService {
 
         /** How many check items of the record have the outcome {@code outcome}. */
         public long itemsWithOutcome(String outcome) {
-            return items.stream().filter(item -> outcome.equals(item.outcome())).count();
+            return items.stream().filter(item -> Objects.equals(outcome, item.outcome())).count();
         }
     }
 
