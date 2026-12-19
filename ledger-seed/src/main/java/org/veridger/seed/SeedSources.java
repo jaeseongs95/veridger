@@ -2,10 +2,10 @@
 
 package org.veridger.seed;
 
-import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -15,8 +15,9 @@ import java.util.Objects;
 import java.util.regex.Pattern;
 
 /**
- * The text files the seed bundle is built from (in {@code ledger-cli/src/seed}), read and checked: a bad line stops the build
- * with a message that names the file and the line, so a bundle is never made from a half-valid source.
+ * The two text files of the seed (written in {@code ledger-cli/src/seed}, packed as class path resources), checked: a bad line is
+ * refused with a message that names the file and the line, so no seed is ever taken from a half-valid source. The bytes are
+ * read by {@link SeedBundle}; this class decodes them as strict UTF-8 and checks every line.
  *
  * <ul>
  * <li>{@value #CATEGORIES}: tab separated, a header line and one line per code: {@code code}, the Korean and the English name,
@@ -30,6 +31,11 @@ public final class SeedSources {
 
     public static final String CATEGORIES = "issue-categories.tsv";
     public static final String DEFAULTS_FILE = "install-defaults.properties";
+
+    /** The group of the codes of {@value #CATEGORIES}: the code list of the issue categories of the ledger. */
+    static final String CATEGORY_GROUP = "ISSUE_CATEGORY";
+    /** The state of every code of the seed. */
+    static final String ACTIVE = "ACTIVE";
 
     /** The distance between two sort orders, so that the owner can put a code between two of the seed. */
     static final int SORT_STEP = 10;
@@ -47,9 +53,10 @@ public final class SeedSources {
     private SeedSources() {
     }
 
-    /** The codes of the file, in its order. */
-    public static List<SeedCode> codes(Path file) {
-        List<String> lines = lines(file);
+    /** The codes of {@value #CATEGORIES}, given as its bytes, in its order. */
+    static List<SeedCode> codes(byte[] content) {
+        String file = CATEGORIES;
+        List<String> lines = lines(file, content);
         if (lines.isEmpty() || !HEADER.equals(lines.getFirst())) {
             throw problem(file, 1, "the first line must be the header: code, name_ko, name_en, description_ko, description_en "
                     + "separated by tabs");
@@ -83,8 +90,8 @@ public final class SeedSources {
             if (codes.stream().anyMatch(known -> Objects.equals(known.code(), cells[0]))) {
                 throw problem(file, number, "the code is there twice");
             }
-            codes.add(new SeedCode(SeedSchema.CATEGORY_GROUP, cells[0], cells[1], cells[2], cells[3], cells[4],
-                    SORT_STEP * (codes.size() + 1), SeedSchema.ACTIVE));
+            codes.add(new SeedCode(CATEGORY_GROUP, cells[0], cells[1], cells[2], cells[3], cells[4],
+                    SORT_STEP * (codes.size() + 1), ACTIVE));
         }
         if (codes.isEmpty()) {
             throw problem(file, 1, "the file has no code");
@@ -92,9 +99,10 @@ public final class SeedSources {
         return List.copyOf(codes);
     }
 
-    /** The defaults of the file, in its order. */
-    public static Map<String, String> defaults(Path file) {
-        List<String> lines = lines(file);
+    /** The defaults of {@value #DEFAULTS_FILE}, given as its bytes, in its order. */
+    static Map<String, String> defaults(byte[] content) {
+        String file = DEFAULTS_FILE;
+        List<String> lines = lines(file, content);
         Map<String, String> defaults = new LinkedHashMap<>();
         for (int index = 0; index < lines.size(); index++) {
             String line = lines.get(index);
@@ -126,15 +134,20 @@ public final class SeedSources {
         return Collections.unmodifiableMap(defaults);
     }
 
-    private static List<String> lines(Path file) {
+    /**
+     * The lines of the content as strict UTF-8: a malformed byte is refused, never replaced. A line ends at a line feed, a carriage
+     * return or both; a last line break makes no empty last line.
+     */
+    private static List<String> lines(String file, byte[] content) {
         try {
-            return Files.readAllLines(file, StandardCharsets.UTF_8);
-        } catch (IOException e) {
+            return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(content)).toString().lines().toList();
+        } catch (CharacterCodingException e) {
             throw new SeedUnavailableException("the seed source " + file + " cannot be read as UTF-8 text: " + e, e);
         }
     }
 
-    private static SeedUnavailableException problem(Path file, int line, String text) {
-        return new SeedUnavailableException(file.getFileName() + ":" + line + ": " + text);
+    private static SeedUnavailableException problem(String file, int line, String text) {
+        return new SeedUnavailableException(file + ":" + line + ": " + text);
     }
 }

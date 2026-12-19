@@ -4,7 +4,15 @@ package org.veridger.seed;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+
+import com.tngtech.archunit.core.domain.JavaCall;
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.core.domain.properties.HasName;
+import com.tngtech.archunit.core.domain.properties.HasOwner;
+import com.tngtech.archunit.lang.ArchRule;
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -47,6 +55,27 @@ class SeedArchitectureTest {
     @DisplayName("the kind of the file system and the permissions of a file are asked and made in ledger-files only")
     void fileSystemCapabilityIsProbedInFilesOnly() {
         ArchitectureRules.fileSystemCapabilityIsProbedInFilesOnly().check(MAIN);
+    }
+
+    @Test
+    @DisplayName("SET-101 the seed is read without a database and without a temporary file: no class uses JDBC, H2 or the file "
+            + "protection of ledger-files, and none makes a temporary file or folder")
+    void theSeedNeedsNoDatabaseAndNoTemporaryFile() {
+        noClasses().should().dependOnClassesThat().resideInAnyPackage("java.sql..", "javax.sql..", "org.h2..", "org.veridger.files..")
+                .check(MAIN);
+        temporaryFiles().check(MAIN);
+    }
+
+    @Test
+    @DisplayName("negative control: the rule on temporary files finds a call of Files.createTempDirectory")
+    void theTemporaryFileRuleFindsACall() {
+        assertThat(temporaryFiles().evaluate(ArchitectureRules.classesOf(TemporaryFolderMaker.class)).hasViolation()).isTrue();
+    }
+
+    private static ArchRule temporaryFiles() {
+        return noClasses().should().callMethodWhere(JavaCall.Predicates.target(HasName.Predicates.nameStartingWith("createTemp"))
+                .and(JavaCall.Predicates.target(HasOwner.Predicates.With.owner(
+                        JavaClass.Predicates.equivalentTo(Files.class).or(JavaClass.Predicates.equivalentTo(File.class))))));
     }
 
     @Test
@@ -106,6 +135,12 @@ class SeedArchitectureTest {
                 .evaluate(ArchitectureRules.classesOf(EnvironmentReader.class)).hasViolation()).isTrue();
         assertThat(MAIN.contain(SeedBundle.class)).isTrue();
         assertThat(MAIN.contain(SeedArchitectureTest.class)).isFalse();
+    }
+
+    private static final class TemporaryFolderMaker {
+        Path make() throws IOException {
+            return Files.createTempDirectory("sample");
+        }
     }
 
     private static final class EnvironmentReader {

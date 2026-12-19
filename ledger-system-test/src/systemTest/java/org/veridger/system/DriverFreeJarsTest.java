@@ -19,12 +19,11 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * DRV-013 and SET-041: the built jars of the three applications are looked into, every nested jar and every class. The MCP
- * server and the admin web carry no JDBC driver at all: no {@code META-INF/services/java.sql.Driver}, no class that implements
- * {@code java.sql.Driver}, no package of a driver. The command line tool carries exactly one, the H2 driver that reads the seed
- * bundle (the data of a first setup, moved into the DBMS of the operator; H2 is never the ledger database), nothing of another
- * DBMS, and it carries the seed bundle. The class files are read with the JDK's class file API: the interfaces of a class are
- * looked at, not its name.
+ * DRV-013 and SET-041: the built jars of the three applications are looked into, every nested jar and every class. None of them
+ * carries a JDBC driver: no {@code META-INF/services/java.sql.Driver}, no class that implements {@code java.sql.Driver}, no
+ * package of a driver. The command line tool carries the seed (the data of a first setup, moved into the DBMS of the operator) as
+ * its two text files, which it reads from its class path without a database. The class files are read with the JDK's class file
+ * API: the interfaces of a class are looked at, not its name.
  */
 class DriverFreeJarsTest {
 
@@ -32,10 +31,13 @@ class DriverFreeJarsTest {
     private static final Pattern DRIVER_PACKAGE = Pattern.compile(
             "(org/postgresql|org/h2|com/mysql|org/mariadb|oracle/jdbc|com/microsoft/sqlserver|org/sqlite|org/apache/derby|org/hsqldb|com/ibm/db2)/.*");
     private static final String SERVICE_FILE = "META-INF/services/java.sql.Driver";
-    private static final String SEED_BUNDLE = "BOOT-INF/classes/ledger-seed.mv.db";
+    /** The two text files of the seed, below SeedBundle.RESOURCE_DIRECTORY of ledger-seed. */
+    private static final List<String> SEED_FILES = List.of("BOOT-INF/classes/org/veridger/seed/issue-categories.tsv",
+            "BOOT-INF/classes/org/veridger/seed/install-defaults.properties");
 
     /** What the jars hold that a driver would be. */
-    private record Findings(List<String> serviceFiles, List<String> driverClasses, List<String> driverPackages, boolean hasSeedBundle) {
+    private record Findings(List<String> serviceFiles, List<String> driverClasses, List<String> driverPackages, List<String> seedFiles,
+            List<String> otherSeedFiles) {
     }
 
     private static Path jar(String property) {
@@ -50,12 +52,15 @@ class DriverFreeJarsTest {
         List<String> services = new ArrayList<>();
         List<String> classes = new ArrayList<>();
         List<String> packages = new ArrayList<>();
-        boolean seed = false;
+        List<String> seed = new ArrayList<>();
+        List<String> otherSeed = new ArrayList<>();
         try (JarFile jar = new JarFile(outer.toFile())) {
             for (JarEntry entry : jar.stream().toList()) {
                 String name = entry.getName();
-                if (name.equals(SEED_BUNDLE)) {
-                    seed = true;
+                if (SEED_FILES.contains(name)) {
+                    seed.add(name);
+                } else if (name.endsWith(".mv.db")) {
+                    otherSeed.add(name);
                 }
                 if (name.endsWith(".jar")) {
                     try (JarInputStream nested = new JarInputStream(new ByteArrayInputStream(jar.getInputStream(entry).readAllBytes()))) {
@@ -68,7 +73,7 @@ class DriverFreeJarsTest {
                 }
             }
         }
-        return new Findings(services, classes, packages, seed);
+        return new Findings(services, classes, packages, seed, otherSeed);
     }
 
     private static void look(String shown, String name, byte[] bytes, List<String> services, List<String> classes, List<String> packages) {
@@ -101,13 +106,14 @@ class DriverFreeJarsTest {
     }
 
     @Test
-    @DisplayName("DRV-013 (changed by SETUP, SET-041) the jar of the command line tool holds one driver, the H2 driver of the seed bundle, nothing of another DBMS, and the seed bundle itself")
-    void theCommandLineToolCarriesTheDriverOfTheSeedAndNothingElse() throws IOException {
+    @DisplayName("DRV-013 (changed by SET-041) the jar of the command line tool holds no JDBC driver, H2 included, and carries the seed as its two text files, no database file")
+    void theCommandLineToolCarriesNoDriverAndTheSeedAsText() throws IOException {
         Findings found = scan(jar("ledger.cli.jar"));
 
-        assertThat(found.hasSeedBundle()).as("the seed bundle is packed").isTrue();
-        assertThat(found.serviceFiles()).hasSize(1).allSatisfy(file -> assertThat(file).endsWith("-> org.h2.Driver"));
-        assertThat(found.driverClasses()).isNotEmpty().allSatisfy(name -> assertThat(name).contains("org/h2/"));
-        assertThat(found.driverPackages()).isNotEmpty().allSatisfy(name -> assertThat(name).contains("org/h2/"));
+        assertThat(found.seedFiles()).as("the seed files are packed").containsExactlyInAnyOrderElementsOf(SEED_FILES);
+        assertThat(found.otherSeedFiles()).as("no database file of a seed").isEmpty();
+        assertThat(found.serviceFiles()).as("service files").isEmpty();
+        assertThat(found.driverClasses()).as("driver classes").isEmpty();
+        assertThat(found.driverPackages()).as("driver packages").isEmpty();
     }
 }

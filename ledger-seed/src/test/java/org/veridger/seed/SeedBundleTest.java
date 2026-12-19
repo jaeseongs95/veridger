@@ -5,9 +5,7 @@ package org.veridger.seed;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
@@ -20,9 +18,9 @@ import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
 
 /**
- * SET-005, SET-101 and SET-102: the bundle that {@link SeedBuilder} writes from the text sources and {@link SeedBundle} reads, from a
- * file and from the class path. Both sides are the classes the build and the program use; the H2 file lives in a temporary folder of
- * the test.
+ * SET-005, SET-101 and SET-102: the seed that {@link SeedBundle} reads from its two text files, from a folder and from the class
+ * path, checked by {@link SeedSources}. The class path of a read is a class loader of the test over a temporary folder, with no
+ * parent, so it holds the two files and nothing else.
  */
 class SeedBundleTest {
 
@@ -46,23 +44,34 @@ class SeedBundleTest {
     Path directory;
 
     private Path sources(String defaults) throws IOException {
-        Path sources = Files.createDirectories(directory.resolve("sources"));
-        Files.writeString(sources.resolve(SeedSources.CATEGORIES), CATEGORIES, StandardCharsets.UTF_8);
-        Files.writeString(sources.resolve(SeedSources.DEFAULTS_FILE), defaults, StandardCharsets.UTF_8);
-        return sources;
+        return sources(directory.resolve("sources"), CATEGORIES, defaults);
+    }
+
+    private static Path sources(Path folder, String categories, String defaults) throws IOException {
+        Files.createDirectories(folder);
+        Files.writeString(folder.resolve(SeedSources.CATEGORIES), categories, StandardCharsets.UTF_8);
+        Files.writeString(folder.resolve(SeedSources.DEFAULTS_FILE), defaults, StandardCharsets.UTF_8);
+        return folder;
+    }
+
+    /** A class path root that holds the two files below {@link SeedBundle#RESOURCE_DIRECTORY}. */
+    private Path classPathRoot() throws IOException {
+        Path root = directory.resolve("classes");
+        sources(root.resolve(SeedBundle.RESOURCE_DIRECTORY), CATEGORIES, DEFAULTS);
+        return root;
+    }
+
+    private static URLClassLoader isolated(Path root) throws IOException {
+        return new URLClassLoader(new URL[] {root.toUri().toURL()}, null);
     }
 
     @Test
     @VeridgerCase(testRef = "org.veridger.seed.SeedBuilderTest.buildAndReadBack()")
-    @DisplayName("SET-005 the bundle that is built reads back as the sources say: the codes in their sort order, the defaults, the "
-            + "digest of the codes; a default that is not there is refused by name")
-    void theBuiltBundleReadsBackAsTheSourcesSay() throws IOException {
-        Path output = directory.resolve("out");
+    @DisplayName("SET-005 the seed reads as its files say: the codes in their sort order, the defaults, the digest of the codes; a "
+            + "default that is not there is refused by name")
+    void theSeedReadsAsItsFilesSay() throws IOException {
+        SeedBundle bundle = SeedBundle.ofDirectory(sources(DEFAULTS));
 
-        Path file = SeedBuilder.build(sources(DEFAULTS), output);
-        SeedBundle bundle = SeedBundle.ofFile(file);
-
-        assertThat(file).isEqualTo(output.resolve(SeedBundle.RESOURCE)).isRegularFile();
         assertThat(bundle.codes()).containsExactly(ARC, SEC);
         assertThat(bundle.installDefaults()).isEqualTo(Map.of("instance-name", "veridger", "mcp-port", "8765", "admin-port", "8865"));
         assertThat(bundle.installDefault("mcp-port")).isEqualTo("8765");
@@ -72,162 +81,106 @@ class SeedBundleTest {
     }
 
     @Test
-    @DisplayName("SET-005 a bundle is read once, on the first question, and then answers from memory")
-    void theBundleIsReadOnce() throws IOException {
-        Path file = SeedBuilder.build(sources(DEFAULTS), directory.resolve("out"));
-        SeedBundle bundle = SeedBundle.ofFile(file);
+    @DisplayName("SET-005 the defaults are given in the order of their names, as the H2 file gave them, and cannot be changed")
+    void theDefaultsAreInTheOrderOfTheirNames() throws IOException {
+        Map<String, String> defaults = SeedBundle.ofDirectory(sources(DEFAULTS)).installDefaults();
+
+        assertThat(defaults).containsExactly(Map.entry("admin-port", "8865"), Map.entry("instance-name", "veridger"),
+                Map.entry("mcp-port", "8765"));
+        assertThatThrownBy(() -> defaults.put("other", "1")).isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
+    @DisplayName("SET-005 the seed is read once, on the first question, and then answers from memory")
+    void theSeedIsReadOnce() throws IOException {
+        Path sources = sources(DEFAULTS);
+        SeedBundle bundle = SeedBundle.ofDirectory(sources);
         assertThat(bundle.codes()).hasSize(2);
 
-        Files.delete(file);
+        Files.delete(sources.resolve(SeedSources.CATEGORIES));
+        Files.delete(sources.resolve(SeedSources.DEFAULTS_FILE));
 
         assertThat(bundle.codes()).containsExactly(ARC, SEC);
         assertThat(bundle.installDefault("instance-name")).isEqualTo("veridger");
     }
 
     @Test
-    @VeridgerCase(testRef = "org.veridger.seed.SeedBuilderTest.rebuildReplaces()")
-    @DisplayName("SET-005 a second build replaces the bundle instead of extending it")
-    void aSecondBuildReplacesTheBundle() throws IOException {
-        Path sources = sources(DEFAULTS);
-        Path output = directory.resolve("out");
-        SeedBuilder.build(sources, output);
-        Files.writeString(sources.resolve(SeedSources.CATEGORIES), """
-                code\tname_ko\tname_en\tdescription_ko\tdescription_en
-                SEC\t보안\tSecurity\t보안 결함\tSecurity defect
-                """, StandardCharsets.UTF_8);
-
-        SeedBuilder.build(sources, output);
-
-        assertThat(SeedBundle.ofFile(output.resolve(SeedBundle.RESOURCE)).codes())
-                .containsExactly(new SeedCode("ISSUE_CATEGORY", "SEC", "보안", "Security", "보안 결함", "Security defect", 10, "ACTIVE"));
-    }
-
-    @Test
     @VeridgerCase(testRef = "org.veridger.seed.SeedBuilderTest.badCategoryFile(String, String, String)")
-    @DisplayName("SET-005 a bad category file stops the build with the file and the line, and the bundle of an earlier build stays "
-            + "as it was")
-    void aBadCategoryFileWritesNoBundle() throws IOException {
+    @DisplayName("SET-005 a bad category file is refused with the file and the line, on the first question")
+    void aBadCategoryFileIsRefused() throws IOException {
         Path sources = sources(DEFAULTS);
-        Path output = directory.resolve("out");
-        Path earlier = SeedBuilder.build(sources, output);
-        byte[] before = Files.readAllBytes(earlier);
         Files.writeString(sources.resolve(SeedSources.CATEGORIES), CATEGORIES + "ARC\t다시\tAgain\t둘째\tSecond\n", StandardCharsets.UTF_8);
+        SeedBundle bundle = SeedBundle.ofDirectory(sources);
 
-        assertThatThrownBy(() -> SeedBuilder.build(sources, output)).isInstanceOf(SeedUnavailableException.class)
-                .hasMessageContaining(SeedSources.CATEGORIES + ":4").hasMessageContaining("twice");
-        assertThat(earlier).hasBinaryContent(before);
-        assertThat(directory.resolve("fresh")).doesNotExist();
-        assertThatThrownBy(() -> SeedBuilder.build(sources, directory.resolve("fresh"))).isInstanceOf(SeedUnavailableException.class);
-        assertThat(directory.resolve("fresh")).doesNotExist();
+        assertThatThrownBy(bundle::codes).isInstanceOf(SeedUnavailableException.class)
+                .hasMessageStartingWith(SeedSources.CATEGORIES + ":4: ").hasMessageContaining("twice");
+        assertThatThrownBy(bundle::installDefaults).isInstanceOf(SeedUnavailableException.class);
     }
 
     @Test
     @VeridgerCase(testRef = "org.veridger.seed.SeedBuilderTest.badDefaultsFile(String, String, String)")
-    @DisplayName("SET-005 a bad defaults file stops the build with the file and the line, and no bundle is written")
-    void aBadDefaultsFileWritesNoBundle() throws IOException {
-        Path sources = sources("instance-name=demo\ninstance name=other\n");
-        Path output = directory.resolve("out");
+    @DisplayName("SET-005 a bad defaults file is refused with the file and the line, and no code is given either")
+    void aBadDefaultsFileIsRefused() throws IOException {
+        SeedBundle bundle = SeedBundle.ofDirectory(sources("instance-name=demo\ninstance name=other\n"));
 
-        assertThatThrownBy(() -> SeedBuilder.build(sources, output)).isInstanceOf(SeedUnavailableException.class)
-                .hasMessageContaining(SeedSources.DEFAULTS_FILE + ":2").hasMessageContaining("name must be");
-        assertThat(output).doesNotExist();
+        assertThatThrownBy(bundle::installDefaults).isInstanceOf(SeedUnavailableException.class)
+                .hasMessageStartingWith(SeedSources.DEFAULTS_FILE + ":2: ").hasMessageContaining("name must be");
+        assertThatThrownBy(bundle::codes).isInstanceOf(SeedUnavailableException.class);
     }
 
     @Test
     @VeridgerCase(testRef = "org.veridger.seed.SeedBuilderTest.missingFiles()")
-    @DisplayName("SET-005 a missing source file, and a bundle file that is missing, stop with a message that names the file")
+    @DisplayName("SET-005 a missing file and a missing folder stop with a message that names the file")
     void missingFilesAreNamed() throws IOException {
         Path sources = sources(DEFAULTS);
         Files.delete(sources.resolve(SeedSources.DEFAULTS_FILE));
-        Path absentBundle = directory.resolve("none").resolve(SeedBundle.RESOURCE);
+        Path absent = directory.resolve("no-sources");
 
-        assertThatThrownBy(() -> SeedBuilder.build(sources, directory.resolve("out"))).isInstanceOf(SeedUnavailableException.class)
-                .hasMessageContaining(SeedSources.DEFAULTS_FILE);
-        assertThatThrownBy(() -> SeedBundle.ofFile(absentBundle).codes()).isInstanceOf(SeedUnavailableException.class)
-                .hasMessageContaining(absentBundle.toString());
-        assertThat(absentBundle).doesNotExist();
+        assertThatThrownBy(SeedBundle.ofDirectory(sources)::codes).isInstanceOf(SeedUnavailableException.class)
+                .hasMessageContaining(SeedSources.DEFAULTS_FILE).hasMessageContaining(sources.toString());
+        assertThatThrownBy(SeedBundle.ofDirectory(absent)::codes).isInstanceOf(SeedUnavailableException.class)
+                .hasMessageContaining(SeedSources.CATEGORIES).hasMessageContaining("no-sources");
+        assertThat(absent).doesNotExist();
     }
 
     @Test
     @VeridgerCase(testRef = "org.veridger.seed.SeedBundlePackagedTest.packagedLoadsFromClassLoaderAndHandlesMissingDefault(Path)")
-    @DisplayName("SET-101 the packaged bundle is read from the class path through a private temporary folder that is removed again")
-    void thePackagedBundleIsReadFromTheClassPath() throws IOException {
-        Path output = directory.resolve("out");
-        SeedBuilder.main(new String[] {sources(DEFAULTS).toString(), output.toString()});
-        Path temporary = Files.createDirectories(directory.resolve("temporary"));
-
-        try (URLClassLoader loader = new URLClassLoader(new URL[] {output.toUri().toURL()}, null)) {
-            SeedBundle bundle = SeedBundle.packaged(loader, () -> SeedBundle.TempDirectory.create(temporary));
+    @DisplayName("SET-101 the packaged seed is read from the resources of the class path, with nothing else on it: no database "
+            + "driver and no temporary file")
+    void thePackagedSeedIsReadFromTheClassPath() throws IOException {
+        try (URLClassLoader loader = isolated(classPathRoot())) {
+            SeedBundle bundle = SeedBundle.packaged(loader);
 
             assertThat(bundle.codes()).containsExactly(ARC, SEC);
             assertThat(bundle.installDefault("admin-port")).isEqualTo("8865");
             assertThat(bundle.digest()).isEqualTo(SeedDigest.of(bundle.codes()));
-            // the program's way: the temporary folder under java.io.tmpdir
-            assertThat(SeedBundle.packaged(loader).codes()).containsExactly(ARC, SEC);
+            assertThatThrownBy(() -> Class.forName("org.h2.Driver", false, loader)).isInstanceOf(ClassNotFoundException.class);
         }
-        try (var left = Files.list(temporary)) {
-            assertThat(left).isEmpty();
-        }
+        assertThatThrownBy(() -> Class.forName("org.h2.Driver")).as("no H2 on the class path of the seed")
+                .isInstanceOf(ClassNotFoundException.class);
     }
 
     @Test
     @VeridgerCase(testRef = "org.veridger.seed.SeedBundlePackagedTest.failurePathsThrowClearExceptions(Path)")
-    @DisplayName("SET-102 a bundle that is not on the class path, a bundle file that is not there, a missing source folder and a "
-            + "wrong number of program arguments fail with a message that says so")
-    void failuresSayWhatIsMissing() {
-        assertThatThrownBy(SeedBundle.packaged()::codes).isInstanceOf(SeedUnavailableException.class)
-                .hasMessageContaining(SeedBundle.RESOURCE).hasMessageContaining("class path");
-        assertThatThrownBy(SeedBundle.ofFile(directory.resolve("absent.mv.db"))::codes).isInstanceOf(SeedUnavailableException.class)
-                .hasMessageContaining("absent.mv.db");
-        assertThatThrownBy(() -> SeedBuilder.build(directory.resolve("no-sources"), directory.resolve("out")))
-                .isInstanceOf(SeedUnavailableException.class).hasMessageContaining("no-sources");
-        assertThatThrownBy(() -> SeedBuilder.main(new String[] {"only-one"})).isInstanceOf(IllegalArgumentException.class)
-                .hasMessageStartingWith("usage: SeedBuilder");
-        assertThatThrownBy(() -> SeedBuilder.main(new String[] {"a", "b", "c"})).isInstanceOf(IllegalArgumentException.class)
-                .hasMessageStartingWith("usage: SeedBuilder");
-    }
-
-    @Test
-    @VeridgerCase(testRef = "org.veridger.seed.SeedBundlePackagedTest.seedBuilderRejectsSemicolonOutputPath(Path)")
-    @DisplayName("SET-005 an output folder whose path holds a semicolon (the option separator of an H2 URL) is refused before H2 sees it")
-    void anOutputPathWithASemicolonIsRefused() throws IOException {
-        Path sources = sources(DEFAULTS);
-        Path output = directory.resolve("out;NONEXISTENT_H2_OPT=1");
-
-        assertThatThrownBy(() -> SeedBuilder.build(sources, output)).isInstanceOf(SeedUnavailableException.class)
-                .hasMessageContaining(";").hasMessageNotContaining("Unsupported connection setting");
-        assertThat(output.resolve(SeedBundle.RESOURCE)).doesNotExist();
-    }
-
-    @Test
-    @VeridgerCase(testRef = "org.veridger.seed.SeedBundlePackagedTest.cleanupFailurePreservesPrimarySeedUnavailableException(Path)")
-    @DisplayName("SET-101 when the temporary folder cannot be removed, a read that failed keeps its own error with the removal "
-            + "attached, and a read that worked fails with the removal as the cause")
-    void aFailedRemovalOfTheTemporaryFolderIsReported() throws IOException {
-        IOException removal = new IOException("simulated removal failure");
-        Path broken = Files.createDirectories(directory.resolve("broken"));
-        ClassLoader damaged = new ClassLoader(null) {
-            @Override
-            public InputStream getResourceAsStream(String name) {
-                return SeedBundle.RESOURCE.equals(name) ? new ByteArrayInputStream("not an H2 file".getBytes(StandardCharsets.UTF_8))
-                        : null;
-            }
-        };
-
-        assertThatThrownBy(SeedBundle.packaged(damaged, () -> new SeedBundle.TempDirectory(broken, ignored -> {
-            throw removal;
-        }))::codes).isInstanceOfSatisfying(SeedUnavailableException.class, failure -> {
-            assertThat(failure).hasMessageContaining("cannot be read");
-            assertThat(failure.getSuppressed()).containsExactly(removal);
-        });
-
-        Path output = directory.resolve("out");
-        SeedBuilder.build(sources(DEFAULTS), output);
-        Path working = Files.createDirectories(directory.resolve("working"));
-        try (URLClassLoader loader = new URLClassLoader(new URL[] {output.toUri().toURL()}, null)) {
-            assertThatThrownBy(SeedBundle.packaged(loader, () -> new SeedBundle.TempDirectory(working, ignored -> {
-                throw removal;
-            }))::codes).isInstanceOf(SeedUnavailableException.class).hasCause(removal);
+    @DisplayName("SET-102 a seed that is not on the class path, one file of it that is missing and a resource that is not UTF-8 "
+            + "text fail with a message that names the resource")
+    void failuresSayWhatIsMissing() throws IOException {
+        Path empty = Files.createDirectories(directory.resolve("empty"));
+        try (URLClassLoader loader = isolated(empty)) {
+            assertThatThrownBy(SeedBundle.packaged(loader)::codes).isInstanceOf(SeedUnavailableException.class)
+                    .hasMessageContaining(SeedBundle.RESOURCE_DIRECTORY + SeedSources.CATEGORIES).hasMessageContaining("class path");
+        }
+        Path root = classPathRoot();
+        Files.delete(root.resolve(SeedBundle.RESOURCE_DIRECTORY).resolve(SeedSources.DEFAULTS_FILE));
+        try (URLClassLoader loader = isolated(root)) {
+            assertThatThrownBy(SeedBundle.packaged(loader)::installDefaults).isInstanceOf(SeedUnavailableException.class)
+                    .hasMessageContaining(SeedBundle.RESOURCE_DIRECTORY + SeedSources.DEFAULTS_FILE);
+        }
+        Files.write(root.resolve(SeedBundle.RESOURCE_DIRECTORY).resolve(SeedSources.DEFAULTS_FILE),
+                new byte[] {(byte) 0xFF, (byte) 0xFE, (byte) 0xFD});
+        try (URLClassLoader loader = isolated(root)) {
+            assertThatThrownBy(SeedBundle.packaged(loader)::installDefaults).isInstanceOf(SeedUnavailableException.class)
+                    .hasMessageContaining(SeedSources.DEFAULTS_FILE).hasMessageContaining("UTF-8");
         }
     }
 }
