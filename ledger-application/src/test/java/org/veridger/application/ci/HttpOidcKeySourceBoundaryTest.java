@@ -9,7 +9,9 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import com.sun.net.httpserver.HttpServer;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.math.BigInteger;
 import java.net.Inet6Address;
@@ -30,6 +32,7 @@ import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -513,5 +516,31 @@ class HttpOidcKeySourceBoundaryTest {
         assertThatThrownBy(() -> pinned.resolve("other.example.test")).isInstanceOf(UnknownHostException.class);
         assertThatThrownBy(() -> new HttpOidcKeySource.PinnedAddresses("idp.example.test", List.of()))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    /** A body that hands out {@code chunk} bytes per read and moves {@code clock} on by {@code step} nanoseconds each time. */
+    private static InputStream slowBody(byte[] body, int chunk, AtomicLong clock, long step) {
+        return new ByteArrayInputStream(body) {
+            @Override
+            public synchronized int read(byte[] b, int off, int len) {
+                clock.addAndGet(step);
+                return super.read(b, off, Math.min(len, chunk));
+            }
+        };
+    }
+
+    @Test
+    @DisplayName("the body is read whole while it ends before the deadline, and refused as soon as a read lands past it")
+    void theBodyIsBoundedByTheDeadline() throws Exception {
+        byte[] body = "C".repeat(40).getBytes(StandardCharsets.UTF_8);
+
+        AtomicLong fast = new AtomicLong();
+        assertThat(HttpOidcKeySource.readBounded(slowBody(body, 10, fast, 10), 1024, 1_000, fast::get)).isEqualTo(body);
+
+        AtomicLong slow = new AtomicLong();
+        assertThatThrownBy(() -> HttpOidcKeySource.readBounded(slowBody(body, 10, slow, 400), 1024, 1_000, slow::get))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("did not end within its time limit");
+        assertThat(slow.get()).isEqualTo(1_200);
     }
 }

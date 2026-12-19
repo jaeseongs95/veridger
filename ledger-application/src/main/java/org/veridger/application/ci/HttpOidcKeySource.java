@@ -31,6 +31,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.LongSupplier;
 import org.apache.hc.client5.http.DnsResolver;
 import org.apache.hc.client5.http.classic.methods.HttpGet;
 import org.apache.hc.client5.http.config.ConnectionConfig;
@@ -389,12 +390,14 @@ public class HttpOidcKeySource implements OidcKeySource {
                     .setDefaultConnectionConfig(ConnectionConfig.custom().setConnectTimeout(limit).setSocketTimeout(limit).build())
                     .build();
             RequestConfig request = RequestConfig.custom().setRedirectsEnabled(false).setResponseTimeout(limit).build();
-            long deadline = System.nanoTime() + timeout.toNanos();
             try (CloseableHttpClient client = HttpClients.custom().setConnectionManager(connections)
                     .setDefaultRequestConfig(request).disableRedirectHandling().disableAutomaticRetries()
                     .disableCookieManagement().build()) {
                 HttpGet get = new HttpGet(uri);
                 get.setHeader("Accept", "application/json");
+                // the limit is the time of the exchange with the issuer: it starts when the request goes out, after the
+                // client is built, so that building it never counts against the issuer
+                long deadline = System.nanoTime() + timeout.toNanos();
                 return client.execute(get, response -> {
                     int status = response.getCode();
                     Header cacheHeader = response.getFirstHeader("Cache-Control");
@@ -404,7 +407,7 @@ public class HttpOidcKeySource implements OidcKeySource {
                         return new OidcHttpTransport.Response(status, "", cacheControl);
                     }
                     try (InputStream in = entity.getContent()) {
-                        byte[] bytes = readBounded(in, maxBytes, deadline);
+                        byte[] bytes = readBounded(in, maxBytes, deadline, System::nanoTime);
                         String body = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(bytes)).toString();
                         return new OidcHttpTransport.Response(status, body, cacheControl);
                     }
@@ -441,8 +444,8 @@ public class HttpOidcKeySource implements OidcKeySource {
         }
     }
 
-    /** The body up to {@code maxBytes}, read before {@code deadline} (of {@link System#nanoTime()}). */
-    private static byte[] readBounded(InputStream in, int maxBytes, long deadline) throws IOException {
+    /** The body up to {@code maxBytes}, read before {@code deadline} of the nanosecond clock {@code now}. */
+    static byte[] readBounded(InputStream in, int maxBytes, long deadline, LongSupplier now) throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] buffer = new byte[4096];
         int total = 0;
@@ -452,7 +455,7 @@ public class HttpOidcKeySource implements OidcKeySource {
             if (total > maxBytes) {
                 throw new IOException("OIDC response exceeded " + maxBytes + " bytes");
             }
-            if (System.nanoTime() - deadline > 0) {
+            if (now.getAsLong() - deadline > 0) {
                 throw new IOException("OIDC response did not end within its time limit");
             }
             out.write(buffer, 0, read);
