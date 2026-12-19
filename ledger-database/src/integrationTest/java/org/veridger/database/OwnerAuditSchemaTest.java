@@ -3,13 +3,11 @@
 package org.veridger.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.sql.ResultSet;
-import java.sql.SQLException;
 import java.sql.Types;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -22,7 +20,6 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.core.NestedExceptionUtils;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.ConnectionCallback;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -111,16 +108,8 @@ class OwnerAuditSchemaTest {
     }
 
     @Test
-    @DisplayName("SCH-039: an operation outside the owner operations is refused with SQLState class 23, the owner operations (IMPORT among them) are accepted, and the counter row OWNER_AUDIT exists")
+    @DisplayName("SCH-039: the owner operations (IMPORT among them) are accepted, their list is the enum OwnerAction alone (V58), and the counter row OWNER_AUDIT exists")
     void sch039_theOperationsAreASetAndTheCounterExists() {
-        Throwable refused = catchThrowable(() -> jdbc.sql("INSERT INTO owner_audit (id, occurred_at, actor, operation, "
-                + "subject) VALUES (939002, TIMESTAMP '2026-11-05 10:00:00', 'owner', 'NOT_AN_OPERATION', 'x')")
-                .update());
-        assertThat(refused).as("the insert is refused").isNotNull();
-        Throwable cause = NestedExceptionUtils.getMostSpecificCause(refused);
-        assertThat(cause).isInstanceOf(SQLException.class);
-        assertThat(((SQLException) cause).getSQLState()).startsWith("23");
-
         jdbc.sql("INSERT INTO owner_audit (id, occurred_at, actor, operation, subject) VALUES (939003, "
                 + "TIMESTAMP '2026-11-05 10:00:00', 'owner', 'IMPORT', 'legacy')").update();
         assertThat(jdbc.sql("SELECT COUNT(*) FROM owner_audit WHERE id IN (939002, 939003)").query(Long.class).single())

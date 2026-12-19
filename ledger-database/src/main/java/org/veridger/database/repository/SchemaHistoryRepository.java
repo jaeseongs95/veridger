@@ -223,7 +223,11 @@ public class SchemaHistoryRepository {
         });
     }
 
-    /** Creates the history table in the common form of the three products (the columns, the key and the check are that form). */
+    /**
+     * Creates the history table: the columns, the key (version, attempt) and the check of {@code outcome}. Unlike the value lists
+     * of the ledger tables (V58), this check stays: the runners coordinate on this table, so a migration that altered it would
+     * deadlock two runners that migrate at the same time, and its two values are fixed by the protocol of an attempt.
+     */
     public void createTable() {
         jdbc.sql("CREATE TABLE schema_history ("
                 + "version BIGINT NOT NULL, "

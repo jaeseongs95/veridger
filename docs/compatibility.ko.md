@@ -112,7 +112,7 @@
 | 영역 | 지원 | 비고 |
 |---|---|---|
 | Java | Java 25 | jar는 Java 25용으로 컴파일됩니다(Gradle 툴체인). 빌드에는 JDK 25가, 서버 호스트와 모든 클라이언트 PC에는 Java 25 런타임이 필요합니다. |
-| 데이터베이스 | PostgreSQL 18 이상 | PostgreSQL 18 이상이 유일하게 지원·검증된 데이터베이스입니다. 전체 CI 스위트, 스키마 마이그레이션(표준 `BIGINT`·`TIMESTAMP`를 사용하는 `V1`–`V57`), 호스트 업데이터 자동 스키마 업데이트 모두 PostgreSQL 18에서 검증합니다. |
+| 데이터베이스 | PostgreSQL 18 이상 | PostgreSQL 18 이상이 유일하게 지원·검증된 데이터베이스입니다. 전체 CI 스위트, 스키마 마이그레이션(표준 `BIGINT`·`TIMESTAMP`를 사용하는 `V1`–`V58`), 호스트 업데이터 자동 스키마 업데이트 모두 PostgreSQL 18에서 검증합니다. |
 | 서버 OS | systemd가 있는 Linux, Windows(WinSW 서비스) | CI는 Ubuntu와 Windows에서 시험을 실행합니다. macOS는 서버로 지원하지 않습니다. |
 | 클라이언트 PC | Linux, macOS, Windows | 클라이언트 훅과 `ledger-cli`는 Java 25로 클라이언트 PC에서 실행합니다. 훅 설치 프로그램은 세 시스템을 다룹니다(systemd 사용자 서비스, launchd 에이전트, 예약된 작업). |
 

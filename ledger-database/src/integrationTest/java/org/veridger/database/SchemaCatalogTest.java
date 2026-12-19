@@ -200,47 +200,26 @@ class SchemaCatalogTest {
                 .satisfies(c -> assertThat(c.type()).isEqualTo(Types.VARCHAR));
     }
 
-    /** SQL that must be refused with SQLState class 23; {@code :x} names the rows seeded for the test. */
-    static Stream<String> valuesOutsideTheFixedSets() {
+    /**
+     * SQL that breaks a rule of the schema and must be refused with SQLState class 23; {@code :x} names the rows seeded for the
+     * test. The value lists of the enumerated columns are not such rules: their one source is the Java enums (V58,
+     * {@link EnumValueListSourceTest}).
+     */
+    static Stream<String> rowsThatBreakARule() {
         return Stream.of(
-                "INSERT INTO common_code (code_group, code, name_ko, name_en, sort_order, state, created_by) "
-                        + "VALUES ('RELATION_KIND', 'zz', 'a', 'a', 1, 'MAYBE', 'user:owner')",
-                "INSERT INTO common_code (code_group, code, name_ko, name_en, sort_order, state, created_by) "
-                        + "VALUES ('OTHER', 'zz', 'a', 'a', 1, 'ACTIVE', 'user:owner')",
-                // V4: the direction is GIVEN or CANONICAL, and only a relation kind can be GIVEN
-                "INSERT INTO common_code (code_group, code, name_ko, name_en, sort_order, state, direction, created_by) "
-                        + "VALUES ('RELATION_KIND', 'zz', 'a', 'a', 1, 'ACTIVE', 'MAYBE', 'user:owner')",
+                // V4: only a relation kind can be GIVEN
                 "INSERT INTO common_code (code_group, code, name_ko, name_en, sort_order, state, direction, created_by) "
                         + "VALUES ('ISSUE_SEVERITY', 'zz', 'a', 'a', 1, 'ACTIVE', 'GIVEN', 'user:owner')",
                 "INSERT INTO issue_relation (a, b, kind, created_by) VALUES (:issue, :issue, 'blocks', 'user:owner')",
-                "INSERT INTO id_counter (name, issued_no) VALUES ('OTHER', 1)",
-                "UPDATE issue SET status = 'FIXED' WHERE id = :issue",
-                "UPDATE spec SET status = 'DONE' WHERE id = :spec",
-                "UPDATE task SET state = 'DONE' WHERE id = :task",
-                "UPDATE milestone_criterion SET state = 'INVALID' WHERE id = :criterion",
-                "INSERT INTO deliverable (id, target_entity, target_id, kind, deliverable_ref, summary, check_ref, "
-                        + "check_result, recorded_by, recorded_at, origin) VALUES (900001, 'ISSUE', :issue, "
-                        + "'code_change', 'ref-1', 'sum', 'ref', 'SUCCESS', 'claude:a', "
-                        + "TIMESTAMP '2026-11-05 10:00:00', 'NATIVE')",
-                "INSERT INTO deliverable (id, target_entity, target_id, kind, deliverable_ref, summary, recorded_by, "
-                        + "recorded_at, origin) VALUES (900003, 'ISSUE', :issue, 'code_change', 'ref-2', 'sum', "
-                        + "'claude:a', TIMESTAMP '2026-11-05 10:00:00', 'OTHER')",
-                "INSERT INTO request_receipt (operation_key, operation, payload_sha256, author_id, login, "
-                        + "created_at) VALUES ('22222222-2222-2222-2222-222222222222', 'OTHER', 'aa', 'claude:a', "
-                        + "'ledger_author', TIMESTAMP '2026-11-05 10:00:00')",
-                "INSERT INTO session_grant (id, author_id, project_id, grant_scope, granted_by, granted_at, active_key) "
-                        + "VALUES (900002, 'claude:a', :project, 'ADMIN', 'user:owner', "
-                        + "TIMESTAMP '2026-11-05 10:00:00', 'k900002')",
-                "INSERT INTO owner_audit (id, occurred_at, actor, operation, subject) VALUES (900004, "
-                        + "TIMESTAMP '2026-11-05 10:00:00', 'owner', 'OTHER', 'claude:a|p')",
+                // the check of schema_history stays (the runners coordinate on that table; V58 leaves it)
                 "INSERT INTO schema_history (version, attempt, script, digest, applied_at, outcome) VALUES (99, 1, "
                         + "'V99__x.sql', '" + "a".repeat(64) + "', TIMESTAMP '2026-11-05 10:00:00', 'MAYBE')");
     }
 
-    @DisplayName("REPO-003 / SCH-035: values outside the fixed sets are refused with sql state class23")
+    @DisplayName("REPO-003 / SCH-035: a row that breaks a rule of the schema is refused with sql state class23")
     @ParameterizedTest
-    @MethodSource("valuesOutsideTheFixedSets")
-    void repo003_012_valuesOutsideTheFixedSetsAreRefusedWithSqlStateClass23(String sql) {
+    @MethodSource("rowsThatBreakARule")
+    void repo003_aRowThatBreaksARuleIsRefusedWithSqlStateClass23(String sql) {
         Seed seed = new Seed(ctx);
         Project project = seed.project();
         Issue issue = seed.issue(project, 1, "check me", LedgerTestContext.START);
@@ -538,12 +517,6 @@ class SchemaCatalogTest {
                     .param("att", "bbbbbbbb-2222-2222-2222-222222222222")
                     .param("sha", sha).param("sk", uniqueKey()).param("state", "STAGING").update());
             assertThat(sameOperation).isInstanceOf(org.springframework.dao.DuplicateKeyException.class);
-            Throwable badState = catchThrowable(() -> jdbc.sql(insert.replace("'op-1'", "'op-2'"))
-                    .param("id", "33333333-3333-3333-3333-333333333333")
-                    .param("att", "cccccccc-3333-3333-3333-333333333333").param("sha", sha).param("sk", uniqueKey())
-                    .param("state", "DELETING").update());
-            assertThat(badState).isInstanceOf(DataIntegrityViolationException.class);
-            assertThat(sqlState(badState)).startsWith("23");
         } finally {
             jdbc.sql("DELETE FROM upload_staging WHERE id = '11111111-1111-1111-1111-111111111111'").update();
         }
@@ -605,7 +578,7 @@ class SchemaCatalogTest {
     }
 
     @Test
-    @DisplayName("admin session policy defaults to 1440 minutes (1 day), rejects TTL outside 15..43200, enforces family/token constraints, and allows the 4 session audit actions and SIGN_IN_CHANGED (FUP-11)")
+    @DisplayName("admin session policy defaults to 1440 minutes (1 day), rejects TTL outside 15..43200, and allows the 4 session audit actions and SIGN_IN_CHANGED (FUP-11)")
     void adminSessionSchemaConstraintsHold() {
         assertThat(jdbc.sql("SELECT ttl_minutes FROM admin_session_policy WHERE id = 1").query(Integer.class).single())
                 .isEqualTo(1440);
@@ -615,20 +588,6 @@ class SchemaCatalogTest {
             assertThat(refused).isInstanceOf(DataIntegrityViolationException.class);
             assertThat(sqlState(refused)).startsWith("23");
         }
-        String famInsert = "INSERT INTO admin_session_family (family_id, owner_identity, principal_name, "
-                + "sign_in_method, client_family, client_hash, created_at, last_seen_at, expires_at, "
-                + "revocation_reason) VALUES (:id, 'passkey:owner', 'owner', :method, 'Chrome / Windows', "
-                + ":chash, TIMESTAMP '2026-12-02 00:00:00', TIMESTAMP '2026-12-02 00:00:00', "
-                + "TIMESTAMP '2026-12-03 00:00:00', :reason)";
-        Throwable badMethod = catchThrowable(() -> jdbc.sql(famInsert)
-                .param("id", java.util.UUID.randomUUID().toString()).param("method", "PASSWORD")
-                .param("chash", "a".repeat(64)).param("reason", null).update());
-        assertThat(sqlState(badMethod)).startsWith("23");
-        Throwable badReason = catchThrowable(() -> jdbc.sql(famInsert)
-                .param("id", java.util.UUID.randomUUID().toString()).param("method", "PASSKEY")
-                .param("chash", "a".repeat(64)).param("reason", "UNKNOWN").update());
-        assertThat(sqlState(badReason)).startsWith("23");
-
         long auditId = 920_000L;
         for (String op : List.of("SESSION_POLICY_SET", "SESSION_REVOKED", "SESSION_REVOKED_ALL",
                 "SESSION_COMPROMISE", "SIGN_IN_CHANGED")) {
@@ -639,13 +598,8 @@ class SchemaCatalogTest {
     }
 
     @Test
-    @DisplayName("OAuth 2.1 tables enforce signing-key states, client secret invariants, token family reasons, and the 6 OAuth audit actions")
+    @DisplayName("OAuth 2.1 tables enforce the client secret invariants and allow the 6 OAuth audit actions")
     void oauthServerSchemaConstraintsHold() {
-        String keyInsert = "INSERT INTO oauth_signing_key (key_id, public_key, key_state, created_at, retired_at) "
-                + "VALUES (:kid, 'MCowBQYDK2VwAyEA', :state, TIMESTAMP '2026-12-05 10:00:00', :retired)";
-        assertThat(sqlState(catchThrowable(() -> jdbc.sql(keyInsert)
-                .param("kid", uniqueKey()).param("state", "BOGUS").param("retired", null).update()))).startsWith("23");
-
         String clientInsert = "INSERT INTO oauth_client (client_id, secret_hash, client_name, redirect_uris_json, "
                 + "reg_kind, auth_method, created_at, created_by) VALUES (:cid, :secret, 'Test', '[]', :kind, :method, "
                 + "TIMESTAMP '2026-12-05 10:00:00', 'passkey:owner')";
