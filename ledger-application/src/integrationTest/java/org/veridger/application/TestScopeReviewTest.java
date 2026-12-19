@@ -3,7 +3,6 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -45,7 +44,6 @@ import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.ValidationCode;
-import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.rule.TestStanding;
@@ -63,16 +61,15 @@ class TestScopeReviewTest {
     private static final String MILESTONE = "15.1.0";
 
     private static void enable(Scenario s) {
-        s.bean(ProjectAttributeService.class).set(s.projectId(),
-                List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null, TestOwners.OWNER);
+        switchOn(s, "test_cases");
         s.ensureMilestone(MILESTONE);
         s.grant(Scenario.AUTHOR, s.projectId(), "test_sync", "test_upload", "test_scope");
         s.grant(Scenario.REVIEWER, s.projectId(), "test_review");
     }
 
-    private static String taskIn(Scenario s, String milestone) {
+    private static String taskIn(Scenario s) {
         return s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null, 0L,
-                Fields.of(s.taskFields("scoped work")), Scenario.REASON, milestone)).id();
+                Fields.of(s.taskFields("scoped work")), Scenario.REASON, MILESTONE)).id();
     }
 
     private static CaseInput tc(String key) {
@@ -112,7 +109,7 @@ class TestScopeReviewTest {
                 s.projectId(), null, MILESTONE, null, "linux", results, Scenario.REASON));
     }
 
-    private static TestScopeResult scope(Scenario s, String task, BatchOpInput.TestScope op) {
+    private static TestScopeResult scope(Scenario s, BatchOpInput.TestScope op) {
         return (TestScopeResult) s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(op))
                 .results().getFirst();
     }
@@ -152,37 +149,37 @@ class TestScopeReviewTest {
     void selectorsAndTheirLimits(Scenario s) {
         enable(s);
         sync(s, List.of(tc("a::one"), tc("a::two"), tc("b::three")));
-        String task = taskIn(s, MILESTONE);
+        String task = taskIn(s);
         String loose = s.newTask("no milestone").id();
 
-        var none = Expect.failure(() -> scope(s, loose, add(s, loose, null, "PREFIX", "a::")),
+        var none = Expect.failure(() -> scope(s, add(s, loose, null, "PREFIX", "a::")),
                 ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(none).reason()).isEqualTo(ValidationReason.TEST_SCOPE_MILESTONE);
 
-        TestScopeResult first = scope(s, task, add(s, task, null, "PREFIX", "a::"));
+        TestScopeResult first = scope(s, add(s, task, null, "PREFIX", "a::"));
         assertThat(first.selectorNo()).isEqualTo(1);
         assertThat(first.members()).isEqualTo(2);
         assertThat(first.left()).isZero();
 
         // a::two is not met yet: excluding it would let the task close without it
-        var reduced = Expect.failure(() -> scope(s, task, add(s, task, "EXCLUDE", "KEY", "a::two")),
+        var reduced = Expect.failure(() -> scope(s, add(s, task, "EXCLUDE", "KEY", "a::two")),
                 ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(reduced).reason()).isEqualTo(ValidationReason.TEST_SCOPE_REDUCED);
 
         pass(s, "a::two");
-        TestScopeResult narrowed = scope(s, task, add(s, task, "EXCLUDE", "KEY", "a::two"));
+        TestScopeResult narrowed = scope(s, add(s, task, "EXCLUDE", "KEY", "a::two"));
         assertThat(narrowed.selectorNo()).isEqualTo(2);
         assertThat(narrowed.members()).isEqualTo(1);
         assertThat(narrowed.left()).isEqualTo(1);
 
         // removing the only include would empty the scope
-        var emptied = Expect.failure(() -> scope(s, task, remove(s, task, 1)), ValidationCode.VALIDATION_FAILED);
+        var emptied = Expect.failure(() -> scope(s, remove(s, task, 1)), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(emptied).reason()).isEqualTo(ValidationReason.TEST_SCOPE_REDUCED);
-        var stray = Expect.failure(() -> scope(s, task, new BatchOpInput.TestScope(s.projectId(), "task", task, "remove",
+        var stray = Expect.failure(() -> scope(s, new BatchOpInput.TestScope(s.projectId(), "task", task, "remove",
                 null, null, null, "KEY", null, 2, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(stray).reason()).isEqualTo(ValidationReason.EXISTS_ONLY_FOR);
 
-        TestScopeResult back = scope(s, task, remove(s, task, 2));
+        TestScopeResult back = scope(s, remove(s, task, 2));
         assertThat(back.members()).isEqualTo(2);
         assertThat(s.count("SELECT COUNT(*) FROM history WHERE entity = 'TEST_SCOPE' AND entity_id = ?", task))
                 .isEqualTo(3);
@@ -198,8 +195,8 @@ class TestScopeReviewTest {
     void antiGamingProtectsOpenScopeAndUpdatesOnMetUnlink(Scenario s) {
         enable(s);
         sync(s, keys(20));
-        String task = taskIn(s, MILESTONE);
-        scope(s, task, add(s, task, null, "PREFIX", "suite::case"));
+        String task = taskIn(s);
+        scope(s, add(s, task, null, "PREFIX", "suite::case"));
 
         List<CaseInput> less = new ArrayList<>(keys(20));
         less.remove(4); // removes unmet suite::case5
@@ -212,8 +209,7 @@ class TestScopeReviewTest {
                 List.of(new ProjectAttrInput("test_gate", List.of("N"), null)), null, TestOwners.OWNER);
         var scopeReduced = Expect.failure(() -> sync(s, true, less), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(scopeReduced).reason()).isEqualTo(ValidationReason.TEST_SCOPE_REDUCED);
-        s.bean(ProjectAttributeService.class).set(s.projectId(),
-                List.of(new ProjectAttrInput("test_gate", List.of("Y"), null)), null, TestOwners.OWNER);
+        gate(s);
 
         // Passing suite::case5 lets unlinkMissing drop it and shrinks the scope to 19
         pass(s, "suite::case5");
@@ -238,8 +234,8 @@ class TestScopeReviewTest {
     void waivers(Scenario s) {
         enable(s);
         sync(s, List.of(tc("a::one"), tc("a::two"), tc("a::three")));
-        String task = taskIn(s, MILESTONE);
-        scope(s, task, add(s, task, null, "PREFIX", "a::"));
+        String task = taskIn(s);
+        scope(s, add(s, task, null, "PREFIX", "a::"));
 
         TestWaiverResult asked = waiver(s, request(s, "a::two", "FAIL"));
         assertThat(asked.state()).isEqualTo("REQUESTED");
@@ -261,7 +257,7 @@ class TestScopeReviewTest {
                 .extracting(TestReadService.GapRow::standing).containsExactly("WAIVED");
 
         // a waived case counts as met, so the scope may let it go
-        assertThat(scope(s, task, add(s, task, "EXCLUDE", "KEY", "a::two")).members()).isEqualTo(2);
+        assertThat(scope(s, add(s, task, "EXCLUDE", "KEY", "a::two")).members()).isEqualTo(2);
 
         TestWaiverResult other = waiver(s, request(s, "a::three", "NOT_RUN"));
         Expect.fails(() -> waiver(s, new BatchOpInput.TestWaiver(s.projectId(), "withdraw", null, null, null, null, null,
@@ -343,10 +339,7 @@ class TestScopeReviewTest {
         assertThat(view(s, "catalog", null).tally().met()).isEqualTo(8);
 
         // Disabling unmet suite::case10 is refused even with no open scope
-        List<CaseInput> offList = new ArrayList<>(keys(9));
-        offList.add(off("suite::case10"));
-        var blockedOff = Expect.failure(() -> sync(s, offList), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(blockedOff).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
+        turningOffCase10IsRefused(s);
         assertThat(view(s, "catalog", null).tally().members()).isEqualTo(10);
 
         // Unlinking unmet suite::case9 is refused too
@@ -377,8 +370,8 @@ class TestScopeReviewTest {
     void renamingOrDisablingActiveFailingCaseIsBlocked(Scenario s) {
         enable(s);
         sync(s, keys(10));
-        String task = taskIn(s, MILESTONE);
-        scope(s, task, add(s, task, null, "PREFIX", "suite::case"));
+        String task = taskIn(s);
+        scope(s, add(s, task, null, "PREFIX", "suite::case"));
         passAndFail(s, IntStream.rangeClosed(1, 9).mapToObj(i -> "suite::case" + i).toList(),
                 List.of("suite::case10"));
         assertThat(view(s, "catalog", null).tally().unmet()).isEqualTo(1);
@@ -392,10 +385,7 @@ class TestScopeReviewTest {
         assertThat(view(s, "catalog", null).tally().unmet()).isEqualTo(1);
 
         // Direct disable of failing case is refused with TEST_CASE_UNMET_PROTECTED
-        List<CaseInput> directOff = new ArrayList<>(keys(9));
-        directOff.add(off("suite::case10"));
-        var blockedOff = Expect.failure(() -> sync(s, directOff), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(blockedOff).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
+        List<CaseInput> directOff = turningOffCase10IsRefused(s);
 
         // Once suite::case10 passes, disabling it succeeds cleanly (scope retains the 9 remaining cases)
         pass(s, "suite::case10");
@@ -406,39 +396,79 @@ class TestScopeReviewTest {
     }
 
     @Test
-    @DisplayName("Many-to-one renames sharing the same target key are rejected with VALIDATION_FAILED (LISTED_TWICE) before database write")
-    void duplicateRenameTargetIsRejectedWithValidationFailed(Scenario s) {
+    @DisplayName("Renames fold the runs of a parameterized test: several unmet old cases renamed to one new case hand their unmet standing to it")
+    void severalOldCasesRenamedToOneNewCaseCarryTheirUnmetStandingToIt(Scenario s) {
         enable(s);
+        gate(s);
         sync(s, keys(10));
+        passAndFail(s, IntStream.rangeClosed(1, 8).mapToObj(i -> "suite::case" + i).toList(),
+                List.of("suite::case9", "suite::case10"));
 
-        List<CaseInput> mergedManifest = new ArrayList<>(keys(8));
-        mergedManifest.add(tc("suite::merged"));
-        assertThatThrownBy(() -> sync(s, false, mergedManifest,
+        List<CaseInput> folded = new ArrayList<>(keys(8));
+        folded.add(tc("suite::merged"));
+        TestSyncResult result = sync(s, false, folded,
                 new RenameInput("suite::case9", "suite::merged"),
-                new RenameInput("suite::case10", "suite::merged")))
-                .isInstanceOfSatisfying(ValidationException.class, e -> {
-                    assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED);
-                    assertThat(e.issues().getFirst().path()).isEqualTo("renames[1].to");
-                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.LISTED_TWICE);
-                });
+                new RenameInput("suite::case10", "suite::merged"));
 
-        // Milestone linked count remains unchanged at 10 cases
-        assertThat(view(s, "catalog", null).tally().members()).isEqualTo(10);
+        assertThat(result.renamed()).isEqualTo(2);
+        assertThat(view(s, "catalog", null).tally().members()).isEqualTo(9);
+        assertThat(view(s, "gaps", null).gaps()).extracting(TestReadService.GapRow::testRef)
+                .containsExactly("suite::merged");
+    }
+
+    @Test
+    @DisplayName("A rename onto a case the milestone already holds unmet keeps the gate closed and is accepted; a rename onto a passing case is refused")
+    void aRenameOntoAnUnmetCaseOfTheMilestoneIsAcceptedAndOntoAPassingCaseRefused(Scenario s) {
+        enable(s);
+        gate(s);
+        sync(s, keys(3));
+        passAndFail(s, List.of("suite::case1"), List.of("suite::case2"));
+
+        // suite::case3 is linked and has not run: the failing suite::case2 renamed onto it leaves one unmet case
+        TestSyncResult onto = sync(s, false, List.of(tc("suite::case1"), tc("suite::case3")),
+                new RenameInput("suite::case2", "suite::case3"));
+        assertThat(onto.renamed()).isEqualTo(1);
+        assertThat(view(s, "gaps", null).gaps()).extracting(TestReadService.GapRow::testRef)
+                .containsExactly("suite::case3");
+
+        // the unmet suite::case3 renamed onto the passing suite::case1 would close the gate: refused
+        var laundered = Expect.failure(() -> sync(s, false, List.of(tc("suite::case1")),
+                new RenameInput("suite::case3", "suite::case1")), ValidationCode.VALIDATION_FAILED);
+        assertThat(Expect.firstIssue(laundered).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
+        assertThat(view(s, "gaps", null).gaps()).extracting(TestReadService.GapRow::testRef)
+                .containsExactly("suite::case3");
+    }
+
+    private static void gate(Scenario s) {
+        switchOn(s, "test_gate");
+    }
+
+    private static void switchOn(Scenario s, String attribute) {
+        s.bean(ProjectAttributeService.class).set(s.projectId(),
+                List.of(new ProjectAttrInput(attribute, List.of("Y"), null)), null, TestOwners.OWNER);
+    }
+
+    /** Syncs suite::case1..9 with the unmet suite::case10 turned off, expects the refusal, and returns that manifest. */
+    private static List<CaseInput> turningOffCase10IsRefused(Scenario s) {
+        List<CaseInput> case10Off = new ArrayList<>(keys(9));
+        case10Off.add(off("suite::case10"));
+        var refused = Expect.failure(() -> sync(s, case10Off), ValidationCode.VALIDATION_FAILED);
+        assertThat(Expect.firstIssue(refused).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
+        return case10Off;
     }
 
     @Test
     @DisplayName("After reviewer return, pre-return PASS results do not satisfy Anti-Gaming on EXCLUDE, tag mutation, or unlink")
     void afterReturnPreReturnPassDoesNotSatisfyAntiGaming(Scenario s) {
         enable(s);
-        s.bean(ProjectAttributeService.class).set(s.projectId(),
-                List.of(new ProjectAttrInput("test_gate", List.of("Y"), null)), null, TestOwners.OWNER);
+        gate(s);
         sync(s, List.of(
                 new CaseInput("UNIT", "a::one", "a::one", "Verify one", null, null, null, null, "junit", null,
                         List.of("core"), null),
                 new CaseInput("UNIT", "a::two", "a::two", "Verify two", null, null, null, null, "junit", null,
                         List.of("core"), null)));
-        String task = taskIn(s, MILESTONE);
-        scope(s, task, add(s, task, null, "TAG", "core"));
+        String task = taskIn(s);
+        scope(s, add(s, task, null, "TAG", "core"));
         pass(s, "a::one", "a::two");
 
         TransitionService transitions = s.bean(TransitionService.class);
@@ -454,7 +484,7 @@ class TestScopeReviewTest {
         assertThat(returned.to()).isEqualTo("ACTIVE");
 
         // 1) test_scope EXCLUDE of a::two must be refused (TEST_SCOPE_REDUCED)
-        var excludeBlocked = Expect.failure(() -> scope(s, task, add(s, task, "EXCLUDE", "KEY", "a::two")),
+        var excludeBlocked = Expect.failure(() -> scope(s, add(s, task, "EXCLUDE", "KEY", "a::two")),
                 ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(excludeBlocked).reason()).isEqualTo(ValidationReason.TEST_SCOPE_REDUCED);
 
@@ -479,7 +509,7 @@ class TestScopeReviewTest {
         // Once a::two passes AFTER the return, excluding it is allowed again
         s.ctx().clock().set(s.ctx().clock().instant().plusSeconds(60));
         pass(s, "a::two");
-        TestScopeResult allowed = scope(s, task, add(s, task, "EXCLUDE", "KEY", "a::two"));
+        TestScopeResult allowed = scope(s, add(s, task, "EXCLUDE", "KEY", "a::two"));
         assertThat(allowed.members()).isEqualTo(1);
     }
 
@@ -487,11 +517,10 @@ class TestScopeReviewTest {
     @DisplayName("COMPLETED task test scope remains protected against narrowing before reviewer decision")
     void completedOwnerScopeRemainsProtectedAgainstNarrowing(Scenario s) {
         enable(s);
-        s.bean(ProjectAttributeService.class).set(s.projectId(),
-                List.of(new ProjectAttrInput("test_gate", List.of("Y"), null)), null, TestOwners.OWNER);
+        gate(s);
         sync(s, List.of(tc("c::one"), tc("c::two")));
-        String task = taskIn(s, MILESTONE);
-        scope(s, task, add(s, task, null, "PREFIX", "c::"));
+        String task = taskIn(s);
+        scope(s, add(s, task, null, "PREFIX", "c::"));
         passAndFail(s, List.of("c::one"), List.of("c::two"));
 
         // Complete the task with a test waiver while c::two is FAIL
@@ -502,7 +531,7 @@ class TestScopeReviewTest {
         assertThat(completed.to()).isEqualTo("COMPLETED");
 
         // While COMPLETED (unverified), excluding failing c::two must STILL be refused
-        var blocked = Expect.failure(() -> scope(s, task, add(s, task, "EXCLUDE", "KEY", "c::two")),
+        var blocked = Expect.failure(() -> scope(s, add(s, task, "EXCLUDE", "KEY", "c::two")),
                 ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(blocked).reason()).isEqualTo(ValidationReason.TEST_SCOPE_REDUCED);
 
@@ -511,7 +540,7 @@ class TestScopeReviewTest {
                 new TransitionCommand(Scenario.uuid(), "task", task, completed.version(), "VERIFIED", Scenario.REASON,
                         Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.REVIEWER), null, null));
         assertThat(verified.to()).isEqualTo("VERIFIED");
-        TestScopeResult afterVerify = scope(s, task, add(s, task, "EXCLUDE", "KEY", "c::two"));
+        TestScopeResult afterVerify = scope(s, add(s, task, "EXCLUDE", "KEY", "c::two"));
         assertThat(afterVerify.members()).isEqualTo(1);
     }
 }

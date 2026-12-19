@@ -300,7 +300,10 @@ class CiAuthAndGateIntegrationTest {
         assertThat(run.ciRef()).isEqualTo("main");
         assertThat(run.ciCommit()).isEqualTo("cafebabe5678");
 
-        // CI caller cannot abuse renames to drop an unmet case onto an already-linked passing case or a disabled target
+        // CI caller cannot abuse renames to drop an unmet case onto an already-linked passing case or a disabled target.
+        // The CI pass of oidc::case1 counts toward the gate only with test_ci_gate=Y; without it the case is unmet too,
+        // and a rename onto an unmet case keeps the milestone unmet.
+        attrs.set(s.projectId(), List.of(new ProjectAttrInput("test_ci_gate", List.of("Y"), null)), null, TestOwners.OWNER);
         testSync.syncAsCi(oidcCaller, new TestSyncCommand(UUID.randomUUID().toString(), s.projectId(), ms1, null,
                 null, null, false,
                 List.of(new CaseInput("UNIT", "oidc::case2", "oidc case 2", "Verify CI rename guard", null, null, null,

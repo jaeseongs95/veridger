@@ -533,7 +533,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
                 && (!toUnlink.isEmpty() || !newlyDisabled.isEmpty() || hasSelectorChangeInM)) {
             Map<String, TestStanding> curStandings = standings.of(project, m.id());
             if (isTarget) {
-                requireNoUnmetLoss(sync, m, gateOn, beforeLinks, toUnlink, newlyDisabled, curStandings);
+                requireNoUnmetLoss(sync, m, gateOn, toUnlink, newlyDisabled, curStandings);
             }
             List<TestCaseRepository.Case> afterEnabled = simulateEnabledAfter(project, m.id(), isTarget,
                     beforeLinks, diff.syncedExistingByCaseId(), diff.pendingUpdatesById(), sync.catalog(),
@@ -552,8 +552,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
 
     /** Refuses disabling or unlinking (renaming included) a case of a target milestone whose standing is unmet. */
     private static void requireNoUnmetLoss(Sync sync, TestMilestones.Milestone m, boolean gateOn,
-            Map<String, TestCaseRepository.MilestoneLink> beforeLinks, List<String> toUnlink,
-            List<String> newlyDisabled, Map<String, TestStanding> curStandings) {
+            List<String> toUnlink, List<String> newlyDisabled, Map<String, TestStanding> curStandings) {
         if (gateOn) {
             for (String cid : newlyDisabled) {
                 if (!curStandings.getOrDefault(cid, TestStanding.NOT_RUN).satisfied()) {
@@ -565,8 +564,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         for (String cid : toUnlink) {
             String toHash = sync.renamedFromToHash().get(cid);
             if (toHash != null) {
-                boolean safeRename = isSafeRenameTarget(toHash, sync.byHash(), sync.catalog(), beforeLinks,
-                        curStandings);
+                boolean safeRename = isSafeRenameTarget(toHash, sync.byHash(), sync.catalog(), curStandings);
                 if (sync.ctx().ci() != null && !safeRename) {
                     throw ValidationException.invalid("renames",
                             ValidationReason.TEST_CASE_UNMET_PROTECTED, cid, m.name());
@@ -743,19 +741,21 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         return historyId;
     }
 
+    /**
+     * Whether the case a rename names takes over what the renamed case still owes the milestone: the target is in the
+     * manifest and active, and it has not met the milestone, so the milestone stays unmet until the target passes. A target
+     * that the milestone already holds unmet is such a case too; one that has passed or is waived would turn the unmet
+     * renamed case into a met one.
+     */
     private static boolean isSafeRenameTarget(String toHash, Map<String, ManifestCase> byHash,
-            Map<String, TestCaseRepository.Case> catalog, Map<String, TestCaseRepository.MilestoneLink> beforeLinks,
-            Map<String, TestStanding> curStandings) {
+            Map<String, TestCaseRepository.Case> catalog, Map<String, TestStanding> curStandings) {
         ManifestCase targetIncoming = byHash.get(toHash);
         if (targetIncoming == null || targetIncoming.disabled()) {
             return false;
         }
         TestCaseRepository.Case targetExisting = catalog.get(toHash);
-        if (targetExisting == null) {
-            return true;
-        }
-        return !beforeLinks.containsKey(targetExisting.id())
-                && !curStandings.getOrDefault(targetExisting.id(), TestStanding.NOT_RUN).satisfied();
+        return targetExisting == null
+                || !curStandings.getOrDefault(targetExisting.id(), TestStanding.NOT_RUN).satisfied();
     }
 
     private List<TestCaseRepository.Case> simulateEnabledAfter(String project, String milestoneId, boolean isTarget,
@@ -910,8 +910,9 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         Set<String> refs = new HashSet<>();
         cases.forEach(m -> refs.add(m.testRef().value()));
         List<Rename> out = new ArrayList<>(input.size());
+        // Several old keys may name one new key: the runs of a parameterized test folded into one case. Each old case keeps
+        // one alias (the key of test_case_alias is the old case), so only a repeated old key is refused.
         Set<String> from = new HashSet<>();
-        Set<String> to = new HashSet<>();
         for (int i = 0; i < input.size(); i++) {
             TestSyncCommand.RenameInput r = input.get(i);
             String path = "renames[" + i + "]";
@@ -931,9 +932,6 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
             }
             if (!from.add(old.value())) {
                 throw ValidationException.invalid(path + ".from", ValidationReason.LISTED_TWICE, old.value());
-            }
-            if (!to.add(now.value())) {
-                throw ValidationException.invalid(path + ".to", ValidationReason.LISTED_TWICE, now.value());
             }
             out.add(new Rename(old, now));
         }
