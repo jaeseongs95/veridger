@@ -21,6 +21,7 @@ import java.util.regex.Pattern;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -28,6 +29,7 @@ import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.DirectoryLinks;
 import org.veridger.testing.HostShells;
 import org.veridger.testing.InstallerSandbox;
+import org.veridger.testing.ShellBatch;
 
 /**
  * / the install and update scripts pin the version of the release they belong to, verify the SSH signature
@@ -37,11 +39,22 @@ import org.veridger.testing.InstallerSandbox;
  * no such way: it runs a copy of a script whose pinned key line is the key of the test, or it runs the function of the script
  * on its own. None of the tests runs a script with the profile of the user: every run has a HOME of its own, and the
  * programs that would write into it (python3) are shell functions of the copy.
+ *
+ * <p>The PowerShell parts run in one Windows PowerShell of the class ({@link ShellBatch}), and the two key pairs are
+ * made once for the class: the tests read the keys and never change them.
  */
 class ReleaseSignatureScriptsTest {
 
     private static final String PINNED_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKpQs7Sib1tZF0cO9jINTPO3bWnHDCak/LqT6kH97Qr"
             + " veridger-release-signing";
+
+    @TempDir
+    static Path classTmp;
+
+    @RegisterExtension
+    static final ShellBatch POWER_SHELL = ShellBatch.powerShell();
+
+    private static Keys classKeys;
     private static final String FINGERPRINT = "SHA256:90aUgyIDSjyLTOGzmcjGSPbJy+mh0GEVw5nc4eY3Vkk";
     private static final String NAMESPACE = "veridger-release";
     private static final String GITHUB = "https://github.com/jaeseongs95/veridger/releases/";
@@ -222,7 +235,7 @@ class ReleaseSignatureScriptsTest {
     @DisplayName("REL-04 verify_release_signature of each shell script accepts the signature of the pinned key and refuses no signature, an empty or forged one, the key or namespace of another, a changed manifest, a PATH with a ssh-keygen that says yes, and a host without ssh-keygen; the root scripts take ssh-keygen from /usr/bin or /bin only")
     void rel04_shellFunctionMatrix(String script, @TempDir Path tmp) throws Exception {
         Tools tools = Tools.require();
-        Keys keys = Keys.make(tools, tmp);
+        Keys keys = Keys.ofClass(tools);
         Path sums = tmp.resolve("SHA256SUMS");
         Files.writeString(sums, "1111111111111111111111111111111111111111111111111111111111111111  ledger-cli.jar\n");
         Path good = tools.sign(keys.a, NAMESPACE, sums, tmp.resolve("good.sig"));
@@ -483,7 +496,7 @@ class ReleaseSignatureScriptsTest {
     @DisplayName("REL-05 install.sh downloads the signature first and installs nothing when it is missing, forged, of another key or namespace, of another release, names none, or when SHA256SUMS changed; a signed release goes on to the hash check, which refuses a changed jar")
     void rel05_installShAgainstAFakeRelease(@TempDir Path tmp) throws Exception {
         Tools tools = Tools.require();
-        Keys keys = Keys.make(tools, tmp);
+        Keys keys = Keys.ofClass(tools);
         Path script = copyWithKey("deploy/install.sh", tmp.resolve("install.sh"), keys.aPublic);
         Path release = tmp.resolve("release");
         prepare(tools, keys, release, Sig.GOOD);
@@ -531,7 +544,7 @@ class ReleaseSignatureScriptsTest {
     @DisplayName("REL-13 the version that install.sh asks for is on the URL, and the signed SHA256SUMS has to name it: the default is the release of the script, --version=vX asks for vX, --version=latest takes the latest download URL and any named release; a release that names another version or none is refused")
     void rel13_requestedVersionAndTheNamedRelease(@TempDir Path tmp) throws Exception {
         Tools tools = Tools.require();
-        Keys keys = Keys.make(tools, tmp);
+        Keys keys = Keys.ofClass(tools);
         Path script = copyWithKey("deploy/install.sh", tmp.resolve("install.sh"), keys.aPublic);
 
         Path byDefault = tmp.resolve("default");
@@ -579,7 +592,7 @@ class ReleaseSignatureScriptsTest {
     @DisplayName("REL-06 install-hook.sh from a release installs only a signed release of the version it asked for, and from --jars verifies SHA256SUMS, its signature and its release when they are there, and takes jars of your own as before")
     void rel06_installHookShDownloadAndLocalJars(@TempDir Path tmp) throws Exception {
         Tools tools = Tools.require();
-        Keys keys = Keys.make(tools, tmp);
+        Keys keys = Keys.ofClass(tools);
         Path script = copyWithKey("deploy/install-hook.sh", tmp.resolve("install-hook.sh"), keys.aPublic);
 
         // a signed release is installed under the version of the script
@@ -702,7 +715,7 @@ class ReleaseSignatureScriptsTest {
         Assumptions.assumeTrue(HostShells.hasPosixShell(), "the updater uses O_NOFOLLOW directory operations of a POSIX host");
         Assumptions.assumeTrue(onPath("python3") != null, "the updater needs python3 for those operations");
         Tools tools = Tools.require();
-        Keys keys = Keys.make(tools, tmp);
+        Keys keys = Keys.ofClass(tools);
         // the copy: a root of its own instead of /opt, /etc and /var/tmp, no flock, a curl that serves the fake release
         String copy = withSeam(Repository.read("deploy/veridger-updater.sh"), keys.aPublic, false)
                 .replace("\nLIB=/opt/$NAME\n", "\nLIB=$TESTROOT/opt/$NAME\n").replace("\nETC=/etc/$NAME\n", "\nETC=$TESTROOT/etc/$NAME\n")
@@ -761,7 +774,7 @@ class ReleaseSignatureScriptsTest {
     void rel07_powerShellFunctionMatrix(String script, @TempDir Path tmp) throws Exception {
         Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs Windows PowerShell and the OpenSSH client of Windows");
         Tools tools = Tools.requireKeygen();
-        Keys keys = Keys.make(tools, tmp);
+        Keys keys = Keys.ofClass(tools);
         Path sums = tmp.resolve("SHA256SUMS");
         Files.writeString(sums, "1111111111111111111111111111111111111111111111111111111111111111  ledger-cli.jar\n");
         Path good = tools.sign(keys.a, NAMESPACE, sums, tmp.resolve("good.sig"));
@@ -882,44 +895,61 @@ class ReleaseSignatureScriptsTest {
     void rel08_installHookCmdLocalJars(@TempDir Path tmp) throws Exception {
         Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs cmd.exe, Windows PowerShell and the OpenSSH client of Windows");
         Tools tools = Tools.requireKeygen();
-        Keys keys = Keys.make(tools, tmp);
+        Keys keys = Keys.ofClass(tools);
         Path script = cmdCopyWithKey("deploy/install-hook.cmd", tmp.resolve("install-hook.cmd"), keys.aPublic, "");
         Path fakeJava = Files.writeString(tmp.resolve("fake-java.cmd"), "@echo off\r\necho " + ATTESTATION + "\r\n",
                 StandardCharsets.US_ASCII);
 
-        for (Sig state : List.of(Sig.GOOD, Sig.MISSING, Sig.FORGED, Sig.OTHER_KEY, Sig.GOOD_BUT_CHANGED_JAR, Sig.NO_RELEASE_LINE)) {
+        // the one run through cmd.exe: the options of the command line, the hand-over to PowerShell and the installation
+        Path goodDir = tmp.resolve("jars-" + Sig.GOOD);
+        prepare(tools, keys, goodDir, Sig.GOOD);
+        Path goodHome = Files.createDirectories(tmp.resolve("home-" + Sig.GOOD));
+        Path goodLocal = Files.createDirectories(tmp.resolve("local-" + Sig.GOOD));
+        InstallerSandbox goodSandbox = InstallerSandbox.in(tmp.resolve("sandbox-" + Sig.GOOD));
+        Path runner = Files.writeString(tmp.resolve("run-" + Sig.GOOD + ".cmd"), "@echo off\r\nchcp 65001>nul\r\ncall \""
+                + goodSandbox.hookInstaller(script)
+                + "\" --hosts=claude --jars=\"" + goodDir + "\" --java=\"" + fakeJava + "\"\r\n", StandardCharsets.UTF_8);
+        ProcessBuilder builder = new ProcessBuilder("cmd.exe", "/d", "/c", runner.toString()).redirectErrorStream(true);
+        ChildEnvironment.put(builder.environment(), "USERPROFILE", goodHome.toString());
+        ChildEnvironment.put(builder.environment(), "HOME", goodHome.toString());
+        ChildEnvironment.put(builder.environment(), "LOCALAPPDATA", goodLocal.toString());
+        // Windows PowerShell started from PowerShell 7 would take its module path
+        ChildEnvironment.remove(builder.environment(), "PSModulePath");
+        goodSandbox.apply(builder);
+        Process process = builder.start();
+        String goodOut;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
+            goodOut = processReader.lines().collect(java.util.stream.Collectors.joining("\n"));
+        }
+        assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(goodOut).isTrue();
+        assertThat(process.exitValue()).as(goodOut).isZero();
+        assertThat(goodLocal.resolve("Programs/veridger-hook/local/ledger-client-hook.jar")).isRegularFile();
+        assertThat(goodSandbox.calls()).as("the task was registered with the schtasks of the test, not with the real one")
+                .hasSize(1).first().asString().startsWith("/Create /TN \"Veridger Hook Resident\" /XML ");
+
+        // the refusals are decided by the PowerShell part, which gets what the batch part gives it for these options
+        for (Sig state : List.of(Sig.MISSING, Sig.FORGED, Sig.OTHER_KEY, Sig.GOOD_BUT_CHANGED_JAR, Sig.NO_RELEASE_LINE)) {
             Path dir = tmp.resolve("jars-" + state);
             prepare(tools, keys, dir, state);
             Path home = Files.createDirectories(tmp.resolve("home-" + state));
             Path local = Files.createDirectories(tmp.resolve("local-" + state));
             InstallerSandbox sandbox = InstallerSandbox.in(tmp.resolve("sandbox-" + state));
-            Path runner = Files.writeString(tmp.resolve("run-" + state + ".cmd"), "@echo off\r\nchcp 65001>nul\r\ncall \""
-                    + sandbox.hookInstaller(script)
-                    + "\" --hosts=claude --jars=\"" + dir + "\" --java=\"" + fakeJava + "\"\r\n", StandardCharsets.UTF_8);
-            ProcessBuilder builder = new ProcessBuilder("cmd.exe", "/d", "/c", runner.toString()).redirectErrorStream(true);
-            ChildEnvironment.put(builder.environment(), "USERPROFILE", home.toString());
-            ChildEnvironment.put(builder.environment(), "HOME", home.toString());
-            ChildEnvironment.put(builder.environment(), "LOCALAPPDATA", local.toString());
-            // Windows PowerShell started from PowerShell 7 would take its module path
-            ChildEnvironment.remove(builder.environment(), "PSModulePath");
-            sandbox.apply(builder);
-            Process process = builder.start();
-            String out;
-            try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
-                out = processReader.lines().collect(java.util.stream.Collectors.joining("\n"));
-            }
-            assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(out).isTrue();
-            if (state == Sig.GOOD) {
-                assertThat(process.exitValue()).as(out).isZero();
-                assertThat(local.resolve("Programs/veridger-hook/local/ledger-client-hook.jar")).isRegularFile();
-                assertThat(sandbox.calls()).as("the task was registered with the schtasks of the test, not with the real one")
-                        .hasSize(1).first().asString().startsWith("/Create /TN \"Veridger Hook Resident\" /XML ");
-                continue;
+            Path installer = sandbox.hookInstaller(script);
+            Map<String, String> environment = new java.util.HashMap<>(sandbox.variables(System.getenv("PATH")));
+            environment.putAll(Map.of("VH_SELF", installer.toString(), "VH_VER", tag(), "VH_JARS", dir.toString(),
+                    "VH_HOSTS", "claude", "VH_JAVA", fakeJava.toString(), "VH_AUTOSTART", "1", "USERPROFILE", home.toString(),
+                    "HOME", home.toString(), "LOCALAPPDATA", local.toString()));
+            Path ps1 = extractPart(installer, "#__VERIDGER_HOOK_PS__", "");
+            ShellBatch.Result run;
+            try {
+                run = POWER_SHELL.run(ps1, environment, List.of());
+            } finally {
+                Files.deleteIfExists(ps1);
             }
             assertThat(sandbox.calls()).as("a refused directory reaches no schtasks: " + state).isEmpty();
-            assertThat(process.exitValue()).as(state + ": " + out).isNotZero();
+            assertThat(run.exitCode()).as(state + ": " + run.output()).isNotZero();
             assertThat(local.resolve("Programs")).as("nothing is installed: " + state).doesNotExist();
-            assertThat(out).as(state.toString()).containsAnyOf("is not signed", "is not valid for the Veridger release key",
+            assertThat(run.output()).as(state.toString()).containsAnyOf("is not signed", "is not valid for the Veridger release key",
                     "SHA-256 mismatch for ledger-client-hook.jar", "does not name its release");
         }
     }
@@ -929,7 +959,7 @@ class ReleaseSignatureScriptsTest {
     void rel09_installCmdRefusesUnsignedDirectory(@TempDir Path tmp) throws Exception {
         Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs cmd.exe, Windows PowerShell and the OpenSSH client of Windows");
         Tools tools = Tools.requireKeygen();
-        Keys keys = Keys.make(tools, tmp);
+        Keys keys = Keys.ofClass(tools);
         Path script = Path.of(System.getProperty("ledger.docs.root")).resolve("deploy/install.cmd");
         InstallerSandbox sandbox = InstallerSandbox.in(tmp);
         for (Sig state : List.of(Sig.MISSING, Sig.OTHER_KEY)) {
@@ -957,7 +987,7 @@ class ReleaseSignatureScriptsTest {
     void rel15_installCmdDownloadPath(@TempDir Path tmp) throws Exception {
         Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs cmd.exe, Windows PowerShell and the OpenSSH client of Windows");
         Tools tools = Tools.requireKeygen();
-        Keys keys = Keys.make(tools, tmp);
+        Keys keys = Keys.ofClass(tools);
         // the copy: the download function reads the directory FAKE_RELEASE and records the URLs
         String override = """
                 function Invoke-HttpsDownload($url, $dest) {\r
@@ -982,13 +1012,14 @@ class ReleaseSignatureScriptsTest {
         for (Case each : cases) {
             Path release = tmp.resolve("release-" + each.sig() + "-" + each.updater());
             prepare(tools, keys, release, each.sig(), tag(), each.updater(), "veridger-updater.cmd");
-            String out = installCmdDownload(script, release, tmp);
+            String out = installPsDownload(script, release, tmp);
             assertThat(out).as(each.sig().toString()).contains(each.refusal()).doesNotContain("verification passed");
             assertThat(requests(release)).as(each.sig().toString()).startsWith("SHA256SUMS", "SHA256SUMS.sig");
             if (each.updater() == Updater.NONE) {
                 assertThat(requests(release)).as(each.sig() + ": no jar is asked for").doesNotContain("ledger-cli.jar");
             }
         }
+        // the one run through cmd.exe: the version of the script, the folder it makes and the hand-over to PowerShell
         Path good = tmp.resolve("release-good");
         prepare(tools, keys, good, Sig.GOOD, tag(), Updater.LISTED, "veridger-updater.cmd");
         String out = installCmdDownload(script, good, tmp);
@@ -998,7 +1029,7 @@ class ReleaseSignatureScriptsTest {
         assertThat(requests(good)).contains("ledger-cli.jar", "veridger-updater.cmd");
         Path notListed = tmp.resolve("release-not-listed");
         prepare(tools, keys, notListed, Sig.GOOD, tag(), Updater.NOT_LISTED, "veridger-updater.cmd");
-        assertThat(installCmdDownload(script, notListed, tmp)).contains("Signature and SHA-256 verification passed.");
+        assertThat(installPsDownload(script, notListed, tmp)).contains("Signature and SHA-256 verification passed.");
         assertThat(requests(notListed)).doesNotContain("veridger-updater.cmd");
     }
 
@@ -1007,7 +1038,7 @@ class ReleaseSignatureScriptsTest {
     void theCopiesOfASignedReleaseAreCheckedAgain(@TempDir Path tmp) throws Exception {
         Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs cmd.exe, Windows PowerShell and the OpenSSH client of Windows");
         Tools tools = Tools.requireKeygen();
-        Keys keys = Keys.make(tools, tmp);
+        Keys keys = Keys.ofClass(tools);
         Path script = cmdCopyWithKey("deploy/install.cmd", tmp.resolve("install.cmd"), keys.aPublic, "");
         Path strayUpdater = Files.writeString(tmp.resolve("stray-updater.cmd"), "@echo off\r\n", StandardCharsets.US_ASCII);
         // WinSW and the driver of the copy step: the WinSW of the test joins the known executables, as the key of the test does
@@ -1058,7 +1089,7 @@ class ReleaseSignatureScriptsTest {
         assertThat(nonCommentCode).doesNotContain("GetTempFileName", "GetTempPath", "%TEMP%", "%TMP%", "$env:TEMP", "$env:TMP");
         Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs Windows PowerShell and the OpenSSH client of Windows");
         Tools tools = Tools.requireKeygen();
-        Keys keys = Keys.make(tools, tmp);
+        Keys keys = Keys.ofClass(tools);
         Path script = cmdCopyWithKey("deploy/install.cmd", tmp.resolve("install.cmd"), keys.aPublic, "");
         Path winsw = Files.writeString(tmp.resolve("winsw.exe"), "a WinSW that the test knows", StandardCharsets.US_ASCII);
         Path driver = Files.writeString(tmp.resolve("driver.jar"), "a JDBC driver", StandardCharsets.US_ASCII);
@@ -1087,22 +1118,10 @@ class ReleaseSignatureScriptsTest {
         // Local verification mode also succeeds without touching TEMP/TMP
         Path localPs1 = extractInstallPs(script, "");
         try {
-            ProcessBuilder localBuilder = new ProcessBuilder("powershell.exe", "-NoProfile", "-ExecutionPolicy",
-                    "Bypass", "-File", localPs1.toString()).redirectErrorStream(true);
-            ChildEnvironment.put(localBuilder.environment(), "VI_SELF", script.toString());
-            ChildEnvironment.put(localBuilder.environment(), "VI_MODE", "local");
-            ChildEnvironment.put(localBuilder.environment(), "VI_DIR", release.toString());
-            ChildEnvironment.put(localBuilder.environment(), "TEMP", tempAsFile.toString());
-            ChildEnvironment.put(localBuilder.environment(), "TMP", tempAsFile.toString());
-            ChildEnvironment.remove(localBuilder.environment(), "PSModulePath");
-            Process localProc = localBuilder.start();
-            String localOut;
-            try (BufferedReader localProcReader = localProc.inputReader(StandardCharsets.UTF_8)) {
-                localOut = localProcReader.lines().collect(java.util.stream.Collectors.joining("\n"));
-            }
-            assertThat(localProc.waitFor(120, TimeUnit.SECONDS)).as(localOut).isTrue();
-            assertThat(localProc.exitValue()).as(localOut).isEqualTo(10);
-            assertThat(localOut).contains("Signature and SHA-256 verification passed.");
+            ShellBatch.Result local = POWER_SHELL.run(localPs1, Map.of("VI_SELF", script.toString(), "VI_MODE", "local",
+                    "VI_DIR", release.toString(), "TEMP", tempAsFile.toString(), "TMP", tempAsFile.toString()), List.of());
+            assertThat(local.exitCode()).as(local.output()).isEqualTo(10);
+            assertThat(local.output()).contains("Signature and SHA-256 verification passed.");
             assertThat(Files.readString(tempAsFile)).isEqualTo("not-a-directory");
         } finally {
             Files.deleteIfExists(localPs1);
@@ -1192,7 +1211,7 @@ class ReleaseSignatureScriptsTest {
     void ins057_installCmdRefusesSignedToUnsignedDowngradeBetweenVerifyAndStage(@TempDir Path tmp) throws Exception {
         Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs cmd.exe, Windows PowerShell and the OpenSSH client of Windows");
         Tools tools = Tools.requireKeygen();
-        Keys keys = Keys.make(tools, tmp);
+        Keys keys = Keys.ofClass(tools);
         Path script = cmdCopyWithKey("deploy/install.cmd", tmp.resolve("install.cmd"), keys.aPublic, "");
         Path winsw = Files.writeString(tmp.resolve("winsw.exe"), "a WinSW that the test knows", StandardCharsets.US_ASCII);
         Path driver = Files.writeString(tmp.resolve("driver.jar"), "a JDBC driver", StandardCharsets.US_ASCII);
@@ -1270,7 +1289,7 @@ class ReleaseSignatureScriptsTest {
         Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs cmd.exe, Windows PowerShell and the OpenSSH client of Windows");
 
         Tools tools = Tools.requireKeygen();
-        Keys keys = Keys.make(tools, tmp);
+        Keys keys = Keys.ofClass(tools);
         Path script = cmdCopyWithKey("deploy/install-hook.cmd", tmp.resolve("install-hook.cmd"), keys.aPublic, "");
         Path dir = tmp.resolve("jars-isolated");
         prepare(tools, keys, dir, Sig.GOOD);
@@ -1412,8 +1431,12 @@ class ReleaseSignatureScriptsTest {
     }
 
     private static Path extractInstallPs(Path script, String preamble) throws IOException {
+        return extractPart(script, "#__VERIDGER_INSTALL_PS__", preamble);
+    }
+
+    /** The PowerShell part of a batch script, after its marker line, in a file beside it that starts with {@code preamble}. */
+    private static Path extractPart(Path script, String marker, String preamble) throws IOException {
         String content = Files.readString(script, StandardCharsets.UTF_8);
-        String marker = "#__VERIDGER_INSTALL_PS__";
         int idx = content.indexOf(marker);
         assertThat(idx).as("PowerShell marker in %s", script).isGreaterThanOrEqualTo(0);
         Path ps1 = script.resolveSibling(script.getFileName() + "." + java.util.UUID.randomUUID() + ".ps1");
@@ -1427,24 +1450,16 @@ class ReleaseSignatureScriptsTest {
         Path ps1 = extractInstallPs(script,
                 "$env:VI_STAGE_OWNER = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value\r\n");
         try {
-            ProcessBuilder builder = new ProcessBuilder("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass",
-                    "-File", ps1.toString()).redirectErrorStream(true);
-            ChildEnvironment.put(builder.environment(), "VI_SELF", script.toString());
-            ChildEnvironment.put(builder.environment(), "VI_MODE", "stage");
-            ChildEnvironment.put(builder.environment(), "VI_DIR", release.toString());
-            ChildEnvironment.put(builder.environment(), "VI_STAGE", folder.toString());
-            ChildEnvironment.putAll(builder.environment(), inputs);
+            Map<String, String> environment = new java.util.LinkedHashMap<>();
+            environment.put("VI_SELF", script.toString());
+            environment.put("VI_MODE", "stage");
+            environment.put("VI_DIR", release.toString());
+            environment.put("VI_STAGE", folder.toString());
+            environment.putAll(inputs);
             if (scriptUpdater != null) {
-                ChildEnvironment.put(builder.environment(), "VI_UPDATER", scriptUpdater.toString());
+                environment.put("VI_UPDATER", scriptUpdater.toString());
             }
-            ChildEnvironment.remove(builder.environment(), "PSModulePath");
-            Process process = builder.start();
-            String out;
-            try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
-                out = processReader.lines().collect(java.util.stream.Collectors.joining("\n")).strip();
-            }
-            assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(out).isTrue();
-            return process.exitValue() + " " + out;
+            return POWER_SHELL.run(ps1, environment, List.of()).codeAndOutput();
         } finally {
             Files.deleteIfExists(ps1);
         }
@@ -1468,37 +1483,53 @@ class ReleaseSignatureScriptsTest {
         return out;
     }
 
-    private static String powershell(Path harness, String mode, Path first, Object second) throws Exception {
+    /**
+     * The PowerShell part of a copy of install.cmd in its mode {@code download}, as the batch part starts it: the version of the
+     * script ({@link #tag()}) and a download folder that is not there yet. The batch part itself has its run in REL-15.
+     */
+    private static String installPsDownload(Path script, Path release, Path tmp) throws IOException {
+        Path ps1 = extractInstallPs(script, "");
+        try {
+            return POWER_SHELL.run(ps1, Map.of("VI_SELF", script.toString(), "VI_MODE", "download", "VI_VER", tag(),
+                    "VI_DIR", tmp.resolve("download-" + release.getFileName()).toString(), "FAKE_RELEASE", release.toString()),
+                    List.of()).output();
+        } finally {
+            Files.deleteIfExists(ps1);
+        }
+    }
+
+    private static String powershell(Path harness, String mode, Path first, Object second) {
         return powershellRun(harness, mode, first.toString(), second.toString(), null);
     }
 
-    private static String powershell(Path harness, String mode, Path first, Path second, Path third) throws Exception {
+    private static String powershell(Path harness, String mode, Path first, Path second, Path third) {
         return powershellRun(harness, mode, first.toString(), second.toString(), third.toString());
     }
 
-    private static String powershellRun(Path harness, String mode, String first, String second, String third) throws Exception {
-        List<String> command = new ArrayList<>(List.of("powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
-                harness.toString(), mode, first, second));
+    private static String powershellRun(Path harness, String mode, String first, String second, String third) {
+        List<String> args = new ArrayList<>(List.of(mode, first, second));
         if (third != null) {
-            command.add(third);
+            args.add(third);
         }
-        ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true);
-        ChildEnvironment.remove(builder.environment(), "PSModulePath");
-        Process process = builder.start();
-        String out;
-        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
-            out = processReader.lines().collect(java.util.stream.Collectors.joining("\n")).strip();
-        }
-        assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(out).isTrue();
-        return process.exitValue() + " " + out;
+        return POWER_SHELL.run(harness, Map.of(), args).codeAndOutput();
     }
 
     // ---- the tools of the test --------------------------------------------------------------------------------------
 
-    /** Two key pairs made by ssh-keygen in a directory of the test; the private keys stay there. */
+    /** Two key pairs made by ssh-keygen in a directory of the class; the private keys stay there. */
     private record Keys(Path a, Path b, String aPublic) {
 
-        static Keys make(Tools tools, Path dir) throws Exception {
+        /** The key pairs of the class, made by the first test that asks for them. */
+        static Keys ofClass(Tools tools) throws Exception {
+            synchronized (ReleaseSignatureScriptsTest.class) {
+                if (classKeys == null) {
+                    classKeys = make(tools, Files.createDirectories(classTmp.resolve("keys")));
+                }
+                return classKeys;
+            }
+        }
+
+        private static Keys make(Tools tools, Path dir) throws Exception {
             Path a = dir.resolve("key-a");
             Path b = dir.resolve("key-b");
             tools.keygen(a);
