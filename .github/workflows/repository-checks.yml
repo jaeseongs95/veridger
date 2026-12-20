@@ -152,14 +152,18 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      # The modules are checked in three groups at once, each on a runner of its own with its own test database: the core
-      # modules and the server, the command line with the client hook, and the admin web with the packaged system test.
+      # The modules are checked in four groups at once, each on a runner of its own with its own test database: the core
+      # modules and the server, the command line, the client hook, and the admin web with the packaged system test. The client
+      # hook has a runner of its own here: its process tests run after every other test of the build (the real time limit of a
+      # hook call), so beside the command line they would wait for all of its tests.
       matrix:
         include:
           - group: core
             modules: "ledger-domain ledger-attestation ledger-files ledger-web ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-database ledger-application ledger-mcp-server ledger-migrate-1x ledger-test-platform"
           - group: cli
-            modules: "ledger-cli ledger-client-hook"
+            modules: "ledger-cli"
+          - group: hook
+            modules: "ledger-client-hook"
           - group: web
             modules: "ledger-admin-web ledger-system-test"
             # the browser tests of the admin web run in one test JVM on a Windows runner (its memory)
@@ -319,7 +323,9 @@ jobs:
           Get-CimInstance Win32_OperatingSystem | ForEach-Object {
             Write-Host ("Before the checks: RAM free={0:N2}GB/{1:N2}GB VirtualFree={2:N2}GB" -f ($_.FreePhysicalMemory / 1MB), ($_.TotalVisibleMemorySize / 1MB), ($_.FreeVirtualMemory / 1MB))
           }
-          .\gradlew.bat --no-daemon --parallel --max-workers=2 `
+          # One worker per processor of the runner (4): each test JVM takes a worker, so with fewer the test JVMs of one task
+          # wait for the other tasks of the group to finish.
+          .\gradlew.bat --no-daemon --parallel --max-workers=4 `
             "-Pledger.test.forks=$env:FORKS" `
             "-Pledger.test.maxHeapSize=1g" `
             "-Pledger.test.jdbc-password-file=$ownerPwFile" `
