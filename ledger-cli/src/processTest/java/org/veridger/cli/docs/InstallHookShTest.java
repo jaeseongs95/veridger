@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -24,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.w3c.dom.Document;
 import org.w3c.dom.NodeList;
+import org.xml.sax.InputSource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 import org.veridger.testing.ChildEnvironment;
@@ -59,10 +61,15 @@ class InstallHookShTest {
         }
     }
 
-    private static void requirePosix(Path tmp) {
+    private static void requirePosix() {
         Assumptions.assumeTrue(HostShells.hasPosixShell(), "needs a POSIX shell");
         Assumptions.assumeTrue(runs(List.of("sh", "-c", "command -v python3 >/dev/null 2>&1 && command -v base64 >/dev/null 2>&1")),
                 "needs a POSIX sh with python3 and base64");
+    }
+
+    /** The systemd user service is a Linux thing: the tests of it run where sh says Linux. */
+    private static void requireLinux() {
+        Assumptions.assumeTrue(runs(List.of("sh", "-c", "[ \"$(uname -s)\" = Linux ]")), "needs Linux");
     }
 
     private static Path script() {
@@ -70,11 +77,10 @@ class InstallHookShTest {
                 .resolve("deploy/install-hook.sh");
     }
 
-    private static Path write(Path file, String text) throws IOException {
+    private static void write(Path file, String text) throws IOException {
         Files.createDirectories(file.getParent());
         Files.writeString(file, text, StandardCharsets.UTF_8);
         assertThat(file.toFile().setExecutable(true)).isTrue();
-        return file;
     }
 
     /**
@@ -150,7 +156,7 @@ class InstallHookShTest {
     @Test
     @DisplayName("the commands stored for Codex, Claude Code and Antigravity run in sh -c from paths with a space, an apostrophe, a dollar sign and parentheses, and the installation is verified through them")
     void storedCommandsRunInSh(@TempDir Path tmp) throws Exception {
-        requirePosix(tmp);
+        requirePosix();
         Path base = Files.createDirectories(tmp.resolve("o'dd $dir (2)"));
         Map<String, String> env = environment(tmp, base, "Linux");
 
@@ -173,10 +179,10 @@ class InstallHookShTest {
     }
 
     @Test
-    @DisplayName("on Linux the installer writes a systemd user service that starts the resident program at login (the paths quoted for systemd: % and $ doubled) and enables it with systemctl --user, and writes it again on an update")
+    @DisplayName("on Linux the installer writes a systemd user service that starts the resident program at login (the paths quoted for systemd: % and $ doubled) and enables it with systemctl --user, and writes it again on an update; RHS-05 the service ends only the process of its command (KillMode=process once, in the section Service), so a start that fails leaves the resident program that is still starting running, and a stop of the service ends the program through ExecStop")
     void linuxUserService(@TempDir Path tmp) throws Exception {
-        requirePosix(tmp);
-        Assumptions.assumeTrue(runs(List.of("sh", "-c", "[ \"$(uname -s)\" = Linux ]")), "needs Linux");
+        requirePosix();
+        requireLinux();
         Path base = Files.createDirectories(tmp.resolve("base"));
         Path odd = Files.createDirectories(tmp.resolve("j\"a%va $x"));
         Path java = Files.createSymbolicLink(odd.resolve("java"), javaBin());
@@ -192,6 +198,9 @@ class InstallHookShTest {
                 + base.resolve("data/veridger-hook/4.1.0/ledger-client-hook.jar") + "\"";
         assertThat(lines).contains("[Unit]", "[Service]", "Type=oneshot", "RemainAfterExit=yes", "ExecStart=" + words + " start",
                 "ExecStop=" + words + " stop", "[Install]", "WantedBy=default.target");
+        assertThat(lines).containsOnlyOnce("KillMode=process");
+        assertThat(lines.indexOf("KillMode=process")).as("in the section Service")
+                .isGreaterThan(lines.indexOf("[Service]")).isLessThan(lines.indexOf("[Install]"));
         assertThat(Files.readAllLines(tmp.resolve("systemctl.log"))).containsExactly("--user daemon-reload",
                 "--user enable veridger-hook-resident.service");
         assertThat(run.output()).contains("registered the systemd user service veridger-hook-resident", "enable-linger");
@@ -202,27 +211,10 @@ class InstallHookShTest {
     }
 
     @Test
-    @DisplayName("RHS-05 the systemd user service ends only the process of its command (KillMode=process, in the section Service): a start that fails leaves the resident program that is still starting running, and a stop of the service ends the program through ExecStop")
-    void rhs05_theUserServiceKeepsTheProgramOfAFailedStart(@TempDir Path tmp) throws Exception {
-        requirePosix(tmp);
-        Assumptions.assumeTrue(runs(List.of("sh", "-c", "[ \"$(uname -s)\" = Linux ]")), "needs Linux");
-        Path base = Files.createDirectories(tmp.resolve("base"));
-
-        Run run = install(tmp, environment(tmp, base, "Linux"), javaBin(), "--hosts=claude");
-
-        assertThat(run.exit()).as(run.output()).isZero();
-        List<String> lines = Files.readAllLines(base.resolve("config/systemd/user/veridger-hook-resident.service"));
-        assertThat(lines).containsOnlyOnce("KillMode=process");
-        assertThat(lines.indexOf("KillMode=process")).as("in the section Service")
-                .isGreaterThan(lines.indexOf("[Service]")).isLessThan(lines.indexOf("[Install]"));
-        assertThat(lines).anyMatch(line -> line.startsWith("ExecStop=") && line.endsWith(" stop"));
-    }
-
-    @Test
     @DisplayName("a registration that fails is a warning and the installation goes on; --no-autostart registers nothing and removes the unit of an earlier installation")
     void failureAndRemoval(@TempDir Path tmp) throws Exception {
-        requirePosix(tmp);
-        Assumptions.assumeTrue(runs(List.of("sh", "-c", "[ \"$(uname -s)\" = Linux ]")), "needs Linux");
+        requirePosix();
+        requireLinux();
         Path base = Files.createDirectories(tmp.resolve("base"));
         Map<String, String> env = environment(tmp, base, "Linux");
         env.put("FAKE_SYSTEMCTL_EXIT", "1");
@@ -250,7 +242,7 @@ class InstallHookShTest {
     @Test
     @DisplayName("RHS-04 a start that fails stops install-hook.sh with a message that names what was done (the folder of the jars, the configuration file of each host), what was not (the start at login, the ledger-cli command, the smoke test) and what to run (this installer again with the same options); no step after the start runs")
     void rhs04_aFailedStartSaysWhatWasDoneAndWhatToRun(@TempDir Path tmp) throws Exception {
-        requirePosix(tmp);
+        requirePosix();
         Path base = Files.createDirectories(tmp.resolve("base"));
         Map<String, String> env = environment(tmp, base, "Linux");
         env.put("FAKE_HOOK_START_EXIT", "2");
@@ -279,7 +271,7 @@ class InstallHookShTest {
     @Test
     @DisplayName("on macOS the installer writes a launchd agent (RunAtLoad, AbandonProcessGroup, the arguments of the start) and bootstraps it into the gui domain of the user after removing an older one")
     void macAgent(@TempDir Path tmp) throws Exception {
-        requirePosix(tmp);
+        requirePosix();
         Path base = Files.createDirectories(tmp.resolve("base"));
         Map<String, String> env = environment(tmp, base, "Darwin");
 
@@ -288,8 +280,10 @@ class InstallHookShTest {
         assertThat(run.exit()).as(run.output()).isZero();
         Path plist = base.resolve("home/Library/LaunchAgents/org.veridger.hook-resident.plist");
         var factory = DocumentBuilderFactory.newDefaultInstance();
-        factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
-        Document document = factory.newDocumentBuilder().parse(new ByteArrayInputStream(Files.readAllBytes(plist)));
+        var builder = factory.newDocumentBuilder();
+        // the DOCTYPE of the plist names the DTD of Apple: an empty one is read in its place, nothing is fetched
+        builder.setEntityResolver((_, _) -> new InputSource(new StringReader("")));
+        Document document = builder.parse(new ByteArrayInputStream(Files.readAllBytes(plist)));
         NodeList strings = document.getElementsByTagName("string");
         List<String> values = new ArrayList<>();
         for (int i = 0; i < strings.getLength(); i++) {

@@ -54,13 +54,13 @@ class InstallHookCliCommandTest {
         }
     }
 
-    private static void requirePosix(Path tmp) {
+    private static void requirePosix() {
         Assumptions.assumeTrue(org.veridger.testing.HostShells.hasPosixShell(), "needs a POSIX shell");
         Assumptions.assumeTrue(runs(List.of("sh", "-c", "command -v python3 >/dev/null 2>&1 && command -v base64 >/dev/null 2>&1")),
                 "needs a POSIX sh with python3 and base64");
     }
 
-    private static void requireWindows(Path tmp) {
+    private static void requireWindows() {
         Assumptions.assumeTrue(org.veridger.testing.HostShells.hasCmdAndPowerShell(), "needs Windows cmd.exe and PowerShell");
     }
 
@@ -114,7 +114,7 @@ class InstallHookCliCommandTest {
     @Test
     @DisplayName("install-hook.sh puts ledger-cli.jar in the folder of its version and a ledger-cli command in the command folder (from a path with a space, an apostrophe and a dollar sign) that runs the jar with the Java of the installation and passes every argument on; an update writes it again, a file of another origin is kept as .backup, and a directory of your own jars without ledger-cli.jar installs no command")
     void installShWritesTheCommand(@TempDir Path tmp) throws Exception {
-        requirePosix(tmp);
+        requirePosix();
         Path base = Files.createDirectories(tmp.resolve("o'dd $dir (2)"));
         Path bin = base.resolve("bin");
         Path command = bin.resolve("ledger-cli");
@@ -155,7 +155,7 @@ class InstallHookCliCommandTest {
     @Test
     @DisplayName("without --cli-bin the command goes to .local/bin of the home folder, and a command folder that is not on the PATH is a warning that names it, not a failure")
     void theDefaultCommandFolder(@TempDir Path tmp) throws Exception {
-        requirePosix(tmp);
+        requirePosix();
         Path base = Files.createDirectories(tmp.resolve("base"));
         Path jars = jars(tmp, "jars", true);
 
@@ -209,17 +209,22 @@ class InstallHookCliCommandTest {
     }
 
     @Test
-    @DisplayName("install-hook.cmd puts ledger-cli.jar in Programs\\veridger-cli of its version and a ledger-cli.cmd in the command folder (by default Microsoft\\WindowsApps of the user, so no PATH is edited) that runs the jar with the Java of the installation, passes every argument on and the exit code back; an update writes it again, a file of another origin is kept as .backup, and a directory of your own jars without ledger-cli.jar installs no command")
+    @DisplayName("install-hook.cmd puts ledger-cli.jar in Programs\\veridger-cli of its version and a ledger-cli.cmd in the command folder (by default Microsoft\\WindowsApps of the user, so no PATH is edited) that runs the jar with the Java of the installation, passes every argument on and the exit code back; an update writes it again and a file of another origin is kept as .backup; --no-autostart removes the Scheduled Task of an earlier installation and asks the Task Scheduler for it only (jars of your own without ledger-cli.jar: InstallHookCmdTest)")
     void installCmdWritesTheCommand(@TempDir Path tmp) throws Exception {
-        requireWindows(tmp);
+        requireWindows();
         Path home = Files.createDirectories(tmp.resolve("home dir"));
         Path local = Files.createDirectories(tmp.resolve("local app"));
         Path jars = jars(tmp, "jars", true);
         InstallerSandbox sandbox = InstallerSandbox.in(tmp);
+        // a task of an earlier installation is registered
+        sandbox.queryExitCode(0);
 
         Run first = installCmd(tmp, sandbox, home, local, jars);
 
         assertThat(first.exit()).as(first.output()).isZero();
+        assertThat(first.output()).contains("Removed the Scheduled Task");
+        assertThat(sandbox.calls()).containsExactly("/Query /TN \"Veridger Hook Resident\"",
+                "/Delete /TN \"Veridger Hook Resident\" /F");
         Path installed = local.resolve("Programs/veridger-cli/4.1.0/ledger-cli.jar");
         Path command = local.resolve("Microsoft/WindowsApps/ledger-cli.cmd");
         assertThat(installed).isRegularFile().hasSameBinaryContentAs(jars.resolve("ledger-cli.jar"));
@@ -246,12 +251,5 @@ class InstallHookCliCommandTest {
         assertThat(other.exit()).as(other.output()).isZero();
         assertThat(Files.readString(bin.resolve("ledger-cli.cmd.backup"))).contains("@echo mine");
         assertThat(lines(runCmd(tmp, bin.resolve("ledger-cli.cmd"), "mcp-check").output())).containsExactly("ledger-cli:", "[mcp-check]");
-
-        Path ownJars = jars(tmp, "own-jars", false);
-        Path emptyBin = tmp.resolve("empty-bin");
-        Run none = installCmd(tmp, sandbox, home, local, ownJars, "--cli-bin=\"" + emptyBin + "\"");
-        assertThat(none.exit()).as(none.output()).isZero();
-        assertThat(none.output()).contains("no ledger-cli.jar in", "the ledger-cli command is not installed");
-        assertThat(emptyBin.resolve("ledger-cli.cmd")).doesNotExist();
     }
 }

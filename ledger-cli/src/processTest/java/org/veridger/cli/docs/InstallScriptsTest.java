@@ -25,7 +25,6 @@ import org.springframework.core.io.ClassPathResource;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.deploy.DeployLayout;
 import org.veridger.cli.deploy.DeployLayout.Platform;
-import org.veridger.cli.deploy.DeployOptions;
 import org.veridger.cli.seed.InstallDefaults;
 import org.veridger.cli.seed.PackagedSeed;
 import org.veridger.testing.ChildEnvironment;
@@ -89,8 +88,9 @@ class InstallScriptsTest {
         return lines(script).stream().filter(line -> !line.isBlank() && !isComment(line)).toList();
     }
 
-    private static List<String> cmdCodeLines(String script) {
-        return lines(script).stream()
+    /** The code lines of install.cmd: no blank line, no rem line, no @echo off. */
+    private static List<String> cmdCodeLines() {
+        return lines(CMD).stream()
                 .filter(line -> !line.isBlank() && !line.strip().toLowerCase(Locale.ROOT).startsWith("rem ")
                         && !"@echo off".equalsIgnoreCase(line.strip()))
                 .toList();
@@ -178,7 +178,7 @@ class InstallScriptsTest {
     @DisplayName("INS-034/036/037 install.cmd preserves --stdin, LocalService ACLs, re-run safety, SHA256SUMS verification, and updater registration")
     void ins034_installCmdContractAndChecksumVerification() {
         String script = text(CMD);
-        List<String> code = cmdCodeLines(CMD);
+        List<String> code = cmdCodeLines();
 
         for (String line : code) {
             assertThat(containsSecretOption(line)).as(line).isFalse();
@@ -535,14 +535,8 @@ class InstallScriptsTest {
         java.nio.file.Path root = java.nio.file.Path.of(java.util.Objects.requireNonNull(
                 System.getProperty("ledger.docs.root"), "ledger.docs.root is set by the test task"));
         java.nio.file.Path script = root.resolve(HOOK_SH);
-        Process probe;
-        try {
-            probe = new ProcessBuilder("sh", "-c", "exit 0").start();
-        } catch (IOException noShell) {
-            org.junit.jupiter.api.Assumptions.abort("needs a POSIX sh");
-            return;
-        }
-        assertThat(probe.waitFor(20, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        org.junit.jupiter.api.Assumptions.assumeTrue(org.veridger.testing.HostShells.hasPosixShell(),
+                "needs /bin/sh: install-hook.sh is tested where it runs");
         for (String hosts : List.of("codexx", "claude,cursor", "opencode", "claude, opencode")) {
             ProcessBuilder builder = new ProcessBuilder("sh", script.toString(), "--hosts=" + hosts,
                     "--jars=" + tmp, "--java=" + tmp.resolve("no-java")).redirectErrorStream(true);
@@ -602,7 +596,7 @@ class InstallScriptsTest {
     @DisplayName("Deploy scripts contain zero internal ledger or audit tracking identifiers")
     void deployScriptsContainNoInternalTrackingIds() {
         Pattern internalId = Pattern.compile(
-                "(?i)\\b(?:[A-Z][A-Z0-9_]{1,31}-)?(?:I|S|T|D)-\\d{4}\\b|\\b(?:SEC|AUD)-\\d{2,}\\b|\\bWave\\s+\\d+\\b");
+                "(?i)\\b(?:[A-Z][A-Z0-9_]{1,31}-)?[ISTD]-\\d{4}\\b|\\b(?:SEC|AUD)-\\d{2,}\\b|\\bWave\\s+\\d+\\b");
         assertThat(internalId.matcher("UTF-8 SHA-256 V31").find()).isFalse();
         assertThat(internalId.matcher("note (I-01" + "24)").find()).isTrue();
         for (String name : Repository.filesDirectlyIn("deploy")) {

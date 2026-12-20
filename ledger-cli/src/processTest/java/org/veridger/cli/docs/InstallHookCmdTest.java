@@ -62,7 +62,7 @@ class InstallHookCmdTest {
     private record Run(int exit, String output) {
     }
 
-    private static void requireWindows(Path tmp) {
+    private static void requireWindows() {
         Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs Windows cmd.exe and PowerShell");
     }
 
@@ -90,6 +90,12 @@ class InstallHookCmdTest {
     }
 
     private static Run install(Path tmp, InstallerSandbox sandbox, Map<String, String> env, String... options) throws Exception {
+        return install(tmp, sandbox, env, List.of(), options);
+    }
+
+    /** A run of the installer whose PATH has these folders in front of the PATH of the sandbox. */
+    private static Run install(Path tmp, InstallerSandbox sandbox, Map<String, String> env, List<Path> pathFront, String... options)
+            throws Exception {
         Path jars = tmp.resolve("jars");
         if (!Files.exists(jars)) {
             FakeHookJar.build(jars);
@@ -103,6 +109,12 @@ class InstallHookCmdTest {
                 .redirectErrorStream(true);
         ChildEnvironment.putAll(builder.environment(), env);
         sandbox.apply(builder);
+        if (!pathFront.isEmpty()) {
+            String pathKey = builder.environment().keySet().stream().filter("PATH"::equalsIgnoreCase).findFirst().orElseThrow();
+            List<String> folders = new ArrayList<>(pathFront.stream().map(Path::toString).toList());
+            folders.add(builder.environment().get(pathKey));
+            ChildEnvironment.put(builder.environment(), pathKey, String.join(";", folders));
+        }
         // a variable that names no bash.exe is ignored: the Git of this PC must not be found in its place
         GitBashIsolation.apply(builder, tmp);
         Process process = builder.start();
@@ -118,12 +130,13 @@ class InstallHookCmdTest {
         return new ObjectMapper().readTree(Files.readString(file, StandardCharsets.UTF_8));
     }
 
-    private static String storedCommand(Path home, String relative, String pointer) throws IOException {
-        return json(home.resolve(relative)).at(pointer).stringValue();
+    /** The command stored for Claude Code. */
+    private static String claudeCommand(Path home) throws IOException {
+        return json(home.resolve(".claude/settings.json")).at("/hooks/PreToolUse/0/hooks/0/command").stringValue();
     }
 
     /** A command text, run by the shell in the way the host runs it; returns the output of the hook. */
-    private static Run runStored(Path tmp, List<String> shell, String command, String event) throws Exception {
+    private static Run runStored(Path tmp, List<String> shell, String event) throws Exception {
         Path in = tmp.resolve("hook-in-" + System.nanoTime() + ".json");
         Path out = tmp.resolve("hook-out-" + System.nanoTime() + ".txt");
         Files.writeString(in, event, StandardCharsets.UTF_8);
@@ -136,18 +149,18 @@ class InstallHookCmdTest {
 
     private static Run inPowerShell(Path tmp, String command, String event) throws Exception {
         return runStored(tmp, List.of("powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand",
-                Base64.getEncoder().encodeToString(command.getBytes(StandardCharsets.UTF_16LE))), command, event);
+                Base64.getEncoder().encodeToString(command.getBytes(StandardCharsets.UTF_16LE))), event);
     }
 
     private static Run inCmd(Path tmp, String command, String event) throws Exception {
-        return runStored(tmp, List.of("cmd.exe", "/d", "/s", "/c", command), command, event);
+        return runStored(tmp, List.of("cmd.exe", "/d", "/s", "/c", command), event);
     }
 
     /** bash.exe runs the command text from a script file: the shell reads it the way it reads the text of {@code bash -c}. */
-    private static Run inBash(Path tmp, Path bash, String command, String event) throws Exception {
+    private static Run inBash(Path tmp, Path bash, String command) throws Exception {
         Path script = tmp.resolve("hook-command-" + System.nanoTime() + ".sh");
         Files.writeString(script, command + "\n", StandardCharsets.UTF_8);
-        return runStored(tmp, List.of(bash.toString(), script.toString()), command, event);
+        return runStored(tmp, List.of(bash.toString(), script.toString()), WHOAMI);
     }
 
     private static Path findGitBash() {
@@ -165,30 +178,9 @@ class InstallHookCmdTest {
     }
 
     @Test
-    @DisplayName("without Git Bash Claude Code runs its hook in PowerShell: the command stored for it is then not a quoted path in front, and cmd.exe and PowerShell both run it and get the signed attestation")
-    void claudeWithoutGitBashStoresAPowerShellCommand(@TempDir Path tmp) throws Exception {
-        requireWindows(tmp);
-        Path home = Files.createDirectories(tmp.resolve("home"));
-        Path local = Files.createDirectories(tmp.resolve("local"));
-
-        InstallerSandbox sandbox = InstallerSandbox.in(tmp);
-
-        Run run = install(tmp, sandbox, environment(tmp, home, local, tmp.resolve("no-git/bash.exe").toString()), "--hosts=claude");
-
-        assertThat(run.exit()).as(run.output()).isZero();
-        String command = storedCommand(home, ".claude/settings.json", "/hooks/PreToolUse/0/hooks/0/command");
-        assertThat(command).as("absolute System32 PowerShell path without leading quote")
-                .startsWithIgnoringCase(systemPowerShellPrefix()).doesNotStartWith("\"");
-        for (Run shell : List.of(inPowerShell(tmp, command, WHOAMI), inCmd(tmp, command, WHOAMI))) {
-            assertThat(shell.exit()).as(shell.output()).isZero();
-            assertThat(shell.output()).contains("\"_hostAttestation\":\"ala5.MTUuMC4w." + PART_CLAUDE + ".");
-        }
-    }
-
-    @Test
     @DisplayName("with Git Bash the command stored for Claude Code runs in bash.exe from a path with a space, an apostrophe, a dollar sign and parentheses, and the installation is verified through that stored command")
     void claudeWithGitBashRunsTheStoredCommandInBash(@TempDir Path tmp) throws Exception {
-        requireWindows(tmp);
+        requireWindows();
         Path bash = findGitBash();
         Assumptions.assumeTrue(bash != null, "needs Git for Windows");
         Path odd = Files.createDirectories(tmp.resolve("o'dd $dir (2)"));
@@ -200,9 +192,9 @@ class InstallHookCmdTest {
         Run run = install(tmp, sandbox, environment(tmp, home, local, bash.toString()), "--hosts=claude");
 
         assertThat(run.exit()).as(run.output()).isZero();
-        String command = storedCommand(home, ".claude/settings.json", "/hooks/PreToolUse/0/hooks/0/command");
+        String command = claudeCommand(home);
         assertThat(command).contains("ledger-client-hook.jar").doesNotContain("-EncodedCommand");
-        Run shell = inBash(tmp, bash, command, WHOAMI);
+        Run shell = inBash(tmp, bash, command);
         assertThat(shell.exit()).as(shell.output() + " the command: " + command).isZero();
         assertThat(shell.output()).contains("\"_hostAttestation\":\"ala5.MTUuMC4w." + PART_CLAUDE + ".");
         List<String> calls = Files.readAllLines(tmp.resolve("hook-calls.log"));
@@ -211,29 +203,9 @@ class InstallHookCmdTest {
     }
 
     @Test
-    @DisplayName("Antigravity paths containing % signs (such as %PATH%) use an encoded System32 PowerShell command so cmd.exe never expands environment variables")
-    void antigravityHandlesPercentInInstallPath(@TempDir Path tmp) throws Exception {
-        requireWindows(tmp);
-        Path home = Files.createDirectories(tmp.resolve("home"));
-        Path local = Files.createDirectories(tmp.resolve("%PATH%").resolve("local"));
-
-        InstallerSandbox sandbox = InstallerSandbox.in(tmp);
-
-        Run run = install(tmp, sandbox, environment(tmp, home, local, tmp.resolve("no-git/bash.exe").toString()), "--hosts=antigravity");
-
-        assertThat(run.exit()).as(run.output()).isZero();
-        String agy = json(home.resolve(".gemini/config/hooks.json")).at("/veridger-host-attestation/PreToolUse/0/hooks/0/command")
-                .stringValue();
-        assertThat(agy).startsWithIgnoringCase(systemPowerShellPrefix()).doesNotContain("%PATH%");
-        Run shell = inCmd(tmp, agy, AGY_WHOAMI);
-        assertThat(shell.exit()).as(shell.output()).isZero();
-        assertThat(shell.output()).contains("\"_hostAttestation\":\"ala5.MTUuMC4w." + PART_GEMINI + ".");
-    }
-
-    @Test
     @DisplayName("a command that its host cannot run fails the installation and reports the smoke test failure; non-object host config JSON is rejected without overwriting")
     void aStoredCommandThatCmdCannotRunFailsTheInstallation(@TempDir Path tmp) throws Exception {
-        requireWindows(tmp);
+        requireWindows();
         Path home = Files.createDirectories(tmp.resolve("home"));
         Path local = Files.createDirectories(tmp.resolve("local"));
         InstallerSandbox sandbox = InstallerSandbox.in(tmp);
@@ -254,44 +226,84 @@ class InstallHookCmdTest {
     }
 
     @Test
-    @DisplayName("Codex: the stored command is the PowerShell invocation, runs in cmd.exe and in PowerShell, and the installation runs it in both before it says verified")
-    void codexIsVerifiedInBothShells(@TempDir Path tmp) throws Exception {
-        requireWindows(tmp);
+    @DisplayName("one run for Codex and Antigravity from a folder whose path holds %PATH%, over a Codex configuration with an entry of the user and a bare-PowerShell entry of an earlier installation, with a schtasks of the caller in front of the PATH and a Task Scheduler that refuses the task: the run goes on (the task is a warning), says verified and never starts the schtasks of the PATH; the entry of the user stays and the old entry is replaced; the Codex command is the System32 PowerShell, runs in cmd.exe, in PowerShell and as Codex starts it (-Command with the lines that map the exit code), and signs whether or not cmd.exe searches the current folder, while the same command with a bare powershell.exe runs the decoy of the folder; the Antigravity command is the encoded System32 PowerShell (cmd.exe never expands the % of the path) and signs in cmd.exe")
+    void codexAndAntigravityAreVerified(@TempDir Path tmp) throws Exception {
+        requireWindows();
         Path home = Files.createDirectories(tmp.resolve("home"));
-        Path local = Files.createDirectories(tmp.resolve("local"));
+        Path local = Files.createDirectories(tmp.resolve("%PATH%").resolve("local"));
+        // an entry of the user and the bare-PowerShell entry of an earlier installation
+        Path codexDir = Files.createDirectories(home.resolve(".codex"));
+        String legacyPayload = "& 'C:/java.exe' -jar 'C:/old/ledger-client-hook.jar' codex; exit $LASTEXITCODE";
+        String legacyCommand = "powershell.exe -NoProfile -NonInteractive -EncodedCommand "
+                + Base64.getEncoder().encodeToString(legacyPayload.getBytes(StandardCharsets.UTF_16LE));
+        Files.writeString(codexDir.resolve("hooks.json"), "{\"hooks\":{\"PreToolUse\":["
+                + "{\"matcher\":\"echo\",\"hooks\":[{\"type\":\"command\",\"command\":\"echo keep-unrelated\"}]},"
+                + "{\"matcher\":\"mcp__veridger__.*\",\"hooks\":[{\"type\":\"command\",\"command\":\""
+                + legacyCommand + "\",\"timeout\":10}]}"
+                + "]}}\n", StandardCharsets.UTF_8);
+        // a schtasks of the caller in front of the PATH (the schtasks of the run is the one of the sandbox copy; SYF-02 checks
+        // that the shipped script names the one of the system)
+        Path decoyDir = Files.createDirectories(tmp.resolve("decoy-path"));
+        Path decoyLog = tmp.resolve("decoy-schtasks.log");
+        Files.writeString(decoyDir.resolve("schtasks.cmd"),
+                "@echo DECOY_HIT %*>> \"" + decoyLog + "\"\r\n@exit /b 99\r\n", StandardCharsets.US_ASCII);
+        InstallerSandbox sandbox = InstallerSandbox.in(tmp).createExitCode(1);
 
-        InstallerSandbox sandbox = InstallerSandbox.in(tmp);
-
-        Run run = install(tmp, sandbox, environment(tmp, home, local, tmp.resolve("no-git/bash.exe").toString()),
+        Run run = install(tmp, sandbox, environment(tmp, home, local, tmp.resolve("no-git/bash.exe").toString()), List.of(decoyDir),
                 "--hosts=codex,antigravity");
 
         assertThat(run.exit()).as(run.output()).isZero();
-        String codex = storedCommand(home, ".codex/hooks.json", "/hooks/PreToolUse/0/hooks/0/command");
+        assertThat(run.output()).contains("could not be registered", "verified");
+        assertThat(decoyLog).doesNotExist();
+        assertThat(sandbox.calls()).hasSize(1);
+
+        JsonNode entries = json(home.resolve(".codex/hooks.json")).at("/hooks/PreToolUse");
+        assertThat(entries.size()).isEqualTo(2);
+        assertThat(entries.get(0).at("/hooks/0/command").stringValue()).isEqualTo("echo keep-unrelated");
+        String codex = entries.get(1).at("/hooks/0/command").stringValue();
+        assertThat(codex).startsWithIgnoringCase(systemPowerShellPrefix());
         for (Run shell : List.of(inPowerShell(tmp, codex, WHOAMI), inCmd(tmp, codex, WHOAMI))) {
             assertThat(shell.exit()).as(shell.output()).isZero();
             assertThat(shell.output()).contains("\"_hostAttestation\":\"ala5.MTUuMC4w." + PART_CODEX + ".");
         }
+        // build_command of codex-rs/hooks/src/engine/command_runner.rs: the command, then the lines of the exit code
+        String script = codex + "\nif ($?) { exit 0 }\nif ($LASTEXITCODE) { exit $LASTEXITCODE }\nexit 1";
+        Run asCodex = runStored(tmp, List.of("powershell.exe", "-NoProfile", "-Command", script), WHOAMI);
+        assertThat(asCodex.exit()).as(asCodex.output()).isZero();
+        assertThat(asCodex.output()).contains("\"_hostAttestation\":\"ala5.MTUuMC4w." + PART_CODEX + ".");
+        assertResistsCurrentFolderPlanting(tmp, codex);
+
         String agy = json(home.resolve(".gemini/config/hooks.json")).at("/veridger-host-attestation/PreToolUse/0/hooks/0/command")
                 .stringValue();
+        assertThat(agy).startsWithIgnoringCase(systemPowerShellPrefix()).doesNotContain("%PATH%");
         Run shell = inCmd(tmp, agy, AGY_WHOAMI);
         assertThat(shell.exit()).as(shell.output()).isZero();
         assertThat(shell.output()).contains("\"_hostAttestation\":\"ala5.MTUuMC4w." + PART_GEMINI + ".");
-        assertThat(run.output()).contains("verified");
     }
 
     @Test
-    @DisplayName("the installer registers a Scheduled Task of the current user with a logon trigger that starts the resident program (javaw, hidden, no time limit, one instance) with schtasks /Create /XML /F, and registers it again with the jar of a new installation")
-    void theInstallerRegistersALogonTask(@TempDir Path tmp) throws Exception {
-        requireWindows(tmp);
+    @DisplayName("one run for Claude Code on a PC without Git, with CLAUDE_CODE_GIT_BASH_PATH naming a file that is not a bash or sh: the run goes on with a warning that names the variable and says verified; the stored command is the System32 PowerShell (no quoted path in front) and signs in PowerShell and in cmd.exe; jars of your own without ledger-cli.jar install no ledger-cli command; the installer registers a Scheduled Task of the current user with a logon trigger that starts the resident program (javaw, hidden, no time limit, one instance) with schtasks /Create /XML /F, and registers it again with the jar of a new installation")
+    void claudeWithoutGitBashAndTheLogonTask(@TempDir Path tmp) throws Exception {
+        requireWindows();
         Path home = Files.createDirectories(tmp.resolve("home"));
         Path local = Files.createDirectories(tmp.resolve("local"));
-        Map<String, String> env = environment(tmp, home, local, tmp.resolve("no-git/bash.exe").toString());
+        Path other = Files.writeString(tmp.resolve("git-bash-wrapper.cmd"), "@exit /b 0\r\n", StandardCharsets.US_ASCII);
+        Map<String, String> env = environment(tmp, home, local, other.toString());
         InstallerSandbox sandbox = InstallerSandbox.in(tmp);
 
         Run run = install(tmp, sandbox, env, "--hosts=claude");
 
         assertThat(run.exit()).as(run.output()).isZero();
-        assertThat(run.output()).contains("Registered the Scheduled Task \"Veridger Hook Resident\"");
+        assertThat(run.output()).contains("CLAUDE_CODE_GIT_BASH_PATH", "verified", "Registered the Scheduled Task \"Veridger Hook Resident\"",
+                "no ledger-cli.jar in", "the ledger-cli command is not installed");
+        assertThat(local.resolve("Microsoft/WindowsApps/ledger-cli.cmd")).doesNotExist();
+        String stored = claudeCommand(home);
+        assertThat(stored).as("absolute System32 PowerShell path without leading quote")
+                .startsWithIgnoringCase(systemPowerShellPrefix()).doesNotStartWith("\"");
+        for (Run shell : List.of(inPowerShell(tmp, stored, WHOAMI), inCmd(tmp, stored, WHOAMI))) {
+            assertThat(shell.exit()).as(shell.output()).isZero();
+            assertThat(shell.output()).contains("\"_hostAttestation\":\"ala5.MTUuMC4w." + PART_CLAUDE + ".");
+        }
         List<String> calls = sandbox.calls();
         assertThat(calls).hasSize(1);
         assertThat(calls.getFirst()).startsWith("/Create /TN \"Veridger Hook Resident\" /XML ").endsWith(" /F");
@@ -329,37 +341,9 @@ class InstallHookCmdTest {
     }
 
     @Test
-    @DisplayName("a task that cannot be registered is a warning and the installation goes on; --no-autostart makes no task and removes the task of an earlier installation (and asks the Task Scheduler for it only)")
-    void failureAndRemoval(@TempDir Path tmp) throws Exception {
-        requireWindows(tmp);
-        Path home = Files.createDirectories(tmp.resolve("home"));
-        Path local = Files.createDirectories(tmp.resolve("local"));
-        Map<String, String> env = environment(tmp, home, local, tmp.resolve("no-git/bash.exe").toString());
-        InstallerSandbox sandbox = InstallerSandbox.in(tmp).createExitCode(1);
-
-        Run failed = install(tmp, sandbox, env, "--hosts=claude");
-        assertThat(failed.exit()).as(failed.output()).isZero();
-        assertThat(failed.output()).contains("could not be registered", "verified");
-
-        sandbox.reset();
-        sandbox.queryExitCode(0);
-        Run removed = install(tmp, sandbox, env, "--hosts=claude", "--no-autostart");
-        assertThat(removed.exit()).as(removed.output()).isZero();
-        assertThat(removed.output()).contains("Removed the Scheduled Task");
-        assertThat(sandbox.calls()).containsExactly("/Query /TN \"Veridger Hook Resident\"",
-                "/Delete /TN \"Veridger Hook Resident\" /F");
-
-        sandbox.reset();
-        sandbox.queryExitCode(1);
-        Run none = install(tmp, sandbox, env, "--hosts=claude", "--no-autostart");
-        assertThat(none.exit()).as(none.output()).isZero();
-        assertThat(sandbox.calls()).containsExactly("/Query /TN \"Veridger Hook Resident\"");
-    }
-
-    @Test
     @DisplayName("RHS-03 a start that fails stops install-hook.cmd with a message that names what was done (the folder of the jars, the configuration file of each host), what was not (the Scheduled Task, the ledger-cli command, the smoke test) and what to run (this installer again with the same options); no step after the start runs")
     void rhs03_aFailedStartSaysWhatWasDoneAndWhatToRun(@TempDir Path tmp) throws Exception {
-        requireWindows(tmp);
+        requireWindows();
         Path home = Files.createDirectories(tmp.resolve("home"));
         Path local = Files.createDirectories(tmp.resolve("local"));
         Map<String, String> env = environment(tmp, home, local, tmp.resolve("no-git/bash.exe").toString());
@@ -394,7 +378,7 @@ class InstallHookCmdTest {
     /** The function {@code Find-GitBash} as the installer has it (the file is the one that is run: no copy of the function here). */
     private static String findGitBashFunction() throws IOException {
         String text = Files.readString(root().resolve("deploy/install-hook.cmd"), StandardCharsets.UTF_8);
-        Matcher function = Pattern.compile("(?s)  function Find-GitBash \\{.*?\\r?\\n  \\}").matcher(text);
+        Matcher function = Pattern.compile("(?s) {2}function Find-GitBash \\{.*?\\r?\\n {2}}").matcher(text);
         assertThat(function.find()).as("the installer has the function Find-GitBash").isTrue();
         return function.group();
     }
@@ -447,7 +431,7 @@ class InstallHookCmdTest {
     @Test
     @DisplayName("CLAUDE_CODE_GIT_BASH_PATH that names an existing file called bash.exe, sh.exe, bash or sh (in any case) is the Git Bash, as Claude Code v2.1.219 and later read it, and it wins over the Git on the PATH; no warning")
     void aValidVariableIsTheGitBash(@TempDir Path tmp) throws Exception {
-        requireWindows(tmp);
+        requireWindows();
         fakeGit(tmp.resolve("git"));
         for (String name : List.of("bash.exe", "sh.exe", "bash", "sh", "BASH.EXE", "Sh.Exe")) {
             Path file = Files.createDirectories(tmp.resolve("own-" + name.toLowerCase(Locale.ROOT))).resolve(name);
@@ -463,7 +447,7 @@ class InstallHookCmdTest {
     @Test
     @DisplayName("a variable that names an existing file of another name (a wrapper script, a text file) or a folder called bash.exe is ignored as if it were not set: the Git on the PATH is found, with a warning that names the variable")
     void aFileOfAnotherNameIsIgnored(@TempDir Path tmp) throws Exception {
-        requireWindows(tmp);
+        requireWindows();
         Path git = fakeGit(tmp.resolve("git"));
         Path own = Files.createDirectories(tmp.resolve("own"));
         Path wrapper = Files.writeString(own.resolve("git-bash-wrapper.cmd"), "", StandardCharsets.US_ASCII);
@@ -482,7 +466,7 @@ class InstallHookCmdTest {
     @Test
     @DisplayName("a variable that names no file does not mean that there is no Git Bash: the Git on the PATH is found, else the one under Program Files, else none; a warning each time")
     void aMissingFileIsIgnored(@TempDir Path tmp) throws Exception {
-        requireWindows(tmp);
+        requireWindows();
         String missing = tmp.resolve("no-such/bash.exe").toString();
         Path onPath = fakeGit(tmp.resolve("on-path"));
         Path underProgramFiles = fakeGit(tmp.resolve("programs/Git"));
@@ -502,7 +486,7 @@ class InstallHookCmdTest {
     @Test
     @DisplayName("with no variable the Git on the PATH comes before the Git under Program Files and nothing is warned; with no Git anywhere there is none")
     void withoutTheVariableTheGitIsFound(@TempDir Path tmp) throws Exception {
-        requireWindows(tmp);
+        requireWindows();
         Path onPath = fakeGit(tmp.resolve("on-path"));
         fakeGit(tmp.resolve("programs/Git"));
 
@@ -513,45 +497,6 @@ class InstallHookCmdTest {
         assertThat(preferred.warnings()).isEmpty();
         assertThat(none.path()).isNull();
         assertThat(none.warnings()).isEmpty();
-    }
-
-    @Test
-    @DisplayName("the installer run with a variable that names an existing file that is not a bash or sh, and no Git on the PC, goes on as without the variable: exit 0, a warning that names the variable, and the PowerShell command stored for Claude Code")
-    void theInstallerGoesOnWithAnIgnoredVariable(@TempDir Path tmp) throws Exception {
-        requireWindows(tmp);
-        Path home = Files.createDirectories(tmp.resolve("home"));
-        Path local = Files.createDirectories(tmp.resolve("local"));
-        Path other = Files.writeString(tmp.resolve("git-bash-wrapper.cmd"), "@exit /b 0\r\n", StandardCharsets.US_ASCII);
-
-        InstallerSandbox sandbox = InstallerSandbox.in(tmp);
-
-        Run run = install(tmp, sandbox, environment(tmp, home, local, other.toString()), "--hosts=claude");
-
-        assertThat(run.exit()).as(run.output()).isZero();
-        assertThat(run.output()).contains("CLAUDE_CODE_GIT_BASH_PATH", "verified");
-        String command = storedCommand(home, ".claude/settings.json", "/hooks/PreToolUse/0/hooks/0/command");
-        assertThat(command).startsWithIgnoringCase(systemPowerShellPrefix());
-    }
-
-    @Test
-    @DisplayName("Codex starts the stored command on Windows as PowerShell -NoProfile -Command with the lines that map the exit code after it, and the installation is verified: the stored command runs that way and signs for codex:install-smoke")
-    void codexStartsThePowerShellWithTheExitCodeLines(@TempDir Path tmp) throws Exception {
-        requireWindows(tmp);
-        Path home = Files.createDirectories(tmp.resolve("home"));
-        Path local = Files.createDirectories(tmp.resolve("local"));
-
-        InstallerSandbox sandbox = InstallerSandbox.in(tmp);
-
-        Run run = install(tmp, sandbox, environment(tmp, home, local, tmp.resolve("no-git/bash.exe").toString()), "--hosts=codex");
-
-        assertThat(run.exit()).as(run.output()).isZero();
-        assertThat(run.output()).contains("verified");
-        String codex = storedCommand(home, ".codex/hooks.json", "/hooks/PreToolUse/0/hooks/0/command");
-        // build_command of codex-rs/hooks/src/engine/command_runner.rs: the command, then the lines of the exit code
-        String script = codex + "\nif ($?) { exit 0 }\nif ($LASTEXITCODE) { exit $LASTEXITCODE }\nexit 1";
-        Run shell = runStored(tmp, List.of("powershell.exe", "-NoProfile", "-Command", script), codex, WHOAMI);
-        assertThat(shell.exit()).as(shell.output()).isZero();
-        assertThat(shell.output()).contains("\"_hostAttestation\":\"ala5.MTUuMC4w." + PART_CODEX + ".");
     }
 
     /** When set, cmd.exe leaves the current directory out of the search for an executable named without a path. */
@@ -578,36 +523,12 @@ class InstallHookCmdTest {
         return output + "\nexit=" + process.exitValue();
     }
 
-    @Test
-    @DisplayName("Stored PowerShell hook command resists CWD powershell.exe planting and upgrades legacy bare entries without duplication; the control runs the decoy whatever the environment of the test process, and the stored command signs with and without NoDefaultCurrentDirectoryInExePath")
-    void storedCommandResistsCwdPlantingAndUpgradesLegacyBareEntries(@TempDir Path tmp) throws Exception {
-        requireWindows(tmp);
-        Path home = Files.createDirectories(tmp.resolve("home"));
-        Path local = Files.createDirectories(tmp.resolve("local"));
-
-        // Pre-populate legacy bare powershell.exe Veridger entry and an unrelated user hook entry
-        Path codexDir = Files.createDirectories(home.resolve(".codex"));
-        String legacyPayload = "& 'C:/java.exe' -jar 'C:/old/ledger-client-hook.jar' codex; exit $LASTEXITCODE";
-        String legacyCommand = "powershell.exe -NoProfile -NonInteractive -EncodedCommand "
-                + Base64.getEncoder().encodeToString(legacyPayload.getBytes(StandardCharsets.UTF_16LE));
-        String preExisting = "{\"hooks\":{\"PreToolUse\":["
-                + "{\"matcher\":\"echo\",\"hooks\":[{\"type\":\"command\",\"command\":\"echo keep-unrelated\"}]},"
-                + "{\"matcher\":\"mcp__veridger__.*\",\"hooks\":[{\"type\":\"command\",\"command\":\""
-                + legacyCommand + "\",\"timeout\":10}]}"
-                + "]}}\n";
-        Files.writeString(codexDir.resolve("hooks.json"), preExisting, StandardCharsets.UTF_8);
-
-        InstallerSandbox sandbox = InstallerSandbox.in(tmp);
-        Run run = install(tmp, sandbox, environment(tmp, home, local, tmp.resolve("no-git/bash.exe").toString()), "--hosts=codex");
-        assertThat(run.exit()).as(run.output()).isZero();
-
-        JsonNode entries = json(home.resolve(".codex/hooks.json")).at("/hooks/PreToolUse");
-        assertThat(entries.size()).isEqualTo(2);
-        assertThat(entries.get(0).at("/hooks/0/command").stringValue()).isEqualTo("echo keep-unrelated");
-        String stored = entries.get(1).at("/hooks/0/command").stringValue();
-        assertThat(stored).startsWithIgnoringCase(systemPowerShellPrefix());
-
-        // Plant a decoy powershell.exe (harmless System32 where.exe) inside an untrusted CWD
+    /**
+     * The stored command signs from a folder that holds a powershell.exe of its own (a copy of the harmless where.exe), whether
+     * or not cmd.exe searches the current folder, while the same command with a bare powershell.exe runs the decoy: the control
+     * runs the decoy whatever the environment of the test process.
+     */
+    private static void assertResistsCurrentFolderPlanting(Path tmp, String stored) throws Exception {
         Path decoyCwd = Files.createDirectories(tmp.resolve("untrusted-cwd"));
         Files.copy(Path.of(System.getenv("SystemRoot"), "System32", "where.exe"), decoyCwd.resolve("powershell.exe"));
 
@@ -630,44 +551,5 @@ class InstallHookCmdTest {
             assertThat(hardenedOut).as("%s=%s", NO_CURRENT_DIRECTORY, noCurrentDirectory)
                     .contains("\"_hostAttestation\":\"ala5.MTUuMC4w." + PART_CODEX + ".").endsWith("\nexit=0");
         }
-    }
-
-    @Test
-    @DisplayName("a run of install-hook.cmd never starts a schtasks of the PATH (the schtasks of the run is the one of the sandbox copy; the one of the shipped script is the system one, SYF-02)")
-    void invokeSchtasksPinsSystem32AndIgnoresPathDecoy(@TempDir Path tmp) throws Exception {
-        requireWindows(tmp);
-        Path decoyDir = Files.createDirectories(tmp.resolve("decoy-path"));
-        Path decoyLog = tmp.resolve("decoy-schtasks.log");
-        Files.writeString(decoyDir.resolve("schtasks.cmd"),
-                "@echo DECOY_HIT %*>> \"" + decoyLog + "\"\r\n@exit /b 99\r\n", StandardCharsets.US_ASCII);
-
-        // 1) Full installer run with decoy prepended in front of PATH must never invoke the PATH decoy
-        Path home = Files.createDirectories(tmp.resolve("home"));
-        Path local = Files.createDirectories(tmp.resolve("local"));
-        Path jars = tmp.resolve("jars");
-        FakeHookJar.build(jars);
-        InstallerSandbox sandbox = InstallerSandbox.in(tmp);
-        Path runner = tmp.resolve("run-decoy.cmd");
-        Files.writeString(runner, String.join("\r\n", "@echo off", "chcp 65001>nul",
-                "call \"" + sandbox.hookInstaller(root().resolve("deploy/install-hook.cmd")) + "\" --version=v4.1.0 --jars=\"" + jars
-                        + "\" --java=\"" + javaExe() + "\" --hosts=codex",
-                ""), StandardCharsets.UTF_8);
-        ProcessBuilder fullRun = new ProcessBuilder("cmd.exe", "/d", "/c", runner.toString())
-                .directory(tmp.toFile()).redirectErrorStream(true);
-        ChildEnvironment.putAll(fullRun.environment(), environment(tmp, home, local, tmp.resolve("no-git/bash.exe").toString()));
-        sandbox.apply(fullRun);
-        String pathKey = fullRun.environment().keySet().stream().filter("PATH"::equalsIgnoreCase).findFirst()
-                .orElseThrow();
-        ChildEnvironment.put(fullRun.environment(), pathKey, decoyDir + ";" + fullRun.environment().get(pathKey));
-        GitBashIsolation.apply(fullRun, tmp);
-        Process fullProc = fullRun.start();
-        String fullOut;
-        try (BufferedReader fullProcReader = fullProc.inputReader(StandardCharsets.UTF_8)) {
-            fullOut = fullProcReader.lines().collect(Collectors.joining("\n"));
-        }
-        assertThat(fullProc.waitFor(120, TimeUnit.SECONDS)).as(fullOut).isTrue();
-        assertThat(fullProc.exitValue()).as(fullOut).isZero();
-        assertThat(decoyLog).doesNotExist();
-        assertThat(sandbox.calls()).hasSize(1);
     }
 }

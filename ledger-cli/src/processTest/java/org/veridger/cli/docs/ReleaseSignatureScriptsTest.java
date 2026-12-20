@@ -493,7 +493,7 @@ class ReleaseSignatureScriptsTest {
     }
 
     @Test
-    @DisplayName("REL-05 install.sh downloads the signature first and installs nothing when it is missing, forged, of another key or namespace, of another release, names none, or when SHA256SUMS changed; a signed release goes on to the hash check, which refuses a changed jar")
+    @DisplayName("REL-05 install.sh asks by default for every file from the download URL of the release of the script, downloads the signature first and installs nothing when it is missing, forged, of another key or namespace, of another release, names none, or when SHA256SUMS changed; a signed release goes on to the hash check, which refuses a changed jar")
     void rel05_installShAgainstAFakeRelease(@TempDir Path tmp) throws Exception {
         Tools tools = Tools.require();
         Keys keys = Keys.ofClass(tools);
@@ -504,6 +504,8 @@ class ReleaseSignatureScriptsTest {
         assertThat(signed).startsWith("1 ").contains("downloading Veridger release artifacts", "an option is missing",
                 "the signature is valid for release " + tag());
         assertThat(requests(release)).startsWith("SHA256SUMS", "SHA256SUMS.sig", "ledger-cli.jar");
+        assertThat(urls(release)).first().isEqualTo(GITHUB + "download/" + tag() + "/SHA256SUMS");
+        assertThat(urls(release)).allSatisfy(url -> assertThat(url).startsWith(GITHUB + "download/" + tag() + "/"));
 
         for (Sig bad : List.of(Sig.MISSING, Sig.FORGED, Sig.OTHER_KEY, Sig.OTHER_NAMESPACE, Sig.CHANGED_SUMS, Sig.OTHER_RELEASE,
                 Sig.NO_RELEASE_LINE)) {
@@ -541,17 +543,11 @@ class ReleaseSignatureScriptsTest {
     }
 
     @Test
-    @DisplayName("REL-13 the version that install.sh asks for is on the URL, and the signed SHA256SUMS has to name it: the default is the release of the script, --version=vX asks for vX, --version=latest takes the latest download URL and any named release; a release that names another version or none is refused")
+    @DisplayName("REL-13 the version that install.sh asks for is on the URL, and the signed SHA256SUMS has to name it: --version=vX asks for vX, --version=latest takes the latest download URL and any named release; a release that names another version or none is refused, and a local directory of another release is taken only when no version is asked for")
     void rel13_requestedVersionAndTheNamedRelease(@TempDir Path tmp) throws Exception {
         Tools tools = Tools.require();
         Keys keys = Keys.ofClass(tools);
         Path script = copyWithKey("deploy/install.sh", tmp.resolve("install.sh"), keys.aPublic);
-
-        Path byDefault = tmp.resolve("default");
-        prepare(tools, keys, byDefault, Sig.GOOD);
-        assertThat(installShRun(tools, script, byDefault, tmp)).contains("an option is missing");
-        assertThat(urls(byDefault)).first().isEqualTo(GITHUB + "download/" + tag() + "/SHA256SUMS");
-        assertThat(urls(byDefault)).allSatisfy(url -> assertThat(url).startsWith(GITHUB + "download/" + tag() + "/"));
 
         Path older = tmp.resolve("older");
         prepare(tools, keys, older, Sig.GOOD, "v10.0.2", Updater.NONE, "veridger-updater.sh");
@@ -891,7 +887,7 @@ class ReleaseSignatureScriptsTest {
     }
 
     @Test
-    @DisplayName("REL-08 install-hook.cmd from --jars verifies SHA256SUMS, its signature and its release when they are there (run by cmd.exe), refuses a changed jar, a forged signature and a SHA256SUMS that names no release, and installs jars of your own as before")
+    @DisplayName("REL-08 install-hook.cmd from --jars verifies SHA256SUMS, its signature and its release when they are there (run by cmd.exe with TEMP and TMP naming a file that it never uses, and leaving no work folder behind), refuses a changed jar, a forged signature and a SHA256SUMS that names no release, and installs jars of your own as before")
     void rel08_installHookCmdLocalJars(@TempDir Path tmp) throws Exception {
         Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs cmd.exe, Windows PowerShell and the OpenSSH client of Windows");
         Tools tools = Tools.requireKeygen();
@@ -905,6 +901,8 @@ class ReleaseSignatureScriptsTest {
         prepare(tools, keys, goodDir, Sig.GOOD);
         Path goodHome = Files.createDirectories(tmp.resolve("home-" + Sig.GOOD));
         Path goodLocal = Files.createDirectories(tmp.resolve("local-" + Sig.GOOD));
+        // TEMP and TMP name a regular file: any attempt to create a directory or file under %TEMP% fails at once
+        Path unusableTemp = Files.writeString(tmp.resolve("unusable-temp-file"), "not-a-directory", StandardCharsets.UTF_8);
         InstallerSandbox goodSandbox = InstallerSandbox.in(tmp.resolve("sandbox-" + Sig.GOOD));
         Path runner = Files.writeString(tmp.resolve("run-" + Sig.GOOD + ".cmd"), "@echo off\r\nchcp 65001>nul\r\ncall \""
                 + goodSandbox.hookInstaller(script)
@@ -913,6 +911,8 @@ class ReleaseSignatureScriptsTest {
         ChildEnvironment.put(builder.environment(), "USERPROFILE", goodHome.toString());
         ChildEnvironment.put(builder.environment(), "HOME", goodHome.toString());
         ChildEnvironment.put(builder.environment(), "LOCALAPPDATA", goodLocal.toString());
+        ChildEnvironment.put(builder.environment(), "TEMP", unusableTemp.toString());
+        ChildEnvironment.put(builder.environment(), "TMP", unusableTemp.toString());
         // Windows PowerShell started from PowerShell 7 would take its module path
         ChildEnvironment.remove(builder.environment(), "PSModulePath");
         goodSandbox.apply(builder);
@@ -926,6 +926,11 @@ class ReleaseSignatureScriptsTest {
         assertThat(goodLocal.resolve("Programs/veridger-hook/local/ledger-client-hook.jar")).isRegularFile();
         assertThat(goodSandbox.calls()).as("the task was registered with the schtasks of the test, not with the real one")
                 .hasSize(1).first().asString().startsWith("/Create /TN \"Veridger Hook Resident\" /XML ");
+        assertThat(Files.readString(unusableTemp)).as("TEMP was never used").isEqualTo("not-a-directory");
+        try (var children = Files.list(goodLocal)) {
+            assertThat(children.map(p -> p.getFileName().toString())).as("the work folder is removed at the end")
+                    .noneMatch(name -> name.startsWith("veridger-hook-work-"));
+        }
 
         // the refusals are decided by the PowerShell part, which gets what the batch part gives it for these options
         for (Sig state : List.of(Sig.MISSING, Sig.FORGED, Sig.OTHER_KEY, Sig.GOOD_BUT_CHANGED_JAR, Sig.NO_RELEASE_LINE)) {
@@ -983,7 +988,7 @@ class ReleaseSignatureScriptsTest {
     }
 
     @Test
-    @DisplayName("REL-15 install.cmd --download, run by cmd.exe with a fake release behind Invoke-HttpsDownload, asks for the version of the script, requests no jar when the signature is missing, forged, of another key, of another release or names none, and downloads the updater that the signed SHA256SUMS lists")
+    @DisplayName("REL-15 install.cmd --download, run by cmd.exe with a fake release behind Invoke-HttpsDownload and with TEMP and TMP naming a file that it never uses, asks for the version of the script, requests no jar when the signature is missing, forged, of another key, of another release or names none, and downloads the updater that the signed SHA256SUMS lists")
     void rel15_installCmdDownloadPath(@TempDir Path tmp) throws Exception {
         Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs cmd.exe, Windows PowerShell and the OpenSSH client of Windows");
         Tools tools = Tools.requireKeygen();
@@ -1022,8 +1027,11 @@ class ReleaseSignatureScriptsTest {
         // the one run through cmd.exe: the version of the script, the folder it makes and the hand-over to PowerShell
         Path good = tmp.resolve("release-good");
         prepare(tools, keys, good, Sig.GOOD, tag(), Updater.LISTED, "veridger-updater.cmd");
-        String out = installCmdDownload(script, good, tmp);
+        // TEMP and TMP name a regular file: any use of %TEMP% or GetTempFileName fails at once
+        Path tempAsFile = Files.writeString(tmp.resolve("unusable-temp-file"), "not-a-directory", StandardCharsets.US_ASCII);
+        String out = installCmdDownload(script, good, tmp, tempAsFile);
         assertThat(out).contains("The signature is valid for release " + tag(), "Signature and SHA-256 verification passed.");
+        assertThat(Files.readString(tempAsFile)).as("TEMP was never used").isEqualTo("not-a-directory");
         assertThat(urls(good)).first().isEqualTo(GITHUB + "download/" + tag() + "/SHA256SUMS");
         assertThat(urls(good)).allSatisfy(url -> assertThat(url).startsWith(GITHUB + "download/" + tag() + "/"));
         assertThat(requests(good)).contains("ledger-cli.jar", "veridger-updater.cmd");
@@ -1034,7 +1042,7 @@ class ReleaseSignatureScriptsTest {
     }
 
     @Test
-    @DisplayName("install.cmd checks the copies of a signed release again in the folder it copied them to (Windows PowerShell with the OpenSSH client, without administrator rights): a release whose files match passes with its host updater, a jar that is not the one of SHA256SUMS, a signature that is missing or of another key, and a host updater beside the script that the release does not list are refused, and nothing is left of a refused copy")
+    @DisplayName("install.cmd checks the copies of a signed release again in the folder it copied them to (Windows PowerShell with the OpenSSH client, without administrator rights): a release whose files match passes with its host updater while TEMP and TMP name a file that is never used, and no file of the signature check is left in the copy; a jar that is not the one of SHA256SUMS, a signature that is missing or of another key, and a host updater beside the script that the release does not list are refused, and nothing is left of a refused copy")
     void theCopiesOfASignedReleaseAreCheckedAgain(@TempDir Path tmp) throws Exception {
         Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs cmd.exe, Windows PowerShell and the OpenSSH client of Windows");
         Tools tools = Tools.requireKeygen();
@@ -1049,6 +1057,10 @@ class ReleaseSignatureScriptsTest {
         assertThat(text).contains(stageMode);
         Files.writeString(script, text.replace(stageMode, "$winswSha256['" + digest(Files.readAllBytes(winsw)) + "'] = 'test'\r\n" + stageMode));
         Map<String, String> inputs = Map.of("VI_WINSW", winsw.toString(), "VI_DRIVER", driver.toString());
+        // TEMP and TMP name a regular file for the copy that passes: any use of %TEMP% or GetTempFileName fails at once
+        Path tempAsFile = Files.writeString(tmp.resolve("unusable-temp-file"), "not-a-directory", StandardCharsets.US_ASCII);
+        Map<String, String> inputsWithoutTemp = Map.of("VI_WINSW", winsw.toString(), "VI_DRIVER", driver.toString(),
+                "TEMP", tempAsFile.toString(), "TMP", tempAsFile.toString());
 
         record Case(Sig sig, Updater updater, Path scriptUpdater, String refusal) {
         }
@@ -1063,13 +1075,18 @@ class ReleaseSignatureScriptsTest {
             Path release = tmp.resolve("release-" + n);
             prepare(tools, keys, release, each.sig(), tag(), each.updater(), "veridger-updater.cmd");
             Path folder = tmp.resolve("stage-" + n++);
-            String out = installCmdStage(script, release, folder, each.scriptUpdater(), inputs);
+            String out = installCmdStage(script, release, folder, each.scriptUpdater(),
+                    each.refusal() == null ? inputsWithoutTemp : inputs);
             if (each.refusal() == null) {
                 assertThat(out).as(each.toString()).startsWith("0 ")
                         .contains("The copies of the release files passed the signature and SHA-256 verification again.");
                 assertThat(folder.resolve("ledger-cli.jar")).hasSameBinaryContentAs(release.resolve("ledger-cli.jar"));
                 assertThat(folder.resolve("veridger-updater.cmd")).hasSameBinaryContentAs(release.resolve("veridger-updater.cmd"));
                 assertThat(folder.resolve("SHA256SUMS.sig")).isRegularFile();
+                assertThat(Files.readString(tempAsFile)).as("TEMP was never used").isEqualTo("not-a-directory");
+                assertThat(folder.resolve("allowed-signers")).doesNotExist();
+                assertThat(folder.resolve("ssh-keygen.out")).doesNotExist();
+                assertThat(folder.resolve("ssh-keygen.err")).doesNotExist();
                 continue;
             }
             assertThat(out).as(each.toString()).startsWith("1 ").contains(each.refusal()).doesNotContain("verification again");
@@ -1078,8 +1095,8 @@ class ReleaseSignatureScriptsTest {
     }
 
     @Test
-    @DisplayName("INS-056 install.cmd never uses TEMP/TMP or GetTempFileName across stage, local, and download modes, and restricts elevated work folders strictly to SYSTEM and Administrators")
-    void ins056_installCmdStageVerifiesSignatureWithoutTouchingTemp(@TempDir Path tmp) throws Exception {
+    @DisplayName("INS-056 the code of install.cmd names no TEMP, TMP, GetTempPath or GetTempFileName; its work folders get an access list of SYSTEM and Administrators only when elevated (SYSTEM and the user otherwise), the folder it makes for the signature check has that list, and a dangling junction in the place of a new isolated folder is refused")
+    void ins056_installCmdNamesNoTempFolderAndRestrictsItsWorkFolders(@TempDir Path tmp) throws Exception {
         String source = Repository.read("deploy/install.cmd");
         String nonCommentCode = source.lines()
                 .filter(line -> !line.isBlank()
@@ -1087,71 +1104,7 @@ class ReleaseSignatureScriptsTest {
                         && !line.strip().startsWith("#"))
                 .collect(java.util.stream.Collectors.joining("\n"));
         assertThat(nonCommentCode).doesNotContain("GetTempFileName", "GetTempPath", "%TEMP%", "%TMP%", "$env:TEMP", "$env:TMP");
-        Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs Windows PowerShell and the OpenSSH client of Windows");
-        Tools tools = Tools.requireKeygen();
-        Keys keys = Keys.ofClass(tools);
-        Path script = cmdCopyWithKey("deploy/install.cmd", tmp.resolve("install.cmd"), keys.aPublic, "");
-        Path winsw = Files.writeString(tmp.resolve("winsw.exe"), "a WinSW that the test knows", StandardCharsets.US_ASCII);
-        Path driver = Files.writeString(tmp.resolve("driver.jar"), "a JDBC driver", StandardCharsets.US_ASCII);
-        String stageMode = "if ($mode -eq 'stage') {";
-        String text = Files.readString(script);
-        Files.writeString(script, text.replace(stageMode, "$winswSha256['" + digest(Files.readAllBytes(winsw)) + "'] = 'test'\r\n" + stageMode));
-
-        Path release = tmp.resolve("release");
-        prepare(tools, keys, release, Sig.GOOD, tag(), Updater.LISTED, "veridger-updater.cmd");
-        Path folder = tmp.resolve("stage-notemp");
-        Path tempAsFile = Files.writeString(tmp.resolve("unusable-temp-file"), "not-a-directory", StandardCharsets.US_ASCII);
-        // Pointing TEMP and TMP to a regular file lets PowerShell start but makes any %TEMP% or GetTempFileName usage fail immediately
-        String out = installCmdStage(script, release, folder, null, Map.of(
-                "VI_WINSW", winsw.toString(),
-                "VI_DRIVER", driver.toString(),
-                "TEMP", tempAsFile.toString(),
-                "TMP", tempAsFile.toString()));
-
-        assertThat(out).startsWith("0 ")
-                .contains("The copies of the release files passed the signature and SHA-256 verification again.");
-        assertThat(Files.readString(tempAsFile)).as("TEMP file was never overwritten or used as a temp dir").isEqualTo("not-a-directory");
-        assertThat(folder.resolve("allowed-signers")).doesNotExist();
-        assertThat(folder.resolve("ssh-keygen.out")).doesNotExist();
-        assertThat(folder.resolve("ssh-keygen.err")).doesNotExist();
-
-        // Local verification mode also succeeds without touching TEMP/TMP
-        Path localPs1 = extractInstallPs(script, "");
-        try {
-            ShellBatch.Result local = POWER_SHELL.run(localPs1, Map.of("VI_SELF", script.toString(), "VI_MODE", "local",
-                    "VI_DIR", release.toString(), "TEMP", tempAsFile.toString(), "TMP", tempAsFile.toString()), List.of());
-            assertThat(local.exitCode()).as(local.output()).isEqualTo(10);
-            assertThat(local.output()).contains("Signature and SHA-256 verification passed.");
-            assertThat(Files.readString(tempAsFile)).isEqualTo("not-a-directory");
-        } finally {
-            Files.deleteIfExists(localPs1);
-        }
-
-        // Download mode also creates its download directory under ProgramData and never touches TEMP/TMP
-        String override = """
-                function Invoke-HttpsDownload($url, $dest) {\r
-                  $name = $url.Substring($url.LastIndexOf('/') + 1)\r
-                  $src = Join-Path $env:FAKE_RELEASE $name\r
-                  if (-not (Test-Path -LiteralPath $src)) { throw ('HTTP 404 downloading ' + $name) }\r
-                  Copy-Item -LiteralPath $src -Destination $dest -Force\r
-                }\r
-                """;
-        Path dlScript = cmdCopyWithKey("deploy/install.cmd", tmp.resolve("install-dl.cmd"), keys.aPublic, override);
-        ProcessBuilder dlBuilder = new ProcessBuilder("cmd.exe", "/d", "/c", dlScript.toString(), "--download").redirectErrorStream(true);
-        dlBuilder.redirectInput(ProcessBuilder.Redirect.from(Path.of("NUL").toFile()));
-        ChildEnvironment.put(dlBuilder.environment(), "FAKE_RELEASE", release.toString());
-        ChildEnvironment.put(dlBuilder.environment(), "TEMP", tempAsFile.toString());
-        ChildEnvironment.put(dlBuilder.environment(), "TMP", tempAsFile.toString());
-        ChildEnvironment.remove(dlBuilder.environment(), "PSModulePath");
-        InstallerSandbox.in(tmp.resolve("sandbox-dl")).apply(dlBuilder);
-        Process dlProc = dlBuilder.start();
-        String dlOut;
-        try (BufferedReader dlProcReader = dlProc.inputReader(StandardCharsets.UTF_8)) {
-            dlOut = dlProcReader.lines().collect(java.util.stream.Collectors.joining("\n"));
-        }
-        assertThat(dlProc.waitFor(180, TimeUnit.SECONDS)).as(dlOut).isTrue();
-        assertThat(dlOut).contains("The signature is valid for release " + tag(), "Signature and SHA-256 verification passed.");
-        assertThat(Files.readString(tempAsFile)).isEqualTo("not-a-directory");
+        Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs Windows PowerShell");
 
         // Verify New-WorkFolderSecurity exact SID sets for both elevated and standard-user branches, live New-VerifyWorkFolder ACL,
         // and dangling junction refusal in New-IsolatedFolder
@@ -1207,7 +1160,7 @@ class ReleaseSignatureScriptsTest {
     }
 
     @Test
-    @DisplayName("INS-057 install.cmd refuses unsigned downgrade TOCTOU when SHA256SUMS and SHA256SUMS.sig are removed from --jars between :verify_local and :stage")
+    @DisplayName("INS-057 install.cmd verifies a signed --jars directory in :verify_local while TEMP and TMP name a file that it never uses, and then refuses the unsigned downgrade TOCTOU when SHA256SUMS and SHA256SUMS.sig are removed from --jars between :verify_local and :stage")
     void ins057_installCmdRefusesSignedToUnsignedDowngradeBetweenVerifyAndStage(@TempDir Path tmp) throws Exception {
         Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs cmd.exe, Windows PowerShell and the OpenSSH client of Windows");
         Tools tools = Tools.requireKeygen();
@@ -1267,6 +1220,10 @@ class ReleaseSignatureScriptsTest {
         ChildEnvironment.put(builder.environment(), "JARS_ARG", release.toString());
         ChildEnvironment.put(builder.environment(), "WINSW_ARG", winsw.toString());
         ChildEnvironment.put(builder.environment(), "DRV_JAR_ARG", driver.toString());
+        // TEMP and TMP name a regular file: any use of %TEMP% or GetTempFileName fails at once
+        Path tempAsFile = Files.writeString(tmp.resolve("unusable-temp-file"), "not-a-directory", StandardCharsets.US_ASCII);
+        ChildEnvironment.put(builder.environment(), "TEMP", tempAsFile.toString());
+        ChildEnvironment.put(builder.environment(), "TMP", tempAsFile.toString());
         ChildEnvironment.remove(builder.environment(), "PSModulePath");
         InstallerSandbox.in(tmp.resolve("sandbox")).apply(builder);
         Process process = builder.start();
@@ -1277,13 +1234,15 @@ class ReleaseSignatureScriptsTest {
         assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(out).isTrue();
 
         assertThat(process.exitValue()).as(out).isEqualTo(1);
-        assertThat(out).contains("AFTER_VERIFY_SIGNED=1", "has no SHA256SUMS: the release is not installed", "DOWNGRADE_REFUSED")
+        assertThat(out).contains("Signature and SHA-256 verification passed.", "AFTER_VERIFY_SIGNED=1",
+                        "has no SHA256SUMS: the release is not installed", "DOWNGRADE_REFUSED")
                 .doesNotContain("STAGE_UNEXPECTEDLY_PASSED");
+        assertThat(Files.readString(tempAsFile)).as("TEMP was never used").isEqualTo("not-a-directory");
     }
 
     @Test
-    @DisplayName("install-hook.cmd never calls GetTempFileName or writes into TEMP/TMP and uses an ACL-protected isolated work folder")
-    void installHookCmdNeverUsesTempAndUsesIsolatedAclWorkFolder(@TempDir Path tmp) throws Exception {
+    @DisplayName("install-hook.cmd names no GetTempFileName, $env:TEMP or $env:TMP; its work folder gets an access list of SYSTEM and Administrators only when elevated (SYSTEM and the user otherwise), a dangling junction in the place of the local application data folder is refused, and a --jars directory that is a junction is refused")
+    void installHookCmdNamesNoTempFolderAndIsolatesItsWorkFolder(@TempDir Path tmp) throws Exception {
         String source = Repository.read("deploy/install-hook.cmd");
         assertThat(source).doesNotContain("GetTempFileName").doesNotContain("$env:TEMP").doesNotContain("$env:TMP");
         Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs cmd.exe, Windows PowerShell and the OpenSSH client of Windows");
@@ -1291,40 +1250,11 @@ class ReleaseSignatureScriptsTest {
         Tools tools = Tools.requireKeygen();
         Keys keys = Keys.ofClass(tools);
         Path script = cmdCopyWithKey("deploy/install-hook.cmd", tmp.resolve("install-hook.cmd"), keys.aPublic, "");
-        Path dir = tmp.resolve("jars-isolated");
-        prepare(tools, keys, dir, Sig.GOOD);
         Path fakeJava = Files.writeString(tmp.resolve("fake-java.cmd"), "@echo off\r\necho " + ATTESTATION + "\r\n",
                 StandardCharsets.US_ASCII);
         Path home = Files.createDirectories(tmp.resolve("home"));
         Path local = Files.createDirectories(tmp.resolve("local"));
-        // Point TEMP/TMP to a regular file so any attempt to create a directory or file under %TEMP% fails immediately
-        Path unusableTemp = Files.writeString(tmp.resolve("unusable-temp-file"), "not-a-directory", StandardCharsets.UTF_8);
         InstallerSandbox sandbox = InstallerSandbox.in(tmp.resolve("sandbox"));
-        Path runner = Files.writeString(tmp.resolve("run-hook.cmd"), "@echo off\r\nchcp 65001>nul\r\ncall \""
-                + sandbox.hookInstaller(script)
-                + "\" --hosts=claude --jars=\"" + dir + "\" --java=\"" + fakeJava + "\"\r\n", StandardCharsets.UTF_8);
-        ProcessBuilder builder = new ProcessBuilder("cmd.exe", "/d", "/c", runner.toString()).redirectErrorStream(true);
-        ChildEnvironment.put(builder.environment(), "USERPROFILE", home.toString());
-        ChildEnvironment.put(builder.environment(), "HOME", home.toString());
-        ChildEnvironment.put(builder.environment(), "LOCALAPPDATA", local.toString());
-        ChildEnvironment.put(builder.environment(), "TEMP", unusableTemp.toString());
-        ChildEnvironment.put(builder.environment(), "TMP", unusableTemp.toString());
-        ChildEnvironment.remove(builder.environment(), "PSModulePath");
-        sandbox.apply(builder);
-
-        Process process = builder.start();
-        String out;
-        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
-            out = processReader.lines().collect(java.util.stream.Collectors.joining("\n"));
-        }
-        assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(out).isTrue();
-        assertThat(process.exitValue()).as(out).isZero();
-        assertThat(local.resolve("Programs/veridger-hook/local/ledger-client-hook.jar")).isRegularFile();
-        // Work folder is cleaned up in finally
-        try (var children = Files.list(local)) {
-            assertThat(children.map(p -> p.getFileName().toString()))
-                    .noneMatch(name -> name.startsWith("veridger-hook-work-"));
-        }
 
         // Verify New-WorkFolderSecurity exact SID sets for elevated (SYSTEM + Administrators only, excluding personal SID) and
         // standard-user branches, live New-HookWorkFolder ACL, and refusal of a dangling junction at LOCALAPPDATA
@@ -1465,13 +1395,16 @@ class ReleaseSignatureScriptsTest {
         }
     }
 
-    /** Runs {@code install.cmd --download} with the fake release; stdin is empty, so that the prompts that follow do not wait. */
-    private static String installCmdDownload(Path script, Path release, Path tmp) throws Exception {
+    /**
+     * Runs {@code install.cmd --download} with the fake release; stdin is empty, so that the prompts that follow do not wait, and
+     * TEMP and TMP name {@code tempAsFile}, so that any use of the temporary folder of the user fails.
+     */
+    private static String installCmdDownload(Path script, Path release, Path tmp, Path tempAsFile) throws Exception {
         ProcessBuilder builder = new ProcessBuilder("cmd.exe", "/d", "/c", script.toString(), "--download").redirectErrorStream(true);
         builder.redirectInput(ProcessBuilder.Redirect.from(Path.of("NUL").toFile()));
         ChildEnvironment.put(builder.environment(), "FAKE_RELEASE", release.toString());
-        ChildEnvironment.put(builder.environment(), "TEMP",
-                Files.createDirectories(tmp.resolve("temp-" + release.getFileName())).toString());
+        ChildEnvironment.put(builder.environment(), "TEMP", tempAsFile.toString());
+        ChildEnvironment.put(builder.environment(), "TMP", tempAsFile.toString());
         ChildEnvironment.remove(builder.environment(), "PSModulePath");
         InstallerSandbox.in(tmp.resolve("sandbox-" + release.getFileName())).apply(builder);
         Process process = builder.start();
@@ -1542,10 +1475,10 @@ class ReleaseSignatureScriptsTest {
     /** The ssh-keygen and the shell of the host that runs the test; a test is skipped when one of them is missing. */
     private record Tools(String sshKeygen, String sh) {
 
-        /** The tools of a test of a shell script. */
+        /** The tools of a test of a shell script: the scripts of Linux and macOS are tested where they run, with /bin/sh. */
         static Tools require() {
             Tools tools = requireKeygen();
-            Assumptions.assumeTrue(tools.sh != null, "needs a POSIX sh on the PATH");
+            Assumptions.assumeTrue(tools.sh != null, "needs /bin/sh");
             return tools;
         }
 
@@ -1553,7 +1486,7 @@ class ReleaseSignatureScriptsTest {
         static Tools requireKeygen() {
             String keygen = onPath("ssh-keygen");
             Assumptions.assumeTrue(keygen != null, "needs ssh-keygen on the PATH");
-            return new Tools(keygen, onPath("sh"));
+            return new Tools(keygen, HostShells.findPosixShell().map(Path::toString).orElse(null));
         }
 
         void keygen(Path key) throws Exception {

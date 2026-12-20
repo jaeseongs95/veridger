@@ -8,8 +8,10 @@ import java.io.BufferedReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -33,6 +35,10 @@ import org.veridger.testing.InstallerSandbox;
  * ssh-keygen, cmd) from the system folder that Windows names, and no variable of the environment of their caller changes which
  * program runs: not {@code SystemRoot}, not the {@code PATH}, and no variable of a test. The batch part takes the folder of the
  * cmd.exe that runs it; the PowerShell part asks Windows ({@code [Environment]::SystemDirectory}).
+ *
+ * <p>PSM-01: a caller that is PowerShell 7 hands down a module path of its own, in which Windows PowerShell 5.1 cannot load its
+ * built-in modules (so {@code Get-FileHash} is missing). The scripts start 5.1 without the module path of the caller. SYF-01 and
+ * PSM-01 are checked in one run of each script: its batch part as it is and a PowerShell part of the test.
  */
 class SystemFolderTest {
 
@@ -40,12 +46,24 @@ class SystemFolderTest {
     private static final Map<String, String> PREFIXES = Map.of("deploy/install-hook.cmd", "VH", "deploy/install.cmd", "VI",
             "deploy/veridger-updater.cmd", "VU");
 
+    /** The PowerShell part of the test: the folder of the PowerShell that runs it, the Windows folder it got, a hash, exit 7. */
+    private static final String PROBE = """
+            Write-Output ('PSHOME=' + $PSHOME)\r
+            Write-Output ('ROOT=' + $env:SystemRoot)\r
+            $h = (Get-FileHash -LiteralPath $env:PSM_PROBE -Algorithm SHA256).Hash\r
+            Write-Output ('HASH=' + $h)\r
+            exit 7\r
+            """;
+
     /** A quoted powershell.exe, sc.exe or schtasks.exe below the folder of a variable of the batch part. */
     private static final Pattern QUOTED_PROGRAM = Pattern.compile(
             "(?i)\"%(\\w+)%\\\\(?:WindowsPowerShell\\\\v1\\.0\\\\powershell|sc|schtasks)\\.exe\"");
 
-    private static void requireWindows(Path tmp) {
+    private static void requireWindows() {
         Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs Windows cmd.exe and PowerShell");
+    }
+
+    private record Result(int exit, String output) {
     }
 
     /** The system folder of this machine as the environment of the test names it (the test trusts its own environment). */
@@ -65,30 +83,42 @@ class SystemFolderTest {
         return root;
     }
 
-    private static String run(ProcessBuilder builder) throws Exception {
+    /** A module folder whose Microsoft.PowerShell.Utility is one of PowerShell 7 (Windows PowerShell 5.1 cannot load it). */
+    private static Path modulesOfPowerShell7(Path tmp) throws Exception {
+        Path module = Files.createDirectories(tmp.resolve("ps7-modules").resolve("Microsoft.PowerShell.Utility"));
+        Files.writeString(module.resolve("Microsoft.PowerShell.Utility.psd1"), String.join("\r\n", "@{",
+                "  ModuleVersion = '7.0.0.0'", "  GUID = '1da87e53-152b-403e-98dc-74d7b4d63d59'",
+                "  CompatiblePSEditions = @('Core')", "  PowerShellVersion = '7.0'",
+                "  NestedModules = @('Microsoft.PowerShell.Commands.Utility.dll')", "  CmdletsToExport = @('Get-FileHash')", "}",
+                ""), StandardCharsets.US_ASCII);
+        return module.getParent();
+    }
+
+    private static Result run(ProcessBuilder builder) throws Exception {
         Process process = builder.redirectErrorStream(true).start();
         String output;
         try (BufferedReader processReader = process.inputReader(StandardCharsets.ISO_8859_1)) {
             output = processReader.lines().collect(Collectors.joining("\n"));
         }
         assertThat(process.waitFor(120, TimeUnit.SECONDS)).as(output).isTrue();
-        return process.exitValue() + " " + output;
+        return new Result(process.exitValue(), output);
     }
 
     @ParameterizedTest(name = "{0}")
-    @CsvSource({ "deploy/install-hook.cmd, #__VERIDGER_HOOK_PS__, ''",
-            "deploy/install.cmd, #__VERIDGER_INSTALL_PS__, jars winsw.exe driver.jar org.postgresql.Driver owner app jdbc:x",
-            "deploy/veridger-updater.cmd, #__VERIDGER_UPDATER_PS__, ''" })
-    @DisplayName("SYF-01 each Windows script started with SystemRoot and windir naming a folder of the caller (whose System32 has a powershell.exe of its own) runs the Windows PowerShell of the system folder, and gives it the Windows folder of the system")
-    void theBatchPartStartsThePowerShellOfTheSystem(String script, String marker, String arguments, @TempDir Path tmp)
-            throws Exception {
-        requireWindows(tmp);
+    @CsvSource({ "deploy/install-hook.cmd, #__VERIDGER_HOOK_PS__, 7, ''",
+            "deploy/install.cmd, #__VERIDGER_INSTALL_PS__, 1, jars winsw.exe driver.jar org.postgresql.Driver owner app jdbc:x",
+            "deploy/veridger-updater.cmd, #__VERIDGER_UPDATER_PS__, 7, ''" })
+    @DisplayName("SYF-01 / PSM-01 each Windows script started with SystemRoot and windir naming a folder of the caller (whose System32 has a powershell.exe of its own) and with the module path of PowerShell 7 runs the Windows PowerShell of the system folder and gives it the Windows folder of the system; that PowerShell loads its own modules (Get-FileHash hashes a file, no command is unknown) and the script ends with its exit code for the exit 7 of its PowerShell part (7, and 1 for install.cmd)")
+    void theBatchPartStartsThePowerShellOfTheSystemWithItsOwnModules(String script, String marker, int exit, String arguments,
+            @TempDir Path tmp) throws Exception {
+        requireWindows();
         String text = Repository.read(script);
         int at = text.indexOf("\r\n" + marker + "\r\n");
         assertThat(at).as(script).isPositive();
-        Path copy = Files.writeString(tmp.resolve(Path.of(script).getFileName()), text.substring(0, at) + "\r\n" + marker + "\r\n"
-                + "Write-Output ('PSHOME=' + $PSHOME)\r\nWrite-Output ('ROOT=' + $env:SystemRoot)\r\nexit 0\r\n",
-                StandardCharsets.UTF_8);
+        Path copy = Files.writeString(tmp.resolve(Path.of(script).getFileName()),
+                text.substring(0, at) + "\r\n" + marker + "\r\n" + PROBE, StandardCharsets.UTF_8);
+        Path probe = Files.writeString(tmp.resolve("probe.txt"), "the file of the probe\n", StandardCharsets.UTF_8);
+        String expected = HexFormat.of().withUpperCase().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(probe)));
         Path decoy = decoyRoot(tmp);
         List<String> command = new ArrayList<>(List.of(system32().resolve("cmd.exe").toString(), "/d", "/c", copy.toString()));
         if (!arguments.isEmpty()) {
@@ -98,26 +128,34 @@ class SystemFolderTest {
         ChildEnvironment.put(builder.environment(), "SystemRoot", decoy.toString());
         ChildEnvironment.put(builder.environment(), "windir", decoy.toString());
         ChildEnvironment.put(builder.environment(), "__APPDIR__", decoy.resolve("System32") + "\\");
-        ChildEnvironment.remove(builder.environment(), "PSModulePath");
+        // the module path of a PowerShell 7 caller: its own module folder first, then the one the test had
+        String inherited = builder.environment().entrySet().stream().filter(entry -> "PSModulePath".equalsIgnoreCase(entry.getKey()))
+                .map(Map.Entry::getValue).findFirst().orElse("");
+        ChildEnvironment.put(builder.environment(), "PSModulePath", modulesOfPowerShell7(tmp) + ";" + inherited);
+        ChildEnvironment.put(builder.environment(), "PSM_PROBE", probe.toString());
         InstallerSandbox.in(tmp.resolve("sandbox")).apply(builder);
 
-        String output = run(builder).toLowerCase(Locale.ROOT);
+        Result result = run(builder);
 
+        String output = result.output().toLowerCase(Locale.ROOT);
         assertThat(output).as(script).contains(("pshome=" + system32().resolve("WindowsPowerShell\\v1.0")).toLowerCase(Locale.ROOT))
                 .contains(("root=" + system32().getParent()).toLowerCase(Locale.ROOT))
-                .doesNotContain(decoy.toString().toLowerCase(Locale.ROOT));
+                .doesNotContain(decoy.toString().toLowerCase(Locale.ROOT))
+                .doesNotContain("not recognized");
+        assertThat(result.output()).as(script).contains("HASH=" + expected).doesNotContain("Get-FileHash");
+        assertThat(result.exit()).as(result.output()).isEqualTo(exit);
     }
 
     @Test
     @DisplayName("SYF-02 the schtasks of install-hook.cmd, run as the script runs it, is the schtasks.exe of the system folder even when SystemRoot names a folder of the caller and a variable of a test and the PATH name a schtasks of the caller")
     void theSchtasksOfTheHookInstallerIsTheOneOfTheSystem(@TempDir Path tmp) throws Exception {
-        requireWindows(tmp);
+        requireWindows();
         Path decoy = decoyRoot(tmp);
         Path decoyLog = tmp.resolve("decoy.log");
         Path decoyCmd = Files.writeString(Files.createDirectories(tmp.resolve("decoy-path")).resolve("schtasks.cmd"),
                 "@echo DECOY %*>> \"" + decoyLog + "\"\r\n@exit /b 0\r\n", StandardCharsets.US_ASCII);
         String script = Repository.read("deploy/install-hook.cmd");
-        Matcher block = Pattern.compile("(?ms)^  \\$schtasksExe = .*?(?=^  function Register-HookAutostart)").matcher(script);
+        Matcher block = Pattern.compile("(?ms)^ {2}\\$schtasksExe = .*?(?=^ {2}function Register-HookAutostart)").matcher(script);
         assertThat(block.find()).isTrue();
         String probe = "$env:SystemRoot = '" + decoy + "'\n$env:VERIDGER_TEST_SCHTASKS = '" + decoyCmd + "'\n"
                 + "$env:Path = '" + decoyCmd.getParent() + ";' + $env:Path\n" + block.group()
@@ -128,10 +166,11 @@ class SystemFolderTest {
                 Base64.getEncoder().encodeToString(probe.getBytes(StandardCharsets.UTF_16LE)));
         ChildEnvironment.remove(builder.environment(), "PSModulePath");
 
-        String output = run(builder);
+        Result result = run(builder);
 
-        assertThat(output.toLowerCase(Locale.ROOT)).contains(("exe=" + system32().resolve("schtasks.exe")).toLowerCase(Locale.ROOT));
-        assertThat(output).startsWith("0 ").contains("EXIT=0").contains("SCHTASKS");
+        assertThat(result.output().toLowerCase(Locale.ROOT)).contains(("exe=" + system32().resolve("schtasks.exe")).toLowerCase(Locale.ROOT));
+        assertThat(result.exit()).as(result.output()).isZero();
+        assertThat(result.output()).contains("EXIT=0").contains("SCHTASKS");
         assertThat(decoyLog).doesNotExist();
     }
 

@@ -3,7 +3,6 @@
 package org.veridger.cli.docs;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -55,7 +54,7 @@ class WindowsUpdaterHandlesTest {
     /** A cmdlet or call that reads, writes, copies, moves or deletes through the path it is given. */
     private static final Pattern PATH_OPERATION = Pattern.compile(
             "\\b(?:Copy-Item|Move-Item|Remove-Item|Rename-Item|Set-Content|Add-Content|Out-File|New-Item|Get-Content|Get-Item|Set-Acl)\\b"
-                    + "|\\[(?:System\\.)?IO\\.(?:File|Directory)\\]");
+                    + "|\\[(?:System\\.)?IO\\.(?:File|Directory)]");
 
     // ---- the script ---------------------------------------------------------------------------------------------------
 
@@ -244,23 +243,12 @@ class WindowsUpdaterHandlesTest {
     // ---- the helper, run by Windows PowerShell -----------------------------------------------------------------------
 
     private static final String HARNESS = """
-            $mode = $args[0]
-            $root = $args[1]
+            $root = $args[0]
             $work = Join-Path $root 'work'
             function Say($key, $value) { Write-Output ($key + '=' + $value) }
             function Run-Case($key, $body) { try { Say $key (& $body) } catch { Say $key ('EXC:' + $_.Exception.Message) } }
             function P($names) { $r = $root; foreach ($n in $names) { $r = Join-Path $r $n }; return $r }
             Initialize-PinnedHelper $work
-            if ($mode -eq 'hold') {
-              $updHeld = Open-PinnedFolder (P @('b', 'upd'))
-              $stagedHeld = Open-PinnedFolder (P @('b', 'upd', 'staged'))
-              Write-Output 'PINNED'
-              $null = [Console]::In.ReadLine()
-              $stagedHeld.Dispose()
-              $updHeld.Dispose()
-              Write-Output 'RELEASED'
-              exit 0
-            }
             Run-Case 'a.junction' { $x = Open-PinnedFolder (P @('a', 'upd', 'staged')); $x.Dispose(); 'OPENED' }
             Run-Case 'a.parent' { $x = Open-PinnedFolder (P @('a', 'upd')); $x.Dispose(); 'OPENED' }
             Run-Case 'a.missing' { $x = Open-PinnedFolder (P @('a', 'upd', 'nothing')); $x.Dispose(); 'OPENED' }
@@ -298,7 +286,17 @@ class WindowsUpdaterHandlesTest {
             Run-Case 's3.junction' { $updPin.WriteNewChild('link.tmp', [byte[]](68)); 'CREATED' }
             Run-Case 's3.inspect' { $updPin.InspectChild('link.tmp') + ' ' + $updPin.InspectChild('t.tmp') + ' ' + $updPin.InspectChild('nothing') + ' ' + $updPin.InspectChild('dir') }
             $updPin.Dispose()
+            $updHeld = Open-PinnedFolder (P @('b', 'upd'))
+            $stagedHeld = Open-PinnedFolder (P @('b', 'upd', 'staged'))
+            Write-Output 'PINNED'
+            $null = [Console]::In.ReadLine()
+            $stagedHeld.Dispose()
+            $updHeld.Dispose()
+            Write-Output 'RELEASED'
             """;
+
+    /** The start of what a step that the held folders refuse answers. */
+    private static final String REFUSED = "REFUSED";
 
     private record Cases(Map<String, String> said, Map<String, String> facts) {
     }
@@ -368,10 +366,46 @@ class WindowsUpdaterHandlesTest {
         Path s3 = fixture.dir("s3", "upd");
         fixture.junction(s3.resolve("link.tmp"), s3Outside);
         Files.createDirectories(s3.resolve("dir"));
+        Path bUpd = fixture.dir("b", "upd");
+        Path bStaged = fixture.dir("b", "upd", "staged");
 
         Path harness = Files.writeString(root.resolve("harness.ps1"),
                 "$ErrorActionPreference = 'Stop'\r\n" + helperRegion().replace("\n", "\r\n") + "\r\n" + HARNESS.replace("\n", "\r\n"));
-        List<String> output = powershell(harness, "cases", root.toString());
+        // the cases run first; then the helper holds the folders of b until the test has tried what a service can do in them
+        List<String> output = new ArrayList<>();
+        Map<String, String> held = new LinkedHashMap<>();
+        ProcessBuilder builder = new ProcessBuilder(powershellCommand(harness, root.toString())).redirectErrorStream(true);
+        ChildEnvironment.remove(builder.environment(), "PSModulePath");
+        Process process = builder.start();
+        try (BufferedReader reader = process.inputReader(StandardCharsets.UTF_8)) {
+            String line = reader.readLine();
+            while (line != null && !"PINNED".equals(line)) {
+                output.add(line);
+                line = reader.readLine();
+            }
+            held.put("b.pinned", String.valueOf(line));
+            if (line != null) {
+                tryWhileHeld(root, bUpd, bStaged, held);
+                process.getOutputStream().write('\n');
+                process.getOutputStream().flush();
+                String last = reader.readLine();
+                while (last != null && !"RELEASED".equals(last)) {
+                    output.add(last);
+                    last = reader.readLine();
+                }
+                held.put("b.released", String.valueOf(last));
+                for (String rest = reader.readLine(); rest != null; rest = reader.readLine()) {
+                    output.add(rest);
+                }
+            }
+            assertThat(process.waitFor(180, TimeUnit.SECONDS)).as(String.join("\n", output)).isTrue();
+            assertThat(process.exitValue()).as(String.join("\n", output)).isZero();
+        } finally {
+            process.destroyForcibly();
+        }
+        held.put("b.renamedAfter", attempt(() -> String.valueOf(Files.isDirectory(
+                Files.move(bStaged, root.resolve("b").resolve("staged-renamed"))))));
+        held.put("transcript", String.join("\n", output));
 
         Map<String, String> said = new LinkedHashMap<>();
         for (String line : output) {
@@ -404,7 +438,54 @@ class WindowsUpdaterHandlesTest {
         facts.put("s3.tmp", Files.readString(s3.resolve("t.tmp")));
         facts.put("s3.outside", String.join(",", names(s3Outside)));
         facts.put("s3.names", String.join(",", names(s3)));
+        facts.putAll(held);
         return new Cases(said, facts);
+    }
+
+    /**
+     * What a service that wants to put a junction in place of the staged folder has to do first (rename or delete a held folder),
+     * and what FileUpdateQueue does in the held folders (create, atomic rename over, delete, list), tried while the helper holds them.
+     */
+    private static void tryWhileHeld(Path root, Path upd, Path staged, Map<String, String> held) {
+        held.put("b.stagedRename", attempt(() -> Files.move(staged, root.resolve("b").resolve("staged-renamed")).toString()));
+        held.put("b.stagedDelete", attempt(() -> {
+            Files.delete(staged);
+            return "DELETED";
+        }));
+        held.put("b.updRename", attempt(() -> Files.move(upd, root.resolve("b").resolve("upd-renamed")).toString()));
+        held.put("b.stagedFolder", String.valueOf(Files.isDirectory(staged, LinkOption.NOFOLLOW_LINKS)));
+        held.put("b.updFolder", String.valueOf(Files.isDirectory(upd, LinkOption.NOFOLLOW_LINKS)));
+        held.put("b.queue", attempt(() -> {
+            Path tmp = staged.resolve("ledger-cli.jar.tmp");
+            Files.writeString(tmp, "one");
+            Files.move(tmp, staged.resolve("ledger-cli.jar"), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            Files.writeString(tmp, "two");
+            Files.move(tmp, staged.resolve("ledger-cli.jar"), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            String content = Files.readString(staged.resolve("ledger-cli.jar"));
+            Path request = upd.resolve("request.properties.tmp");
+            Files.writeString(request, "targetVersion=12.0.0");
+            Files.move(request, upd.resolve("request.properties"), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            Files.createDirectories(upd);
+            Files.createDirectories(staged);
+            String listed = String.join(",", names(staged));
+            Files.delete(staged.resolve("ledger-cli.jar"));
+            Files.delete(upd.resolve("request.properties"));
+            return content + "|" + listed;
+        }));
+    }
+
+    /** A step on the file system that may be refused. */
+    private interface Step {
+        String run() throws IOException;
+    }
+
+    /** What the step answered, or {@link #REFUSED} and the reason when the file system refused it with an IOException. */
+    private static String attempt(Step step) {
+        try {
+            return step.run();
+        } catch (IOException refused) {
+            return REFUSED + ": " + refused;
+        }
     }
 
     private static List<String> names(Path directory) throws IOException {
@@ -429,69 +510,22 @@ class WindowsUpdaterHandlesTest {
 
     @Test
     @DisplayName("while the update folder and the staged folder are held they cannot be renamed or deleted (so no junction can take their place), the service can still create, rename and delete files in them, and they are free again when the helper lets go")
-    void heldFoldersCannotBeRenamedOrDeleted() throws Exception {
+    void heldFoldersCannotBeRenamedOrDeleted() {
         Assumptions.assumeTrue(HostShells.hasCmdAndPowerShell(), "needs Windows PowerShell and cmd.exe");
-        Fixture fixture = new Fixture();
-        try {
-            Path root = fixture.root;
-            Files.createDirectories(root.resolve("work"));
-            Path upd = fixture.dir("b", "upd");
-            Path staged = fixture.dir("b", "upd", "staged");
-            Path harness = Files.writeString(root.resolve("harness.ps1"),
-                    "$ErrorActionPreference = 'Stop'\r\n" + helperRegion().replace("\n", "\r\n") + "\r\n" + HARNESS.replace("\n", "\r\n"));
+        Map<String, String> facts = CasesRun.RESULT.facts();
+        String transcript = facts.get("transcript");
 
-            Process process = new ProcessBuilder(powershellCommand(harness, "hold", root.toString())).redirectErrorStream(true).start();
-            try (BufferedReader reader = process.inputReader(StandardCharsets.UTF_8)) {
-                List<String> transcript = new ArrayList<>();
-                String line = reader.readLine();
-                while (line != null && !"PINNED".equals(line)) {
-                    transcript.add(line);
-                    line = reader.readLine();
-                }
-                assertThat(line).as("the helper held both folders:\n%s", String.join("\n", transcript)).isEqualTo("PINNED");
-
-                // what a service that wants to put a junction in place of the staged folder has to do first
-                assertThatThrownBy(() -> Files.move(staged, root.resolve("b").resolve("staged-renamed"))).isInstanceOf(IOException.class);
-                assertThatThrownBy(() -> Files.delete(staged)).isInstanceOf(IOException.class);
-                assertThatThrownBy(() -> Files.move(upd, root.resolve("b").resolve("upd-renamed"))).isInstanceOf(IOException.class);
-                assertThat(Files.isDirectory(staged, LinkOption.NOFOLLOW_LINKS)).isTrue();
-                assertThat(Files.isDirectory(upd, LinkOption.NOFOLLOW_LINKS)).isTrue();
-
-                // what FileUpdateQueue does in them: create, atomic rename over, delete, list
-                Path tmp = staged.resolve("ledger-cli.jar.tmp");
-                Files.writeString(tmp, "one");
-                Files.move(tmp, staged.resolve("ledger-cli.jar"), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-                Files.writeString(tmp, "two");
-                Files.move(tmp, staged.resolve("ledger-cli.jar"), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-                assertThat(Files.readString(staged.resolve("ledger-cli.jar"))).isEqualTo("two");
-                Path request = upd.resolve("request.properties.tmp");
-                Files.writeString(request, "targetVersion=12.0.0");
-                Files.move(request, upd.resolve("request.properties"), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-                Files.createDirectories(upd);
-                Files.createDirectories(staged);
-                assertThat(names(staged)).containsExactly("ledger-cli.jar");
-                Files.delete(staged.resolve("ledger-cli.jar"));
-                Files.delete(upd.resolve("request.properties"));
-
-                process.getOutputStream().write('\n');
-                process.getOutputStream().flush();
-                String last = reader.readLine();
-                while (last != null && !"RELEASED".equals(last)) {
-                    transcript.add(last);
-                    last = reader.readLine();
-                }
-                assertThat(last).as("the helper let go:\n%s", String.join("\n", transcript)).isEqualTo("RELEASED");
-                assertThat(process.waitFor(180, TimeUnit.SECONDS)).isTrue();
-                assertThat(process.exitValue()).isZero();
-
-                Path renamed = Files.move(staged, root.resolve("b").resolve("staged-renamed"));
-                assertThat(renamed).isDirectory();
-            } finally {
-                process.destroyForcibly();
-            }
-        } finally {
-            fixture.close();
-        }
+        assertThat(facts.get("b.pinned")).as("the helper held both folders:\n%s", transcript).isEqualTo("PINNED");
+        // what a service that wants to put a junction in place of the staged folder has to do first
+        assertThat(facts.get("b.stagedRename")).as("rename of the held staged folder").startsWith(REFUSED);
+        assertThat(facts.get("b.stagedDelete")).as("delete of the held staged folder").startsWith(REFUSED);
+        assertThat(facts.get("b.updRename")).as("rename of the held update folder").startsWith(REFUSED);
+        assertThat(facts.get("b.stagedFolder")).isEqualTo("true");
+        assertThat(facts.get("b.updFolder")).isEqualTo("true");
+        // what FileUpdateQueue does in them: create, atomic rename over (the content is the second write), delete, list
+        assertThat(facts.get("b.queue")).isEqualTo("two|ledger-cli.jar");
+        assertThat(facts.get("b.released")).as("the helper let go:\n%s", transcript).isEqualTo("RELEASED");
+        assertThat(facts.get("b.renamedAfter")).as("the staged folder is free again and can be renamed").isEqualTo("true");
     }
 
     @Test
@@ -595,19 +629,6 @@ class WindowsUpdaterHandlesTest {
                 harness.toString()));
         command.addAll(List.of(arguments));
         return command;
-    }
-
-    private static List<String> powershell(Path harness, String... arguments) throws IOException, InterruptedException {
-        ProcessBuilder builder = new ProcessBuilder(powershellCommand(harness, arguments)).redirectErrorStream(true);
-        ChildEnvironment.remove(builder.environment(), "PSModulePath");
-        Process process = builder.start();
-        List<String> output;
-        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
-            output = processReader.lines().toList();
-        }
-        assertThat(process.waitFor(180, TimeUnit.SECONDS)).as(String.join("\n", output)).isTrue();
-        assertThat(process.exitValue()).as(String.join("\n", output)).isZero();
-        return output;
     }
 
     /** A temporary folder of the test; its junctions are removed as links before the tree is deleted, so that no target is walked. */

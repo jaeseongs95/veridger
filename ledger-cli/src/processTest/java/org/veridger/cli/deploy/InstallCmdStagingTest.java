@@ -87,7 +87,7 @@ class InstallCmdStagingTest {
         return lines.subList(from, to);
     }
 
-    private static void requireWindows(Path tmp) {
+    private static void requireWindows() {
         Assumptions.assumeTrue(org.veridger.testing.HostShells.hasCmdAndPowerShell(), "needs the cmd.exe of Windows");
     }
 
@@ -194,10 +194,10 @@ class InstallCmdStagingTest {
         return sid;
     }
 
-    /** A directory of jars of your own (no SHA256SUMS): the three jars of the server. */
-    private static Path jars(Path dir, String cliContent) throws IOException {
+    /** A directory of jars of your own (no SHA256SUMS): the three jars of the server, the CLI jar the one that was checked. */
+    private static Path jars(Path dir) throws IOException {
         Files.createDirectories(dir);
-        Files.writeString(dir.resolve("ledger-cli.jar"), cliContent, StandardCharsets.US_ASCII);
+        Files.writeString(dir.resolve("ledger-cli.jar"), CHECKED, StandardCharsets.US_ASCII);
         Files.writeString(dir.resolve("ledger-mcp-server.jar"), "mcp", StandardCharsets.US_ASCII);
         Files.writeString(dir.resolve("ledger-admin-web.jar"), "admin", StandardCharsets.US_ASCII);
         return dir;
@@ -209,31 +209,38 @@ class InstallCmdStagingTest {
     }
 
     @Test
-    @DisplayName("install.cmd runs the jars from its own copies: a jar of the jars directory replaced after the check (by a process of the user, as the test does) is not the one that runs; the copies are in a new folder below ProgramData whose access list is its own and names only SYSTEM and its owner, and the folder is gone when the script ends")
-    void aJarReplacedAfterTheCheckIsNotTheOneThatRuns(@TempDir Path tmp) throws Exception {
-        requireWindows(tmp);
+    @DisplayName("install.cmd runs the jars and installs WinSW and the JDBC driver from its own copies: a jar of the jars directory, a WinSW and a driver replaced after the check (by a process of the user, as the test does) are not the ones that run or are installed; the copies are in a new folder below ProgramData whose access list is its own and names only SYSTEM and its owner, the installer says which WinSW executable it took and shows the SHA-256 of the driver, and the folder is gone when the script ends")
+    void filesReplacedAfterTheCheckAreNotTheOnesThatRun(@TempDir Path tmp) throws Exception {
+        requireWindows();
         List<String> code = code();
         String owner = currentSid();
-        Path source = jars(tmp.resolve("jars"), CHECKED);
+        Path source = jars(tmp.resolve("jars"));
         Path swap = Files.writeString(tmp.resolve("swap.jar"), SWAPPED, StandardCharsets.US_ASCII);
         Inputs inputs = Inputs.in(tmp.resolve("inputs"));
+        String driverHash = sha256(inputs.driver());
 
-        // what the script runs from here on: a process of the user replaces the checked jar in the jars directory first
-        List<String> probe = List.of("echo STAGED=%JARS_ARG%",
+        // what the script runs from here on: a process of the user replaces the checked jar, WinSW and the driver first
+        List<String> probe = List.of("echo STAGED=%JARS_ARG%", "echo WINSW=%WINSW_ARG%", "echo DRIVER=%DRV_JAR_ARG%",
                 "copy /y \"%VI_TEST_SWAP%\" \"%VI_TEST_SOURCE%\\ledger-cli.jar\" >nul || exit /b 9",
+                "copy /y \"%VI_TEST_SWAP%\" \"%VI_TEST_WINSW%\" >nul || exit /b 9",
+                "copy /y \"%VI_TEST_SWAP%\" \"%VI_TEST_DRIVER%\" >nul || exit /b 9",
                 "\"%VI_SYS32%\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -Command \"$a = Get-Acl -LiteralPath $env:JARS_ARG; "
                         + "'PROTECTED=' + $a.AreAccessRulesProtected; 'OWNER=' + $a.GetOwner([System.Security.Principal.SecurityIdentifier]).Value; "
                         + "'RULES=' + (($a.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier]) | ForEach-Object { "
                         + "$_.IdentityReference.Value + '/' + $_.IsInherited }) -join ' '); "
-                        + "'RUNS=' + [System.IO.File]::ReadAllText((Join-Path $env:JARS_ARG 'ledger-cli.jar'))\"");
+                        + "'RUNS=' + [System.IO.File]::ReadAllText((Join-Path $env:JARS_ARG 'ledger-cli.jar')); "
+                        + "'WINSW-CONTENT=' + [System.IO.File]::ReadAllText($env:WINSW_ARG); "
+                        + "'DRIVER-CONTENT=' + [System.IO.File]::ReadAllText($env:DRV_JAR_ARG)\"");
         Map<String, String> environment = new HashMap<>(inputs.environment());
         environment.putAll(Map.of("JARS_ARG", source.toString(), "VI_TEST_SWAP", swap.toString(), "VI_TEST_SOURCE", source.toString(),
-                "WINSW_ARG", inputs.winsw().toString(), "DRV_JAR_ARG", inputs.driver().toString()));
+                "WINSW_ARG", inputs.winsw().toString(), "DRV_JAR_ARG", inputs.driver().toString(),
+                "VI_TEST_WINSW", inputs.winsw().toString(), "VI_TEST_DRIVER", inputs.driver().toString()));
 
         Run run = fromCheckToUse(tmp, code, owner, probe, environment);
 
         assertThat(run.exit()).as(run.output()).isZero();
         assertThat(Files.readString(source.resolve("ledger-cli.jar"))).isEqualTo(SWAPPED);
+        assertThat(Files.readString(inputs.winsw())).isEqualTo(SWAPPED);
         assertThat(value(run.output(), "RUNS")).as("the jar that runs is the checked one").isEqualTo(CHECKED);
         Path staged = Path.of(value(run.output(), "STAGED"));
         assertThat(staged.getParent()).isEqualTo(Path.of(System.getenv("ProgramData")));
@@ -241,7 +248,19 @@ class InstallCmdStagingTest {
         assertThat(value(run.output(), "PROTECTED")).as("no entry is inherited from ProgramData").isEqualTo("True");
         assertThat(value(run.output(), "OWNER")).isEqualTo(owner);
         assertThat(value(run.output(), "RULES").split(" ")).containsExactlyInAnyOrder(SYSTEM + "/False", owner + "/False");
+        Path winsw = Path.of(value(run.output(), "WINSW"));
+        Path driver = Path.of(value(run.output(), "DRIVER"));
+        assertThat(winsw.getFileName()).hasToString("winsw.exe");
+        assertThat(driver.getParent().getFileName()).hasToString("driver");
+        assertThat(driver.getFileName()).hasToString(DRIVER);
+        assertThat(winsw.getParent()).isEqualTo(driver.getParent().getParent());
+        assertThat(winsw.getParent().getParent()).isEqualTo(Path.of(System.getenv("ProgramData")));
+        assertThat(value(run.output(), "WINSW-CONTENT")).as("the WinSW that is installed").isEqualTo("a WinSW that the test knows");
+        assertThat(value(run.output(), "DRIVER-CONTENT")).as("the driver that is installed").isEqualTo("a JDBC driver");
+        assertThat(run.output()).contains("winsw.exe is " + TEST_WINSW + " of WinSW 2.12.0.")
+                .contains("The JDBC driver " + DRIVER + " that is installed has SHA-256 " + driverHash + ".");
         assertThat(staged).as("the copies are removed at the end").doesNotExist();
+        assertThat(winsw.getParent()).as("the copies are removed at the end").doesNotExist();
     }
 
     /**
@@ -282,13 +301,13 @@ class InstallCmdStagingTest {
     @Test
     @DisplayName("the copies go only into a folder the script makes itself: a folder that is there already, a folder below a junction, a jars directory without a jar of the server and a download without SHA256SUMS are refused with exit 1 and the reason, and nothing is left of a refused copy; jars of your own and the host updater beside the script are copied")
     void theFolderOfTheCopiesIsAlwaysANewOne(@TempDir Path tmp) throws Exception {
-        requireWindows(tmp);
-        Path source = jars(tmp.resolve("jars"), CHECKED);
+        requireWindows();
+        Path source = jars(tmp.resolve("jars"));
         Path there = Files.createDirectories(tmp.resolve("there"));
         Path real = Files.createDirectories(tmp.resolve("real"));
         Path link = tmp.resolve("link");
         junction(link, real);
-        Path incomplete = jars(tmp.resolve("incomplete"), CHECKED);
+        Path incomplete = jars(tmp.resolve("incomplete"));
         Files.delete(incomplete.resolve("ledger-admin-web.jar"));
         Path updater = Files.writeString(tmp.resolve("script-updater.cmd"), "@echo off\r\n", StandardCharsets.US_ASCII);
 
@@ -344,48 +363,10 @@ class InstallCmdStagingTest {
     }
 
     @Test
-    @DisplayName("install.cmd installs WinSW and the JDBC driver from its own copies: a WinSW and a driver replaced after the copy (by a process of the user, as the test does) are not the ones that are installed; the installer says which WinSW executable it took and shows the SHA-256 of the driver")
-    void winswAndTheDriverComeFromTheCopies(@TempDir Path tmp) throws Exception {
-        requireWindows(tmp);
-        List<String> code = code();
-        Path source = jars(tmp.resolve("jars"), CHECKED);
-        Inputs inputs = Inputs.in(tmp.resolve("inputs"));
-        String driverHash = sha256(inputs.driver());
-        Path swap = Files.writeString(tmp.resolve("swap"), SWAPPED, StandardCharsets.US_ASCII);
-
-        List<String> probe = List.of("echo WINSW=%WINSW_ARG%", "echo DRIVER=%DRV_JAR_ARG%",
-                "copy /y \"%VI_TEST_SWAP%\" \"%VI_TEST_WINSW%\" >nul || exit /b 9",
-                "copy /y \"%VI_TEST_SWAP%\" \"%VI_TEST_DRIVER%\" >nul || exit /b 9",
-                "\"%VI_SYS32%\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoProfile -Command \"'WINSW-CONTENT=' + "
-                        + "[System.IO.File]::ReadAllText($env:WINSW_ARG); 'DRIVER-CONTENT=' + [System.IO.File]::ReadAllText($env:DRV_JAR_ARG)\"");
-        Map<String, String> environment = new HashMap<>(inputs.environment());
-        environment.putAll(Map.of("JARS_ARG", source.toString(), "WINSW_ARG", inputs.winsw().toString(),
-                "DRV_JAR_ARG", inputs.driver().toString(), "VI_TEST_SWAP", swap.toString(), "VI_TEST_WINSW", inputs.winsw().toString(),
-                "VI_TEST_DRIVER", inputs.driver().toString()));
-
-        Run run = fromCheckToUse(tmp, code, currentSid(), probe, environment);
-
-        assertThat(run.exit()).as(run.output()).isZero();
-        assertThat(Files.readString(inputs.winsw())).isEqualTo(SWAPPED);
-        Path winsw = Path.of(value(run.output(), "WINSW"));
-        Path driver = Path.of(value(run.output(), "DRIVER"));
-        assertThat(winsw.getFileName()).hasToString("winsw.exe");
-        assertThat(driver.getParent().getFileName()).hasToString("driver");
-        assertThat(driver.getFileName()).hasToString(DRIVER);
-        assertThat(winsw.getParent()).isEqualTo(driver.getParent().getParent());
-        assertThat(winsw.getParent().getParent()).isEqualTo(Path.of(System.getenv("ProgramData")));
-        assertThat(value(run.output(), "WINSW-CONTENT")).as("the WinSW that is installed").isEqualTo("a WinSW that the test knows");
-        assertThat(value(run.output(), "DRIVER-CONTENT")).as("the driver that is installed").isEqualTo("a JDBC driver");
-        assertThat(run.output()).contains("winsw.exe is " + TEST_WINSW + " of WinSW 2.12.0.")
-                .contains("The JDBC driver " + DRIVER + " that is installed has SHA-256 " + driverHash + ".");
-        assertThat(winsw.getParent()).as("the copies are removed at the end").doesNotExist();
-    }
-
-    @Test
     @DisplayName("a WinSW that is not one of the known executables, a missing WinSW or driver, a driver that is a link or junction and a driver whose name has a refused character are refused with exit 1 and the reason, and nothing is left of the copy")
     void anUnknownWinswOrAnUnfitDriverIsRefused(@TempDir Path tmp) throws Exception {
-        requireWindows(tmp);
-        Path source = jars(tmp.resolve("jars"), CHECKED);
+        requireWindows();
+        Path source = jars(tmp.resolve("jars"));
         Path other = Files.writeString(tmp.resolve("other-winsw.exe"), "a WinSW that nobody knows", StandardCharsets.US_ASCII);
         Path linkJar = tmp.resolve("link.jar");
         junction(linkJar, Files.createDirectories(tmp.resolve("somewhere")));
@@ -425,25 +406,26 @@ class InstallCmdStagingTest {
             assertThat(index(code, use)).as(use).isGreaterThan(copies);
         }
         assertThat(code).contains("$winswVersion = '2.12.0'");
-        assertThat(code.stream().filter(line -> line.matches("  '[0-9a-f]{64}' = 'WinSW[-.][A-Za-z0-9]+\\.exe'"))).hasSize(5);
+        assertThat(code.stream().filter(line -> line.matches(" {2}'[0-9a-f]{64}' = 'WinSW[-.][A-Za-z0-9]+\\.exe'"))).hasSize(5);
         Path root = Path.of(Objects.requireNonNull(System.getProperty("ledger.docs.root")));
         assertThat(Files.readString(root.resolve("ledger-cli/src/main/java/org/veridger/cli/deploy/WinswServices.java")))
                 .as("the services are rendered for the same version").contains("winsw/winsw/blob/v2.12.0/");
     }
 
     @Test
-    @DisplayName("INS-058 install.cmd rejects ancestor junctions on --jars, --winsw, --driver-jar, and the staging parent directory, leaving no copy behind")
+    @DisplayName("INS-058 install.cmd rejects ancestor junctions on --jars, --winsw, --driver-jar, and the staging parent directory, naming the link or junction and leaving no copy behind")
     void ins058_ancestorJunctionsAreRefused(@TempDir Path tmp) throws Exception {
-        requireWindows(tmp);
+        requireWindows();
         Path real = Files.createDirectories(tmp.resolve("real"));
         Path sub = Files.createDirectories(real.resolve("sub"));
-        Path realJars = jars(sub.resolve("jars"), CHECKED);
+        // the jars directory that --jars reaches through the junction
+        jars(sub.resolve("jars"));
         Inputs realInputs = Inputs.in(sub.resolve("inputs"));
         Path realParent = Files.createDirectories(sub.resolve("parent"));
         Path link = tmp.resolve("junc");
         junction(link, real);
         try {
-            Path plainJars = jars(tmp.resolve("plain-jars"), CHECKED);
+            Path plainJars = jars(tmp.resolve("plain-jars"));
 
             // 1. --jars under an ancestor junction (leaf directory itself is plain)
             Path stageJars = tmp.resolve("stage-jars-junc");
@@ -474,11 +456,6 @@ class InstallCmdStagingTest {
             assertThat(grandparentJunc.exit()).as(grandparentJunc.output()).isEqualTo(1);
             assertThat(grandparentJunc.output()).contains("is a link or junction");
             assertThat(realParent.resolve("stage")).doesNotExist();
-
-            // Control: real paths without junction pass
-            Path ok = tmp.resolve("stage-ok");
-            Run clean = stage(tmp, realJars, ok, Map.of());
-            assertThat(clean.exit()).as(clean.output()).isZero();
         } finally {
             Files.deleteIfExists(link);
         }
