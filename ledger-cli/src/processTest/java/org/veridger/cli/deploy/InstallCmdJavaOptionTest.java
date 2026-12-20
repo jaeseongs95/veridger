@@ -20,12 +20,14 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.InstallerSandbox;
+import org.veridger.testing.ShellBatch;
 
 /**
  * (e): {@code deploy/install.cmd --java <path-to-java.exe>}, a Java other than the first one of the PATH, which the
@@ -35,6 +37,9 @@ import org.veridger.testing.InstallerSandbox;
  * The root of the repository is passed in by the Gradle test task of this module.
  */
 class InstallCmdJavaOptionTest {
+
+    @RegisterExtension
+    static final ShellBatch POWER_SHELL = ShellBatch.powerShell();
 
     private static final String OPTION_START = "set \"JAVA_ARG=\"";
     private static final String OPTION_END = ":args";
@@ -448,7 +453,7 @@ class InstallCmdJavaOptionTest {
      * grant access to different non-administrator accounts on temporary paths, so reading the real ACLs on the path lets the
      * control run prove that those accounts — and nothing else — caused the refusal.
      */
-    private static List<String> nonAdminAccountsOnPath(Path file) throws Exception {
+    private static List<String> nonAdminAccountsOnPath(Path tmp, Path file) throws IOException {
         String ps = "$t = @('S-1-5-18','S-1-5-32-544','S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'); "
                 + "$strict = 0x2 -bor 0x4 -bor 0x10 -bor 0x40 -bor 0x100 -bor 0x10000 -bor 0x40000 -bor 0x80000 -bor 0x10000000 -bor 0x40000000; "
                 + "$above = 0x40 -bor 0x10000 -bor 0x40000 -bor 0x80000 -bor 0x10000000 -bor 0x40000000; "
@@ -464,19 +469,11 @@ class InstallCmdJavaOptionTest {
                 + "-and $t -notcontains $r.IdentityReference.Value -and (([long]$r.FileSystemRights) -band $mask)) { "
                 + "[void]$found.Add($r.IdentityReference.Value) } }; "
                 + "$item = [System.IO.Path]::GetDirectoryName($item); $n++ }; "
-                + "$found | Sort-Object";
-        ProcessBuilder pb = new ProcessBuilder(Path.of(System.getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0",
-                "powershell.exe").toString(), "-NoProfile", "-Command", ps).redirectErrorStream(true);
-        ChildEnvironment.putAll(pb.environment(),
-                Map.of("PSModulePath", "", "VI_PROBE_FILE", file.toAbsolutePath().toString()));
-        Process process = pb.start();
-        List<String> sids;
-        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
-            sids = processReader.lines().map(String::strip)
-                    .filter(line -> !line.isEmpty()).toList();
-        }
-        assertThat(process.waitFor(60, TimeUnit.SECONDS)).isTrue();
-        assertThat(process.exitValue()).as("probe output: %s", sids).isZero();
+                + "$found | Sort-Object; exit 0";
+        Path probe = Files.writeString(tmp.resolve("accounts-on-path.ps1"), ps, StandardCharsets.UTF_8);
+        ShellBatch.Result result = POWER_SHELL.run(probe, Map.of("VI_PROBE_FILE", file.toAbsolutePath().toString()), List.of());
+        assertThat(result.exitCode()).as("probe output: %s", result.output()).isZero();
+        List<String> sids = result.output().lines().map(String::strip).filter(line -> !line.isEmpty()).toList();
         assertThat(sids).isNotEmpty().allSatisfy(sid -> assertThat(sid).matches("S-1-[0-9-]+"));
         return sids;
     }
@@ -502,7 +499,7 @@ class InstallCmdJavaOptionTest {
         Run user = trusted(tmp, own.toString(), "");
         Run throughJunction = trusted(tmp, link.resolve("cmd.exe").toString(), "");
         // trust the actual non-administrator accounts present on this temporary path: with them trusted the same file passes
-        Run userTrusted = trusted(tmp, own.toString(), String.join(" ", nonAdminAccountsOnPath(own)));
+        Run userTrusted = trusted(tmp, own.toString(), String.join(" ", nonAdminAccountsOnPath(tmp, own)));
 
         assertThat(windows.exit()).as(windows.output()).isZero();
         assertThat(windows.output()).contains("TRUSTED");

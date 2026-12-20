@@ -24,10 +24,12 @@ import javax.xml.parsers.DocumentBuilderFactory;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.HostShells;
 import org.veridger.testing.InstallerSandbox;
+import org.veridger.testing.ShellBatch;
 import org.w3c.dom.Document;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -39,8 +41,15 @@ import tools.jackson.databind.ObjectMapper;
  * real: every run takes its environment from {@link InstallerSandbox} (a {@code schtasks.cmd} of the test first on the one PATH
  * variable, which records its arguments and keeps the task file); no run of the installer reaches the {@code schtasks.exe} of
  * Windows.
+ *
+ * <p>The commands that the installer stores for a host run as the host runs them, each in a process of its own: the command
+ * line is what they check. A function of the installer that is checked on its own ({@code Find-GitBash}) runs in the one
+ * Windows PowerShell of the class ({@link ShellBatch}).
  */
 class InstallHookCmdTest {
+
+    @RegisterExtension
+    static final ShellBatch POWER_SHELL = ShellBatch.powerShell();
 
     private static final String WHOAMI = "{\"hook_event_name\":\"PreToolUse\",\"session_id\":\"install-smoke\","
             + "\"tool_name\":\"mcp__veridger__ledger_ledger_whoami\",\"tool_input\":{}}";
@@ -406,36 +415,23 @@ class InstallHookCmdTest {
      */
     private static Found findGitBash(Path tmp, String variable, Path pathFolder, Path programFiles) throws Exception {
         Path nothing = Files.createDirectories(tmp.resolve("nothing"));
-        // no progress records: Windows PowerShell writes them to the error stream as CLIXML when that stream is redirected
-        String script = "$ProgressPreference = 'SilentlyContinue'\n" + findGitBashFunction() + "\n$answer = Find-GitBash 3>&1 | ForEach-Object { "
-                + "if ($_ -is [System.Management.Automation.WarningRecord]) { 'WARNING:' + $_.Message } else { 'FOUND:' + $_ } }\n$answer\n";
-        Path powershell = Path.of(System.getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-        ProcessBuilder builder = new ProcessBuilder(powershell.toString(), "-NoProfile", "-NonInteractive", "-EncodedCommand",
-                Base64.getEncoder().encodeToString(script.getBytes(StandardCharsets.UTF_16LE)));
-        // the answer is read from the output stream only; the error stream (CLIXML of the host, or a real error) goes to a file
-        Path errors = tmp.resolve("find-git-bash-" + System.nanoTime() + ".err");
-        builder.redirectError(errors.toFile());
-        Map<String, String> env = builder.environment();
-        // Windows PowerShell started from PowerShell 7 would take its module path
-        ChildEnvironment.remove(env, "PSModulePath", "CLAUDE_CODE_GIT_BASH_PATH");
-        if (variable != null) {
-            ChildEnvironment.put(env, "CLAUDE_CODE_GIT_BASH_PATH", variable);
-        }
-        ChildEnvironment.put(env, "Path", (pathFolder == null ? nothing : pathFolder).toString());
-        // a 64-bit child gets its ProgramFiles from ProgramW6432: both are set, or the real Program Files is back in the child
-        ChildEnvironment.put(env, "ProgramFiles", programFiles.toString());
-        ChildEnvironment.put(env, "ProgramW6432", programFiles.toString());
-        ChildEnvironment.put(env, "ProgramFiles(x86)", nothing.toString());
-        ChildEnvironment.put(env, "LOCALAPPDATA", nothing.toString());
-        Process process = builder.start();
-        List<String> lines;
-        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
-            lines = processReader.lines().map(String::strip).filter(line -> !line.isEmpty())
-                    .toList();
-        }
-        assertThat(process.waitFor(60, TimeUnit.SECONDS)).as(String.join("\n", lines)).isTrue();
-        String shown = String.join("\n", lines) + "\n" + Files.readString(errors, StandardCharsets.ISO_8859_1);
-        assertThat(process.exitValue()).as(shown).isZero();
+        // no progress records in the answer; the warnings of the function are lines of their own
+        Path script = Files.writeString(tmp.resolve("find-git-bash-" + System.nanoTime() + ".ps1"),
+                "$ProgressPreference = 'SilentlyContinue'\r\n" + findGitBashFunction().replace("\n", "\r\n")
+                        + "\r\n$answer = Find-GitBash 3>&1 | ForEach-Object { "
+                        + "if ($_ -is [System.Management.Automation.WarningRecord]) { 'WARNING:' + $_.Message } else { 'FOUND:' + $_ } }\r\n"
+                        + "$answer\r\nexit 0\r\n", StandardCharsets.UTF_8);
+        Map<String, String> env = new java.util.HashMap<>();
+        // null removes the variable for this call
+        env.put("CLAUDE_CODE_GIT_BASH_PATH", variable);
+        env.put("Path", (pathFolder == null ? nothing : pathFolder).toString());
+        env.put("ProgramFiles", programFiles.toString());
+        env.put("ProgramW6432", programFiles.toString());
+        env.put("ProgramFiles(x86)", nothing.toString());
+        env.put("LOCALAPPDATA", nothing.toString());
+        ShellBatch.Result result = POWER_SHELL.run(script, env, List.of());
+        assertThat(result.exitCode()).as(result.output()).isZero();
+        List<String> lines = result.output().lines().map(String::strip).filter(line -> !line.isEmpty()).toList();
         String found = null;
         List<String> warnings = new ArrayList<>();
         for (String line : lines) {

@@ -22,16 +22,23 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.testing.ChildEnvironment;
 import org.veridger.testing.InstallerSandbox;
+import org.veridger.testing.ShellBatch;
 
 /**
  * The folder that install.cmd copies the release files to before it checks and runs them: pieces of the real file run by the
  * {@code cmd.exe} of Windows, without administrator rights. The owner the folder gets is the account of the test (the script
  * names Administrators, which a process without those rights cannot give); everything else is the code of the script.
+ * The PowerShell part of the mode {@code stage} on its own runs in the one Windows PowerShell of the class ({@link ShellBatch});
+ * the cases that go from the check to the use of the copies run the batch part with it in {@code cmd.exe}.
  */
 class InstallCmdStagingTest {
+
+    @RegisterExtension
+    static final ShellBatch POWER_SHELL = ShellBatch.powerShell();
 
     private static final String VERIFY = "if not defined DL_DIR call :verify_local";
     private static final String USE = "set \"CLIJAR=";
@@ -180,16 +187,9 @@ class InstallCmdStagingTest {
         return new Run(process.exitValue(), output);
     }
 
-    /** The SID of the account that runs the test. */
-    private static String currentSid() throws Exception {
-        Process process = new ProcessBuilder(Path.of(System.getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0",
-                "powershell.exe").toString(), "-NoProfile", "-Command",
-                "[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value").redirectErrorStream(true).start();
-        String sid;
-        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
-            sid = processReader.lines().collect(Collectors.joining()).strip();
-        }
-        assertThat(process.waitFor(60, TimeUnit.SECONDS)).isTrue();
+    /** The SID of the account that runs the test, from the JDK's Windows login module: no process is started to ask. */
+    private static String currentSid() {
+        String sid = new com.sun.security.auth.module.NTSystem().getUserSID();
         assertThat(sid).matches("S-1-5-[0-9-]+");
         return sid;
     }
@@ -244,23 +244,28 @@ class InstallCmdStagingTest {
         assertThat(staged).as("the copies are removed at the end").doesNotExist();
     }
 
-    /** The PowerShell part of the script in its mode {@code stage}, run on a jars directory into the folder of the case. */
+    /**
+     * The PowerShell part of the script in its mode {@code stage}, run on a jars directory into the folder of the case, in the one
+     * Windows PowerShell of the class: the batch part only sets the mode and starts it, and everything that the mode reads is in
+     * its environment.
+     */
     private static Run stage(Path tmp, Path source, Path folder, Map<String, String> more) throws Exception {
-        List<String> code = code();
-        List<String> script = head(code, currentSid());
-        script.add("set \"VI_MODE=stage\"");
-        script.add("call :run_ps || exit /b 1");
-        script.add("echo STAGE-PASSED");
-        script.add("exit /b 0");
-        script.addAll(routines(code, ":run_ps"));
+        List<String> launcher = routines(code(), ":run_ps");
+        int marker = launcher.indexOf("#__VERIDGER_INSTALL_PS__");
+        assertThat(marker).as("the PowerShell part follows its marker").isPositive();
+        Path part = Files.writeString(tmp.resolve("stage-" + System.nanoTime() + ".ps1"),
+                String.join("\r\n", launcher.subList(marker + 1, launcher.size())) + "\r\n", StandardCharsets.UTF_8);
         Inputs inputs = Inputs.in(tmp.resolve("inputs"));
         Map<String, String> environment = new HashMap<>(inputs.environment());
+        environment.put("VI_MODE", "stage");
+        environment.put("VI_STAGE_OWNER", currentSid());
         environment.put("VI_WINSW", inputs.winsw().toString());
         environment.put("VI_DRIVER", inputs.driver().toString());
         environment.putAll(more);
         environment.put("VI_DIR", source.toString());
         environment.put("VI_STAGE", folder.toString());
-        return cmd(tmp, script, environment);
+        ShellBatch.Result result = POWER_SHELL.run(part, environment, List.of());
+        return new Run(result.exitCode(), result.output());
     }
 
     private static void junction(Path link, Path target) throws Exception {
@@ -294,7 +299,7 @@ class InstallCmdStagingTest {
         Run own = stage(tmp, source, tmp.resolve("stage-own"), Map.of("VI_UPDATER", updater.toString()));
 
         assertThat(existing.exit()).as(existing.output()).isEqualTo(1);
-        assertThat(existing.output()).contains("exists already").doesNotContain("STAGE-PASSED");
+        assertThat(existing.output()).contains("exists already");
         try (var left = Files.list(there)) {
             assertThat(left).as("nothing is copied into a folder that was there").isEmpty();
         }
@@ -308,7 +313,6 @@ class InstallCmdStagingTest {
         assertThat(unsignedDownload.output()).contains("has no SHA256SUMS: the release is not installed");
         assertThat(tmp.resolve("stage-download")).doesNotExist();
         assertThat(own.exit()).as(own.output()).isZero();
-        assertThat(own.output()).contains("STAGE-PASSED");
         Path copies = tmp.resolve("stage-own");
         assertThat(Files.readString(copies.resolve("ledger-cli.jar"))).isEqualTo(CHECKED);
         assertThat(copies.resolve("ledger-mcp-server.jar")).isRegularFile();
@@ -400,7 +404,7 @@ class InstallCmdStagingTest {
             Path folder = tmp.resolve("stage-" + each.name());
             Run run = stage(tmp, source, folder, each.environment());
             assertThat(run.exit()).as(each.name() + ": " + run.output()).isEqualTo(1);
-            assertThat(run.output()).as(each.name()).contains(each.reason()).doesNotContain("STAGE-PASSED");
+            assertThat(run.output()).as(each.name()).contains(each.reason());
             assertThat(folder).as("nothing is left of the copy: " + each.name()).doesNotExist();
         }
         Files.delete(linkJar);
@@ -445,7 +449,7 @@ class InstallCmdStagingTest {
             Path stageJars = tmp.resolve("stage-jars-junc");
             Run jarsUnderJunc = stage(tmp, link.resolve("sub/jars"), stageJars, Map.of());
             assertThat(jarsUnderJunc.exit()).as(jarsUnderJunc.output()).isEqualTo(1);
-            assertThat(jarsUnderJunc.output()).contains("is a link or junction").doesNotContain("STAGE-PASSED");
+            assertThat(jarsUnderJunc.output()).contains("is a link or junction");
             assertThat(stageJars).doesNotExist();
 
             // 2. --winsw under an ancestor junction
@@ -454,7 +458,7 @@ class InstallCmdStagingTest {
                     Map.of("VI_WINSW", link.resolve("sub/inputs/winsw.exe").toString(),
                             "VI_TEST_WINSW_SHA256", sha256(realInputs.winsw())));
             assertThat(winswUnderJunc.exit()).as(winswUnderJunc.output()).isEqualTo(1);
-            assertThat(winswUnderJunc.output()).contains("is a link or junction").doesNotContain("STAGE-PASSED");
+            assertThat(winswUnderJunc.output()).contains("is a link or junction");
             assertThat(stageWinsw).doesNotExist();
 
             // 3. --driver-jar under an ancestor junction
@@ -462,20 +466,19 @@ class InstallCmdStagingTest {
             Run driverUnderJunc = stage(tmp, plainJars, stageDriver,
                     Map.of("VI_DRIVER", link.resolve("sub/inputs/" + DRIVER).toString()));
             assertThat(driverUnderJunc.exit()).as(driverUnderJunc.output()).isEqualTo(1);
-            assertThat(driverUnderJunc.output()).contains("is a link or junction").doesNotContain("STAGE-PASSED");
+            assertThat(driverUnderJunc.output()).contains("is a link or junction");
             assertThat(stageDriver).doesNotExist();
 
             // 4. staging folder below a grandparent junction (immediate parent is plain)
             Run grandparentJunc = stage(tmp, plainJars, link.resolve("sub/parent/stage"), Map.of());
             assertThat(grandparentJunc.exit()).as(grandparentJunc.output()).isEqualTo(1);
-            assertThat(grandparentJunc.output()).contains("is a link or junction").doesNotContain("STAGE-PASSED");
+            assertThat(grandparentJunc.output()).contains("is a link or junction");
             assertThat(realParent.resolve("stage")).doesNotExist();
 
             // Control: real paths without junction pass
             Path ok = tmp.resolve("stage-ok");
             Run clean = stage(tmp, realJars, ok, Map.of());
             assertThat(clean.exit()).as(clean.output()).isZero();
-            assertThat(clean.output()).contains("STAGE-PASSED");
         } finally {
             Files.deleteIfExists(link);
         }

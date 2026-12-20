@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -116,11 +117,28 @@ public final class InstallerSandbox {
         for (String name : names) {
             environment.remove(name);
         }
-        environment.put(kept, folder + ";" + inherited);
-        ChildEnvironment.put(environment, LOG_VARIABLE, log.toString());
-        ChildEnvironment.put(environment, CREATE_VARIABLE, Integer.toString(createExit));
-        ChildEnvironment.put(environment, QUERY_VARIABLE, Integer.toString(queryExit));
-        ChildEnvironment.put(environment, MODULE_CACHE_VARIABLE, moduleCache.toString());
+        variables(inherited).forEach((name, value) -> {
+            if (PATH_NAME.equalsIgnoreCase(name)) {
+                environment.put(kept, value);
+            } else {
+                ChildEnvironment.put(environment, name, value);
+            }
+        });
+    }
+
+    /**
+     * The variables that {@link #apply(ProcessBuilder)} puts into an environment whose PATH is {@code inheritedPath}: for a shell
+     * that is already running and takes them for one call ({@code ShellBatch}), where the PATH is the one variable of its
+     * environment that Windows reads without case.
+     */
+    public Map<String, String> variables(String inheritedPath) {
+        Map<String, String> variables = new LinkedHashMap<>();
+        variables.put("Path", folder + ";" + inheritedPath);
+        variables.put(LOG_VARIABLE, log.toString());
+        variables.put(CREATE_VARIABLE, Integer.toString(createExit));
+        variables.put(QUERY_VARIABLE, Integer.toString(queryExit));
+        variables.put(MODULE_CACHE_VARIABLE, moduleCache.toString());
+        return variables;
     }
 
     /**

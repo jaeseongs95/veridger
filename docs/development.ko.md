@@ -41,6 +41,11 @@ JDK 25와 Gradle 래퍼만 있으면 되며, 래퍼가 Gradle을 직접 내려�
 - ArchUnit 규칙에 쓸 클래스는 `ledger-test-platform`의 `ArchitectureRules`(`productionClasses`, `classesWithTests`,
   `classesOf`)에서 가져옵니다. 패키지 트리는 시험 JVM마다 한 번만 읽습니다.
 
+Windows PowerShell 스크립트나 설치 스크립트의 PowerShell 부분만 따로 돌리는 프로세스 시험은 `ledger-test-platform`의
+`ShellBatch`로 돌립니다. 시험 클래스마다 Windows PowerShell 하나(`@RegisterExtension static final ShellBatch POWER_SHELL =
+ShellBatch.powerShell();`)를 띄워 두고, 스크립트마다 인수·환경 변수·폴더를 따로 주어 실행한 뒤 환경을 되돌립니다. 사용자가
+실행하는 방식 그대로(`cmd.exe`에서 명령줄로) 스크립트가 시작되는지를 보는 시험은 스크립트를 별도 프로세스로 띄웁니다.
+
 `./gradlew check testTimeSummary`는 시험을 실행한 뒤 모듈·묶음별 시간과 가장 느린 시험 클래스를 출력합니다
 (`build/reports/test-times/summary.txt`에도 씁니다). 시험을 실행한 뒤에는 `./gradlew testTimeSummary`만 실행해도 그 실행이 남긴 결과를 요약합니다.
 
