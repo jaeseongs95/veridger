@@ -76,13 +76,14 @@ class TestCodeRulesTest {
             "ledger-admin-web/src/test/java/org/veridger/admin/support/HeadlessBrowser.java", 1);
 
     /**
-     * The small test sources that change state of the JVM without a declaration, with the reason: the stand-in drivers of the
-     * database module mark that their class was initialised with a system property of their own name, which no other test reads
-     * but the boundary test of the drivers, in a JVM of the integration tests.
+     * The state of the JVM that no test of the database layer changes, in any of its suites: the default time zone or locale, a
+     * system property, the drivers of DriverManager. The layer is tested in the zones it must work in through the zone of the
+     * database session and through a child JVM (JvmZoneTest), never by changing the JVM the other tests run in.
      */
-    private static final List<String> UNDECLARED_STATE = List.of(
-            "ledger-database/src/test/java/org/veridger/database/fake/FakeDriverA.java",
-            "ledger-database/src/test/java/org/veridger/database/fake/FakeDriverB.java");
+    static final Pattern DATABASE_TEST_GLOBALS = Pattern.compile(
+            "\\bSystem\\s*\\.\\s*(?:setProperty|clearProperty|setProperties)\\s*\\("
+                    + "|\\b(?:TimeZone|Locale)\\s*\\.\\s*setDefault\\s*\\("
+                    + "|\\bDriverManager\\s*\\.\\s*(?:registerDriver|deregisterDriver|setLoginTimeout|setLogWriter)\\s*\\(");
 
     /** The one file that imports classes: three imports, the two caches and the import of a few named classes. */
     private static final Map<String, Integer> IMPORTERS = Map.of(
@@ -207,15 +208,49 @@ class TestCodeRulesTest {
             String text = read(file);
             boolean changes = !found(JVM_STATE, text).isEmpty();
             boolean declared = !found(DECLARED, text).isEmpty();
-            if (changes && !declared && !UNDECLARED_STATE.contains(name)) {
+            if (changes && !declared) {
                 problems.add(name + ": " + found(JVM_STATE, text));
-            }
-            if (UNDECLARED_STATE.contains(name) && !changes) {
-                problems.add(name + " is named as a change of the JVM and changes nothing: take it off the list");
             }
         }
         assertThat(small).as("the small test sources were found").isGreaterThan(300);
         assertThat(problems).isEmpty();
+    }
+
+    @Test
+    @DisplayName("ARC-043 no test source of the database layer, in any suite, changes the default time zone or locale, a system property or the drivers of DriverManager")
+    void databaseTestsLeaveTheJvmAlone() {
+        Path root = BuildScriptRulesTest.repoRoot();
+        List<String> problems = new ArrayList<>();
+        int suites = 0;
+        for (Path file : testCode(root)) {
+            String name = relative(root, file);
+            if (!name.startsWith("ledger-database/src/")) {
+                continue;
+            }
+            suites++;
+            List<String> places = found(DATABASE_TEST_GLOBALS, read(file));
+            if (!places.isEmpty()) {
+                problems.add(name + ": " + places);
+            }
+        }
+        assertThat(suites).as("the test sources of the database layer were found").isGreaterThan(100);
+        assertThat(problems).isEmpty();
+    }
+
+    @Test
+    @DisplayName("ARC-043 the rule finds a change of the default zone or locale, of a system property and of DriverManager, and not a read of them, a text literal or a comment")
+    void theDatabaseGlobalsRuleFindsEveryForm() {
+        String text = String.join("\n",
+                "TimeZone.setDefault(TimeZone.getTimeZone(\"Asia/Seoul\"));",
+                "Locale . setDefault (Locale.KOREA);",
+                "System.setProperty(\"a\", \"b\");",
+                "System.clearProperty(\"a\");",
+                "DriverManager.registerDriver(driver);",
+                "TimeZone zone = TimeZone.getDefault();",
+                "String read = System.getProperty(\"a\");",
+                "String code = \"TimeZone.setDefault(x)\"; // System.setProperty(a, b)");
+
+        assertThat(found(DATABASE_TEST_GLOBALS, text)).hasSize(5);
     }
 
     @Test

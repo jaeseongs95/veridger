@@ -448,14 +448,19 @@ class DriverBoundaryTest {
                 .isEqualTo(InfrastructureCode.DRIVER_INVALID);
     }
 
-    @DisplayName("DRV-018: only the named class is loaded when two drivers share a jar")
+    @DisplayName("DRV-018: only the named class is initialised when two drivers share a jar (the other one fails when initialised)")
     @Test
-    void drv018_onlyTheNamedClassIsLoadedWhenTwoDriversShareAJar() {
-        System.clearProperty(FakeDriverA.MARK);
-        System.clearProperty(FakeDriverB.MARK);
-        LOADER.describe(fakeJar, FakeDriverA.class.getName(), "jdbc:fake:x", NOW);
-        assertThat(System.getProperty(FakeDriverA.MARK)).isEqualTo("yes");
-        assertThat(System.getProperty(FakeDriverB.MARK)).isNull();
+    void drv018_onlyTheNamedClassIsLoadedWhenTwoDriversShareAJar() throws SQLException {
+        DriverRegistration registration = LOADER.describe(fakeJar, FakeDriverA.class.getName(), "jdbc:fake:x", NOW);
+
+        assertThat(registration.className()).isEqualTo(FakeDriverA.class.getName());
+        try (RegisteredDriver driver = LOADER.load(registration)) {
+            assertThat(driver.driver().getClass().getName()).isEqualTo(FakeDriverA.class.getName());
+            assertThat(driver.driver().acceptsURL("jdbc:fake:x")).isTrue();
+        }
+        assertThat(codeOf(describing(fakeJar, FakeDriverB.class.getName(), "jdbc:fake:x")))
+                .as("the jar's other driver fails when it is initialised, so a loader that initialised it would fail")
+                .isEqualTo(InfrastructureCode.DRIVER_INVALID);
     }
 
     @DisplayName("DRV-019: closing releases the jar so it can be deleted")

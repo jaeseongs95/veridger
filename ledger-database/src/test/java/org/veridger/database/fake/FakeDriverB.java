@@ -2,15 +2,21 @@
 
 package org.veridger.database.fake;
 
-/** Second driver of the jar: must never be loaded when only {@link FakeDriverA} is registered. */
+/**
+ * Second driver of the jar: must never be initialised when only {@link FakeDriverA} is registered. Its initialisation fails, so
+ * a loader that initialises it (as a scan of the services of the jar would) fails the description instead of leaving a mark in
+ * the JVM; loading the class without initialising it (ClassLoader.loadClass) still works.
+ */
 public final class FakeDriverB extends BaseFakeDriver {
 
-    public static final String MARK = "pgledger.test.loaded.B";
-
     static {
-        System.setProperty(MARK, "yes");
+        refuse();
     }
 
     public FakeDriverB() {
+    }
+
+    private static void refuse() {
+        throw new IllegalStateException("FakeDriverB was initialised although only FakeDriverA is registered");
     }
 }

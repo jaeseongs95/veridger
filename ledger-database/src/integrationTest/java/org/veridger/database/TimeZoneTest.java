@@ -12,7 +12,6 @@ import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.TimeZone;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -141,21 +140,16 @@ import org.springframework.beans.factory.BeanCreationException;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
-/** REPO-029, REPO-030, SVC-TZ-01, SVC-TZ-02, SCH-019: every time value is UTC whatever the zones around it say. */
+/**
+ * REPO-029, REPO-030, SVC-TZ-01, SVC-TZ-02, SCH-019: every time value is UTC whatever the zone of the database session says, and
+ * every timestamp is bound as a UTC {@link LocalDateTime} (SCH-019), so the default zone of the JVM is never read. The test changes
+ * no state of the whole JVM: a JVM whose zone is not UTC is started as a child process by JvmZoneTest (processTest), where the
+ * database layer refuses it unless the entry point pinned UTC.
+ */
 @ExtendWith(LedgerDatabaseExtension.class)
 class TimeZoneTest {
 
     private static final Instant I = Instant.parse("2026-11-05T10:00:00.123456Z");
-
-    private static <T> T inJvmZone(String zone, java.util.function.Supplier<T> work) {
-        TimeZone saved = TimeZone.getDefault();
-        TimeZone.setDefault(TimeZone.getTimeZone(zone));
-        try {
-            return work.get();
-        } finally {
-            TimeZone.setDefault(saved);
-        }
-    }
 
     private static LocalDateTime wall(Instant instant) {
         return LocalDateTime.ofInstant(instant, ZoneOffset.UTC);
@@ -169,23 +163,21 @@ class TimeZoneTest {
     private record Stored(Instant instant, LocalDateTime wall) {
     }
 
-    @DisplayName("REPO-029: the stored value is utc and reads back equal in other jvm and session zones")
+    @DisplayName("REPO-029: the stored value is utc and reads back equal in other session zones")
     @ParameterizedTest
     @ValueSource(strings = {"Asia/Seoul", "America/New_York"})
-    void repo029_svcTz02_theStoredValueIsUtcAndReadsBackEqualInOtherJvmAndSessionZones(String zone, Databases databases) {
+    void repo029_svcTz02_theStoredValueIsUtcAndReadsBackEqualInOtherSessionZones(String zone, Databases databases) {
         List<Instant> instants = List.of(I, Instant.parse("2026-03-08T07:30:00Z"),
                 Instant.parse("2026-11-01T06:30:00Z"));
         try (LedgerTestContext ctx = LedgerTestContext.create(zone)) {
-            List<Stored> stored = inJvmZone(zone, () -> {
-                Seed seed = new Seed(ctx);
-                Project project = seed.project();
-                return IntStream.range(0, instants.size()).mapToObj(i -> {
-                    Issue issue = seed.issue(project, i + 1, "zone " + i, instants.get(i));
-                    Issue read = ctx.bean(IssueRepository.class).findById(issue.id()).orElseThrow();
-                    return new Stored(read.createdAt(), rawWall(ctx, "SELECT created_at FROM issue WHERE id = ?",
-                            issue.id().value()));
-                }).toList();
-            });
+            Seed seed = new Seed(ctx);
+            Project project = seed.project();
+            List<Stored> stored = IntStream.range(0, instants.size()).mapToObj(i -> {
+                Issue issue = seed.issue(project, i + 1, "zone " + i, instants.get(i));
+                Issue read = ctx.bean(IssueRepository.class).findById(issue.id()).orElseThrow();
+                return new Stored(read.createdAt(), rawWall(ctx, "SELECT created_at FROM issue WHERE id = ?",
+                        issue.id().value()));
+            }).toList();
             assertThat(stored).isEqualTo(instants.stream().map(i -> new Stored(i, wall(i))).toList());
             assertThat(stored.getFirst().wall().toString()).isEqualTo("2026-11-05T10:00:00.123456");
         }
@@ -210,9 +202,6 @@ class TimeZoneTest {
             startWithGuard(utc).close();
         }
         UtcSessionCheck.verifyJvmZone();
-        inJvmZone("Asia/Seoul", () -> assertThatThrownBy(UtcSessionCheck::verifyJvmZone)
-                .isInstanceOfSatisfying(InfrastructureException.class,
-                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.JVM_ZONE_NOT_UTC)));
     }
 
     private AnnotationConfigApplicationContext startWithGuard(LedgerTestContext ctx) {
@@ -231,10 +220,7 @@ class TimeZoneTest {
     void sch019_everyTimestampColumnIsWrittenThroughTheSingleUtcConversion(Databases databases) {
         String zone = "Asia/Seoul";
         try (LedgerTestContext ctx = LedgerTestContext.create(zone)) {
-            inJvmZone(zone, () -> {
-                writeAllTimestampColumns(ctx);
-                return null;
-            });
+            writeAllTimestampColumns(ctx);
             List<Binding> bound = ctx.spy().bindings();
             Class<?>[] forbidden = {java.sql.Timestamp.class, java.util.Date.class, Instant.class,
                     java.time.OffsetDateTime.class, java.time.ZonedDateTime.class};
