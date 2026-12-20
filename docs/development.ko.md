@@ -10,12 +10,12 @@ JDK 25와 Gradle 래퍼만 있으면 되며, 래퍼가 Gradle을 직접 내려�
 ./gradlew build
 ```
 
-빌드는 경고를 오류로 보고 컴파일하며, 모든 모듈의 시험을 그 컴퓨터에 설치된 PostgreSQL에서 실행하고(아래 시험 데이터베이스 참조, 내장 데이터베이스는 없으며 빌드가 데이터베이스를
+빌드는 경고를 오류로 보고 컴파일하며, 모든 모듈의 시험을 실행 중인 PostgreSQL(기본값은 `dev/test-db`의 Docker 컨테이너)에서 실행하고(아래 시험 데이터베이스 참조, 내장 데이터베이스는 없으며 빌드가 데이터베이스를
 띄우지도 않습니다), JDBC 드라이버, JPA, 마이그레이션 도구, Lombok이
 런타임 클래스패스에 없는지 확인합니다. `ledger-cli`의 문서 시험은 영문·국문 README, 가이드,
 릴리스 노트를 코드와 대조합니다.
 
-`ledger-system-test`의 시스템 시험에도 같은 로컬 PostgreSQL과 빌드된 jar가 필요합니다. 이 시험은 설치 명령, `ledger-cli.jar`,
+`ledger-system-test`의 시스템 시험에도 같은 PostgreSQL과 빌드된 jar가 필요합니다. 이 시험은 설치 명령, `ledger-cli.jar`,
 `ledger-mcp-server.jar`, 훅(가벼운 클라이언트와 상주 프로그램)을 각각 별도의 Java 프로세스로 시험 데이터베이스에 대해 실행하므로, 빌드가 시험 전에 jar를 먼저 만듭니다.
 `./gradlew build`에 포함되며, `./gradlew :ledger-system-test:systemTest`로 단독 실행할 수 있습니다.
 
@@ -51,8 +51,24 @@ ShellBatch.powerShell();`)를 띄워 두고, 스크립트마다 인수·환경 �
 
 ### 시험 데이터베이스
 
-모듈 시험에는 이미 설치되어 실행 중인 PostgreSQL 18 이상이 필요합니다. 기본값으로 `127.0.0.1:55432`의 `ledger_test` 데이터베이스에 그 데이터베이스의 소유자 계정으로 접속하며,
-두 번째 로그인인 최소 권한 응용 계정은 계정 권한을 다루는 시험이 사용합니다. 각 시험은 자기만의 데이터베이스나 스키마를 만들어 쓰고 끝나면 삭제하므로 그 데이터베이스 서버 밖에는 아무것도 남지 않으며,
+모듈 시험에는 실행 중인 PostgreSQL 18 이상이 필요합니다. `dev/test-db/compose.yaml`은 Ubuntu CI 작업과 같은 서버 이미지, 계정,
+데이터베이스로 Docker에서 하나를 띄웁니다. 시험 전에 저장소 최상위에서 띄웁니다.
+
+```sh
+docker compose -f dev/test-db/compose.yaml up -d --wait
+```
+
+IntelliJ IDEA에서는 Services 도구 창에서 같은 파일을 띄울 수 있습니다. 그러면 Gradle로 돌리든 IDE에서 돌리든(IDE도 Gradle로
+실행합니다) 시험에 설정이 필요 없습니다. 기본값으로 `127.0.0.1:55432`의 `ledger_test` 데이터베이스에 소유자 `ledger_test`로 접속하며,
+계정 권한을 다루는 시험은 최소 권한 응용 계정 `ledger_test_app`으로도 로그인합니다. IDE의 Database 도구 창에서 시험의 데이터베이스를
+보려면 그 주소에 `ledger_test`와 `dev/test-db/owner.pw`의 비밀번호로 연결하고 모든 데이터베이스를 표시합니다. `dev/test-db/*.pw`의
+비밀번호는 CI 워크플로의 것처럼 공개한 시험용 값입니다. 컨테이너는 루프백 주소에서만 연결을 받으며, 실제 데이터를 담지 않습니다.
+
+컨테이너는 빠른 DDL을 위해 데이터를 메모리에 두고 내구성 설정(`fsync`, `synchronous_commit`, `full_page_writes`)을 끕니다.
+Docker와 함께 빈 상태로 다시 시작하며, init 스크립트가 계정과 데이터베이스를 다시 만들고 시험이 템플릿을 다시 만듭니다.
+`docker compose -f dev/test-db/compose.yaml down`은 컨테이너를 멈추고 지웁니다.
+
+각 시험은 자기만의 데이터베이스나 스키마를 만들어 쓰고 끝나면 삭제하므로 그 데이터베이스 서버 밖에는 아무것도 남지 않으며,
 시험 JVM 하나는 연결을 최대 10개까지만 유지합니다. 데이터베이스에 접속할 수 없는 시험은 접속 오류로 실패하며, 건너뛰지도 않고 다른 데이터베이스로 대체하지도 않습니다.
 
 데이터베이스 시험은 스키마 파일을 digest로 이름 지은 템플릿 데이터베이스(`<database>_tpl_<digest>`)에 한 번만 적용하고,
@@ -63,19 +79,20 @@ ShellBatch.powerShell();`)를 띄워 두고, 스크립트마다 인수·환경 �
 그래서 소유자 계정에는 데이터베이스 생성 권한(`CREATEDB`)이 필요합니다. 모듈의 통합 시험은 시험 JVM 두 개에서 동시에 돌며, JVM마다 자기 복제본을 씁니다.
 연결 수가 적은 인스턴스에서는 `-Pledger.test.forks=1`로 JVM 하나에서 돌립니다.
 
-접속 정보는 명령줄 또는 `gradle.properties`의 Gradle 속성으로 지정합니다. 아래 JDBC URL과 계정 이름은 기본값이며, 두 비밀번호 파일 속성에는 저장소 기본값이 없습니다(빌드(`build-logic/`)에 특정 기기 경로를 하드코딩하지 않습니다).
+다른 PostgreSQL은 명령줄 또는 `~/.gradle/gradle.properties`의 Gradle 속성으로 지정합니다. 아래 값은 기본값인 `dev/test-db`의
+컨테이너입니다. 절대 경로가 아닌 비밀번호 파일 경로는 저장소 최상위를 기준으로 합니다.
 
 ```sh
 ./gradlew test \
   -Pledger.test.jdbc-url=jdbc:postgresql://127.0.0.1:55432/ledger_test \
   -Pledger.test.jdbc-user=ledger_test \
   -Pledger.test.app-user=ledger_test_app \
-  -Pledger.test.jdbc-password-file=<owner-password-file> \
-  -Pledger.test.app-password-file=<app-password-file>
+  -Pledger.test.jdbc-password-file=dev/test-db/owner.pw \
+  -Pledger.test.app-password-file=dev/test-db/app.pw
 ```
 
-비밀번호는 속성 값으로 주지 않습니다. 두 비밀번호 파일 속성은 첫 줄이 비밀번호인 파일의 경로이며 시험 JVM만 그 파일을 읽습니다. 속성을 지정하지 않으면 드라이버에 비밀번호를 주지 않으므로
-PostgreSQL JDBC 드라이버가 사용자의 비밀번호 파일(Windows는 `pgpass.conf`, Linux는 `.pgpass`)을 읽습니다. 비밀번호는 코드, 설정, 로그, 커밋 메시지에 적지 않습니다.
+비밀번호는 속성 값으로 주지 않습니다. 두 비밀번호 파일 속성은 첫 줄이 비밀번호인 파일의 경로이며 시험 JVM만 그 파일을 읽습니다.
+시험 컨테이너가 아닌 데이터베이스의 비밀번호는 코드, 설정, 로그, 커밋 메시지에 적지 않습니다.
 
 ### 자원이 작은 기계에서 시험 JVM을 제한하는 선택 속성
 
@@ -122,15 +139,10 @@ IDE에서 프로젝트를 한 번 동기화합니다. 동기화가 체크섬 없
 
 ### README 스크린숏
 
-README의 관리자 화면 이미지(`docs/screenshots/*.png`)는 Gradle 태스크 하나로 만듭니다. 시험 데이터베이스 속성은 시험과 같습니다.
+README의 관리자 화면 이미지(`docs/screenshots/*.png`)는 Gradle 태스크 하나로 만듭니다. 시험과 같은 시험 데이터베이스를 씁니다.
 
 ```sh
-./gradlew :ledger-admin-web:readmeScreenshots \
-  -Pledger.test.jdbc-url=jdbc:postgresql://127.0.0.1:55432/ledger_test \
-  -Pledger.test.jdbc-user=ledger_test \
-  -Pledger.test.app-user=ledger_test_app \
-  -Pledger.test.jdbc-password-file=<owner-password-file> \
-  -Pledger.test.app-password-file=<app-password-file>
+./gradlew :ledger-admin-web:readmeScreenshots
 ```
 
 이 태스크는 관리자 웹을 루프백 포트로 띄우고, 모듈 시험의 템플릿에서 복제한 자기만의 데이터베이스에 연결합니다. 템플릿은 제품의 스키마 파일이 만든 것입니다.
@@ -155,6 +167,7 @@ README의 관리자 화면 이미지(`docs/screenshots/*.png`)는 Gradle 태스�
 - `clients/claude`, `clients/codex`, `clients/antigravity`: 클라이언트별 플러그인의 매니페스트와 README이며, 빌드가 훅의 두 jar와 함께
   `ledger-client-hook/build/client-plugins`에 모읍니다.
 - `docs/`: 가이드, 릴리스 노트 형식, 릴리스 노트.
+- `dev/test-db/`: 모듈 시험의 Docker 시험 데이터베이스(`compose.yaml`, init 스크립트, 공개한 시험용 비밀번호).
 - `gradle/`, `build.gradle.kts`, `settings.gradle.kts`: 빌드. `build-logic/`: 모든 모듈이 id로 적용하는 convention plugin(`veridger.java-module`, `veridger.database-tests`, `veridger.mutation-tests`). 모든 모듈에는 `test`(소형 시험) 외에 `integrationTest`(시험 DB, Spring 컨텍스트), `processTest`(자식 프로세스), `repositoryScanTest`(저장소 파일을 텍스트로 읽는 시험), `systemTest`(패키지된 제품) 시험 묶음이 있으며, 각각 `src/<suite>/java`에 두고 `check`가 실행합니다([시험 묶음](#시험-묶음) 참고).
 - `deploy/`: 설치기(`install.sh`, `install.cmd`, `install-hook.sh`, `install-hook.cmd`)와 호스트 업데이터(`veridger-updater.sh`, `veridger-updater.cmd`)입니다.
 - 1.x 구현(DBHub, Node, PostgreSQL 함수)은 2.x 이상의 일부가 아니며 더 이상 저장소에 없습니다. 소스는 태그 `v1.1.0`에서 볼 수 있습니다.

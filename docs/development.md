@@ -10,12 +10,12 @@ JDK 25 and the Gradle wrapper are all that is needed; the wrapper downloads Grad
 ./gradlew build
 ```
 
-The build compiles with warnings as errors, runs every module test against the PostgreSQL that is installed on the machine
-(see the test database below; there is no embedded database and the build does not start one) and checks that no JDBC driver, JPA,
+The build compiles with warnings as errors, runs every module test against a running PostgreSQL, by default the Docker container of
+`dev/test-db` (see the test database below; there is no embedded database and the build does not start one) and checks that no JDBC driver, JPA,
 migration tool or Lombok is on a runtime classpath. The documentation tests of
 `ledger-cli` check the README files, guides and release notes against the code.
 
-The system test of `ledger-system-test` needs that same local PostgreSQL and the built jars: it runs the installation
+The system test of `ledger-system-test` needs that same PostgreSQL and the built jars: it runs the installation
 commands, `ledger-cli.jar`, `ledger-mcp-server.jar` and the hook jar as separate Java processes against the test database, so the build
 makes the jars before it runs the test. It is part of `./gradlew build`; `./gradlew :ledger-system-test:systemTest` runs it alone.
 
@@ -54,9 +54,25 @@ run left.
 
 ### The test database
 
-The module tests need a PostgreSQL 18 or later that is already installed and running. By default, they connect to
-`127.0.0.1:55432`, database `ledger_test`, as the owner of that database; a second login, the least-privilege application account,
-is used by the tests of the account rights. Each test works in a database or a schema of its own that it creates and drops, so
+The module tests need a running PostgreSQL 18 or later. `dev/test-db/compose.yaml` runs one in Docker with the server image,
+accounts and database of the Ubuntu CI job; start it before the tests, from the repository root:
+
+```sh
+docker compose -f dev/test-db/compose.yaml up -d --wait
+```
+
+In IntelliJ IDEA, the Services tool window starts the same file. The tests, run by Gradle or from the IDE (which runs them through
+Gradle), then need no setting: by default they connect to `127.0.0.1:55432`, database `ledger_test`, as its owner `ledger_test`,
+and the tests of the account rights also log in as the least-privilege application account `ledger_test_app`. To look at the
+databases of the tests in the Database tool window of the IDE, connect to that address as `ledger_test` with the password of
+`dev/test-db/owner.pw` and show all databases. The passwords in `dev/test-db/*.pw` are test values, published like those of the CI
+workflow: the container listens on the loopback address only, and never holds real data.
+
+The container keeps its data in memory with the durability settings off (`fsync`, `synchronous_commit` and `full_page_writes`),
+for fast DDL. It restarts with Docker, empty; its init script makes the accounts and the database again, and the tests build their
+templates again. `docker compose -f dev/test-db/compose.yaml down` stops and removes it.
+
+Each test works in a database or a schema of its own that it creates and drops, so
 nothing remains except inside that database server, and one test JVM holds at most 10 connections. A test that cannot reach the database fails with a
 connection error; it is not skipped and does not fall back to another database.
 
@@ -69,21 +85,20 @@ themselves (the migration, `setup`, the 1.x ledger of the migration tool, the sy
 instead. The owner account must therefore be allowed to create databases (`CREATEDB`). The integration tests of a module run in two test JVMs at the same time, each with copies of
 its own; `-Pledger.test.forks=1` runs them in one, for an instance that allows few connections.
 
-The connection is set with Gradle properties, on the command line or in `gradle.properties`. The JDBC URL and account names below are
-the defaults; the two password file properties have no repository default (no machine path is hardcoded in the build, `build-logic/`):
+Another PostgreSQL is named with Gradle properties, on the command line or in `~/.gradle/gradle.properties`. The values below are
+the defaults, the container of `dev/test-db`; a password file path that is not absolute is resolved against the repository root:
 
 ```sh
 ./gradlew test \
   -Pledger.test.jdbc-url=jdbc:postgresql://127.0.0.1:55432/ledger_test \
   -Pledger.test.jdbc-user=ledger_test \
   -Pledger.test.app-user=ledger_test_app \
-  -Pledger.test.jdbc-password-file=<owner-password-file> \
-  -Pledger.test.app-password-file=<app-password-file>
+  -Pledger.test.jdbc-password-file=dev/test-db/owner.pw \
+  -Pledger.test.app-password-file=dev/test-db/app.pw
 ```
 
 A password is never a property value: the two password file properties name a file whose first line is the password, and only the
-test JVM reads it. When a property is not set, no password is given to the driver and the PostgreSQL JDBC driver reads the pass
-file of the user (`pgpass.conf` on Windows, `.pgpass` on Linux). A password is never written to code, configuration, logs or
+test JVM reads it. The password of a database other than the test container is never written to code, configuration, logs or
 commit messages.
 
 ### Optional properties for machines with few resources
@@ -136,16 +151,11 @@ repository publishes. Do not add a trust rule for it: trust rules are only for t
 
 ### README screenshots
 
-The admin console images of the README (`docs/screenshots/*.png`) are made by one Gradle task, with the same test database
-properties as the tests:
+The admin console images of the README (`docs/screenshots/*.png`) are made by one Gradle task, with the same test database as the
+tests:
 
 ```sh
-./gradlew :ledger-admin-web:readmeScreenshots \
-  -Pledger.test.jdbc-url=jdbc:postgresql://127.0.0.1:55432/ledger_test \
-  -Pledger.test.jdbc-user=ledger_test \
-  -Pledger.test.app-user=ledger_test_app \
-  -Pledger.test.jdbc-password-file=<owner-password-file> \
-  -Pledger.test.app-password-file=<app-password-file>
+./gradlew :ledger-admin-web:readmeScreenshots
 ```
 
 The task starts the admin web on a loopback port against a database of its own copied from the template of the module tests,
@@ -172,6 +182,7 @@ it must show no token, path, e-mail address or real name. The alternative text a
 - `clients/claude`, `clients/codex`, `clients/antigravity`: the manifests and README of each client plugin; the build stages them with
   the hook jar into `ledger-client-hook/build/client-plugins`, with both jars of the hook.
 - `docs/`: the guides, the release note format and the release notes.
+- `dev/test-db/`: the Docker test database of the module tests (`compose.yaml`, its init script and the published test passwords).
 - `gradle/`, `build.gradle.kts`, `settings.gradle.kts`: the build. `build-logic/`: the convention plugins that every module applies by id (`veridger.java-module`, `veridger.database-tests`, `veridger.mutation-tests`). Besides `test` (small tests), every module has the test suites `integrationTest` (test database, Spring contexts), `processTest` (child processes), `repositoryScanTest` (repository files read as text) and `systemTest` (the packaged product), each in `src/<suite>/java` and run by `check` (see [Test suites](#test-suites)).
 - `deploy/`: the installers (`install.sh`, `install.cmd`, `install-hook.sh`, `install-hook.cmd`) and the host updaters (`veridger-updater.sh`, `veridger-updater.cmd`).
 - The 1.x implementation (DBHub, Node and PostgreSQL functions) is not part of 2.x or later and is no longer in the tree. Its source is available at the tag `v1.1.0`.

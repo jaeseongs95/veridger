@@ -3,7 +3,6 @@
 package org.veridger.gradle;
 
 import java.util.LinkedHashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import org.gradle.api.Plugin;
@@ -13,21 +12,23 @@ import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.testing.Test;
 
 /**
- * The tests of a module that use the test PostgreSQL instance (the test PC). Each setting is a Gradle property with a portable default
- * and reaches the test JVM as a system property. Password file paths are never in the repository: when omitted, the PostgreSQL JDBC
- * driver reads the user's pgpass file, or callers pass -Pledger.test.jdbc-password-file / -Pledger.test.app-password-file on the command
- * line or in ~/.gradle/gradle.properties. The two password file properties carry the PATH of a one-line file only: the test support reads
- * the file, and the value is never a property, a log line or a message. A test that cannot reach the database fails; it is not skipped.
+ * The tests of a module that use the test PostgreSQL instance. Each setting is a Gradle property whose default is the test database of
+ * {@code dev/test-db/compose.yaml} (the server, accounts and database of the CI test database, on 127.0.0.1:55432), and reaches the test
+ * JVM as a system property; another instance is named on the command line or in ~/.gradle/gradle.properties. The two password file
+ * properties carry the PATH of a one-line file only, by default the published test passwords of that folder: the test support reads the
+ * file, and the value is never a property, a log line or a message. A test that cannot reach the database fails; it is not skipped.
  */
 public class DatabaseTestsPlugin implements Plugin<Project> {
 
-    /** Portable defaults of the local test PostgreSQL instance. */
+    /** The test database of dev/test-db/compose.yaml. */
     static final Map<String, String> TEST_DATABASE = defaults();
 
     /** The test JVMs of an integration test task at the same time, unless -Pledger.test.forks says otherwise. */
     static final int INTEGRATION_FORKS = 2;
 
-    static final List<String> PASSWORD_FILES = List.of("ledger.test.jdbc-password-file", "ledger.test.app-password-file");
+    /** The password file properties and their default files, relative to the root of the repository. */
+    static final Map<String, String> PASSWORD_FILES = Map.of("ledger.test.jdbc-password-file", "dev/test-db/owner.pw",
+            "ledger.test.app-password-file", "dev/test-db/app.pw");
 
     /**
      * Test tasks of a database module, outside the suites by size, that never open the test database: serverTest of ledger-cli runs
@@ -74,7 +75,9 @@ public class DatabaseTestsPlugin implements Plugin<Project> {
             }
             TEST_DATABASE.forEach((name, fallback) ->
                     test.systemProperty(name, BuildProperties.ledgerTestProperty(project, name).orElse(fallback)));
-            PASSWORD_FILES.forEach(name -> BuildProperties.ledgerTestProperty(project, name).ifPresent(path -> test.systemProperty(name, path)));
+            // a path that is not absolute is resolved against the repository root, not the folder of the test JVM (the module)
+            PASSWORD_FILES.forEach((name, fallback) -> test.systemProperty(name, project.getRootDir().toPath()
+                    .resolve(BuildProperties.ledgerTestProperty(project, name).orElse(fallback)).toString()));
             // The path of the PostgreSQL JDBC driver jar (test-only configuration), for the tests that register a driver. The version
             // comes from the Boot BOM (a platform needs the transitive resolution); the driver jar is the file named postgresql-<version>.jar
             // among the resolved files.
