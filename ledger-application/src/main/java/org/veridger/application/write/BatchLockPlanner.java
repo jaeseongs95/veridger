@@ -222,13 +222,36 @@ class BatchLockPlanner {
                                 .ifPresent(ms -> keys.add(new MilestonePinKey(p.value(), ms.id())));
                     }
                 });
+                // a milestone whose items an op links or unlinks: a later op of the batch (a test scope without a
+                // milestone, a completion) reads the milestones of those items, which this op changes before it runs
+                case BatchOpInput.Milestone m -> projectId(m.projectId()).ifPresent(p -> {
+                    if (Boolean.TRUE.equals(m.create()) || !(hasItems(m.linkItems()) || hasItems(m.unlinkItems()))) {
+                        return;
+                    }
+                    if (m.milestoneId() != null && !m.milestoneId().isBlank()) {
+                        keys.add(new MilestonePinKey(p.value(), m.milestoneId().strip()));
+                    } else if (m.name() != null && !m.name().isBlank()) {
+                        milestoneRows.find(p.value(), m.name().strip())
+                                .ifPresent(ms -> keys.add(new MilestonePinKey(p.value(), ms.id())));
+                    }
+                });
                 default -> {
                 }
             }
         }
+        // a milestone that does not exist is not pinned (pin answers false): the op that names it refuses it as not found
+        // before it writes, and a milestone that an op of this batch creates is held by the insert of its own summary row
         for (MilestonePinKey key : keys) {
             milestonePin.pin(key.projectId(), key.milestoneId());
         }
+    }
+
+    private static boolean hasItems(BatchOpInput.MilestoneItems items) {
+        return items != null && (notEmpty(items.issue()) || notEmpty(items.spec()) || notEmpty(items.task()));
+    }
+
+    private static boolean notEmpty(List<String> ids) {
+        return ids != null && !ids.isEmpty();
     }
 
     private void addItemMilestones(ProjectId project, String rawEntity, String rawId, TreeSet<MilestonePinKey> keys) {

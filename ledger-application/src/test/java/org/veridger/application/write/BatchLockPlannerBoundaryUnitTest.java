@@ -170,4 +170,36 @@ class BatchLockPlannerBoundaryUnitTest {
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION));
     }
+
+    @Test
+    @DisplayName("BatchLockPlanner pins the milestone whose items an earlier op of the batch links or unlinks, by id or by name, and not a milestone that an op creates or changes without items")
+    void pinsTheMilestoneThatAMilestoneOpOfTheBatchChanges() {
+        Rows rows = mock(Rows.class);
+        ProjectRepository projects = mock(ProjectRepository.class);
+        CommonCodeRepository codes = mock(CommonCodeRepository.class);
+        MilestoneRepository milestoneRows = mock(MilestoneRepository.class);
+        TestMilestonePin milestonePin = mock(TestMilestonePin.class);
+        when(codes.catalog(CodeGroup.RELATION_KIND)).thenReturn(new CodeCatalog(CodeGroup.RELATION_KIND, List.of()));
+        when(projects.existsById(ProjectId.of("p1"))).thenReturn(true);
+        when(milestoneRows.find("p1", "2.0")).thenReturn(Optional.of(
+                new MilestoneRepository.Stored("ms-b", "2.0", null, MilestoneStatus.ACTIVE, 2)));
+        when(milestoneRows.find("p1", "4.0")).thenReturn(Optional.of(
+                new MilestoneRepository.Stored("ms-d", "4.0", null, MilestoneStatus.ACTIVE, 4)));
+        BatchLockPlanner planner = new BatchLockPlanner(rows, projects, mock(CorrectOperation.class), mock(WriteGate.class),
+                codes, mock(EntityLookupRepository.class), mock(TestCaseRepository.class), mock(TestScopeRepository.class),
+                milestoneRows, milestonePin);
+        BatchOpInput.MilestoneItems oneTask = new BatchOpInput.MilestoneItems(null, null, List.of("DEMO-T-0001"));
+        BatchOpInput.MilestoneItems none = new BatchOpInput.MilestoneItems(List.of(), null, null);
+
+        planner.acquireLocks(AuthorId.of("claude:a"), List.of(
+                new BatchOpInput.Milestone("p1", null, "r", null, "ms-c", null, null, oneTask, null, null, null),
+                new BatchOpInput.Milestone("p1", "2.0", "r", null, null, oneTask, null),
+                new BatchOpInput.Milestone("p1", "3.0", "r", Boolean.TRUE, null, oneTask, null),
+                new BatchOpInput.Milestone("p1", "4.0", "r", null, "renamed", none, null)));
+
+        InOrder order = inOrder(milestonePin);
+        order.verify(milestonePin).pin("p1", "ms-b");
+        order.verify(milestonePin).pin("p1", "ms-c");
+        order.verifyNoMoreInteractions();
+    }
 }

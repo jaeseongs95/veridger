@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import org.veridger.domain.error.AdminException;
 import org.veridger.domain.error.ArtifactRetry;
+import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
@@ -25,6 +26,7 @@ import org.springframework.context.MessageSourceResolvable;
 import org.springframework.context.support.DefaultMessageSourceResolvable;
 import org.springframework.context.support.MessageSourceAccessor;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Component;
 
 /**
@@ -50,6 +52,10 @@ public class ToolErrorMapper {
             case LedgerException ledger -> ledger(ledger);
             case DataIntegrityViolationException integrity ->
                 ledger(new InfrastructureException(InfrastructureCode.INTEGRITY_VIOLATION, List.of(), integrity));
+            // the database broke a deadlock or gave up a lock wait: the transaction was rolled back whole, and the same
+            // request sent again (with its operation key) is the remedy, as for a conflict of the canonical lock order
+            case PessimisticLockingFailureException lock ->
+                ledger(new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("transaction", "-"), lock));
             default -> ledger(new InfrastructureException(InfrastructureCode.INTERNAL_ERROR, List.of(), failure));
         };
     }

@@ -9,6 +9,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -24,6 +25,8 @@ import org.veridger.mcp.error.ToolErrorMapper;
 import org.veridger.mcp.support.Failures;
 import org.springframework.context.support.MessageSourceAccessor;
 import org.springframework.context.support.ResourceBundleMessageSource;
+import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.dao.PessimisticLockingFailureException;
 
 /**
  * Section 1.5, the error-token registry: for every constant of the seven code enums the failure of its category
@@ -130,6 +133,18 @@ class ToolErrorMapperTest {
     void ata040_noRetryableOnTheOtherCodes(ErrorCode code) {
         if (!code.name().startsWith("ARTIFACT_") && !"CHUNK_HASH_MISMATCH".equals(code.name())) {
             assertThat(mapper().map(Failures.of(code)).details()).doesNotContainKey("retryable");
+        }
+    }
+
+    @Test
+    @DisplayName("a deadlock or a lock wait that the database gave up is CONCURRENT_MODIFICATION (send the request again), with no text of the database")
+    void aLockFailureOfTheDatabaseIsAConcurrentModification() {
+        for (RuntimeException lock : List.of(new PessimisticLockingFailureException("deadlock detected SQL [UPDATE t]"),
+                new CannotAcquireLockException("lock timeout SQL [SELECT ...]"))) {
+            ToolError error = mapper().map(lock);
+
+            assertThat(error.code()).as(lock.toString()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION.name());
+            assertThat(error.message()).doesNotContain("SQL").doesNotContain("deadlock").doesNotContain("lock timeout");
         }
     }
 }
