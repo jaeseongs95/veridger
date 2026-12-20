@@ -594,12 +594,50 @@ def test_teardown_error_promotion_setup_rerun_max_cases_and_keyword_skipif(
     assert by_ref["a.test_td.test_setup_rerun"]["outcome"] == "ERROR"
     assert by_ref["a.test_td.test_setup_rerun"]["attempts"] == 2
 
+    # a setup that failed and is run again is an ERROR of that attempt, and a skipped test whose teardown fails is one too
+    lone = vp.VeridgerPytestPlugin(manifest_out=None, results_out=str(tmp_path / "lone.ndjson"), project_root=tmp_path)
+    lone.pytest_runtest_logreport(SimpleNamespace(nodeid="a/test_td.py::test_only_rerun", when="setup", outcome="rerun", duration=0.0, longreprtext="E   OSError: no fixture"))
+    lone.pytest_runtest_logreport(SimpleNamespace(nodeid="a/test_td.py::test_skip_td", when="setup", outcome="skipped", duration=0.0, longrepr=("f", 1, "Skipped: later")))
+    lone.pytest_runtest_logreport(SimpleNamespace(nodeid="a/test_td.py::test_skip_td", when="teardown", outcome="failed", duration=0.0, longreprtext="E   RuntimeError: cleanup"))
+    lone.pytest_sessionfinish(SimpleNamespace(config=SimpleNamespace(option=SimpleNamespace(collectonly=False))))
+    lone_by_ref = {r["test_ref"]: r for r in _read_ndjson(tmp_path / "lone.ndjson")[1:]}
+    assert lone_by_ref["a.test_td.test_only_rerun"]["outcome"] == "ERROR"
+    assert lone_by_ref["a.test_td.test_skip_td"]["outcome"] == "ERROR"
+    assert "cleanup" in lone_by_ref["a.test_td.test_skip_td"]["message"]
+
     # 2) MAX_CASES cap enforced cleanly
     monkeypatch.setattr(vp, "MAX_CASES", 1)
     capped = vp.VeridgerPytestPlugin(manifest_out=str(tmp_path / "cap-m.ndjson"), results_out=None, project_root=tmp_path)
     capped.pytest_runtest_logreport(SimpleNamespace(nodeid="a/test_cap.py::test_one", when="call", outcome="passed", duration=0.0))
     with pytest.raises(RuntimeError, match="exceeds limit 1"):
         capped.pytest_runtest_logreport(SimpleNamespace(nodeid="a/test_cap.py::test_two", when="call", outcome="passed", duration=0.0))
+    # the same limit holds for a case collected, a case handed over by a worker, and a result of a second test of a case
+    registering = vp.VeridgerPytestPlugin(manifest_out=str(tmp_path / "cap-r.ndjson"), results_out=None, project_root=tmp_path)
+
+    def _item(name: str) -> SimpleNamespace:
+        def _fn() -> None:
+            pass
+        return SimpleNamespace(nodeid=f"a/test_cap.py::{name}", name=name, obj=_fn, function=_fn, cls=None, parent=None,
+                               path=None, fspath=None, user_properties=[], get_closest_marker=lambda _n: None,
+                               iter_markers=lambda *_a: [])
+
+    registering.pytest_collection_modifyitems([_item("test_one")])
+    with pytest.raises(RuntimeError, match="exceeds limit 1"):
+        registering.pytest_collection_modifyitems([_item("test_two")])
+    hydrating = vp.VeridgerPytestPlugin(manifest_out=str(tmp_path / "cap-h.ndjson"), results_out=None, project_root=tmp_path)
+    for ref in ("cap.one", "cap.two"):
+        meta = json.dumps({"test_ref": ref, "case_kind": "UNIT", "title": ref, "tags": []})
+        report = SimpleNamespace(nodeid=f"a/test_cap.py::{ref}", when="call", outcome="passed", duration=0.0,
+                                 user_properties=[("_veridger_meta", meta)])
+        if ref == "cap.one":
+            hydrating.pytest_runtest_logreport(report)
+        else:
+            with pytest.raises(RuntimeError, match="exceeds limit 1"):
+                hydrating.pytest_runtest_logreport(report)
+    folding = vp.VeridgerPytestPlugin(manifest_out=None, results_out=str(tmp_path / "cap-f.ndjson"), project_root=tmp_path)
+    folding._record_attempt("a/test_cap.py::test_x[1]", "a.test_cap.test_x", "PASS", 0, None)
+    with pytest.raises(RuntimeError, match="test result count exceeds limit 1"):
+        folding._record_attempt("a/test_cap.py::test_x[2]", "a.test_cap.test_x", "PASS", 0, None)
 
     # 3) @pytest.mark.skipif(condition=True, reason=...) keyword argument sets disabled=True
     monkeypatch.setattr(vp, "MAX_CASES", 100_000)
@@ -646,11 +684,18 @@ def test_xdist_worker_controller_handoff_path_cache_and_cleanup_note(
         iter_markers=lambda *_a: [],
     )
     worker.pytest_collection_modifyitems([fake_item])
-    worker.pytest_runtest_setup(fake_item)
+    # a worker never writes and never records: its reports go to the controller
+    worker.pytest_runtest_logreport(SimpleNamespace(nodeid="pkg/test_x.py::test_guard", when="teardown", outcome="passed", duration=0.0))
     worker.pytest_sessionfinish(SimpleNamespace(config=SimpleNamespace(option=SimpleNamespace(collectonly=False))))
     assert not m_out.exists()
     assert not r_out.exists()
+    assert not worker._folds
     assert any(k == "_veridger_meta" for k, _ in fake_item.user_properties)
+    controller_item = SimpleNamespace(**{**vars(fake_item), "user_properties": []})
+    controller.pytest_collection_modifyitems([controller_item])
+    assert controller_item.user_properties == [], "only a worker hands the case over in the report"
+    controller._cases.clear()
+    controller._nodeid_refs.clear()
 
     # Path cache reuses resolved relative path across repeated items in the same file
     assert worker._sanitize_item_path(fake_file) == "pkg/test_x.py"
@@ -873,7 +918,92 @@ class AccountTests(unittest.TestCase):
     @unittest.skip("later")
     def test_closes(self):
         pass
+
+    @unittest.skipIf(condition=True, reason="never here")
+    def test_kw_skip(self):
+        pass
 """
+
+
+def test_a_module_that_cannot_be_collected_tests_that_share_a_ref_and_a_skipped_test_on_a_worker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "test_broken.py").write_text("import no_such_module_anywhere\n\ndef test_never():\n    pass\n",
+                                             encoding="utf-8")
+    (tmp_path / "test_shared.py").write_text(
+        "import pytest\n"
+        "from veridger_sdk import veridger_case\n\n"
+        "@pytest.mark.first\n"
+        "@veridger_case(test_ref='shared.ref')\n"
+        "def test_a():\n    pass\n\n"
+        "@pytest.mark.second\n"
+        "@veridger_case(test_ref='shared.ref')\n"
+        "def test_b():\n    pass\n\n"
+        "@pytest.mark.skip(reason='later')\n"
+        "@veridger_case(test_ref='auth.skipped', kind='SEC', tags=['sec'])\n"
+        "def test_skipped():\n    pass\n",
+        encoding="utf-8",
+    )
+    manifest_out = tmp_path / "m.ndjson"
+    results_out = tmp_path / "r.ndjson"
+    common = [f"--rootdir={tmp_path}", "-p", "veridger_pytest", f"--veridger-project-root={tmp_path}", "-q",
+              "-o", "markers=first second"]
+    # pytest stops the run at a collection error: the module that could not be collected is an ERROR in the results
+    exit_code = pytest.main([str(tmp_path), *common, f"--veridger-manifest={manifest_out}",
+                             f"--veridger-results={results_out}"])
+    assert exit_code == 2, "a collection error fails the run"
+    results = {r["test_ref"]: r for r in _read_ndjson(results_out)[1:]}
+    assert results["test_broken.py"]["outcome"] == "ERROR"
+    assert "no_such_module_anywhere" in results["test_broken.py"]["message"]
+    cases = {c["test_ref"]: c for c in _read_ndjson(manifest_out)[1:]}
+    assert cases["test_broken.py"]["title"] == "collection of test_broken.py"
+    shared_manifest = tmp_path / "shared-m.ndjson"
+    pytest.main([str(tmp_path / "test_shared.py"), *common, f"--veridger-manifest={shared_manifest}", "--collect-only"])
+    shared = {c["test_ref"]: c for c in _read_ndjson(shared_manifest)[1:]}
+    assert shared["shared.ref"]["tags"] == ["first", "second"], "a case carries the tags of every test that shares it"
+
+    # a test that a marker skips never reaches a setup hook: its report still carries the case from a worker
+    seen: list[list] = []
+
+    class Recorder:
+        def pytest_runtest_logreport(self, report: Any) -> None:
+            if report.when == "setup" and report.nodeid.endswith("test_skipped"):
+                seen.append(list(report.user_properties))
+
+    monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw0")
+    pytest.main([str(tmp_path / "test_shared.py"), *common, f"--veridger-manifest={tmp_path / 'w.ndjson'}"],
+                plugins=[Recorder()])
+    assert not (tmp_path / "w.ndjson").exists(), "a worker writes nothing"
+    handed = [json.loads(value) for props in seen for key, value in props if key == "_veridger_meta"]
+    assert len(handed) == 1, seen
+    assert handed[0]["test_ref"] == "auth.skipped"
+    assert handed[0]["case_kind"] == "SEC"
+    assert handed[0]["tags"] == ["sec"]
+    assert handed[0]["disabled"] is True
+
+
+def test_a_result_without_a_collected_case_and_the_path_cache(tmp_path: Path) -> None:
+    plugin = vp.VeridgerPytestPlugin(manifest_out=str(tmp_path / "m.ndjson"), results_out=None, project_root=tmp_path)
+    plugin.pytest_runtest_logreport(SimpleNamespace(nodeid="a/test_p.py::Cls::test_ip[fe80::1]", when="call",
+                                                    outcome="passed", duration=0.0))
+    plugin.pytest_runtest_logreport(SimpleNamespace(nodeid="a/test_p.py::test_plain[x]extra", when="call",
+                                                    outcome="passed", duration=0.0))
+    titles = {c.test_ref: c.title for c in plugin._cases.values()}
+    assert titles["a.test_p.Cls.test_ip"] == "test_ip", "a parameter that holds :: is no part of the name"
+    assert titles["a.test_p.test_plain[x]extra"] == "test_plain[x]extra"
+
+    # the cache of the relative paths gives what the uncached check gives, for a file inside the root and for one
+    # reached through a link out of it
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    project = tmp_path / "project"
+    (project / "pkg").mkdir(parents=True)
+    _link_or_junction(project / "linked", outside)
+    cached = vp.VeridgerPytestPlugin(manifest_out=str(tmp_path / "c.ndjson"), results_out=None, project_root=project,
+                                     kinds=vp.parse_test_kind_map("** = UNIT\n"))
+    for path in (project / "pkg" / "test_a.py", project / "linked" / "test_b.py", project / "pkg" / "test_a.py"):
+        assert cached._sanitize_item_path(path) == vp.sanitize_path(path, project), path
+    assert cached._sanitize_item_path(project / "linked" / "test_b.py") == "test_b.py"
 
 
 def test_static_discovery_writes_the_case_lines_of_the_runtime_plugin(tmp_path: Path) -> None:
@@ -918,6 +1048,7 @@ def test_static_discovery_writes_the_case_lines_of_the_runtime_plugin(tmp_path: 
     assert by_ref["tests.test_parity.TestCheckout.test_wip"]["disabled"] is True
     assert by_ref["tests.test_parity.test_skipped_by_keyword"]["disabled"] is True
     assert by_ref["tests.test_parity.AccountTests.test_closes"]["disabled"] is True
+    assert by_ref["tests.test_parity.AccountTests.test_kw_skip"]["disabled"] is True
 
 
 def test_static_discovery_refuses_what_it_cannot_read_as_python_reads_it(tmp_path: Path) -> None:

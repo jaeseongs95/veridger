@@ -94,8 +94,12 @@ def _read_marks(decorators: list[ast.expr], rel: str) -> _Marks:
             continue
         if callee in ("unittest.skip", "skip"):
             marks.skipped = True
-        elif callee in ("unittest.skipIf", "skipIf") and call is not None and call.args and _is_true(call.args[0]):
-            marks.skipped = True
+        elif callee in ("unittest.skipIf", "skipIf") and call is not None:
+            # the condition may be given by position or by name, as Python accepts both
+            condition = call.args[0] if call.args else next(
+                (k.value for k in call.keywords if k.arg == "condition"), None)
+            if _is_true(condition):
+                marks.skipped = True
     return marks
 
 

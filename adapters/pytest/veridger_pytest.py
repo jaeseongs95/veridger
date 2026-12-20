@@ -14,6 +14,7 @@ import json
 import os
 import re
 import stat
+import sys
 import tempfile
 import unicodedata
 from dataclasses import dataclass, field
@@ -96,10 +97,6 @@ def normalize_test_ref(raw: str) -> str:
     return checked
 
 
-def normalize_key(raw: str) -> str:
-    return normalize_test_ref(raw)
-
-
 def normalize_case_kind(raw: str | None) -> str:
     """A case always has a kind (declared, or from the test kind map), so a missing one is refused."""
     trimmed = "" if raw is None else str(raw).strip()
@@ -119,10 +116,6 @@ def normalize_priority(raw: str | None) -> str | None:
     if trimmed not in _PRIORITIES:
         raise ValueError(f"invalid priority: {trimmed}")
     return trimmed
-
-
-def contains_ledger_id(text: str | None) -> bool:
-    return isinstance(text, str) and bool(LEDGER_ID_PATTERN.search(text))
 
 
 def mask_ledger_ids(text: str | None) -> str | None:
@@ -748,8 +741,12 @@ def write_ndjson_atomically(raw_path: str, lines: Sequence[str]) -> Path:
             except OSError as cleanup_err:
                 if primary_error is None:
                     raise
+                note = f"failed to remove temporary file {tmp_path}: {cleanup_err}"
                 if hasattr(primary_error, "add_note"):
-                    primary_error.add_note(f"failed to remove temporary file {tmp_path}: {cleanup_err}")
+                    primary_error.add_note(note)
+                else:
+                    # Python 3.10 has no notes on an exception: the cleanup failure is said, never dropped
+                    print(f"veridger: {note}", file=sys.stderr)
 
 
 def _extract_skip_reason(report: Any) -> str | None:
@@ -943,7 +940,6 @@ class VeridgerPytestPlugin:
         self._folds: dict[str, ResultFold] = {}
         self._in_progress: dict[str, _AttemptState] = {}
         self._nodeid_refs: dict[str, str] = {}
-        self._nodeid_meta_json: dict[str, str] = {}
         self._path_cache: dict[str, str | None] = {}
 
     def _sanitize_item_path(self, item_path: str | Path | None) -> str | None:
@@ -986,17 +982,28 @@ class VeridgerPytestPlugin:
         for item in items:
             self._register_item(item)
 
-    def pytest_runtest_setup(self, item: Any) -> None:
-        if not self.enabled or not self.is_xdist_worker:
+    def pytest_collectreport(self, report: Any) -> None:
+        """A module or a class that cannot be collected runs no test at all: it is an ERROR, never a missing result."""
+        if not self.enabled or self.is_xdist_worker or not getattr(report, "failed", False):
             return
-        meta_json = self._nodeid_meta_json.get(item.nodeid)
-        if meta_json is None:
-            self._register_item(item)
-            meta_json = self._nodeid_meta_json.get(item.nodeid)
-        if meta_json is not None:
-            props = getattr(item, "user_properties", None)
-            if isinstance(props, list) and not any(k == "_veridger_meta" for k, _ in props):
-                props.append(("_veridger_meta", meta_json))
+        nodeid = str(getattr(report, "nodeid", "") or "").strip() or "<session>"
+        test_ref = nodeid_to_key(nodeid) if nodeid != "<session>" else "collection"
+        if test_ref not in self._cases:
+            if len(self._cases) >= MAX_CASES:
+                raise RuntimeError(f"test case count exceeds limit {MAX_CASES}")
+            rel_path = self._sanitize_item_path(nodeid.split("::")[0]) if nodeid != "<session>" else None
+            title = f"collection of {rel_path or nodeid}"
+            self._cases[test_ref] = CaseEntry(
+                test_ref=test_ref,
+                case_kind=self.kinds.kind_of(rel_path),
+                title=title,
+                purpose=title,
+                framework=self.framework or DEFAULT_FRAMEWORK,
+                path=rel_path,
+                tags=[],
+                disabled=False,
+            )
+        self._record_attempt(f"collect:{nodeid}", test_ref, "ERROR", None, _extract_failure_message(report))
 
     def _register_item(self, item: Any) -> str:
         test_ref = _resolve_item_test_ref(item)
@@ -1033,9 +1040,17 @@ class VeridgerPytestPlugin:
         else:
             if disabled and not existing.disabled:
                 existing.disabled = True
+            # tests that share a test_ref are one case: it carries the tags of all of them, as the static discovery does
+            existing.tags = normalize_tags([*existing.tags, *_collect_item_tags(item)])
             entry = existing
         if self.is_xdist_worker:
-            self._nodeid_meta_json[item.nodeid] = self._case_to_wire_meta(entry)
+            # attached at collection: a test skipped by a marker never reaches a setup hook of this plugin, and its
+            # report must still carry the case to the controller
+            meta_json = self._case_to_wire_meta(entry)
+            props = getattr(item, "user_properties", None)
+            if isinstance(props, list):
+                props[:] = [pair for pair in props if not (isinstance(pair, tuple) and pair and pair[0] == "_veridger_meta")]
+                props.append(("_veridger_meta", meta_json))
         return test_ref
 
     def _hydrate_from_xdist_report(self, report: Any) -> str | None:
@@ -1071,8 +1086,10 @@ class VeridgerPytestPlugin:
                 tags=normalize_tags(data.get("tags") or []),
                 disabled=disabled,
             )
-        elif disabled and not existing.disabled:
-            existing.disabled = True
+        else:
+            if disabled and not existing.disabled:
+                existing.disabled = True
+            existing.tags = normalize_tags([*existing.tags, *(data.get("tags") or [])])
         return test_ref
 
     def pytest_runtest_logreport(self, report: Any) -> None:
@@ -1083,9 +1100,13 @@ class VeridgerPytestPlugin:
         if test_ref not in self._cases:
             if len(self._cases) >= MAX_CASES:
                 raise RuntimeError(f"test case count exceeds limit {MAX_CASES}")
-            parts = report.nodeid.split("::")
-            rel_path = self._sanitize_item_path(parts[0]) if parts else None
-            fallback_title = parts[-1] if parts else test_ref
+            # the name of the test as nodeid_to_key folds it: parameters (which may hold "::") are not part of it
+            nodeid = report.nodeid.strip()
+            bracket = nodeid.find("[")
+            head = nodeid[:bracket] if bracket >= 0 and nodeid.endswith("]") else nodeid
+            parts = head.split("::")
+            rel_path = self._sanitize_item_path(parts[0])
+            fallback_title = parts[-1] if len(parts) > 1 else test_ref
             self._cases[test_ref] = CaseEntry(
                 test_ref=test_ref,
                 case_kind=self.kinds.kind_of(rel_path),
