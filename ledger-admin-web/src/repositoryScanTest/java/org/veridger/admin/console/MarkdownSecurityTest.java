@@ -289,4 +289,37 @@ class MarkdownSecurityTest {
         String plain = markdown.render(allChars);
         assertThat(plain).startsWith("<p>a &amp; b &lt;c&gt; &quot;d&quot; &#39;e&#39;<br />");
     }
+
+    @Test
+    @DisplayName("A delimiter-like line or a quoted one above a large table does not hide the table from the cell estimate")
+    void aDelimiterLikeLineCannotHideALargerTableBelowIt() {
+        String header = "|" + "a|".repeat(250);
+        String delim = "|" + "-|".repeat(250);
+        String hidden = "|-|\n" + header + "\n" + delim + "\n" + "|x|\n".repeat(1500);
+        assertThat(SafeMarkdown.exceedsTableCellBudget(hidden)).isTrue();
+        String quoted = "> |-|\n> " + header + "\n> " + delim + "\n" + "> |x|\n".repeat(1500);
+        assertThat(SafeMarkdown.exceedsTableCellBudget(quoted)).isTrue();
+
+        String small = "|-|\n| A | B |\n|---|---|\n" + "| 1 | 2 |\n".repeat(20);
+        assertThat(SafeMarkdown.exceedsTableCellBudget(small)).isFalse();
+        assertThat(markdown.render(small)).contains("<table>");
+    }
+
+    @Test
+    @DisplayName("The plain-text fallback stays within the output ceiling for text that escapes to five or seven times its length, and never ends on half a character")
+    void thePlainTextFallbackStaysWithinTheOutputCeiling() {
+        String ampersands = "&".repeat(SafeMarkdown.MAX_INPUT_CHARS);
+        String html = markdown.render(ampersands);
+        assertThat(html.length()).isLessThanOrEqualTo(SafeMarkdown.MAX_OUTPUT_CHARS);
+        assertThat(html).startsWith("<p>&amp;&amp;").endsWith("&amp;…</p>\n");
+
+        String lines = "\n".repeat(10) + "x\n".repeat(SafeMarkdown.MAX_INPUT_CHARS);
+        assertThat(markdown.render(lines).length()).isLessThanOrEqualTo(SafeMarkdown.MAX_OUTPUT_CHARS);
+
+        // 20,000 escaped ampersands put the ceiling in the middle of an emoji (an odd number of chars after them)
+        String emoji = "&".repeat(20_000) + "\uD83D\uDE00".repeat(20_000);
+        String cut = markdown.render(emoji);
+        assertThat(cut.length()).isLessThanOrEqualTo(SafeMarkdown.MAX_OUTPUT_CHARS);
+        assertThat(cut).endsWith("\uD83D\uDE00…</p>\n");
+    }
 }

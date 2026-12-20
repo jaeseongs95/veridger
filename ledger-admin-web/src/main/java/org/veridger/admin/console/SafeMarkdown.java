@@ -131,27 +131,27 @@ public class SafeMarkdown {
     /**
      * Linear-time pre-check that estimates total GFM table cells (columns x rows) across candidate tables. Prevents
      * CommonMark's table row-padding from amplifying small inputs into megabytes of HTML or throwing {@code maxCells}
-     * exceptions.
+     * exceptions. Every line that reads as a delimiter row counts, with the header above it and every following line of
+     * its block (up to the next blank line), each padded to its columns: no line is skipped, so a delimiter-like line
+     * cannot hide a larger table further down the same block. Blocks that overlap count more than once, which only makes
+     * the estimate safer.
      */
     static boolean exceedsTableCellBudget(String normalized) {
         String[] lines = normalized.split("\n", -1);
+        int[] blockEnd = new int[lines.length + 1];
+        blockEnd[lines.length] = lines.length;
+        for (int i = lines.length - 1; i >= 0; i--) {
+            blockEnd[i] = stripQuotePrefix(lines[i]).isBlank() ? i : blockEnd[i + 1];
+        }
         long estimatedCells = 0L;
         for (int i = 0; i < lines.length; i++) {
             int cols = delimiterRowColumns(lines[i]);
-            if (cols <= 0) {
-                continue;
+            if (cols > 0) {
+                estimatedCells += (long) cols * (blockEnd[i] - i + 1);
+                if (estimatedCells > MAX_TABLE_CELLS) {
+                    return true;
+                }
             }
-            int rows = 1;
-            int j = i + 1;
-            while (j < lines.length && !stripQuotePrefix(lines[j]).isBlank()) {
-                rows++;
-                j++;
-            }
-            estimatedCells += (long) cols * rows;
-            if (estimatedCells > MAX_TABLE_CELLS) {
-                return true;
-            }
-            i = j - 1;
         }
         return false;
     }
@@ -228,27 +228,43 @@ public class SafeMarkdown {
         return i == 0 ? line : line.substring(i);
     }
 
+    /** Escaped plain text of {@code normalized}, cut with an ellipsis where the input or the output ceiling ends. */
     private static String renderPlainText(String normalized) {
         int limit = Math.min(normalized.length(), MAX_INPUT_CHARS);
+        // room for the closing ellipsis and paragraph tag, so the whole answer stays within MAX_OUTPUT_CHARS
+        int room = MAX_OUTPUT_CHARS - "…</p>\n".length();
         StringBuilder sb = new StringBuilder(Math.min(MAX_OUTPUT_CHARS, limit + 32));
         sb.append("<p>");
+        boolean cut = normalized.length() > MAX_INPUT_CHARS;
         for (int i = 0; i < limit; i++) {
-            char ch = normalized.charAt(i);
-            switch (ch) {
-                case '&' -> sb.append("&amp;");
-                case '<' -> sb.append("&lt;");
-                case '>' -> sb.append("&gt;");
-                case '"' -> sb.append("&quot;");
-                case '\'' -> sb.append("&#39;");
-                case '\n' -> sb.append("<br />\n");
-                default -> sb.append(ch);
+            String piece = escaped(normalized.charAt(i));
+            if (sb.length() + piece.length() > room) {
+                cut = true;
+                break;
             }
+            sb.append(piece);
         }
-        if (normalized.length() > MAX_INPUT_CHARS) {
+        if (cut) {
+            if (!sb.isEmpty() && Character.isHighSurrogate(sb.charAt(sb.length() - 1))) {
+                // never end on half of a character
+                sb.setLength(sb.length() - 1);
+            }
             sb.append("…");
         }
         sb.append("</p>\n");
         return sb.toString();
+    }
+
+    private static String escaped(char ch) {
+        return switch (ch) {
+            case '&' -> "&amp;";
+            case '<' -> "&lt;";
+            case '>' -> "&gt;";
+            case '"' -> "&quot;";
+            case '\'' -> "&#39;";
+            case '\n' -> "<br />\n";
+            default -> String.valueOf(ch);
+        };
     }
 
     private static final class OutputBudgetExceededException extends RuntimeException {
