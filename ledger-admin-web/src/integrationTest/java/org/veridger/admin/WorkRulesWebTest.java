@@ -54,6 +54,7 @@ import org.veridger.application.write.RulesAckCommand;
 import org.veridger.application.write.RulesPublishCommand;
 import org.veridger.application.write.WorkRuleWriteService;
 import org.veridger.domain.workrule.WorkRuleDraftAction;
+import org.veridger.domain.workrule.WorkRuleText;
 import org.veridger.testing.SoftwarePasskey;
 import org.veridger.testing.TestOwners;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -357,7 +358,8 @@ class WorkRulesWebTest {
 
         String projectsHtml = owner.perform(owner.get("/projects")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        assertThat(projectsHtml).contains("data-verify-required=\"false\"", "data-min-hook=\"17.0.0\"",
+        assertThat(projectsHtml).contains("data-verify-required=\"false\"",
+                "data-min-hook=\"" + WorkRuleText.MIN_HOOK_VERSION + "\"",
                 "CHECK mode requires verification records to be enabled");
 
         // Create task before turning CHECK on (so author does not need an ACK yet), then set verification_required=Y + CHECK
