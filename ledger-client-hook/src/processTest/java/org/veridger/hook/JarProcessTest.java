@@ -6,17 +6,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.stream.Stream;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -24,18 +21,19 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.hookclient.ResidentAddress;
 import tools.jackson.databind.JsonNode;
 
 /**
  * Tests that start the light client of the staged plugin folder, the way a host does, with the resident program next to it:
- * HK-015, HK-016, HK-017, HK-020, HK-021, REM-008 and the 1 MB body of HK-014. The resident program is a server: the
+ * HK-015, HK-016, HK-020, HK-021, REM-008 and the 1 MB body of HK-014. The resident program is a server: the
  * installation starts it (the word {@code start}) and it runs until it is stopped. These tests check what needs the real
  * processes: the bytes of the answers, the start path, the startup lock between processes. No wall time decides them: the
  * deadlines of a host call (when a call gives up, that it does not wait for a ready program, that concurrent calls start one
  * program) are tested on the clock of the test in {@code HookCallTimingTest} of the client module (HTD), and what a cold start
- * costs by {@link ColdStartCostTest}. The wall time of the starts and calls is written to the metrics folder of the build only.
+ * costs by {@link ColdStartCostTest}. The start of the program by the word {@code start} and the calls to a running program
+ * are tested in {@link ResidentProgramTest}; the pass-through answer and the silence for an empty input of each host in
+ * {@link StartupOutputTest}, {@code ClientCommandEmptyInputTest} of the client module and {@link ConfigurationIsolationTest}.
  */
 @ExtendWith(HookExtension.class)
 class JarProcessTest {
@@ -50,28 +48,17 @@ class JarProcessTest {
         return text.getBytes(StandardCharsets.UTF_8);
     }
 
-    /** Three answers of every host that do not depend on the clock: denied, passed and silent for empty input (no document). */
-    static Stream<Arguments> cleanChannelCases() {
-        return Hosts.ALL.stream().flatMap(host -> Stream.of(
-                Arguments.argumentSet(host + " deny", host,
-                        host.event(host.toolName("issue_save"), Json.tree(Map.of(Json.RESERVED_KEY, Json.of("null")))),
-                        host.denied(Refusal.RESERVED_FIELD).orElse(null)),
-                Arguments.argumentSet(host + " pass-through", host,
-                        host.event(host.toolName("get").replace("ledger_get", "artifact_download_chunk"), Json.of("{}")),
-                        host.untouched().orElse(null)),
-                Arguments.argumentSet(host + " empty input", host, new byte[0], null)));
-    }
-
     @ParameterizedTest
-    @MethodSource("cleanChannelCases")
-    @DisplayName("HK-016 real jar: stdout is at most one line of JSON, stderr is empty, exit 0 (deny, pass-through, empty input)")
-    void cleanChannels(HostScenario host, byte[] stdin, @Nullable JsonNode expected, HookJar jar) throws IOException {
+    @MethodSource("org.veridger.hook.Hosts#all")
+    @DisplayName("HK-016 real jar: a denied call gives one line of JSON on stdout (the denial of the host), an empty stderr and exit 0")
+    void deniedChannelsAreClean(HostScenario host, HookJar jar) throws IOException {
         jar.prepareResident();
+        byte[] stdin = host.event(host.toolName("issue_save"), Json.tree(Map.of(Json.RESERVED_KEY, Json.of("null"))));
         Run run = jar.run(stdin, host.client().argument());
         assertThat(run.err()).as("stderr").isEmpty();
         assertThat(run.exit()).as("exit code").isZero();
-        assertThat(run.out()).matches("(?s)|[^\\n]*\\n");
-        assertThat(run.document()).isEqualTo(Optional.ofNullable(expected));
+        assertThat(run.out()).matches("(?s)[^\\n]*\\n");
+        assertThat(run.document()).isEqualTo(host.denied(Refusal.RESERVED_FIELD));
     }
 
     @ParameterizedTest
@@ -127,50 +114,6 @@ class JarProcessTest {
     private static String masked(HostScenario host, Run run) {
         String token = host.echoed(run).path(Json.RESERVED_KEY).stringValue();
         return run.out().replace(token, "<token>");
-    }
-
-    /** The measured time of a run of the client, written to the metrics folder of the build (a metric, never a verdict). */
-    private static void record(String name, int number, HookJar.Timed timed, String what) throws IOException {
-        String report = "HK-017 " + what + " " + number + ": wall time of the client " + timed.millis() + " ms"
-                + " ; client jar " + HookJar.JAR.toFile().length() + " bytes ; "
-                + System.getProperty("java.vendor.version");
-        Path dir = Path.of(System.getProperty("ledger.hook.metrics"));
-        Files.createDirectories(dir);
-        Files.writeString(dir.resolve(name + "-" + number + ".txt"), report + "\n", StandardCharsets.UTF_8);
-    }
-
-    @ParameterizedTest
-    @ValueSource(ints = {1, 2, 3})
-    @DisplayName("HK-017 recovery start (changed in 15.0.0: when a call that finds no program gives up, and that it is answered at the first look after the program got ready, is HTD-01 and HTD-04 on the clock of the test): when no resident program is running (after a restart of the PC) the start path of the light client (the word start: the path that a call takes when it finds none, with the deadline of the word) starts it, the next call is answered with a valid attestation, the program is left running and logged one start; the wall time of the start is recorded as a metric only")
-    void theStartPathStartsTheResidentProgramWhenNoneRuns(int start, HookJar jar) throws IOException {
-        CodexHost codex = new CodexHost();
-        assertThat(Residents.running(jar.home())).as("nothing runs before the start").isEmpty();
-        HookJar.Timed started = jar.start(HookJar.JAVA, List.of(), Map.of(), new byte[0], "start");
-        assertThat(started.run().err()).isEmpty();
-        assertThat(started.run().exit()).isZero();
-        Run run = jar.run(codex.event(codex.toolName("issue_save"), KOREAN_INPUT), "codex");
-        assertThat(run.err()).isEmpty();
-        Attestations.Stamp stamp = jar.stamp(codex, "issue_save", KOREAN_INPUT, run);
-        assertThat(run.document()).isEqualTo(codex.allowed(KOREAN_INPUT, stamp.token()));
-        assertThat(Residents.running(jar.home())).as("the resident program is left running").hasSize(1);
-        assertThat(Residents.startsOf(jar.home())).as("one program was started").isEqualTo(1);
-        record("hk-017-first-start", start, started, "recovery start (resident program started by the start path)");
-    }
-
-    @ParameterizedTest
-    @ValueSource(ints = {1, 2, 3, 4, 5})
-    @DisplayName("HK-017 calls to the running resident program (changed by the installation starts the program with the word start and it keeps running; changed in 15.0.0: that such a call does not wait is HTD-03 on the clock of the test): a call is the light client and one request to the same program, answered with a valid attestation; the wall time of each call is recorded as a metric only")
-    void callsToARunningResidentProgramAreAnswered(int call, HookJar jar) throws IOException {
-        CodexHost codex = new CodexHost();
-        byte[] stdin = codex.event(codex.toolName("issue_save"), KOREAN_INPUT);
-        assertThat(jar.startResident().exit()).as("the program is started the way the installation starts it").isZero();
-        ResidentAddress running = Residents.running(jar.home()).getFirst();
-        HookJar.Timed timed = jar.start(stdin, "codex");
-        assertThat(timed.run().err()).isEmpty();
-        Attestations.Stamp stamp = jar.stamp(codex, "issue_save", KOREAN_INPUT, timed.run());
-        assertThat(timed.run().document()).isEqualTo(codex.allowed(KOREAN_INPUT, stamp.token()));
-        assertThat(Residents.running(jar.home())).as("the same program answered").containsExactly(running);
-        record("hk-017-running", call, timed, "call to a running resident program");
     }
 
     @Test
@@ -234,19 +177,6 @@ class JarProcessTest {
             assertThat(run.err()).isEqualTo(USAGE + "\n");
         });
         assertThat(jar.keyDirectory()).as("no key is created for a usage error").doesNotExist();
-    }
-
-    @ParameterizedTest
-    @MethodSource("org.veridger.hook.Hosts#all")
-    @DisplayName("HK-021 java -jar with nothing but the client jar and the resident program next to it (empty working directory, no CLASSPATH) runs on this JDK 25")
-    void runsWithOnlyTheJar(HostScenario host, HookJar jar) throws IOException {
-        jar.prepareResident();
-        assertThat(Runtime.version().feature()).isGreaterThanOrEqualTo(25);
-        JsonNode input = Json.of("{}");
-        Run run = jar.run(host.event(host.toolName("whoami"), input), host.client().argument());
-        assertThat(run.err()).isEmpty();
-        Attestations.Stamp stamp = jar.stamp(host, "whoami", input, run);
-        assertThat(run.document()).isEqualTo(host.allowed(input, stamp.token()));
     }
 
     @Test

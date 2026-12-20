@@ -93,10 +93,14 @@ class HostKeyCommandTest {
         assertThat(KeyFolder.ENVIRONMENT_VARIABLE).isEqualTo("LEDGER_HOOK_KEY_DIR").isEqualTo(HookJar.KEY_DIR_VARIABLE);
     }
 
-    @ParameterizedTest
-    @MethodSource("org.veridger.hook.Hosts#all")
-    @DisplayName("HK-028 real jar: the first run creates the key file in the folder named by LEDGER_HOOK_KEY_DIR, and nowhere else")
-    void processUsesTheFolderOfTheVariable(HostScenario host, HookJar jar, TestWorkspace workspace) throws IOException {
+    /**
+     * One host is enough: the key folder is a setting of the resident program, the same for every host, and that the stamping
+     * run of each host makes its key in the folder of the variable is checked by {@code JarProcessTest.stampedChannelsAreClean}.
+     */
+    @Test
+    @DisplayName("HK-028 real jar: the first run of a Codex call creates the key file in the folder named by LEDGER_HOOK_KEY_DIR, and a run with another folder in the variable creates its key in that folder and none in the first")
+    void processUsesTheFolderOfTheVariable(HookJar jar, TestWorkspace workspace) throws IOException {
+        HostScenario host = new CodexHost();
         jar.prepareResident();
         byte[] stdin = host.event(host.toolName("issue_save"), Json.of("{}"));
         Run run = jar.run(stdin, host.client().argument());
@@ -140,7 +144,7 @@ class HostKeyCommandTest {
     }
 
     @Test
-    @DisplayName("HK-029 host-key <server> prints server, public-key and fingerprint (SHA-256 of the key's DER) as three lines, exit 0, empty stderr; creates the key once, a second run prints the same")
+    @DisplayName("HK-029 / HK-039 host-key <server> prints server, public-key and fingerprint (SHA-256 of the key's DER) as three lines, exit 0, empty stderr, which the registration side reads back as one block with the same server, public key and fingerprint; creates the key once, a second run prints the same")
     void printsThePublicKey(HookJar jar) throws IOException {
         jar.prepareResident();
         Run first = jar.run(new byte[0], "host-key", SERVER);
@@ -155,6 +159,13 @@ class HostKeyCommandTest {
         assertThat(lines.get(2).substring("fingerprint: ".length()))
                 .isEqualTo(sha256Hex(Base64.getDecoder().decode(publicKey))).isEqualTo(PublicKeys.fingerprint(decoded));
 
+        // HK-039 (audit2 S1): the three printed lines are one block that the registration side reads back
+        assertThat(KeyBlock.isBlock(first.out())).isTrue();
+        KeyBlock block = KeyBlock.parse(first.out());
+        assertThat(block.server()).isEqualTo(SERVER);
+        assertThat(block.publicKey()).isEqualTo(publicKey);
+        assertThat(block.fingerprint()).isEqualTo(lines.get(2).substring("fingerprint: ".length()));
+
         Path file = jar.keyDirectory().resolve(Attestations.keyFileName(SERVER));
         assertThat(Files.readAllLines(file)).contains("public-key=" + publicKey);
         byte[] bytes = Files.readAllBytes(file);
@@ -166,21 +177,6 @@ class HostKeyCommandTest {
         assertThat(second.stdout()).isEqualTo(first.stdout());
         assertThat(second.err()).isEmpty();
         assertThat(Files.readAllBytes(file)).as("the key file is reused as it is").isEqualTo(bytes);
-    }
-
-    @Test
-    @DisplayName("HK-039 (audit2 S1) the three lines that host-key prints are one block that the registration side reads back: server, public key and fingerprint as printed")
-    void thePrintedBlockIsReadBackByTheRegistrationSide(HookJar jar) throws IOException {
-        jar.prepareResident();
-        Run run = jar.run(new byte[0], "host-key", SERVER);
-        assertThat(run.exit()).isZero();
-        List<String> lines = threeLines(run);
-
-        assertThat(KeyBlock.isBlock(run.out())).isTrue();
-        KeyBlock block = KeyBlock.parse(run.out());
-        assertThat(block.server()).isEqualTo(SERVER);
-        assertThat(block.publicKey()).isEqualTo(lines.get(1).substring("public-key: ".length()));
-        assertThat(block.fingerprint()).isEqualTo(lines.get(2).substring("fingerprint: ".length()));
     }
 
     @ParameterizedTest

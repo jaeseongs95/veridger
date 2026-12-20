@@ -98,21 +98,7 @@ class ConfigurationIsolationTest {
     }
 
     @Test
-    @DisplayName("HK-055 real jar in a project directory, resident program started by start in a temporary folder with the same files, no key folder variable: host-key prints its three lines for the real account, the key is made in the default key folder of the home, no hostile key folder exists and the log of the program holds no DEBUG line")
-    void hostKeyIgnoresTheSettingsOfTheProject(HookJar workspaceJar) throws IOException {
-        Isolated isolated = Isolated.of(workspaceJar).started();
-        Run run = isolated.run(new byte[0], "host-key", "ledger");
-        assertThat(run.stderr()).as("stderr bytes").isEmpty();
-        assertThat(run.exit()).isZero();
-        assertThat(run.out()).matches("server: ledger\npublic-key: [A-Za-z0-9+/=]+\nfingerprint: [0-9a-f]{64}\n");
-        assertThat(isolated.jar().keyDirectory()).isEqualTo(isolated.jar().home().resolve(".veridger").resolve("host-keys"));
-        assertThat(isolated.jar().keyDirectory().resolve(Attestations.keyFileName("ledger"))).isRegularFile();
-        isolated.noHostileKeyFolder();
-        isolated.residentLogIsClean();
-    }
-
-    @Test
-    @DisplayName("HK-055 real jar in a project directory, resident program started by start in a temporary folder with the same files, no key folder variable: stamping outputs clean JSON on stdout, signed with the key of the default key folder of the home, and the log of the program holds no DEBUG line")
+    @DisplayName("HK-055 real jar in a project directory, resident program started by start in a temporary folder with the same files, no key folder variable: stamping outputs clean JSON on stdout, signed with the key of the default key folder of the home; host-key prints its three lines and its key file is in that default key folder; no hostile key folder exists and the log of the program holds no DEBUG line")
     void settingsOfTheProjectAreNotUsed(HookJar workspaceJar) throws IOException {
         Isolated isolated = Isolated.of(workspaceJar).started();
         ClaudeHost claude = new ClaudeHost();
@@ -122,6 +108,14 @@ class ConfigurationIsolationTest {
         assertThat(run.exit()).isZero();
         Attestations.Stamp stamp = isolated.jar().stamp(claude, "issue_save", input, run);
         assertThat(run.document()).isEqualTo(claude.allowed(input, stamp.token()));
+
+        Run hostKey = isolated.run(new byte[0], "host-key", "ledger");
+        assertThat(hostKey.stderr()).as("host-key stderr bytes").isEmpty();
+        assertThat(hostKey.exit()).isZero();
+        assertThat(hostKey.out()).matches("server: ledger\npublic-key: [A-Za-z0-9+/=]+\nfingerprint: [0-9a-f]{64}\n");
+        assertThat(isolated.jar().keyDirectory()).isEqualTo(isolated.jar().home().resolve(".veridger").resolve("host-keys"));
+        assertThat(isolated.jar().keyDirectory().resolve(Attestations.keyFileName("ledger"))).isRegularFile();
+
         isolated.noHostileKeyFolder();
         isolated.residentLogIsClean();
     }
