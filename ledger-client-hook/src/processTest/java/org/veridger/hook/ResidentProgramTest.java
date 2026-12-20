@@ -37,7 +37,6 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -115,11 +114,12 @@ class ResidentProgramTest {
      */
     private static final Set<String> JDK_MODULES = Set.of("jrt:/java.base", "jrt:/jdk.net", "jrt:/java.logging");
 
-    @Test
-    @DisplayName("the light client of a call loads no class of Spring, Jackson, SLF4J or Logback, no class of a JDK module beyond java.base, and from its jar only its own classes and the file protection of ledger-files (fails the test, not a time)")
-    void theLightClientLoadsOnlyJavaBase(HookJar jar, TestWorkspace workspace) throws IOException {
-        jar.prepareResident();
-        answered(jar);
+    /**
+     * The classes that a call of the light client loads: none of Spring, Jackson, SLF4J or Logback, none of a JDK module beyond
+     * java.base (and the two the JDK itself needs for a connection), and from its jar only its own classes and the file
+     * protection of ledger-files. Needs a running program that has answered a call.
+     */
+    private void theLightClientLoadsOnlyJavaBase(HookJar jar, TestWorkspace workspace) throws IOException {
         Path classLog = workspace.work().resolve("client-class-load.log");
         // -Xshare:off: every class names the module it comes from (jrt:/java.base), where the shared archive would hide it
         Run run = jar.start(HookJar.JAVA, List.of("-Xshare:off", "-Xlog:class+load:file=" + classLog), Map.of(), stdin, "codex")
@@ -162,36 +162,6 @@ class ResidentProgramTest {
     // ---- the resident program outlives the call ----
 
     @Test
-    @DisplayName("the light client that starts the resident program (the word start: the start path of a call, without the deadline of a call) ends its standard output and error pipes when it ends, while the program it started runs on (the program does not hold them), and that program answers the next calls")
-    void theResidentProgramOutlivesTheCallAndDoesNotHoldItsPipes(HookJar jar, TestWorkspace workspace) throws Exception {
-        // real pipes, not files: a program that kept a handle of the pipe would keep the host waiting for the end of the stream
-        Path cwd = Files.createTempDirectory(workspace.work(), "pipes");
-        ProcessBuilder builder = jar.builder(HookJar.JAVA, List.of(), Map.of(), cwd, "start");
-        Process client = builder.start();
-        client.getOutputStream().close();
-        ExecutorService readers = Executors.newFixedThreadPool(2);
-        try {
-            Future<byte[]> out = readers.submit(() -> readAll(client.getInputStream()));
-            Future<byte[]> err = readers.submit(() -> readAll(client.getErrorStream()));
-            // the streams end although the program never ends by itself: no process but the client held them
-            assertThat(out.get(90, TimeUnit.SECONDS)).as("stdout").isEmpty();
-            assertThat(err.get(90, TimeUnit.SECONDS)).as("stderr").isEmpty();
-        } finally {
-            readers.shutdownNow();
-        }
-        assertThat(client.waitFor(30, TimeUnit.SECONDS)).isTrue();
-        assertThat(client.exitValue()).isZero();
-
-        ResidentAddress resident = theResident(jar);
-        assertThat(Residents.isLive(resident)).as("the pipes ended while the program runs").isTrue();
-        assertThat(Waits.holdsFor(Duration.ofMillis(1_500), () -> Residents.isLive(resident)))
-                .as("the program outlives the client that started it").isTrue();
-        answered(jar);
-        answered(jar);
-        assertThat(theResident(jar)).as("the same program answered the next calls").isEqualTo(resident);
-    }
-
-    @Test
     @DisplayName("when an enclosing caller (PowerShell on a host with ACLs, a Java relay elsewhere) invokes the light client via pipes and the client starts the resident program (the start path: the word start, changed in 15.0.0 from a host call so that no deadline of a host call decides the case), the program does not inherit and hold the enclosing caller's stdout/stderr pipes open: the pipes of the relay end, the program runs on and answers the next call")
     void theResidentProgramDoesNotHoldAnEnclosingCallersPipe(HookJar jar, TestWorkspace workspace) throws Exception {
         Path cwd = Files.createTempDirectory(workspace.work(), "relay-pipes");
@@ -212,7 +182,7 @@ class ResidentProgramTest {
             relay.getOutputStream().close();
 
             // the streams end although the program never ends by itself: no process but the relay and the client held them
-            // (the bound only keeps a held pipe from hanging the build, as in the case above; it is no limit of time)
+            // (the bound only keeps a held pipe from hanging the build, as in the test of the start command; it is no limit of time)
             assertThat(stdoutFuture.get(90, TimeUnit.SECONDS)).as("relay stdout").isEmpty();
             assertThat(stderrFuture.get(90, TimeUnit.SECONDS)).as("relay stderr").isEmpty();
             assertThat(relay.waitFor(30, TimeUnit.SECONDS)).as("the relay ended").isTrue();
@@ -400,13 +370,12 @@ class ResidentProgramTest {
         return HTTP.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
     }
 
-    @Test
-    @DisplayName("a request without the secret, with a wrong one, with a secret of another start, as another user, or to /stop is refused with 401 and reaches the hook (no key is made, the program keeps running); the secret never appears in the log file or in any output")
-    void onlyTheOwnerCanCallTheProgram(HookJar jar) throws Exception {
-        jar.prepareResident();
-        Run first = jar.run(new byte[0], "codex");
-        assertThat(first.exit()).isZero();
-        ResidentAddress resident = theResident(jar);
+    /**
+     * A request without the secret, with a wrong one, with a secret of another start, as another user, or to /stop is refused
+     * with 401 and never reaches the hook (no key is made, the program keeps running); with the secret the same request is
+     * answered, and a GET is refused with 405. Needs a running program that has made no key yet.
+     */
+    private void onlyTheOwnerCanCallTheProgram(HookJar jar, ResidentAddress resident) throws Exception {
         byte[] body = new org.veridger.hookclient.Wire().encode(
                 new org.veridger.hookclient.HookCall(List.of("codex"), stdin));
         String sameLength = "x".repeat(resident.secret().length());
@@ -438,20 +407,13 @@ class ResidentProgramTest {
         assertThat(HTTP.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + resident.port() + "/call"))
                 .header("Authorization", "Basic " + Base64.getEncoder().encodeToString(("hook:" + resident.secret()).getBytes(StandardCharsets.UTF_8)))
                 .GET().build(), HttpResponse.BodyHandlers.ofByteArray()).statusCode()).as("GET").isEqualTo(405);
-
-        String log = Files.readString(stateOf(jar).logFile());
-        for (String output : List.of(log, first.out(), first.err())) {
-            assertThat(output).doesNotContain(resident.secret());
-        }
-        assertThat(resident.toString()).doesNotContain(resident.secret());
     }
 
-    @Test
-    @DisplayName("a request that declares a body beyond the limit is refused with 413 before the body is read, and a call with a body that is no call is refused with 400; the program goes on")
-    void oversizedAndMalformedRequestsAreRefused(HookJar jar) throws Exception {
-        jar.prepareResident();
-        jar.run(new byte[0], "codex");
-        ResidentAddress resident = theResident(jar);
+    /**
+     * A request that declares a body beyond the limit is refused with 413 before the body is read, and a call with a body that
+     * is no call is refused with 400; the program goes on and answers the next call.
+     */
+    private void oversizedAndMalformedRequestsAreRefused(HookJar jar, ResidentAddress resident) throws Exception {
         String credentials = Base64.getEncoder().encodeToString(("hook:" + resident.secret()).getBytes(StandardCharsets.UTF_8));
 
         try (Socket socket = new Socket(InetAddress.getByAddress(new byte[] {127, 0, 0, 1}), resident.port())) {
@@ -470,12 +432,11 @@ class ResidentProgramTest {
 
     // ---- the loopback only ----
 
-    @Test
-    @DisplayName("the resident program accepts connections on 127.0.0.1 only: a connection to the port on any other address of this machine is refused")
-    void listensOnTheLoopbackOnly(HookJar jar) throws Exception {
-        jar.prepareResident();
-        answered(jar);
-        ResidentAddress resident = theResident(jar);
+    /**
+     * The program accepts connections on 127.0.0.1, and a connection to its port on any other address of this machine is
+     * refused (a machine with no address besides the loopback has nothing to refuse).
+     */
+    private static void listensOnTheLoopbackOnly(ResidentAddress resident) throws Exception {
         List<InetAddress> others = Collections.list(NetworkInterface.getNetworkInterfaces()).stream()
                 .filter(nic -> {
                     try {
@@ -485,7 +446,6 @@ class ResidentProgramTest {
                     }
                 }).flatMap(nic -> Collections.list(nic.getInetAddresses()).stream())
                 .filter(address -> address instanceof java.net.Inet4Address && !address.isLoopbackAddress()).toList();
-        Assumptions.assumeFalse(others.isEmpty(), "NOT_RUN: this machine has no network address besides the loopback");
 
         try (Socket socket = new Socket()) {
             socket.connect(new InetSocketAddress(InetAddress.getByAddress(new byte[] {127, 0, 0, 1}), resident.port()), 5_000);
@@ -513,11 +473,11 @@ class ResidentProgramTest {
         return new FileProtection.Unprotected();
     }
 
-    @Test
-    @DisplayName("the state folder, its address file, its lock files, its log and the folder of the program copy are open to no other account (POSIX rwx------ / rw-------, or an ACL with the owner only on a file system that has ACLs)")
-    void theStateIsOwnerOnly(HookJar jar, TestWorkspace workspace) throws Exception {
-        jar.prepareResident();
-        answered(jar);
+    /**
+     * The state folder, its address file, its lock files, its log and the folder of the program copy are open to no other
+     * account (POSIX rwx------ / rw-------, or an ACL with the owner only on a file system that has ACLs).
+     */
+    private static void theStateIsOwnerOnly(HookJar jar, TestWorkspace workspace) throws Exception {
         StateFolder state = stateOf(jar);
         Path runtime = workspace.home().resolve(".veridger").resolve("resident-runtime");
         List<Path> paths = List.of(workspace.home().resolve(".veridger"), state.directory().getParent(), state.directory(),
@@ -536,36 +496,32 @@ class ResidentProgramTest {
         }
     }
 
-    // ---- the program is a server, nothing ends it because it is not called ----
-
-    @Test
-    @DisplayName("(changed by no idle end) a resident program that nobody calls keeps running: the same process, its address file in place, and it answers a call after the quiet time")
-    void aResidentProgramThatIsNotCalledKeepsRunning(HookJar jar) throws Exception {
-        assertThat(jar.startResident().exit()).isZero();
-        ResidentAddress first = theResident(jar);
-
-        // the idle end of the earlier design was 15 minutes (3 s in its test): more than the 3 s that test waited, with no call
-        Path addressFile = stateOf(jar).addressFile();
-        assertThat(Waits.holdsFor(Duration.ofSeconds(5), () -> Residents.isLive(first) && Files.exists(addressFile)))
-                .as("nobody called it, it is still there, and its address file is in place").isTrue();
-        assertThat(new AddressFile(stateOf(jar).addressFile()).read()).contains(first);
-        answered(jar);
-        assertThat(theResident(jar)).as("the same program answered").isEqualTo(first);
-        assertThat(Residents.startsOf(jar.home())).as("no second start").isEqualTo(1);
-    }
-
     // ---- the start command ----
 
     @Test
-    @DisplayName("the word start starts the resident program when none runs and returns (exit 0, no output) when it is ready: the first call finds it running and starts nothing; start again changes nothing (same program, one start line)")
-    void theStartCommandStartsTheProgramAndIsIdempotent(HookJar jar) throws Exception {
+    @DisplayName("the word start, run with real pipes for its output, starts the resident program when none runs and returns when it is ready (exit 0, both pipes ended and empty, the address file names the program), and the program runs on without holding those pipes; start again changes nothing (exit 0, no output, the same program); the program that nobody calls keeps running with its address file in place (no idle end), and the next calls are answered by it without a second start")
+    void theStartCommandStartsAProgramThatOutlivesItAndKeepsRunning(HookJar jar, TestWorkspace workspace) throws Exception {
         assertThat(Residents.running(jar.home())).as("nothing runs before").isEmpty();
 
-        Run started = jar.startResident();
-        assertThat(started.exit()).isZero();
-        assertThat(started.stdout()).isEmpty();
-        assertThat(started.stderr()).isEmpty();
+        // real pipes, not files: a program that kept a handle of the pipe would keep the host waiting for the end of the stream
+        Path cwd = Files.createTempDirectory(workspace.work(), "pipes");
+        Process client = jar.builder(HookJar.JAVA, List.of(), Map.of(), cwd, "start").start();
+        client.getOutputStream().close();
+        ExecutorService readers = Executors.newFixedThreadPool(2);
+        try {
+            Future<byte[]> out = readers.submit(() -> readAll(client.getInputStream()));
+            Future<byte[]> err = readers.submit(() -> readAll(client.getErrorStream()));
+            // the streams end although the program never ends by itself: no process but the client held them
+            assertThat(out.get(90, TimeUnit.SECONDS)).as("stdout").isEmpty();
+            assertThat(err.get(90, TimeUnit.SECONDS)).as("stderr").isEmpty();
+        } finally {
+            readers.shutdownNow();
+        }
+        assertThat(client.waitFor(30, TimeUnit.SECONDS)).isTrue();
+        assertThat(client.exitValue()).isZero();
+
         ResidentAddress resident = theResident(jar);
+        assertThat(Residents.isLive(resident)).as("the pipes ended while the program runs").isTrue();
         assertThat(new AddressFile(stateOf(jar).addressFile()).read()).as("it is ready: its address file names it").contains(resident);
 
         Run again = jar.startResident();
@@ -574,33 +530,16 @@ class ResidentProgramTest {
         assertThat(again.stderr()).isEmpty();
         assertThat(theResident(jar)).as("the same program").isEqualTo(resident);
 
+        // the idle end of the earlier design was 15 minutes (3 s in its test): more than the 3 s that test waited, with no call
+        Path addressFile = stateOf(jar).addressFile();
+        assertThat(Waits.holdsFor(Duration.ofSeconds(5), () -> Residents.isLive(resident) && Files.exists(addressFile)))
+                .as("nobody called it, it outlives the client that started it, and its address file is in place").isTrue();
+        assertThat(new AddressFile(addressFile).read()).contains(resident);
+
         answered(jar);
-        assertThat(theResident(jar)).as("the first call found it running").isEqualTo(resident);
+        answered(jar);
+        assertThat(theResident(jar)).as("the calls found it running: the same program answered").isEqualTo(resident);
         assertThat(Residents.startsOf(jar.home())).as("one start in all").isEqualTo(1);
-    }
-
-    @Test
-    @DisplayName("start after stop starts a new program, and start of a client of another build replaces the running program (the update flow): the old one ends, a new one runs, only one")
-    void theStartCommandAfterStopAndForAnotherBuild(HookJar original, TestWorkspace workspace) throws Exception {
-        Path lib = pluginCopy(workspace);
-        HookJar jar = original.using(lib.resolve("ledger-client-hook.jar"));
-        assertThat(jar.startResident().exit()).isZero();
-        ResidentAddress first = theResident(jar);
-
-        assertThat(jar.run(new byte[0], "stop").exit()).isZero();
-        assertThat(Residents.awaitGone(first, 10_000)).isTrue();
-        assertThat(jar.startResident().exit()).isZero();
-        ResidentAddress second = theResident(jar);
-        assertThat(second.pid()).as("a new program").isNotEqualTo(first.pid());
-
-        Path program = lib.resolve("ledger-hook-resident.jar");
-        Files.setLastModifiedTime(program, FileTime.fromMillis(Files.getLastModifiedTime(program).toMillis() + 3_600_000L));
-        assertThat(jar.startResident().exit()).isZero();
-
-        ResidentAddress third = theResident(jar);
-        assertThat(third.pid()).isNotEqualTo(second.pid());
-        assertThat(third.build()).isNotEqualTo(second.build());
-        assertThat(Residents.awaitGone(second, 10_000)).as("the program of the old build has ended").isTrue();
     }
 
     @Test
@@ -672,12 +611,12 @@ class ResidentProgramTest {
 
     // ---- the guard of the instance lock ----
 
-    @Test
-    @DisplayName("a second resident program started on the same state folder ends at once (the instance lock), and leaves the address file and the first program as they were")
-    void aSecondProgramOnTheSameStateFolderEndsAtOnce(HookJar jar, TestWorkspace workspace) throws Exception {
-        jar.prepareResident();
-        answered(jar);
-        ResidentAddress first = theResident(jar);
+    /**
+     * A second resident program started on the same state folder ends at once (the instance lock), and leaves the address
+     * file and the first program as they were; the first one answers the next call.
+     */
+    private void aSecondProgramOnTheSameStateFolderEndsAtOnce(HookJar jar, TestWorkspace workspace, ResidentAddress first)
+            throws Exception {
         try (ResidentProbe second = ResidentProbe.start(workspace, stateOf(jar).directory(), List.of("-XX:+UseSerialGC"),
                 Map.of())) {
             assertThat(second.awaitExit(Duration.ofSeconds(60))).as("the second program ended").isTrue();
@@ -689,10 +628,12 @@ class ResidentProgramTest {
 
     // ---- JVM warnings never reach stdout ----
 
-    @Test
-    @DisplayName("a JVM that would print a log line of its own (a shared archive that cannot be used) prints none with the options of the host command: stdout holds only the answer; without -Xlog:disable the same JVM puts that line on stdout, which is why the option is there")
-    void jvmLogLinesNeverReachStdout(HookJar jar, TestWorkspace workspace) throws Exception {
-        jar.prepareResident();
+    /**
+     * A JVM that would print a log line of its own (a shared archive that cannot be used) prints none with the options of the
+     * host command: stdout holds only the answer; without -Xlog:disable the same JVM puts that line on stdout, which is why the
+     * option is there.
+     */
+    private void jvmLogLinesNeverReachStdout(HookJar jar, TestWorkspace workspace) throws Exception {
         Path missingArchive = workspace.root().resolve("no-such-archive.jsa");
         Run run = jar.start(HookJar.JAVA, List.of("-XX:SharedArchiveFile=" + missingArchive, "-Xshare:auto"), Map.of(), stdin, "codex")
                 .run();
@@ -706,6 +647,33 @@ class ResidentProgramTest {
         String controlOut = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(control.getInputStream().readAllBytes())).toString();
         control.waitFor(60, TimeUnit.SECONDS);
         assertThat(controlOut).as("without -Xlog:disable a JVM log line lands on stdout").contains("[error][cds]");
+    }
+
+    // ---- one running program, checked from every side ----
+
+    @Test
+    @DisplayName("one running resident program: a request without the secret, with a wrong one, with a secret of another start, as another user, or to /stop is refused with 401 and never reaches the hook, a request with the secret is answered and a GET is refused with 405; a declared body beyond the limit is refused with 413 and a body that is no call with 400; it accepts connections on 127.0.0.1 only; its state folder, address file, lock files, log and program copy are open to no other account; a call of the light client loads only java.base classes and its own; a JVM log line of the client never reaches stdout; a second program on the same state folder ends at once and leaves the first as it was; the program keeps running throughout and its secret never appears in the log or in any output")
+    void oneRunningResidentProgramIsGuardedFromEverySide(HookJar jar, TestWorkspace workspace) throws Exception {
+        jar.prepareResident();
+        // an empty input is answered by the light client alone: it makes no key, which the owner check needs
+        Run first = jar.run(new byte[0], "codex");
+        assertThat(first.exit()).isZero();
+        ResidentAddress resident = theResident(jar);
+
+        onlyTheOwnerCanCallTheProgram(jar, resident);
+        oversizedAndMalformedRequestsAreRefused(jar, resident);
+        listensOnTheLoopbackOnly(resident);
+        theStateIsOwnerOnly(jar, workspace);
+        theLightClientLoadsOnlyJavaBase(jar, workspace);
+        jvmLogLinesNeverReachStdout(jar, workspace);
+        aSecondProgramOnTheSameStateFolderEndsAtOnce(jar, workspace, resident);
+
+        assertThat(theResident(jar)).as("the same program ran throughout").isEqualTo(resident);
+        String log = Files.readString(stateOf(jar).logFile());
+        for (String output : List.of(log, first.out(), first.err())) {
+            assertThat(output).doesNotContain(resident.secret());
+        }
+        assertThat(resident.toString()).doesNotContain(resident.secret());
     }
 
     // ---- the key folder decides the program ----

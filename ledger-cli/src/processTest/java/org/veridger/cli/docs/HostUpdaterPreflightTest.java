@@ -347,9 +347,12 @@ class HostUpdaterPreflightTest {
         return script.substring(script.indexOf('\n', begin) + 1, end);
     }
 
-    /** The first POSIX shell with awk and tr on this machine, or null; an interrupted wait fails the test, it is no skip. */
+    /**
+     * The /bin/sh of this machine when it has awk and tr, or null: the updater of Linux is tested where it runs. An interrupted wait
+     * fails the test, it is no skip.
+     */
     private static String findPosixShell() throws InterruptedException {
-        for (String candidate : List.of("sh", "C:\\Program Files\\Git\\bin\\sh.exe")) {
+        for (String candidate : org.veridger.testing.HostShells.findPosixShell().map(Path::toString).stream().toList()) {
             Process probe;
             try {
                 probe = new ProcessBuilder(candidate, "-c", "command -v awk >/dev/null && command -v tr >/dev/null").start();

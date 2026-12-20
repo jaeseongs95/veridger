@@ -28,8 +28,12 @@ import java.util.concurrent.TimeUnit;
  */
 final class JavaProcess {
 
-    /** The limits of every child JVM of the system test (the resources of the test PC are shared). */
-    private static final List<String> LIMITS = List.of("-Xmx512m", "-XX:ActiveProcessorCount=1", "-Duser.timezone=UTC",
+    /**
+     * The limits of every child JVM of the system test (the resources of the test PC are shared): two classes run at a time,
+     * each with a server and short command line runs, so each JVM sees two processors. With one, the start of a Spring Boot
+     * program compiles, collects and loads on one thread, and each run of the command line took several times as long.
+     */
+    private static final List<String> LIMITS = List.of("-Xmx512m", "-XX:ActiveProcessorCount=2", "-Duser.timezone=UTC",
             // the messages the tests read are the English ones, whatever the language of the machine is
             "-Duser.language=en", "-Duser.country=US", "-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8",
             "-Dstderr.encoding=UTF-8");

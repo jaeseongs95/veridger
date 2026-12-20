@@ -5,7 +5,6 @@ package org.veridger.cli.docs;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.BufferedReader;
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -97,13 +96,8 @@ class LinuxRootScriptsPathTest {
         assertThat(after.lines().filter(line -> line.startsWith("FOUND ")).count()).isEqualTo(5);
     }
 
-    private static void assumeShell() throws Exception {
-        try {
-            Process probe = new ProcessBuilder("sh", "-c", "exit 0").start();
-            assertThat(probe.waitFor(20, TimeUnit.SECONDS)).isTrue();
-        } catch (IOException noShell) {
-            Assumptions.abort("needs a POSIX sh");
-        }
+    private static void assumeShell() {
+        Assumptions.assumeTrue(org.veridger.testing.HostShells.hasPosixShell(), "needs /bin/sh: the root scripts are tested where they run");
     }
 
     private static String slash(Path path) {

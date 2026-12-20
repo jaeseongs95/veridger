@@ -173,8 +173,8 @@ class InstallCmdJavaOptionTest {
                 Arguments.of("a hyphen and a dot", new String[] { "jdk-25.0.2", "bin", "java.exe" }),
                 Arguments.of("a name with + and _", new String[] { "jdk_25+36", "bin", "java.exe" }),
                 Arguments.of("parentheses (Program Files (x86))", new String[] { "Program Files (x86)", "jdk", "bin", "java.exe" }),
-                Arguments.of("letters outside ASCII (a folder of Korean letters)", new String[] { "\ud55c\uae00 \ud3f4\ub354", "jdk", "bin", "java.exe" }),
-                Arguments.of("accents and parentheses together", new String[] { "caf\u00e9 (2)", "j\u00fcrgen", "bin", "java.exe" }));
+                Arguments.of("letters outside ASCII (a folder of Korean letters)", new String[] { "한글 폴더", "jdk", "bin", "java.exe" }),
+                Arguments.of("accents and parentheses together", new String[] { "café (2)", "jürgen", "bin", "java.exe" }));
     }
 
     @Test
@@ -295,20 +295,18 @@ class InstallCmdJavaOptionTest {
         return java;
     }
 
-    private record Answer(Run run, String environmentTemp) {
-    }
-
     /**
      * The routine {@code :ask} of install.cmd (cut out of the real file) with a JAVA that is a copy of cmd.exe: the options
-     * {@code jvmOptions} make it print or fail instead of starting the CLI. JAVA is written with / as install.cmd does.
+     * {@code jvmOptions} make it print or fail instead of starting the CLI. JAVA is written with / as install.cmd does, and the
+     * characters the name may have are those of the instance name.
      */
-    private static Run ask(Path tmp, Path java, String jvmOptions, String allowed) throws Exception {
+    private static Run ask(Path tmp, Path java, String jvmOptions) throws Exception {
         List<String> code = code();
         Path temp = Files.createDirectories(tmp.resolve("stage (x)"));
         List<String> script = new ArrayList<>(List.of("@echo off", "setlocal EnableExtensions DisableDelayedExpansion",
                 "set \"JAVA=%VI_TEST_JAVA:\\=/%\"", "set \"JVMOPTS=" + jvmOptions + "\"",
                 "set \"CLIJAR=C:/nonexistent/ledger-cli.jar\"",
-                "call :ask instance-name NAME " + allowed + " || exit /b 1",
+                "call :ask instance-name NAME abcdefghijklmnopqrstuvwxyz0123456789- || exit /b 1",
                 "echo NAME=[%NAME%]", "set \"LEFT=0\"", "for %%F in (\"%VI_STAGE%\\veridger-ask-*.txt\") do set /a LEFT+=1",
                 "echo LEFT=[%LEFT%]", "exit /b 0"));
         script.addAll(routine(code, ":ask"));
@@ -318,7 +316,7 @@ class InstallCmdJavaOptionTest {
     static Stream<Arguments> askJavas() {
         return Stream.of(
                 Arguments.of("parentheses (Program Files (x86))", new String[] { "Program Files (x86)", "jdk", "bin", "java.exe" }),
-                Arguments.of("letters outside ASCII", new String[] { "\ud55c\uae00 \ud3f4\ub354", "jdk", "bin", "java.exe" }),
+                Arguments.of("letters outside ASCII", new String[] { "한글 폴더", "jdk", "bin", "java.exe" }),
                 Arguments.of("a plain path", new String[] { "jdk", "bin", "java.exe" }));
     }
 
@@ -329,7 +327,7 @@ class InstallCmdJavaOptionTest {
         requireWindows(tmp);
         Path java = fakeJava(tmp, names);
 
-        Run run = ask(tmp, java, "/c echo veridger^&rem", "abcdefghijklmnopqrstuvwxyz0123456789-");
+        Run run = ask(tmp, java, "/c echo veridger^&rem");
 
         assertThat(run.exit()).as(run.output()).isZero();
         assertThat(run.output()).contains("NAME=[veridger]");
@@ -342,14 +340,15 @@ class InstallCmdJavaOptionTest {
         requireWindows(tmp);
         Path java = fakeJava(tmp, "Program Files (x86)", "jdk", "bin", "java.exe");
 
-        Run failed = ask(tmp, java, "/c exit 3^&rem", "abcdefghijklmnopqrstuvwxyz0123456789-");
-        Run bad = ask(tmp, java, "/c echo Bad_Name^&rem", "abcdefghijklmnopqrstuvwxyz0123456789-");
-        Run silent = ask(tmp, java, "/c rem^&rem", "abcdefghijklmnopqrstuvwxyz0123456789-");
+        Run failed = ask(tmp, java, "/c exit 3^&rem");
+        Run bad = ask(tmp, java, "/c echo Bad_Name^&rem");
+        Run silent = ask(tmp, java, "/c rem^&rem");
 
         assertThat(failed.exit()).as(failed.output()).isEqualTo(1);
         assertThat(failed.output()).contains("install.cmd: install-default instance-name failed").doesNotContain("NAME=[");
         assertThat(bad.exit()).as(bad.output()).isEqualTo(1);
-        assertThat(bad.output()).contains("install.cmd: install-default instance-name is not of the form its value has");
+        assertThat(bad.output()).contains("install.cmd: install-default instance-name is not of the form its value has")
+                .doesNotContain("NAME=[");
         assertThat(silent.exit()).as(silent.output()).isEqualTo(1);
         assertThat(silent.output()).contains("install.cmd: install-default instance-name gave no value");
     }

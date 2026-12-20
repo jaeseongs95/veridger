@@ -8,22 +8,20 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.JsonNode;
 
 /**
  * HK-050: the real {@code main} of the jar, started as a process: the start of Spring Boot writes nothing on stdout (no
- * banner, no startup line, no log line), so the bytes on stdout are the answer to the host and nothing else, and a word of
- * the command line is never a Boot setting.
+ * banner, no startup line, no log line), so the bytes on stdout are the answer to the host and nothing else. The words of a
+ * call never reach Spring Boot: the resident program hands them to the hook, whose usage error for any unknown word is
+ * tested by {@code JarProcessTest.argumentIsAnEnum}; the three lines of host-key alone by {@code HostKeyCommandTest} and
+ * {@code ConfigurationIsolationTest}.
  */
 @ExtendWith(HookExtension.class)
 class StartupOutputTest {
-
-    private static final byte[] NOTHING = new byte[0];
 
     /**
      * A call that the resident program answers and that has nothing to sign (a tool of the ledger that is not a write): the
@@ -49,16 +47,6 @@ class StartupOutputTest {
         assertThat(run.exit()).isZero();
     }
 
-    @Test
-    @DisplayName("HK-050 real main: host-key prints exactly its three lines and nothing before or after them")
-    void hostKeyIsThreeLinesAlone(HookJar jar) throws IOException {
-        jar.prepareResident();
-        Run run = jar.run(NOTHING, "host-key", "ledger");
-        assertThat(run.stderr()).as("stderr bytes").isEmpty();
-        assertThat(run.exit()).isZero();
-        assertThat(run.out()).matches("server: ledger\npublic-key: [A-Za-z0-9+/=]+\nfingerprint: [0-9a-f]{64}\n");
-    }
-
     @ParameterizedTest
     @MethodSource("org.veridger.hook.Hosts#all")
     @DisplayName("HK-050 real main: a stamped answer on stdout is one JSON document and its line feed, from the first byte to the last")
@@ -75,18 +63,6 @@ class StartupOutputTest {
         assertThat(run.out().chars().filter(c -> c == '\n').count()).as("line feeds").isEqualTo(1);
         // the whole of stdout is one JSON document (a banner or a log line in front of it would not parse)
         assertThat(Json.MAPPER.readTree(stdout).isObject()).isTrue();
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"--debug", "--trace", "--spring.main.banner-mode=console", "--spring.main.log-startup-info=true",
-            "--logging.level.root=DEBUG", "--spring.profiles.active=other"})
-    @DisplayName("HK-050 real main: a word that Spring Boot would take as a setting is an unknown word of the hook: usage on stderr, exit 2, nothing on stdout")
-    void commandLineWordsAreNeverSettings(String word, HookJar jar) throws IOException {
-        jar.prepareResident();
-        Run run = jar.run(NOTHING, word);
-        assertThat(run.stdout()).as("stdout bytes").isEmpty();
-        assertThat(run.err()).isEqualTo(JarProcessTest.USAGE + "\n");
-        assertThat(run.exit()).isEqualTo(2);
     }
 
     @ParameterizedTest

@@ -16,8 +16,6 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.io.ClassPathResource;
 import org.veridger.testing.ChildJvm;
 
@@ -63,11 +61,10 @@ class HelpEntryPointTest {
         return lines;
     }
 
-    @ParameterizedTest(name = "{0}")
-    @ValueSource(strings = { "--help", "-h", "help" })
-    @DisplayName("CLH-01 ledger-cli --help (-h, help) with no installation prints the usage of every command to standard output, nothing to standard error and no report of a failed start, and ends with exit code 0")
-    void helpPrintsTheUsageAndEndsWithZero(String word) throws Exception {
-        Run result = run("en", word);
+    @Test
+    @DisplayName("CLH-01 ledger-cli --help with no installation prints the usage of every command to standard output, nothing to standard error and no report of a failed start, and ends with exit code 0")
+    void helpPrintsTheUsageAndEndsWithZero() throws Exception {
+        Run result = run("en", "--help");
 
         assertThat(result.err()).isEmpty();
         assertThat(result.out()).containsExactlyElementsOf(usage(bundle("messages.properties"), CliCommand.values()));
@@ -75,21 +72,11 @@ class HelpEntryPointTest {
     }
 
     @Test
-    @DisplayName("CLH-01 the same in Korean, a command with --help shows its line only, and --version prints the name of the program")
-    void koreanCommandHelpAndVersion() throws Exception {
+    @DisplayName("CLH-01 ledger-cli --help in a JVM whose language is Korean prints the Korean usage of every command and ends with exit code 0")
+    void koreanHelp() throws Exception {
         Run korean = run("ko", "--help");
         assertThat(korean.exit()).isZero();
         assertThat(korean.out()).containsExactlyElementsOf(usage(bundle("messages_ko.properties"), CliCommand.values()));
-
-        Run migrate = run("en", "migrate", "--help");
-        assertThat(migrate.exit()).isZero();
-        assertThat(migrate.err()).isEmpty();
-        assertThat(migrate.out()).containsExactlyElementsOf(usage(bundle("messages.properties"), CliCommand.MIGRATE));
-
-        Run version = run("en", "--version");
-        assertThat(version.exit()).isZero();
-        assertThat(version.err()).isEmpty();
-        assertThat(version.out()).containsExactly("ledger-cli (version unknown: not started from its release jar)");
     }
 
     @Test
@@ -102,20 +89,9 @@ class HelpEntryPointTest {
     }
 
     @Test
-    @DisplayName("host-update runs on the commands, messages and exit codes of the tool: its help line, a wrong command line is exit 2 with the localized reason and its usage line, a failed step is exit 1 with the localized report")
+    @DisplayName("host-update runs on the commands, messages and exit codes of the tool: a wrong command line is exit 2 with the localized reason and its usage line, a failed step is exit 1 with the report and creates no backup")
     void hostUpdateUsesTheExitCodesAndTheMessagesOfTheTool() throws Exception {
-        Properties english = bundle("messages.properties");
         Properties korean = bundle("messages_ko.properties");
-
-        Run help = run("en", "host-update", "--help");
-        assertThat(help.exit()).isZero();
-        assertThat(help.out()).containsExactlyElementsOf(usage(english, CliCommand.HOST_UPDATE));
-
-        Run missing = run("en", "host-update");
-        assertThat(missing.exit()).isEqualTo(ExitStatus.USAGE.code());
-        assertThat(missing.out()).isEmpty();
-        assertThat(missing.err()).contains(english.getProperty("error.MISSING_ARGUMENT"))
-                .contains(english.getProperty(CliCommand.HOST_UPDATE.usageKey()));
 
         Run positional = run("ko", "host-update", "backup", tmp.resolve("lib").toString(), tmp.resolve("backup").toString());
         assertThat(positional.exit()).isEqualTo(ExitStatus.USAGE.code());

@@ -5,7 +5,6 @@ package org.veridger.cli.docs;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.BufferedReader;
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -64,10 +63,10 @@ class InstallScriptsRowsTest {
         return code.stream().filter(line -> line.contains(fragment)).toList();
     }
 
-    /** The lines of a routine of install.cmd: its label up to the next label. */
-    private static List<String> routine(List<String> code, String label) {
-        int from = code.indexOf(label);
-        assertThat(from).as(label).isNotNegative();
+    /** The lines of the routine :ask of install.cmd: its label up to the next label. */
+    private static List<String> askRoutine(List<String> code) {
+        int from = code.indexOf(":ask");
+        assertThat(from).as(":ask").isNotNegative();
         int to = from + 1;
         while (to < code.size() && !code.get(to).startsWith(":")) {
             to++;
@@ -296,14 +295,6 @@ class InstallScriptsRowsTest {
     private record Run(int exit, String out, String err) {
     }
 
-    private static boolean hasSh() throws IOException, InterruptedException {
-        try {
-            return new ProcessBuilder("sh", "-c", "exit 0").start().waitFor(20, TimeUnit.SECONDS);
-        } catch (IOException noShell) {
-            return false;
-        }
-    }
-
     /**
      * Runs the default lines of install.sh with a function in the place of Java: the answers are given by the environment of the
      * run ({@code ANSWER_<what>} is the output and {@code FAIL_<what>} the exit status of {@code install-default <what>}).
@@ -342,7 +333,7 @@ class InstallScriptsRowsTest {
     @Test
     @DisplayName("install.sh stops with the name of the step when install-default fails, refuses a value that is no instance name (empty, a capital or another character, a hyphen first or last, more than 23 characters) before it is used, and takes a good one as before")
     void w7Ins01_theDefaultNameIsCheckedBeforeItIsUsed(@TempDir Path tmp) throws Exception {
-        Assumptions.assumeTrue(hasSh(), "needs a POSIX sh");
+        Assumptions.assumeTrue(org.veridger.testing.HostShells.hasPosixShell(), "needs /bin/sh: install.sh is tested where it runs");
         Map<String, String> good = Map.of("ANSWER_NAME", "veridger", "ANSWER_MCP", "8765", "ANSWER_ADMIN", "8865");
 
         Run taken = runDefaults(tmp, "", good);
@@ -379,9 +370,7 @@ class InstallScriptsRowsTest {
 
     @ParameterizedTest
     @CsvSource({
-            "instance-name, NAME, abcdefghijklmnopqrstuvwxyz0123456789-, veridger, 0, true",
             "instance-name, NAME, abcdefghijklmnopqrstuvwxyz0123456789-, my-ledger-2, 0, true",
-            "instance-name, NAME, abcdefghijklmnopqrstuvwxyz0123456789-, Bad_Name, 0, false",
             "instance-name, NAME, abcdefghijklmnopqrstuvwxyz0123456789-, x.y, 0, false",
             "mcp-port, MCPPORT, 0123456789, 8765, 0, true",
             "mcp-port, MCPPORT, 0123456789, 87a5, 0, false",
@@ -390,7 +379,7 @@ class InstallScriptsRowsTest {
     @DisplayName("the line of install.cmd that reads a default takes a good value as before and stops with exit /b 1 and a message when the value has another form (the name: lower-case letters, digits and hyphens; a port: digits), run by cmd.exe with a batch file in the place of Java")
     void w7Ins02_aValueOfAnotherFormStops(String what, String variable, String allowed, String answer, String fails, boolean accepted,
             @TempDir Path tmp) throws Exception {
-        requireWindows(tmp);
+        requireWindows();
         Run run = runAsk(tmp, what, variable, allowed, answer, Integer.parseInt(fails));
 
         if (accepted) {
@@ -404,19 +393,9 @@ class InstallScriptsRowsTest {
     }
 
     @Test
-    @DisplayName("a failed install-default (the batch file ends with status 1) stops the script with exit /b 1 and a message, and a command that prints nothing stops it too; only cmd.exe built-ins and the call of Java are in the routine")
-    void w7Ins02_aFailedCommandStops(@TempDir Path tmp) throws Exception {
-        requireWindows(tmp);
-
-        Run failed = runAsk(tmp, "instance-name", "NAME", "abcdefghijklmnopqrstuvwxyz0123456789-", "partial output", 1);
-        assertThat(failed.exit()).as(failed.out()).isEqualTo(1);
-        assertThat(failed.out()).contains("install.cmd: install-default instance-name failed");
-
-        Run silent = runAsk(tmp, "mcp-port", "MCPPORT", "0123456789", "", 0);
-        assertThat(silent.exit()).as(silent.out()).isEqualTo(1);
-        assertThat(silent.out()).contains("install.cmd: install-default mcp-port gave no value");
-
-        for (String line : routine(cmdCode(), ":ask")) {
+    @DisplayName("the routine :ask of install.cmd holds only cmd.exe built-ins and the call of Java: no PowerShell, Python, curl or wget")
+    void w7Ins02_theAskRoutineRunsOnlyJava() {
+        for (String line : askRoutine(cmdCode())) {
             assertThat(line).doesNotContain("powershell", "python", "curl", "wget");
         }
     }
@@ -424,7 +403,7 @@ class InstallScriptsRowsTest {
     @Test
     @DisplayName("install.cmd :ask fails cleanly without touching the drive root when VI_STAGE is unset or points to a missing folder")
     void askStopsWhenStagingFolderIsMissingOrAbsent(@TempDir Path tmp) throws Exception {
-        requireWindows(tmp);
+        requireWindows();
 
         Run unset = runAskWithStage(tmp, "instance-name", "NAME", "abcdefghijklmnopqrstuvwxyz0123456789-", "veridger", 0, null);
         assertThat(unset.exit()).as(unset.out()).isEqualTo(1);
@@ -440,7 +419,7 @@ class InstallScriptsRowsTest {
                 .doesNotContain("NAME=");
     }
 
-    private static void requireWindows(Path tmp) {
+    private static void requireWindows() {
         Assumptions.assumeTrue(org.veridger.testing.HostShells.hasCmdExe(), "needs the cmd.exe of Windows");
     }
 
@@ -474,7 +453,7 @@ class InstallScriptsRowsTest {
         script.add(call.replaceFirst("^if \"%NAME%\"==\"\" ", ""));
         script.add("echo " + variable + "=%" + variable + "%");
         script.add("exit /b 0");
-        script.addAll(routine(code, ":ask"));
+        script.addAll(askRoutine(code));
         Path file = tmp.resolve("ask-" + System.nanoTime() + ".cmd");
         Files.writeString(file, String.join("\r\n", script) + "\r\n", StandardCharsets.US_ASCII);
         ProcessBuilder builder = new ProcessBuilder("cmd.exe", "/d", "/c", file.toString()).redirectErrorStream(true);

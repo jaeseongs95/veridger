@@ -11,9 +11,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -31,13 +35,17 @@ import org.junit.jupiter.params.provider.EnumSource;
  * class path and tags, and each task that runs writes its own manifest and results with the adapter on its class path.
  *
  * <p>The build is a child process of the Gradle installation of this build, without a daemon, offline and with a Gradle user home
- * of its own under the temporary folder, so nothing outlives the test and holds its files.
+ * of its own under the temporary folder. Without a daemon the launcher still starts a single-use build process (and that one the
+ * test JVMs of the fixture), which ends a moment after the launcher and holds the native libraries of the Gradle user home until
+ * then; the test waits for every process that the build started, so nothing outlives the test and holds its files.
  */
 class GradleScriptsDiscoveryTest {
 
     private static final Path REPOSITORY = Path.of(System.getProperty("veridger.repo.root"));
     private static final Pattern TEST_REF = Pattern.compile("\"test_ref\":\"([^\"]+)\"");
     private static final long BUILD_MINUTES = 5;
+    /** How often the processes that the build started are read while it runs. */
+    private static final long WATCH_MILLIS = 100;
 
     /** How a script is applied, and where it writes for the task {@code test}, for another task and for the discovery. */
     enum Script {
@@ -160,11 +168,25 @@ class GradleScriptsDiscoveryTest {
         Path log = project.resolve("gradle.log");
         Process build = new ProcessBuilder(arguments).directory(project.toFile()).redirectErrorStream(true)
                 .redirectOutput(log.toFile()).start();
-        if (!build.waitFor(BUILD_MINUTES, TimeUnit.MINUTES)) {
-            build.descendants().forEach(ProcessHandle::destroyForcibly);
-            build.destroyForcibly().waitFor();
-            throw new AssertionError("the fixture build did not end in " + BUILD_MINUTES + " minutes:\n"
-                    + Files.readString(log, StandardCharsets.UTF_8));
+        // The processes of the build are read while the launcher runs: once it has ended, its children are no longer its descendants.
+        Set<ProcessHandle> started = new LinkedHashSet<>();
+        long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(BUILD_MINUTES);
+        while (!build.waitFor(WATCH_MILLIS, TimeUnit.MILLISECONDS)) {
+            build.descendants().forEach(started::add);
+            if (System.nanoTime() - deadline > 0) {
+                started.forEach(ProcessHandle::destroyForcibly);
+                build.destroyForcibly().waitFor();
+                throw new AssertionError("the fixture build did not end in " + BUILD_MINUTES + " minutes:\n"
+                        + Files.readString(log, StandardCharsets.UTF_8));
+            }
+        }
+        for (ProcessHandle process : started) {
+            try {
+                process.onExit().get(BUILD_MINUTES, TimeUnit.MINUTES);
+            } catch (ExecutionException | TimeoutException e) {
+                process.destroyForcibly();
+                throw new AssertionError("a process of the fixture build (pid " + process.pid() + ") did not end after the build", e);
+            }
         }
         assertThat(build.exitValue()).as("exit of the fixture build:%n%s", Files.readString(log, StandardCharsets.UTF_8))
                 .isZero();

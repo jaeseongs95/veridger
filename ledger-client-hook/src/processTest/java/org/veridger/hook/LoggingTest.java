@@ -19,7 +19,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 /**
  * HK-052: the hook logs with SLF4J (Spring Boot's Logback), to stderr and from the level WARN on, so a call that goes well
  * leaves stderr empty (HK-016) and a log line, when the level asks for it, never lands on stdout, which is the answer to
- * the host.
+ * the host. That malformed input at the default level leaves nothing but the answer of HK-008 on stderr is tested by
+ * {@code JarProcessTest.malformedThroughTheJar}.
  */
 @ExtendWith(HookExtension.class)
 class LoggingTest {
@@ -39,15 +40,6 @@ class LoggingTest {
         assertThat(run.err()).as("stderr").isEqualTo(expected.stderr()).doesNotContain("DEBUG");
         String log = Files.readString(Residents.stateFolders(jar.home()).getFirst().resolve("resident.log"));
         assertThat(log).contains("DEBUG").contains("the hook input is not valid JSON");
-    }
-
-    @ParameterizedTest
-    @MethodSource("org.veridger.hook.Hosts#all")
-    @DisplayName("HK-052 real jar at the default level: the same malformed input leaves nothing but the answer of HK-008 on stderr (no log line)")
-    void defaultLevelLogsNothing(HostScenario host, HookJar jar) throws IOException {
-        jar.prepareResident();
-        Run run = jar.run(MALFORMED, host.client().argument());
-        assertThat(run.err()).isEqualTo(host.malformedInput().stderr());
     }
 
     @ParameterizedTest

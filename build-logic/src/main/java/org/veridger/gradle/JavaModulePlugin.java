@@ -4,7 +4,6 @@ package org.veridger.gradle;
 
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.Callable;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
@@ -176,23 +175,6 @@ public class JavaModulePlugin implements Plugin<Project> {
     /** The test JVMs of a process test task at the same time, unless -Pledger.test.forks says otherwise. */
     static final int PROCESS_FORKS = 2;
 
-    /**
-     * The process tests start the real programs and hold them to the real time limits of the product (the 9 seconds of a hook call,
-     * the second that the copy of a replaced program is waited for). A machine that runs other test JVMs at the same time does not
-     * keep those limits, so a process test task runs alone: after every other test task of the build that the run holds, and one
-     * process test task at a time ({@link ProcessTestService}). The other test tasks are read when the task graph is built, once
-     * every project has registered its own.
-     */
-    private static void runAlone(Project project, Test test) {
-        Provider<ProcessTestService> machine = project.getGradle().getSharedServices()
-                .registerIfAbsent("ledgerProcessTests", ProcessTestService.class, spec -> spec.getMaxParallelUsages().set(1));
-        test.usesService(machine);
-        test.mustRunAfter((Callable<List<Object>>) () -> project.getRootProject().getAllprojects().stream()
-                .<Object>map(other -> other.getTasks().withType(Test.class)
-                        .matching(task -> !task.getName().equals(TestSuites.PROCESS)))
-                .toList());
-    }
-
     private static void configureTest(Project project, Test test) {
         test.useJUnitPlatform();
         // All time is UTC: the JVM default zone is pinned for the tests as well.
@@ -202,10 +184,10 @@ public class JavaModulePlugin implements Plugin<Project> {
         // -Pledger.test.forks=1 -Pledger.test.dbParallel=1 -Pledger.test.maxHeapSize=1g -Pledger.test.activeProcessorCount=1
         // The process tests spend their time waiting for child processes (Windows PowerShell, cmd, sh, child JVMs), each in a sandbox of
         // its own test directory, so their classes run in two test JVMs at the same time; -Pledger.test.forks, read just below, sets
-        // another number.
+        // another number. They run beside the other test tasks; a module whose process tests hold a real time limit of the product
+        // runs them alone ({@link TimedProcessTestsPlugin}).
         if (test.getName().equals(TestSuites.PROCESS)) {
             test.setMaxParallelForks(PROCESS_FORKS);
-            runAlone(project, test);
         }
         BuildProperties.ledgerTestProperty(project, "ledger.test.forks")
                 .ifPresent(value -> test.setMaxParallelForks(BuildProperties.positiveInt("ledger.test.forks", value)));

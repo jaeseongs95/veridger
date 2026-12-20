@@ -7,6 +7,9 @@
 plugins {
     id("veridger.java-module")
     id("veridger.mutation-tests")
+    // The process tests hold the launcher to the real budget of a host call and the wait for a replaced program: they run alone
+    // (TimedProcessTestsPlugin).
+    id("veridger.timed-process-tests")
 }
 
 dependencies {

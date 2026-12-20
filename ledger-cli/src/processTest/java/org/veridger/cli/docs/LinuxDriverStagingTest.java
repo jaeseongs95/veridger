@@ -279,13 +279,8 @@ class LinuxDriverStagingTest {
         }
     }
 
-    private static void assumeShell() throws Exception {
-        try {
-            Process probe = new ProcessBuilder("sh", "-c", "exit 0").start();
-            assertThat(probe.waitFor(20, TimeUnit.SECONDS)).isTrue();
-        } catch (IOException noShell) {
-            Assumptions.abort("needs a POSIX sh");
-        }
+    private static void assumeShell() {
+        Assumptions.assumeTrue(org.veridger.testing.HostShells.hasPosixShell(), "needs /bin/sh: install.sh is tested where it runs");
     }
 
     private static String slash(Path path) {

@@ -5,7 +5,6 @@ package org.veridger.cli.docs;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.BufferedReader;
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -34,39 +33,10 @@ class HostUpdaterHealthWaitTest {
     private static final String BEGIN = "# --- begin service start wait";
     private static final String END = "# --- end service start wait";
 
-    /** The wait of the updater as it was before the change: 30 tries, one second apart, no look at the unit. */
-    private static final String LEGACY = """
-            check_health() {
-              port=$1
-              i=0
-              while [ "$i" -lt 30 ]; do
-                body=$(curl --noproxy '*' -fsS --max-time 2 "http://127.0.0.1:$port/healthz" 2>/dev/null || true)
-                case $body in
-                  *'"status":"UP"'*) return 0 ;;
-                esac
-                i=$((i + 1))
-                sleep 1
-              done
-              return 1
-            }
-            check_health "$PORT" && HEALTH_RESULT=0 || HEALTH_RESULT=1
-            HEALTH_FAILURE="legacy"
-            """;
-
-    private static final String CURRENT = """
-            wait_for_health "$UNIT" "$PORT" MCP && HEALTH_RESULT=0 || HEALTH_RESULT=1
-            """;
-
     @BeforeAll
-    static void needsShell() throws Exception {
-        Process probe;
-        try {
-            probe = new ProcessBuilder("sh", "-c", "exit 0").start();
-        } catch (IOException noShell) {
-            org.junit.jupiter.api.Assumptions.abort("needs a POSIX sh");
-            return;
-        }
-        assertThat(probe.waitFor(20, TimeUnit.SECONDS)).isTrue();
+    static void needsShell() {
+        org.junit.jupiter.api.Assumptions.assumeTrue(org.veridger.testing.HostShells.hasPosixShell(),
+                "needs /bin/sh: the updater of Linux is tested where it runs");
     }
 
     /** What one run of the harness reported. */
@@ -74,24 +44,18 @@ class HostUpdaterHealthWaitTest {
     }
 
     @Test
-    @DisplayName("UPD-WAIT-01 a start that needs 45 seconds is waited for: the updater no longer gives up after 30 tries")
+    @DisplayName("UPD-WAIT-01 a start that needs 45 seconds is waited for, one look at /healthz a (simulated) second, well past the 30 tries after which the updater used to give up")
     void aLateStartIsWaitedFor(@TempDir Path tmp) throws Exception {
-        Map<String, String> scenario = Map.of("UP_AT", "46");
-
-        Outcome current = run(tmp.resolve("current"), CURRENT, scenario);
+        Outcome current = run(tmp, Map.of("UP_AT", "46"));
         assertThat(current.result()).as(current.failure()).isZero();
         assertThat(current.curls()).as("the answer of /healthz was asked 46 times, once a (simulated) second").isEqualTo(46);
         assertThat(current.sleeps()).isEqualTo(45);
-
-        Outcome legacy = run(tmp.resolve("legacy"), LEGACY, scenario);
-        assertThat(legacy.result()).as("the wait of before the change rolled this update back").isEqualTo(1);
-        assertThat(legacy.curls()).isEqualTo(30);
     }
 
     @Test
     @DisplayName("UPD-WAIT-01 a start under way (activating) is waited for as well as a running one")
     void anActivatingUnitIsWaitedFor(@TempDir Path tmp) throws Exception {
-        Outcome outcome = run(tmp, CURRENT, Map.of("UP_AT", "40", "ACTIVATING_UNTIL", "35"));
+        Outcome outcome = run(tmp, Map.of("UP_AT", "40", "ACTIVATING_UNTIL", "35"));
         assertThat(outcome.result()).as(outcome.failure()).isZero();
         assertThat(outcome.curls()).isEqualTo(40);
     }
@@ -99,7 +63,7 @@ class HostUpdaterHealthWaitTest {
     @Test
     @DisplayName("UPD-WAIT-01 a service that is up at the first look is accepted without waiting")
     void anAnsweringServiceIsNotHeldBack(@TempDir Path tmp) throws Exception {
-        Outcome outcome = run(tmp, CURRENT, Map.of("UP_AT", "1"));
+        Outcome outcome = run(tmp, Map.of("UP_AT", "1"));
         assertThat(outcome.result()).isZero();
         assertThat(outcome.sleeps()).isZero();
     }
@@ -107,7 +71,7 @@ class HostUpdaterHealthWaitTest {
     @Test
     @DisplayName("UPD-WAIT-01 a unit that failed is given up on at once, with the state of the unit as the reason, not after the ceiling")
     void aFailedUnitIsGivenUpOnAtOnce(@TempDir Path tmp) throws Exception {
-        Outcome outcome = run(tmp, CURRENT, Map.of("UP_AT", "100000", "FAILED_AT", "4"));
+        Outcome outcome = run(tmp, Map.of("UP_AT", "100000", "FAILED_AT", "4"));
         assertThat(outcome.result()).isEqualTo(1);
         assertThat(outcome.curls()).as("the look at the unit after the 4th answer that did not come ended the wait").isEqualTo(4);
         assertThat(outcome.sleeps()).isEqualTo(3);
@@ -118,7 +82,7 @@ class HostUpdaterHealthWaitTest {
     @Test
     @DisplayName("UPD-WAIT-01 a unit that stopped (inactive) is given up on at once")
     void aStoppedUnitIsGivenUpOnAtOnce(@TempDir Path tmp) throws Exception {
-        Outcome outcome = run(tmp, CURRENT, Map.of("UP_AT", "100000", "INACTIVE_AT", "2"));
+        Outcome outcome = run(tmp, Map.of("UP_AT", "100000", "INACTIVE_AT", "2"));
         assertThat(outcome.result()).isEqualTo(1);
         assertThat(outcome.curls()).isEqualTo(2);
         assertThat(outcome.failure()).contains("is inactive (dead)");
@@ -127,7 +91,7 @@ class HostUpdaterHealthWaitTest {
     @Test
     @DisplayName("UPD-WAIT-01 a unit that crashed and waits for its restart (auto-restart) is given up on at once")
     void aCrashedUnitIsGivenUpOnAtOnce(@TempDir Path tmp) throws Exception {
-        Outcome outcome = run(tmp, CURRENT, Map.of("UP_AT", "100000", "AUTO_RESTART_AT", "3"));
+        Outcome outcome = run(tmp, Map.of("UP_AT", "100000", "AUTO_RESTART_AT", "3"));
         assertThat(outcome.result()).isEqualTo(1);
         assertThat(outcome.curls()).isEqualTo(3);
         assertThat(outcome.failure()).contains("crashed and waits for its restart (auto-restart)");
@@ -136,7 +100,7 @@ class HostUpdaterHealthWaitTest {
     @Test
     @DisplayName("UPD-WAIT-01 a unit that systemd restarted (NRestarts grew) is given up on at once")
     void aRestartedUnitIsGivenUpOnAtOnce(@TempDir Path tmp) throws Exception {
-        Outcome outcome = run(tmp, CURRENT, Map.of("UP_AT", "100000", "RESTARTS_GREW_AT", "5"));
+        Outcome outcome = run(tmp, Map.of("UP_AT", "100000", "RESTARTS_GREW_AT", "5"));
         assertThat(outcome.result()).isEqualTo(1);
         assertThat(outcome.curls()).isEqualTo(5);
         assertThat(outcome.failure()).contains("was restarted by systemd after a crash (0 to 1 restarts)");
@@ -145,7 +109,7 @@ class HostUpdaterHealthWaitTest {
     @Test
     @DisplayName("UPD-WAIT-01 a service that runs but never answers is given up on at the safety ceiling, and the reason says so")
     void aSilentServiceIsGivenUpOnAtTheCeiling(@TempDir Path tmp) throws Exception {
-        Outcome outcome = run(tmp, CURRENT, Map.of("UP_AT", "100000", "CEILING", "12"));
+        Outcome outcome = run(tmp, Map.of("UP_AT", "100000", "CEILING", "12"));
         assertThat(outcome.result()).isEqualTo(1);
         assertThat(outcome.curls()).as("one answer asked per simulated second, the ceiling after twelve of them").isEqualTo(13);
         assertThat(outcome.sleeps()).isEqualTo(12);
@@ -184,7 +148,8 @@ class HostUpdaterHealthWaitTest {
         assertThat(out).contains("invalid health-ceiling");
     }
 
-    private static Outcome run(Path state, String call, Map<String, String> scenario) throws Exception {
+    /** The wait of the script, run on the MCP unit in the scenario of the test. */
+    private static Outcome run(Path state, Map<String, String> scenario) throws Exception {
         Files.createDirectories(state);
         String script = Repository.read(UPDATER);
         int begin = script.indexOf(BEGIN);
@@ -241,9 +206,9 @@ class HostUpdaterHealthWaitTest {
                   esac
                 }
                 . "$STATE/wait.sh"
-                %s
+                wait_for_health "$UNIT" "$PORT" MCP && HEALTH_RESULT=0 || HEALTH_RESULT=1
                 printf 'RESULT=%%s\\nCURLS=%%s\\nSLEEPS=%%s\\nFAILURE=%%s\\n' "$HEALTH_RESULT" "$(count curls)" "$(count sleeps)" "$HEALTH_FAILURE"
-                """.formatted(settings, slash(state), call);
+                """.formatted(settings, slash(state));
         Path file = state.resolve("harness.sh");
         Files.writeString(file, harness, StandardCharsets.UTF_8);
 
@@ -256,7 +221,7 @@ class HostUpdaterHealthWaitTest {
         assertThat(process.exitValue()).as(out).isZero();
         Map<String, String> report = out.lines().filter(line -> line.contains("="))
                 .collect(Collectors.toMap(line -> line.substring(0, line.indexOf('=')),
-                        line -> line.substring(line.indexOf('=') + 1), (first, second) -> first));
+                        line -> line.substring(line.indexOf('=') + 1), (first, _) -> first));
         return new Outcome(Integer.parseInt(report.get("RESULT")), Integer.parseInt(report.get("CURLS")),
                 Integer.parseInt(report.get("SLEEPS")), report.getOrDefault("FAILURE", ""));
     }
