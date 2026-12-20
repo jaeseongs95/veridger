@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -18,6 +19,9 @@ if str(ADAPTER_DIR) not in sys.path:
     sys.path.insert(0, str(ADAPTER_DIR))
 
 import veridger_pytest as vp
+
+# the version of the package (pyproject.toml), which the release raises: the adapter and its SDK name the same one
+PACKAGE_VERSION = tomllib.loads((ADAPTER_DIR / "pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
 
 
 @pytest.fixture(autouse=True)
@@ -35,7 +39,7 @@ def _read_ndjson(path: Path) -> list[dict]:
 
 def test_key_normalization_ledger_id_hygiene_and_sanitization() -> None:
     assert vp.FORMAT_VERSION == 2
-    assert vp.DEFAULT_TOOL_VERSION == "17.0.2"
+    assert vp.DEFAULT_TOOL_VERSION == PACKAGE_VERSION
     assert vp.normalize_test_ref("  cafe\u0301.test  ") == "caf\u00e9.test"
     assert vp.nodeid_to_key("pkg/test_cart.py::TestCart::test_add[1-2]") == "pkg.test_cart.TestCart.test_add"
     assert vp.nodeid_to_key("pkg/test_cart.py::test_simple") == "pkg.test_cart.test_simple"
@@ -403,7 +407,7 @@ def test_write_ndjson_atomically_skips_unlink_after_move_and_preserves_primary_e
 def test_veridger_sdk_decorator_integrates_with_pytest_and_rejects_ledger_ids(tmp_path: Path) -> None:
     import veridger_sdk
 
-    assert veridger_sdk.SDK_VERSION == "17.0.2"
+    assert veridger_sdk.SDK_VERSION == PACKAGE_VERSION
     with pytest.raises(ValueError, match="ledger ID"):
         veridger_sdk.veridger_case(test_ref="PRJ-I-0001")
     with pytest.raises(ValueError, match="ledger ID"):

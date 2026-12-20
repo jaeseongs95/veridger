@@ -33,6 +33,7 @@ import org.mockito.ArgumentCaptor;
 import org.springframework.context.support.MessageSourceAccessor;
 import org.springframework.context.support.StaticMessageSource;
 import org.veridger.application.read.McpCatalogReadService;
+import org.veridger.attestation.ProductVersion;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TrustCode;
@@ -75,7 +76,8 @@ class WorkRuleMcpFeaturesBoundaryTest {
         McpSyncServer server = mock(McpSyncServer.class);
         McpCatalogReadService reads = mock(McpCatalogReadService.class);
         MessageSourceAccessor messages = new MessageSourceAccessor(new StaticMessageSource(), Locale.ROOT);
-        DescriptionVersions versions = new DescriptionVersions("17.0.0", new Deprecations(List.of()), messages);
+        DescriptionVersions versions = new DescriptionVersions(ProductVersion.current().text(),
+                new Deprecations(List.of()), messages);
 
         WorkRuleMcpFeatures features = new WorkRuleMcpFeatures(server, reads, messages, versions);
         features.afterSingletonsInstantiated();

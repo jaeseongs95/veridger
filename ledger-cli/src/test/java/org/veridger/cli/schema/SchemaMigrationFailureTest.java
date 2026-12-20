@@ -15,6 +15,7 @@ import java.util.Locale;
 import java.util.function.Consumer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.support.ResourceBundleMessageSource;
@@ -28,6 +29,7 @@ import org.veridger.cli.FailureException;
 import org.veridger.cli.database.CliActor;
 import org.veridger.cli.database.LedgerRefusals;
 import org.veridger.cli.driver.PendingDriverAudit;
+import org.veridger.cli.support.EnglishMessages;
 import org.veridger.cli.support.RecordingOutput;
 import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.SchemaMigrator;
@@ -37,6 +39,7 @@ import org.veridger.database.schema.SchemaMigrator;
  * database failure of the migrator, a pending driver audit that fails, and a context without the name repair and the milestone
  * order. Each ends as a named failure of the CLI or goes on.
  */
+@ExtendWith(EnglishMessages.class)
 class SchemaMigrationFailureTest {
 
     private static <T> ObjectProvider<T> provider(T bean) {
@@ -65,7 +68,7 @@ class SchemaMigrationFailureTest {
 
     private static SchemaMigration migration(SchemaMigrator migrator, PendingDriverAudit pending,
             MilestoneNameRepairService repair, RecordingOutput output) {
-        return migration(migrator, pending, repair, null, null, output, mock(CliMessages.class));
+        return migration(migrator, pending, repair, null, null, output, realMessages());
     }
 
     private static SchemaMigration migration(SchemaMigrator migrator, PendingDriverAudit pending,
@@ -118,7 +121,7 @@ class SchemaMigrationFailureTest {
         migration(migrator, null, null, output).migrate();
 
         verify(migrator).migrate();
-        assertThat(output.info()).isNotBlank();
+        assertThat(output.info()).contains("Applied 1 schema version(s): V32.");
         assertThat(output.warnings()).isEmpty();
     }
 
@@ -153,7 +156,8 @@ class SchemaMigrationFailureTest {
         order.verify(migrator).migrate();
         order.verify(milestoneOrder).backfill();
         order.verify(testCasesV17).backfill(any());
-        assertThat(output.info()).contains("DEMO").contains("4");
+        assertThat(output.info()).contains("Applied 1 schema version(s): V56.")
+                .contains("Renumbered 4 pre-v17 test case(s) of project DEMO (DEMO)");
         assertThat(output.warnings()).isEmpty();
 
         // Mid-run failure after project 1 commits still leaves project 1 reported in output.
@@ -168,6 +172,7 @@ class SchemaMigrationFailureTest {
         FailureException failed = catchThrowableOfType(FailureException.class,
                 () -> migration(migrator, null, null, milestoneOrder, failingBackfill, partialOut, messages).migrate());
         assertThat(failed.code()).isEqualTo(ErrorCode.DATABASE_FAILED);
-        assertThat(partialOut.info()).contains("P_OK").contains("2");
+        assertThat(failed.getCause()).isSameAs(boom);
+        assertThat(partialOut.info()).contains("Renumbered 2 pre-v17 test case(s) of project P_OK (POK)");
     }
 }
