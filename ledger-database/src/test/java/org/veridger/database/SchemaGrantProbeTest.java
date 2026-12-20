@@ -68,6 +68,16 @@ class SchemaGrantProbeTest {
         }
 
         @Override
+        public boolean defaultCollationIsInexact() {
+            return false;
+        }
+
+        @Override
+        public List<String> nondeterministicColumns() {
+            return List.of();
+        }
+
+        @Override
         public void probeRead(String table) {
             probed.add(table);
             if (read != null && (refusedTable == null || refusedTable.equals(table))) {

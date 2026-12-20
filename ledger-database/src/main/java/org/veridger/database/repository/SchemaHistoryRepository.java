@@ -240,9 +240,30 @@ public class SchemaHistoryRepository {
                 + "CONSTRAINT ck_schema_history_outcome CHECK (outcome IN ('SUCCEEDED', 'FAILED')))").update();
     }
 
-    /** How many attempts have a script name equal to {@code text} as the database compares text (the collation of the column). */
-    public long countScripts(String text) {
-        return jdbc.sql("SELECT COUNT(*) FROM schema_history WHERE script = :text").param("text", text).query(Long.class).single();
+    /**
+     * The columns ({@code table.column}) of the tables of the schema of the connection whose collation is nondeterministic, which
+     * may find two texts equal that differ in case or accents; in order. None when the schema does not exist yet.
+     * https://www.postgresql.org/docs/current/collation.html#COLLATION-NONDETERMINISTIC
+     */
+    public List<String> nondeterministicColumns() {
+        return jdbc.sql("""
+                SELECT c.relname || '.' || a.attname FROM pg_attribute a
+                JOIN pg_class c ON c.oid = a.attrelid
+                JOIN pg_collation co ON co.oid = a.attcollation
+                WHERE c.relnamespace = (SELECT n.oid FROM pg_namespace n WHERE n.nspname = current_schema())
+                  AND c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped AND NOT co.collisdeterministic
+                ORDER BY 1
+                """).query(String.class).list();
+    }
+
+    /**
+     * Whether the default collation of the database (the one of a text that names none, which a new column gets) finds a name
+     * equal to the same name in upper case or with an accent. It reads no table of the ledger (only the row of the database in
+     * the catalog), so it is asked before the first file.
+     */
+    public boolean defaultCollationIsInexact() {
+        return jdbc.sql("SELECT COUNT(*) FROM pg_database WHERE datname = current_database() "
+                + "AND ('ledger' = 'LEDGER' OR 'ledger' = 'l\u00e9dger')").query(Long.class).single() > 0;
     }
 
     /** All attempts, by version and attempt. */

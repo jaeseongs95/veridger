@@ -5,13 +5,7 @@ package org.veridger.database.repository;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
-import java.sql.SQLException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -19,11 +13,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.repository.AttentionQueryRepository.BoundedCount;
 import org.veridger.database.repository.CriterionQueryRepository.LinkCounts;
@@ -40,7 +32,6 @@ import org.veridger.database.repository.HistoryQueryRepository.TransitionMeta;
 import org.veridger.database.repository.HistoryQueryRepository.TransitionRow;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
-import org.veridger.database.support.ReportingDataSource;
 import org.veridger.database.support.Seed;
 import org.veridger.domain.model.Criterion;
 import org.veridger.domain.model.CriterionLink;
@@ -109,8 +100,8 @@ class QueryRepositoriesBoundaryTest {
     }
 
     @Test
-    @DisplayName("entity lookup repository covers findAny across all kinds, empty inputs, task summaries, and dialects")
-    void entityLookupCoversFindAnyEmptyInputsTaskSummariesAndSqlDialects() throws SQLException {
+    @DisplayName("entity lookup repository covers findAny across all kinds, empty inputs, task summaries, and exact ids")
+    void entityLookupCoversFindAnyEmptyInputsTaskSummariesAndExactIds() {
         Project project = seed.project();
         Issue root = seed.issue(project, 1, "root issue", T0);
         Issue merged = seed.issue(project, 2, "merged issue", T0.plusSeconds(1));
@@ -175,29 +166,11 @@ class QueryRepositoriesBoundaryTest {
                         tuple(t1.id().value(), Seed.BOB.value()),
                         tuple(t2.id().value(), null));
 
-        // Dialect branch selection in findAny for MySQL (CHAR) and Oracle (VARCHAR2)
-        assertDialectFindAnySql("MySQL", "CAST(NULL AS CHAR(120))");
-        assertDialectFindAnySql("Oracle", "CAST(NULL AS VARCHAR2(120))");
-    }
-
-    private static void assertDialectFindAnySql(String productName, String expectedCast) throws SQLException {
-        DataSource ds = ReportingDataSource.of(productName).source();
-
-        List<String> capturedSql = new ArrayList<>();
-        JdbcClient mockJdbc = mock(JdbcClient.class);
-        JdbcClient.StatementSpec spec = mock(JdbcClient.StatementSpec.class);
-        JdbcClient.MappedQuerySpec<TypedFound> querySpec = mock();
-        when(mockJdbc.sql(anyString())).thenAnswer(inv -> {
-            capturedSql.add(inv.getArgument(0));
-            return spec;
-        });
-        when(spec.param(eq("ids"), any())).thenReturn(spec);
-        when(spec.query(org.mockito.ArgumentMatchers.<RowMapper<TypedFound>>any())).thenReturn(querySpec);
-        when(querySpec.list()).thenReturn(List.of());
-
-        EntityLookupRepository dialectRepo = new EntityLookupRepository(mockJdbc, new SqlBuilder(ds));
-        assertThat(dialectRepo.findAny(List.of("P1-I-0001"))).isEmpty();
-        assertThat(capturedSql).singleElement().asString().contains(expectedCast);
+        // the database compares the ids exactly (no row is checked again in Java): an id in another case finds nothing
+        String lower = root.id().value().toLowerCase(java.util.Locale.ROOT);
+        assertThat(lookup.findAny(List.of(lower))).isEmpty();
+        assertThat(lookup.issues(List.of(lower))).isEmpty();
+        assertThat(lookup.taskSummaries(List.of(t1.id().value().toLowerCase(java.util.Locale.ROOT)))).isEmpty();
     }
 
     @Test

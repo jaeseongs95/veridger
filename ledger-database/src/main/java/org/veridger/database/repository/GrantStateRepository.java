@@ -4,7 +4,6 @@ package org.veridger.database.repository;
 
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
@@ -211,7 +210,6 @@ public class GrantStateRepository {
 
     /** The live grants of the given authors at {@code now}, ordered by author, project and scope (the grants of one page of the admin list). */
     public List<SessionGrant> findLiveOf(List<String> authors, Instant now) {
-        Set<String> wanted = new HashSet<>(authors);
         List<SessionGrant> found = new ArrayList<>();
         for (List<String> batch : InLists.chunks(authors)) {
             found.addAll(jdbc.sql(LIVE_COLUMNS + "WHERE author_id IN (:authors) AND revoked_at IS NULL "
@@ -219,9 +217,7 @@ public class GrantStateRepository {
                     .param("authors", batch)
                     .param("now", UtcTime.toDb(now))
                     .query(GRANT_ROW)
-                    .list().stream()
-                    .filter(grant -> wanted.contains(grant.authorId().value()))
-                    .toList());
+                    .list());
         }
         return found;
     }

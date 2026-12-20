@@ -128,7 +128,10 @@ public class CriterionVersionArchiveRepository {
                 .query(String.class).list().isEmpty();
     }
 
-    /** Exact subset of {@code subjects} that already have an {@code owner_audit} row for {@code operation}. */
+    /**
+     * Exact subset of {@code subjects} that already have an {@code owner_audit} row for {@code operation}: the database compares the
+     * subjects exactly (the migrator refuses a nondeterministic collation, IdentifierComparison).
+     */
     public Set<String> auditedSubjects(OwnerAction operation, Collection<String> subjects) {
         if (subjects == null || subjects.isEmpty()) {
             return Set.of();
@@ -136,12 +139,10 @@ public class CriterionVersionArchiveRepository {
         Set<String> asked = Set.copyOf(subjects);
         Set<String> found = new HashSet<>();
         for (List<String> chunk : InLists.chunks(asked)) {
-            jdbc.sql("SELECT subject FROM owner_audit WHERE operation = :operation AND subject IN (:subjects)")
+            found.addAll(jdbc.sql("SELECT subject FROM owner_audit WHERE operation = :operation AND subject IN (:subjects)")
                     .param("operation", operation.name())
                     .param("subjects", chunk)
-                    .query(String.class).list().stream()
-                    .filter(asked::contains)
-                    .forEach(found::add);
+                    .query(String.class).list());
         }
         return Set.copyOf(found);
     }

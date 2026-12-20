@@ -594,7 +594,6 @@ public class OAuthConsentService {
     private void closeLiveGrant(AuthorId author, ProjectId project, Scope scope, Instant now) {
         String activeKey = SessionGrant.liveKey(author, project, scope);
         sessionGrants.findByActiveKey(activeKey)
-                .filter(open -> Objects.equals(activeKey, open.activeKey()))
                 .ifPresent(open -> grantState.revoke(open.id(), now));
     }
 

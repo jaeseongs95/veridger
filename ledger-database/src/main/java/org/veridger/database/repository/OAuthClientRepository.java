@@ -132,12 +132,10 @@ public class OAuthClientRepository {
         Set<String> allowed = Set.copyOf(clientIds);
         List<ClientRow> out = new ArrayList<>();
         for (List<String> chunk : InLists.chunks(allowed)) {
-            jdbc.sql("SELECT " + COLUMNS + " FROM oauth_client WHERE client_id IN (:ids)")
+            out.addAll(jdbc.sql("SELECT " + COLUMNS + " FROM oauth_client WHERE client_id IN (:ids)")
                     .param("ids", chunk)
                     .query((rs, n) -> readRow(rs))
-                    .list().stream()
-                    .filter(row -> allowed.contains(row.clientId()))
-                    .forEach(out::add);
+                    .list());
         }
         return List.copyOf(out);
     }

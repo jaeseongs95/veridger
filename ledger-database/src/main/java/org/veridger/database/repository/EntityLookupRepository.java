@@ -6,9 +6,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.HistoryEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -17,6 +15,8 @@ import org.springframework.stereotype.Repository;
 /**
  * Finds defects, specifications, tasks, conditions and decision records by id text. The ids are bound in the portable
  * chunks of {@link InLists}; the five-branch {@code UNION ALL} query binds them {@value #FIND_ANY_BINDINGS} times.
+ * The database compares the ids exactly: the migrator refuses a column of a nondeterministic collation, so no row it answers
+ * is checked again here.
  */
 @Repository
 public class EntityLookupRepository {
@@ -33,18 +33,16 @@ public class EntityLookupRepository {
     }
 
     private final JdbcClient jdbc;
-    private final SqlBuilder sqlBuilder;
 
-    public EntityLookupRepository(JdbcClient jdbc, SqlBuilder sqlBuilder) {
+    public EntityLookupRepository(JdbcClient jdbc) {
         this.jdbc = jdbc;
-        this.sqlBuilder = sqlBuilder;
     }
 
     /**
      * Exact case-sensitive lookup across issues, specifications, tasks, milestone criteria and architecture decision records
      * in chunked SQL queries.
      */
-    private static final String FIND_ANY_VARCHAR = "SELECT 'ISSUE' AS entity, id, project_id, status AS state, version, merged_into "
+    private static final String FIND_ANY = "SELECT 'ISSUE' AS entity, id, project_id, status AS state, version, merged_into "
             + "FROM issue WHERE id IN (:ids) "
             + "UNION ALL "
             + "SELECT 'SPEC' AS entity, id, project_id, status AS state, version, CAST(NULL AS VARCHAR(120)) AS merged_into "
@@ -58,57 +56,19 @@ public class EntityLookupRepository {
             + "UNION ALL "
             + "SELECT 'ADR' AS entity, id, project_id, status AS state, version, CAST(NULL AS VARCHAR(120)) AS merged_into "
             + "FROM adr WHERE id IN (:ids)";
-    private static final String FIND_ANY_CHAR = "SELECT 'ISSUE' AS entity, id, project_id, status AS state, version, merged_into "
-            + "FROM issue WHERE id IN (:ids) "
-            + "UNION ALL "
-            + "SELECT 'SPEC' AS entity, id, project_id, status AS state, version, CAST(NULL AS CHAR(120)) AS merged_into "
-            + "FROM spec WHERE id IN (:ids) "
-            + "UNION ALL "
-            + "SELECT 'TASK' AS entity, id, project_id, state, version, CAST(NULL AS CHAR(120)) AS merged_into "
-            + "FROM task WHERE id IN (:ids) "
-            + "UNION ALL "
-            + "SELECT 'CRITERION' AS entity, id, project_id, state, version, CAST(NULL AS CHAR(120)) AS merged_into "
-            + "FROM milestone_criterion WHERE id IN (:ids) "
-            + "UNION ALL "
-            + "SELECT 'ADR' AS entity, id, project_id, status AS state, version, CAST(NULL AS CHAR(120)) AS merged_into "
-            + "FROM adr WHERE id IN (:ids)";
-    private static final String FIND_ANY_VARCHAR2 = "SELECT 'ISSUE' AS entity, id, project_id, status AS state, version, merged_into "
-            + "FROM issue WHERE id IN (:ids) "
-            + "UNION ALL "
-            + "SELECT 'SPEC' AS entity, id, project_id, status AS state, version, CAST(NULL AS VARCHAR2(120)) AS merged_into "
-            + "FROM spec WHERE id IN (:ids) "
-            + "UNION ALL "
-            + "SELECT 'TASK' AS entity, id, project_id, state, version, CAST(NULL AS VARCHAR2(120)) AS merged_into "
-            + "FROM task WHERE id IN (:ids) "
-            + "UNION ALL "
-            + "SELECT 'CRITERION' AS entity, id, project_id, state, version, CAST(NULL AS VARCHAR2(120)) AS merged_into "
-            + "FROM milestone_criterion WHERE id IN (:ids) "
-            + "UNION ALL "
-            + "SELECT 'ADR' AS entity, id, project_id, status AS state, version, CAST(NULL AS VARCHAR2(120)) AS merged_into "
-            + "FROM adr WHERE id IN (:ids)";
 
     public List<TypedFound> findAny(Collection<String> ids) {
         if (ids == null || ids.isEmpty()) {
             return List.of();
         }
-        Set<String> asked = new HashSet<>(ids);
-        // the typed NULL of merged_into as SqlBuilder.generateNullText writes it for each product
-        String sql = switch (sqlBuilder.database()) {
-            case MARIADB, MYSQL -> FIND_ANY_CHAR;
-            case ORACLE -> FIND_ANY_VARCHAR2;
-            case POSTGRESQL, H2, DB2, SQLSERVER -> FIND_ANY_VARCHAR;
-        };
         List<TypedFound> out = new ArrayList<>();
         for (List<String> chunk : InLists.chunks(ids, FIND_ANY_BINDINGS)) {
-            jdbc.sql(sql)
+            out.addAll(jdbc.sql(FIND_ANY)
                     .param("ids", chunk)
                     .query((rs, _) -> new TypedFound(HistoryEntity.valueOf(rs.getString("entity")),
                             new Found(rs.getString("id"), rs.getString("project_id"), rs.getString("state"),
                                     rs.getLong("version"), rs.getString("merged_into"))))
-                    .list()
-                    .stream()
-                    .filter(tf -> asked.contains(tf.row().id()))
-                    .forEach(out::add);
+                    .list());
         }
         return out;
     }
@@ -136,39 +96,30 @@ public class EntityLookupRepository {
             Collection<String> taskIds) {
         List<TargetSummaryRow> out = new ArrayList<>();
         if (issueIds != null && !issueIds.isEmpty()) {
-            Set<String> asked = new HashSet<>(issueIds);
             for (List<String> chunk : InLists.chunks(issueIds)) {
-                jdbc.sql("SELECT id, title, status, project_id FROM issue WHERE id IN (:ids)")
+                out.addAll(jdbc.sql("SELECT id, title, status, project_id FROM issue WHERE id IN (:ids)")
                         .param("ids", chunk)
                         .query((rs, _) -> new TargetSummaryRow(HistoryEntity.ISSUE, rs.getString("id"),
                                 rs.getString("title"), rs.getString("status"), rs.getString("project_id")))
-                        .list().stream()
-                        .filter(row -> asked.contains(row.id()))
-                        .forEach(out::add);
+                        .list());
             }
         }
         if (specIds != null && !specIds.isEmpty()) {
-            Set<String> asked = new HashSet<>(specIds);
             for (List<String> chunk : InLists.chunks(specIds)) {
-                jdbc.sql("SELECT id, title, status, project_id FROM spec WHERE id IN (:ids)")
+                out.addAll(jdbc.sql("SELECT id, title, status, project_id FROM spec WHERE id IN (:ids)")
                         .param("ids", chunk)
                         .query((rs, _) -> new TargetSummaryRow(HistoryEntity.SPEC, rs.getString("id"),
                                 rs.getString("title"), rs.getString("status"), rs.getString("project_id")))
-                        .list().stream()
-                        .filter(row -> asked.contains(row.id()))
-                        .forEach(out::add);
+                        .list());
             }
         }
         if (taskIds != null && !taskIds.isEmpty()) {
-            Set<String> asked = new HashSet<>(taskIds);
             for (List<String> chunk : InLists.chunks(taskIds)) {
-                jdbc.sql("SELECT id, title, state, project_id FROM task WHERE id IN (:ids)")
+                out.addAll(jdbc.sql("SELECT id, title, state, project_id FROM task WHERE id IN (:ids)")
                         .param("ids", chunk)
                         .query((rs, _) -> new TargetSummaryRow(HistoryEntity.TASK, rs.getString("id"),
                                 rs.getString("title"), rs.getString("state"), rs.getString("project_id")))
-                        .list().stream()
-                        .filter(row -> asked.contains(row.id()))
-                        .forEach(out::add);
+                        .list());
             }
         }
         return out;
@@ -187,49 +138,36 @@ public class EntityLookupRepository {
             Collection<String> taskIds, Collection<String> criterionIds) {
         List<AttentionDetailRow> out = new ArrayList<>();
         if (issueIds != null && !issueIds.isEmpty()) {
-            Set<String> asked = new HashSet<>(issueIds);
             for (List<String> chunk : InLists.chunks(issueIds)) {
-                jdbc.sql("SELECT id, title, " + ISSUE_EFFECTIVE_OWNER + " AS effective_owner, updated_at "
+                out.addAll(jdbc.sql("SELECT id, title, " + ISSUE_EFFECTIVE_OWNER + " AS effective_owner, updated_at "
                         + "FROM issue WHERE id IN (:ids)")
                         .param("ids", chunk)
                         .query((rs, _) -> new AttentionDetailRow(HistoryEntity.ISSUE, rs.getString("id"),
                                 rs.getString("title"), rs.getString("effective_owner"), UtcTime.read(rs, "updated_at")))
-                        .list()
-                        .stream()
-                        .filter(row -> asked.contains(row.id()))
-                        .forEach(out::add);
+                        .list());
             }
         }
         if (specIds != null && !specIds.isEmpty()) {
-            Set<String> asked = new HashSet<>(specIds);
             for (List<String> chunk : InLists.chunks(specIds)) {
-                jdbc.sql("SELECT id, title, owner_actor_id, updated_at FROM spec WHERE id IN (:ids)")
+                out.addAll(jdbc.sql("SELECT id, title, owner_actor_id, updated_at FROM spec WHERE id IN (:ids)")
                         .param("ids", chunk)
                         .query((rs, _) -> new AttentionDetailRow(HistoryEntity.SPEC, rs.getString("id"),
                                 rs.getString("title"), rs.getString("owner_actor_id"), UtcTime.read(rs, "updated_at")))
-                        .list()
-                        .stream()
-                        .filter(row -> asked.contains(row.id()))
-                        .forEach(out::add);
+                        .list());
             }
         }
         if (taskIds != null && !taskIds.isEmpty()) {
-            Set<String> asked = new HashSet<>(taskIds);
             for (List<String> chunk : InLists.chunks(taskIds)) {
-                jdbc.sql("SELECT id, title, owner_actor_id, updated_at FROM task WHERE id IN (:ids)")
+                out.addAll(jdbc.sql("SELECT id, title, owner_actor_id, updated_at FROM task WHERE id IN (:ids)")
                         .param("ids", chunk)
                         .query((rs, _) -> new AttentionDetailRow(HistoryEntity.TASK, rs.getString("id"),
                                 rs.getString("title"), rs.getString("owner_actor_id"), UtcTime.read(rs, "updated_at")))
-                        .list()
-                        .stream()
-                        .filter(row -> asked.contains(row.id()))
-                        .forEach(out::add);
+                        .list());
             }
         }
         if (criterionIds != null && !criterionIds.isEmpty()) {
-            Set<String> asked = new HashSet<>(criterionIds);
             for (List<String> chunk : InLists.chunks(criterionIds)) {
-                jdbc.sql("SELECT id, code, criterion_text, created_by FROM milestone_criterion WHERE id IN (:ids)")
+                out.addAll(jdbc.sql("SELECT id, code, criterion_text, created_by FROM milestone_criterion WHERE id IN (:ids)")
                         .param("ids", chunk)
                         .query((rs, _) -> {
                             String code = rs.getString("code");
@@ -239,10 +177,7 @@ public class EntityLookupRepository {
                             return new AttentionDetailRow(HistoryEntity.CRITERION, rs.getString("id"), title,
                                     rs.getString("created_by"), null);
                         })
-                        .list()
-                        .stream()
-                        .filter(row -> asked.contains(row.id()))
-                        .forEach(out::add);
+                        .list());
             }
         }
         return out;
@@ -252,17 +187,13 @@ public class EntityLookupRepository {
         if (ids == null || ids.isEmpty()) {
             return List.of();
         }
-        Set<String> asked = new HashSet<>(ids);
         List<TaskSummaryRow> out = new ArrayList<>();
         for (List<String> chunk : InLists.chunks(ids)) {
-            jdbc.sql("SELECT id, state, owner_actor_id, project_id FROM task WHERE id IN (:ids) ORDER BY id")
+            out.addAll(jdbc.sql("SELECT id, state, owner_actor_id, project_id FROM task WHERE id IN (:ids) ORDER BY id")
                     .param("ids", chunk)
                     .query((rs, _) -> new TaskSummaryRow(rs.getString("id"), rs.getString("state"),
                             rs.getString("owner_actor_id"), rs.getString("project_id")))
-                    .list()
-                    .stream()
-                    .filter(row -> asked.contains(row.id()))
-                    .forEach(out::add);
+                    .list());
         }
         out.sort(Comparator.comparing(TaskSummaryRow::id));
         return out;
@@ -281,7 +212,7 @@ public class EntityLookupRepository {
                             rs.getLong("version"), rs.getString("merged_into")))
                     .list());
         }
-        return exactly(ids, fetched);
+        return sortedById(fetched);
     }
 
     /** Exact case-sensitive lookup of specifications by id. */
@@ -297,7 +228,7 @@ public class EntityLookupRepository {
                             rs.getLong("version"), null))
                     .list());
         }
-        return exactly(ids, fetched);
+        return sortedById(fetched);
     }
 
     /** Exact case-sensitive lookup of tasks by id. */
@@ -313,7 +244,7 @@ public class EntityLookupRepository {
                             rs.getLong("version"), null))
                     .list());
         }
-        return exactly(ids, fetched);
+        return sortedById(fetched);
     }
 
     /** Exact case-sensitive lookup of milestone criteria by id. */
@@ -329,13 +260,12 @@ public class EntityLookupRepository {
                             rs.getLong("version"), null))
                     .list());
         }
-        return exactly(ids, fetched);
+        return sortedById(fetched);
     }
 
-    private static List<Found> exactly(Collection<String> ids, List<Found> fetched) {
-        Set<String> asked = new HashSet<>(ids);
-        return fetched.stream().filter(found -> asked.contains(found.id()))
-                .sorted(Comparator.comparing(Found::id)).toList();
+    /** The rows of every chunk in one order of ids (each chunk comes back in its own order). */
+    private static List<Found> sortedById(List<Found> fetched) {
+        fetched.sort(Comparator.comparing(Found::id));
+        return fetched;
     }
-
 }

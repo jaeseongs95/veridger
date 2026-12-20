@@ -98,6 +98,16 @@ class GrantTemplateTablesTest {
         }
 
         @Override
+        public boolean defaultCollationIsInexact() {
+            return false;
+        }
+
+        @Override
+        public List<String> nondeterministicColumns() {
+            return List.of();
+        }
+
+        @Override
         public Set<String> tableNames() {
             return Set.of();
         }
