@@ -36,17 +36,19 @@ import org.springframework.stereotype.Repository;
  *     name: the milestone id becomes required and the code unique per milestone id. The checks count the criteria without a
  *     milestone of their own project, which the copy would refuse, and the criteria whose code is held twice by one milestone
  *     (possible only when the copies of the name had drifted apart), which the new key would refuse.
- * <li>{@code V56__test_case_project_owned.sql} replaces the milestone-bound test plan tables with project-owned test cases and
+ * <li>{@code V56__test_case_catalog_v17.sql} replaces the milestone-bound test plan tables with project-owned test cases and
  *     N:M milestone links ({@code test_case_milestone}). Its pre-checks count orphan test cases, duplicate {@code test_ref}
- *     keys within a project, cross-project milestone references, and unresolvable pre-v17 rows before the rebuild runs.
+ *     keys within a project, cross-project milestone references, aliases that name a case of another project, and unresolvable
+ *     pre-v17 rows before the rebuild runs.
+ * <li>{@code V59__test_case_alias_project_keys.sql} keys the cases of an alias by their project and requires a title and a
+ *     purpose that are more than blanks. The checks count the aliases that name a case of another project and the cases whose
+ *     kind, title or purpose is only blanks, which the new keys and the new check would refuse.
  * </ul>
  *
  * <p>The checks only hold when nothing writes the tables they read between the check and the statements of the file. So before
  * the checks the migrator locks those tables against writes of other transactions ({@link #lockTablesOf}), inside the attempt of the
  * file, and the lock is held until the attempt ends: a service of an earlier release that still runs waits for the attempt, and a
- * row it wrote before the lock is committed before the checks read. A product without a write lock inside a transaction
- * ({@link SqlBuilder#generateWriteLock(SqlBuilder.Database, String)}) is not locked; there the services have to be stopped, as the
- * installer and the host updater do.
+ * row it wrote before the lock is committed before the checks read ({@link SqlBuilder#generateWriteLock(String)}).
  */
 @Repository
 public class MigrationDataCheckRepository {
@@ -70,10 +72,24 @@ public class MigrationDataCheckRepository {
             "V33__milestone_project_keys.sql", List.of("milestone", "milestone_criterion", "milestone_item"),
             "V36__milestone_order_and_criterion_keys.sql", List.of("milestone", "milestone_criterion"),
             "V56__test_case_catalog_v17.sql", List.of("milestone", "project", "test_case", "test_case_state",
-                    "test_case_waiver", "test_plan_head", "test_plan_member", "test_plan_rev", "test_run",
-                    "test_scope_member"));
+                    "test_case_alias", "test_case_waiver", "test_plan_head", "test_plan_member", "test_plan_rev",
+                    "test_run", "test_scope_member"),
+            "V59__test_case_alias_project_keys.sql", List.of("test_case", "test_case_alias"));
+
+    /** An alias whose old or new case is not a case of the alias's own project. */
+    private static final Check ALIAS_OTHER_PROJECT = new Check("test_case_alias.case_other_project", """
+            SELECT COUNT(*) FROM test_case_alias a
+            WHERE NOT EXISTS (SELECT 1 FROM test_case tc WHERE tc.project_id = a.project_id AND tc.id = a.old_case_id)
+               OR NOT EXISTS (SELECT 1 FROM test_case tc WHERE tc.project_id = a.project_id AND tc.id = a.new_case_id)
+            """);
 
     private static final Map<String, List<Check>> CHECKS = Map.of(
+            "V59__test_case_alias_project_keys.sql", List.of(
+                    ALIAS_OTHER_PROJECT,
+                    new Check("test_case.blank_text", """
+                            SELECT COUNT(*) FROM test_case tc
+                            WHERE tc.kind_code SIMILAR TO ' *' OR tc.title SIMILAR TO ' *' OR tc.purpose SIMILAR TO ' *'
+                            """)),
             "V36__milestone_order_and_criterion_keys.sql", List.of(
                     new Check("milestone_criterion.milestone_id_missing", """
                             SELECT COUNT(*) FROM milestone_criterion c
@@ -219,7 +235,8 @@ public class MigrationDataCheckRepository {
                             WHERE NOT EXISTS (
                               SELECT 1 FROM test_case tc WHERE tc.project_id = w.project_id AND tc.id = w.case_id
                             )
-                            """)));
+                            """),
+                    ALIAS_OTHER_PROJECT));
 
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
@@ -231,28 +248,21 @@ public class MigrationDataCheckRepository {
 
     /**
      * Locks the tables that the checks of the schema file of this name read against writes of other transactions, until the
-     * transaction of the caller ends (nothing for most files). Reads of other transactions go on. A product without such a lock is
-     * not locked.
+     * transaction of the caller ends (nothing for most files). Reads of other transactions go on.
      */
     public void lockTablesOf(String fileName) {
-        List<String> tables = TABLES.getOrDefault(fileName, List.of());
-        if (tables.isEmpty()) {
-            return;
-        }
-        if (sqlBuilder.generateWriteLock(tables.getFirst()).isEmpty()) {
-            LOG.warn("{}: this database has no write lock inside a transaction; stop the services before migrate", fileName);
-            return;
-        }
-        tables.forEach(table -> sqlBuilder.generateWriteLock(table).ifPresent(lock -> jdbc.sql(lock).update()));
+        TABLES.getOrDefault(fileName, List.of()).forEach(table -> jdbc.sql(sqlBuilder.generateWriteLock(table)).update());
     }
 
     /** Runs the checks of the schema file of this name (none for most files) and returns the ones that found rows, in order. */
     public List<Conflict> conflictsBefore(String fileName) {
         if ("V56__test_case_catalog_v17.sql".equals(fileName)) {
-            long held = jdbc.sql("SELECT COUNT(*) FROM test_plan_rev WHERE state = 'HELD'").query(Long.class).single();
-            if (held > 0) {
-                LOG.warn("{}: {} HELD/undecided pre-v17 test_plan_rev row(s) will be discarded when V56 drops test_plan_* tables (only published head links are migrated; see docs/compatibility.md)",
-                        fileName, held);
+            // every revision that was never published (held for a decision, or still being staged: ck_tpr_state of V44)
+            long undecided = jdbc.sql("SELECT COUNT(*) FROM test_plan_rev WHERE state IN ('HELD', 'STAGING')")
+                    .query(Long.class).single();
+            if (undecided > 0) {
+                LOG.warn("{}: {} unpublished (HELD or STAGING) pre-v17 test_plan_rev row(s) will be discarded when V56 drops test_plan_* tables (only published head links are migrated; see docs/compatibility.md)",
+                        fileName, undecided);
             }
         }
         List<Conflict> found = new ArrayList<>();

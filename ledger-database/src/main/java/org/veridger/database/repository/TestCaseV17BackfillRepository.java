@@ -13,8 +13,9 @@ import org.veridger.database.time.UtcTime;
 
 /**
  * Owner-DDL Stage 2 migration repository used exclusively by {@code ledger-cli migrate} after {@code V56} to renumber
- * pre-v17 6-digit test case ids ({@code id = prior_id}) to {@code <PROJECT_CODE>-TC-<KIND_CODE>-<NNNN>} without
- * relying on {@code ON UPDATE CASCADE} (portable across all 7 supported DBMSs).
+ * pre-v17 6-digit test case ids ({@code id = prior_id}) to {@code <PROJECT_CODE>-TC-<KIND_CODE>-<NNNN>}: it inserts the new
+ * row, repoints every child row and deletes the old one, so no key of the schema needs {@code ON UPDATE CASCADE}. Every link of
+ * a case is keyed by its project (an alias as well, from {@code V59}), so the rows it repoints are those of one project.
  */
 @Repository
 public class TestCaseV17BackfillRepository {

@@ -14,23 +14,25 @@ import static org.mockito.Mockito.when;
 
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaProperties;
 
-/**
- * which tables {@link MigrationDataCheckRepository#lockTablesOf} locks, in which order, and that a product without a
- * write lock inside a transaction runs no statement (the lock itself on PostgreSQL is).
- */
+/** Which tables {@link MigrationDataCheckRepository#lockTablesOf} locks and in which order, and the checks of each file. */
+@ExtendWith(OutputCaptureExtension.class)
+@Isolated("captures System.out and System.err of the JVM")
 class MigrationDataCheckRepositoryTest {
 
     @Test
@@ -38,7 +40,7 @@ class MigrationDataCheckRepositoryTest {
     void theTablesOfAFileAreLockedInOrder() {
         JdbcClient jdbc = mock(JdbcClient.class, RETURNS_DEEP_STUBS);
         SqlBuilder sqlBuilder = mock(SqlBuilder.class);
-        when(sqlBuilder.generateWriteLock(anyString())).thenAnswer(call -> Optional.of("LOCK " + call.getArgument(0)));
+        when(sqlBuilder.generateWriteLock(anyString())).thenAnswer(call -> "LOCK " + call.getArgument(0));
         MigrationDataCheckRepository repository = new MigrationDataCheckRepository(jdbc, sqlBuilder);
 
         repository.lockTablesOf("V32__unify_milestones.sql");
@@ -53,17 +55,15 @@ class MigrationDataCheckRepositoryTest {
     }
 
     @Test
-    @DisplayName("a file without data checks locks nothing, and a product without a write lock runs no statement")
-    void nothingIsLockedWithoutChecksOrWithoutALock() {
+    @DisplayName("a file without data checks locks nothing")
+    void nothingIsLockedWithoutChecks() {
         JdbcClient jdbc = mock(JdbcClient.class);
         SqlBuilder sqlBuilder = mock(SqlBuilder.class);
-        when(sqlBuilder.generateWriteLock(anyString())).thenReturn(Optional.empty());
         MigrationDataCheckRepository repository = new MigrationDataCheckRepository(jdbc, sqlBuilder);
 
         repository.lockTablesOf("V7__other.sql");
-        repository.lockTablesOf("V32__unify_milestones.sql");
 
-        verify(sqlBuilder).generateWriteLock("milestone_archive");
+        verifyNoInteractions(sqlBuilder);
         verifyNoInteractions(jdbc);
     }
 
@@ -97,12 +97,37 @@ class MigrationDataCheckRepositoryTest {
             checked.add(file.fileName());
             JdbcClient locks = mock(JdbcClient.class, RETURNS_DEEP_STUBS);
             SqlBuilder sqlBuilder = mock(SqlBuilder.class);
-            when(sqlBuilder.generateWriteLock(anyString())).thenAnswer(call -> Optional.of("LOCK " + call.getArgument(0)));
+            when(sqlBuilder.generateWriteLock(anyString())).thenAnswer(call -> "LOCK " + call.getArgument(0));
             new MigrationDataCheckRepository(locks, sqlBuilder).lockTablesOf(file.fileName());
             List<String> locked = statements(locks).stream().map(lock -> lock.substring("LOCK ".length())).toList();
             assertThat(locked).as(file.fileName()).containsAll(read);
         }
         assertThat(checked).containsExactly("V32__unify_milestones.sql", "V33__milestone_project_keys.sql",
-                "V36__milestone_order_and_criterion_keys.sql", "V56__test_case_catalog_v17.sql");
+                "V36__milestone_order_and_criterion_keys.sql", "V56__test_case_catalog_v17.sql",
+                "V59__test_case_alias_project_keys.sql");
+    }
+
+    @Test
+    @DisplayName("before V56 every unpublished plan revision (HELD or STAGING, the two states that are no decision) is counted "
+            + "and named in a warning, and none is when there is none")
+    void theUnpublishedRevisionsThatV56DropsAreCountedAndSaid(CapturedOutput output) {
+        String unpublished = "SELECT COUNT(*) FROM test_plan_rev WHERE state IN ('HELD', 'STAGING')";
+        JdbcClient jdbc = mock(JdbcClient.class);
+        JdbcClient.StatementSpec counted = mock(JdbcClient.StatementSpec.class, RETURNS_DEEP_STUBS);
+        JdbcClient.StatementSpec other = mock(JdbcClient.StatementSpec.class, RETURNS_DEEP_STUBS);
+        when(counted.query(Long.class).single()).thenReturn(3L);
+        when(other.query(Long.class).single()).thenReturn(0L);
+        when(jdbc.sql(anyString())).thenAnswer(call -> unpublished.equals(call.getArgument(0)) ? counted : other);
+        MigrationDataCheckRepository repository = new MigrationDataCheckRepository(jdbc, mock(SqlBuilder.class));
+
+        assertThat(repository.conflictsBefore("V56__test_case_catalog_v17.sql")).isEmpty();
+        assertThat(output.getAll()).contains("3 unpublished (HELD or STAGING) pre-v17 test_plan_rev row(s)");
+        verify(jdbc).sql(unpublished);
+
+        JdbcClient none = mock(JdbcClient.class, RETURNS_DEEP_STUBS);
+        when(none.sql(anyString()).query(Long.class).single()).thenReturn(0L);
+        int before = output.getAll().length();
+        new MigrationDataCheckRepository(none, mock(SqlBuilder.class)).conflictsBefore("V56__test_case_catalog_v17.sql");
+        assertThat(output.getAll().substring(before)).doesNotContain("unpublished");
     }
 }

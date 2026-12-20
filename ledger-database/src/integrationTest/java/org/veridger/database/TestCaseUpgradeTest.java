@@ -331,8 +331,16 @@ class TestCaseUpgradeTest {
                                     + "('w-other-case', 'p1', 'm1', 'PTWO-TC-000001', 'PONE-TP-0001', 'FAIL', 'r', 'REQUESTED', 'claude:a', :ts, 0)")
                                     .param("ts", ts).update(),
                             () -> jdbc.sql("DELETE FROM test_case_waiver WHERE id = 'w-other-case'").update()
+                    }),
+                    // the keys of V56 hold the case id alone: an alias of p1 that names a case of p2 would be carried, and the
+                    // renumbering of p2 would then fail on it
+                    Map.entry("test_case_alias.case_other_project", new Runnable[] {
+                            () -> jdbc.sql("INSERT INTO test_case_alias (project_id, old_case_id, new_case_id, rev_id) "
+                                    + "VALUES ('p1', 'PTWO-TC-000001', 'PONE-TC-000001', 'PONE-TP-0001')").update(),
+                            () -> jdbc.sql("DELETE FROM test_case_alias WHERE rev_id = 'PONE-TP-0001'").update()
                     }));
 
+            int historyRows = jdbc.sql("SELECT COUNT(*) FROM schema_history").query(Integer.class).single();
             for (var scenario : scenarios) {
                 String checkName = scenario.getKey();
                 scenario.getValue()[0].run();
@@ -345,6 +353,8 @@ class TestCaseUpgradeTest {
                             });
                     assertThat(jdbc.sql("SELECT MAX(version) FROM schema_history WHERE outcome = 'SUCCEEDED'")
                             .query(Integer.class).single()).isEqualTo(55);
+                    assertThat(jdbc.sql("SELECT COUNT(*) FROM schema_history").query(Integer.class).single())
+                            .as("a refused file is no attempt: no FAILED row is added").isEqualTo(historyRows);
                     assertThat(jdbc.sql("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = :s AND table_name = 'test_plan_rev'")
                             .param("s", schema.name()).query(Integer.class).single()).isOne();
                 } finally {
@@ -365,6 +375,53 @@ class TestCaseUpgradeTest {
                     });
             assertThat(jdbc.sql("SELECT MAX(version) FROM schema_history WHERE outcome = 'SUCCEEDED'")
                     .query(Integer.class).single()).isEqualTo(55);
+            assertThat(jdbc.sql("SELECT COUNT(*) FROM schema_history").query(Integer.class).single()).isEqualTo(historyRows);
+        }
+    }
+
+    @Test
+    @DisplayName("V59 keys an alias by its project and refuses blank texts: an alias of another project's case or a case whose "
+            + "title is only blanks stops the run before the file, without a history row; after it, the keys refuse both")
+    void v59RefusesCrossProjectAliasesAndBlankTextsBeforeItRuns() {
+        try (UpgradeSchema schema = UpgradeSchema.at(58)) {
+            DataSource owner = schema.dataSource();
+            JdbcClient jdbc = JdbcClient.create(owner);
+            Timestamp ts = Timestamp.from(T0);
+            jdbc.sql("INSERT INTO project (id, code, title, version, created_by) VALUES "
+                    + "('p1', 'PONE', 'One', 1, 'user:owner'), ('p2', 'PTWO', 'Two', 1, 'user:owner')")
+                    .update();
+            String insertCase = "INSERT INTO test_case (id, project_id, kind_code, kind_seq, case_no, title, purpose, "
+                    + "test_ref_key, state, version, created_by, created_at, updated_by, updated_at) VALUES "
+                    + "(:id, :project, 'UNIT', :no, :no, :title, 'purpose', :key, 'ACTIVE', 0, 'claude:a', :ts, 'claude:a', :ts)";
+            for (String[] row : new String[][] {{"PONE-TC-UNIT-0001", "p1", "1"}, {"PONE-TC-UNIT-0002", "p1", "2"},
+                    {"PTWO-TC-UNIT-0001", "p2", "1"}}) {
+                jdbc.sql(insertCase).param("id", row[0]).param("project", row[1]).param("no", Integer.parseInt(row[2]))
+                        .param("title", "Title " + row[0]).param("key", "key:" + row[0]).param("ts", ts).update();
+            }
+            Path all = shippedFilesUpTo(Integer.MAX_VALUE);
+            int historyRows = jdbc.sql("SELECT COUNT(*) FROM schema_history").query(Integer.class).single();
+
+            jdbc.sql("INSERT INTO test_case_alias (project_id, old_case_id, new_case_id, recorded_by, recorded_at) "
+                    + "VALUES ('p1', 'PTWO-TC-UNIT-0001', 'PONE-TC-UNIT-0001', 'claude:a', :ts)").param("ts", ts).update();
+            jdbc.sql("UPDATE test_case SET title = '   ' WHERE id = 'PONE-TC-UNIT-0002'").update();
+            assertThatThrownBy(() -> migrator(owner, all).migrate())
+                    .isInstanceOfSatisfying(org.veridger.domain.error.InfrastructureException.class, e -> {
+                        assertThat(e.code()).isEqualTo(org.veridger.domain.error.InfrastructureCode.SCHEMA_DATA_CONFLICT);
+                        assertThat(e.args()).anyMatch(arg -> arg.contains("test_case_alias.case_other_project=1"))
+                                .anyMatch(arg -> arg.contains("test_case.blank_text=1"));
+                    });
+            assertThat(jdbc.sql("SELECT COUNT(*) FROM schema_history").query(Integer.class).single()).isEqualTo(historyRows);
+
+            jdbc.sql("DELETE FROM test_case_alias").update();
+            jdbc.sql("UPDATE test_case SET title = 'Title' WHERE id = 'PONE-TC-UNIT-0002'").update();
+            assertThat(migrator(owner, all).migrate()).contains(59);
+            assertThatThrownBy(() -> jdbc.sql("INSERT INTO test_case_alias (project_id, old_case_id, new_case_id, recorded_by, "
+                    + "recorded_at) VALUES ('p1', 'PTWO-TC-UNIT-0001', 'PONE-TC-UNIT-0001', 'claude:a', :ts)")
+                    .param("ts", ts).update()).isInstanceOf(DataIntegrityViolationException.class);
+            assertThatThrownBy(() -> jdbc.sql("UPDATE test_case SET purpose = '  ' WHERE id = 'PONE-TC-UNIT-0001'").update())
+                    .isInstanceOf(DataIntegrityViolationException.class);
+            jdbc.sql("INSERT INTO test_case_alias (project_id, old_case_id, new_case_id, recorded_by, recorded_at) "
+                    + "VALUES ('p1', 'PONE-TC-UNIT-0002', 'PONE-TC-UNIT-0001', 'claude:a', :ts)").param("ts", ts).update();
         }
     }
 }
