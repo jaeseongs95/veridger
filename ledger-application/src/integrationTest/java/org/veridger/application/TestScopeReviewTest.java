@@ -543,4 +543,59 @@ class TestScopeReviewTest {
         TestScopeResult afterVerify = scope(s, add(s, task, "EXCLUDE", "KEY", "c::two"));
         assertThat(afterVerify.members()).isEqualTo(1);
     }
+
+    @Test
+    @DisplayName("A returned task moved to CANCELLED keeps its scope protected, so cancelling, narrowing and reopening cannot drop a case that was not run again after the return")
+    void aCancelledTaskCannotNarrowItsScopeOnTheWayBackToWork(Scenario s) {
+        enable(s);
+        gate(s);
+        sync(s, List.of(tc("r::one"), tc("r::two")));
+        String task = taskIn(s);
+        scope(s, add(s, task, null, "PREFIX", "r::"));
+        pass(s, "r::one", "r::two");
+
+        TransitionService transitions = s.bean(TransitionService.class);
+        TransitionResult completed = transitions.transition(Scenario.AUTHOR,
+                new TransitionCommand(Scenario.uuid(), "task", task, s.task(task).version(), "COMPLETED",
+                        Scenario.REASON, Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR), null,
+                        null));
+        s.ctx().clock().set(s.ctx().clock().instant().plusSeconds(60));
+        TransitionResult returned = s.bean(ReviewService.class).review(Scenario.REVIEWER,
+                new TransitionCommand(Scenario.uuid(), "task", task, completed.version(), "ACTIVE", Scenario.REASON,
+                        Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.REVIEWER), null, null));
+        s.ctx().clock().set(s.ctx().clock().instant().plusSeconds(60));
+        TransitionResult cancelled = transitions.transition(Scenario.AUTHOR,
+                new TransitionCommand(Scenario.uuid(), "task", task, returned.version(), "CANCELLED", Scenario.REASON,
+                        Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR), null, null));
+        assertThat(cancelled.to()).isEqualTo("CANCELLED");
+
+        var excluded = Expect.failure(() -> scope(s, add(s, task, "EXCLUDE", "KEY", "r::two")),
+                ValidationCode.VALIDATION_FAILED);
+        assertThat(Expect.firstIssue(excluded).reason()).isEqualTo(ValidationReason.TEST_SCOPE_REDUCED);
+        assertThat(view(s, "scope", task).gaps()).extracting(TestReadService.GapRow::testRef)
+                .containsExactlyInAnyOrder("r::one", "r::two");
+    }
+
+    @Test
+    @DisplayName("An issue set to NOT_AN_ISSUE or MERGED keeps its scope protected, because the author can reopen it")
+    void anIssueClosedByItsAuthorKeepsItsScopeProtected(Scenario s) {
+        enable(s);
+        gate(s);
+        sync(s, List.of(tc("n::one"), tc("n::two")));
+        String issue = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "issue", null,
+                0L, Fields.of(s.issueFields("scoped issue")), Scenario.REASON, MILESTONE)).id();
+        scope(s, new BatchOpInput.TestScope(s.projectId(), "issue", issue, "add", null, null, null, "PREFIX", "n::",
+                null, Scenario.REASON));
+        pass(s, "n::one");
+
+        TransitionResult closed = s.bean(TransitionService.class).transition(Scenario.AUTHOR,
+                new TransitionCommand(Scenario.uuid(), "issue", issue, s.issue(issue).version(), "NOT_AN_ISSUE",
+                        Scenario.REASON, Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR), null,
+                        null));
+        assertThat(closed.to()).isEqualTo("NOT_AN_ISSUE");
+
+        var excluded = Expect.failure(() -> scope(s, new BatchOpInput.TestScope(s.projectId(), "issue", issue, "add",
+                null, null, "EXCLUDE", "KEY", "n::two", null, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
+        assertThat(Expect.firstIssue(excluded).reason()).isEqualTo(ValidationReason.TEST_SCOPE_REDUCED);
+    }
 }

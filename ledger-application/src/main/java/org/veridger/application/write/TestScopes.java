@@ -6,12 +6,14 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Component;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.database.repository.EntityLookupRepository;
@@ -33,18 +35,22 @@ import org.veridger.domain.rule.TestStanding;
 class TestScopes {
 
     /**
-     * Non-final issue states whose test scope is protected against author/CI narrowing. Includes {@code RESOLVED}
-     * because an unverified completion may still be returned by a reviewer.
+     * Issue states whose test scope is protected against author/CI narrowing: every state but {@code VERIFIED}. An
+     * unverified {@code RESOLVED} may still be returned by a reviewer, and the author can move {@code NOT_AN_ISSUE},
+     * {@code MERGED} or {@code DISPUTED} back to {@code OPEN}, so a scope narrowed in one of those states would reach
+     * the completion gate smaller than it was.
      */
-    private static final Set<String> OPEN_ISSUE = Set.of(IssueStatus.OPEN.name(), IssueStatus.DISPUTED.name(),
-            IssueStatus.RESOLVED.name());
+    private static final Set<String> OPEN_ISSUE = names(EnumSet.complementOf(EnumSet.of(IssueStatus.VERIFIED)));
 
     /**
-     * Non-final task states whose test scope is protected against author/CI narrowing. Includes {@code COMPLETED}
-     * because an unverified completion may still be returned by a reviewer.
+     * Task states whose test scope is protected against author/CI narrowing: every state but {@code VERIFIED}, for the
+     * same reason as {@link #OPEN_ISSUE} ({@code CANCELLED} can be moved back to work).
      */
-    private static final Set<String> OPEN_TASK = Set.of(TaskState.UNKNOWN.name(), TaskState.PLANNED.name(),
-            TaskState.ACTIVE.name(), TaskState.BLOCKED.name(), TaskState.COMPLETED.name());
+    private static final Set<String> OPEN_TASK = names(EnumSet.complementOf(EnumSet.of(TaskState.VERIFIED)));
+
+    private static Set<String> names(Set<? extends Enum<?>> states) {
+        return states.stream().map(Enum::name).collect(Collectors.toUnmodifiableSet());
+    }
 
     /** Summary of protected work that would lose unmet cases or become empty under a candidate mutation. */
     record ScopeReduction(int unmetLost, int beforeSize, int afterSize, List<String> owners) {
