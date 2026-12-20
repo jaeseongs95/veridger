@@ -25,7 +25,7 @@ from veridger_sdk import LEDGER_ID_PATTERN, check_identifier, is_controlling
 
 FORMAT_VERSION = 2
 DEFAULT_TOOL_NAME = "veridger-pytest-plugin"
-DEFAULT_TOOL_VERSION = "17.0.2"
+DEFAULT_TOOL_VERSION = "18.0.0"
 DEFAULT_FRAMEWORK = "pytest"
 
 MAX_KEY_BYTES = 512

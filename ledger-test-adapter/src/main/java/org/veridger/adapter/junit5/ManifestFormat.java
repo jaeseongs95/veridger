@@ -24,7 +24,7 @@ public final class ManifestFormat {
     public static final int FORMAT_VERSION = 2;
 
     /** Default tool version reported in the header line when none is configured. */
-    public static final String DEFAULT_TOOL_VERSION = "17.0.2";
+    public static final String DEFAULT_TOOL_VERSION = "18.0.0";
 
     /** Maximum UTF-8 bytes allowed for a normalized test reference. */
     public static final int MAX_KEY_BYTES = 512;

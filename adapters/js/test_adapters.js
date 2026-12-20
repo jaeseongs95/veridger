@@ -42,7 +42,7 @@ function readNdjson(filePath) {
 try {
   test('manifest normalizes NFC, enforces 512 bytes, rejects control/bidi chars and pre-v17/v17 ledger IDs', () => {
     assert.strictEqual(manifest.FORMAT_VERSION, 2);
-    assert.strictEqual(manifest.DEFAULT_TOOL_VERSION, '17.0.2');
+    assert.strictEqual(manifest.DEFAULT_TOOL_VERSION, '18.0.0');
     assert.strictEqual(manifest.normalizeTestRef('  cafe\u0301 totals  '), 'caf\u00e9 totals');
     assert.strictEqual(manifest.normalizeTestRef('a'.repeat(512)).length, 512);
     assert.throws(() => manifest.normalizeTestRef('a'.repeat(513)));
@@ -458,7 +458,7 @@ try {
   });
 
   test('veridgerCase SDK attaches normalized v17 QA metadata, wraps frozen functions, and rejects ledger IDs in testRef', () => {
-    assert.strictEqual(sdk.SDK_VERSION, '17.0.2');
+    assert.strictEqual(sdk.SDK_VERSION, '18.0.0');
     const fn = sdk.veridgerCase(
       {
         kind: 'SEC',
