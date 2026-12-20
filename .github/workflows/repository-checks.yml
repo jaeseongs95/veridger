@@ -98,6 +98,9 @@ jobs:
           # Only runs on main save the Gradle dependency cache, which every branch and pull request restores.
           # Pull requests and manual workflow_dispatch runs on other branches only read it.
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          # The configuration cache holds the configured build, so a run whose build files match a saved entry skips the
+          # configuration and the build of build-logic; the action saves it only encrypted, with this key.
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
       - name: Provision test PostgreSQL roles and database
         env:
@@ -152,16 +155,24 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      # The modules are checked in four groups at once, each on a runner of its own with its own test database: the core
-      # modules and the server, the command line, the client hook, and the admin web with the packaged system test. The client
-      # hook has a runner of its own here: its process tests run after every other test of the build (the real time limit of a
-      # hook call), so beside the command line they would wait for all of its tests.
+      # The modules are checked in five groups at once, each on a runner of its own with its own test database: the core
+      # modules and the server, the command line without its process tests, the process tests of the command line, the client
+      # hook, and the admin web with the packaged system test. The process tests of the command line (the installers and
+      # updaters run by the real cmd.exe and PowerShell) are the longest suite on Windows, so they have a runner of their own,
+      # with four test JVMs: their time is spent waiting for child processes. The client hook has a runner of its own too: its
+      # process tests run after every other test of the build (the real time limit of a hook call), so beside the command line
+      # they would wait for all of its tests. A group with tasks runs those tasks instead of the check of its modules.
       matrix:
         include:
           - group: core
             modules: "ledger-domain ledger-attestation ledger-files ledger-web ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-database ledger-application ledger-mcp-server ledger-migrate-1x ledger-test-platform"
           - group: cli
             modules: "ledger-cli"
+            tasks: ":ledger-cli:check -x :ledger-cli:processTest"
+          - group: cli-process
+            modules: "ledger-cli"
+            tasks: ":ledger-cli:processTest"
+            forks: "4"
           - group: hook
             modules: "ledger-client-hook"
           - group: web
@@ -198,6 +209,9 @@ jobs:
           # Only runs on main save the Gradle dependency cache, which every branch and pull request restores.
           # Pull requests and manual workflow_dispatch runs on other branches only read it.
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          # The configuration cache holds the configured build, so a run whose build files match a saved entry skips the
+          # configuration and the build of build-logic; the action saves it only encrypted, with this key.
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
       - name: Disable Windows Defender real-time scanning for CI runner
         shell: pwsh
@@ -307,6 +321,7 @@ jobs:
         env:
           GROUP: ${{ matrix.group }}
           MODULES: ${{ matrix.modules }}
+          TASKS: ${{ matrix.tasks }}
           FORKS: ${{ matrix.forks || '2' }}
         run: |
           $testTmp = "$env:RUNNER_TEMP\ledger-tmp"
@@ -319,7 +334,11 @@ jobs:
           $tasks = @()
           # Spotless runs once, in the core group
           if ($env:GROUP -eq 'core') { $tasks += 'spotlessCheck' }
-          foreach ($module in ($env:MODULES -split ' ')) { $tasks += ":${module}:check" }
+          if ($env:TASKS) {
+            $tasks += ($env:TASKS -split ' ')
+          } else {
+            foreach ($module in ($env:MODULES -split ' ')) { $tasks += ":${module}:check" }
+          }
           Get-CimInstance Win32_OperatingSystem | ForEach-Object {
             Write-Host ("Before the checks: RAM free={0:N2}GB/{1:N2}GB VirtualFree={2:N2}GB" -f ($_.FreePhysicalMemory / 1MB), ($_.TotalVisibleMemorySize / 1MB), ($_.FreeVirtualMemory / 1MB))
           }
