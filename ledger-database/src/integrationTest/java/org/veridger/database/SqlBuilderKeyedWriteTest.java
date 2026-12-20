@@ -166,8 +166,8 @@ class SqlBuilderKeyedWriteTest {
         TestMilestonePin pin = ctx.bean(TestMilestonePin.class);
         TestRunRepository runs = ctx.bean(TestRunRepository.class);
 
-        TestRunRepository.Summary seen = whileHeld(() -> assertThat(pin.pin(project, milestone)).isTrue(), true, () -> {
-            assertThat(pin.pin(project, milestone)).isTrue();
+        TestRunRepository.Summary seen = whileHeld(() -> pin.pin(project, milestone), true, () -> {
+            pin.pin(project, milestone);
             return runs.summary(project, milestone).orElseThrow();
         });
 

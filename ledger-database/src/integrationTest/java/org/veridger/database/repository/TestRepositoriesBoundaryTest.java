@@ -120,8 +120,15 @@ class TestRepositoriesBoundaryTest {
         TestRunRepository.Summary staleSummary = new TestRunRepository.Summary(pid, msId, 0, 0, 0, 0, 0,
                 currentSummary.publishSeq(), currentSummary.version() + 99);
         assertThatThrownBy(() -> ctx.tx(() -> runs.nextPublishSeq(staleSummary))).isInstanceOf(IllegalStateException.class);
-        assertThat(ctx.tx(() -> milestonePin.pin(pid, msId))).isTrue();
-        assertThat(ctx.tx(() -> milestonePin.pin(pid, "no-such-ms"))).isFalse();
+        ctx.tx(() -> {
+            milestonePin.pin(pid, msId);
+            return null;
+        });
+        assertThatThrownBy(() -> ctx.tx(() -> {
+            milestonePin.pin(pid, "no-such-ms");
+            return null;
+        })).isInstanceOfSatisfying(org.veridger.domain.error.LookupException.class,
+                e -> assertThat(e.args()).containsExactly("milestone", "no-such-ms"));
 
         // TestRunRepository uncovered methods & branches + static SQL flakyInWindow:
         String runLocal = code + "-TR-0001";

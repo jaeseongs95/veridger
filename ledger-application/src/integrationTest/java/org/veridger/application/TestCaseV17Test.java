@@ -3,6 +3,7 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.sql.Timestamp;
 import java.sql.Types;
@@ -47,6 +48,8 @@ import org.veridger.application.write.WriteResult.TestResultsResult;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.domain.error.ConflictCode;
+import org.veridger.domain.error.LookupCode;
+import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
@@ -1128,9 +1131,12 @@ class TestCaseV17Test {
         // TestMilestonePin self-heals when an existing milestone lacks a test_ms_summary row
         s.ctx().jdbc().sql("DELETE FROM test_ms_summary WHERE project_id = ? AND milestone_id = ?")
                 .param(s.projectId()).param(ms1Id).update();
-        assertThat(s.bean(org.veridger.database.repository.TestMilestonePin.class).pin(s.projectId(), ms1Id)).isTrue();
-        assertThat(s.bean(org.veridger.database.repository.TestMilestonePin.class).pin(s.projectId(), "no-such-ms"))
-                .isFalse();
+        s.bean(org.veridger.database.repository.TestMilestonePin.class).pin(s.projectId(), ms1Id);
+        assertThat(s.count("SELECT COUNT(*) FROM test_ms_summary WHERE project_id = ? AND milestone_id = ?",
+                s.projectId(), ms1Id)).isEqualTo(1);
+        assertThatThrownBy(() -> s.bean(org.veridger.database.repository.TestMilestonePin.class)
+                .pin(s.projectId(), "no-such-ms")).isInstanceOfSatisfying(LookupException.class,
+                        e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
     }
 
     @Test

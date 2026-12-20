@@ -30,6 +30,8 @@ import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
+import org.veridger.domain.error.LookupCode;
+import org.veridger.domain.error.LookupException;
 import org.veridger.domain.model.Criterion;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.Spec;
@@ -198,14 +200,14 @@ class BatchLockPlannerEdgeTest {
                 new BatchOpInput.Link("test_case_milestone", " ", " ", Scenario.REASON, false),
                 new BatchOpInput.Link("test_case_milestone", s.code() + "-TC-UNIT-0001", "M1", Scenario.REASON, false),
                 new BatchOpInput.TestCaseSave(s.projectId(), null, null, "UNIT", "Title", "Purpose", null, null, null,
-                        null, null, null, null, null, null, List.of("M1"), List.of("1.0"), Scenario.REASON),
+                        null, null, null, null, null, null, List.of("  "), List.of("1.0"), Scenario.REASON),
                 new BatchOpInput.TestCaseSave(s.projectId(), s.code() + "-TC-UNIT-0001", 1L, null, "Title", null, null,
                         null, null, null, null, null, null, null, null, null, null, Scenario.REASON),
                 new BatchOpInput.TestScope(s.projectId(), "task", task.id(), "add", null, "M1", "include", "glob", "*",
                         null, Scenario.REASON),
                 new BatchOpInput.TestScope(s.projectId(), "task", task.id(), "remove", null, null, null, null, null, 1,
                         Scenario.REASON),
-                new BatchOpInput.TestWaiver(s.projectId(), "request", "M1", null, null, "k", "FLAKY", null, null,
+                new BatchOpInput.TestWaiver(s.projectId(), "request", "   ", null, null, "k", "FLAKY", null, null,
                         Scenario.REASON),
                 new BatchOpInput.TestWaiver(s.projectId(), "request", null, "M1", null, "k", "FLAKY", null, null,
                         Scenario.REASON));
@@ -224,6 +226,20 @@ class BatchLockPlannerEdgeTest {
         assertThat(buffer.isAuthorized(new Target(project, Scope.SPEC_UPDATE))).isTrue();
         assertThat(buffer.isAuthorized(new Target(project, Scope.DELIVERABLE_ADD))).isTrue();
         assertThat(buffer.isAuthorized(new Target(project, Scope.DELIVERABLE_EDIT))).isTrue();
+    }
+
+    @Test
+    @DisplayName("Planner ends the batch as NOT_FOUND, before any op writes, when an op names a milestone id that the project does not have: a test summary that cannot be pinned is no pin")
+    void plannerRefusesAMilestoneIdThatDoesNotExist(Scenario s) {
+        BatchLockPlanner planner = s.bean(BatchLockPlanner.class);
+        List<BatchOpInput> ops = List.of(new BatchOpInput.TestWaiver(s.projectId(), "request", "no-such-ms", null,
+                null, "k", "FLAKY", null, null, Scenario.REASON));
+
+        assertThatThrownBy(() -> s.ctx().tx(() -> planner.acquireLocks(AuthorId.of(Scenario.AUTHOR), ops)))
+                .isInstanceOfSatisfying(LookupException.class, e -> {
+                    assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND);
+                    assertThat(e.args()).containsExactly("milestone", "no-such-ms");
+                });
     }
 
     @Test
@@ -250,8 +266,6 @@ class BatchLockPlannerEdgeTest {
                 null, null, null, null, "t9::c1", "junit", null, null, null, List.of(m2), null, Scenario.REASON));
 
         TestMilestonePin spyPin = org.mockito.Mockito.mock(TestMilestonePin.class);
-        org.mockito.Mockito.when(spyPin.pin(org.mockito.ArgumentMatchers.anyString(),
-                org.mockito.ArgumentMatchers.anyString())).thenReturn(true);
         BatchLockPlanner planner = new BatchLockPlanner(s.bean(Rows.class), s.bean(ProjectRepository.class),
                 s.bean(CorrectOperation.class), s.bean(WriteGate.class), s.bean(CommonCodeRepository.class),
                 s.bean(EntityLookupRepository.class), s.bean(TestCaseRepository.class),
@@ -494,9 +508,9 @@ class BatchLockPlannerEdgeTest {
         TestMilestonePin realPin = s.bean(TestMilestonePin.class);
         TestMilestonePin recordingPin = new TestMilestonePin(s.ctx().jdbc(), s.bean(SqlBuilder.class)) {
             @Override
-            public boolean pin(String projectId, String milestoneId) {
+            public void pin(String projectId, String milestoneId) {
                 pinnedOrder.add(projectId + ":" + milestoneId);
-                return realPin.pin(projectId, milestoneId);
+                realPin.pin(projectId, milestoneId);
             }
         };
         BatchLockPlanner planner = new BatchLockPlanner(s.bean(Rows.class), s.bean(ProjectRepository.class),

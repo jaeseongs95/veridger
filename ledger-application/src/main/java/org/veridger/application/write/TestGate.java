@@ -97,8 +97,8 @@ public class TestGate {
             return Status.NOT_REQUIRED;
         }
         String milestone = selectors.getFirst().milestoneId();
-        if (pin && !milestonePin.pin(project.value(), milestone)) {
-            throw new IllegalStateException("missing milestone summary row for " + project.value() + "/" + milestone);
+        if (pin) {
+            milestonePin.pin(project.value(), milestone);
         }
         Set<String> members = scopes.members(owner);
         if (members.isEmpty()) {

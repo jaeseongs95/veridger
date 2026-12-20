@@ -239,8 +239,8 @@ class BatchLockPlanner {
                 }
             }
         }
-        // a milestone that does not exist is not pinned (pin answers false): the op that names it refuses it as not found
-        // before it writes, and a milestone that an op of this batch creates is held by the insert of its own summary row
+        // a milestone that does not exist ends the batch as not found before any op writes (a milestone that an op of this
+        // batch creates is named by no pin key: its id is allocated by that op, which inserts its own summary row)
         for (MilestonePinKey key : keys) {
             milestonePin.pin(key.projectId(), key.milestoneId());
         }

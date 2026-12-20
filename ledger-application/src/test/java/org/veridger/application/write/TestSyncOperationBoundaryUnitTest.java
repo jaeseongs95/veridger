@@ -210,7 +210,6 @@ class TestSyncOperationBoundaryUnitTest {
         when(caseRepo.updateCase(any(), eq(0L))).thenReturn(true);
         when(runs.ensureSummary("p1", "ms1"))
                 .thenReturn(new TestRunRepository.Summary("p1", "ms1", 0, 0, 0, 0, 0, 1L, 0L));
-        when(milestonePin.pin("p1", "ms1")).thenReturn(true);
         when(caseRepo.milestonesByCases(eq("p1"), any())).thenReturn(Map.of());
         when(caseRepo.milestoneLinks("p1", "ms1")).thenReturn(Map.of());
         when(caseRepo.enabledCasesOfMilestone("p1", "ms1")).thenReturn(List.of());

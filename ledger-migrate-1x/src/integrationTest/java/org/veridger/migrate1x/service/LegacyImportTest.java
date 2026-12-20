@@ -267,6 +267,10 @@ class LegacyImportTest {
                     .containsExactly("OLD-C-1=old", "OLD-C-R10=1.0.10", "OLD-C-R9=1.0.9");
             assertThat(rig.count("SELECT COUNT(*) FROM milestone_criterion c WHERE NOT EXISTS (SELECT 1 FROM milestone m "
                     + "WHERE m.project_id = c.project_id AND m.id = c.milestone_id)")).isZero();
+            // every imported milestone owns its test summary from the start, as a milestone made in the product does
+            assertThat(rig.count("SELECT COUNT(*) FROM milestone m WHERE m.project_id = 'old' AND NOT EXISTS (SELECT 1 "
+                    + "FROM test_ms_summary s WHERE s.project_id = m.project_id AND s.milestone_id = m.id)")).isZero();
+            assertThat(rig.count("SELECT COUNT(*) FROM test_ms_summary WHERE project_id = 'old'")).isEqualTo(4);
         });
     }
 

@@ -53,6 +53,7 @@ import org.veridger.database.repository.TestWaiverRepository;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
+import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
@@ -787,19 +788,19 @@ class TestOperationsBoundaryTest {
         when(gateScopes.selectors(gateOwner)).thenReturn(List.of(new TestScopeRepository.Selector("P1", "ISSUE",
                 "ACME-I-0001", 1, "M1", TestSelectorMode.INCLUDE, TestPatternKind.PREFIX, "pkg.", AUTHOR.value(), NOW)));
         when(gateScopes.members(gateOwner)).thenReturn(Set.of());
-        when(gatePin.pin("P1", "M1")).thenReturn(true);
         assertThatThrownBy(() -> testGate.waiverOf(HistoryEntity.ISSUE, "ACME-I-0001", ProjectId.of("P1"),
                 IssueStatus.RESOLVED, null))
                 .isInstanceOfSatisfying(TransitionException.class,
                         e -> assertThat(e.code()).isEqualTo(TransitionCode.TESTS_INCOMPLETE));
         verify(gatePin).pin("P1", "M1");
 
-        // Missing milestone summary row (pin returns false) fails loudly instead of silently skipping Tier 9 lock.
-        when(gatePin.pin("P1", "M1")).thenReturn(false);
+        // A milestone that is gone (the pin finds nothing to lock) fails loudly instead of silently skipping Tier 9 lock.
+        LookupException gone = new LookupException(LookupCode.NOT_FOUND, List.of("milestone", "M1"));
+        org.mockito.Mockito.doThrow(gone).when(gatePin).pin("P1", "M1");
         assertThatThrownBy(() -> testGate.waiverOf(HistoryEntity.ISSUE, "ACME-I-0001", ProjectId.of("P1"),
                 IssueStatus.RESOLVED, null))
-                .isInstanceOf(IllegalStateException.class);
-        when(gatePin.pin("P1", "M1")).thenReturn(true);
+                .isSameAs(gone);
+        org.mockito.Mockito.doNothing().when(gatePin).pin("P1", "M1");
 
         assertThat(testGate.status(HistoryEntity.ISSUE, "ACME-I-0001", ProjectId.of("P1")).blocks()).isTrue();
 
