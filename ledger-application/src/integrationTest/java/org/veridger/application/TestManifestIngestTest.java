@@ -109,6 +109,7 @@ class TestManifestIngestTest {
         List<String> lines = new java.util.ArrayList<>(IntStream.rangeClosed(1, 250).mapToObj(i -> testCase("acme::c" + i))
                 .toList());
         lines.add(testCase("acme::new"));
+        lines.add(testCase("acme::off").replace("\"framework\":\"junit\"}", "\"framework\":\"junit\",\"disabled\":true}"));
         byte[] bytes = manifest(lines);
 
         TestSyncResult begun = stage(s, author, bytes);
@@ -126,26 +127,34 @@ class TestManifestIngestTest {
         send(s, author, ingestId, 1, Arrays.copyOfRange(bytes, 100, bytes.length));
 
         TestSyncResult synced = sync(s, author, ingestId, List.of(new RenameInput("acme::old", "acme::new")));
-        assertThat(synced.totalCases()).isEqualTo(251);
-        assertThat(synced.newCases()).isEqualTo(251);
-        assertThat(synced.linked()).isEqualTo(251);
+        assertThat(synced.totalCases()).isEqualTo(252);
+        assertThat(synced.newCases()).isEqualTo(252);
+        assertThat(synced.linked()).isEqualTo(252);
         assertThat(synced.unlinked()).isEqualTo(1);
         assertThat(synced.renamed()).isEqualTo(1);
+        assertThat(synced.disabled()).as("the one case declared disabled is linked disabled").isEqualTo(1);
         assertThat(synced.milestoneIds()).hasSize(1);
         assertThat(synced.historyId()).isNotNull();
         assertThat(synced.upload().ingestId()).isEqualTo(ingestId);
         assertThat(synced.upload().state()).isEqualTo("PARSED");
         assertThat(column(s, "state", ingestId)).isEqualTo("PARSED");
+        long summaryVersion = s.count("SELECT version FROM test_ms_summary WHERE project_id = ?", s.projectId());
 
         TestSyncResult again = sync(s, author, ingestId, List.of(new RenameInput("acme::old", "acme::new")));
-        assertThat(again.totalCases()).isEqualTo(251);
+        assertThat(again.totalCases()).isEqualTo(252);
         assertThat(again.newCases()).isZero();
+        assertThat(again.updatedCases()).isZero();
         assertThat(again.linked()).isZero();
         assertThat(again.unlinked()).isZero();
+        assertThat(again.renamed()).as("the rename was recorded by the first sync").isZero();
+        assertThat(again.disabled()).as("nothing was disabled by the repeated sync").isZero();
+        assertThat(again.historyId()).as("a sync that changes nothing writes no history").isNull();
         assertThat(again.upload().state()).isEqualTo("PARSED");
-        assertThat(s.count("SELECT COUNT(*) FROM test_case WHERE project_id = ?", s.projectId())).isEqualTo(252);
+        assertThat(s.count("SELECT version FROM test_ms_summary WHERE project_id = ?", s.projectId()))
+                .as("the summary of the milestone is not touched").isEqualTo(summaryVersion);
+        assertThat(s.count("SELECT COUNT(*) FROM test_case WHERE project_id = ?", s.projectId())).isEqualTo(253);
         assertThat(s.count("SELECT COUNT(*) FROM test_case_milestone WHERE project_id = ?", s.projectId()))
-                .isEqualTo(251);
+                .isEqualTo(252);
     }
 
     @Test

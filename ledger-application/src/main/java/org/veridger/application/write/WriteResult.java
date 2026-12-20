@@ -80,7 +80,8 @@ public sealed interface WriteResult {
     /**
      * A sync of automated test cases into a project's catalog (and optionally linked to one or more active milestones).
      * When the manifest comes as a file, staging answers zero counts and the file STAGED; reading it answers the sync
-     * counts and the file PARSED.
+     * counts and the file PARSED. Every count but {@code totalCases} counts a change that this sync made ({@code disabled}:
+     * the links of the target milestones that it made disabled), so a repeated sync of the same manifest answers zeros.
      */
     record TestSyncResult(WriteStatus status, String projectId, List<String> milestoneIds, int totalCases, int newCases,
             int updatedCases, int linked, int unlinked, int renamed, int disabled, Long historyId, String author,

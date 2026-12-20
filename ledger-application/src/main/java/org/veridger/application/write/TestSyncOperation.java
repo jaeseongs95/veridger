@@ -342,7 +342,6 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         int renamedCount = recordRenames(ctx, project, renames, catalog, now);
 
         // Sync target milestones and refresh scopes/standings across all affected active milestones.
-        int disabledCount = (int) cases.stream().filter(ManifestCase::disabled).count();
         Map<String, ManifestCase> syncedByCaseId = new LinkedHashMap<>(cases.size());
         for (ManifestCase m : cases) {
             syncedByCaseId.put(catalog.get(m.testRef().hash()).id(), m);
@@ -351,6 +350,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         for (MilestoneSyncPlan plan : plans) {
             applyPlan(sync, plan, syncedByCaseId, tally);
         }
+        int disabledCount = tally.disabled;
 
         List<String> msIds = targets.stream().map(TestMilestones.Milestone::id).toList();
         boolean anyChanged = !diff.unseen().isEmpty() || updatedCases > 0 || tally.linked > 0 || tally.unlinked > 0
@@ -393,6 +393,8 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         private int linked;
         private int unlinked;
         private int mutations;
+        /** The links of the target milestones that this sync made disabled: new disabled links and enabled ones disabled. */
+        private int disabled;
     }
 
     /** Validates every kind code against active TEST_CASE_KIND catalog before allocating counters. */
@@ -688,6 +690,9 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
                 toInsert.add(new TestCaseRepository.MilestoneLink(project, cid, milestoneId, disabled,
                         plan.summary().publishSeq(), author, now));
                 tally.linked++;
+                if (disabled) {
+                    tally.disabled++;
+                }
                 changed = true;
             } else if (prev.disabled() != disabled) {
                 long nextLinkedSeq = !disabled ? plan.summary().publishSeq() : prev.linkedSeq();
@@ -695,6 +700,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
                 tally.mutations++;
                 changed = true;
                 if (disabled) {
+                    tally.disabled++;
                     waivers.expireStandingOfCase(project, milestoneId, cid, author, now, "disabled in manifest");
                 }
             }
