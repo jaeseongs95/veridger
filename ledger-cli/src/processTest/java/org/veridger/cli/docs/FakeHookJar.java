@@ -3,17 +3,9 @@
 package org.veridger.cli.docs;
 
 import java.io.IOException;
-import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
-import java.util.jar.Attributes;
-import java.util.jar.JarEntry;
-import java.util.jar.JarOutputStream;
-import java.util.jar.Manifest;
-import javax.tools.JavaCompiler;
-import javax.tools.ToolProvider;
 
 /**
  * A jar that plays {@code ledger-client-hook.jar} for the hook installers: real Java runs it, so the command that an installer
@@ -64,33 +56,13 @@ final class FakeHookJar {
     private FakeHookJar() {
     }
 
-    /** Writes {@code ledger-client-hook.jar} and a {@code ledger-hook-resident.jar} of one byte into the directory. */
+    /**
+     * Writes {@code ledger-client-hook.jar} and a {@code ledger-hook-resident.jar} of one byte into the directory; the fake hook
+     * is compiled once for all the tests ({@link RunnableJars}).
+     */
     static void build(Path directory) throws IOException {
         Files.createDirectories(directory);
-        Path work = Files.createTempDirectory(directory, "fake-hook-build");
-        Path source = work.resolve("FakeHook.java");
-        Files.writeString(source, SOURCE, StandardCharsets.UTF_8);
-        JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
-        if (compiler == null) {
-            throw new IllegalStateException("the tests run on a JDK that has a compiler");
-        }
-        int result = compiler.run(null, null, null, "-d", work.toString(), source.toString());
-        if (result != 0) {
-            throw new IllegalStateException("the fake hook did not compile");
-        }
-        Manifest manifest = new Manifest();
-        manifest.getMainAttributes().put(Attributes.Name.MANIFEST_VERSION, "1.0");
-        manifest.getMainAttributes().put(Attributes.Name.MAIN_CLASS, "FakeHook");
-        try (OutputStream out = Files.newOutputStream(directory.resolve("ledger-client-hook.jar"));
-                JarOutputStream jar = new JarOutputStream(out, manifest)) {
-            jar.putNextEntry(new JarEntry("FakeHook.class"));
-            jar.write(Files.readAllBytes(work.resolve("FakeHook.class")));
-            jar.closeEntry();
-        }
+        RunnableJars.write(directory.resolve("ledger-client-hook.jar"), "FakeHook", SOURCE);
         Files.writeString(directory.resolve("ledger-hook-resident.jar"), "r", StandardCharsets.UTF_8);
-        for (Path file : List.of(source, work.resolve("FakeHook.class"))) {
-            Files.deleteIfExists(file);
-        }
-        Files.deleteIfExists(work);
     }
 }
