@@ -120,7 +120,11 @@ tasks.named("check") { dependsOn(screenshots.classesTaskName) }
 
 val veridgerVersion = project.version.toString()
 springBoot {
-    buildInfo()
+    // The admin web reads only the version of the build. A build time would change the file at every build, and with it the
+    // classes of the module and every test task that has them on its class path, so an unchanged build would test again.
+    buildInfo {
+        excludes.set(setOf("time"))
+    }
 }
 val generateVersionProperties = tasks.register<WriteProperties>("generateVersionProperties") {
     destinationFile.set(layout.buildDirectory.file("generated/version/application.properties"))
