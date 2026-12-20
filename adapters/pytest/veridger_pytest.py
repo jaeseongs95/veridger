@@ -55,8 +55,12 @@ _RESERVED_WINDOWS_NAMES = frozenset(
         "PRN",
         "AUX",
         "NUL",
-        *(f"COM{i}" for i in range(1, 10)),
-        *(f"LPT{i}" for i in range(1, 10)),
+        "CONIN$",
+        "CONOUT$",
+        *(f"COM{i}" for i in range(10)),
+        *(f"LPT{i}" for i in range(10)),
+        *(f"COM{d}" for d in "\u00b9\u00b2\u00b3"),
+        *(f"LPT{d}" for d in "\u00b9\u00b2\u00b3"),
     }
 )
 
@@ -598,6 +602,29 @@ def _is_unc_or_device_path(raw: str) -> bool:
     return raw[0] in ("\\", "/") and raw[1] in ("\\", "/")
 
 
+def _is_object_manager_path(raw: str) -> bool:
+    """Whether ``raw`` starts with the prefix ``\\??\\`` that Windows passes through to the object manager."""
+    return re.match(r"^[\\/]\?\?(?:[\\/]|$)", raw) is not None
+
+
+def _reject_links_stepped_out_of(raw: str, label: str) -> None:
+    """Refuses a ``..`` of ``raw`` that steps back out of a symbolic link or a junction: a POSIX system resolves the link
+    before its parent, so the folder reached would not be the one the normalized path names."""
+    absolute = raw if os.path.isabs(raw) else os.getcwd() + os.sep + raw
+    drive, rest = os.path.splitdrive(absolute)
+    current = Path(drive + os.sep) if rest[:1] in ("\\", "/") else Path(drive)
+    for part in re.split(r"[\\/]+", rest):
+        if part in ("", "."):
+            continue
+        if part == "..":
+            st = lstat_or_none(current)
+            if st is not None and is_link_or_reparse(st):
+                raise OSError(f"refusing to step back out of a symlink or reparse point in {label}: {current}")
+            current = current.parent
+        else:
+            current = current / part
+
+
 def _is_drive_relative_path(raw: str) -> bool:
     if len(raw) < 2:
         return False
@@ -607,9 +634,39 @@ def _is_drive_relative_path(raw: str) -> bool:
 
 
 def _is_reserved_windows_name(segment: str) -> bool:
+    """Whether ``segment`` names a Windows device, also with an extension, a stream or trailing spaces and dots."""
     trimmed = segment.rstrip(". ")
-    base = trimmed.split(".", 1)[0].rstrip(". ")
+    base = re.split(r"[.:]", trimmed, maxsplit=1)[0].rstrip(". ")
     return base.upper() in _RESERVED_WINDOWS_NAMES
+
+
+def validate_user_path(raw_path: str, label: str) -> Path:
+    """The absolute path of ``raw_path``, a path a person gave: refused (``OSError``) when it is blank, holds a NUL, is a
+    UNC or device path, is relative to the current directory of a drive, or names a Windows device or an alternate data
+    stream (a colon outside the drive) in any segment. Refused on every system, so a path names the same thing everywhere.
+    Links are looked at by the caller."""
+    if not isinstance(raw_path, str) or not raw_path.strip():
+        raise OSError(f"{label} must not be blank")
+    raw = raw_path.strip()
+    if "\0" in raw:
+        raise OSError(f"{label} must not contain NUL character")
+    if _is_unc_or_device_path(raw_path) or _is_unc_or_device_path(raw) or _is_object_manager_path(raw):
+        raise OSError(f"UNC and device {label}s are not permitted")
+    if _is_drive_relative_path(raw):
+        raise OSError(f"drive-relative {label}s are not permitted")
+    for part in re.split(r"[\\/]+", raw):
+        if _is_reserved_windows_name(part):
+            raise OSError(f"reserved device name in {label}: {part}")
+    _reject_links_stepped_out_of(raw, label)
+    resolved = Path(os.path.abspath(raw))
+    if resolved.anchor.startswith("\\\\") or resolved.anchor.startswith("//"):
+        raise OSError(f"UNC root {label}s are not permitted")
+    for part in resolved.parts[1:]:
+        if _is_reserved_windows_name(part):
+            raise OSError(f"reserved device name in {label}: {part}")
+        if ":" in part:
+            raise OSError(f"alternate data streams are not permitted in {label}: {part}")
+    return resolved
 
 
 def lstat_or_none(target: Path) -> os.stat_result | None:
@@ -627,27 +684,15 @@ def is_link_or_reparse(st: os.stat_result) -> bool:
 
 
 def validate_output_path(raw_path: str) -> Path:
-    if not isinstance(raw_path, str) or not raw_path.strip():
-        raise OSError("output path must not be blank")
-    raw = raw_path.strip()
-    if "\0" in raw:
-        raise OSError("output path must not contain NUL character")
-    if _is_unc_or_device_path(raw):
-        raise OSError("UNC and device output paths are not permitted")
-    if _is_drive_relative_path(raw):
-        raise OSError("drive-relative output paths are not permitted")
-    resolved = Path(os.path.abspath(raw))
-    if resolved.anchor.startswith("\\\\") or resolved.anchor.startswith("//"):
-        raise OSError("UNC root output paths are not permitted")
-    for part in resolved.parts[1:]:
-        if _is_reserved_windows_name(part):
-            raise OSError(f"reserved device name in output path: {part}")
+    resolved = validate_user_path(raw_path, "output path")
     if resolved.parent == resolved:
         raise OSError("output path must have a parent directory")
     return resolved
 
 
-def _reject_links_along_ancestors(directory: Path) -> None:
+def reject_links_along_ancestors(directory: Path) -> None:
+    """Refuses (``OSError``) a symbolic link, a reparse point or a non-directory at any existing segment of ``directory``,
+    from its root down to itself."""
     parts = directory.parts
     if not parts:
         return
@@ -676,9 +721,9 @@ def _reject_link_or_dir_target(target: Path) -> None:
 def write_ndjson_atomically(raw_path: str, lines: Sequence[str]) -> Path:
     target = validate_output_path(raw_path)
     parent = target.parent
-    _reject_links_along_ancestors(parent)
+    reject_links_along_ancestors(parent)
     parent.mkdir(parents=True, exist_ok=True)
-    _reject_links_along_ancestors(parent)
+    reject_links_along_ancestors(parent)
     _reject_link_or_dir_target(target)
 
     payload = "\n".join(lines) + "\n"

@@ -19,6 +19,7 @@ from __future__ import annotations
 import ast
 import inspect
 import os
+import stat
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -255,21 +256,58 @@ def _module_name(rel: str) -> str:
 
 def _relative(path: Path, root: Path) -> str:
     try:
-        return path.resolve().relative_to(root).as_posix()
+        return Path(os.path.abspath(path)).relative_to(root).as_posix()
     except ValueError:
         return path.name
 
 
-def _read_source(path: Path, rel: str) -> str:
+def _checked_path(raw: str, label: str) -> Path:
+    """The absolute path of ``raw`` (``vp.validate_user_path``) with every existing folder above it a plain folder."""
+    try:
+        path = vp.validate_user_path(raw, label)
+        vp.reject_links_along_ancestors(path.parent)
+    except OSError as refused:
+        raise DiscoveryError(f"invalid {label}: {refused}") from refused
+    return path
+
+
+def _checked_root(raw: str) -> Path:
+    """``--root``: an existing plain folder whose folders above are plain too, never reached through a link."""
+    root = _checked_path(raw, "--root")
+    st = vp.lstat_or_none(root)
+    if st is None or vp.is_link_or_reparse(st) or not stat.S_ISDIR(st.st_mode):
+        raise DiscoveryError(f"invalid --root: not a plain directory: {raw}")
+    return root
+
+
+def _read_plain_file(path: Path, rel: str) -> bytes:
+    """The bytes of the plain file at ``path``: it is checked without following links, then opened, and the opened file
+    must be the one checked (same device and inode), so a file swapped for a link in between is refused."""
     st = vp.lstat_or_none(path)
     if st is None:
         raise DiscoveryError(f"{rel}: the file does not exist")
-    if vp.is_link_or_reparse(st) or not os.path.isfile(path):
+    if vp.is_link_or_reparse(st) or not stat.S_ISREG(st.st_mode):
         raise DiscoveryError(f"{rel}: not a regular file")
     if st.st_size > MAX_FILE_BYTES:
         raise DiscoveryError(f"{rel}: larger than {MAX_FILE_BYTES} bytes")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
     try:
-        return path.read_bytes().decode("utf-8-sig")
+        fd = os.open(path, flags)
+    except OSError as unopened:
+        raise DiscoveryError(f"{rel}: cannot be opened ({unopened.strerror})") from unopened
+    with os.fdopen(fd, "rb") as handle:
+        opened = os.fstat(handle.fileno())
+        if (opened.st_dev, opened.st_ino) != (st.st_dev, st.st_ino) or not stat.S_ISREG(opened.st_mode):
+            raise DiscoveryError(f"{rel}: changed while it was read")
+        data = handle.read(MAX_FILE_BYTES + 1)
+    if len(data) > MAX_FILE_BYTES:
+        raise DiscoveryError(f"{rel}: larger than {MAX_FILE_BYTES} bytes")
+    return data
+
+
+def _read_source(path: Path, rel: str) -> str:
+    try:
+        return _read_plain_file(path, rel).decode("utf-8-sig")
     except UnicodeDecodeError as not_utf8:
         raise DiscoveryError(f"{rel}: not UTF-8 text") from not_utf8
 
@@ -322,20 +360,21 @@ def run(argv: list[str]) -> int:
         raise DiscoveryError("--out=<file> is required")
     if not root:
         raise DiscoveryError("--root=<dir> is required")
-    root_path = Path(root).resolve()
+    root_path = _checked_root(root)
     if files_from:
-        listing = Path(files_from)
-        st = vp.lstat_or_none(listing)
-        if st is None or vp.is_link_or_reparse(st) or not os.path.isfile(listing):
-            raise DiscoveryError(f"invalid --files-from path: {files_from}")
-        inputs.extend(line.strip() for line in listing.read_text(encoding="utf-8").splitlines() if line.strip())
+        listing = _checked_path(files_from, "--files-from")
+        try:
+            text = _read_plain_file(listing, files_from).decode("utf-8-sig")
+        except UnicodeDecodeError as not_utf8:
+            raise DiscoveryError(f"{files_from}: not UTF-8 text") from not_utf8
+        inputs.extend(line.strip() for line in text.splitlines() if line.strip())
     if not inputs:
         raise DiscoveryError("at least one test file is required")
     try:
         kinds = vp.load_test_kind_map(root_path)
     except ValueError as no_map:
         raise DiscoveryError(str(no_map)) from no_map
-    cases = discover_files([Path(p) for p in inputs], root_path, framework, kinds)
+    cases = discover_files([_checked_path(p, "test file") for p in inputs], root_path, framework, kinds)
     lines = [vp.format_header_line(tool, vp.DEFAULT_TOOL_VERSION), *(vp.format_case_line(c) for c in cases)]
     vp.write_ndjson_atomically(out, lines)
     return len(cases)

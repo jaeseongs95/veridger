@@ -281,6 +281,17 @@ class ManifestFormatTest {
                 .isInstanceOf(IOException.class);
         assertThatThrownBy(() -> SafeFileWriter.validateOutputPath(tmp.resolve("com1.txt").toString()))
                 .isInstanceOf(IOException.class);
+        for (String name : List.of("CONIN$", "conout$.ndjson", "COM0", "lpt0.txt", "COM¹.ndjson", "LPT³", "NUL:stream",
+                "out.ndjson:hidden", "out.ndjson:$DATA", "dir:stream/out.ndjson")) {
+            // built as text: Windows refuses to make a Path of a name with a colon at all ('/' separates on every system)
+            assertThatThrownBy(() -> SafeFileWriter.validateOutputPath(tmp + "/" + name)).as(name)
+                    .isInstanceOf(IOException.class);
+        }
+        for (String prefixed : List.of("\\??\\C:\\out.ndjson", "/??/UNC/host/share/out.ndjson")) {
+            assertThatThrownBy(() -> SafeFileWriter.validateOutputPath(prefixed)).as(prefixed).isInstanceOf(IOException.class);
+        }
+        assertThat(SafeFileWriter.validateOutputPath(tmp.resolve("COM10.ndjson").toString()).getFileName().toString())
+                .isEqualTo("COM10.ndjson");
         assertThat(SafeFileWriter.isReservedWindowsName("CON. ")).isTrue();
         assertThat(SafeFileWriter.isUncOrDevicePath("a")).isFalse();
         assertThat(SafeFileWriter.isDriveRelativePath("a")).isFalse();
@@ -302,6 +313,12 @@ class ManifestFormatTest {
                 linkDir.resolve("escaped.ndjson").toString(), List.of("{\"format_version\":2,\"kind\":\"header\"}")))
                 .isInstanceOf(IOException.class);
         assertThat(realTargetDir.resolve("escaped.ndjson")).doesNotExist();
+        // a .. that steps back out of the link is refused too, though the normalized path holds no link
+        String steppedOut = linkDir + "/../stepped.ndjson";
+        assertThatThrownBy(() -> SafeFileWriter.validateOutputPath(steppedOut)).isInstanceOf(IOException.class)
+                .hasMessageContaining("step back out");
+        assertThat(SafeFileWriter.validateOutputPath(tmp.resolve("nested").resolve("..").resolve("plain.ndjson").toString()))
+                .isEqualTo(tmp.resolve("plain.ndjson").toAbsolutePath().normalize());
     }
 
     @Test

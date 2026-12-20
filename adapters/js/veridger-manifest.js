@@ -32,9 +32,10 @@ const ANSI_ESCAPE_RE = /\u001B\[[0-?]{0,32}[ -/]{0,8}[@-~]/g;
 const FRAMEWORK_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/;
 
 const RESERVED_WINDOWS_NAMES = new Set([
-  'CON', 'PRN', 'AUX', 'NUL',
-  'COM1', 'COM2', 'COM3', 'COM4', 'COM5', 'COM6', 'COM7', 'COM8', 'COM9',
-  'LPT1', 'LPT2', 'LPT3', 'LPT4', 'LPT5', 'LPT6', 'LPT7', 'LPT8', 'LPT9'
+  'CON', 'PRN', 'AUX', 'NUL', 'CONIN$', 'CONOUT$',
+  'COM0', 'COM1', 'COM2', 'COM3', 'COM4', 'COM5', 'COM6', 'COM7', 'COM8', 'COM9',
+  'LPT0', 'LPT1', 'LPT2', 'LPT3', 'LPT4', 'LPT5', 'LPT6', 'LPT7', 'LPT8', 'LPT9',
+  'COM\u00B9', 'COM\u00B2', 'COM\u00B3', 'LPT\u00B9', 'LPT\u00B2', 'LPT\u00B3'
 ]);
 
 const OUTCOME_RANK = Object.freeze({
@@ -536,19 +537,52 @@ function isDriveRelativePath(raw) {
   return raw.length === 2 || (raw.charCodeAt(2) !== 92 && raw.charCodeAt(2) !== 47);
 }
 
+/** Whether a segment names a Windows device, also with an extension, a stream or trailing spaces and dots. */
 function isReservedWindowsName(segment) {
   let trimmed = segment;
   while (trimmed.endsWith('.') || trimmed.endsWith(' ')) {
     trimmed = trimmed.slice(0, -1);
   }
-  const dot = trimmed.indexOf('.');
-  let base = dot >= 0 ? trimmed.slice(0, dot) : trimmed;
+  const cut = trimmed.search(/[.:]/);
+  let base = cut >= 0 ? trimmed.slice(0, cut) : trimmed;
   while (base.endsWith(' ') || base.endsWith('.')) {
     base = base.slice(0, -1);
   }
   return RESERVED_WINDOWS_NAMES.has(base.toUpperCase());
 }
 
+/** Whether a path starts with the prefix `\??\` that Windows passes through to the object manager. */
+function isObjectManagerPath(raw) {
+  return /^[\\/]\?\?(?:[\\/]|$)/.test(raw);
+}
+
+/**
+ * Refuses a `..` of the given path that steps back out of a symbolic link or a junction: a POSIX system resolves the
+ * link before its parent, so the folder reached would not be the one the normalized path names.
+ */
+function rejectLinksSteppedOutOf(raw, kind) {
+  const absolute = path.isAbsolute(raw) ? raw : `${process.cwd()}${path.sep}${raw}`;
+  const parsed = path.parse(absolute);
+  const segments = absolute.slice(parsed.root.length).split(/[\\/]+/).filter((segment) => segment.length > 0);
+  let current = parsed.root;
+  for (const seg of segments) {
+    if (seg === '..') {
+      const stat = lstatOrNull(current);
+      if (stat !== null && stat.isSymbolicLink()) {
+        throw new Error(`refusing to step back out of a symlink or junction in ${kind}: ${current}`);
+      }
+      current = path.dirname(current);
+    } else if (seg !== '.') {
+      current = path.join(current, seg);
+    }
+  }
+}
+
+/**
+ * The absolute path of a path a person gave: refused when it is blank, holds a NUL, is a UNC or device path, is relative
+ * to the current directory of a drive, or names a Windows device or an alternate data stream (a colon outside the drive)
+ * in any segment. Refused on every system, so a path names the same thing everywhere. Links are looked at by the caller.
+ */
 function validateSafePath(rawPath, label) {
   const kind = label || 'path';
   if (typeof rawPath !== 'string' || rawPath.trim().length === 0) {
@@ -558,7 +592,7 @@ function validateSafePath(rawPath, label) {
   if (raw.includes('\0')) {
     throw new Error(`${kind} must not contain NUL character`);
   }
-  if (isUncOrDevicePath(rawPath) || isUncOrDevicePath(raw)) {
+  if (isUncOrDevicePath(rawPath) || isUncOrDevicePath(raw) || isObjectManagerPath(raw)) {
     throw new Error(`UNC and device ${kind}s are not permitted`);
   }
   if (isDriveRelativePath(rawPath) || isDriveRelativePath(raw)) {
@@ -570,6 +604,7 @@ function validateSafePath(rawPath, label) {
       throw new Error(`reserved device name in ${kind}: ${seg}`);
     }
   }
+  rejectLinksSteppedOutOf(raw, kind);
   const resolved = path.resolve(raw);
   const parsed = path.parse(resolved);
   if (parsed.root.startsWith('\\\\') || parsed.root.startsWith('//')) {
@@ -580,6 +615,9 @@ function validateSafePath(rawPath, label) {
   for (const seg of segments) {
     if (isReservedWindowsName(seg)) {
       throw new Error(`reserved device name in ${kind}: ${seg}`);
+    }
+    if (seg.includes(':')) {
+      throw new Error(`alternate data streams are not permitted in ${kind}: ${seg}`);
     }
   }
   return resolved;
@@ -857,35 +895,55 @@ function parseTestKindMap(text) {
   });
 }
 
+/**
+ * The bytes of the plain file at `file`, at most `maxBytes`: it is looked at without following a link, then opened (with
+ * O_NOFOLLOW where the system has it), and the opened file must be the one looked at (same device and inode), so a file
+ * swapped for a link or another file in between is refused. A missing file throws an error whose code is ENOENT.
+ */
+function readPlainFileSync(file, maxBytes) {
+  const before = fs.lstatSync(file, { bigint: true });
+  if (before.isSymbolicLink() || !before.isFile()) {
+    throw new Error('not a regular file');
+  }
+  if (before.size > BigInt(maxBytes)) {
+    throw new Error(`larger than ${maxBytes} bytes`);
+  }
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+  try {
+    const opened = fs.fstatSync(fd, { bigint: true });
+    if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino) {
+      throw new Error('changed while it was read');
+    }
+    const buffer = Buffer.alloc(maxBytes + 1);
+    let length = 0;
+    for (;;) {
+      const read = fs.readSync(fd, buffer, length, buffer.length - length, length);
+      if (read === 0 || length + read >= buffer.length) {
+        length += read;
+        break;
+      }
+      length += read;
+    }
+    if (length > maxBytes) {
+      throw new Error(`larger than ${maxBytes} bytes`);
+    }
+    return buffer.subarray(0, length);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 /** Reads veridger-test-kinds.txt at projectRoot without following a link; throws when it is missing or invalid. */
 function loadTestKindMap(projectRoot) {
   const file = path.join(path.resolve(projectRoot), TEST_KIND_MAP_FILE);
-  let stat;
+  let bytes;
   try {
-    stat = fs.lstatSync(file);
+    bytes = readPlainFileSync(file, TEST_KIND_MAP_MAX_BYTES);
   } catch (e) {
     if (e && e.code === 'ENOENT') {
       throw new Error(`the test kind map ${file} is missing: create it with one '<glob> = <KIND>' rule per line (for example '**/src/integrationTest/** = INT')`);
     }
-    throw new Error(`the test kind map ${file} cannot be read: ${e && e.message}`);
-  }
-  if (!stat.isFile() || stat.isSymbolicLink()) {
-    throw new Error(`the test kind map ${file} is not a regular file`);
-  }
-  if (stat.size > TEST_KIND_MAP_MAX_BYTES) {
-    throw new Error(`the test kind map ${file} is larger than ${TEST_KIND_MAP_MAX_BYTES} bytes`);
-  }
-  const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
-  let bytes;
-  try {
-    const buffer = Buffer.alloc(TEST_KIND_MAP_MAX_BYTES + 1);
-    const read = fs.readSync(fd, buffer, 0, buffer.length, 0);
-    bytes = buffer.subarray(0, read);
-  } finally {
-    fs.closeSync(fd);
-  }
-  if (bytes.length > TEST_KIND_MAP_MAX_BYTES) {
-    throw new Error(`the test kind map ${file} is larger than ${TEST_KIND_MAP_MAX_BYTES} bytes`);
+    throw new Error(`the test kind map ${file}: ${e && e.message}`);
   }
   let text;
   try {
@@ -991,6 +1049,7 @@ module.exports = {
   validateSafePath,
   rejectLinksAlongPath,
   validateOutputPath,
+  readPlainFileSync,
   writeNdjsonAtomically,
   recordCase,
   writeOutputs,

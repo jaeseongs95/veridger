@@ -18,6 +18,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.testing.DirectoryLinks;
 import org.veridger.testing.files.InMemoryFileSystem.Node;
 import org.veridger.testing.files.InMemoryFileSystem;
 
@@ -87,7 +88,9 @@ class PathGuardsTest {
     void userPathIsTheOneCheckOfAGivenPath(@TempDir Path temp) {
         for (String refused : new String[] {null, "", "   ", "a\0b", "\\\\host\\share\\x", "//host/share/x", "\\/host/share",
                 "/\\host/share", " \\\\?\\C:\\x", "\\\\.\\pipe\\x", "C:", "c:foo", "x/NUL", "NUL .ndjson", "con.txt",
-                "dir/LPT9   ", "a\\COM1.log"}) {
+                "dir/LPT9   ", "a\\COM1.log", "CONIN$", "out/conout$.txt", "COM¹", "lpt³.log", "NUL:stream",
+                "nul.", "x/AUX . log", "report.txt:hidden", "dir:stream/x", "out/file.ndjson:$DATA", "x/C:y", "COM0", "lpt0.txt",
+                "\\??\\C:\\x", "/??/UNC/host/share", "\\??"}) {
             assertThatThrownBy(() -> PathGuards.userPath(refused)).as("%s", refused)
                     .isInstanceOf(java.nio.file.InvalidPathException.class);
         }
@@ -96,7 +99,9 @@ class PathGuardsTest {
         // a relative path stays relative: the caller knows what it is relative to (a list names files next to itself)
         assertThat(PathGuards.userPath("sub/../evidence.txt")).isEqualTo(Path.of("evidence.txt"));
         assertThat(PathGuards.userPath("CONSOLE.java").getFileName().toString()).isEqualTo("CONSOLE.java");
-        assertThat(PathGuards.userPath("COM0").getFileName().toString()).isEqualTo("COM0");
+        assertThat(PathGuards.userPath("COM10.txt").getFileName().toString()).isEqualTo("COM10.txt");
+        assertThat(PathGuards.userPath("CONINx").getFileName().toString()).isEqualTo("CONINx");
+        assertThat(PathGuards.userPath("C:/abs/out.ndjson").getFileName().toString()).isEqualTo("out.ndjson");
         assertThat(PathGuards.isDriveRelative("C:\\abs")).isFalse();
         assertThat(PathGuards.isDriveRelative("C:/abs")).isFalse();
         assertThat(PathGuards.isDriveRelative("1:foo")).isFalse();
@@ -119,10 +124,37 @@ class PathGuardsTest {
         PathGuards.requirePlainDirectories(files.path("/a/b/new/deeper"), false);
         assertThatThrownBy(() -> PathGuards.requirePlainDirectories(files.path("/a/b/new"), true))
                 .isInstanceOf(NoSuchFileException.class);
-        for (String refused : new String[] {"/a/link/x", "/a/junction", "/a/junction/x/y", "/a/file/x"}) {
+        for (String refused : new String[] {"/a/link/x", "/a/junction", "/a/junction/x/y", "/a/file/x", "/a/link/../b",
+                "/a/junction/../b", "/a/b/../link/x"}) {
             assertThatThrownBy(() -> PathGuards.requirePlainDirectories(files.path(refused), false)).as(refused)
                     .isInstanceOf(FileSystemException.class);
         }
+        // a .. over a plain folder is its parent, and . is nothing
+        PathGuards.requirePlainDirectories(files.path("/a/b/./../b"), true);
+        assertThatThrownBy(() -> PathGuards.requireNoLinkAncestors(files.path("/a/link/../leaf")))
+                .isInstanceOf(FileSystemException.class);
+    }
+
+    @Test
+    @DisplayName("readPlainFile gives the bytes of a plain file up to the limit, and refuses a file over it, a folder, a missing "
+            + "file, and a file reached through a link or a junction or a .. that steps back out of one")
+    void readPlainFileReadsOnlyThePlainFileItNames(@TempDir Path temp) throws IOException {
+        Path file = Files.writeString(temp.resolve("plain.txt"), "abc");
+        Path outside = Files.createDirectories(temp.resolve("outside"));
+        Files.writeString(outside.resolve("secret.txt"), "secret");
+        Path link = temp.resolve("link");
+        DirectoryLinks.createDirectoryLink(link, outside);
+
+        assertThat(PathGuards.readPlainFile(file, 3)).isEqualTo("abc".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        assertThatThrownBy(() -> PathGuards.readPlainFile(file, 2)).isInstanceOf(FileSystemException.class)
+                .hasMessageContaining("larger than 2 bytes");
+        assertThatThrownBy(() -> PathGuards.readPlainFile(outside, 10)).isInstanceOf(IOException.class);
+        assertThatThrownBy(() -> PathGuards.readPlainFile(temp.resolve("missing.txt"), 10))
+                .isInstanceOf(NoSuchFileException.class);
+        assertThatThrownBy(() -> PathGuards.readPlainFile(link.resolve("secret.txt"), 10)).isInstanceOf(FileSystemException.class);
+        assertThatThrownBy(() -> PathGuards.readPlainFile(link, 10)).isInstanceOf(IOException.class);
+        assertThatThrownBy(() -> PathGuards.readPlainFile(link.resolve("..").resolve("plain.txt"), 10))
+                .isInstanceOf(FileSystemException.class);
     }
 
     @Test

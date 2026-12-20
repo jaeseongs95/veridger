@@ -899,7 +899,9 @@ function discoverInSource(source, filePath, options) {
  * Safely reads a single local test source file, rejecting symlinks, junctions, UNC/device paths,
  * and files larger than 2 MiB. Returns a Map from normalized default full title to
  * `veridgerCase` / JSDoc metadata (`{ kind, testRef, title, purpose, preconditions, steps, expectedResult, priority, tags }`).
- * Returns an empty Map if the file is absent or cannot be read safely, so unit tests with synthetic paths continue cleanly.
+ * Returns an empty Map only when no file is there (a runner may name a synthetic path); a path that is unsafe, reached
+ * through a link, not a plain file, too large, unreadable or with invalid metadata throws, so a reporter never writes
+ * cases that silently lost what their source declares.
  */
 function loadFileCaseMetadata(filePath, options) {
   const empty = new Map();
@@ -912,39 +914,23 @@ function loadFileCaseMetadata(filePath, options) {
   if (!path.isAbsolute(candidate)) {
     candidate = path.resolve(projectRoot, candidate);
   }
-  let resolved;
-  try {
-    resolved = manifest.validateSafePath(candidate, 'source file path');
-    manifest.rejectLinksAlongPath(resolved);
-  } catch (_unsafe) {
-    return empty;
-  }
-  let stat;
-  try {
-    stat = fs.lstatSync(resolved);
-  } catch (_missing) {
-    return empty;
-  }
-  if (stat.isSymbolicLink() || !stat.isFile() || stat.size > MAX_METADATA_FILE_BYTES) {
-    return empty;
-  }
+  const resolved = manifest.validateSafePath(candidate, 'source file path');
+  manifest.rejectLinksAlongPath(resolved);
   let source;
   try {
-    source = fs.readFileSync(resolved, 'utf8');
-  } catch (_unreadable) {
-    return empty;
+    source = manifest.readPlainFileSync(resolved, MAX_METADATA_FILE_BYTES).toString('utf8');
+  } catch (unreadable) {
+    if (unreadable && unreadable.code === 'ENOENT') {
+      return empty;
+    }
+    throw new Error(`cannot read the test metadata of ${resolved}: ${unreadable && unreadable.message}`);
   }
-  let discovered;
-  try {
-    discovered = discoverInSource(source, resolved, {
-      framework: opts.framework,
-      kinds: opts.kinds,
-      projectRoot,
-      includeMeta: true
-    });
-  } catch (_invalidMeta) {
-    return empty;
-  }
+  const discovered = discoverInSource(source, resolved, {
+    framework: opts.framework,
+    kinds: opts.kinds,
+    projectRoot,
+    includeMeta: true
+  });
   const byDefaultTitle = new CaseMetadataMap();
   for (const item of discovered) {
     if (!item._defaultFullName) {
@@ -1058,7 +1044,7 @@ function discoverFiles(fileInputs, options) {
   const byRef = new Map();
 
   for (const file of files) {
-    const source = fs.readFileSync(file, 'utf8');
+    const source = manifest.readPlainFileSync(file, MAX_METADATA_FILE_BYTES).toString('utf8');
     const discovered = discoverInSource(source, file, { framework, kinds, projectRoot });
     for (const item of discovered) {
       const existing = byRef.get(item.testRef);
@@ -1132,11 +1118,12 @@ function runCli(argv, defaultFramework) {
   if (filesFrom) {
     const safeFilesFrom = manifest.validateSafePath(filesFrom, '--files-from path');
     manifest.rejectLinksAlongPath(safeFilesFrom);
-    const stat = fs.lstatSync(safeFilesFrom);
-    if (stat.isSymbolicLink() || !stat.isFile()) {
-      throw new Error(`invalid --files-from path: ${filesFrom}`);
+    let content;
+    try {
+      content = manifest.readPlainFileSync(safeFilesFrom, MAX_METADATA_FILE_BYTES).toString('utf8');
+    } catch (refused) {
+      throw new Error(`invalid --files-from path: ${filesFrom} (${refused.message})`);
     }
-    const content = fs.readFileSync(safeFilesFrom, 'utf8');
     for (const line of content.split(/\r?\n/)) {
       const trimmed = line.trim();
       if (trimmed.length > 0) {

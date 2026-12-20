@@ -97,6 +97,23 @@ try {
     assert.throws(() => manifest.validateOutputPath(path.join(tmpRoot, 'CON .txt')));
     assert.throws(() => manifest.validateOutputPath(path.join(tmpRoot, 'LPT1.')));
     assert.throws(() => manifest.validateOutputPath(path.join(tmpRoot, 'COM1.ndjson')));
+    for (const name of ['CONIN$', 'conout$.ndjson', 'COM0', 'lpt0.txt', 'COM\u00B9.ndjson', 'LPT\u00B3', 'NUL:stream',
+      'out.ndjson:hidden', 'out.ndjson:$DATA', path.join('dir:stream', 'out.ndjson')]) {
+      assert.throws(() => manifest.validateOutputPath(path.join(tmpRoot, name)), undefined, name);
+    }
+    for (const prefixed of ['\\??\\C:\\out.ndjson', '/??/UNC/host/share/out.ndjson']) {
+      assert.throws(() => manifest.validateOutputPath(prefixed), /UNC and device/, prefixed);
+    }
+    assert.strictEqual(path.basename(manifest.validateOutputPath(path.join(tmpRoot, 'COM10.ndjson'))), 'COM10.ndjson');
+    assert.strictEqual(path.basename(manifest.validateOutputPath(path.join(tmpRoot, 'CONINx.ndjson'))), 'CONINx.ndjson');
+
+    // a file read is the file looked at: a link, a folder and a file over the limit are refused, a missing file is ENOENT
+    const plainFile = path.join(tmpRoot, 'plain.txt');
+    fs.writeFileSync(plainFile, 'abc', 'utf8');
+    assert.strictEqual(manifest.readPlainFileSync(plainFile, 3).toString('utf8'), 'abc');
+    assert.throws(() => manifest.readPlainFileSync(plainFile, 2), /larger than 2 bytes/);
+    assert.throws(() => manifest.readPlainFileSync(tmpRoot, 10), /not a regular file/);
+    assert.throws(() => manifest.readPlainFileSync(path.join(tmpRoot, 'missing.txt'), 10), (err) => err.code === 'ENOENT');
 
     const realDir = path.join(tmpRoot, 'real-dir');
     const nestedReal = path.join(realDir, 'sub');
@@ -123,24 +140,38 @@ try {
     });
     assert.strictEqual(fs.existsSync(path.join(realDir, 'escape.ndjson')), false);
     assert.strictEqual(fs.existsSync(path.join(nestedReal, 'escape.ndjson')), false);
+    // a .. that steps back out of the link is refused, though the normalized path holds no link
+    assert.throws(() => manifest.validateOutputPath(`${linkDir}${path.sep}..${path.sep}stepped.ndjson`), /step back out/);
+    assert.strictEqual(manifest.validateOutputPath(path.join(tmpRoot, 'plain-out.ndjson')), path.join(tmpRoot, 'plain-out.ndjson'));
+
+    // the metadata a reporter reads is refused with its reason, never silently dropped; only a missing file is empty
+    assert.throws(() => discover.loadFileCaseMetadata(path.join(linkDir, 'sub', 'secret.test.js')), /symlink or junction/);
+    assert.throws(() => discover.loadFileCaseMetadata(path.join(tmpRoot, 'CONIN$')), /reserved device name/);
+    assert.throws(() => discover.loadFileCaseMetadata(nestedReal), /not a regular file/);
+    assert.strictEqual(discover.loadFileCaseMetadata(path.join(tmpRoot, 'missing.test.js')).size, 0);
 
     // Discovery refuses direct and ancestor junctions/symlinks, drive-relative paths, and reserved names
-    assert.throws(() => discover.discoverFiles([linkDir]));
-    assert.throws(() => discover.discoverFiles([path.join(linkDir, 'sub')]));
-    assert.throws(() => discover.discoverFiles([path.join(linkDir, 'sub', 'secret.test.js')]));
-    assert.throws(() => discover.discoverFiles(['C:rel.test.js']));
-    assert.throws(() => discover.discoverFiles([path.join(tmpRoot, 'NUL .test.js')]));
+    assert.throws(() => discover.discoverFiles([linkDir]), /symlink or junction/);
+    assert.throws(() => discover.discoverFiles([path.join(linkDir, 'sub')]), /symlink or junction/);
+    assert.throws(() => discover.discoverFiles([path.join(linkDir, 'sub', 'secret.test.js')]), /symlink or junction/);
+    assert.throws(() => discover.discoverFiles(['C:rel.test.js']), /drive-relative/);
+    assert.throws(() => discover.discoverFiles([path.join(tmpRoot, 'NUL .test.js')]), /reserved device name/);
     assert.throws(() => discover.runCli([
       `--out=${path.join(tmpRoot, 'ok-out.ndjson')}`,
       `--root=${path.join(linkDir, 'sub')}`,
       realDir
-    ]));
+    ]), /symlink or junction/);
+    assert.throws(() => discover.runCli([
+      `--out=${path.join(tmpRoot, 'ok-out-root.ndjson')}`,
+      `--root=${linkDir}`,
+      realDir
+    ]), /symlink or junction/);
     const listFile = path.join(nestedReal, 'files.txt');
     fs.writeFileSync(listFile, `${path.join(nestedReal, 'secret.test.js')}\n`, 'utf8');
     assert.throws(() => discover.runCli([
       `--out=${path.join(tmpRoot, 'ok-out2.ndjson')}`,
       `--files-from=${path.join(linkDir, 'sub', 'files.txt')}`
-    ]));
+    ]), /symlink or junction/);
   });
 
   test('safe atomic writer preserves primary error when cleanup unlinkSync fails after a failed write', () => {

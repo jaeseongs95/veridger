@@ -18,16 +18,18 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * Cross-platform safe NDJSON file writer. Rejects UNC/mixed-slash UNC paths, Windows device prefixes and reserved
- * device names, and symbolic links or NTFS junctions (via {@link LinkOption#NOFOLLOW_LINKS}) on both target and
- * ancestor directories before atomically replacing the target file.
+ * Cross-platform safe NDJSON file writer. Rejects UNC/mixed-slash UNC paths, Windows device prefixes ({@code \\?\},
+ * {@code \??\}), reserved device names, alternate data streams (a colon outside the drive), and symbolic links or NTFS
+ * junctions (via {@link LinkOption#NOFOLLOW_LINKS}) on both target and ancestor directories, also a link that a
+ * {@code ..} of the given path steps back out of, before atomically replacing the target file. The rules are those of
+ * the path checks of the ledger tools; this adapter keeps its own copy because it has no runtime dependencies.
  */
 final class SafeFileWriter {
 
     private static final Set<String> RESERVED_WINDOWS_NAMES = Set.of(
-            "CON", "PRN", "AUX", "NUL",
-            "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
-            "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9");
+            "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
+            "COM0", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "COM¹", "COM²", "COM³",
+            "LPT0", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9", "LPT¹", "LPT²", "LPT³");
 
     private SafeFileWriter() {
     }
@@ -41,15 +43,28 @@ final class SafeFileWriter {
         if (raw.indexOf('\0') >= 0) {
             throw new IOException("output path must not contain NUL character");
         }
-        if (isUncOrDevicePath(raw)) {
+        if (isUncOrDevicePath(raw) || isObjectManagerPath(raw)) {
             throw new IOException("UNC and device output paths are not permitted");
         }
         if (isDriveRelativePath(raw)) {
             throw new IOException("drive-relative output paths are not permitted");
         }
+        String[] given = raw.split("[\\\\/]+");
+        for (int i = 0; i < given.length; i++) {
+            String segment = given[i];
+            if (isReservedWindowsName(segment)) {
+                throw new IOException("reserved device name in output path: " + segment);
+            }
+            boolean drive = i == 0 && segment.length() == 2 && segment.charAt(1) == ':';
+            if (segment.indexOf(':') >= 0 && !drive) {
+                throw new IOException("alternate data streams are not permitted in output path: " + segment);
+            }
+        }
         Path path;
         try {
-            path = Path.of(raw).toAbsolutePath().normalize();
+            Path absolute = Path.of(raw).toAbsolutePath();
+            rejectLinksSteppedOutOf(absolute);
+            path = absolute.normalize();
         } catch (InvalidPathException invalid) {
             throw new IOException("invalid output path", invalid);
         }
@@ -67,6 +82,27 @@ final class SafeFileWriter {
             throw new IOException("output path must have a parent directory");
         }
         return path;
+    }
+
+    /**
+     * Refuses a {@code ..} of {@code absolute} that steps back out of a symbolic link or a reparse point: a POSIX system
+     * resolves the link before its parent, so the folder written to would not be the one the normalized path names.
+     */
+    private static void rejectLinksSteppedOutOf(Path absolute) throws IOException {
+        Path current = absolute.getRoot();
+        for (Path segment : absolute) {
+            String name = segment.toString();
+            if ("..".equals(name)) {
+                BasicFileAttributes attrs = current == null ? null : readNoFollowOrNull(current);
+                if (attrs != null && (attrs.isSymbolicLink() || attrs.isOther())) {
+                    throw new IOException("refusing to step back out of a symlink or reparse point: " + current);
+                }
+                Path parent = current == null ? null : current.getParent();
+                current = parent == null ? absolute.getRoot() : parent;
+            } else if (!".".equals(name)) {
+                current = current == null ? segment : current.resolve(segment);
+            }
+        }
     }
 
     /** Atomically writes UTF-8 NDJSON lines (LF endings, no BOM) to {@code rawPath}. */
@@ -206,6 +242,12 @@ final class SafeFileWriter {
         return (c0 == '\\' || c0 == '/') && (c1 == '\\' || c1 == '/');
     }
 
+    /** Whether {@code raw} starts with the prefix {@code \??\} that Windows passes through to the object manager. */
+    static boolean isObjectManagerPath(String raw) {
+        return raw.length() >= 3 && (raw.charAt(0) == '\\' || raw.charAt(0) == '/') && raw.charAt(1) == '?'
+                && raw.charAt(2) == '?' && (raw.length() == 3 || raw.charAt(3) == '\\' || raw.charAt(3) == '/');
+    }
+
     static boolean isDriveRelativePath(String raw) {
         if (raw.length() < 2 || raw.charAt(1) != ':') {
             return false;
@@ -222,8 +264,11 @@ final class SafeFileWriter {
         while (trimmed.endsWith(".") || trimmed.endsWith(" ")) {
             trimmed = trimmed.substring(0, trimmed.length() - 1);
         }
-        int dot = trimmed.indexOf('.');
-        String base = dot >= 0 ? trimmed.substring(0, dot) : trimmed;
+        int cut = 0;
+        while (cut < trimmed.length() && trimmed.charAt(cut) != '.' && trimmed.charAt(cut) != ':') {
+            cut++;
+        }
+        String base = trimmed.substring(0, cut);
         while (base.endsWith(" ") || base.endsWith(".")) {
             base = base.substring(0, base.length() - 1);
         }

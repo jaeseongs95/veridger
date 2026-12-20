@@ -112,9 +112,23 @@ def test_safe_atomic_writer_rejects_unc_reserved_names_and_links(tmp_path: Path)
         str(tmp_path / "NUL .ndjson"),
         str(tmp_path / "COM1.ndjson"),
         str(tmp_path / "LPT1."),
+        str(tmp_path / "CONIN$"),
+        str(tmp_path / "conout$.ndjson"),
+        str(tmp_path / "COM0"),
+        str(tmp_path / "lpt0.txt"),
+        str(tmp_path / "COM\u00b9.ndjson"),
+        str(tmp_path / "LPT\u00b3"),
+        str(tmp_path / "NUL:stream"),
+        str(tmp_path / "out.ndjson:hidden"),
+        str(tmp_path / "out.ndjson:$DATA"),
+        str(tmp_path / "dir:stream" / "out.ndjson"),
+        "\\??\\C:\\out.ndjson",
+        "/??/UNC/host/share/out.ndjson",
     ]:
         with pytest.raises(OSError):
             vp.validate_output_path(bad)
+    assert vp.validate_output_path(str(tmp_path / "COM10.ndjson")).name == "COM10.ndjson"
+    assert vp.validate_output_path(str(tmp_path / "CONINx.ndjson")).name == "CONINx.ndjson"
 
     real_dir = tmp_path / "real"
     real_dir.mkdir()
@@ -133,6 +147,10 @@ def test_safe_atomic_writer_rejects_unc_reserved_names_and_links(tmp_path: Path)
     with pytest.raises(OSError):
         vp.write_ndjson_atomically(str(link_dir / "escaped.ndjson"), [vp.format_header_line()])
     assert not (real_dir / "escaped.ndjson").exists()
+    # a .. that steps back out of the link is refused, though the normalized path holds no link
+    with pytest.raises(OSError, match="step back out"):
+        vp.validate_output_path(f"{link_dir}{os.sep}..{os.sep}stepped.ndjson")
+    assert vp.validate_output_path(str(tmp_path / "nested" / ".." / "plain.ndjson")) == tmp_path / "plain.ndjson"
 
 
 def test_rerun_folding_and_failure_precedence(tmp_path: Path) -> None:
@@ -926,3 +944,49 @@ def test_static_discovery_refuses_what_it_cannot_read_as_python_reads_it(tmp_pat
         assert proc.returncode == 2, (name, proc.stdout, proc.stderr)
         assert expected in proc.stderr, (name, proc.stderr)
         assert not out.exists(), name
+
+
+def _link_or_junction(link: Path, target: Path) -> None:
+    try:
+        os.symlink(target, link, target_is_directory=True)
+    except OSError:
+        subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", str(link), str(target)],
+                       capture_output=True, encoding="utf-8", errors="replace", check=True)
+
+
+def test_static_discovery_never_reads_through_a_link_or_a_device_name(tmp_path: Path) -> None:
+    (tmp_path / vp.TEST_KIND_MAP_FILE).write_text("** = UNIT\n", encoding="utf-8")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / vp.TEST_KIND_MAP_FILE).write_text("** = UNIT\n", encoding="utf-8")
+    (outside / "test_secret.py").write_text("def test_secret():\n    pass\n", encoding="utf-8")
+    project = tmp_path / "project"
+    project.mkdir()
+    (project / vp.TEST_KIND_MAP_FILE).write_text("** = UNIT\n", encoding="utf-8")
+    (project / "test_own.py").write_text("def test_own():\n    pass\n", encoding="utf-8")
+    _link_or_junction(project / "linked", outside)
+    listing = project / "files.txt"
+    listing.write_text(str(project / "linked" / "test_secret.py") + "\n", encoding="utf-8")
+
+    def discover(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run([sys.executable, "-I", "-B", str(ADAPTER_DIR / "veridger_discover.py"),
+                               f"--out={tmp_path / 'out.ndjson'}", *args],
+                              cwd=str(project), capture_output=True, text=True, check=False)
+
+    refusals = {
+        "a root reached through a link": (f"--root={project / 'linked'}", str(project / "test_own.py")),
+        "an input under a link": (f"--root={project}", str(project / "linked" / "test_secret.py")),
+        "a listed input under a link": (f"--root={project}", f"--files-from={listing}"),
+        "a device name": (f"--root={project}", str(project / "CONIN$")),
+        "a data stream": (f"--root={project}", str(project / "test_own.py") + ":stream"),
+        "a UNC root": ("--root=\\\\host\\share", str(project / "test_own.py")),
+    }
+    for name, args in refusals.items():
+        proc = discover(*args)
+        assert proc.returncode == 2, (name, proc.stdout, proc.stderr)
+        assert "test_secret" not in proc.stdout, name
+        assert not (tmp_path / "out.ndjson").exists(), name
+
+    proc = discover(f"--root={project}", str(project / "test_own.py"))
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert [c["test_ref"] for c in _read_ndjson(tmp_path / "out.ndjson")[1:]] == ["test_own.test_own"]
