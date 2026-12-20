@@ -29,7 +29,10 @@ public final class LoginPage {
     private static final Map<String, String> OIDC_ERROR_KEYS = Map.of(
             "OIDC_CANCELLED", "login.error.oidcCancelled",
             "OIDC_EMAIL_UNVERIFIED", "login.error.oidcEmailUnverified",
-            "OIDC_NOT_OWNER", "login.error.oidcNotOwner");
+            "OIDC_NOT_OWNER", "login.error.oidcNotOwner",
+            "OIDC_SIGN_IN_EXPIRED", "login.error.oidcExpired",
+            "OIDC_FAILED", "login.error.oidcFailed",
+            "OIDC_OTHER_ACCOUNT", "login.error.oidcOtherAccount");
 
     /** A configured OpenID Connect provider: the registration id (the path of its sign-in) and its display name. */
     public record Provider(String id, String name) {

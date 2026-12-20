@@ -33,7 +33,6 @@ public final class ReauthSession {
     public static final String OIDC_PENDING_ATTR = ReauthSession.class.getName() + ".oidcPending";
     public static final String OIDC_RETURN_ATTR = ReauthSession.class.getName() + ".oidcReturnTo";
     public static final String OIDC_ACTOR_ATTR = ReauthSession.class.getName() + ".oidcActor";
-    public static final String OIDC_STARTED_AT_ATTR = ReauthSession.class.getName() + ".oidcStartedAt";
 
     /**
      * A completed step-up re-authentication: the sign-in method it used and when it completed. Serializable because it

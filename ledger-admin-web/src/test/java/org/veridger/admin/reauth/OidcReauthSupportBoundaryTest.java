@@ -6,19 +6,28 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import jakarta.servlet.http.Cookie;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.web.server.autoconfigure.ServerProperties;
+import org.springframework.context.support.StaticMessageSource;
+import org.springframework.http.HttpHeaders;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.client.registration.InMemoryClientRegistrationRepository;
@@ -28,155 +37,209 @@ import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequ
 import org.springframework.security.oauth2.core.oidc.OidcIdToken;
 import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
 import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
+import org.springframework.web.servlet.i18n.FixedLocaleResolver;
+import org.veridger.admin.security.CorrelatedAuthorizationRequestRepository;
 import org.veridger.admin.security.OwnerActorResolver;
+import org.veridger.admin.session.AdminSessionCookies;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
- * Security boundary tests for {@link OidcReauthSupport}: 2-arg authorization resolver, null base/session handling,
- * {@code max_age=0}/{@code prompt=login} step-up injection, actor binding verification on OIDC callback, and safe
- * fallback redirect when returnTo is absent or non-string.
+ * The step-up re-authentication of {@link OidcReauthSupport} and the page that ends an OpenID Connect sign-in: the step-up
+ * rides on the authorization request (the callback brings no session), it holds only for the same owner with an
+ * {@code auth_time} after the start of the step-up and after the sign-in it re-authenticates, another identity signs the
+ * browser out, and every completed sign-in answers with a page of this site that moves on to the target.
  */
 class OidcReauthSupportBoundaryTest {
 
     private static final Instant NOW = Instant.parse("2026-12-10T12:00:00Z");
     private static final Clock FIXED_CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
+    private static final String ALICE = "oidc:https://idp.example#alice";
+
+    private final OwnerActorResolver owners = mock(OwnerActorResolver.class);
+    private final CorrelatedAuthorizationRequestRepository repository = new CorrelatedAuthorizationRequestRepository(
+            FIXED_CLOCK, new ServerProperties());
+    private final OidcReauthSupport support = new OidcReauthSupport(owners, FIXED_CLOCK,
+            new AdminSessionCookies(new ServerProperties()), messages(), new FixedLocaleResolver(Locale.ENGLISH));
+
+    @AfterEach
+    void clearContext() {
+        SecurityContextHolder.clearContext();
+    }
+
+    private static StaticMessageSource messages() {
+        StaticMessageSource messages = new StaticMessageSource();
+        messages.addMessage("login.continue.title", Locale.ENGLISH, "Signed in");
+        messages.addMessage("login.continue.link", Locale.ENGLISH, "Continue");
+        return messages;
+    }
 
     private static InMemoryClientRegistrationRepository registrations() {
-        ClientRegistration reg = ClientRegistration.withRegistrationId("corp")
+        return new InMemoryClientRegistrationRepository(ClientRegistration.withRegistrationId("corp")
                 .clientId("cid")
                 .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
                 .redirectUri("{baseUrl}/login/oauth2/code/{registrationId}")
                 .authorizationUri("https://idp.example/auth")
                 .tokenUri("https://idp.example/token")
                 .scope("openid")
-                .build();
-        return new InMemoryClientRegistrationRepository(reg);
+                .build());
     }
 
-    @Test
-    @DisplayName("authorizationRequestResolver handles 2-arg resolve, null base request, and pending step-up params")
-    void resolverBoundaries() {
-        OwnerActorResolver owners = mock(OwnerActorResolver.class);
-        OidcReauthSupport support = new OidcReauthSupport(owners, FIXED_CLOCK);
-        OAuth2AuthorizationRequestResolver resolver = support.authorizationRequestResolver(registrations());
-
-        // Non-matching URI -> base == null -> returns null
-        MockHttpServletRequest unrelated = new MockHttpServletRequest("GET", "/other");
-        assertThat(resolver.resolve(unrelated)).isNull();
-
-        // 2-arg resolve without pending step-up leaves max_age/prompt absent
-        MockHttpServletRequest normalReq = new MockHttpServletRequest("GET", "/oauth2/authorization/corp");
-        OAuth2AuthorizationRequest normalResolved = resolver.resolve(normalReq, "corp");
-        assertThat(normalResolved).isNotNull();
-        assertThat(normalResolved.getAdditionalParameters()).doesNotContainKeys("max_age", "prompt");
-
-        // 2-arg resolve with pending step-up appends max_age=0 and prompt=login
-        MockHttpSession pendingSession = new MockHttpSession();
-        pendingSession.setAttribute(ReauthSession.OIDC_PENDING_ATTR, Boolean.TRUE);
-        normalReq.setSession(pendingSession);
-        OAuth2AuthorizationRequest stepUpResolved = resolver.resolve(normalReq, "corp");
-        assertThat(Objects.requireNonNull(stepUpResolved).getAdditionalParameters()).containsEntry("max_age", "0").containsEntry("prompt", "login");
+    private static Authentication oidc(@Nullable Instant authTime) {
+        Map<String, Object> claims = new HashMap<>(Map.of("iss", "https://idp.example", "sub", "alice"));
+        if (authTime != null) {
+            claims.put("auth_time", authTime);
+        }
+        OidcIdToken token = new OidcIdToken("tok", NOW.minusSeconds(1), NOW.plusSeconds(300), claims);
+        return new OAuth2AuthenticationToken(new DefaultOidcUser(List.of(new SimpleGrantedAuthority("ROLE_OWNER")), token),
+                List.of(new SimpleGrantedAuthority("ROLE_OWNER")), "corp");
     }
 
-    @Test
-    @DisplayName("successHandler verifies expected actor before marking step-up and falls back to /oauth for non-string returnTo")
-    void successHandlerActorBindingAndFallback() throws Exception {
-        OwnerActorResolver owners = mock(OwnerActorResolver.class);
-        Authentication auth = mock(Authentication.class);
-        when(owners.of(auth)).thenReturn(OwnerIdentity.of("oidc:alice"));
-        OidcReauthSupport support = new OidcReauthSupport(owners, FIXED_CLOCK);
+    private static MockHttpSession pendingStepUp(String actor, @Nullable Object returnTo) {
+        MockHttpSession session = new MockHttpSession();
+        session.setAttribute(ReauthSession.OIDC_PENDING_ATTR, Boolean.TRUE);
+        session.setAttribute(ReauthSession.OIDC_ACTOR_ATTR, actor);
+        session.setAttribute(ReauthSession.OIDC_RETURN_ATTR, returnTo);
+        return session;
+    }
+
+    /** Starts a sign-in from {@code session} (null: none) and returns the callback request that comes back for it. */
+    private MockHttpServletRequest callbackOf(@Nullable MockHttpSession session) {
+        MockHttpServletRequest start = new MockHttpServletRequest("GET", "/oauth2/authorization/corp");
+        if (session != null) {
+            start.setSession(session);
+        }
+        OAuth2AuthorizationRequest request = Objects.requireNonNull(
+                support.authorizationRequestResolver(registrations()).resolve(start, "corp"));
+        MockHttpServletResponse started = new MockHttpServletResponse();
+        repository.saveAuthorizationRequest(request, start, started);
+        String line = Objects.requireNonNull(started.getHeader(HttpHeaders.SET_COOKIE));
+        MockHttpServletRequest callback = new MockHttpServletRequest("GET", "/login/oauth2/code/corp");
+        callback.setParameter("state", Objects.requireNonNull(request.getState()));
+        callback.setCookies(new Cookie(CorrelatedAuthorizationRequestRepository.COOKIE_NAME,
+                line.substring(line.indexOf('=') + 1, line.indexOf(';'))));
+        // the cross-site callback brings no session cookie: what the session held must ride on the request
+        repository.removeAuthorizationRequest(callback, new MockHttpServletResponse());
+        return callback;
+    }
+
+    private MockHttpServletResponse complete(MockHttpServletRequest callback, Authentication authentication)
+            throws Exception {
+        when(owners.of(authentication)).thenReturn(OwnerIdentity.of(ALICE));
+        MockHttpServletResponse response = new MockHttpServletResponse();
         AuthenticationSuccessHandler handler = support.successHandler();
+        handler.onAuthenticationSuccess(callback, response, authentication);
+        return response;
+    }
 
-        // 1. No session -> normal login redirects to /
-        MockHttpServletRequest noSessionReq = new MockHttpServletRequest("GET", "/login/oauth2/code/corp");
-        MockHttpServletResponse noSessionResp = new MockHttpServletResponse();
-        handler.onAuthenticationSuccess(noSessionReq, noSessionResp, auth);
-        assertThat(noSessionResp.getRedirectedUrl()).isEqualTo("/");
-
-        // 2. Pending step-up with MISMATCHED expectedActor and non-String returnTo -> NOT marked verified, redirects to /oauth
-        MockHttpServletRequest mismatchReq = new MockHttpServletRequest("GET", "/login/oauth2/code/corp");
-        MockHttpSession mismatchSession = new MockHttpSession();
-        mismatchSession.setAttribute(ReauthSession.OIDC_PENDING_ATTR, Boolean.TRUE);
-        mismatchSession.setAttribute(ReauthSession.OIDC_ACTOR_ATTR, "oidc:bob");
-        mismatchSession.setAttribute(ReauthSession.OIDC_RETURN_ATTR, 12345);
-        mismatchReq.setSession(mismatchSession);
-        MockHttpServletResponse mismatchResp = new MockHttpServletResponse();
-        handler.onAuthenticationSuccess(mismatchReq, mismatchResp, auth);
-        assertThat(mismatchResp.getRedirectedUrl()).isEqualTo("/oauth");
-        assertThat(ReauthSession.resolve(mismatchReq, OwnerIdentity.of("oidc:alice"), FIXED_CLOCK).verified()).isFalse();
-
-        // 3. Pending step-up with MATCHING expectedActor but missing or stale auth_time -> NOT marked verified
-        OidcIdToken noAuthTime = new OidcIdToken("tok", NOW, NOW.plusSeconds(300),
-                Map.of("iss", "https://idp.example", "sub", "alice"));
-        Authentication noAuthTimeAuth = new OAuth2AuthenticationToken(
-                new DefaultOidcUser(List.of(new SimpleGrantedAuthority("ROLE_OWNER")), noAuthTime),
-                List.of(new SimpleGrantedAuthority("ROLE_OWNER")), "corp");
-        when(owners.of(noAuthTimeAuth)).thenReturn(OwnerIdentity.of("oidc:alice"));
-        MockHttpServletRequest missingReq = new MockHttpServletRequest("GET", "/login/oauth2/code/corp");
-        MockHttpSession missingSession = new MockHttpSession();
-        missingSession.setAttribute(ReauthSession.OIDC_PENDING_ATTR, Boolean.TRUE);
-        missingSession.setAttribute(ReauthSession.OIDC_ACTOR_ATTR, "oidc:alice");
-        missingSession.setAttribute(ReauthSession.OIDC_STARTED_AT_ATTR, NOW.minusSeconds(5));
-        missingReq.setSession(missingSession);
-        handler.onAuthenticationSuccess(missingReq, new MockHttpServletResponse(), noAuthTimeAuth);
-        assertThat(ReauthSession.resolve(missingReq, OwnerIdentity.of("oidc:alice"), FIXED_CLOCK).verified()).isFalse();
-
-        OidcIdToken staleAuthTime = new OidcIdToken("tok", NOW, NOW.plusSeconds(300),
-                Map.of("iss", "https://idp.example", "sub", "alice", "auth_time", NOW.minusSeconds(7200)));
-        Authentication staleAuth = new OAuth2AuthenticationToken(
-                new DefaultOidcUser(List.of(new SimpleGrantedAuthority("ROLE_OWNER")), staleAuthTime),
-                List.of(new SimpleGrantedAuthority("ROLE_OWNER")), "corp");
-        when(owners.of(staleAuth)).thenReturn(OwnerIdentity.of("oidc:alice"));
-        MockHttpServletRequest staleReq = new MockHttpServletRequest("GET", "/login/oauth2/code/corp");
-        MockHttpSession staleSession = new MockHttpSession();
-        staleSession.setAttribute(ReauthSession.OIDC_PENDING_ATTR, Boolean.TRUE);
-        staleSession.setAttribute(ReauthSession.OIDC_ACTOR_ATTR, "oidc:alice");
-        staleSession.setAttribute(ReauthSession.OIDC_STARTED_AT_ATTR, NOW.minusSeconds(5));
-        staleReq.setSession(staleSession);
-        handler.onAuthenticationSuccess(staleReq, new MockHttpServletResponse(), staleAuth);
-        assertThat(ReauthSession.resolve(staleReq, OwnerIdentity.of("oidc:alice"), FIXED_CLOCK).verified()).isFalse();
-
-        // 4. Pending step-up with MATCHING expectedActor, fresh auth_time, and valid returnTo -> marked verified
-        OidcIdToken freshToken = new OidcIdToken("tok", NOW, NOW.plusSeconds(300),
-                Map.of("iss", "https://idp.example", "sub", "alice", "auth_time", NOW.minusSeconds(2)));
-        Authentication freshAuth = new OAuth2AuthenticationToken(
-                new DefaultOidcUser(List.of(new SimpleGrantedAuthority("ROLE_OWNER")), freshToken),
-                List.of(new SimpleGrantedAuthority("ROLE_OWNER")), "corp");
-        when(owners.of(freshAuth)).thenReturn(OwnerIdentity.of("oidc:alice"));
-        MockHttpServletRequest matchReq = new MockHttpServletRequest("GET", "/login/oauth2/code/corp");
-        MockHttpSession matchSession = new MockHttpSession();
-        matchSession.setAttribute(ReauthSession.OIDC_PENDING_ATTR, Boolean.TRUE);
-        matchSession.setAttribute(ReauthSession.OIDC_ACTOR_ATTR, "oidc:alice");
-        matchSession.setAttribute(ReauthSession.OIDC_STARTED_AT_ATTR, NOW.minusSeconds(5));
-        matchSession.setAttribute(ReauthSession.OIDC_RETURN_ATTR, "/projects/DEMO/ci");
-        matchReq.setSession(matchSession);
-        MockHttpServletResponse matchResp = new MockHttpServletResponse();
-        handler.onAuthenticationSuccess(matchReq, matchResp, freshAuth);
-        assertThat(matchResp.getRedirectedUrl()).isEqualTo("/projects/DEMO/ci");
-        assertThat(ReauthSession.resolve(matchReq, OwnerIdentity.of("oidc:alice"), FIXED_CLOCK).verified()).isTrue();
+    private static boolean verified(MockHttpServletRequest callback) {
+        return ReauthSession.resolve(callback, OwnerIdentity.of(ALICE), FIXED_CLOCK).verified();
     }
 
     @Test
-    @DisplayName("hasFreshAuthTime rejects a non-OIDC principal and a future clock-skew auth_time, and enforces the startedAt floor")
+    @DisplayName("a pending step-up adds max_age=0 and prompt=login, moves into the authorization request with the auth_time of the current sign-in, and leaves the session; a plain sign-in carries none")
+    void theStepUpRidesOnTheAuthorizationRequest() {
+        OAuth2AuthorizationRequestResolver resolver = support.authorizationRequestResolver(registrations());
+        assertThat(resolver.resolve(new MockHttpServletRequest("GET", "/other"))).isNull();
+
+        OAuth2AuthorizationRequest plain = Objects.requireNonNull(
+                resolver.resolve(new MockHttpServletRequest("GET", "/oauth2/authorization/corp"), "corp"));
+        assertThat(plain.getAdditionalParameters()).doesNotContainKeys("max_age", "prompt");
+        assertThat(plain.getAttributes()).doesNotContainKey(OidcReauthSupport.STEP_UP_ATTRIBUTE);
+
+        SecurityContextHolder.getContext().setAuthentication(oidc(NOW.minusSeconds(900)));
+        MockHttpSession session = pendingStepUp(ALICE, "/projects/DEMO/ci");
+        MockHttpServletRequest start = new MockHttpServletRequest("GET", "/oauth2/authorization/corp");
+        start.setSession(session);
+        OAuth2AuthorizationRequest stepUp = Objects.requireNonNull(resolver.resolve(start));
+
+        assertThat(stepUp.getAdditionalParameters()).containsEntry("max_age", "0").containsEntry("prompt", "login");
+        assertThat(stepUp.getAttributes().get(OidcReauthSupport.STEP_UP_ATTRIBUTE)).isEqualTo(
+                new OidcReauthSupport.StepUp(ALICE, "/projects/DEMO/ci", NOW, NOW.minusSeconds(900)));
+        assertThat(session.getAttribute(ReauthSession.OIDC_PENDING_ATTR)).isNull();
+        assertThat(session.getAttribute(ReauthSession.OIDC_ACTOR_ATTR)).isNull();
+        assertThat(session.getAttribute(ReauthSession.OIDC_RETURN_ATTR)).isNull();
+
+        // a page to return to that leaves this site becomes the default page
+        MockHttpServletRequest hijack = new MockHttpServletRequest("GET", "/oauth2/authorization/corp");
+        hijack.setSession(pendingStepUp(ALICE, "//evil.example/hijack"));
+        assertThat(Objects.requireNonNull(resolver.resolve(hijack)).getAttributes().get(OidcReauthSupport.STEP_UP_ATTRIBUTE))
+                .isInstanceOfSatisfying(OidcReauthSupport.StepUp.class, s -> assertThat(s.returnTo()).isEqualTo("/oauth"));
+    }
+
+    @Test
+    @DisplayName("a sign-in without a step-up answers 200 with a page of this site that refreshes to the start page and links to it, never a redirect")
+    void aSignInEndsOnAPageOfThisSite() throws Exception {
+        MockHttpServletResponse response = complete(callbackOf(null), oidc(NOW));
+
+        assertThat(response.getStatus()).isEqualTo(200);
+        assertThat(response.getRedirectedUrl()).isNull();
+        assertThat(response.getHeader(HttpHeaders.CACHE_CONTROL)).isEqualTo("no-store");
+        assertThat(response.getContentAsString()).contains("<meta http-equiv=\"refresh\" content=\"0;url=/\">")
+                .contains("<a href=\"/\">Continue</a>").contains("lang=\"en\"");
+    }
+
+    @Test
+    @DisplayName("the step-up of the same owner with an auth_time after its start and after the sign-in it re-authenticates is verified and continues to the page it came from, escaped")
+    void aFreshStepUpIsVerified() throws Exception {
+        SecurityContextHolder.getContext().setAuthentication(oidc(NOW.minusSeconds(900)));
+        MockHttpServletRequest callback = callbackOf(pendingStepUp(ALICE, "/projects/DEMO/ci?a=1&b=2"));
+        SecurityContextHolder.clearContext();
+
+        MockHttpServletResponse response = complete(callback, oidc(NOW.minusSeconds(2)));
+
+        assertThat(verified(callback)).isTrue();
+        assertThat(response.getContentAsString()).contains("content=\"0;url=/projects/DEMO/ci?a=1&amp;b=2\"");
+    }
+
+    @Test
+    @DisplayName("a provider that answers the step-up from its existing session repeats the auth_time of the sign-in, which is refused even inside the clock skew; so are a missing and a stale auth_time")
+    void anAuthTimeThatIsNotANewAuthenticationIsRefused() throws Exception {
+        Instant signedIn = NOW.minusSeconds(30);
+        for (Authentication answer : List.of(oidc(signedIn), oidc(null), oidc(NOW.minusSeconds(7200)))) {
+            SecurityContextHolder.getContext().setAuthentication(oidc(signedIn));
+            MockHttpServletRequest callback = callbackOf(pendingStepUp(ALICE, "/oauth"));
+            SecurityContextHolder.clearContext();
+
+            MockHttpServletResponse response = complete(callback, answer);
+
+            assertThat(verified(callback)).as("verified by %s", answer).isFalse();
+            assertThat(response.getContentAsString()).contains("url=/oauth");
+        }
+    }
+
+    @Test
+    @DisplayName("a step-up answered by another identity is not verified and signs the browser out to the login page")
+    void anotherIdentitySignsTheBrowserOut() throws Exception {
+        MockHttpServletRequest callback = callbackOf(pendingStepUp("oidc:https://idp.example#bob", "/oauth"));
+        MockHttpSession session = new MockHttpSession();
+        callback.setSession(session);
+
+        MockHttpServletResponse response = complete(callback, oidc(NOW.minusSeconds(2)));
+
+        assertThat(response.getRedirectedUrl()).isEqualTo("/login?error=OIDC_OTHER_ACCOUNT");
+        assertThat(session.isInvalid()).isTrue();
+        assertThat(response.getHeaders(HttpHeaders.SET_COOKIE))
+                .anyMatch(line -> line.startsWith(AdminSessionCookies.COOKIE_NAME + "=;"));
+    }
+
+    @Test
+    @DisplayName("hasFreshAuthTime: the clock-skew floor before the start is inclusive, the auth_time of the prior sign-in itself is refused and one second after it passes, a future auth_time beyond skew and a non-OIDC principal are refused")
     void hasFreshAuthTimeBoundaries() {
-        Authentication nonOidc = mock(Authentication.class);
-        when(nonOidc.getPrincipal()).thenReturn("plain-user");
-        assertThat(OidcReauthSupport.hasFreshAuthTime(nonOidc, NOW, NOW)).isFalse();
+        Instant started = NOW.minusSeconds(10);
+        OidcReauthSupport.StepUp noPrior = new OidcReauthSupport.StepUp(ALICE, "/oauth", started, null);
+        Instant floor = started.minus(OidcReauthSupport.AUTH_TIME_CLOCK_SKEW);
+        assertThat(OidcReauthSupport.hasFreshAuthTime(oidc(floor), noPrior, NOW)).isTrue();
+        assertThat(OidcReauthSupport.hasFreshAuthTime(oidc(floor.minusSeconds(1)), noPrior, NOW)).isFalse();
 
-        OidcIdToken futureToken = new OidcIdToken("tok", NOW, NOW.plusSeconds(300),
-                Map.of("iss", "https://idp.example", "sub", "alice", "auth_time", NOW.plusSeconds(120)));
-        Authentication futureAuth = new OAuth2AuthenticationToken(
-                new DefaultOidcUser(List.of(new SimpleGrantedAuthority("ROLE_OWNER")), futureToken),
-                List.of(new SimpleGrantedAuthority("ROLE_OWNER")), "corp");
-        assertThat(OidcReauthSupport.hasFreshAuthTime(futureAuth, NOW.minusSeconds(5), NOW)).isFalse();
+        Instant prior = NOW.minusSeconds(20);
+        OidcReauthSupport.StepUp withPrior = new OidcReauthSupport.StepUp(ALICE, "/oauth", started, prior);
+        assertThat(OidcReauthSupport.hasFreshAuthTime(oidc(prior), withPrior, NOW)).isFalse();
+        assertThat(OidcReauthSupport.hasFreshAuthTime(oidc(prior.plusSeconds(1)), withPrior, NOW)).isTrue();
 
-        // startedAt null uses MAX_STEP_UP_AUTH_AGE floor; old startedAt leaves MAX_STEP_UP_AUTH_AGE as tighter floor
-        OidcIdToken okToken = new OidcIdToken("tok", NOW, NOW.plusSeconds(300),
-                Map.of("iss", "https://idp.example", "sub", "alice", "auth_time", NOW.minusSeconds(10)));
-        Authentication okAuth = new OAuth2AuthenticationToken(
-                new DefaultOidcUser(List.of(new SimpleGrantedAuthority("ROLE_OWNER")), okToken),
-                List.of(new SimpleGrantedAuthority("ROLE_OWNER")), "corp");
-        assertThat(OidcReauthSupport.hasFreshAuthTime(okAuth, null, NOW)).isTrue();
-        assertThat(OidcReauthSupport.hasFreshAuthTime(okAuth, NOW.minusSeconds(600), NOW)).isTrue();
+        assertThat(OidcReauthSupport.hasFreshAuthTime(oidc(NOW.plus(OidcReauthSupport.AUTH_TIME_CLOCK_SKEW)
+                .plusSeconds(1)), noPrior, NOW)).isFalse();
+        Authentication plain = mock(Authentication.class);
+        when(plain.getPrincipal()).thenReturn("plain-user");
+        assertThat(OidcReauthSupport.hasFreshAuthTime(plain, noPrior, NOW)).isFalse();
     }
 }

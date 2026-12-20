@@ -5,14 +5,24 @@ package org.veridger.admin.reauth;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
+import java.io.IOException;
+import java.io.Serial;
+import java.io.Serializable;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
+import org.springframework.context.MessageSource;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizationRequestResolver;
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestCustomizers;
@@ -22,16 +32,35 @@ import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.security.web.DefaultRedirectStrategy;
 import org.springframework.security.web.RedirectStrategy;
 import org.springframework.security.web.authentication.AuthenticationSuccessHandler;
-import org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler;
+import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
+import org.springframework.security.web.savedrequest.RequestCache;
+import org.springframework.security.web.savedrequest.SavedRequest;
 import org.springframework.stereotype.Component;
+import org.springframework.web.servlet.LocaleResolver;
+import org.springframework.web.util.HtmlUtils;
+import org.veridger.admin.security.CorrelatedAuthorizationRequestRepository;
 import org.veridger.admin.security.OwnerActorResolver;
+import org.veridger.admin.session.AdminSessionCookies;
 import org.veridger.application.admin.StepUpState;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
- * Adds forced re-authentication parameters ({@code max_age=0} and {@code prompt=login}) to OIDC authorization requests
- * initiated via {@code GET /reauth/oidc}, verifies the returned ID token's {@code auth_time} freshness per OIDC Core
- * §3.1.2.1, and stamps fresh step-up state on return before redirecting to the target page.
+ * The OpenID Connect sign-in's two additions to Spring Security: the step-up re-authentication started by
+ * {@code GET /reauth/oidc}, and the page that ends a sign-in.
+ *
+ * <p><b>Step-up.</b> {@link ReauthService#beginOidc} marks the session; the authorization request of that session gets
+ * {@code max_age=0} and {@code prompt=login} and carries a {@link StepUp} (who, where back to, when it started, and the
+ * {@code auth_time} of the sign-in it re-authenticates). The step-up rides on the request, which
+ * {@link CorrelatedAuthorizationRequestRepository} keeps on the server, because the cross-site callback brings no session
+ * cookie. On the callback the step-up holds only for the same owner and an ID token whose {@code auth_time} (OIDC Core
+ * §3.1.2.1) is after the start of the step-up, within clock skew, and strictly after the {@code auth_time} of the sign-in
+ * being re-authenticated: a provider that hands back its existing session without asking the person again repeats that
+ * {@code auth_time}, so the skew cannot let such an answer pass. Another identity signs the browser out.
+ *
+ * <p><b>The end of a sign-in.</b> The callback is a navigation the provider's page started, and a browser keeps treating the
+ * redirects of such a navigation as cross-site, so the {@code SameSite=Strict} session cookie set by the callback would not
+ * come with an immediate redirect. The callback therefore answers with a small page of this application that moves on to
+ * the target itself (a refresh and a link): that navigation starts on this site and brings the cookie.
  */
 @Component
 public final class OidcReauthSupport {
@@ -42,13 +71,34 @@ public final class OidcReauthSupport {
     /** Maximum age of an {@code auth_time} claim accepted for a {@code max_age=0} step-up authentication. */
     static final Duration MAX_STEP_UP_AUTH_AGE = Duration.ofMinutes(5);
 
+    /** The attribute of the authorization request that carries a {@link StepUp}. */
+    static final String STEP_UP_ATTRIBUTE = OidcReauthSupport.class.getName() + ".stepUp";
+
+    /**
+     * A step-up re-authentication in progress: the owner it is for, the page to return to, when it started, and the
+     * {@code auth_time} of the OpenID Connect sign-in it re-authenticates ({@code null} when the session has none).
+     */
+    record StepUp(String actor, String returnTo, Instant startedAt, @Nullable Instant priorAuthTime) implements Serializable {
+
+        @Serial
+        private static final long serialVersionUID = 1L;
+    }
+
     private final OwnerActorResolver owners;
     private final Clock clock;
+    private final AdminSessionCookies cookies;
+    private final MessageSource messages;
+    private final LocaleResolver locales;
+    private final RequestCache savedPages = new HttpSessionRequestCache();
     private final RedirectStrategy redirects = new DefaultRedirectStrategy();
 
-    public OidcReauthSupport(OwnerActorResolver owners, Clock clock) {
+    public OidcReauthSupport(OwnerActorResolver owners, Clock clock, AdminSessionCookies cookies, MessageSource messages,
+            LocaleResolver locales) {
         this.owners = owners;
         this.clock = clock;
+        this.cookies = cookies;
+        this.messages = messages;
+        this.locales = locales;
     }
 
     /** Creates the PKCE-enabled OIDC authorization request resolver that appends {@code max_age=0} & {@code prompt=login} on step-up. */
@@ -59,84 +109,120 @@ public final class OidcReauthSupport {
         return new OAuth2AuthorizationRequestResolver() {
             @Override
             public @Nullable OAuth2AuthorizationRequest resolve(HttpServletRequest request) {
-                return applyStepUpParameters(request, delegate.resolve(request));
+                return applyStepUp(request, delegate.resolve(request));
             }
 
             @Override
             public @Nullable OAuth2AuthorizationRequest resolve(HttpServletRequest request, String clientRegistrationId) {
-                return applyStepUpParameters(request, delegate.resolve(request, clientRegistrationId));
+                return applyStepUp(request, delegate.resolve(request, clientRegistrationId));
             }
         };
     }
 
-    /** Creates the OIDC login success handler that completes pending step-up re-authentication and redirects back. */
+    /** Creates the OIDC login success handler: it completes a step-up re-authentication or a sign-in. */
     public AuthenticationSuccessHandler successHandler() {
-        SavedRequestAwareAuthenticationSuccessHandler normalLogin = new SavedRequestAwareAuthenticationSuccessHandler();
-        normalLogin.setDefaultTargetUrl("/");
         return (HttpServletRequest request, HttpServletResponse response, Authentication authentication) -> {
-            HttpSession session = request.getSession(false);
-            if (session != null && Boolean.TRUE.equals(session.getAttribute(ReauthSession.OIDC_PENDING_ATTR))) {
-                session.removeAttribute(ReauthSession.OIDC_PENDING_ATTR);
-                Object expectedActor = session.getAttribute(ReauthSession.OIDC_ACTOR_ATTR);
-                Object returnTo = session.getAttribute(ReauthSession.OIDC_RETURN_ATTR);
-                Object startedAtObj = session.getAttribute(ReauthSession.OIDC_STARTED_AT_ATTR);
-                session.removeAttribute(ReauthSession.OIDC_ACTOR_ATTR);
-                session.removeAttribute(ReauthSession.OIDC_RETURN_ATTR);
-                session.removeAttribute(ReauthSession.OIDC_STARTED_AT_ATTR);
-                OwnerIdentity current = owners.of(authentication);
-                Instant now = clock.instant();
-                Instant startedAt = startedAtObj instanceof Instant started ? started : null;
-                if (expectedActor instanceof String expected && Objects.equals(expected, current.value())
-                        && hasFreshAuthTime(authentication, startedAt, now)) {
-                    ReauthSession.markVerified(session, StepUpState.METHOD_OIDC, now);
-                }
-                redirects.sendRedirect(request, response,
-                        ReauthSession.safeReturnTo(returnTo instanceof String path ? path : "/oauth"));
+            OAuth2AuthorizationRequest taken = CorrelatedAuthorizationRequestRepository.taken(request);
+            Object carried = taken == null ? null : taken.getAttributes().get(STEP_UP_ATTRIBUTE);
+            if (carried instanceof StepUp stepUp) {
+                completeStepUp(request, response, authentication, stepUp);
                 return;
             }
-            normalLogin.onAuthenticationSuccess(request, response, authentication);
+            continueTo(request, response, savedPage(request, response));
         };
+    }
+
+    private void completeStepUp(HttpServletRequest request, HttpServletResponse response, Authentication authentication,
+            StepUp stepUp) throws IOException {
+        OwnerIdentity current = owners.of(authentication);
+        if (!Objects.equals(stepUp.actor(), current.value())) {
+            // the provider signed in somebody else: that sign-in is not the owner's re-authentication, and it ends here
+            cookies.invalidateCurrent(request, response);
+            redirects.sendRedirect(request, response, "/login?error=OIDC_OTHER_ACCOUNT");
+            return;
+        }
+        Instant now = clock.instant();
+        if (hasFreshAuthTime(authentication, stepUp, now)) {
+            ReauthSession.markVerified(request.getSession(), StepUpState.METHOD_OIDC, now);
+        }
+        continueTo(request, response, ReauthSession.safeReturnTo(stepUp.returnTo()));
     }
 
     /**
-     * Enforces OIDC Core §3.1.2.1 for {@code max_age=0}: the ID token MUST include an {@code auth_time} claim showing
-     * an authentication performed at or after the step-up request started (within clock skew) and not older than
-     * {@link #MAX_STEP_UP_AUTH_AGE}.
+     * Enforces OIDC Core §3.1.2.1 for {@code max_age=0}: the ID token MUST carry an {@code auth_time} that is not in the
+     * future (beyond skew), not older than {@link #MAX_STEP_UP_AUTH_AGE}, not before the start of the step-up (within
+     * skew), and strictly after the {@code auth_time} of the sign-in being re-authenticated.
      */
-    static boolean hasFreshAuthTime(Authentication authentication, @Nullable Instant startedAt, Instant now) {
+    static boolean hasFreshAuthTime(Authentication authentication, StepUp stepUp, Instant now) {
         if (!(authentication.getPrincipal() instanceof OidcUser oidcUser)) {
             return false;
         }
         Instant authTime = oidcUser.getIdToken().getAuthenticatedAt();
-        if (authTime == null) {
+        if (authTime == null || authTime.isAfter(now.plus(AUTH_TIME_CLOCK_SKEW))
+                || authTime.isBefore(now.minus(MAX_STEP_UP_AUTH_AGE))
+                || authTime.isBefore(stepUp.startedAt().minus(AUTH_TIME_CLOCK_SKEW))) {
             return false;
         }
-        if (authTime.isAfter(now.plus(AUTH_TIME_CLOCK_SKEW))) {
-            return false;
-        }
-        Instant oldestAllowed = now.minus(MAX_STEP_UP_AUTH_AGE);
-        if (startedAt != null) {
-            Instant startedFloor = startedAt.minus(AUTH_TIME_CLOCK_SKEW);
-            if (startedFloor.isAfter(oldestAllowed)) {
-                oldestAllowed = startedFloor;
-            }
-        }
-        return !authTime.isBefore(oldestAllowed);
+        return stepUp.priorAuthTime() == null || authTime.isAfter(stepUp.priorAuthTime());
     }
 
-    private @Nullable OAuth2AuthorizationRequest applyStepUpParameters(HttpServletRequest request,
+    private @Nullable OAuth2AuthorizationRequest applyStepUp(HttpServletRequest request,
             @Nullable OAuth2AuthorizationRequest base) {
         if (base == null) {
             return null;
         }
         HttpSession session = request.getSession(false);
-        if (session == null || !Boolean.TRUE.equals(session.getAttribute(ReauthSession.OIDC_PENDING_ATTR))) {
+        if (session == null || !Boolean.TRUE.equals(session.getAttribute(ReauthSession.OIDC_PENDING_ATTR))
+                || !(session.getAttribute(ReauthSession.OIDC_ACTOR_ATTR) instanceof String actor)) {
             return base;
         }
-        session.setAttribute(ReauthSession.OIDC_STARTED_AT_ATTR, clock.instant());
+        Object returnTo = session.getAttribute(ReauthSession.OIDC_RETURN_ATTR);
+        // the pending mark is used once: the step-up now rides on this authorization request
+        session.removeAttribute(ReauthSession.OIDC_PENDING_ATTR);
+        session.removeAttribute(ReauthSession.OIDC_ACTOR_ATTR);
+        session.removeAttribute(ReauthSession.OIDC_RETURN_ATTR);
+        StepUp stepUp = new StepUp(actor, ReauthSession.safeReturnTo(returnTo instanceof String path ? path : null),
+                clock.instant(), currentAuthTime());
         Map<String, Object> extra = new LinkedHashMap<>(base.getAdditionalParameters());
         extra.put("max_age", "0");
         extra.put("prompt", "login");
-        return OAuth2AuthorizationRequest.from(base).additionalParameters(extra).build();
+        return OAuth2AuthorizationRequest.from(base).additionalParameters(extra)
+                .attributes(attributes -> attributes.put(STEP_UP_ATTRIBUTE, stepUp)).build();
+    }
+
+    /** The {@code auth_time} of the OpenID Connect sign-in of the current session, or null when it is not one. */
+    private static @Nullable Instant currentAuthTime() {
+        Authentication current = SecurityContextHolder.getContext().getAuthentication();
+        return current != null && current.getPrincipal() instanceof OidcUser user ? user.getIdToken().getAuthenticatedAt()
+                : null;
+    }
+
+    /** The page asked for before the sign-in, as a path of this application, or the start page. */
+    private String savedPage(HttpServletRequest request, HttpServletResponse response) {
+        SavedRequest saved = savedPages.getRequest(request, response);
+        if (saved == null) {
+            return "/";
+        }
+        savedPages.removeRequest(request, response);
+        URI uri = URI.create(saved.getRedirectUrl());
+        String path = uri.getRawPath() + (uri.getRawQuery() == null ? "" : "?" + uri.getRawQuery());
+        return ReauthSession.safeReturnTo(path);
+    }
+
+    /** Answers with the page that moves the browser on to {@code target} (a path of this application) from this site. */
+    private void continueTo(HttpServletRequest request, HttpServletResponse response, String target) throws IOException {
+        Locale locale = locales.resolveLocale(request);
+        String href = HtmlUtils.htmlEscape(target, StandardCharsets.UTF_8.name());
+        String title = HtmlUtils.htmlEscape(messages.getMessage("login.continue.title", null, locale));
+        String link = HtmlUtils.htmlEscape(messages.getMessage("login.continue.link", null, locale));
+        String page = "<!DOCTYPE html><html lang=\"" + HtmlUtils.htmlEscape(locale.toLanguageTag()) + "\"><head>"
+                + "<meta charset=\"utf-8\"><meta http-equiv=\"refresh\" content=\"0;url=" + href + "\">"
+                + "<title>" + title + "</title></head><body><main><h1>" + title + "</h1><p><a href=\"" + href + "\">"
+                + link + "</a></p></main></body></html>";
+        response.setStatus(HttpServletResponse.SC_OK);
+        response.setContentType(MediaType.TEXT_HTML_VALUE);
+        response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
+        response.getWriter().write(page);
     }
 }

@@ -4,8 +4,10 @@ package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.redirectedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.nimbusds.jwt.JWTClaimsSet;
@@ -22,6 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.admin.app.SignInMethod;
+import org.veridger.admin.reauth.ReauthSession;
 import org.veridger.admin.security.CorrelatedAuthorizationRequestRepository;
 import org.veridger.admin.session.AdminSessionCookies;
 import org.veridger.admin.session.ClientFingerprint;
@@ -30,7 +33,9 @@ import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.AdminTestSettings;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.MockOidcProvider;
+import org.veridger.admin.support.MutableClock;
 import org.veridger.application.admin.AdminSessionService.IssuedSession;
+import org.veridger.application.admin.StepUpState;
 import org.veridger.domain.value.OwnerIdentity;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -46,7 +51,10 @@ import org.springframework.web.util.UriComponentsBuilder;
 /**
  * ADM-030, 031, 032: the OpenID Connect sign-in, end to end against a provider inside the test JVM: the authorization
  * request (state, nonce, PKCE, the configured redirect address), the callback with the ID token validation of Spring
- * Security, and the e-mail rule of the admin. No real provider is contacted; the provider is configuration only.
+ * Security, the e-mail rule of the admin, the page of this site that ends a sign-in (a browser keeps the redirects of a
+ * cross-site navigation cross-site, so no redirect follows the callback), the login page that names the cause of a failed
+ * sign-in, and the step-up re-authentication across the cross-site callback. No real provider is contacted; the provider is
+ * configuration only.
  */
 @AdminTest
 class OidcTest {
@@ -75,6 +83,9 @@ class OidcTest {
 
     @Autowired
     private org.veridger.application.admin.AdminSessionService sessions;
+
+    @Autowired
+    private MutableClock clock;
 
     /**
      * The authorization request of the browser: where it goes, with what, and the correlation cookie that the browser sends
@@ -124,8 +135,9 @@ class OidcTest {
         PROVIDER.issue(authorization.nonce(), _ -> { });
         MvcResult signedIn = mvc.perform(get("/login/oauth2/code/mock").param("code", "a-code")
                 .param("state", authorization.state()).cookie(authorization.correlation()).accept(MediaType.TEXT_HTML))
-                .andExpect(status().is3xxRedirection())
-                .andExpect(header().string(HttpHeaders.LOCATION, org.hamcrest.Matchers.endsWith("/"))).andReturn();
+                .andExpect(status().isOk()).andExpect(header().doesNotExist(HttpHeaders.LOCATION))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("content=\"0;url=/\"")))
+                .andReturn();
 
         MockHttpSession session = (MockHttpSession) Objects.requireNonNull(signedIn.getRequest().getSession(false));
         mvc.perform(get("/api/session").session(session).accept(MediaType.APPLICATION_JSON)).andExpect(status().isOk())
@@ -176,15 +188,15 @@ class OidcTest {
         Browser browser = new Browser(mvc);
         Authorization authorization = start(browser);
 
-        callback(browser, authorization.state(), _ -> { }, authorization).andExpect(status().is3xxRedirection())
-                .andExpect(header().string(HttpHeaders.LOCATION, org.hamcrest.Matchers.endsWith("/")));
+        callback(browser, authorization.state(), _ -> { }, authorization).andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("<a href=\"/\">")));
 
         browser.perform(browser.get("/api/session").accept(MediaType.APPLICATION_JSON)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.signIn").value("OIDC"));
     }
 
     /** One way for a sign-in to go wrong. */
-    private record Refusal(String name, @Nullable String state, Consumer<JWTClaimsSet.Builder> tweak) {
+    private record Refusal(String name, @Nullable String state, Consumer<JWTClaimsSet.Builder> tweak, String cause) {
 
         @Override
         public String toString() {
@@ -194,29 +206,82 @@ class OidcTest {
 
     static Stream<Refusal> refusals() {
         return Stream.of(
-                new Refusal("other e-mail", null, c -> c.claim("email", "intruder@example.test")),
-                new Refusal("e-mail not verified", null, c -> c.claim("email_verified", false)),
-                new Refusal("no e-mail verification claim", null, c -> c.claim("email_verified", null)),
-                new Refusal("wrong audience", null, c -> c.audience("another-client")),
-                new Refusal("wrong issuer", null, c -> c.issuer("https://another-issuer.example")),
-                new Refusal("wrong nonce", null, c -> c.claim("nonce", "not-the-nonce")),
+                new Refusal("other e-mail", null, c -> c.claim("email", "intruder@example.test"), "OIDC_NOT_OWNER"),
+                new Refusal("e-mail not verified", null, c -> c.claim("email_verified", false), "OIDC_EMAIL_UNVERIFIED"),
+                new Refusal("no e-mail verification claim", null, c -> c.claim("email_verified", null),
+                        "OIDC_EMAIL_UNVERIFIED"),
+                new Refusal("wrong audience", null, c -> c.audience("another-client"), "OIDC_FAILED"),
+                new Refusal("wrong issuer", null, c -> c.issuer("https://another-issuer.example"), "OIDC_FAILED"),
+                new Refusal("wrong nonce", null, c -> c.claim("nonce", "not-the-nonce"), "OIDC_FAILED"),
                 new Refusal("expired token", null, c -> c.expirationTime(Date.from(Instant.now().minusSeconds(3600)))
-                        .issueTime(Date.from(Instant.now().minusSeconds(7200)))),
-                new Refusal("wrong state", "not-the-state", _ -> { }));
+                        .issueTime(Date.from(Instant.now().minusSeconds(7200))), "OIDC_FAILED"),
+                new Refusal("wrong state", "not-the-state", _ -> { }, "OIDC_SIGN_IN_EXPIRED"));
     }
 
     @ParameterizedTest
     @MethodSource("refusals")
     @DisplayName("ADM-031: any other e-mail, an unverified one, a wrong audience, issuer, nonce or state, or an expired token "
-            + "is 403 and opens no authenticated session")
+            + "opens no authenticated session and sends the browser back to the login page, which names the cause")
     void adm031_refusals(Refusal refusal) throws Exception {
         Browser browser = new Browser(mvc);
         Authorization authorization = start(browser);
 
         callback(browser, Objects.requireNonNullElse(refusal.state(), authorization.state()), refusal.tweak(), authorization)
-                .andExpect(status().isForbidden());
+                .andExpect(redirectedUrl("/login?error=" + refusal.cause()));
 
         browser.perform(browser.get("/api/session").accept(MediaType.APPLICATION_JSON)).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("a failed sign-in of a client that is not a browser is a 403 problem with the code of the cause, and the login page shows the sentence of each cause")
+    void aFailedSignInNamesItsCause() throws Exception {
+        Authorization authorization = start(new Browser(mvc));
+        PROVIDER.issue(authorization.nonce(), c -> c.claim("email_verified", false));
+        mvc.perform(get("/login/oauth2/code/mock").param("code", "a-code").param("state", authorization.state())
+                .cookie(authorization.correlation()).accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("OIDC_EMAIL_UNVERIFIED"));
+
+        Browser browser = new Browser(mvc);
+        assertThat(browser.perform(browser.get("/login").param("error", "OIDC_SIGN_IN_EXPIRED")).andReturn().getResponse()
+                .getContentAsString()).contains("was started in another browser");
+        assertThat(browser.perform(browser.get("/login").param("error", "OIDC_OTHER_ACCOUNT")).andReturn().getResponse()
+                .getContentAsString()).contains("signed in a different account");
+    }
+
+    @Test
+    @DisplayName("a step-up started in the session survives the cross-site callback that brings no session: the provider's repeated auth_time of the sign-in is not a re-authentication, a later one is")
+    void theStepUpCrossesTheCallbackAndNeedsANewAuthentication() throws Exception {
+        Browser browser = new Browser(mvc);
+        Date signedInAt = Date.from(clock.instant().minusSeconds(30));
+        Authorization signIn = start(browser);
+        callback(browser, signIn.state(), c -> c.claim("auth_time", signedInAt), signIn).andExpect(status().isOk());
+
+        // the provider keeps its own session and answers without asking again: the auth_time of the sign-in comes back
+        MockHttpSession silent = stepUp(browser, signedInAt);
+        assertThat(silent.getAttribute(ReauthSession.PROOF_ATTR)).as("a proof from a repeated auth_time").isNull();
+
+        MockHttpSession fresh = stepUp(browser, Date.from(clock.instant()));
+        assertThat(fresh.getAttribute(ReauthSession.PROOF_ATTR)).isInstanceOfSatisfying(ReauthSession.Proof.class,
+                proof -> assertThat(proof.method()).isEqualTo(StepUpState.METHOD_OIDC));
+    }
+
+    /**
+     * Starts a step-up from the browser's session, lets the provider answer with {@code authTime}, and brings the callback
+     * back without the session cookie, as a cross-site navigation does; returns the session the callback made.
+     */
+    private MockHttpSession stepUp(Browser browser, Date authTime) throws Exception {
+        String begin = Objects.requireNonNull(browser.perform(browser.get("/reauth/oidc").param("returnTo", "/oauth"))
+                .andExpect(status().is3xxRedirection()).andReturn().getResponse().getRedirectedUrl());
+        Authorization authorization = authorization(browser.perform(browser.get(begin)).andReturn());
+        assertThat(authorization.query().getFirst("max_age")).isEqualTo("0");
+        assertThat(authorization.query().getFirst("prompt")).isEqualTo("login");
+        PROVIDER.issue(authorization.nonce(), c -> c.claim("auth_time", authTime));
+        MvcResult back = mvc.perform(get("/login/oauth2/code/mock").param("code", "a-code")
+                .param("state", authorization.state()).cookie(authorization.correlation()).accept(MediaType.TEXT_HTML))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("content=\"0;url=/oauth\"")))
+                .andReturn();
+        return (MockHttpSession) Objects.requireNonNull(back.getRequest().getSession(false));
     }
 
     @Test
@@ -224,7 +289,7 @@ class OidcTest {
     void adm067_auditActorOfAnOidcSession() throws Exception {
         Browser browser = new Browser(mvc);
         Authorization authorization = start(browser);
-        callback(browser, authorization.state(), _ -> { }, authorization).andExpect(status().is3xxRedirection());
+        callback(browser, authorization.state(), _ -> { }, authorization).andExpect(status().isOk());
 
         browser.perform(browser.form("/codes", Browser.Form.of("group", "ISSUE_CATEGORY", "code", "OIDCAUD", "nameKo",
                 "감사", "nameEn", "Audit", "state", "ACTIVE"), browser.csrfOf("/codes")))
@@ -240,7 +305,7 @@ class OidcTest {
     void adm032_sameRulesAsTokenSessions() throws Exception {
         Browser browser = new Browser(mvc);
         Authorization authorization = start(browser);
-        callback(browser, authorization.state(), _ -> { }, authorization).andExpect(status().is3xxRedirection());
+        callback(browser, authorization.state(), _ -> { }, authorization).andExpect(status().isOk());
 
         browser.perform(browser.form("/projects", Browser.Form.of("id", "oidcp", "code", "OIDCP", "title", "t"), null)
                 .accept(MediaType.APPLICATION_JSON)).andExpect(status().isForbidden())
@@ -259,7 +324,7 @@ class OidcTest {
         Browser browser = new Browser(mvc);
         Authorization authorization = start(browser);
         String signedIn = callback(browser, authorization.state(), _ -> { }, authorization)
-                .andExpect(status().is3xxRedirection()).andReturn().getResponse().getHeaders(HttpHeaders.SET_COOKIE)
+                .andExpect(status().isOk()).andReturn().getResponse().getHeaders(HttpHeaders.SET_COOKIE)
                 .stream().filter(line -> line.startsWith(AdminSessionCookies.COOKIE_NAME + "=")).findFirst()
                 .orElseThrow();
         String cookie = signedIn.substring(AdminSessionCookies.COOKIE_NAME.length() + 1, signedIn.indexOf(';'));

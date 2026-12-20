@@ -38,11 +38,16 @@ import org.veridger.domain.value.Sha256;
  * of one browser share the cookie without overwriting each other. A request is used once and lives {@link #TTL}; at most
  * {@link #MAX_ENTRIES} are kept, and when that bound is reached the request that expires first gives way. The requests are
  * lost on a restart, which ends the sign-ins in progress.
+ *
+ * <p>The request taken by the callback stays readable for the rest of that request ({@link #taken}), so the success handler
+ * reads what the start of the sign-in attached to it (the step-up re-authentication of {@code OidcReauthSupport}) without a
+ * session the callback does not bring.
  */
 @Component
 public class CorrelatedAuthorizationRequestRepository implements AuthorizationRequestRepository<OAuth2AuthorizationRequest> {
 
     public static final String COOKIE_NAME = "LEDGER_OAUTH2_AUTH_REQ";
+    private static final String TAKEN_ATTRIBUTE = CorrelatedAuthorizationRequestRepository.class.getName() + ".taken";
     static final Duration TTL = Duration.ofMinutes(5);
     static final int MAX_ENTRIES = 1024;
     private static final String COOKIE_PATH = "/login/oauth2/code";
@@ -57,6 +62,11 @@ public class CorrelatedAuthorizationRequestRepository implements AuthorizationRe
         this.clock = clock;
         Boolean configuredSecure = server.getServlet().getSession().getCookie().getSecure();
         this.secureCookie = configuredSecure == null || configuredSecure;
+    }
+
+    /** The authorization request the callback of {@code request} took from this repository, or null when it took none. */
+    public static @Nullable OAuth2AuthorizationRequest taken(HttpServletRequest request) {
+        return request.getAttribute(TAKEN_ATTRIBUTE) instanceof OAuth2AuthorizationRequest taken ? taken : null;
     }
 
     @Override
@@ -101,6 +111,9 @@ public class CorrelatedAuthorizationRequestRepository implements AuthorizationRe
         if (!taken.othersOfToken()) {
             // the last login tab of this browser is done: the correlation cookie goes
             response.addHeader(HttpHeaders.SET_COOKIE, cookie(request, "", Duration.ZERO).toString());
+        }
+        if (taken.request() != null) {
+            request.setAttribute(TAKEN_ATTRIBUTE, taken.request());
         }
         return taken.request();
     }

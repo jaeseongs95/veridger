@@ -88,14 +88,16 @@ class OwnerOidcUserServiceTest {
     }
 
     @Test
-    @DisplayName("PSK-OIDC-01: another e-mail address at the issuer is refused, also with the subject the owner had before")
+    @DisplayName("PSK-OIDC-01: another e-mail address at the issuer is refused as not the owner, also with the subject the owner had before; no e-mail at all is refused as unverified")
     void psk_anotherEmail() {
         OwnerOidcUserService service = new OwnerOidcUserService(properties(ISSUER_A, OWNER));
 
         assertThatThrownBy(() -> service.loadUser(request(ISSUER_A, "subject-1", id -> email(id, "other@example.test"))))
-                .isInstanceOf(OAuth2AuthenticationException.class);
+                .isInstanceOfSatisfying(OAuth2AuthenticationException.class, refused -> assertThat(
+                        refused.getError().getErrorCode()).isEqualTo(OwnerOidcUserService.NOT_OWNER));
         assertThatThrownBy(() -> service.loadUser(request(ISSUER_A, "subject-1", _ -> { })))
-                .isInstanceOf(OAuth2AuthenticationException.class);
+                .isInstanceOfSatisfying(OAuth2AuthenticationException.class, refused -> assertThat(
+                        refused.getError().getErrorCode()).isEqualTo(OwnerOidcUserService.EMAIL_UNVERIFIED));
     }
 
     @Test
