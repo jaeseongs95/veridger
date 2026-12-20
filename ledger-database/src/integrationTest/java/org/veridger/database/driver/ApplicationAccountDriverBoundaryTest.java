@@ -154,7 +154,7 @@ class ApplicationAccountDriverBoundaryTest {
     void driverDataSourcesValidatesUrlsAndHandlesCreationFailures(@TempDir Path dir) throws Exception {
         Driver driver = mock(Driver.class);
         when(driver.acceptsURL("jdbc:postgresql://127.0.0.1:5432/ledger")).thenReturn(true);
-        when(driver.acceptsURL("jdbc:mysql://127.0.0.1:3306/ledger")).thenReturn(true);
+        when(driver.acceptsURL("jdbc:postgresql://127.0.0.1:5433/ledger")).thenReturn(true);
         when(driver.acceptsURL("jdbc:other://127.0.0.1/ledger")).thenReturn(false);
 
         try (RegisteredDriver registered = new RegisteredDriver(driver, new URLClassLoader(new URL[0]),
@@ -201,21 +201,21 @@ class ApplicationAccountDriverBoundaryTest {
                         assertThat(e.args().getFirst()).contains("cannot connect with the registered driver");
                     });
 
-            // Product mismatch after pool construction closes pool and throws DATABASE_PRODUCT_MISMATCH
+            // a PostgreSQL URL whose connections report another product: the pool is closed, DATABASE_PRODUCT_MISMATCH
             Connection mismatchConn = mock(Connection.class);
             DatabaseMetaData mismatchMeta = mock(DatabaseMetaData.class);
             when(mismatchConn.getMetaData()).thenReturn(mismatchMeta);
-            when(mismatchMeta.getDatabaseProductName()).thenReturn("PostgreSQL");
+            when(mismatchMeta.getDatabaseProductName()).thenReturn("MySQL");
             when(mismatchConn.isValid(anyInt())).thenReturn(true);
-            when(driver.connect(eq("jdbc:mysql://127.0.0.1:3306/ledger"), any(Properties.class)))
+            when(driver.connect(eq("jdbc:postgresql://127.0.0.1:5433/ledger"), any(Properties.class)))
                     .thenReturn(mismatchConn);
 
-            LedgerJdbcProperties mismatchProps = new LedgerJdbcProperties("jdbc:mysql://127.0.0.1:3306/ledger",
+            LedgerJdbcProperties mismatchProps = new LedgerJdbcProperties("jdbc:postgresql://127.0.0.1:5433/ledger",
                     "app", "pw", 1, new DriverRegistration(null, null, null, null));
             assertThatThrownBy(() -> DriverDataSources.create(registered, mismatchProps, null))
                     .isInstanceOfSatisfying(InfrastructureException.class, e -> {
                         assertThat(e.code()).isEqualTo(InfrastructureCode.DATABASE_PRODUCT_MISMATCH);
-                        assertThat(e.args()).containsExactly("MYSQL", "POSTGRESQL");
+                        assertThat(e.args()).containsExactly("POSTGRESQL", "MySQL");
                     });
         }
     }

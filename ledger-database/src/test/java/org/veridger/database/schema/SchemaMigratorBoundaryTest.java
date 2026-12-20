@@ -21,7 +21,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
-import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -59,7 +58,6 @@ class SchemaMigratorBoundaryTest {
     private static SqlBuilder mockSqlBuilder() {
         SqlBuilder sqlBuilder = mock(SqlBuilder.class);
         when(sqlBuilder.longTextType()).thenReturn("TEXT");
-        when(sqlBuilder.countsCodePoints()).thenReturn(true);
         return sqlBuilder;
     }
 
@@ -67,7 +65,6 @@ class SchemaMigratorBoundaryTest {
         DatabaseEncodingRepository encodings = mock(DatabaseEncodingRepository.class);
         when(encodings.encodingProbe()).thenReturn(
                 new EncodingProbe(SqlBuilder.ENCODING_PROBE_CODE_POINTS, SqlBuilder.ENCODING_PROBE_TEXT));
-        when(encodings.schemaCharsets()).thenReturn(Optional.empty());
         return encodings;
     }
 

@@ -329,31 +329,8 @@ class PerformanceOptimizationTest {
                 return new int[][] { { java.sql.Statement.SUCCESS_NO_INFO, java.sql.Statement.SUCCESS_NO_INFO } };
             }
         };
-        ReceiptCompletionRepository repo = new ReceiptCompletionRepository(
-                ctx.bean(JdbcClient.class), fakeBatch, ctx.bean(org.veridger.database.repository.SqlBuilder.class));
+        ReceiptCompletionRepository repo = new ReceiptCompletionRepository(ctx.bean(JdbcClient.class), fakeBatch);
         assertThat(repo.finishAll(items)).isEqualTo(key1);
-    }
-
-    @Test
-    @DisplayName("PERF-DB-10: SqlBuilder.generateNullText produces dialect-valid CAST(NULL AS ...) across all 7 engines")
-    void sqlBuilderGenerateNullTextCoversAllDialects() {
-        for (org.veridger.database.repository.SqlBuilder.Database db : org.veridger.database.repository.SqlBuilder.Database.values()) {
-            String expr = org.veridger.database.repository.SqlBuilder.generateNullText(db, 120);
-            assertThat(expr).startsWith("CAST(NULL AS ").endsWith("(120))");
-        }
-        assertThat(org.veridger.database.repository.SqlBuilder.generateNullText(
-                org.veridger.database.repository.SqlBuilder.Database.MYSQL, 120))
-                .isEqualTo("CAST(NULL AS CHAR(120))")
-                .doesNotContain("VARCHAR");
-        assertThat(org.veridger.database.repository.SqlBuilder.generateNullText(
-                org.veridger.database.repository.SqlBuilder.Database.MARIADB, 120))
-                .isEqualTo("CAST(NULL AS CHAR(120))");
-        assertThat(org.veridger.database.repository.SqlBuilder.generateNullText(
-                org.veridger.database.repository.SqlBuilder.Database.ORACLE, 120))
-                .isEqualTo("CAST(NULL AS VARCHAR2(120))");
-        assertThat(org.veridger.database.repository.SqlBuilder.generateNullText(
-                org.veridger.database.repository.SqlBuilder.Database.POSTGRESQL, 120))
-                .isEqualTo("CAST(NULL AS VARCHAR(120))");
     }
 
     @Test

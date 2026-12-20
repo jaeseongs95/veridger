@@ -119,6 +119,9 @@ public class SchemaMigrator {
             // so a product without a dialect is refused (DATABASE_PRODUCT_UNSUPPORTED) before a schema or a table is made.
             String longTextType = sqlBuilder.longTextType();
             requireUtf8Database();
+            // an identifier must compare exactly (IdentifierComparison): asked before anything is made, so a new database is
+            // refused before its first file and an existing one before any file
+            IdentifierComparison.require(repository);
             if (properties.name() != null) {
                 // the data source of the application already names this schema for every connection (DriverDataSources)
                 ensureSchema(properties.name());
@@ -127,26 +130,16 @@ public class SchemaMigrator {
             // would find the table of another schema; an existing database has its schema, so nothing has been changed yet
             requireUpgradePath(files);
             ensureTable();
-            // an identifier must compare exactly (IdentifierComparison): asked of the history once it holds a row, so an existing
-            // database is refused before any file and a new one after its first file, before the rest of the schema is made
-            boolean compared = false;
             List<Integer> applied = new ArrayList<>();
             for (MigrationFile file : files) {
                 SchemaHistory history = new SchemaHistory(repository.rows());
                 history.requireFileForEveryVersion(files);
-                if (!compared && !history.rows().isEmpty()) {
-                    IdentifierComparison.require(repository);
-                    compared = true;
-                }
                 if (settle(history, file)) {
                     continue;
                 }
                 if (apply(file, history.nextAttemptOf(file.version()), longTextType, decision)) {
                     applied.add(file.version());
                 }
-            }
-            if (!compared) {
-                IdentifierComparison.require(repository);
             }
             LOG.info("schema migration finished: applied={} total={}", applied, files.size());
             return applied;
@@ -157,16 +150,14 @@ public class SchemaMigrator {
 
     /**
      * Proves that the database stores UTF-8 before anything is changed: the probe text goes through the probe query of the dialect and
-     * has to come back whole ({@link DatabaseEncoding#requireUtf8}); a product that also keeps a default character set for its schemas
-     * has that one proved too ({@link DatabaseEncoding#requireUtf8Schema}). The queries are the dialect's ({@link SqlBuilder}); no
-     * name of a character set is compared here. A probe query that fails with a data exception is refused as well
+     * has to come back whole ({@link DatabaseEncoding#requireUtf8}). The query is the builder's ({@link SqlBuilder}); no name of a
+     * character set is compared here. A probe query that fails with a data exception is refused as well
      * ({@link DatabaseEncoding#probeFailure}).
      */
     private void requireUtf8Database() {
         try {
             EncodingProbe probe = encodings.encodingProbe();
-            DatabaseEncoding.requireUtf8(sqlBuilder.countsCodePoints(), probe.length(), probe.value());
-            encodings.schemaCharsets().ifPresent(DatabaseEncoding::requireUtf8Schema);
+            DatabaseEncoding.requireUtf8(probe.length(), probe.value());
         } catch (DataAccessException e) {
             // a data exception (SQLSTATE class 22) of a probe query is the database saying that it cannot store the text: refused as
             // an encoding problem; any other failure is thrown as it is

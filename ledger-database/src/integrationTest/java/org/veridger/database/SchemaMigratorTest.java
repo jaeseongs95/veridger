@@ -24,7 +24,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -984,9 +983,9 @@ class SchemaMigratorTest {
     }
 
     /**
-     * RUN-029: the encoding of the test database is proved by the probe query of the dialect of its product: the text of three code
-     * points comes back whole, which the judgement accepts, and PostgreSQL has no probe of the schema character set. The real
-     * database and the real {@code SqlBuilder} (the product name from the connection) answer; nothing is replaced.
+     * RUN-029: the encoding of the test database is proved by the probe query of {@code SqlBuilder}: the text of three code points
+     * comes back whole, which the judgement accepts. The real database and the real {@code SqlBuilder} (the product name from the
+     * connection) answer; nothing is replaced.
      */
     @DisplayName("RUN-029: the test database answers the encoding probe with the text whole")
     @Test
@@ -998,9 +997,7 @@ class SchemaMigratorTest {
 
         assertThat(probe.value()).as("the probe text, whole").isEqualTo("한글😀").isEqualTo(SqlBuilder.ENCODING_PROBE_TEXT);
         assertThat(probe.length()).as("code points").isEqualTo(3);
-        assertThat(dialect.countsCodePoints()).isTrue();
-        DatabaseEncoding.requireUtf8(dialect.countsCodePoints(), probe.length(), probe.value());
-        assertThat(encodings.schemaCharsets()).as("PostgreSQL has no schema character set probe").isEmpty();
+        DatabaseEncoding.requireUtf8(probe.length(), probe.value());
     }
 
     /**
@@ -1063,24 +1060,24 @@ class SchemaMigratorTest {
     }
 
     /**
-     * RUN-033 (c): the schema probe gives no row. The dialect of the test stays PostgreSQL, because the query of MariaDB and MySQL
-     * ({@code @@character_set_server}, {@code DATABASE()}) does not run on it; the test gives the text of the schema probe only, a query of
-     * the same shape (three columns) that finds no row, so the real repository (the list) and the real judgement run.
+     * RUN-002: {@code migrate} with a builder whose connection reports another product than PostgreSQL (the test PostgreSQL runs
+     * the statements, the builder reads the name): refused (DATABASE_PRODUCT_UNSUPPORTED) before the named schema, the history table
+     * or a table of a file is made.
      */
-    @DisplayName("RUN-033: no schema row is refused before any ddl")
+    @DisplayName("RUN-002: another product than PostgreSQL is refused before any ddl")
     @Test
-    void run033_noSchemaRowIsRefusedBeforeAnyDdl() {
-        SqlBuilder noRow = new SqlBuilder(pool) {
-            @Override
-            public Optional<String> generateSchemaCharsetProbe() {
-                return Optional.of("SELECT schema_name, schema_name, 1 FROM information_schema.schemata "
-                        + "WHERE schema_name = 'ep_no_such_schema_anywhere'");
-            }
-        };
+    void run002_anotherProductIsRefusedBeforeAnyDdl() throws java.sql.SQLException {
+        String named = unusedSchemaName();
+        Path dir = files(Map.of("V1__one.sql", ONE));
+        SqlBuilder mysql = new SqlBuilder(org.veridger.database.support.ReportingDataSource.of("MySQL").source());
+        SchemaMigrator refusing = TestSchemaServices.migrator(pool, props(dir, named), clock, mysql);
 
-        InfrastructureException refused = encodingRefusedBeforeAnyDdl(noRow, unusedSchemaName());
+        refusedWith(refusing::migrate, InfrastructureCode.DATABASE_PRODUCT_UNSUPPORTED);
 
-        assertThat(refused.args()).containsExactly("schema character set=none");
+        SchemaHistoryRepository repository = TestSchemaServices.history(pool);
+        assertThat(repository.schemaExists(named)).as("the named schema is not created").isFalse();
+        assertThat(repository.tableExists()).as("the history table is not created").isFalse();
+        assertThat(tableExists("t_one")).as("no file is applied").isFalse();
     }
 
     /** RUN-029: {@code migrate} runs the probe before anything is changed and applies the files on the test database. */

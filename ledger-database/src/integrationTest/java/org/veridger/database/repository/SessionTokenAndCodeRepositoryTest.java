@@ -31,7 +31,6 @@ import org.veridger.database.repository.SchemaHistoryRepository.Row;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.Databases;
 import org.veridger.database.support.LedgerTestContext;
-import org.veridger.database.support.ReportingDataSource;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.model.CommonCode;
@@ -351,8 +350,8 @@ class SessionTokenAndCodeRepositoryTest {
 
     @NullMarked
     @Test
-    @DisplayName("receipt completion finishAll handles empty, single, fallback dialects, and short or partial batch counts")
-    void receiptCompletionFinishAllCoversAllFallbackAndBatchErrorPaths() throws SQLException {
+    @DisplayName("receipt completion finishAll handles empty, single, a missing receipt, and short or partial batch counts")
+    void receiptCompletionFinishAllCoversBatchErrorPaths() {
         ReceiptRepository receipts = ctx.bean(ReceiptRepository.class);
         ReceiptCompletionRepository completion = ctx.bean(ReceiptCompletionRepository.class);
         JdbcClient jdbc = ctx.bean(JdbcClient.class);
@@ -373,30 +372,21 @@ class SessionTokenAndCodeRepositoryTest {
             return null;
         });
 
-        // Single-item path succeeds then fails when already finished
+        // one receipt succeeds, then fails when already finished
         FinishedReceipt r1 = new FinishedReceipt(author, k1, JsonDocument.EMPTY_OBJECT);
         assertThat(ctx.tx(() -> completion.finishAll(List.of(r1)))).isNull();
         assertThat(ctx.tx(() -> completion.finishAll(List.of(r1)))).isEqualTo(k1);
 
-        // batchJdbc == null fallback path: finishes k2 and reports kMissing on failure
-        ReceiptCompletionRepository noBatchRepo = new ReceiptCompletionRepository(jdbc, null,
-                ctx.bean(SqlBuilder.class));
+        // a batch whose second receipt does not exist reports that key
         FinishedReceipt r2 = new FinishedReceipt(author, k2, JsonDocument.EMPTY_OBJECT);
         FinishedReceipt rMissing = new FinishedReceipt(author, kMissing, JsonDocument.EMPTY_OBJECT);
-        assertThat(ctx.tx(() -> noBatchRepo.finishAll(List.of(r2, rMissing)))).isEqualTo(kMissing);
+        assertThat(ctx.tx(() -> completion.finishAll(List.of(r2, rMissing)))).isEqualTo(kMissing);
 
-        // sqlBuilder == null fallback path
-        ReceiptCompletionRepository noSqlBuilderRepo = new ReceiptCompletionRepository(jdbc,
-                ctx.bean(JdbcTemplate.class), null);
+        // a batch of two open receipts finishes both
         FinishedReceipt r3 = new FinishedReceipt(author, k3, JsonDocument.EMPTY_OBJECT);
         FinishedReceipt r4 = new FinishedReceipt(author, k4, JsonDocument.EMPTY_OBJECT);
-        assertThat(ctx.tx(() -> noSqlBuilderRepo.finishAll(List.of(r3, r4)))).isNull();
-
-        // Dialect without exact batch update counts (Oracle) uses individual fallback
-        DataSource oracleDs = ReportingDataSource.of("Oracle").source();
-        ReceiptCompletionRepository oracleRepo = new ReceiptCompletionRepository(jdbc,
-                ctx.bean(JdbcTemplate.class), new SqlBuilder(oracleDs));
-        assertThat(ctx.tx(() -> oracleRepo.finishAll(List.of(r3, r4)))).isEqualTo(k3);
+        assertThat(ctx.tx(() -> completion.finishAll(List.of(r3, r4)))).isNull();
+        assertThat(ctx.tx(() -> completion.finishAll(List.of(r3, r4)))).isEqualTo(k3);
 
         // Batch driver returning mismatched length fails closed with first key
         JdbcTemplate shortLengthBatch = new JdbcTemplate() {
@@ -406,8 +396,7 @@ class SessionTokenAndCodeRepositoryTest {
                 return new int[][] {{1}};
             }
         };
-        ReceiptCompletionRepository shortBatchRepo = new ReceiptCompletionRepository(jdbc, shortLengthBatch,
-                ctx.bean(SqlBuilder.class));
+        ReceiptCompletionRepository shortBatchRepo = new ReceiptCompletionRepository(jdbc, shortLengthBatch);
         assertThat(shortBatchRepo.finishAll(List.of(r3, r4))).isEqualTo(k3);
 
         // Batch driver returning [1, 0] reports second key
@@ -418,8 +407,7 @@ class SessionTokenAndCodeRepositoryTest {
                 return new int[][] {{1, 0}};
             }
         };
-        ReceiptCompletionRepository partialFailRepo = new ReceiptCompletionRepository(jdbc, secondFailedBatch,
-                ctx.bean(SqlBuilder.class));
+        ReceiptCompletionRepository partialFailRepo = new ReceiptCompletionRepository(jdbc, secondFailedBatch);
         assertThat(partialFailRepo.finishAll(List.of(r3, r4))).isEqualTo(k4);
     }
 

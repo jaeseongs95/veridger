@@ -28,7 +28,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.database.driver.DatabaseProductName;
 import org.veridger.database.repository.SqlBuilder;
-import org.veridger.database.repository.SqlBuilder.Database;
 import org.veridger.testing.database.TestDatabase;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -114,7 +113,7 @@ class SqlBuilderConnectionTest {
     void thePostgreSqlOfTheTestsIsDetected() throws SQLException {
         DataSource pool = TestDatabase.shared().pool();
         try (Connection connection = pool.getConnection()) {
-            assertThat(SqlBuilder.ofProductName(DatabaseProductName.of(connection))).isEqualTo(Database.POSTGRESQL);
+            SqlBuilder.requirePostgreSqlProduct(DatabaseProductName.of(connection));
             SqlBuilder.requireSame(TestDatabase.shared().settings().url(), DatabaseProductName.of(connection));
         }
         assertThat(new SqlBuilder(pool).generateLimit("?")).isEqualTo(ROW_LIMIT);

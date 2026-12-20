@@ -81,11 +81,10 @@ public final class DriverDataSources {
     }
 
     /**
-     * Refuses a pool whose connections are of another database product than the configured JDBC URL names, and a product that
-     * the ledger has no SQL for ({@link SqlBuilder}): the SQL that differs by product is chosen from the product of the
-     * connection, so a URL that says one product while the driver connects to another would run the wrong dialect.
+     * Refuses a configured JDBC URL that does not name PostgreSQL, the one database the ledger supports ({@link SqlBuilder}), and a
+     * pool whose connections report another product than the URL names.
      *
-     * @throws InfrastructureException DATABASE_PRODUCT_MISMATCH, DATABASE_PRODUCT_UNSUPPORTED, or INTERNAL_ERROR when the
+     * @throws InfrastructureException DATABASE_PRODUCT_UNSUPPORTED, DATABASE_PRODUCT_MISMATCH, or INTERNAL_ERROR when the
      *         product cannot be read
      */
     public static void requireConfiguredProduct(DataSource dataSource, String jdbcUrl) {

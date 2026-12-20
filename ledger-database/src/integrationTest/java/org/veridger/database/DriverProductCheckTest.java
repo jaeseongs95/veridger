@@ -11,16 +11,16 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.database.driver.DriverDataSources;
+import org.veridger.database.support.ReportingDataSource;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.testing.database.TestDatabase;
 
 /**
- * SQB-008: where the pool is made ready ({@link DriverDataSources#create} calls {@code requireConfiguredProduct}), the product
- * of the connections is compared with the product the configured JDBC URL names. The connections here are those of the
- * PostgreSQL of the test PC; a URL of another product stands for a configuration that does not match the driver (the product-name
- * path: no other DBMS is needed). The pools that the driver tests make with the PostgreSQL URL (DRV-006, DRV-019) are the
- * accepting side of {@code create}.
+ * SQB-008: where the pool is made ready ({@link DriverDataSources#create} calls {@code requireConfiguredProduct}), the configured
+ * JDBC URL must name PostgreSQL and the connections must report it. The connections here are those of the PostgreSQL of the test
+ * PC, and a connection that reports another product name (no other DBMS is needed). The pools that the driver tests make with the
+ * PostgreSQL URL (DRV-006, DRV-019) are the accepting side of {@code create}.
  */
 class DriverProductCheckTest {
 
@@ -38,17 +38,18 @@ class DriverProductCheckTest {
     }
 
     @Test
-    @DisplayName("SQB-008 a URL of another product is refused with both products named, a product with no SQL is refused")
-    void aUrlOfAnotherProductIsRefused() {
+    @DisplayName("SQB-008 a URL of another product than PostgreSQL is refused, and a PostgreSQL URL whose connection reports another product is refused with both named")
+    void aUrlOfAnotherProductIsRefused() throws Exception {
         DataSource pool = TestDatabase.shared().pool();
-        assertThatThrownBy(() -> DriverDataSources.requireConfiguredProduct(pool, "jdbc:mysql://localhost/db"))
+        for (String url : new String[] {"jdbc:mysql://localhost/db", "jdbc:mariadb://localhost/db",
+                "jdbc:oracle:thin:@localhost:1521/db", "jdbc:derby:memory:x"}) {
+            assertThat(codeOf(pool, url)).as(url).isEqualTo(InfrastructureCode.DATABASE_PRODUCT_UNSUPPORTED);
+        }
+        DataSource mysql = ReportingDataSource.of("MySQL").source();
+        assertThatThrownBy(() -> DriverDataSources.requireConfiguredProduct(mysql, TestDatabase.shared().settings().url()))
                 .isInstanceOfSatisfying(InfrastructureException.class, refused -> {
                     assertThat(refused.code()).isEqualTo(InfrastructureCode.DATABASE_PRODUCT_MISMATCH);
-                    assertThat(refused.args()).containsExactly("MYSQL", "POSTGRESQL");
+                    assertThat(refused.args()).containsExactly("POSTGRESQL", "MySQL");
                 });
-        assertThat(codeOf(pool, "jdbc:mariadb://localhost/db")).isEqualTo(InfrastructureCode.DATABASE_PRODUCT_MISMATCH);
-        assertThat(codeOf(pool, "jdbc:oracle:thin:@localhost:1521/db"))
-                .isEqualTo(InfrastructureCode.DATABASE_PRODUCT_MISMATCH);
-        assertThat(codeOf(pool, "jdbc:derby:memory:x")).isEqualTo(InfrastructureCode.DATABASE_PRODUCT_UNSUPPORTED);
     }
 }
