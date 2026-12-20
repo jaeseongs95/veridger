@@ -42,6 +42,12 @@ The tests of `ledger-arch-checks` hold the test code of every module to three ru
 - Classes for an ArchUnit rule come from `ArchitectureRules` of `ledger-test-platform` (`productionClasses`, `classesWithTests`,
   `classesOf`), which imports a package tree once per test JVM.
 
+A process test that runs a Windows PowerShell script, or the PowerShell part of an installer, on its own runs it in `ShellBatch` of
+`ledger-test-platform`: one Windows PowerShell for each test class (`@RegisterExtension static final ShellBatch POWER_SHELL =
+ShellBatch.powerShell();`), which runs each script with its own arguments, environment variables and folder and puts the
+environment back after it. A test of how a script starts as a user starts it (from `cmd.exe`, with its command line) runs it as a
+process of its own.
+
 `./gradlew check testTimeSummary` runs the tests and then prints the time of each module and suite and the slowest test classes
 (also written to `build/reports/test-times/summary.txt`). After a test run, `./gradlew testTimeSummary` alone sums up the results that
 run left.
