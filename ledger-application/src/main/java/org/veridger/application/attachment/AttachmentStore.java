@@ -17,6 +17,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -724,7 +725,7 @@ public class AttachmentStore {
         }
         Path root = directory;
         try (Stream<Path> folders = Files.list(root)) {
-            for (Path folder : folders.filter(p -> Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS)).toList()) {
+            for (Path folder : folders.filter(AttachmentStore::isOwnFolder).toList()) {
                 if (QUARANTINE.equals(folder.getFileName().toString())) {
                     continue;
                 }
@@ -742,9 +743,31 @@ public class AttachmentStore {
             return List.of();
         }
         try {
-            return filesOf(directory.resolve(QUARANTINE));
+            // a missing storage folder is a failure, as for list(); only a quarantine not made yet is empty
+            if (!Files.exists(directory, LinkOption.NOFOLLOW_LINKS)) {
+                throw new NoSuchFileException(directory.toString());
+            }
+            Path quarantine = directory.resolve(QUARANTINE);
+            if (!Files.exists(quarantine, LinkOption.NOFOLLOW_LINKS)) {
+                return List.of();
+            }
+            PrivateFiles.requireOwnDirectory(quarantine);
+            return filesOf(quarantine);
         } catch (IOException failure) {
             throw failed(failure);
+        }
+    }
+
+    /**
+     * Whether {@code path} is a real folder of the storage: never a symbolic link and never a junction, which a check that
+     * asks only whether it is a folder (also without following links) takes for one on Windows.
+     */
+    private static boolean isOwnFolder(Path path) {
+        try {
+            BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            return attributes.isDirectory() && !attributes.isOther() && !attributes.isSymbolicLink();
+        } catch (IOException unreadable) {
+            return false;
         }
     }
 
@@ -789,6 +812,7 @@ public class AttachmentStore {
             }
             try {
                 Path file = quarantined(stored.key());
+                PrivateFiles.requireOwnFolder(file);
                 makeWritable(file);
                 if (Files.deleteIfExists(file)) {
                     deleted++;
@@ -804,6 +828,10 @@ public class AttachmentStore {
     public boolean remove(StorageKey key) {
         Path file = pathOf(key);
         try {
+            if (!Files.exists(file.getParent(), LinkOption.NOFOLLOW_LINKS)) {
+                return false;
+            }
+            PrivateFiles.requireOwnFolder(file);
             if (!Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
                 return false;
             }
@@ -827,6 +855,8 @@ public class AttachmentStore {
     private void move(Path from, Path to) {
         try {
             if (Files.exists(from, LinkOption.NOFOLLOW_LINKS)) {
+                PrivateFiles.requireOwnFolder(from);
+                PrivateFiles.requireOwnFolder(to);
                 if (Files.exists(to, LinkOption.NOFOLLOW_LINKS)) {
                     throw new FileAlreadyExistsException(to.toString());
                 }

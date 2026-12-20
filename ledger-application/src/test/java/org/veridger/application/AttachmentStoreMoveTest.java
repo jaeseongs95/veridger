@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -17,6 +18,7 @@ import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.StorageKey;
+import org.veridger.testing.DirectoryLinks;
 
 /**
  * (d): a file that is moved to a name that exists is never put over the file of that name; the move fails and both files
@@ -73,5 +75,36 @@ class AttachmentStoreMoveTest {
 
         assertThat(store.exists(key)).isTrue();
         assertThat(Files.readAllBytes(fixture.fileOf(key))).isEqualTo(before);
+    }
+
+    @Test
+    @DisplayName("a folder of the storage or the quarantine that is a link or a junction is never listed, emptied or written "
+            + "through: the files behind it stay where they are")
+    void aLinkedFolderOfTheStorageIsNeverFollowed() throws Exception {
+        Path outside = Files.createDirectories(fixture.root().resolve("outside"));
+        StorageKey key = fixture.storageKeys().next();
+        Path victim = Files.write(outside.resolve(key.hex()), FIRST);
+        Path shard = fixture.properties().directory().resolve(key.folder());
+        assertThat(shard).doesNotExist();
+        DirectoryLinks.createDirectoryLink(shard, outside);
+
+        assertThat(store.list()).as("a linked folder is not a folder of the storage").isEmpty();
+        assertThatThrownBy(() -> store.remove(key)).isInstanceOfSatisfying(InfrastructureException.class,
+                failure -> assertThat(failure.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE));
+        assertThatThrownBy(() -> store.quarantine(key)).isInstanceOfSatisfying(InfrastructureException.class,
+                failure -> assertThat(failure.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE));
+        assertThat(victim).exists();
+
+        Path quarantine = fixture.properties().directory().resolve("orphans");
+        if (Files.exists(quarantine)) {
+            Files.delete(quarantine);
+        }
+        Files.delete(shard);
+        DirectoryLinks.createDirectoryLink(quarantine, outside);
+        assertThatThrownBy(() -> store.listQuarantined()).isInstanceOfSatisfying(InfrastructureException.class,
+                failure -> assertThat(failure.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE));
+        assertThatThrownBy(() -> store.purgeQuarantine(_ -> true)).isInstanceOf(InfrastructureException.class);
+        assertThat(victim).exists();
+        Files.delete(quarantine);
     }
 }

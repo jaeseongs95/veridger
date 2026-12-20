@@ -117,7 +117,7 @@ public class PrivateFiles {
         try {
             requireOwnFile(file);
             return channel;
-        } catch (InfrastructureException failure) {
+        } catch (IOException | InfrastructureException failure) {
             channel.close();
             throw failure;
         }
@@ -140,7 +140,7 @@ public class PrivateFiles {
         try {
             requireOwnFile(file);
             return channel;
-        } catch (InfrastructureException failure) {
+        } catch (IOException | InfrastructureException failure) {
             channel.close();
             throw failure;
         }
@@ -192,8 +192,15 @@ public class PrivateFiles {
      * attributes are read without following, and {@link BasicFileAttributes#isOther()} is true for a reparse point that is not a
      * symbolic link). A folder that is not there is a {@link NoSuchFileException}, as for a file that is gone.
      */
-    private static void requireOwnFolder(Path file) throws IOException {
-        Path folder = file.toAbsolutePath().getParent();
+    static void requireOwnFolder(Path file) throws IOException {
+        requireOwnDirectory(file.toAbsolutePath().getParent());
+    }
+
+    /**
+     * Requires {@code folder} to be a real folder of the storage ({@link #requireOwnFolder}): a Windows junction reads as a
+     * folder and as a reparse point at once, so a check that asks only whether it is a folder would pass it.
+     */
+    static void requireOwnDirectory(Path folder) throws IOException {
         BasicFileAttributes attributes;
         try {
             attributes = Files.readAttributes(folder, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
