@@ -23,37 +23,40 @@ release note (see [the release note format](RELEASE_NOTES_FORMAT.md)).
 
 ## Upgrade path
 
-An installation upgrades to a new major version only from the **last release of the previous major version**. 17.x upgrades from
-16.1.0, the last release of 16.x (schema version `V55`). Any installation already at
-`V55` upgrades directly to 17.x without an extra release mark; an installation on 16.0.x or earlier (`V54` or lower) must first
-install 16.1.0 and run its `migrate` once. Within one major version every release upgrades from every earlier one of that major
+An installation upgrades to a new major version only from the **last release of the previous major version**. 18.x upgrades from
+17.0.2, the last release of 17.x (schema version `V56`; every 17.x release left `V56`). Any installation already at
+`V56` upgrades directly to 18.x without an extra release mark; an installation on 16.x or earlier (`V55` or lower) must first
+install 17.0.2 and run its `migrate` once. Within one major version every release upgrades from every earlier one of that major
 version.
 
-| Database last migrated by | 17.x `migrate` |
+| Database last migrated by | 18.x `migrate` |
 |---|---|
 | no release (a new, empty database) | creates the schema |
-| 16.1.0 (schema version `V55`) | upgrades it (`V56` migrates test cases to project-owned N:M milestone links and renumbers test-case IDs irreversibly) |
-| a 17.x release | upgrades it |
-| 16.0.x or an earlier release (schema version `V54` or lower), with ledger data (a project) | refuses, before it changes anything |
+| a 17.x release, 17.0.2 the last of them (schema version `V56`) | upgrades it |
+| an 18.x release | upgrades it |
+| 16.x or an earlier release (schema version `V55` or lower), with ledger data (a project) | refuses, before it changes anything |
 
-`migrate` reads the highest schema version that was applied successfully (table `schema_history`). When it is lower than `V55`,
+`migrate` reads the highest schema version that was applied successfully (table `schema_history`). When it is lower than `V56`,
 the run would apply a file of this major version and the database holds ledger data (a project; every record belongs to one),
 `migrate` stops with `UPGRADE_PATH_REFUSED` (`ledger-cli`; the code of the database module is `SCHEMA_UPGRADE_PATH`) before it
 changes anything: no table is created and no file is applied. The message names the version of the database, the release to install
-first (`16.1.0`) and its schema version (`V55`).
+first (`17.0.2`) and its schema version (`V56`).
 
 Upgrade step by step:
 
-1. Back up the database. Because `V56` performs an irreversible test-case primary-key renumbering (`<PROJECT_CODE>-TC-<NNNNNN>` -> `<PROJECT_CODE>-TC-<KIND>-<NNNN>`) and drops the legacy test-plan revision tables (including any pending/held plan revisions), verify that your backup can be restored before migrating.
-2. If your installation is below `V55` (16.0.x or earlier), install 16.1.0 and run its `ledger-cli migrate` once (installations on
-   15.x or earlier step through 15.0.4 first, then 16.1.0). Check that both services start and work.
-3. Install the 17.x release and run its `ledger-cli migrate`. The `V56` migration transitions test cases from milestone-bound
-   test-plan revisions to project-owned test cases with N:M milestone links (`test_case_milestone`), seeds the `TEST_CASE_KIND`
-   common-code group, and renumbers legacy test-case IDs by kind while preserving legacy IDs in `prior_id` for 302 redirects.
-4. Update the client hook and `ledger-cli` on every client PC to 17.x and start a new agent session so read, write and attachment
-   calls carry 17.x `_hostAttestation` tokens.
+1. Back up the database and verify that the backup can be restored.
+2. If your installation is below `V56` (16.x or earlier), install 17.0.2 and run its `ledger-cli migrate` once (installations on
+   15.x or earlier step through 15.0.4 and 16.1.0 first). 17.0.2 runs `V56`, which renumbers the test-case primary keys
+   irreversibly (`<PROJECT_CODE>-TC-<NNNNNN>` -> `<PROJECT_CODE>-TC-<KIND>-<NNNN>`) and drops the test-plan revision tables, so
+   back up before it as well. Check that both services start and work.
+3. Install the 18.x release and run its `ledger-cli migrate --app-account=<account>`. Its schema versions rebuild a table that the
+   application account reads and writes, so the grants of that account are applied again, and a schema version keeps the two
+   cases of a test-case alias inside one project: its data checks stop the run before it changes anything when a row would be
+   refused, and the message names the check.
+4. Update the client hook and `ledger-cli` on every client PC to 18.x and start a new agent session so read, write and attachment
+   calls carry 18.x `_hostAttestation` tokens.
 
-A database below `V55` without a project holds nothing that the upgrade could carry wrongly. Its history looks the same as the one
+A database below `V56` without a project holds nothing that the upgrade could carry wrongly. Its history looks the same as the one
 of a new installation that `migrate` is still building (for example while a second `migrate` runs at the same time, or after a first
 run that stopped early). It is migrated like a new installation, by the same files in the same order.
 
@@ -65,7 +68,7 @@ restoring the backup that you made before the upgrade, together with the jars of
 
 ## Client and server
 
-A client works with a server of **the same major version**. Any 17.x client works with any 17.x server; a client of another major version
+A client works with a server of **the same major version**. Any 18.x client works with any 18.x server; a client of another major version
 is refused with an error that names both versions and tells you what to update.
 
 | Client | How its version is checked | When it is of another major version |
@@ -77,7 +80,7 @@ is refused with an error that names both versions and tells you what to update.
 | Remote MCP clients with OAuth | no Veridger version is sent and none is required; calls are authorized by the OAuth access token and project grants (`read` and write scopes) | never refused for their version |
 
 Remote MCP clients are not Veridger software: they speak MCP over OAuth and read the tools of the server when they connect.
-Their contract is the list of tools that they fetch, whose descriptions start with the version of the server (`[Veridger <version>]`, for example `[Veridger 17.0.0]`), so a
+Their contract is the list of tools that they fetch, whose descriptions start with the version of the server (`[Veridger <version>]`, for example `[Veridger 18.0.0]`), so a
 client always works with the tools of the server it is connected to. A client that has kept the definitions of another version sees a
 different version in the descriptions and connects again. They are therefore never refused for a version, and an upgrade of the server
 does not lock them out. Direct static-token MCP clients require the client hook for read, write and attachment calls (see [Agent integration](client-hooks.md)), and that hook is checked for the server's major version.
@@ -85,7 +88,7 @@ does not lock them out. Direct static-token MCP clients require the client hook 
 Upgrade order for a new major version: upgrade the server first, then install the client hook and `ledger-cli` of the same major version
 on each PC and start a new session.
 
-Within `17.x`, client hook `17.0.0` or later signs all 49 attested read, write and attachment tools (23 write/session tools including `ledger_test_case_save`, 21 read tools, and 5 attachment tools); hooks from `16.x` or earlier are refused with `CLIENT_VERSION_UNSUPPORTED`.
+Within `18.x`, client hook `18.0.0` or later signs all 49 attested read, write and attachment tools (23 write/session tools including `ledger_test_case_save`, 21 read tools, and 5 attachment tools); hooks from `17.x` or earlier are refused with `CLIENT_VERSION_UNSUPPORTED`.
 
 ## Deprecation
 

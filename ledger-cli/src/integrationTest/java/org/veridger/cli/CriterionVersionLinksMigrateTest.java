@@ -128,7 +128,7 @@ class CriterionVersionLinksMigrateTest {
     }
 
     @Test
-    @DisplayName("a 12.x database (V31) with a criterion linked to another version is refused by the upgrade path before V32 (UPGRADE_PATH_REFUSED, exit 1, naming V31 and 16.1.0): the database must step through 14.2.2 and 16.1.0 first; nothing is changed, no history row is written and no hint is printed")
+    @DisplayName("a 12.x database (V31) with a criterion linked to another version is refused by the upgrade path before V32 (UPGRADE_PATH_REFUSED, exit 1, naming V31 and 17.0.2): the database must step through 14.2.2, 16.1.0 and 17.0.2 first; nothing is changed, no history row is written and no hint is printed")
     void aDatabaseThatNeedsTheDecisionIsRefusedByTheUpgradePath(Cli cli) throws IOException {
         criterionLinkedToAnotherVersion();
         RecordingOutput output = new RecordingOutput();
@@ -137,7 +137,7 @@ class CriterionVersionLinksMigrateTest {
 
         assertThat(result.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
         assertThat(result.code()).contains(ErrorCode.UPGRADE_PATH_REFUSED);
-        assertThat(result.refusal().orElseThrow().arguments()).containsExactly("31", "16.1.0", "55");
+        assertThat(result.refusal().orElseThrow().arguments()).containsExactly("31", "17.0.2", "56");
         assertThat(output.warnings()).isEmpty();
         assertThat(appliedVersions()).isEqualTo(31);
         assertThat(history()).isEmpty();
@@ -146,14 +146,14 @@ class CriterionVersionLinksMigrateTest {
 
     /**
      * The path of an operator with a 12.x ledger: the {@code migrate} of 14.2.2 with a decision on the links (the real writer of
-     * its history rows), the mark that release leaves, the 16.1.0 migration up to V55, then the {@code migrate} of this release,
+     * its history rows), the mark that release leaves, the migrations of 16.1.0 and 17.0.2 up to V56, then the {@code migrate} of this release,
      * which passes the upgrade path.
      */
     private Outcome upgradeThrough1422(Cli cli, Decision decision) throws IOException {
         criterionLinkedToAnotherVersion();
         migrateUpTo(35, decision);
         TestSchemaServices.markAs1422(database.dataSource(), Instant.parse("2026-12-07T09:00:00Z"));
-        migrateUpTo(55, Decision.NONE);
+        migrateUpTo(56, Decision.NONE);
         return run(cli, new RecordingOutput(), "migrate");
     }
 

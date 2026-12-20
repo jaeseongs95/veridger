@@ -142,7 +142,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 
 ### 도구 설명 판본
 
-`tools/list`의 모든 도구 설명은 서버 판본을 대괄호로 묶은 표기(예: `[Veridger 17.0.0]`)로 시작하고, 서버 지침에도 같은 판본이 적혀
+`tools/list`의 모든 도구 설명은 서버 판본을 대괄호로 묶은 표기(예: `[Veridger 18.0.0]`)로 시작하고, 서버 지침에도 같은 판본이 적혀
 있습니다. 도구 설명의 판본이 지침의 판본과 다르면 낡은 정의입니다(서버를 갱신하기 전에 도구를 불러온 클라이언트). 다시 연결하거나 새 세션을 여세요.
 
 표기는 빌드 판본입니다. 서버(`ToolCatalog`)가 모든 설명 앞에 붙이므로 설명에 직접 쓰지 않고, 도구마다 판본을 선언하지도 않습니다. 공통 코드
@@ -298,7 +298,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
   - `NONE`: 규칙 전달과 알림만 제공하며 쓰기를 막지 않습니다.
   - `ACK`: 세션이 현재 `rules_rev`와 `rules_sha256`으로 `ledger_rules_ack`를 호출할 때까지 다른 작성자 쓰기가 `RULES_NOT_ACKNOWLEDGED`로 거부됩니다(오래된 개정이나 해시는 `RULES_REV_MISMATCH`).
   - `CHECK`: `verification_required`가 켜져 있어야 합니다(`verification_required`가 꺼진 상태에서는 `CHECK`를 켤 수 없고, `CHECK`가 켜진 상태에서는 `verification_required`를 끌 수 없습니다). `ACK`에 더해 이슈 해결이나 작업 완료 시 유효한 통과 `ledger_record_verification`의 점검 항목이 적용 대상 `MUST` / `BEFORE_COMPLETE` 규칙의 최신 버전을 `rule_id`와 `rule_ver_no`로 점검했거나 `rules_waived_reason`을 제시해야 합니다(아니면 `RULES_UNCHECKED`).
-- **위반 연결과 클라이언트 훅 버전.** `ledger_link`의 연결 종류 `issue_rule`로 `a`에 이슈, `b`에 그 이슈의 프로젝트에 유효한 규칙 ID를 주어(아니면 `b`에 대한 `VALIDATION_FAILED`) 이슈와 그 이슈가 위반한 규칙을 연결합니다. 작업 규칙 도구, `ACK`·`CHECK` 프로젝트, 프로젝트별 조회 도구에는 `17.0.0` 이상의 클라이언트 훅이 필요합니다(이전 훅은 `CLIENT_VERSION_UNSUPPORTED`).
+- **위반 연결과 클라이언트 훅 버전.** `ledger_link`의 연결 종류 `issue_rule`로 `a`에 이슈, `b`에 그 이슈의 프로젝트에 유효한 규칙 ID를 주어(아니면 `b`에 대한 `VALIDATION_FAILED`) 이슈와 그 이슈가 위반한 규칙을 연결합니다. 작업 규칙 도구, `ACK`·`CHECK` 프로젝트, 프로젝트별 조회 도구에는 서버와 주 버전이 같은 `18.0.0` 이상의 클라이언트 훅이 필요합니다(이전 훅은 `CLIENT_VERSION_UNSUPPORTED`).
 - **위임 게시(`rule_publish`).** `rule_publish`를 부여받은 세션은 `ledger_reviewer` 채널에서 초안 조회(`ledger_rule_drafts`, `operationKey`가 없는 서명 읽기로 규칙 본문과 제안에 `untrusted_content=true`를 표시), 제안 결정(`ledger_rule_decide`), 초안 게시(`ledger_rules_publish`, 낙관적 `expected_draft_rev` 필요, 변경 없는 스냅샷은 `NO_CHANGE`, 한도 초과는 `RULES_LIMIT`)를 수행합니다.
   - **범위와 단독 부여.** `rule_publish`는 프로젝트 자체 규칙 세트에만 적용되며 공유 세트나 전체 프로젝트 세트는 관리하거나 게시할 수 없습니다. 일반 작성자 세션에 묶기보다 전담 검토 세션에 단독으로 부여하는 것을 권장합니다.
   - **자기 승인 차단과 한계.** 자기 승인 차단(`SAME_SESSION`)은 세션 단위입니다. 한 세션은 자신이 올린 제안을 결정하거나 자신이 제안한 초안이 포함된 묶음을 게시할 수 없으며, 위임 세션은 `overrides_rule_id`가 다른 세트의 규칙을 가리키는 제안도 결정할 수 없습니다(`SESSION_NOT_GRANTED`, 소유자만 결정). 다만 같은 사람이 운영하는 서로 다른 두 세션 사이의 승인은 막지 않으며, 소유자가 직접 작성하거나 수정한 초안(수정 시 기존 제안 출처가 지워짐)은 위임된 `rule_publish` 세션이 게시할 수 있습니다. `rule_publish` 권한을 회수하면 이후 위임 동작은 즉시 멈추지만 이미 게시된 불변 개정은 이력에 그대로 남습니다.

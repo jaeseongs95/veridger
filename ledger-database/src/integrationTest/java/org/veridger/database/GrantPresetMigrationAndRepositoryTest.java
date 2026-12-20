@@ -65,6 +65,9 @@ class GrantPresetMigrationAndRepositoryTest {
         assertThat(to54.migrate()).containsExactly(54);
         SchemaMigrator to55 = SchemaFiles.migrator(schema.dataSource(), schema.name(), filesUpTo(55).toUri().toString(), T0);
         assertThat(to55.migrate()).containsExactly(55);
+        // the files of 17.0.2, the release this one upgrades from (UpgradePath)
+        SchemaMigrator to56 = SchemaFiles.migrator(schema.dataSource(), schema.name(), filesUpTo(56).toUri().toString(), T0);
+        assertThat(to56.migrate()).containsExactly(56);
         SchemaMigrator toLatest = SchemaFiles.migrator(schema.dataSource(), schema.name(), SchemaProperties.DEFAULT_LOCATION, T0);
         toLatest.migrate();
 

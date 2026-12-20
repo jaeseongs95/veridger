@@ -86,7 +86,7 @@ The work-rule CLI commands (`rules-publish`, `rules-export`, `rules-import`, `ru
 A file of the Veridger test manifest v2 is newline-delimited JSON, one object a line, each with `format_version` 2 and a `kind`. The first line is the header. Case lines or result lines follow it. Case lines are a manifest of the cases that the test sources hold, with `case_kind`, `test_ref`, `title`, and `purpose`, written by `tests-scan` and the test adapters. Result lines carry `test_ref` or `case_id` and are written by the adapters and by `tests-convert` from JUnit XML. For direct file-only adapters (JUnit 5, Maven, Gradle, Jest, Vitest, and pytest), see [Test client adapters](test-adapters.md).
 
 ```
-{"format_version":2,"kind":"header","tool":"ledger-cli tests-convert","tool_version":"17.0.0"}
+{"format_version":2,"kind":"header","tool":"ledger-cli tests-convert","tool_version":"18.0.0"}
 {"format_version":2,"kind":"case","case_kind":"UNIT","test_ref":"org.example.CartTest.totals()","title":"totals()","purpose":"Verify totals()","framework":"junit5","path":"src/test/java/org/example/CartTest.java","tags":["slow"]}
 {"format_version":2,"kind":"result","test_ref":"org.example.CartTest.totals()","outcome":"PASS","flaky":true,"attempts":2,"duration_ms":12}
 ```

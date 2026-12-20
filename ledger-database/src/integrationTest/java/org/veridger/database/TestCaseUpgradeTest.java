@@ -238,9 +238,10 @@ class TestCaseUpgradeTest {
     }
 
     @Test
-    @DisplayName("V56 pre-checks refuse every blank-key, unknown-project, and cross-project violation with SCHEMA_DATA_CONFLICT without altering schema_history or tables")
+    @DisplayName("V56 pre-checks (run by the files of 17.0.2, the release that applies V56) refuse every blank-key, unknown-project, and cross-project violation with SCHEMA_DATA_CONFLICT without altering schema_history or tables")
     void v56PreChecksRefuseEveryCorruptedOrCrossProjectShapeWithoutTouchingSchema() {
-        Path all = shippedFilesUpTo(Integer.MAX_VALUE);
+        // 18.x refuses a database below V56 that holds data (UpgradePath), so V56 meets data only under the files of 17.x
+        Path all = shippedFilesUpTo(56);
         try (UpgradeSchema schema = UpgradeSchema.at(55)) {
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);

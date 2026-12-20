@@ -168,7 +168,7 @@ class VerificationUpgradeTest {
             // the grant template is that of the latest schema, which the operator's step runs after every file is applied;
             // step through 15.0.4 (V41) -> 16.1.0 (V55) first as the 17.0.0 upgrade path requires
             migrator(owner, shippedFilesUpTo(41)).migrate();
-            migrator(owner, shippedFilesUpTo(55)).migrate();
+            migrator(owner, shippedFilesUpTo(56)).migrate();
             migrator(owner, shippedFilesUpTo(Integer.MAX_VALUE)).migrate();
             new GrantApplier(owner).apply(account);
             Map<String, TreeSet<String>> after = rights(jdbc, schema.name(), account);

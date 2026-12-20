@@ -85,7 +85,7 @@
 Veridger 테스트 매니페스트 v2 파일은 줄마다 JSON 객체 하나인 NDJSON이며 각 줄에 `format_version` 2와 `kind`가 있습니다. 첫 줄은 헤더이고, 그 뒤로 케이스 줄(`case_kind`, `test_ref`, `title`, `purpose`를 담은 매니페스트. `tests-scan`과 테스트 어댑터가 씀)이나 결과 줄(`test_ref` 또는 `case_id`. 어댑터와, JUnit XML에서 `tests-convert`가 씀)이 옵니다. JUnit 5, Maven, Gradle, Jest, Vitest, pytest에서 직접 파일을 쓰는 어댑터는 [테스트 클라이언트 어댑터](test-adapters.ko.md)를 참고합니다.
 
 ```
-{"format_version":2,"kind":"header","tool":"ledger-cli tests-convert","tool_version":"17.0.0"}
+{"format_version":2,"kind":"header","tool":"ledger-cli tests-convert","tool_version":"18.0.0"}
 {"format_version":2,"kind":"case","case_kind":"UNIT","test_ref":"org.example.CartTest.totals()","title":"totals()","purpose":"Verify totals()","framework":"junit5","path":"src/test/java/org/example/CartTest.java","tags":["slow"]}
 {"format_version":2,"kind":"result","test_ref":"org.example.CartTest.totals()","outcome":"PASS","flaky":true,"attempts":2,"duration_ms":12}
 ```

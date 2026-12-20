@@ -30,6 +30,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.veridger.attestation.ProductVersion;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.deploy.DeployLayout;
 import org.veridger.cli.deploy.RenderDeployCommand;
@@ -1102,13 +1103,15 @@ class DocsTest {
         String en = Repository.read("SECURITY.md");
         String ko = Repository.read("SECURITY.ko.md");
 
-        // the supported release line is the one of the coming major version (docs/compatibility.md, support)
+        // the supported release line is the minor line of this release (docs/compatibility.md, support): the release raises it
+        ProductVersion version = ProductVersion.current();
+        String line = "`" + version.major() + "." + version.minor() + ".x`";
         assertThat(en).contains("[한국어](SECURITY.ko.md)")
-                .contains("`17.0.x`").contains("docs/compatibility.md")
+                .contains(line).contains("docs/compatibility.md")
                 .containsIgnoringCase("do not report security vulnerabilities through public GitHub issues")
                 .contains("https://github.com/jaeseongs95/veridger/security/advisories/new");
         assertThat(ko).contains("[English](SECURITY.md)")
-                .contains("`17.0.x`").contains("docs/compatibility.ko.md")
+                .contains(line).contains("docs/compatibility.ko.md")
                 .contains("공개 GitHub Issue")
                 .contains("https://github.com/jaeseongs95/veridger/security/advisories/new");
 
