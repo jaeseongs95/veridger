@@ -146,7 +146,7 @@ class UpgradePathMigrationTest {
     }
 
     @Test
-    @DisplayName("CMP-13 an older database without ledger data (no project) is migrated like a new installation: it holds nothing that the upgrade could carry wrongly, and a second migrate of an empty database that starts while the first is still at an early version sees the same history")
+    @DisplayName("CMP-13 an older database without ledger data (no project) is migrated like a new installation: it holds nothing that the upgrade could carry wrongly")
     void anOlderDatabaseWithoutDataIsMigratedLikeANewOne(Databases databases) {
         Target schema = at(databases, 54);
         assertThat(TestSchemaServices.history(schema.dataSource()).holdsProject()).isFalse();
@@ -214,12 +214,17 @@ class UpgradePathMigrationTest {
     }
 
     @Test
-    @DisplayName("CMP-14 a database of this major version (at V55/V56) is migrated on; an up-to-date one applies nothing; a new database gets every version")
+    @DisplayName("CMP-14 a database of this major version (at V55 or at V56) is migrated on; an up-to-date one applies nothing; a new database gets every version")
     void thisMajorVersionAndANewDatabaseAreMigrated(Databases databases) {
         Target partial = at(databases, 55);
         project(partial.dataSource());
         assertThat(shipped(partial).migrate()).containsExactlyElementsOf(IntStream.rangeClosed(56, NEWEST).boxed().toList());
         assertThat(shipped(partial).migrate()).isEmpty();
+
+        Target at56 = at(databases, 56);
+        project(at56.dataSource());
+        assertThat(shipped(at56).migrate()).containsExactlyElementsOf(IntStream.rangeClosed(57, NEWEST).boxed().toList());
+        assertThat(shipped(at56).migrate()).isEmpty();
 
         Target fresh = empty(databases);
         assertThat(shipped(fresh).migrate()).hasSize(NEWEST);

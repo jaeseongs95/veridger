@@ -12,7 +12,9 @@ import java.util.function.Predicate;
 /**
  * A selector of a test scope and its match: exact {@code test_ref} or case ID ({@code KEY}), {@code test_ref} prefix
  * ({@code PREFIX}), glob of {@code *} and {@code ?} ({@code GLOB}), tag ({@code TAG}), source path prefix ({@code PATH}),
- * or {@code TEST_CASE_KIND} code ({@code KIND}). Matching is linear in input length (no regex) and case-sensitive.
+ * or {@code TEST_CASE_KIND} code ({@code KIND}). Matching uses no regex and is case-sensitive. Every mode but {@code GLOB} is
+ * linear in the length of the input; a {@code GLOB} match back-tracks to its last {@code *}, so it takes at most about n·m steps
+ * for a text of n and a pattern of m characters (m is at most {@link #MAX_PATTERN}).
  */
 public record TestSelector(TestSelectorMode mode, TestPatternKind kind, String pattern) {
 

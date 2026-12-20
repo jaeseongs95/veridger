@@ -23,13 +23,15 @@ import org.veridger.domain.value.ProjectId;
 import org.springframework.stereotype.Component;
 
 /**
- * Syncs the plan of test cases of a milestone from a manifest that came as a file. The file is read outside any transaction, one
- * chunk at a time, and its cases are handed to {@link TestSyncOperation}, which syncs the plan and marks the file PARSED in one
- * short transaction. A file that cannot be read syncs nothing: it is FAILED with the problem and its line, never with its
- * content. It opens no transaction itself: each database step is one of {@link TestIngestSteps} or of the sync.
+ * Syncs the test cases of a project (and their links to the target milestones) from a manifest that came as a file. The file is
+ * read outside any transaction, one chunk at a time, and its cases are handed to {@link TestSyncOperation}, which syncs the
+ * catalog and marks the file PARSED in one short transaction. A file that cannot be read syncs nothing: it is FAILED with the
+ * problem and its line, never with its content. It opens no transaction itself: each database step is one of
+ * {@link TestIngestSteps} or of the sync.
  *
- * <p>Calling it again with a file that was read reads it again and answers the revision it made, as the same manifest written
- * inline does; a call with the same operation key answers as before.
+ * <p>Calling it again with a file that was read reads it again and syncs it again, as the same manifest written inline does:
+ * nothing changes, so every count of a change is zero and no history row is written. A call with the same operation key
+ * answers as before.
  */
 @Component
 @ConditionalOnAttachments

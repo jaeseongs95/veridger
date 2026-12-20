@@ -20,10 +20,10 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 /**
- * The test scopes of the issues and tasks: the selectors that an author writes and the membership that they give against the
- * head revision of the plan of the milestone of their owner. A selector is written once and deleted when the author takes it
- * away; the membership of an owner is replaced whole each time it is counted again. Like every repository it joins the
- * transaction of its caller and opens none; the callers hold the row of the project.
+ * The test scopes of the issues and tasks: the selectors that an author writes and the membership that they give among the
+ * enabled test cases of the project that are linked to the milestone of their owner. A selector is written once and deleted
+ * when the author takes it away; the membership of an owner is replaced whole each time it is counted again. Like every
+ * repository it joins the transaction of its caller and opens none; the callers hold the row of the project.
  */
 @Repository
 public class TestScopeRepository {

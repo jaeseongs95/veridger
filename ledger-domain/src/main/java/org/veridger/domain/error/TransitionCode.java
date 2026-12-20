@@ -33,8 +33,8 @@ public enum TransitionCode implements ErrorCode {
     /**
      * The completion of an issue (RESOLVED) or a task (COMPLETED) that has a test scope, in a project with test cases and the
      * test gate on, has a scope that is empty or holds cases that are not met, and no waiver reason. Arguments: the entity, the
-     * id, the counts of the unmet cases ({@code not_run=N, fail=N, error=N, skip=N, unstable=N}), and the head revision of the
-     * plan or {@code -}.
+     * id, the counts of the unmet cases ({@code not_run=N, fail=N, error=N, skip=N, unstable=N}, or {@code members=0} for an
+     * empty scope), and the milestone whose results were counted.
      */
     TESTS_INCOMPLETE,
     /** A test case tool or operation is used in a project whose attribute {@code test_cases} is off. Argument: the project. */
