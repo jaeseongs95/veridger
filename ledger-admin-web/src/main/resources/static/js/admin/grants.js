@@ -282,6 +282,8 @@ function revokeFromEditor() {
   const project = document.getElementById("edit-scopes-project").value;
   const returnFocus = triggerOf(editor);
   closeModal(editor);
+  // unsaved edits keep the editor open behind its own question: the revocation asks only once the editor is gone
+  if (editor.open) { return; }
   openWith("modal-confirm-revoke", {
     revokeTarget: "project",
     author,

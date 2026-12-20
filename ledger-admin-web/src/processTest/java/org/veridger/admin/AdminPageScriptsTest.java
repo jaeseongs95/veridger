@@ -142,6 +142,158 @@ class AdminPageScriptsTest {
     }
 
     @Test
+    @DisplayName("after the project of a write form is switched, a choice list gets back the choice made before even though "
+            + "it has a value of its own, a typed field gets back its text, and a choice that the new page no longer offers is not forced")
+    void aProjectSwitchKeepsTheChoicesOfTheForm() throws Exception {
+        String body = """
+                <script>
+                  window.sessionStorage.setItem("veridger:draft:" + window.location.pathname,
+                    JSON.stringify({ kind: "MANUAL", title: "Typed before", state: "GONE", project: "p1" }));
+                </script>
+                <main id="main">
+                <form id="case-form" method="post" action="tests">
+                  <select name="project" data-project-reload="tests/new"><option value="p2" selected>P2</option></select>
+                  <button type="button" data-project-reload-trigger>Switch</button>
+                  <select id="case-kind" name="kind"><option value="UNIT" selected>Unit</option><option value="MANUAL">Manual</option></select>
+                  <select id="case-state" name="state"><option value="ACTIVE" selected>Active</option></select>
+                  <input id="case-title" name="title">
+                </form>
+                </main>
+                """;
+        String scenario = """
+                window.t.done({ kind: document.getElementById("case-kind").value,
+                  state: document.getElementById("case-state").value,
+                  title: document.getElementById("case-title").value,
+                  left: window.sessionStorage.getItem("veridger:draft:" + window.location.pathname) });
+                """;
+        JsonNode result = run(page(body, false), scenario, "1280,900");
+
+        assertThat(result.get("kind").asString()).as("the choice made before").isEqualTo("MANUAL");
+        assertThat(result.get("state").asString()).as("a choice that is no longer offered").isEqualTo("ACTIVE");
+        assertThat(result.get("title").asString()).isEqualTo("Typed before");
+        assertThat(result.get("left").isNull()).as("the draft is used once").isTrue();
+    }
+
+    @Test
+    @DisplayName("a code whose stored attributes cannot be read opens its editor with the alert shown and the save blocked; "
+            + "a readable code opens it again with the alert gone")
+    void aCodeWhoseAttributesCannotBeReadShowsWhyItCannotBeSaved() throws Exception {
+        String body = """
+                <main id="main">
+                <button type="button" id="bad" data-modal-open="modal-code-editor" data-code-action="edit"
+                        data-group="ISSUE_CATEGORY" data-code="BAD" data-attrs='{"slot1": "x"'>Edit bad</button>
+                <button type="button" id="good" data-modal-open="modal-code-editor" data-code-action="edit"
+                        data-group="ISSUE_CATEGORY" data-code="GOOD" data-attrs='{"slot1": "x"}'>Edit good</button>
+                <dialog id="modal-code-editor" class="modal-dialog">
+                  <h2 id="modal-code-editor-title">Edit code</h2>
+                  <div class="modal-body">
+                    <p class="alert alert-danger" role="alert" data-modal-status hidden></p>
+                    <form id="code-editor-form" method="post" action="codes" data-corrupt-error="The stored attributes cannot be read."
+                          data-operational-slots="{}">
+                      <select id="group" name="group"><option value="ISSUE_CATEGORY">Issue category</option></select>
+                      <input id="code" name="code">
+                      <div class="modal-footer"><button type="submit" id="save">Save</button></div>
+                    </form>
+                  </div>
+                </dialog>
+                </main>
+                """;
+        String scenario = """
+                const dialog = document.getElementById("modal-code-editor");
+                const status = dialog.querySelector("[data-modal-status]");
+                const save = document.getElementById("save");
+                const shown = () => ({ open: dialog.open, hidden: status.hidden, text: status.textContent,
+                  role: status.getAttribute("role"), disabled: save.disabled });
+                document.getElementById("bad").click();
+                await window.t.task();
+                const unreadable = shown();
+                dialog.close();
+                await window.t.task();
+                document.getElementById("good").click();
+                await window.t.task();
+                window.t.done({ unreadable, readable: shown() });
+                """;
+        JsonNode result = run(page(body, false), scenario, "1280,900");
+
+        assertThat(result.at("/unreadable/open").asBoolean()).isTrue();
+        assertThat(result.at("/unreadable/hidden").asBoolean()).as("the alert stays visible").isFalse();
+        assertThat(result.at("/unreadable/text").asString()).isEqualTo("The stored attributes cannot be read.");
+        assertThat(result.at("/unreadable/role").asString()).isEqualTo("alert");
+        assertThat(result.at("/unreadable/disabled").asBoolean()).as("save is blocked").isTrue();
+        assertThat(result.at("/readable/hidden").asBoolean()).isTrue();
+        assertThat(result.at("/readable/text").asString()).isEmpty();
+        assertThat(result.at("/readable/disabled").asBoolean()).isFalse();
+    }
+
+    @Test
+    @DisplayName("the confirmation of a dangerous form asks again after the browser's own validation stopped the accepted "
+            + "submit, shows the label of the form it asks about, and sends nothing once it was cancelled")
+    void theConfirmationOfADangerousFormIsNeverSkipped() throws Exception {
+        String body = """
+                <main id="main">
+                <form id="revoke" method="post" action="revoke" data-confirm-title="Revoke the token?"
+                      data-confirm-submit="Revoke now">
+                  <input id="reason" name="reason" required>
+                  <button type="submit" id="revoke-send">Revoke</button>
+                </form>
+                <form id="retire" method="post" action="retire" data-confirm-title="Retire the rule set?">
+                  <button type="submit" id="retire-send">Retire</button>
+                </form>
+                </main>
+                <dialog id="modal-confirm-action" class="modal-dialog">
+                  <h2 id="modal-confirm-action-title">Confirm action</h2>
+                  <p id="modal-confirm-action-body"></p>
+                  <button type="button" id="cancel" data-modal-close data-confirm-cancel>Cancel</button>
+                  <button type="button" id="accept" data-confirm-accept>Confirm</button>
+                </dialog>
+                """;
+        String scenario = """
+                const sent = [];
+                document.addEventListener("submit", (e) => { sent.push(e.target.id); e.preventDefault(); }, true);
+                const dialog = document.getElementById("modal-confirm-action");
+                const accept = document.getElementById("accept");
+                // valid when the confirmation opens, emptied before it is accepted: the browser then stops the submit
+                document.getElementById("reason").value = "typed";
+                document.getElementById("revoke-send").click();
+                await window.t.task();
+                const asked = { open: dialog.open, label: accept.textContent };
+                document.getElementById("reason").value = "";
+                accept.click();
+                await window.t.task();
+                const blocked = { sent: sent.slice(), flag: document.getElementById("revoke").dataset.confirmAccepted || "" };
+                document.getElementById("reason").value = "rotated";
+                document.getElementById("revoke-send").click();
+                await window.t.task();
+                const again = { open: dialog.open, sent: sent.slice() };
+                document.getElementById("cancel").click();
+                await window.t.task();
+                accept.click();
+                await window.t.task();
+                const cancelled = { open: dialog.open, sent: sent.slice() };
+                document.getElementById("retire-send").click();
+                await window.t.task();
+                const other = { open: dialog.open, label: accept.textContent };
+                accept.click();
+                await window.t.task();
+                window.t.done({ asked, blocked, again, cancelled, other, sent });
+                """;
+        JsonNode result = run(page(body, false), scenario, "1280,900");
+
+        assertThat(result.at("/asked/open").asBoolean()).isTrue();
+        assertThat(result.at("/asked/label").asString()).isEqualTo("Revoke now");
+        assertThat(result.at("/blocked/sent").size()).as("the browser's validation stopped the submit").isZero();
+        assertThat(result.at("/blocked/flag").asString()).as("no mark is left to skip the next confirmation").isEmpty();
+        assertThat(result.at("/again/open").asBoolean()).as("the next submit asks again").isTrue();
+        assertThat(result.at("/again/sent").size()).isZero();
+        assertThat(result.at("/cancelled/open").asBoolean()).isFalse();
+        assertThat(result.at("/cancelled/sent").size()).as("a cancelled confirmation sends nothing").isZero();
+        assertThat(result.at("/other/open").asBoolean()).isTrue();
+        assertThat(result.at("/other/label").asString()).as("the label of the form before does not stay")
+                .isEqualTo("Confirm");
+        assertThat(texts(result.get("sent"))).containsExactly("retire");
+    }
+
+    @Test
     @DisplayName("in a grid, a failed check row and the selected session row keep the colors of their state on the Tabulator rows")
     void gridRowsKeepTheColorsOfTheirState() throws Exception {
         String body = """

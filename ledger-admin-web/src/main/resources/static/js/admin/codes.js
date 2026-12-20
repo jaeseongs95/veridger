@@ -205,13 +205,30 @@ onModalOpen("modal-attr-def", (trigger) => {
   setField("attr-def-sortOrder", value(d.sortOrder, ""));
   setField("attr-def-state", value(d.state, "ACTIVE"));
   const fixed = editing && d.system === "true";
-  ["attr-def-type", "attr-def-codeGroup"].forEach((id) => {
-    const el = byId(id);
-    if (el) { el.toggleAttribute("data-locked", fixed); el.setAttribute("aria-disabled", fixed ? "true" : "false"); }
-  });
+  ["attr-def-type", "attr-def-codeGroup"].forEach((id) => lockChoice(byId(id), fixed));
   const nameInput = byId("attr-def-name");
   if (nameInput) { nameInput.readOnly = editing; }
 });
+
+// A choice that cannot change is disabled, so it cannot be changed at all; a disabled field is not sent, so a hidden field
+// of the same name sends its value instead.
+function lockChoice(el, fixed) {
+  if (!el || !el.form) { return; }
+  el.disabled = fixed;
+  let mirror = el.form.querySelector(`input[type="hidden"][data-locked-mirror="${el.id}"]`);
+  if (!fixed) {
+    mirror?.remove();
+    return;
+  }
+  if (!mirror) {
+    mirror = document.createElement("input");
+    mirror.type = "hidden";
+    mirror.dataset.lockedMirror = el.id;
+    el.after(mirror);
+  }
+  mirror.name = el.name;
+  mirror.value = el.value;
+}
 
 // The quick confirmation of a deactivation or a reactivation.
 onModalOpen("modal-code-state", (trigger, dialog) => {

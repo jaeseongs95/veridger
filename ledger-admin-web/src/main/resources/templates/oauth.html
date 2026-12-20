@@ -885,7 +885,8 @@
              class="field-error" th:text="${fieldErrors.get('redirectUrisText')}">Line 3: not an allowed redirect URI.</p>
         </div>
         <fieldset class="form-field oauth-auth-methods"
-                  th:attr="aria-invalid=${registerForm != null and fieldErrors != null and fieldErrors.containsKey('authMethod')} ? 'true'">
+                  th:with="authMethodFailed=${registerForm != null and fieldErrors != null and fieldErrors.containsKey('authMethod')}"
+                  th:attr="aria-invalid=${authMethodFailed} ? 'true',aria-describedby=${authMethodFailed} ? 'oauth-auth-method-error'">
           <legend th:text="#{oauth.register.authMethod}">Token endpoint authentication</legend>
           <label th:each="m : ${authMethods}" class="radio-option">
             <input type="radio" name="authMethod" th:value="${m.wireValue()}"
@@ -895,7 +896,7 @@
               <span class="hint" th:text="#{${'oauth.authMethod.help.' + m.wireValue()}}">For desktop and command-line apps.</span>
             </span>
           </label>
-          <p th:if="${registerForm != null and fieldErrors != null and fieldErrors.containsKey('authMethod')}" class="field-error"
+          <p th:if="${authMethodFailed}" id="oauth-auth-method-error" class="field-error"
              th:text="${fieldErrors.get('authMethod')}">Choose a method.</p>
         </fieldset>
         <div class="modal-footer">

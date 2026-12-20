@@ -98,10 +98,18 @@ function promptDirtyClose(dialog) {
   banner.querySelector("button")?.focus();
 }
 
-/** Opens {@code dialog} as a modal and puts the focus inside it; the focus goes back to {@code triggerEl} on close. */
-export function openModal(dialog, triggerEl) {
+/**
+ * Opens {@code dialog} as a modal and puts the focus inside it; the focus goes back to {@code triggerEl} on close. The
+ * status line of the dialog is emptied first, unless {@code keepStatus}: a trigger empties it before the feature fills the
+ * dialog, and what the feature wrote there (a record that cannot be read) must stay.
+ */
+export function openModal(dialog, triggerEl, { keepStatus = false } = {}) {
   if (!dialog) { return; }
-  clearModalStatus(dialog);
+  if (keepStatus) {
+    dialog.querySelector(".modal-dirty-confirm")?.remove();
+  } else {
+    clearModalStatus(dialog);
+  }
   delete dialog.dataset.dirty;
   dialogTriggers.set(dialog, triggerEl || null);
   if (!dialog.open) {
@@ -268,7 +276,8 @@ function openFromTrigger(trigger) {
     closeModal(parentDialog, { force: true });
   }
   if (opener && opener.afterParent) { opener.fill(trigger, dialog); }
-  openModal(dialog, effectiveTrigger);
+  // clearPreviousErrors emptied the status line before the fill: what the fill wrote into it stays
+  openModal(dialog, effectiveTrigger, { keepStatus: true });
 }
 
 /**

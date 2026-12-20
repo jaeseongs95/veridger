@@ -17,8 +17,6 @@ import org.veridger.domain.error.ValidationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.propertyeditors.StringTrimmerEditor;
-import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
-import org.springframework.web.ErrorResponseException;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.veridger.domain.error.AdminCode;
 import org.veridger.domain.error.AdminException;
@@ -142,13 +140,6 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
     protected @Nullable ResponseEntity<Object> handleExceptionInternal(Exception failure, @Nullable Object body,
             HttpHeaders headers,
             HttpStatusCode status, WebRequest request) {
-        if (failure instanceof ErrorResponseException err
-                && err.getCause() instanceof OAuth2AuthenticationException oauth
-                && request instanceof ServletWebRequest swr
-                && !inDispatcher(swr.getRequest()) && navigates(swr.getRequest())
-                && securityPages.wantsPage(swr.getRequest())) {
-            return securityPages.oidcForbidden(swr.getRequest(), oauth);
-        }
         ResponseEntity<Object> response = super.handleExceptionInternal(failure, body, headers, status, request);
         // the base class makes the problem of a standard exception here (the body that is passed in is null), so the
         // code is added to what it answers with, and Content-Type is forced to application/problem+json so strict
@@ -157,6 +148,13 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
         if (response != null && response.getBody() instanceof ProblemDetail problem) {
             if (problem.getProperties() == null) {
                 problem.setProperty("code", HttpErrorCode.of(status).name());
+            }
+            // a browser refused before the dispatcher (a filter) gets a page, never the raw problem
+            if (request instanceof ServletWebRequest swr && refusedBeforeDispatcher(swr.getRequest())) {
+                Map<String, Object> properties = problem.getProperties();
+                Object code = properties == null ? null : properties.get("code");
+                return securityPages.refused(swr.getRequest(), problem.getStatus(), code == null ? null : code.toString(),
+                        problem.getDetail());
             }
             HttpHeaders updated = new HttpHeaders();
             for (String name : PROBLEM_HEADERS) {
@@ -192,13 +190,25 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
             return new ModelAndView(ERROR_VIEW, errorModel(status, code, problem.getDetail(), traceId),
                     HttpStatus.valueOf(status));
         }
-        if (!inDispatcher(request) && navigates(request)
-                && securityPages.wantsPage(request)
-                && failure instanceof AdminException admin && admin.code() == AdminCode.CSRF_REJECTED) {
-            return securityPages.csrfForbidden(request);
+        if (refusedBeforeDispatcher(request)) {
+            if (failure instanceof AdminException admin && admin.code() == AdminCode.CSRF_REJECTED) {
+                return securityPages.csrfForbidden(request);
+            }
+            Map<String, Object> properties = problem.getProperties();
+            Object code = properties == null ? null : properties.get("code");
+            return securityPages.refused(request, problem.getStatus(), code == null ? null : code.toString(),
+                    problem.getDetail());
         }
         return ResponseEntity.status(problem.getStatus()).contentType(MediaType.APPLICATION_PROBLEM_JSON)
                 .body(problem);
+    }
+
+    /**
+     * A browser navigation that a filter refused before the dispatcher ran, so no view can be rendered: it gets the page
+     * of {@link SecurityErrorPages}; a fetch of a page script ({@link SecurityErrorPages#wantsPage}) keeps the problem.
+     */
+    private boolean refusedBeforeDispatcher(HttpServletRequest request) {
+        return !inDispatcher(request) && navigates(request) && securityPages.wantsPage(request);
     }
 
     /** Puts the sentences of the failed inputs on the page when every path of the failure is an input of the form. */
@@ -249,11 +259,14 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
         return request.getAttribute(DispatcherServlet.WEB_APPLICATION_CONTEXT_ATTRIBUTE) != null;
     }
 
-    /** A browser navigation names {@code text/html} in its Accept header; an API client does not. */
+    /**
+     * A browser navigation names {@code text/html} in its Accept header with a quality above zero; an API client does
+     * not ({@code text/html;q=0} says that HTML is not acceptable, RFC 9110 section 12.4.2).
+     */
     static boolean navigates(HttpServletRequest request) {
         try {
             return new ServletServerHttpRequest(request).getHeaders().getAccept().stream()
-                    .anyMatch(MediaType.TEXT_HTML::equalsTypeAndSubtype);
+                    .anyMatch(type -> MediaType.TEXT_HTML.equalsTypeAndSubtype(type) && type.getQualityValue() > 0);
         } catch (InvalidMediaTypeException invalid) {
             LOG.debug("ignoring malformed Accept header when choosing error representation", invalid);
             return false;

@@ -166,7 +166,8 @@ class ProjectFormErrorsTest {
     }
 
     @Test
-    @DisplayName("the edit form marks a description that is too long on its own textarea and the add form of the same page marks nothing")
+    @DisplayName("the edit form marks a description that is too long on its own textarea, says so once in its own dialog "
+            + "(not again in the alerts of the page), and the add form of the same page marks nothing")
     void editFormMarksItsInput() throws Exception {
         Seeded project = seeds.project();
         Browser browser = Browser.signedIn(mvc);
@@ -183,6 +184,9 @@ class ProjectFormErrorsTest {
         assertThat(html).contains("id=\"edit-project-description-error\"").contains("Use at most 200 characters.")
                 .doesNotContain("id=\"title-error\"").doesNotContain("project_title");
         assertThat(field(html, "edit-project-name")).doesNotContain("aria-invalid");
+        String pageAlerts = html.substring(html.indexOf("class=\"global-alerts\""), html.indexOf("id=\"passkey-status\""));
+        assertThat(pageAlerts).as("the alerts of the page above the dialog").doesNotContain("role=\"alert\"");
+        assertThat(html.split("data-project-edit-error", -1)).as("one alert in the edit dialog").hasSize(2);
     }
 
     @Test

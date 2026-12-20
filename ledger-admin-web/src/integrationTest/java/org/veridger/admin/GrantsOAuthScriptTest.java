@@ -275,6 +275,15 @@ class GrantsOAuthScriptTest {
                 awm.q("#modal-confirm-revoke button.secondary[data-modal-close]").click();
                 r.focusBackOnEdit = document.activeElement === edit;
                 r.focusBackOn = awm.focused();
+                // with an unsaved edit the editor asks first, and the revocation does not open on top of it
+                edit.click();
+                const box = awm.q("#modal-edit-scopes input[type='checkbox']");
+                box.checked = !box.checked;
+                box.dispatchEvent(new Event("change", { bubbles: true }));
+                awm.q("[data-revoke-project-from-editor]").click();
+                r.dirtyEditorOpen = awm.q("#modal-edit-scopes").open;
+                r.dirtyQuestion = Boolean(awm.q("#modal-edit-scopes .modal-dirty-confirm"));
+                r.dirtyRevokeOpen = awm.q("#modal-confirm-revoke").open;
                 awm.done(r);
                 """);
 
@@ -308,6 +317,9 @@ class GrantsOAuthScriptTest {
         assertThat(result.get("revokeTitle").asString()).contains("Named " + fixture.host());
         assertThat(result.get("revokeProject").asString()).isEqualTo(fixture.project());
         assertThat(result.get("revokeFocus").asBoolean()).isTrue();
+        assertThat(result.get("dirtyEditorOpen").asBoolean()).as("the editor with an unsaved edit stays").isTrue();
+        assertThat(result.get("dirtyQuestion").asBoolean()).as("it asks about the unsaved edit").isTrue();
+        assertThat(result.get("dirtyRevokeOpen").asBoolean()).as("no second dialog on top of it").isFalse();
         assertThat(result.get("focusBackOnEdit").asBoolean()).as("focus on %s; focus moves %s",
                 result.get("focusBackOn"), result.get("focusLog")).isTrue();
     }

@@ -200,7 +200,8 @@ export function connectMilestoneFilter(source) {
       select.disabled = false;
     } catch (err) {
       console.error("Failed to load milestone options", err);
-      if (revision === request) { placeholder.text = select.dataset.loadError; }
+      // the page states the sentence in its language (data-load-error); without it the failure is still said
+      if (revision === request) { placeholder.text = select.dataset.loadError || "Could not load the milestones."; }
     }
   });
 }
@@ -217,7 +218,12 @@ function restoreDraft(form, draftKey) {
     Object.entries(draft).forEach(([name, value]) => {
       if (DRAFT_SKIPPED.has(name)) { return; }
       const field = form.elements.namedItem(name);
-      if (field && typeof value === "string" && "value" in field && !field.value) {
+      if (!field || typeof value !== "string" || !("value" in field)) { return; }
+      // a choice list always has a value (its first option), so it takes the saved choice whenever that option is still
+      // there; a typed field takes the saved text only when the new page left it empty
+      if (field instanceof HTMLSelectElement) {
+        if ([...field.options].some((option) => option.value === value)) { field.value = value; }
+      } else if (!field.value) {
         field.value = value;
       }
     });

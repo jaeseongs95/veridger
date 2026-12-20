@@ -10,16 +10,17 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mock.web.MockHttpServletRequest;
-import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
-import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.web.servlet.i18n.AcceptHeaderLocaleResolver;
 import org.thymeleaf.spring6.SpringTemplateEngine;
 import org.thymeleaf.templateresolver.ClassLoaderTemplateResolver;
@@ -55,7 +56,8 @@ class FormRecoveryAndSecurityHtmlTest {
     }
 
     @Test
-    @DisplayName("SecurityErrorPages renders 403 HTML without creating a session and distinguishes OIDC causes")
+    @DisplayName("SecurityErrorPages renders a refusal as HTML with its status without creating a session: a missing "
+            + "sign-in leads to the sign-in, and the back button goes back in the history")
     void securityErrorPagesRenderSessionFreeHtml403() {
         SecurityErrorPages pages = createPages();
 
@@ -66,28 +68,15 @@ class FormRecoveryAndSecurityHtmlTest {
         assertThat(csrfResp.getHeaders().getContentType()).asString().startsWith("text/html");
         assertThat(csrfReq.getSession(false)).isNull();
         assertThat(csrfResp.getBody()).asString().contains("CSRF_REJECTED").contains("href=\"/login\"");
+        assertThat(csrfResp.getBody()).asString().contains("data-go-back").doesNotContain("class=\"button secondary\" href");
 
-        MockHttpServletRequest cancelledReq = new MockHttpServletRequest("GET", "/login/oauth2/code/mock");
-        cancelledReq.addPreferredLocale(Locale.ENGLISH);
-        ResponseEntity<Object> cancelledResp = pages.oidcForbidden(cancelledReq,
-                new OAuth2AuthenticationException(new OAuth2Error("access_denied", "user cancelled", null)));
-        assertThat(cancelledResp.getStatusCode().value()).isEqualTo(403);
-        assertThat(cancelledResp.getBody()).asString().contains("OIDC_CANCELLED").contains("cancelled");
-
-        MockHttpServletRequest unverifiedReq = new MockHttpServletRequest("GET", "/login/oauth2/code/mock");
-        unverifiedReq.addPreferredLocale(Locale.ENGLISH);
-        ResponseEntity<Object> unverifiedResp = pages.oidcForbidden(unverifiedReq,
-                new OAuth2AuthenticationException(new OAuth2Error("email_unverified", "unverified", null)));
-        assertThat(unverifiedResp.getStatusCode().value()).isEqualTo(403);
-        assertThat(unverifiedResp.getBody()).asString().contains("OIDC_EMAIL_UNVERIFIED").contains("verified email");
-
-        // Description-only unverified and generic fallback (OIDC_NOT_OWNER) with null description
-        ResponseEntity<Object> descUnverified = pages.oidcForbidden(unverifiedReq,
-                new OAuth2AuthenticationException(new OAuth2Error("other_err", "email unverified by IdP", null)));
-        assertThat(descUnverified.getBody()).asString().contains("OIDC_EMAIL_UNVERIFIED");
-        ResponseEntity<Object> notOwner = pages.oidcForbidden(unverifiedReq,
-                new OAuth2AuthenticationException(new OAuth2Error("forbidden_user", null, null)));
-        assertThat(notOwner.getBody()).asString().contains("OIDC_NOT_OWNER");
+        MockHttpServletRequest unauthorized = new MockHttpServletRequest("GET", "/projects");
+        unauthorized.addPreferredLocale(Locale.ENGLISH);
+        ResponseEntity<Object> unauthorizedResp = pages.refused(unauthorized, 401, "UNAUTHORIZED", null);
+        assertThat(unauthorizedResp.getStatusCode().value()).isEqualTo(401);
+        assertThat(unauthorizedResp.getHeaders().getCacheControl()).contains("no-store");
+        assertThat(unauthorizedResp.getBody()).asString().contains("UNAUTHORIZED").contains("href=\"/login\"");
+        assertThat(unauthorized.getSession(false)).isNull();
 
         // Signed-in CSRF rejection on app page links home ("/"), while on /login/ott links "/login"
         var prevAuth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
@@ -203,6 +192,40 @@ class FormRecoveryAndSecurityHtmlTest {
             String html = Files.readString(tplDir.resolve(tpl), StandardCharsets.UTF_8);
             assertThat(html).as("data-confirm-title in " + tpl).contains("data-confirm-title=");
         }
+    }
+
+    @Test
+    @DisplayName("a dialog that would open with the focus on its submit (nothing to type into), or on a one-line input "
+            + "that Enter submits while the submit is dangerous, opens on its cancel button: Enter pressed again never "
+            + "sends it")
+    void aDangerousDialogOpensOnItsCancelButton() throws IOException {
+        Pattern dialog = Pattern.compile("<dialog\\b[^>]*>.*?</dialog>", Pattern.DOTALL);
+        Pattern editable = Pattern.compile("<input\\b(?![^>]*type=\"(?:hidden|submit|button)\")[^>]*>|<textarea\\b|<select\\b");
+        Pattern dangerousSubmit = Pattern.compile("<button\\b[^>]*type=\"submit\"[^>]*class=\"[^\"]*\\bdanger\\b"
+                + "|<button\\b[^>]*class=\"[^\"]*\\bdanger\\b[^\"]*\"[^>]*type=\"submit\"");
+        Pattern cancelFirst = Pattern.compile("<button\\b[^>]*data-modal-close[^>]*data-initial-focus"
+                + "|<button\\b[^>]*data-initial-focus[^>]*data-modal-close");
+        Path tplDir = Path.of("src/main/resources/templates");
+        List<String> unguarded = new ArrayList<>();
+        try (Stream<Path> files = Files.list(tplDir)) {
+            for (Path tpl : files.filter(path -> path.toString().endsWith(".html")).sorted().toList()) {
+                Matcher found = dialog.matcher(Files.readString(tpl, StandardCharsets.UTF_8));
+                while (found.find()) {
+                    String body = found.group();
+                    boolean submits = body.contains("type=\"submit\"");
+                    // the dialog opens on its first input (modal.js); Enter in a textarea or a select sends nothing
+                    Matcher first = editable.matcher(body);
+                    boolean hasInput = first.find();
+                    boolean enterSubmits = hasInput && first.group().startsWith("<input");
+                    boolean risky = !hasInput || (enterSubmits && dangerousSubmit.matcher(body).find());
+                    if (submits && risky && !cancelFirst.matcher(body).find()) {
+                        Matcher id = Pattern.compile("id=\"([^\"]+)\"").matcher(body);
+                        unguarded.add(tpl.getFileName() + "#" + (id.find() ? id.group(1) : "?"));
+                    }
+                }
+            }
+        }
+        assertThat(unguarded).as("dialogs that open with the focus on their submit").isEmpty();
     }
 
     private static SecurityErrorPages createPages() {

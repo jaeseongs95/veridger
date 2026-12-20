@@ -3,6 +3,8 @@
 package org.veridger.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -324,6 +326,29 @@ class FormsTest {
 
         anonymous.perform(anonymous.form(path, Form.of(), csrf).content("token=" + "x".repeat(100_000))
                 .accept(MediaType.APPLICATION_JSON)).andExpect(status().isContentTooLarge())
+                .andExpect(jsonPath("$.code").value("PAYLOAD_TOO_LARGE"));
+    }
+
+    @Test
+    @DisplayName("a browser refused by a filter before the dispatcher gets an HTML page with the status and the code and a "
+            + "back button, never the raw problem; text/html with q=0 is not a browser and keeps the problem")
+    void aBrowserRefusedByAFilterGetsAPage() throws Exception {
+        Browser anonymous = new Browser(mvc);
+        String csrf = anonymous.csrfOf("/login");
+
+        anonymous.perform(anonymous.form("/login", Form.of(), csrf).content("token=" + "x".repeat(100_000))
+                .accept(MediaType.TEXT_HTML)).andExpect(status().isContentTooLarge())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
+                .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
+                .andExpect(content().string(org.hamcrest.Matchers.allOf(
+                        org.hamcrest.Matchers.containsString("PAYLOAD_TOO_LARGE"),
+                        org.hamcrest.Matchers.containsString("data-go-back"),
+                        org.hamcrest.Matchers.containsString("/js/admin/main.js"),
+                        org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("\"code\"")))));
+        // accept() replaces the text/html that the browser of the test names; header() would add to it
+        anonymous.perform(anonymous.form("/login", Form.of(), csrf).content("token=" + "x".repeat(100_000))
+                .accept("text/html;q=0", "application/json")).andExpect(status().isContentTooLarge())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(jsonPath("$.code").value("PAYLOAD_TOO_LARGE"));
     }
 }

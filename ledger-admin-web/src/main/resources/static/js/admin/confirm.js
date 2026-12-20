@@ -56,6 +56,13 @@ export function connectConfirmAction(signal) {
   const bodyEl = document.getElementById("modal-confirm-action-body");
   const cancelBtn = confirmActionDialog.querySelector("[data-confirm-cancel]");
   const acceptBtn = confirmActionDialog.querySelector("[data-confirm-accept]");
+  // the label of the dialog's own button, put back for a form that names none (else the last form's label would stay)
+  const defaultAcceptLabel = acceptBtn ? acceptBtn.textContent : "";
+  // closing the dialog in any way but accepting (cancel, Escape, the close button) forgets the form it asked about
+  confirmActionDialog.addEventListener("close", () => {
+    pendingConfirmForm = null;
+    pendingConfirmSubmitter = null;
+  }, { signal });
 
   document.addEventListener("submit", (event) => {
     const form = event.target;
@@ -70,37 +77,34 @@ export function connectConfirmAction(signal) {
     pendingConfirmSubmitter = event.submitter || null;
     if (titleEl) { titleEl.textContent = form.dataset.confirmTitle; }
     if (bodyEl) { bodyEl.textContent = form.dataset.confirmBody || ""; }
-    if (acceptBtn) { acceptBtn.textContent = form.dataset.confirmSubmit || acceptBtn.textContent; }
+    if (acceptBtn) { acceptBtn.textContent = form.dataset.confirmSubmit || defaultAcceptLabel; }
     openModal(confirmActionDialog, event.submitter || form);
     if (cancelBtn) { cancelBtn.focus(); }
   }, { capture: true, signal });
 
   if (!acceptBtn) { return; }
-  const setLocked = (locked) => {
-    if (locked) { confirmActionDialog.dataset.modalLocked = "true"; }
-    else { delete confirmActionDialog.dataset.modalLocked; }
-    confirmActionDialog.querySelectorAll("[data-modal-close], [data-confirm-accept]").forEach((btn) => {
-      btn.disabled = locked;
-    });
-  };
+  // the dialog closes before the form is sent and forgets the form at once, so a second press sends nothing
   acceptBtn.addEventListener("click", () => {
-    if (confirmActionDialog.dataset.modalLocked === "true") { return; }
     const targetForm = pendingConfirmForm;
     const targetSubmitter = pendingConfirmSubmitter;
     pendingConfirmForm = null;
     pendingConfirmSubmitter = null;
-    setLocked(true);
-    if (targetForm) {
-      targetForm.addEventListener("veridger:write-failed", () => setLocked(false), { once: true, signal });
-    }
-    setLocked(false);
+    // only an open confirmation is accepted: once it was closed (its close event comes later, or never for a dialog
+    // closed through its open attribute) the form it asked about is forgotten
+    const wasOpen = confirmActionDialog.open;
     closeModal(confirmActionDialog, { force: true });
-    if (!targetForm) { return; }
+    if (!targetForm || !wasOpen) { return; }
+    // the mark lets exactly this one submit through: a submit that the browser's own validation stops never fires its
+    // event, so the mark is taken away again right after, and the next submit asks again
     targetForm.dataset.confirmAccepted = "1";
-    if (targetSubmitter && targetForm.contains(targetSubmitter)) {
-      targetForm.requestSubmit(targetSubmitter);
-    } else {
-      targetForm.requestSubmit();
+    try {
+      if (targetSubmitter && targetForm.contains(targetSubmitter)) {
+        targetForm.requestSubmit(targetSubmitter);
+      } else {
+        targetForm.requestSubmit();
+      }
+    } finally {
+      delete targetForm.dataset.confirmAccepted;
     }
   }, { signal });
 }

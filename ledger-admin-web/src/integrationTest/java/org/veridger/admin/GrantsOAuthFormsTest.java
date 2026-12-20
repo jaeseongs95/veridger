@@ -187,6 +187,15 @@ class GrantsOAuthFormsTest {
                         "ftp://bad.example/cb", "authMethod", "none"), csrf).header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
                 .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
         assertThat(korean).contains("1번째 줄:");
+        String badMethod = owner.perform(owner.form("/oauth/clients", Form.of("clientName", name, "redirectUrisText",
+                        "https://ok.example/cb", "authMethod", "no_such_method"), csrf))
+                .andExpect(status().isBadRequest()).andReturn().getResponse().getContentAsString();
+        int methods = badMethod.indexOf("class=\"form-field oauth-auth-methods\"");
+        assertThat(methods).as("the group of the authentication methods").isPositive();
+        assertThat(badMethod.substring(methods, badMethod.indexOf('>', methods)))
+                .as("the group names the sentence of its error").contains("aria-invalid=\"true\"")
+                .contains("aria-describedby=\"oauth-auth-method-error\"");
+        assertThat(badMethod).contains("id=\"oauth-auth-method-error\" class=\"field-error\"");
 
         FlashMap created = owner.perform(owner.form("/oauth/clients", Form.of("clientName", name, "redirectUrisText",
                         "https://forms.example.test/cb", "authMethod", "client_secret_basic", "returnTo",
