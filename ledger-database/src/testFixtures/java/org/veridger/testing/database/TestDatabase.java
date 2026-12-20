@@ -269,10 +269,13 @@ public final class TestDatabase {
      * Drops the test schemas that are older than {@code age} and not actively locked or referenced by another session:
      * the leftovers of a run that ended without dropping them. A younger or active schema may belong to a test that is
      * running and stays. Returns the dropped names.
+     *
+     * @throws IllegalStateException when the sessions that use a schema cannot be told: then nothing is dropped, since a
+     *         schema of a run that is going on could not be told from a leftover
      */
     public List<String> sweep(Duration age) {
         Instant limit = Instant.now().minus(age);
-        Set<String> active = activeSchemasOfOtherSessions();
+        Set<String> active = activeSchemasOfOtherSessions(pool());
         List<String> dropped = new ArrayList<>();
         for (String name : testSchemas()) {
             Matcher stamp = SCHEMA_NAME.matcher(name);
@@ -287,9 +290,10 @@ public final class TestDatabase {
         return dropped;
     }
 
-    private Set<String> activeSchemasOfOtherSessions() {
+    /** The test schemas that another session locks or names in a running query; a failure to read them is thrown. */
+    static Set<String> activeSchemasOfOtherSessions(DataSource pool) {
         Set<String> active = new java.util.HashSet<>();
-        try (Connection connection = pool().getConnection()) {
+        try (Connection connection = pool.getConnection()) {
             try (PreparedStatement locked = connection.prepareStatement(
                     "SELECT DISTINCT n.nspname FROM pg_locks l "
                             + "JOIN pg_class c ON c.oid = l.relation "
@@ -311,7 +315,7 @@ public final class TestDatabase {
                 }
             }
         } catch (SQLException e) {
-            LOG.warn("could not inspect active test schemas before sweep: {}", e.getMessage());
+            throw new IllegalStateException("cannot tell the test schemas that other sessions use: nothing is swept", e);
         }
         return active;
     }
