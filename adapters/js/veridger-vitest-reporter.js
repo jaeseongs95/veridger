@@ -3,6 +3,7 @@
 
 const manifest = require('./veridger-manifest.js');
 const discover = require('./veridger-js-discover.js');
+const sdk = require('./veridger-sdk.js');
 
 const DEFAULT_TOOL = 'veridger-vitest-reporter';
 const DEFAULT_FRAMEWORK = 'vitest';
@@ -13,7 +14,8 @@ function isDisabledMode(mode) {
 
 function classifyVitestError(errors) {
   if (!Array.isArray(errors) || errors.length === 0) {
-    return { outcome: 'FAIL', message: null };
+    // a failure that carries no error is no failed assertion: something stopped the test, as an error does
+    return { outcome: 'ERROR', message: null };
   }
   const first = errors[0];
   const msg = first && typeof first.message === 'string' ? first.message : String(first);
@@ -32,10 +34,10 @@ function nonBlankString(value) {
 }
 
 /**
- * Resolves a Vitest 3/4 TestCase's space-joined full name matching static discovery (`veridger-js-discover.js`),
- * CLI `tests-scan`, and the Vitest v2 task walker. Prefers walking the `parent` suite chain so `>` characters
- * inside suite or test titles are preserved verbatim; falls back to normalizing Vitest's ` > ` delimiter when
- * only `fullName` is supplied.
+ * Resolves the space-joined full name of a Vitest 3/4 TestCase or TestSuite as static discovery
+ * (`veridger-js-discover.js`), CLI `tests-scan` and the Vitest v2 task walker write it: its name after the names of
+ * the suites of its `parent` chain, which Vitest 3/4 always gives. `fullName` is never split, since a title may hold
+ * the ` > ` that Vitest joins it with.
  */
 function resolveVitest3FullName(testCase) {
   if (!testCase || typeof testCase !== 'object') {
@@ -51,25 +53,29 @@ function resolveVitest3FullName(testCase) {
     }
     cur = cur.parent;
   }
-  if (ancestors.length > 0) {
-    ancestors.reverse();
-    const parts = [...ancestors];
-    if (typeof testCase.name === 'string' && testCase.name.trim().length > 0) {
-      parts.push(testCase.name.trim());
-    }
-    return parts.join(' ');
+  ancestors.reverse();
+  if (typeof testCase.name === 'string' && testCase.name.trim().length > 0) {
+    ancestors.push(testCase.name.trim());
   }
-  const rawFull = typeof testCase.fullName === 'string' ? testCase.fullName.trim() : '';
-  const rawName = typeof testCase.name === 'string' ? testCase.name.trim() : '';
-  if (rawFull && rawName && rawFull.endsWith(` > ${rawName}`)) {
-    const prefix = rawFull.slice(0, rawFull.length - rawName.length - 3);
-    const suiteParts = prefix.split(' > ').map((s) => s.trim()).filter(Boolean);
-    return [...suiteParts, rawName].join(' ');
+  return ancestors.join(' ');
+}
+
+/** The `veridger` object of a test's meta, checked as `veridgerCase` checks its metadata; else the meta itself. */
+function veridgerMetaOf(meta) {
+  if (meta && typeof meta === 'object' && meta.veridger !== undefined) {
+    sdk.requirePlainObject(meta.veridger, 'meta.veridger');
+    sdk.validateMetaKeys(Object.keys(meta.veridger), 'meta.veridger');
+    return meta.veridger;
   }
-  if (rawFull.includes(' > ')) {
-    return rawFull.split(' > ').map((s) => s.trim()).filter(Boolean).join(' ');
-  }
-  return rawFull || rawName;
+  return meta || {};
+}
+
+/** True when a test under this v2 task failed, so a failure of the task itself is already reported. */
+function hasFailedTest(task) {
+  const children = task && Array.isArray(task.tasks) ? task.tasks : [];
+  return children.some((child) => (child.type === 'suite'
+    ? hasFailedTest(child)
+    : Boolean(child.result && child.result.state === 'fail')));
 }
 
 /**
@@ -172,7 +178,7 @@ class VeridgerVitestReporter {
   }
 
   _recordHookOrModuleError(baseRef, relPath, errors, durationMs) {
-    const normalizedBase = manifest.normalizeTestRef(baseRef);
+    const normalizedBase = manifest.normalizeDerivedTestRef(baseRef, relPath || 'vitest');
     const testRef = this._cases.has(normalizedBase)
       ? manifest.normalizeTestRef(`${normalizedBase}#hook`)
       : normalizedBase;
@@ -191,12 +197,13 @@ class VeridgerVitestReporter {
       disabled: false
     });
     const errInfo = classifyVitestError(errors);
+    const message = errInfo.message || 'failed without an error (a hook, the setup or the module itself)';
     this._recordAttempt(testRef, {
       outcome: 'ERROR',
       flaky: false,
       attempts: 1,
       durationMs: typeof durationMs === 'number' && Number.isFinite(durationMs) && durationMs >= 0 ? durationMs : null,
-      message: errInfo.message
+      message
     });
   }
 
@@ -222,7 +229,8 @@ class VeridgerVitestReporter {
     for (const task of tasks) {
       this._walkV2Task(task, [], relPath, isDisabledMode(file.mode), fileMeta);
     }
-    if (fileErrors.length > 0) {
+    // a failed file whose tests all passed failed in a hook or outside any test, and says so even with no error
+    if (fileErrors.length > 0 || (file.result && file.result.state === 'fail' && !hasFailedTest(file))) {
       this._recordHookOrModuleError(
         relPath || file.name || 'vitest-file-error',
         relPath,
@@ -244,7 +252,7 @@ class VeridgerVitestReporter {
         this._walkV2Task(child, nextAncestors, relPath, disabled, fileMeta);
       }
       const suiteErrors = task.result && Array.isArray(task.result.errors) ? task.result.errors : [];
-      if (suiteErrors.length > 0) {
+      if (suiteErrors.length > 0 || (task.result && task.result.state === 'fail' && !hasFailedTest(task))) {
         const suiteRef = nextAncestors.filter(Boolean).join(' ') || relPath || 'vitest-suite-error';
         this._recordHookOrModuleError(
           suiteRef,
@@ -262,7 +270,7 @@ class VeridgerVitestReporter {
     const defaultRef = manifest.normalizeDerivedTestRef(fullName, relPath || 'vitest');
     const sdkMeta = fileMeta ? fileMeta.get(defaultRef) : null;
     const meta = (task.meta && typeof task.meta === 'object') ? task.meta : {};
-    const vmeta = (meta.veridger && typeof meta.veridger === 'object') ? meta.veridger : meta;
+    const vmeta = veridgerMetaOf(meta);
     const testRef = this._recordCaseOf(vmeta, meta, sdkMeta, { relPath, defaultRef, name: task.name || fullName, disabled });
 
     const res = task.result || {};
@@ -324,7 +332,7 @@ class VeridgerVitestReporter {
       const mode = (testCase.options && testCase.options.mode) || (testCase.task && testCase.task.mode);
       const disabled = isDisabledMode(mode);
       const meta = typeof testCase.meta === 'function' ? testCase.meta() : (testCase.meta || {});
-      const vmeta = (meta && meta.veridger && typeof meta.veridger === 'object') ? meta.veridger : (meta || {});
+      const vmeta = veridgerMetaOf(meta);
       const testRef = this._recordCaseOf(vmeta, meta, sdkMeta, {
         relPath, defaultRef, name: testCase.name || fullName, disabled
       });
@@ -385,7 +393,7 @@ class VeridgerVitestReporter {
       for (const suite of collection.suites()) {
         const sErrs = suite && typeof suite.errors === 'function' ? suite.errors() : [];
         if (Array.isArray(sErrs) && sErrs.length > 0) {
-          this._recordHookOrModuleError(suite.fullName || suite.name || relPath || 'vitest-suite-error', relPath, sErrs, null);
+          this._recordHookOrModuleError(resolveVitest3FullName(suite) || relPath || 'vitest-suite-error', relPath, sErrs, null);
         }
         if (suite && suite.children) {
           this._collectV3SuiteErrors(suite.children, relPath);
@@ -396,7 +404,7 @@ class VeridgerVitestReporter {
     for (const suite of collection.allSuites()) {
       const sErrs = suite && typeof suite.errors === 'function' ? suite.errors() : [];
       if (Array.isArray(sErrs) && sErrs.length > 0) {
-        this._recordHookOrModuleError(suite.fullName || suite.name || relPath || 'vitest-suite-error', relPath, sErrs, null);
+        this._recordHookOrModuleError(resolveVitest3FullName(suite) || relPath || 'vitest-suite-error', relPath, sErrs, null);
       }
     }
   }

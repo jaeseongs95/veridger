@@ -657,7 +657,7 @@ try {
         'describe(\'SkippedSuite\', { skip: true }, () => {',
         '  it(\'disabled child\', () => {});',
         '});',
-        'it(\'nested object meta\', veridgerCase({ testRef: \'real.ref\', tags: [\'one\', { testRef: \'hijacked.ref\' }] }, () => {}));',
+        'it(\'nested object meta\', veridgerCase({ testRef: \'real.ref\', tags: [\'one\'] }, () => {}));',
         'test(\'outer parent\', async (t) => {',
         '  await t.test(\'inner child\', () => {});',
         '  await t.test(\'inner custom\', veridgerCase({ testRef: \'sub.custom\', title: \'Custom Sub\', tags: [\'sub\'] }, () => {}));',
@@ -685,6 +685,28 @@ try {
     assert.strictEqual(byRef.get('outer parent inner child').disabled, false);
     assert.strictEqual(byRef.get('sub.custom').title, 'Custom Sub');
     assert.deepStrictEqual(byRef.get('sub.custom').tags, ['sub']);
+
+    // metadata that only the running test knows is refused, never dropped or read as something else
+    const refused = [
+      ["veridgerCase({ testRef: 'real.ref', tags: ['one', { testRef: 'hijacked.ref' }] }, () => {})", /'tags' must list string literals only/],
+      ["veridgerCase({ ['key']: 'old.ref' }, () => {})", /computed keys/],
+      ["veridgerCase({ [k]: 'old.ref' }, () => {})", /computed keys/],
+      ['veridgerCase(meta, () => {})', /must be an object literal/],
+      ["veridgerCase({ ...base, testRef: 'x' }, () => {})", /object spread/],
+      ['veridgerCase({ kind: v }, () => {})', /the value of 'kind' must be a string literal/],
+      ["veridgerCase({ kind: 'SEC' + x }, () => {})", /the value of 'kind' must be a string literal/],
+      ['veridgerCase({ kind }, () => {})', /'kind' must be written as a key/],
+      ['veridgerCase({ key }, () => {})', /legacy v16 field 'key'/],
+      ["veridgerCase({ testRef: 'ok', tags: list }, () => {})", /the value of 'tags' must be a string literal/]
+    ];
+    for (const [call, expected] of refused) {
+      const file = path.join(srcDir, 'refused.test.js');
+      fs.writeFileSync(file, `it('dynamic', ${call});\n`, 'utf8');
+      assert.throws(() => discover.discoverFiles([file], { projectRoot, framework: 'jest' }), expected, call);
+    }
+    const single = path.join(srcDir, 'single.test.js');
+    fs.writeFileSync(single, "it('one tag', veridgerCase({ testRef: 'one.tag', tags: 'solo', priority: null }, () => {}));\n", 'utf8');
+    assert.deepStrictEqual(discover.discoverFiles([single], { projectRoot, framework: 'jest' })[0].tags, ['solo']);
   });
 
   test('Jest and Vitest reporters honor v17 veridgerCase metadata and JSDoc from source files', () => {
@@ -760,6 +782,7 @@ try {
             {
               fullName: 'Auth rejects expired',
               name: 'rejects expired',
+              parent: { type: 'suite', name: 'Auth', parent: { type: 'module' } },
               options: { mode: 'run' },
               meta: () => ({}),
               result: () => ({ state: 'passed' }),
@@ -952,6 +975,7 @@ try {
             {
               fullName: 'Suite passes',
               name: 'passes',
+              parent: { type: 'suite', name: 'Suite', parent: { type: 'module' } },
               options: { mode: 'run' },
               meta: () => ({}),
               result: () => ({ state: 'passed' }),
@@ -962,6 +986,8 @@ try {
             {
               fullName: 'Suite',
               name: 'Suite',
+              type: 'suite',
+              parent: { type: 'module' },
               errors: () => [{ message: 'v3 suite afterAll boom' }]
             }
           ]
@@ -1035,9 +1061,10 @@ try {
               diagnostic: () => ({ duration: 3 })
             },
             {
-              // No parent chain: exercises fallback " > " stripping while keeping ">" inside test name
+              // ">" inside a test name is kept: the name is built from the parent chain, never split out of fullName
               fullName: 'Auth > Tokens > a > b comparison',
               name: 'a > b comparison',
+              parent: innerSuite,
               options: { mode: 'run' },
               meta: () => ({}),
               result: () => ({ state: 'passed' }),
@@ -1220,6 +1247,120 @@ try {
     fs.writeFileSync(src, "test('a', () => {});\n", 'utf8');
     assert.throws(() => discover.discoverFiles([src], { projectRoot: bare, framework: 'jest' }), /is missing/);
     assert.ok(!fs.existsSync(out));
+  });
+
+  test('a failed Vitest suite or file with no error, a suite name with a ledger ID or " > ", legacy meta, a Jest error without a message, .each rows and a frozen error are each reported as they are', () => {
+    const projectRoot = kindRoot('false-green-probes');
+    const srcDir = path.join(projectRoot, 'src');
+    fs.mkdirSync(srcDir, { recursive: true });
+
+    // Vitest v2: a failed suite and a failed file whose tests all passed are ERRORs; a failed test already says it
+    const v2Res = path.join(projectRoot, 'out', 'v2.ndjson');
+    const v2 = new VeridgerVitestReporter({ resultsOut: v2Res, projectRoot });
+    v2.onInit({ config: { root: projectRoot } });
+    v2.onFinished([
+      { filepath: path.join(srcDir, 'a.test.js'), result: { state: 'fail', errors: [] }, tasks: [
+        { type: 'suite', name: 'S', result: { state: 'fail', errors: [] }, tasks: [
+          { type: 'test', name: 't', mode: 'run', result: { state: 'pass', duration: 1 } }] }] },
+      { filepath: path.join(srcDir, 'b.test.js'), result: { state: 'fail' }, tasks: [
+        { type: 'test', name: 'u', mode: 'run', result: { state: 'pass', duration: 1 } }] },
+      { filepath: path.join(srcDir, 'c.test.js'), result: { state: 'fail', errors: [] }, tasks: [
+        { type: 'suite', name: 'F', result: { state: 'fail', errors: [] }, tasks: [
+          { type: 'test', name: 'broken', mode: 'run', result: { state: 'fail', errors: [] } }] }] }
+    ]);
+    const v2Rows = new Map(readNdjson(v2Res).slice(1).map((r) => [r.test_ref, r]));
+    assert.strictEqual(v2Rows.get('S t').outcome, 'PASS');
+    assert.strictEqual(v2Rows.get('S').outcome, 'ERROR');
+    assert.strictEqual(v2Rows.get('src/b.test.js').outcome, 'ERROR');
+    assert.ok(v2Rows.get('src/b.test.js').message.length > 0);
+    assert.strictEqual(v2Rows.get('F broken').outcome, 'ERROR', 'a failure with no error is no failed assertion');
+    assert.ok(!v2Rows.has('F') && !v2Rows.has('src/c.test.js'), 'a failed test already reports the failure of its suite');
+
+    // Vitest v3: a nested suite hook is named as static discovery names the suite; a ledger ID in it is masked
+    const v3Res = path.join(projectRoot, 'out', 'v3.ndjson');
+    const v3 = new VeridgerVitestReporter({ resultsOut: v3Res, projectRoot });
+    v3.onInit({ config: { root: projectRoot } });
+    const mod = { type: 'module' };
+    const outer = { type: 'suite', name: 'Outer', parent: mod, fullName: 'Outer', errors: () => [] };
+    const inner = { type: 'suite', name: 'In > ner', parent: outer, fullName: 'Outer > In > ner', errors: () => [{ message: 'nested afterAll boom' }] };
+    const marked = { type: 'suite', name: 'fix ACME-I-0001', parent: mod, fullName: 'fix ACME-I-0001', errors: () => [{ message: 'hook' }] };
+    v3.onTestRunEnd([{
+      relativeModuleId: 'src/v3.test.js',
+      children: {
+        allTests: () => [{ name: 'passes', parent: inner, options: { mode: 'run' }, meta: () => ({}),
+          result: () => ({ state: 'passed' }), diagnostic: () => ({ duration: 1 }) }],
+        allSuites: () => [outer, inner, marked]
+      }
+    }]);
+    const v3Rows = new Map(readNdjson(v3Res).slice(1).map((r) => [r.test_ref, r]));
+    assert.strictEqual(v3Rows.get('Outer In > ner passes').outcome, 'PASS');
+    assert.strictEqual(v3Rows.get('Outer In > ner').outcome, 'ERROR');
+    assert.strictEqual(v3Rows.get('fix [id]').outcome, 'ERROR');
+
+    // meta.veridger is checked as veridgerCase checks its metadata
+    for (const [veridger, expected] of [[{ key: 'old.ref' }, /legacy v16 field 'key'/], [{ name: 'old' }, /legacy v16 field 'name'/],
+      [Object.create({ testRef: 'inherited' }), /must be a plain object/]]) {
+      const rep = new VeridgerVitestReporter({ manifestOut: path.join(projectRoot, 'out', 'meta.ndjson'), projectRoot });
+      rep.onInit({ config: { root: projectRoot } });
+      assert.throws(() => rep.onTestRunEnd([{ relativeModuleId: 'src/m.test.js', children: { allTests: () => [
+        { name: 't1', parent: mod, options: { mode: 'run' }, meta: () => ({ veridger }), result: () => ({ state: 'passed' }),
+          diagnostic: () => ({}) }] } }]), expected);
+    }
+    const sdkModule = require('./veridger-sdk.js');
+    assert.throws(() => sdkModule.veridgerCase(Object.create({ key: 'old.ref' }), () => {}), /must be a plain object/);
+
+    // Jest: a test file error that is an object without a message keeps what it has, never "[object Object]"
+    const jRes = path.join(projectRoot, 'out', 'jest.ndjson');
+    const jest = new VeridgerJestReporter({ rootDir: projectRoot }, { resultsOut: jRes, projectRoot });
+    jest.onRunStart();
+    jest.onTestFileResult(null, { testFilePath: path.join(srcDir, 'a.test.js'), testResults: [], testExecError: {} });
+    jest.onTestFileResult(null, { testFilePath: path.join(srcDir, 'b.test.js'), testResults: [], testExecError: { code: 'ERR_X' } });
+    jest.onTestFileResult(null, { testFilePath: path.join(srcDir, 'c.test.js'), testResults: [], testExecError: 'plain text' });
+    jest.onRunComplete();
+    const jRows = new Map(readNdjson(jRes).slice(1).map((r) => [r.test_ref, r.message]));
+    assert.strictEqual(jRows.get('src/a.test.js'), 'the test file failed without an error message');
+    assert.strictEqual(jRows.get('src/b.test.js'), 'ERR_X');
+    assert.strictEqual(jRows.get('src/c.test.js'), 'plain text');
+
+    // .each rows fold into their template; a test the source names itself, or a name no template surely made, does not
+    const eachFile = path.join(srcDir, 'each.test.js');
+    fs.writeFileSync(eachFile, [
+      "describe('Suite', () => {",
+      "  it.each([['a']])('handles %s', veridgerCase({ kind: 'SEC', tags: ['each'] }, () => {}));",
+      "  it('handles critical failure', () => {});",
+      "  test.each([{ label: 'x' }])('$label', () => {});",
+      "  test('unrelated security check', () => {});",
+      "  test('fix ACME-I-0002 later', () => {});",
+      "  test('sibling', veridgerCase({ kind: 'SEC', tags: ['sec'] }, () => {}));",
+      '});'
+    ].join('\n'), 'utf8');
+    const meta = discover.loadFileCaseMetadata(eachFile, { projectRoot, framework: 'vitest' });
+    assert.strictEqual(meta.get('Suite handles a row').testRef, 'Suite handles %s');
+    assert.strictEqual(meta.get('Suite handles critical failure'), undefined);
+    assert.strictEqual(meta.get('Suite unrelated security check'), undefined);
+    assert.strictEqual(meta.get('Suite anything at all'), undefined, 'a template of placeholders alone names nothing');
+    assert.deepStrictEqual(meta.get('Suite sibling').tags, ['sec'], 'a ledger ID in a sibling name never voids the file');
+
+    // a frozen primary error is thrown as it is (never a TypeError of attaching to it); the cleanup failure is said
+    const frozen = Object.freeze(new Error('primary-frozen'));
+    const origRename = fs.renameSync;
+    const origUnlink = fs.unlinkSync;
+    const origWrite = process.stderr.write;
+    const leftover = [];
+    let said = '';
+    fs.renameSync = () => { throw frozen; };
+    fs.unlinkSync = (p) => { leftover.push(p); throw new Error('cleanup failed'); };
+    process.stderr.write = (chunk) => { said += chunk; return true; };
+    try {
+      assert.throws(() => manifest.writeNdjsonAtomically(path.join(projectRoot, 'out', 'frozen.ndjson'),
+        [manifest.formatHeaderLine('test')]), (thrown) => thrown === frozen);
+    } finally {
+      fs.renameSync = origRename;
+      fs.unlinkSync = origUnlink;
+      process.stderr.write = origWrite;
+      leftover.filter((p) => fs.existsSync(p)).forEach((p) => fs.unlinkSync(p));
+    }
+    assert.ok(said.includes('cleanup failed'), said);
   });
 
   process.stdout.write(`ALL ${passed} JS ADAPTER TESTS PASSED\n`);

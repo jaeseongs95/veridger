@@ -171,7 +171,7 @@ sh adapters/maven/veridger-maven.sh \
 외부 패키지 의존성이 없는 CommonJS `.js` 리포터와 정적 목록 수집 도구가 `adapters/js/`에 있습니다.
 
 - `adapters/js/veridger-manifest.js`: 공통 NDJSON 직렬화기, 키 정규화, 재시도 병합, 원자적 파일 쓰기 모듈입니다.
-- `adapters/js/veridger-sdk.js` 및 `adapters/js/veridger-sdk.d.ts`: 네트워크 호출 없는 경량 `veridgerCase({ kind, testRef, title, purpose, priority, tags }, fn)` 래퍼로, `veridger-js-discover.js`, 세 JS 런타임 리포터(`veridger-jest-reporter.js`, `veridger-vitest-reporter.js`, `veridger-node-reporter.js`), `ledger-cli tests-scan` 모두에서 동일하게 인식합니다. 구 v16 필드(`key`, `name`)와 알 수 없는 필드는 명시적 오류로 거부합니다.
+- `adapters/js/veridger-sdk.js` 및 `adapters/js/veridger-sdk.d.ts`: 네트워크 호출 없는 경량 `veridgerCase({ kind, testRef, title, purpose, priority, tags }, fn)` 래퍼입니다. `veridger-js-discover.js`, 세 JS 런타임 리포터(`veridger-jest-reporter.js`, `veridger-vitest-reporter.js`, `veridger-node-reporter.js`), `ledger-cli tests-scan`은 메타데이터를 테스트 소스에서 읽으므로, 호출 안에 객체 리터럴로 쓰고 값은 문자열 리터럴로 씁니다(`tags`는 문자열 하나 또는 문자열 배열). 변수에 담은 메타데이터, 펼침(`...`), 계산된 키, 실행할 때 정해지는 값은 조용히 버리지 않고 오류로 거부합니다. 구 v16 필드(`key`, `name`)와 알 수 없는 필드는 Vitest `meta.veridger` 객체에서도 명시적 오류로 거부합니다.
 - `adapters/js/veridger-jest-reporter.js`: Jest 사용자 지정 리포터(`VeridgerJestReporter`)입니다.
 - `adapters/js/veridger-vitest-reporter.js`: Vitest 리포터(`VeridgerVitestReporter`, `onFinished`와 `onTestRunEnd` 모두 지원)입니다.
 - `adapters/js/veridger-node-reporter.js`: `VERIDGER_MANIFEST_OUT` / `VERIDGER_RESULTS_OUT`으로 매니페스트와 결과 NDJSON을 기록하는 내장 `node:test` 리포터입니다. 중첩 `t.test()` 하위 테스트 키를 `veridger-js-discover.js` 및 `ledger-cli tests-scan`과 일치시키고, 훅(`before`/`after`) 실패와 원인 미상 스위트·파일 실패를 `ERROR`/`FAIL` 결과로 기록합니다.

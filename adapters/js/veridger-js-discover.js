@@ -402,6 +402,9 @@ function parseSimpleObjectLiteral(tokens, openBraceIndex, endIndex, options) {
         && tokens[k + 2].type === 'punctuator' && tokens[k + 2].value === '.') {
       throw new TypeError('veridgerCase: object spread (...) is not supported in static metadata literals');
     }
+    if (strictMeta && keyTok.type === 'punctuator' && keyTok.value === '[') {
+      throw new TypeError('veridgerCase: computed keys are not supported in static metadata literals');
+    }
     if ((keyTok.type === 'ident' || keyTok.type === 'string')
         && k + 2 < limit
         && tokens[k + 1].type === 'punctuator' && tokens[k + 1].value === ':') {
@@ -411,17 +414,26 @@ function parseSimpleObjectLiteral(tokens, openBraceIndex, endIndex, options) {
       const valEnd = findNextPropertyComma(tokens, valStart, limit);
       const valTok = tokens[valStart];
       if (valEnd === valStart + 1 && valTok.type === 'string') {
-        out[prop] = valTok.value;
+        out[prop] = strictMeta && prop === 'tags' ? [valTok.value] : valTok.value;
       } else if (valEnd === valStart + 1 && valTok.type === 'ident'
-          && (valTok.value === 'true' || valTok.value === 'false')) {
+          && (valTok.value === 'true' || valTok.value === 'false') && !strictMeta) {
         out[prop] = valTok.value === 'true';
+      } else if (strictMeta && valEnd === valStart + 1 && valTok.type === 'ident'
+          && (valTok.value === 'null' || valTok.value === 'undefined')) {
+        // an absent value, as the SDK reads it
       } else if (valTok.type === 'punctuator' && valTok.value === '[') {
         const arrEnd = skipBalanced(tokens, valStart, '[', ']');
+        if (strictMeta && (prop !== 'tags' || arrEnd !== valEnd)) {
+          throw new TypeError(`veridgerCase: the value of '${prop}' must be a string literal`);
+        }
         if (arrEnd <= valEnd) {
           const items = [];
           let m = valStart + 1;
           while (m < arrEnd - 1) {
             const elem = tokens[m];
+            if (strictMeta && !(elem.type === 'string' || (elem.type === 'punctuator' && elem.value === ','))) {
+              throw new TypeError("veridgerCase: 'tags' must list string literals only");
+            }
             if (elem.type === 'punctuator' && (elem.value === '{' || elem.value === '[' || elem.value === '(')) {
               m = skipBalanced(tokens, m, elem.value, matchingClose(elem.value));
               continue;
@@ -433,12 +445,16 @@ function parseSimpleObjectLiteral(tokens, openBraceIndex, endIndex, options) {
           }
           out[prop] = items;
         }
+      } else if (strictMeta) {
+        // a variable, a call or an expression is known only when the test runs, so discovery cannot write it
+        throw new TypeError(`veridgerCase: the value of '${prop}' must be a string literal`);
       }
       k = valEnd + 1;
       continue;
     }
     if (strictMeta && keyTok.type === 'ident') {
-      seenKeys.push(keyTok.value);
+      sdk.validateMetaKeys([keyTok.value], null);
+      throw new TypeError(`veridgerCase: '${keyTok.value}' must be written as a key with a string literal value`);
     }
     k = findNextPropertyComma(tokens, k, limit) + 1;
   }
@@ -598,8 +614,15 @@ function parseTestCallExtras(tokens, openParenIndex, callEndIndex) {
         && tokens[vcIdx + 1].type === 'punctuator' && tokens[vcIdx + 1].value === '(') {
       const vcEnd = skipBalanced(tokens, vcIdx + 1, '(', ')');
       const vcArgs = splitTopLevelArgs(tokens, vcIdx + 1, vcEnd);
-      if (vcArgs.length >= 1 && vcArgs[0].start < vcArgs[0].end
-          && tokens[vcArgs[0].start].type === 'punctuator' && tokens[vcArgs[0].start].value === '{') {
+      const literal = vcArgs.length >= 1 && vcArgs[0].start < vcArgs[0].end
+          && tokens[vcArgs[0].start].type === 'punctuator' && tokens[vcArgs[0].start].value === '{'
+          && skipBalanced(tokens, vcArgs[0].start, '{', '}') === vcArgs[0].end;
+      if (!literal) {
+        // metadata held in a variable is known only when the test runs: the manifest, the reporters and tests-scan
+        // read the source, so they would all lose it without a word
+        throw new TypeError('veridgerCase: the metadata must be an object literal written in the call');
+      }
+      {
         const objEnd = skipBalanced(tokens, vcArgs[0].start, '{', '}');
         const meta = parseSimpleObjectLiteral(tokens, vcArgs[0].start, objEnd, { strictVeridgerCase: true });
         result.kind = nonBlankStringProp(meta, 'kind', result.kind);
@@ -772,10 +795,10 @@ function scanTokenRange(tokens, docsBeforeToken, startIdx, endIdx, suiteStack, s
               }
             }
 
-            const defaultFullName = [...suiteStack.map((s) => s.title), title].join(' ');
-            const finalTestRef = extra.testRef
-              ? manifest.normalizeTestRef(extra.testRef)
-              : manifest.normalizeTestRef(defaultFullName);
+            // a name that holds a ledger ID is masked, as every reporter masks it, so one test never voids the file
+            const defaultRef = manifest.normalizeDerivedTestRef(
+              [...suiteStack.map((s) => s.title), title].join(' '), ctx.relPath);
+            const finalTestRef = extra.testRef ? manifest.normalizeTestRef(extra.testRef) : defaultRef;
             const finalCaseKind = ctx.kinds.resolve(extra.kind, ctx.relPath);
             const finalTitle = extra.title || title;
             const finalPurpose = extra.purpose || pendingDoc || finalTitle;
@@ -796,10 +819,15 @@ function scanTokenRange(tokens, docsBeforeToken, startIdx, endIdx, suiteStack, s
               disabled: effectiveDisabled
             };
             if (ctx.includeMeta) {
-              entry._defaultFullName = manifest.normalizeTestRef(defaultFullName);
+              entry._defaultFullName = defaultRef;
               // A .each/.for test (or one inside a .each/.for suite) runs once per row under a formatted name; its
               // runs fold into the case of the template name, which is the one static discovery writes.
               entry._template = each || suiteStack.some((s) => s.each) ? entry._defaultFullName : null;
+              // the fixed text of the titles from the first .each/.for on: the names above it are the same for every
+              // test of the suite, so they tell no row from an unrelated test
+              const firstEach = suiteStack.findIndex((s) => s.each);
+              const formatted = firstEach >= 0 ? [...suiteStack.slice(firstEach).map((s) => s.title), title] : [title];
+              entry._templateLiteral = entry._template ? templateLiteralLength(formatted.join(' ')) : 0;
               entry._customKind = extra.kind ? manifest.normalizeCaseKind(extra.kind) : null;
               entry._customTestRef = extra.testRef ? manifest.normalizeTestRef(extra.testRef) : null;
               entry._customTitle = extra.title || null;
@@ -851,26 +879,40 @@ class CaseMetadataMap extends Map {
   constructor() {
     super();
     this._templates = [];
+    this._names = new Set();
   }
 
-  addTemplate(name) {
+  addTemplate(name, literal) {
     if (!this._templates.some((t) => t.name === name)) {
-      this._templates.push({ name, pattern: templatePattern(name) });
+      this._templates.push({ name, pattern: templatePattern(name), literal });
     }
+  }
+
+  /** A test the source names as it is: its runtime name is its own, never a row of a template it happens to match. */
+  addName(name) {
+    this._names.add(name);
   }
 
   get(key) {
     const exact = super.get(key);
-    if (exact !== undefined || typeof key !== 'string') {
+    if (exact !== undefined || typeof key !== 'string' || this._names.has(key)) {
       return exact;
     }
-    const template = this._templates.find((t) => t.pattern.test(key));
-    if (!template) {
+    // the template with the most fixed text wins; a template of placeholders alone, or a tie, names nothing for sure
+    const matches = this._templates.filter((t) => t.literal > 0 && t.pattern.test(key))
+      .sort((a, b) => b.literal - a.literal);
+    if (matches.length === 0 || (matches.length > 1 && matches[0].literal === matches[1].literal)) {
       return undefined;
     }
+    const template = matches[0];
     const meta = super.get(template.name) || { tags: [] };
     return { ...meta, testRef: meta.testRef || template.name };
   }
+}
+
+/** The number of characters of a `.each`/`.for` title that are not placeholders. */
+function templateLiteralLength(template) {
+  return template.replace(/%[sdifjop#]|\$[A-Za-z_][A-Za-z0-9_.]*/g, '').replace(/\s+/g, '').length;
 }
 
 function discoverInSource(source, filePath, options) {
@@ -937,7 +979,9 @@ function loadFileCaseMetadata(filePath, options) {
       continue;
     }
     if (item._template) {
-      byDefaultTitle.addTemplate(item._template);
+      byDefaultTitle.addTemplate(item._template, item._templateLiteral);
+    } else {
+      byDefaultTitle.addName(item._defaultFullName);
     }
     const hasOverride = item._customKind !== null
       || item._customTestRef !== null

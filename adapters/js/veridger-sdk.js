@@ -35,10 +35,16 @@ function validateMetaKeys(keys, locationLabel) {
   }
 }
 
-function normalizeMeta(meta) {
-  if (!meta || typeof meta !== 'object' || Array.isArray(meta)) {
-    throw new TypeError('veridgerCase metadata must be a plain object');
+/** A plain object: a key it inherits from another prototype would be read without ever being checked. */
+function requirePlainObject(meta, label) {
+  const proto = meta && typeof meta === 'object' && !Array.isArray(meta) ? Object.getPrototypeOf(meta) : undefined;
+  if (proto !== Object.prototype && proto !== null) {
+    throw new TypeError(`${label} must be a plain object`);
   }
+}
+
+function normalizeMeta(meta) {
+  requirePlainObject(meta, 'veridgerCase metadata');
   validateMetaKeys(Object.keys(meta), null);
   const kind = meta.kind != null && String(meta.kind).trim().length > 0
     ? manifest.normalizeCaseKind(String(meta.kind))
@@ -117,6 +123,7 @@ module.exports = {
   SDK_VERSION,
   ALLOWED_META_KEYS,
   validateMetaKeys,
+  requirePlainObject,
   veridgerCase,
   getVeridgerCaseMeta
 };

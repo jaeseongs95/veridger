@@ -56,6 +56,25 @@ function extractRetryMessage(assertionResult) {
   return null;
 }
 
+/** The text of a Jest test file error, which may be an Error, a string, or a plain object without a message. */
+function execErrorMessage(execError) {
+  if (typeof execError === 'string') {
+    return execError;
+  }
+  const parts = [execError.message, execError.stack, execError.code]
+    .filter((part) => typeof part === 'string' && part.trim().length > 0);
+  if (parts.length > 0) {
+    return parts[0];
+  }
+  let serialized = null;
+  try {
+    serialized = JSON.stringify(execError);
+  } catch (circular) {
+    serialized = `${circular && circular.name ? circular.name : 'Error'} while describing the error`;
+  }
+  return serialized && serialized !== '{}' ? serialized : 'the test file failed without an error message';
+}
+
 class VeridgerJestReporter {
   constructor(globalConfig, reporterOptions) {
     const opts = reporterOptions || {};
@@ -180,7 +199,7 @@ class VeridgerJestReporter {
     // even when leaf assertions passed, so a failing Jest suite can never report 100% PASS.
     if (testResult.testExecError) {
       const baseRef = relPath || 'jest-file-error';
-      const testRef = manifest.normalizeTestRef(this._cases.has(baseRef) ? `${baseRef}#hook` : baseRef);
+      const testRef = manifest.normalizeDerivedTestRef(this._cases.has(baseRef) ? `${baseRef}#hook` : baseRef, 'jest');
       const fallbackTitle = relPath || testRef;
       this._recordCase({
         caseKind: this._kinds.kindOf(relPath),
@@ -195,13 +214,12 @@ class VeridgerJestReporter {
         tags: [],
         disabled: false
       });
-      const errMsg = testResult.testExecError.message || String(testResult.testExecError);
       this._recordAttempt(testRef, {
         outcome: 'ERROR',
         flaky: false,
         attempts: 1,
         durationMs: null,
-        message: errMsg
+        message: execErrorMessage(testResult.testExecError)
       });
     }
   }

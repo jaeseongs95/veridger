@@ -723,10 +723,20 @@ function attachSuppressed(primaryError, secondaryError) {
   if (!primaryError) {
     return;
   }
-  if (!Array.isArray(primaryError.suppressed)) {
-    primaryError.suppressed = [];
+  // a frozen or primitive primary error cannot carry it: the secondary failure is said instead, and the primary one
+  // is never replaced by a TypeError of this assignment
+  if (typeof primaryError === 'object' && Object.isExtensible(primaryError)
+      && (primaryError.suppressed === undefined || Array.isArray(primaryError.suppressed))) {
+    if (!Array.isArray(primaryError.suppressed)) {
+      primaryError.suppressed = [];
+    }
+    if (Object.isExtensible(primaryError.suppressed)) {
+      primaryError.suppressed.push(secondaryError);
+      return;
+    }
   }
-  primaryError.suppressed.push(secondaryError);
+  const detail = secondaryError && secondaryError.message ? secondaryError.message : String(secondaryError);
+  process.stderr.write(`[veridger-js-adapter] WARN: a second failure during cleanup: ${detail}\n`);
 }
 
 /**
@@ -735,20 +745,16 @@ function attachSuppressed(primaryError, secondaryError) {
  * ledger ID token instead of aborting the entire suite's output file.
  */
 function normalizeDerivedTestRef(raw, contextLabel) {
-  try {
-    return normalizeTestRef(raw);
-  } catch (err) {
-    if (err && typeof err.message === 'string' && err.message.includes('ledger ID')) {
-      const masked = maskLedgerIds(String(raw));
-      const label = contextLabel ? ` (${contextLabel})` : '';
-      process.stderr.write(
-        `[veridger-js-adapter] WARN: derived test_ref${label} contained a ledger ID; masked to '${masked}'. `
-        + `Use veridgerCase({ testRef: '...' }) for a stable runner identifier.\n`
-      );
-      return normalizeTestRef(masked);
-    }
-    throw err;
+  if (typeof raw === 'string' && LEDGER_ID_TEST_RE.test(raw.normalize('NFC'))) {
+    const masked = maskLedgerIds(raw.normalize('NFC'));
+    const label = contextLabel ? ` (${contextLabel})` : '';
+    process.stderr.write(
+      `[veridger-js-adapter] WARN: derived test_ref${label} contained a ledger ID; masked to '${masked.trim()}'. `
+      + `Use veridgerCase({ testRef: '...' }) for a stable runner identifier.\n`
+    );
+    return normalizeTestRef(masked);
   }
+  return normalizeTestRef(raw);
 }
 
 function writeNdjsonAtomically(rawPath, lines) {
