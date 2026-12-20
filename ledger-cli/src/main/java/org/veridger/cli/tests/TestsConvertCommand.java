@@ -159,7 +159,7 @@ public class TestsConvertCommand implements Command {
 
     /** What the command prints: the counts, the first keys and the file written, if any. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    record Summary(int files, int cases, int pass, int fail, int error, int skip, int flaky, List<String> firstKeys,
+    record Summary(int files, int cases, int pass, int fail, int error, int skip, int flaky, List<String> firstTestRefs,
             String out) {
     }
 }

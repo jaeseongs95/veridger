@@ -18,6 +18,7 @@ import java.util.UUID;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.TestKindMap;
@@ -47,6 +48,7 @@ import tools.jackson.databind.json.JsonMapper;
  * Python (pytest, {@code unittest}, {@code @veridger_case}), path/symlink/size safety, and {@code --ci} direct sync.
  */
 @ExtendWith({ CliExtension.class, EnglishMessages.class })
+@Isolated("sets the system property of the CI token that the upload client reads")
 class TestsScanCommandTest {
 
     @TempDir
@@ -444,7 +446,7 @@ class TestsScanCommandTest {
         assertThat(summary.path("cases").asInt()).isEqualTo(1);
         assertThat(summary.path("disabled").asInt()).isEqualTo(1);
         assertThat(summary.path("skippedLargeFiles").asInt()).isEqualTo(1);
-        assertThat(summary.path("firstKeys").get(0).asString()).isEqualTo("shared::key");
+        assertThat(summary.path("firstTestRefs").get(0).asString()).isEqualTo("shared::key");
         assertThat(summary.has("out")).isFalse();
 
         // With --out verifies merged tags and framework override
@@ -1025,6 +1027,9 @@ class TestsScanCommandTest {
                         "obj.key")
                 .doesNotContain("INJECTED_FAKE", "hijacked.key", "outer parent");
         assertThat(jsCases).allSatisfy(c -> assertThat(c.framework()).isEqualTo("node-test"));
+        // ('p') is the string literal 'p' in parentheses: kept as a tag, neither dropped nor refused
+        assertThat(jsCases.stream().filter(c -> "obj.key".equals(c.testRef().value())).findFirst().orElseThrow().tags())
+                .containsExactlyInAnyOrder("ok", "p");
         assertThat(jsCases.stream().filter(c -> "active with skip in body".equals(c.testRef().value())).findFirst().orElseThrow()
                 .disabled()).isFalse();
         assertThat(jsCases.stream().filter(c -> "empty skip string".equals(c.testRef().value())).findFirst().orElseThrow()

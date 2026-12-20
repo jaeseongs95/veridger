@@ -661,7 +661,8 @@ try {
         'test(\'outer parent\', async (t) => {',
         '  await t.test(\'inner child\', () => {});',
         '  await t.test(\'inner custom\', veridgerCase({ testRef: \'sub.custom\', title: \'Custom Sub\', tags: [\'sub\'] }, () => {}));',
-        '});'
+        '});',
+        'it(\'wrapped tag\', veridgerCase({ testRef: \'wrapped.ref\', tags: [\'ok\', (\'p\'), ((\'q\'))] }, () => {}));'
       ].join('\n'),
       'utf8'
     );
@@ -685,10 +686,14 @@ try {
     assert.strictEqual(byRef.get('outer parent inner child').disabled, false);
     assert.strictEqual(byRef.get('sub.custom').title, 'Custom Sub');
     assert.deepStrictEqual(byRef.get('sub.custom').tags, ['sub']);
+    // a string literal in parentheses is that string, as the running test gets it; it is neither dropped nor refused
+    assert.deepStrictEqual(byRef.get('wrapped.ref').tags, ['ok', 'p', 'q']);
 
     // metadata that only the running test knows is refused, never dropped or read as something else
     const refused = [
       ["veridgerCase({ testRef: 'real.ref', tags: ['one', { testRef: 'hijacked.ref' }] }, () => {})", /'tags' must list string literals only/],
+      ["veridgerCase({ testRef: 'real.ref', tags: ['one', ('a' + b)] }, () => {})", /'tags' must list string literals only/],
+      ["veridgerCase({ testRef: 'real.ref', tags: ['one', (tag())] }, () => {})", /'tags' must list string literals only/],
       ["veridgerCase({ ['key']: 'old.ref' }, () => {})", /computed keys/],
       ["veridgerCase({ [k]: 'old.ref' }, () => {})", /computed keys/],
       ['veridgerCase(meta, () => {})', /must be an object literal/],

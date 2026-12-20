@@ -13,7 +13,6 @@ import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
-import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.PathMatcher;
 import java.nio.file.attribute.BasicFileAttributes;
@@ -25,6 +24,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
@@ -254,7 +254,7 @@ public class TestsScanCommand implements Command {
                 throw new FailureException(ErrorCode.TESTS_FILE_INVALID, unreadable, item.path.toString(),
                         messages.get("tests.problem." + IngestProblem.UNREADABLE.name()), "0");
             }
-            if (isLinkOrReparse(attrs) || !attrs.isRegularFile()) {
+            if (PathGuards.isLinkOrReparse(attrs) || !attrs.isRegularFile()) {
                 continue;
             }
             if (attrs.size() > MAX_FILE_BYTES) {
@@ -343,7 +343,7 @@ public class TestsScanCommand implements Command {
             } catch (IOException missing) {
                 throw new UsageException(ErrorCode.TESTS_NO_FILES, missing, rawOperand);
             }
-            if (isLinkOrReparse(attrs)) {
+            if (PathGuards.isLinkOrReparse(attrs)) {
                 throw new UsageException(ErrorCode.TESTS_NO_FILES, rawOperand);
             }
             if (attrs.isRegularFile()) {
@@ -379,7 +379,7 @@ public class TestsScanCommand implements Command {
             for (Path child : children) {
                 BasicFileAttributes attrs = Files.readAttributes(child, BasicFileAttributes.class,
                         LinkOption.NOFOLLOW_LINKS);
-                if (isLinkOrReparse(attrs)) {
+                if (PathGuards.isLinkOrReparse(attrs)) {
                     continue;
                 }
                 String fileName = child.getFileName().toString();
@@ -506,7 +506,7 @@ public class TestsScanCommand implements Command {
         Path root = checkedSafeInputPath(rawRoot, ErrorCode.INVALID_OPTION_VALUE);
         try {
             BasicFileAttributes attrs = Files.readAttributes(root, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-            if (isLinkOrReparse(attrs) || !attrs.isDirectory()) {
+            if (PathGuards.isLinkOrReparse(attrs) || !attrs.isDirectory()) {
                 throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
             }
         } catch (IOException missing) {
@@ -539,8 +539,9 @@ public class TestsScanCommand implements Command {
             rejectLinksAlongAncestors(parent, raw, ErrorCode.INVALID_OPTION_VALUE, false);
         }
         try {
-            BasicFileAttributes attrs = readNoFollowOrNull(p);
-            if (attrs != null && (isLinkOrReparse(attrs) || !attrs.isRegularFile())) {
+            // a link is refused by the shared check; what is there must be a plain file
+            Optional<BasicFileAttributes> attrs = PathGuards.readPlainIfPresent(p);
+            if (attrs.isPresent() && !attrs.orElseThrow().isRegularFile()) {
                 throw new UsageException(ErrorCode.INVALID_OPTION_VALUE, raw);
             }
         } catch (IOException unreadable) {
@@ -556,12 +557,8 @@ public class TestsScanCommand implements Command {
             throw new UsageException(ErrorCode.TESTS_OUT_INVALID, raw);
         }
         rejectLinksAlongAncestors(parent, raw, ErrorCode.TESTS_OUT_INVALID, true);
-        try {
-            if (readNoFollowOrNull(target) != null) {
-                throw new UsageException(ErrorCode.TESTS_OUT_INVALID, target.toString());
-            }
-        } catch (IOException unreadable) {
-            throw new UsageException(ErrorCode.TESTS_OUT_INVALID, unreadable, raw);
+        if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
+            throw new UsageException(ErrorCode.TESTS_OUT_INVALID, target.toString());
         }
         return target;
     }
@@ -571,18 +568,6 @@ public class TestsScanCommand implements Command {
             PathGuards.requirePlainDirectories(directory, requireExisting);
         } catch (IOException refused) {
             throw new UsageException(code, refused, raw);
-        }
-    }
-
-    private static boolean isLinkOrReparse(BasicFileAttributes attrs) {
-        return attrs.isSymbolicLink() || attrs.isOther();
-    }
-
-    private static BasicFileAttributes readNoFollowOrNull(Path path) throws IOException {
-        try {
-            return Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-        } catch (NoSuchFileException missing) {
-            return null;
         }
     }
 
@@ -622,7 +607,7 @@ public class TestsScanCommand implements Command {
         if (parent != null) {
             rejectLinksAlongAncestors(parent, target.toString(), ErrorCode.TESTS_OUT_INVALID, false);
         }
-        if (readNoFollowOrNull(target) != null) {
+        if (Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
             throw new UsageException(ErrorCode.TESTS_OUT_INVALID, target.toString());
         }
     }
@@ -663,14 +648,14 @@ public class TestsScanCommand implements Command {
                     langCounts.put(lang.token(), count);
                 }
             }
-            List<String> firstKeys = cases.stream().limit(PREVIEW_KEYS).map(c -> c.testRef().value()).toList();
-            return new Summary(filesScanned, skippedLargeFiles, cases.size(), disabled, langCounts, firstKeys,
+            List<String> firstTestRefs = cases.stream().limit(PREVIEW_KEYS).map(c -> c.testRef().value()).toList();
+            return new Summary(filesScanned, skippedLargeFiles, cases.size(), disabled, langCounts, firstTestRefs,
                     out == null ? null : out.toString());
         }
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     record Summary(int files, int skippedLargeFiles, int cases, int disabled, Map<String, Integer> byLanguage,
-            List<String> firstKeys, String out) {
+                   List<String> firstTestRefs, String out) {
     }
 }

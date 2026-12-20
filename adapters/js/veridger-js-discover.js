@@ -307,6 +307,30 @@ function isTruthyOption(value) {
   return value === true || (typeof value === 'string' && value.length > 0);
 }
 
+/**
+ * A string literal in one or more pairs of parentheses starting at tokens[index] ('(' ... ')'), as { value, end } where end is
+ * the index after the last ')'; null for anything else (a call, an operator, an empty pair).
+ */
+function parenthesizedString(tokens, index) {
+  let open = 0;
+  let k = index;
+  while (k < tokens.length && tokens[k].type === 'punctuator' && tokens[k].value === '(') {
+    open++;
+    k++;
+  }
+  if (open === 0 || k >= tokens.length || tokens[k].type !== 'string') {
+    return null;
+  }
+  const value = tokens[k].value;
+  k++;
+  for (let closed = 0; closed < open; closed++, k++) {
+    if (k >= tokens.length || tokens[k].type !== 'punctuator' || tokens[k].value !== ')') {
+      return null;
+    }
+  }
+  return { value, end: k };
+}
+
 function isModuleImportTarget(tokens, stringIndex) {
   if (stringIndex <= 0) {
     return false;
@@ -431,6 +455,15 @@ function parseSimpleObjectLiteral(tokens, openBraceIndex, endIndex, options) {
           let m = valStart + 1;
           while (m < arrEnd - 1) {
             const elem = tokens[m];
+            const wrapped = strictMeta ? parenthesizedString(tokens, m) : null;
+            if (wrapped) {
+              // ('p') is the string literal 'p' in parentheses: the value the test gets at run time
+              if (wrapped.value.trim().length > 0) {
+                items.push(wrapped.value.trim());
+              }
+              m = wrapped.end;
+              continue;
+            }
             if (strictMeta && !(elem.type === 'string' || (elem.type === 'punctuator' && elem.value === ','))) {
               throw new TypeError("veridgerCase: 'tags' must list string literals only");
             }

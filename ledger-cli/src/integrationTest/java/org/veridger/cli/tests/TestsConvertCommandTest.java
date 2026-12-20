@@ -135,7 +135,7 @@ class TestsConvertCommandTest {
                 assertThat(after.count()).isEqualTo(files);
             }
         }
-        assertThat(preview.info()).contains("\"firstKeys\":[\"Cart totals\"]").doesNotContain("\"out\"");
+        assertThat(preview.info()).contains("\"firstTestRefs\":[\"Cart totals\"]").doesNotContain("\"out\"");
     }
 
     @Test
@@ -270,7 +270,7 @@ class TestsConvertCommandTest {
         var summary = TestsConvertCommand.summary(1, List.of(manualLine), null);
         assertThat(summary.cases()).isEqualTo(1);
         assertThat(summary.pass()).isEqualTo(1);
-        assertThat(summary.firstKeys()).containsExactly("ACME-TC-MANUAL-0001");
+        assertThat(summary.firstTestRefs()).containsExactly("ACME-TC-MANUAL-0001");
     }
 
     @Test
