@@ -27,12 +27,15 @@ jobs:
     timeout-minutes: 45
     strategy:
       fail-fast: false
-      # The modules are checked in three groups at once, each on a runner of its own with its own test database: the core
-      # modules and the server, the command line with the client hook, and the admin web with the packaged system test.
+      # The modules are checked in four groups at once, each on a runner of its own with its own test database: the core
+      # modules, the application services with the MCP server (the two longest integration suites), the command line with the
+      # client hook, and the admin web with the packaged system test.
       matrix:
         include:
           - group: core
-            modules: "ledger-domain ledger-attestation ledger-files ledger-web ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-database ledger-application ledger-mcp-server ledger-migrate-1x ledger-test-platform"
+            modules: "ledger-domain ledger-attestation ledger-files ledger-web ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-database ledger-migrate-1x ledger-test-platform"
+          - group: core-server
+            modules: "ledger-application ledger-mcp-server"
           - group: cli
             modules: "ledger-cli ledger-client-hook"
           - group: web
@@ -155,24 +158,26 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      # The modules are checked in five groups at once, each on a runner of its own with its own test database: the core
-      # modules and the server, the command line without its process tests, the process tests of the command line, the client
-      # hook, and the admin web with the packaged system test. The process tests of the command line (the installers and
-      # updaters run by the real cmd.exe and PowerShell) are the longest suite on Windows, so they have a runner of their own,
-      # with four test JVMs: their time is spent waiting for child processes. The client hook has a runner of its own too: its
+      # The modules are checked in six groups at once, each on a runner of its own with its own test database: the core
+      # modules, the application services with the MCP server (the two longest integration suites), the command line without
+      # its process tests, the process tests of the command line, the client hook, and the admin web with the packaged system
+      # test. The process tests of the command line (the installers and
+      # updaters run by the real cmd.exe and PowerShell) are the longest suite on Windows, so they have a runner of their own
+      # (their classes run four at a time in one test JVM, see ledger-cli/build.gradle.kts). The client hook has a runner of its own too: its
       # process tests run after every other test of the build (the real time limit of a hook call), so beside the command line
       # they would wait for all of its tests. A group with tasks runs those tasks instead of the check of its modules.
       matrix:
         include:
           - group: core
-            modules: "ledger-domain ledger-attestation ledger-files ledger-web ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-database ledger-application ledger-mcp-server ledger-migrate-1x ledger-test-platform"
+            modules: "ledger-domain ledger-attestation ledger-files ledger-web ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-database ledger-migrate-1x ledger-test-platform"
+          - group: core-server
+            modules: "ledger-application ledger-mcp-server"
           - group: cli
             modules: "ledger-cli"
             tasks: ":ledger-cli:check -x :ledger-cli:processTest"
           - group: cli-process
             modules: "ledger-cli"
             tasks: ":ledger-cli:processTest"
-            forks: "4"
           - group: hook
             modules: "ledger-client-hook"
           - group: web
