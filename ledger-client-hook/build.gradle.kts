@@ -7,6 +7,8 @@ import org.springframework.boot.gradle.tasks.aot.ProcessAot
 // pre-computes bean definitions at build time to skip runtime ASM scanning and condition probing.
 plugins {
     id("veridger.java-module")
+    // The process tests hold the resident program to the real budget of a host call: they run alone (TimedProcessTestsPlugin).
+    id("veridger.timed-process-tests")
     // Spring Boot Gradle plugin: bootJar builds the one executable jar (java -jar ledger-client-hook.jar); version managed at the root.
     id("org.springframework.boot")
 }
@@ -218,9 +220,4 @@ tasks.named<Test>("processTest") {
     // Not cached: the tests start the real jar as processes, whose results depend on the machine they run on (the JDK, the
     // file system, the installers), inputs that Gradle cannot see. An unchanged run may still be up to date.
     outputs.doNotCacheIf("the tests start real java processes") { true }
-    // Wall time of starts and calls is written here as a metric; no test passes or fails by it. The deadlines
-    // of a host call are tested on the clock of the test in the client module (HookCallTimingTest), and what a cold start
-    // costs by the classes that it loads (ColdStartCostTest).
-    outputs.dir(layout.buildDirectory.dir("hook-metrics")).withPropertyName("hookMetrics")
-    systemProperty("ledger.hook.metrics", layout.buildDirectory.dir("hook-metrics").get().asFile.absolutePath)
 }
