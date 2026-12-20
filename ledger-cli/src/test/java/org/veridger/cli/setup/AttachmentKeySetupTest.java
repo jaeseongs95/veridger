@@ -65,7 +65,7 @@ class AttachmentKeySetupTest {
         Files.delete(local);
 
         // Oversized local.yaml
-        Files.write(local, new byte[(int) AttachmentKeySetup.MAX_SETTINGS_BYTES + 1]);
+        Files.write(local, new byte[AttachmentKeySetup.MAX_SETTINGS_BYTES + 1]);
         assertThatThrownBy(() -> AttachmentKeySetup.write(local, "key-aaaaaaaaaaaaaaaa"))
                 .isInstanceOf(IOException.class).hasMessageContaining("oversized");
         Files.delete(local);
@@ -127,8 +127,8 @@ class AttachmentKeySetupTest {
                         + "ledger.attachments.active-key-id: 'key-2222222222222222'\n");
 
         // Exact MAX_SETTINGS_BYTES boundary is accepted (not off-by-one)
-        String exactLimit = "# " + "a".repeat((int) AttachmentKeySetup.MAX_SETTINGS_BYTES - 3) + "\n";
-        assertThat(exactLimit.getBytes(UTF_8)).hasSize((int) AttachmentKeySetup.MAX_SETTINGS_BYTES);
+        String exactLimit = "# " + "a".repeat(AttachmentKeySetup.MAX_SETTINGS_BYTES - 3) + "\n";
+        assertThat(exactLimit.getBytes(UTF_8)).hasSize(AttachmentKeySetup.MAX_SETTINGS_BYTES);
         Files.writeString(local, exactLimit, UTF_8);
         AttachmentKeySetup.write(local, "key-3333333333333333");
         assertThat(Files.readString(local, UTF_8))

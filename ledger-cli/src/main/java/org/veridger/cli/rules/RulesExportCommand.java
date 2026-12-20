@@ -2,17 +2,14 @@
 
 package org.veridger.cli.rules;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.BasicFileAttributes;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -177,19 +174,8 @@ public class RulesExportCommand implements Command {
     }
 
     private static byte[] readNoFollow(Path path) {
-        try (InputStream in = Files.newInputStream(path, LinkOption.NOFOLLOW_LINKS)) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            int total = 0;
-            int n;
-            while ((n = in.read(buf)) >= 0) {
-                total += n;
-                if (total > MAX_EXISTING_READ_BYTES) {
-                    throw new FailureException(ErrorCode.RULES_FILE_INVALID, path.toString());
-                }
-                out.write(buf, 0, n);
-            }
-            return out.toByteArray();
+        try {
+            return PathGuards.readPlainFile(path, MAX_EXISTING_READ_BYTES);
         } catch (IOException failure) {
             throw new FailureException(ErrorCode.RULES_FILE_INVALID, failure, path.toString());
         }

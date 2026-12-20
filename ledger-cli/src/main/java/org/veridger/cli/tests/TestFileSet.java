@@ -3,17 +3,22 @@
 package org.veridger.cli.tests;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.file.FileSystems;
+import java.nio.file.FileVisitOption;
+import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
-import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.PathMatcher;
+import java.nio.file.SimpleFileVisitor;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.TreeSet;
-import java.util.stream.Stream;
+import org.jspecify.annotations.NonNull;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 import org.veridger.files.PathGuards;
@@ -21,8 +26,11 @@ import org.veridger.files.PathGuards;
 /**
  * The files that the operands of a {@code tests-} command name: a path names one regular file, and a word with {@code *},
  * {@code ?}, {@code [} or <code>{</code> is a glob, read by this tool (not the shell, so a quoted glob works on every system)
- * from the longest part of it that has none of these characters; {@code **} crosses folders. Links are not followed. The files
- * come sorted, each once, at most {@value #MAX_FILES}.
+ * from the longest part of it that has none of these characters; {@code **} crosses folders. Links are not followed: every
+ * folder above a named file or the start of a glob is a plain folder ({@link PathGuards#requirePlainDirectories}), a named file
+ * is a plain file, and the walk of a glob never enters a symbolic link or a reparse point (a Windows junction reads as a folder
+ * and as a reparse point at once, so a walk that asks only whether it is a folder would enter it). The files come sorted, each
+ * once, at most {@value #MAX_FILES}.
  */
 public final class TestFileSet {
 
@@ -53,11 +61,19 @@ public final class TestFileSet {
     }
 
     private static Path single(String operand) {
-        Path path = parse(operand);
-        if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)) {
-            throw new UsageException(ErrorCode.TESTS_NO_FILES, operand);
+        Path path = parse(operand).toAbsolutePath();
+        try {
+            Path parent = path.getParent();
+            if (parent != null) {
+                PathGuards.requirePlainDirectories(parent, true);
+            }
+            if (!PathGuards.requireNotLink(path).isRegularFile()) {
+                throw new UsageException(ErrorCode.TESTS_NO_FILES, operand);
+            }
+        } catch (IOException refused) {
+            throw new UsageException(ErrorCode.TESTS_NO_FILES, refused, operand);
         }
-        return path.toAbsolutePath().normalize();
+        return path.normalize();
     }
 
     private static List<Path> glob(String operand) {
@@ -67,12 +83,16 @@ public final class TestFileSet {
         while (fixed < parts.length - 1 && !isGlob(parts[fixed])) {
             fixed++;
         }
-        String base = String.join("/", java.util.Arrays.copyOfRange(parts, 0, fixed));
-        String pattern = String.join("/", java.util.Arrays.copyOfRange(parts, fixed, parts.length));
+        String base = String.join("/", Arrays.copyOfRange(parts, 0, fixed));
+        String pattern = String.join("/", Arrays.copyOfRange(parts, fixed, parts.length));
         Path root = (base.isEmpty() && normalized.startsWith("/") ? parse("/") : parse(base.isEmpty() ? "." : base))
                 .toAbsolutePath().normalize();
-        if (!Files.isDirectory(root, LinkOption.NOFOLLOW_LINKS)) {
+        try {
+            PathGuards.requirePlainDirectories(root, true);
+        } catch (NoSuchFileException missing) {
             return List.of();
+        } catch (IOException refused) {
+            throw new UsageException(ErrorCode.TESTS_NO_FILES, refused, operand);
         }
         PathMatcher matcher;
         try {
@@ -82,10 +102,23 @@ public final class TestFileSet {
         }
         int depth = pattern.contains("**") ? Integer.MAX_VALUE : parts.length - fixed;
         List<Path> found = new ArrayList<>();
-        try (Stream<Path> walk = Files.walk(root, depth)) {
-            walk.filter(p -> Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS))
-                    .filter(p -> matcher.matches(root.relativize(p))).limit(MAX_FILES + 1L).forEach(found::add);
-        } catch (IOException | UncheckedIOException unreadable) {
+        try {
+            Files.walkFileTree(root, EnumSet.noneOf(FileVisitOption.class), depth, new SimpleFileVisitor<>() {
+                @Override
+                public @NonNull FileVisitResult preVisitDirectory(@NonNull Path dir, @NonNull BasicFileAttributes attributes) {
+                    return attributes.isSymbolicLink() || attributes.isOther() ? FileVisitResult.SKIP_SUBTREE
+                            : FileVisitResult.CONTINUE;
+                }
+
+                @Override
+                public @NonNull FileVisitResult visitFile(@NonNull Path file, @NonNull BasicFileAttributes attributes) {
+                    if (attributes.isRegularFile() && !attributes.isOther() && matcher.matches(root.relativize(file))) {
+                        found.add(file);
+                    }
+                    return found.size() > MAX_FILES ? FileVisitResult.TERMINATE : FileVisitResult.CONTINUE;
+                }
+            });
+        } catch (IOException unreadable) {
             throw new UsageException(ErrorCode.TESTS_NO_FILES, unreadable, operand);
         }
         return found;

@@ -12,6 +12,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystem;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileTime;
@@ -70,9 +71,10 @@ class PreparedFileBoundaryTest {
         Path file = mock(Path.class);
         BasicFileAttributes attrs = regularAttributes(10L, FileTime.fromMillis(1000L));
         when(file.getFileSystem()).thenReturn(fileSystem);
+        when(file.toAbsolutePath()).thenReturn(file);
         when(fileSystem.provider()).thenReturn(provider);
-        when(provider.readAttributes(file, BasicFileAttributes.class)).thenReturn(attrs);
-        when(provider.newInputStream(file)).thenThrow(new IOException("read failure"));
+        when(provider.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS)).thenReturn(attrs);
+        when(provider.newInputStream(file, LinkOption.NOFOLLOW_LINKS)).thenThrow(new IOException("read failure"));
 
         assertThatThrownBy(() -> PreparedFile.measure(file))
                 .isInstanceOfSatisfying(UsageException.class, failure -> {
@@ -115,9 +117,11 @@ class PreparedFileBoundaryTest {
         FileSystem fileSystem = mock(FileSystem.class);
         Path file = mock(Path.class);
         when(file.getFileSystem()).thenReturn(fileSystem);
+        // a path without a parent: the folders above it are none, so only the file itself is looked at
+        when(file.toAbsolutePath()).thenReturn(file);
         when(fileSystem.provider()).thenReturn(provider);
-        when(provider.readAttributes(file, BasicFileAttributes.class)).thenReturn(before, after);
-        when(provider.newInputStream(file)).thenReturn(new ByteArrayInputStream(content));
+        when(provider.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS)).thenReturn(before, after);
+        when(provider.newInputStream(file, LinkOption.NOFOLLOW_LINKS)).thenReturn(new ByteArrayInputStream(content));
         return file;
     }
 

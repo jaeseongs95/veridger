@@ -34,6 +34,7 @@ import org.veridger.cli.support.CliExtension.Outcome;
 import org.veridger.cli.support.EnglishMessages;
 import org.veridger.cli.support.RecordingOutput;
 import org.veridger.application.tests.ingest.XmlCaseMerger;
+import org.veridger.testing.DirectoryLinks;
 
 /**
  * {@code tests-convert} on the real wiring of the command line tool: JUnit XML of four reporters in, one file of the Veridger test
@@ -251,22 +252,7 @@ class TestsConvertCommandTest {
         Path outside = Files.createDirectory(tmp.resolve("outside"));
         Path outsideSub = Files.createDirectory(outside.resolve("sub"));
         Path linkDir = tmp.resolve("link-dir");
-        boolean linkCreated;
-        try {
-            Files.createSymbolicLink(linkDir, outside);
-            linkCreated = true;
-        } catch (UnsupportedOperationException | IOException | SecurityException noSymlink) {
-            try {
-                Process p = new ProcessBuilder("cmd.exe", "/c", "mklink", "/J",
-                        linkDir.toAbsolutePath().toString(), outside.toAbsolutePath().toString())
-                        .redirectErrorStream(true).start();
-                p.getInputStream().readAllBytes();
-                linkCreated = p.waitFor() == 0;
-            } catch (IOException ignored) {
-                linkCreated = false;
-            }
-        }
-        assertThat(linkCreated).as("link or junction created for ancestor-escape regression test").isTrue();
+        DirectoryLinks.createDirectoryLink(linkDir, outside);
 
         Path escapedConvert = linkDir.resolve("sub").resolve("escaped-convert.ndjson");
         assertThat(run(cli, new RecordingOutput(), "tests-convert", xml.toString(), "--out=" + escapedConvert).failure())
@@ -285,5 +271,38 @@ class TestsConvertCommandTest {
         assertThat(summary.cases()).isEqualTo(1);
         assertThat(summary.pass()).isEqualTo(1);
         assertThat(summary.firstKeys()).containsExactly("ACME-TC-MANUAL-0001");
+    }
+
+    @Test
+    @DisplayName("a named file under a link or junction, a glob that starts under one, and a glob whose walk meets one find nothing outside; device names, streams and drive-relative operands are refused")
+    void operandsNeverReachThroughALinkOrJunction(Cli cli) throws Exception {
+        Path outside = Files.createDirectories(tmp.resolve("outside/reports"));
+        Files.writeString(outside.resolve("TEST-outside.xml"), "<testsuite><testcase name=\"outside\"/></testsuite>");
+        Path inside = Files.createDirectories(tmp.resolve("inside"));
+        Files.createDirectories(inside.resolve("sub"));
+        Files.writeString(inside.resolve("sub/TEST-inside.xml"), "<testsuite><testcase name=\"inside\"/></testsuite>");
+        DirectoryLinks.createDirectoryLink(inside.resolve("linked"), tmp.resolve("outside"));
+
+        for (String operand : List.of(inside.resolve("linked/reports/TEST-outside.xml").toString(),
+                inside.resolve("linked/reports") + "/*.xml")) {
+            assertThatThrownBy(() -> TestFileSet.expand(List.of(operand))).as(operand)
+                    .isInstanceOfSatisfying(UsageException.class, e -> {
+                        assertThat(e.code()).isEqualTo(ErrorCode.TESTS_NO_FILES);
+                        assertThat(e.getCause()).isInstanceOf(IOException.class);
+                    });
+        }
+        assertThat(TestFileSet.expand(List.of(inside + "/**/*.xml")))
+                .containsExactly(inside.resolve("sub/TEST-inside.xml").toAbsolutePath().normalize());
+
+        // built as text: Windows refuses to make a Path of a name with a colon at all ('/' separates on every system)
+        for (String refused : List.of(tmp + "/CONIN$", tmp + "/report.xml:stream", tmp + "/COM¹.xml", "C:drive-relative.xml")) {
+            assertThatThrownBy(() -> TestFileSet.expand(List.of(refused))).as(refused)
+                    .isInstanceOfSatisfying(UsageException.class, e -> assertThat(e.getCause())
+                            .isInstanceOf(InvalidPathException.class));
+        }
+        Outcome outcome = run(cli, new RecordingOutput(), "tests-convert", inside.resolve("linked/reports/TEST-outside.xml")
+                .toString());
+        assertThat(outcome.failure()).isInstanceOfSatisfying(UsageException.class,
+                e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_NO_FILES));
     }
 }

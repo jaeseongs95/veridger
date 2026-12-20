@@ -3,14 +3,16 @@
 package org.veridger.cli.tests;
 
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.LinkOption;
+import java.nio.ByteBuffer;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.regex.Pattern;
 import org.veridger.cli.CliPaths;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 import org.veridger.cli.attachment.TestUploadClient;
+import org.veridger.files.PathGuards;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -27,7 +29,7 @@ final class TestStagingFile {
     private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
     private static final Pattern TICKET = Pattern.compile("[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+");
     private static final int MAX_TICKET_LENGTH = 2048;
-    private static final long MAX_BYTES = 65_536;
+    private static final int MAX_BYTES = 65_536;
 
     private TestStagingFile() {
     }
@@ -36,13 +38,12 @@ final class TestStagingFile {
         Path path = CliPaths.input(raw, ErrorCode.TESTS_STAGING_INVALID);
         JsonNode root;
         try {
-            if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS) || Files.size(path) > MAX_BYTES) {
-                throw new UsageException(ErrorCode.TESTS_STAGING_INVALID, path.toString());
-            }
-            String body = Files.readString(path);
+            String body = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(PathGuards.readPlainFile(path, MAX_BYTES))).toString();
             root = json.readTree(body.startsWith("﻿") ? body.substring(1) : body);
         } catch (IOException | JacksonException unreadable) {
-            throw new UsageException(ErrorCode.TESTS_STAGING_INVALID, path.toString());
+            throw new UsageException(ErrorCode.TESTS_STAGING_INVALID, unreadable, path.toString());
         }
         JsonNode upload = upload(root);
         String ingestId = text(upload, "ingest_id");

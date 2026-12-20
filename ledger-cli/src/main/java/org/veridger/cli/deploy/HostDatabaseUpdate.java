@@ -2,6 +2,7 @@
 
 package org.veridger.cli.deploy;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.net.URI;
@@ -31,7 +32,7 @@ import java.util.regex.Pattern;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.EnumerablePropertySource;
 import org.springframework.core.env.PropertySource;
-import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.ByteArrayResource;
 import org.veridger.cli.TemporaryFile;
 import org.veridger.cli.secret.SecretInput;
 import org.veridger.cli.secret.SystemProcessUser;
@@ -63,7 +64,9 @@ public final class HostDatabaseUpdate {
     private static final String ATTACHMENT_ACTIVE_KEY = "ledger.attachments.active-key-id";
     private static final int ATTACHMENT_KEY_BYTES = 32;
     private static final int ATTACHMENT_KEY_ID_BYTES = 8;
-    private static final long MAX_SETTINGS_BYTES = 1024L * 1024L;
+    private static final int MAX_SETTINGS_BYTES = 1024 * 1024;
+    /** The most the credentials file of the owner account may hold: one password and a line end. */
+    private static final int MAX_SECRET_BYTES = 64 * 1024;
     private static final SecureRandom KEY_RANDOM = new SecureRandom();
 
     /** What an update needs: a schema migration, or only the jars. */
@@ -209,14 +212,8 @@ public final class HostDatabaseUpdate {
         Path directory = normalizedLib.resolve(PRIVATE_DIR);
         requirePlainDirectory(directory, "private update");
         Path settingsFile = directory.resolve("settings.properties");
-        if (isReparseOrLink(settingsFile) || !Files.isRegularFile(settingsFile, LinkOption.NOFOLLOW_LINKS)
-                || Files.size(settingsFile) > MAX_SETTINGS_BYTES) {
-            throw new IOException("Refused unsafe host migration settings file");
-        }
         var properties = new Properties();
-        try (var file = Files.newInputStream(settingsFile, LinkOption.NOFOLLOW_LINKS)) {
-            properties.load(file);
-        }
+        properties.load(new ByteArrayInputStream(readSettings(settingsFile, "Refused unsafe host migration settings file")));
         Database database = new Database(properties.getProperty("url"), properties.getProperty("appAccount"),
                 properties.getProperty("schema", ""));
         Path pgDump = Path.of(properties.getProperty("pgDump", ""));
@@ -358,13 +355,19 @@ public final class HostDatabaseUpdate {
         if (isReparseOrLink(file)) {
             throw new IOException("Refused unsafe database settings file");
         }
-        if (!Files.exists(file, LinkOption.NOFOLLOW_LINKS)) {
-            return false;
+        return Files.exists(file, LinkOption.NOFOLLOW_LINKS);
+    }
+
+    /**
+     * The bytes of a settings file, read as the plain file it names ({@link PathGuards#readPlainFile}): never through a link,
+     * never more than {@link #MAX_SETTINGS_BYTES}, and never a file swapped in between a check and the read.
+     */
+    private static byte[] readSettings(Path file, String refusal) throws IOException {
+        try {
+            return PathGuards.readPlainFile(file, MAX_SETTINGS_BYTES);
+        } catch (IOException refused) {
+            throw new IOException(refusal, refused);
         }
-        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) > MAX_SETTINGS_BYTES) {
-            throw new IOException("Refused unsafe database settings file");
-        }
-        return true;
     }
 
     private static void writeAttachmentKeyFile(Path keyDir, Path target, boolean isPosix, UserPrincipal serviceUser,
@@ -388,7 +391,8 @@ public final class HostDatabaseUpdate {
             PosixModeApplier posix) throws IOException {
         Path localFile = etc.resolve(LOCAL_YAML);
         String existingContent = isRegularSettingsFile(localFile)
-                ? Files.readString(localFile, StandardCharsets.UTF_8)
+                ? StandardCharsets.UTF_8.decode(ByteBuffer.wrap(readSettings(localFile, "Refused unsafe database settings file")))
+                        .toString()
                 : null;
         String content = AttachmentKeySetup.formatLocalYamlWithActiveKey(existingContent, keyId);
         try (TemporaryFile temp = new TemporaryFile(PrivateTemp.file(etc, ".local-yaml-", ".tmp"))) {
@@ -434,7 +438,7 @@ public final class HostDatabaseUpdate {
     private static List<PropertySource<?>> loadYamlDocuments(String name, Path file, YamlPropertySourceLoader loader)
             throws IOException {
         try {
-            return loader.load(name, new FileSystemResource(file));
+            return loader.load(name, new ByteArrayResource(readSettings(file, "Refused unsafe database settings file"), name));
         } catch (YAMLException invalid) {
             throw new IOException("Invalid YAML syntax in " + name
                     + "; fix the YAML settings file before running automatic schema updates", invalid);
@@ -546,12 +550,12 @@ public final class HostDatabaseUpdate {
         try (TemporaryFile passGuard = new TemporaryFile(PrivateTemp.file(config.directory(), "private-", ".tmp"))) {
             Path passFile = passGuard.path();
             Path secretFile = config.secret();
-            if (isReparseOrLink(secretFile) || !Files.isRegularFile(secretFile, LinkOption.NOFOLLOW_LINKS)) {
-                throw new IOException("Refused unsafe host migration credentials");
-            }
             String secret;
-            try (var in = Files.newInputStream(secretFile, LinkOption.NOFOLLOW_LINKS)) {
-                secret = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(in.readAllBytes())).toString();
+            try {
+                secret = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(PathGuards.readPlainFile(secretFile, MAX_SECRET_BYTES)))
+                        .toString();
+            } catch (IOException refused) {
+                throw new IOException("Refused unsafe host migration credentials", refused);
             }
             String password = stripSingleTrailingNewline(secret);
             if (password.isEmpty()) {

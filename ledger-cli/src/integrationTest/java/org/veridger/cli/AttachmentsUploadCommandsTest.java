@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.application.attachment.AttachmentProperties;
+import org.veridger.cli.attachment.PreparedFile;
 import org.veridger.cli.attachment.UploadClient;
 import org.veridger.cli.support.CliExtension;
 import org.veridger.cli.support.CliExtension.Cli;
@@ -33,6 +34,7 @@ import org.veridger.cli.support.TransferTestServer;
 import org.veridger.cli.support.TransferTestServer.Reply;
 import org.veridger.cli.support.TransferTestServer.Request;
 import org.veridger.domain.value.Sha256;
+import org.veridger.testing.DirectoryLinks;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -247,6 +249,24 @@ class AttachmentsUploadCommandsTest {
             Files.writeString(staging, "﻿" + document);
             assertThat(run(cli, new RecordingOutput(), "attachments-upload", "send", listOption, stagingOption).code())
                     .contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
+        }
+    }
+
+    @Test
+    @DisplayName("a file to send is measured only as the plain file it names: one behind a link or a junction, or a folder, is "
+            + "refused and its bytes are never read")
+    void aFileBehindALinkIsNeverMeasured() throws Exception {
+        Path outside = Files.createDirectories(tmp.resolve("outside"));
+        Files.writeString(outside.resolve("secret.txt"), "secret");
+        Path link = tmp.resolve("link");
+        DirectoryLinks.createDirectoryLink(link, outside);
+        Path plain = Files.writeString(tmp.resolve("plain.txt"), "evidence");
+
+        assertThat(PreparedFile.measure(plain).sha256()).isEqualTo(Sha256.ofBytes("evidence".getBytes(StandardCharsets.UTF_8)).hex());
+        for (Path refused : List.of(link.resolve("secret.txt"), link.resolve("..").resolve("plain.txt"), outside)) {
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> PreparedFile.measure(refused)).as("%s", refused)
+                    .isInstanceOfSatisfying(UsageException.class,
+                            e -> assertThat(e.code()).isEqualTo(ErrorCode.ATTACHMENTS_FILE_INVALID));
         }
     }
 

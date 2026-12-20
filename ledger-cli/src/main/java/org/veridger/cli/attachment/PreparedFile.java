@@ -5,6 +5,7 @@ package org.veridger.cli.attachment;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.security.MessageDigest;
@@ -14,6 +15,7 @@ import java.util.Objects;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
+import org.veridger.files.PathGuards;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -41,12 +43,16 @@ public record PreparedFile(String fileName, long size, String sha256, String med
         return new PreparedFile(fileName, measure.size(), measure.sha256(), mediaType(file));
     }
 
-    /** Streams {@code file} once to compute its byte length and SHA-256, failing if it changes during the read. */
+    /**
+     * Streams {@code file} once to compute its byte length and SHA-256, failing if it changes during the read. Every folder
+     * above it must be a plain folder and the file itself a regular file, opened without following a link, so a file swapped
+     * for a link between the check and the read never gives the bytes of another file.
+     */
     public static Measure measure(Path file) {
         BasicFileAttributes before = attributes(file);
         MessageDigest digest = newSha256();
         long count = 0L;
-        try (InputStream in = Files.newInputStream(file)) {
+        try (InputStream in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
             byte[] buffer = new byte[BUFFER_BYTES];
             for (int read = in.readNBytes(buffer, 0, buffer.length); read > 0; read = in.readNBytes(buffer, 0, buffer.length)) {
                 digest.update(buffer, 0, read);
@@ -66,7 +72,8 @@ public record PreparedFile(String fileName, long size, String sha256, String med
 
     private static BasicFileAttributes attributes(Path file) {
         try {
-            BasicFileAttributes attributes = Files.readAttributes(file, BasicFileAttributes.class);
+            PathGuards.requireNoLinkAncestors(file);
+            BasicFileAttributes attributes = PathGuards.requireNotLink(file);
             if (!attributes.isRegularFile()) {
                 throw new UsageException(ErrorCode.ATTACHMENTS_FILE_INVALID, String.valueOf(file),
                         "not a regular file");

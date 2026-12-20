@@ -8,6 +8,8 @@ import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -24,6 +26,7 @@ import org.veridger.cli.Command;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.TemporaryFile;
 import org.veridger.cli.UsageException;
+import org.veridger.files.PathGuards;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
@@ -48,6 +51,8 @@ public class AttachmentsDownloadCommand implements Command {
     private static final Duration IDLE = Duration.ofSeconds(30);
     private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
     private static final int BUFFER_BYTES = 65_536;
+    /** The most a plan (the data of {@code artifact_read}) may hold: a few short fields. */
+    private static final int MAX_PLAN_BYTES = 65_536;
 
     private final TransferEndpoint endpoint;
     private final TransferHttp transfer;
@@ -90,6 +95,7 @@ public class AttachmentsDownloadCommand implements Command {
         if (target.getParent() == null || Files.exists(target, LinkOption.NOFOLLOW_LINKS)) {
             throw invalid(target, "output already exists or is not a file path");
         }
+        requirePlainFolder(target.getParent(), target);
         DownloadPlan plan = readPlan(planPath);
         URI base = endpoint.resolve(CliOptions.valueOrNull(arguments, URL), plan.transferUrl());
         save(plan, target, base);
@@ -99,7 +105,7 @@ public class AttachmentsDownloadCommand implements Command {
     private DownloadPlan readPlan(Path path) {
         DownloadPlan plan;
         try {
-            String body = Files.readString(path);
+            String body = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(PathGuards.readPlainFile(path, MAX_PLAN_BYTES))).toString();
             plan = json.readValue(body.startsWith("\uFEFF") ? body.substring(1) : body, DownloadPlan.class);
         } catch (IOException | JacksonException invalid) {
             throw invalid(path, "expected the artifact_read data object");
@@ -109,6 +115,15 @@ public class AttachmentsDownloadCommand implements Command {
             throw invalid(path, "expected a valid artifact_read plan");
         }
         return plan;
+    }
+
+    /** Every folder of {@code folder} from the root down is a plain folder: the download never lands behind a link. */
+    private static void requirePlainFolder(Path folder, Path target) {
+        try {
+            PathGuards.requirePlainDirectories(folder, true);
+        } catch (IOException refused) {
+            throw invalid(target, "the folder of the output is missing or is reached through a link", refused);
+        }
     }
 
     private void save(DownloadPlan plan, Path target, URI base) {
@@ -121,6 +136,7 @@ public class AttachmentsDownloadCommand implements Command {
                 if (plan.size() != actual.size() || !Objects.equals(plan.sha256(), actual.sha256())) {
                     throw invalid(target, "downloaded size or SHA-256 does not match");
                 }
+                requirePlainFolder(target.getParent(), target);
                 Files.move(temporary, target);
                 temp.moved();
             }

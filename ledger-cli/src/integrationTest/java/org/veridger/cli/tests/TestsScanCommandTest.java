@@ -475,6 +475,17 @@ class TestsScanCommandTest {
         assertThat(run(cli, new RecordingOutput(), "tests-scan", badKeyFile.toString()).code())
                 .contains(ErrorCode.TESTS_FILE_INVALID);
 
+        // A Java source that is not UTF-8 is refused as such, not as an unreadable file
+        Path notUtf8 = tmp.resolve("bad-encoding/LatinTest.java");
+        Files.createDirectories(notUtf8.getParent());
+        Files.write(notUtf8, new byte[] {'c', 'l', 'a', 's', 's', ' ', 'X', (byte) 0xC3, (byte) 0x28, ' ', '{', '}'});
+        Outcome badEncoding = run(cli, new RecordingOutput(), "tests-scan", notUtf8.toString());
+        assertThat(badEncoding.failure()).isInstanceOfSatisfying(org.veridger.cli.CliException.class, e -> {
+            assertThat(e.code()).isEqualTo(ErrorCode.TESTS_FILE_INVALID);
+            assertThat(e.arguments().get(1)).isEqualTo("the bytes are not valid UTF-8");
+            assertThat(e.getCause()).isInstanceOf(java.nio.charset.CharacterCodingException.class);
+        });
+
         // Security & usage refusals
         assertThat(run(cli, new RecordingOutput(), "tests-scan").exitCode()).isEqualTo(ExitStatus.USAGE.code());
         assertThat(run(cli, new RecordingOutput(), "tests-scan", "\\\\evil\\share\\a.java").code())

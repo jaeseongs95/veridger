@@ -5,6 +5,9 @@ package org.veridger.cli.tests;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.io.BufferedWriter;
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
@@ -50,7 +53,6 @@ import org.veridger.cli.attachment.CiUploadClient;
 import org.veridger.cli.tests.ScannedTestCase.SourceScanLanguage;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.rule.TestIngestFormat;
-import org.veridger.domain.value.TestCaseText;
 import org.veridger.files.PathGuards;
 import org.veridger.files.PrivateTemp;
 import tools.jackson.databind.json.JsonMapper;
@@ -83,7 +85,7 @@ public class TestsScanCommand implements Command {
     static final String OPERATION_KEY = "operation-key";
 
     static final String TOOL = "ledger-cli tests-scan";
-    static final long MAX_FILE_BYTES = 2L * 1024L * 1024L;
+    static final int MAX_FILE_BYTES = 2 * 1024 * 1024;
     /** How long the discoverer of one language may run over all its files. */
     static final java.time.Duration DISCOVERY_TIME = java.time.Duration.ofMinutes(5);
     static final int MAX_WALK_DEPTH = 64;
@@ -266,7 +268,12 @@ public class TestsScanCommand implements Command {
             }
             String source;
             try {
-                source = Files.readString(item.path, StandardCharsets.UTF_8);
+                source = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                        .onUnmappableCharacter(CodingErrorAction.REPORT)
+                        .decode(ByteBuffer.wrap(PathGuards.readPlainFile(item.path, MAX_FILE_BYTES))).toString();
+            } catch (CharacterCodingException notUtf8) {
+                throw new FailureException(ErrorCode.TESTS_FILE_INVALID, notUtf8, item.path.toString(),
+                        messages.get("tests.problem." + IngestProblem.BAD_ENCODING.name()), "0");
             } catch (IOException unreadable) {
                 throw new FailureException(ErrorCode.TESTS_FILE_INVALID, unreadable, item.path.toString(),
                         messages.get("tests.problem." + IngestProblem.UNREADABLE.name()), "0");

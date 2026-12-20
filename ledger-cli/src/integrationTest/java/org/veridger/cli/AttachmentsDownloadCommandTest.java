@@ -22,6 +22,7 @@ import org.veridger.cli.support.RecordingOutput;
 import org.veridger.cli.support.TransferTestServer;
 import org.veridger.cli.support.TransferTestServer.Reply;
 import org.veridger.domain.value.Sha256;
+import org.veridger.testing.DirectoryLinks;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -174,6 +175,27 @@ class AttachmentsDownloadCommandTest {
                     .contains(ErrorCode.INVALID_OPTION_VALUE);
         }
         assertThat(target).doesNotExist();
+    }
+
+    @Test
+    @DisplayName("a plan or an output folder reached through a link or a junction is refused before any transfer, and nothing "
+            + "is written behind the link")
+    void aPlanOrAnOutputBehindALinkIsRefused(Cli cli) throws Exception {
+        Path outside = Files.createDirectories(directory.resolve("outside"));
+        Path link = directory.resolve("link");
+        DirectoryLinks.createDirectoryLink(link, outside);
+        Path plan = plan();
+        Files.copy(plan, outside.resolve("download.json"));
+
+        CliExtension.Outcome linkedOut = withoutServer(cli, plan, link.resolve("original.txt"));
+        assertThat(linkedOut.code()).contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
+        assertThat(linkedOut.refusal().orElseThrow().arguments()).anyMatch(argument -> argument.contains("through a link"));
+        CliExtension.Outcome linkedPlan = withoutServer(cli, link.resolve("download.json"), directory.resolve("original.txt"));
+        assertThat(linkedPlan.code()).contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
+        try (var files = Files.list(outside)) {
+            assertThat(files.map(path -> path.getFileName().toString()).toList()).containsExactly("download.json");
+        }
+        assertThat(directory.resolve("original.txt")).doesNotExist();
     }
 
     @Test

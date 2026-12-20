@@ -7,6 +7,7 @@ import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.nio.channels.FileChannel;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Objects;
@@ -72,7 +73,7 @@ public class TestUploadClient {
             if (!"STAGED".equals(at.state())) {
                 return at;
             }
-            try (FileChannel channel = FileChannel.open(file, StandardOpenOption.READ)) {
+            try (FileChannel channel = FileChannel.open(file, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
                 while (at.received() < local.size()) {
                     int length = (int) Math.min(AttachmentProperties.CHUNK_BYTES, local.size() - at.received());
                     byte[] data = TransferHttp.readChunk(channel, at.received(), length);
