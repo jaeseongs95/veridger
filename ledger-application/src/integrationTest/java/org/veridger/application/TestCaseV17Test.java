@@ -961,6 +961,18 @@ class TestCaseV17Test {
                 s.projectId(), ms2Id, null, "fail-closed-1", "linux",
                 List.of(new ResultInput(null, "v1707::closedMs", "FAIL", false, 1, 5L, "boom")),
                 Scenario.REASON));
+        // a case that passed and was retired before the milestone closed: its record of the closed milestone stays retired
+        TestCaseSaveResult retiredInClosed = sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
+                Scenario.uuid(), s.projectId(), null, null, "UNIT", "Retired in closed ms", "Retired before the close",
+                null, null, null, "P1", "v1707::retiredInClosed", "junit", "src/RetiredTest.java", List.of("closed-tag"),
+                null, List.of(ms2Id), null, Scenario.REASON));
+        sync.results(Scenario.AUTHOR, new TestResultsCommand(Scenario.uuid(),
+                s.projectId(), ms2Id, null, "pass-closed-1", "linux",
+                List.of(new ResultInput(null, "v1707::retiredInClosed", "PASS", false, 1, 5L, null)),
+                Scenario.REASON));
+        sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
+                Scenario.uuid(), s.projectId(), retiredInClosed.id(), retiredInClosed.version(), null, null, null, null,
+                null, null, null, null, null, null, null, "RETIRED", null, null, Scenario.REASON));
         msSvc.changeStatus(s.projectId(), ms2Id, org.veridger.domain.rule.MilestoneStatus.CLOSED, true, TestOwners.OWNER);
 
         Expect.fails(() -> s.bean(LinkService.class).link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(),
@@ -978,6 +990,29 @@ class TestCaseV17Test {
                 Scenario.uuid(), s.projectId(), closedCase.id(), closedCase.version(), null, null, null, null, null,
                 null, null, null, null, null, List.of("other-tag"), null, null, null, Scenario.REASON)),
                 TransitionCode.MILESTONE_NOT_ACTIVE);
+        // the catalog-only sync may not do what the save of a case may not: change the selector of a case of the closed
+        // milestone, or bring back a case it held retired
+        Expect.fails(() -> sync.sync(Scenario.AUTHOR, new TestSyncCommand(
+                Scenario.uuid(), s.projectId(), null, null, null, null, false,
+                List.of(new CaseInput("UNIT", "v1707::closedMs", "Closed ms case", "Protected in closed ms",
+                        null, null, null, "P1", "junit", "src/Moved.java", List.of("closed-tag"), false)),
+                List.of(), null, Scenario.REASON)), TransitionCode.MILESTONE_NOT_ACTIVE);
+        Expect.fails(() -> sync.sync(Scenario.AUTHOR, new TestSyncCommand(
+                Scenario.uuid(), s.projectId(), null, null, null, null, false,
+                List.of(new CaseInput("UNIT", "v1707::closedMs", "Closed ms case", "Protected in closed ms",
+                        null, null, null, "P1", "junit", "src/ClosedTest.java", List.of("other-tag"), false)),
+                List.of(), null, Scenario.REASON)), TransitionCode.MILESTONE_NOT_ACTIVE);
+        Expect.fails(() -> sync.sync(Scenario.AUTHOR, new TestSyncCommand(
+                Scenario.uuid(), s.projectId(), null, null, null, null, false,
+                List.of(new CaseInput("UNIT", "v1707::retiredInClosed", "Retired in closed ms", "Retired before the close",
+                        null, null, null, "P1", "junit", "src/RetiredTest.java", List.of("closed-tag"), false)),
+                List.of(), null, Scenario.REASON)), TransitionCode.MILESTONE_NOT_ACTIVE);
+        // a change that leaves the selector as it is (the title) is still taken
+        sync.sync(Scenario.AUTHOR, new TestSyncCommand(
+                Scenario.uuid(), s.projectId(), null, null, null, null, false,
+                List.of(new CaseInput("UNIT", "v1707::closedMs", "Closed ms case, renamed", "Protected in closed ms",
+                        null, null, null, "P1", "junit", "src/ClosedTest.java", List.of("closed-tag"), false)),
+                List.of(), null, Scenario.REASON));
         assertThat(standings.of(s.projectId(), ms2Id).get(closedCase.id())).isEqualTo(TestStanding.FAIL);
         assertThat(oldRef.id()).isNotBlank();
     }

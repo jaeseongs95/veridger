@@ -477,13 +477,23 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         Set<String> selectorChangedIds = sync.diff().selectorChangedIds();
         if (!selectorChangedIds.isEmpty()) {
             Set<String> extraIds = new HashSet<>();
-            for (List<TestCaseRepository.CaseMilestone> links : caseRepo.milestonesByCases(sync.project().value(),
-                    selectorChangedIds).values()) {
-                for (TestCaseRepository.CaseMilestone lm : links) {
+            Set<String> guardedIds = new HashSet<>();
+            for (Map.Entry<String, List<TestCaseRepository.CaseMilestone>> links : caseRepo.milestonesByCases(
+                    sync.project().value(), selectorChangedIds).entrySet()) {
+                boolean reactivated = sync.diff().reactivatedIds().contains(links.getKey());
+                for (TestCaseRepository.CaseMilestone lm : links.getValue()) {
                     if (!targetMilestoneIds.contains(lm.milestoneId())) {
                         extraIds.add(lm.milestoneId());
                     }
+                    // the scope of a closed milestone is its record: a selector change of a case it holds, or bringing back
+                    // a retired case it held, would change what it says was tested
+                    if (reactivated || !lm.disabled()) {
+                        guardedIds.add(lm.milestoneId());
+                    }
                 }
+            }
+            if (!sync.ctx().session().console()) {
+                milestones.requireAccepting(sync.project().value(), guardedIds);
             }
             for (TestMilestones.Milestone extra : milestones.activeMilestonesByIds(sync.project().value(), extraIds)) {
                 affectedById.putIfAbsent(extra.id(), extra);

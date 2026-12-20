@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeSet;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.domain.error.LookupCode;
@@ -134,5 +135,20 @@ public class TestMilestones {
         List<Milestone> sorted = new ArrayList<>(byId.values());
         sorted.sort(Comparator.comparing(Milestone::id));
         return List.copyOf(sorted);
+    }
+
+    /**
+     * Refuses ({@link TransitionCode#MILESTONE_NOT_ACTIVE}) when one of {@code ids} names a milestone of {@code project} that
+     * no longer takes work (closed or archived): what it holds is its record, and a change through another path (a sync, a
+     * save of a case) may not rewrite it, as an unlink or a new link may not. Missing ids are left to the caller.
+     */
+    public void requireAccepting(String project, Collection<String> ids) {
+        for (String id : new TreeSet<>(ids)) {
+            Optional<MilestoneRepository.Stored> found = milestones.findById(project, id);
+            if (found.isPresent() && !found.orElseThrow().status().acceptsWork()) {
+                MilestoneRepository.Stored ms = found.orElseThrow();
+                throw new TransitionException(TransitionCode.MILESTONE_NOT_ACTIVE, List.of(ms.name(), ms.status().name()));
+            }
+        }
     }
 }
