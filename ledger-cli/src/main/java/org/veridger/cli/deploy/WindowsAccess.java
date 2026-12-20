@@ -11,7 +11,6 @@ import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryFlag;
 import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.AclEntryType;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -19,6 +18,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
 import org.veridger.files.AclAccess;
+import org.veridger.files.PathGuards;
 import org.springframework.stereotype.Component;
 
 /**
@@ -84,10 +84,7 @@ final class WindowsAccess {
      * run modifies its ACL or writes beneath it. Read-only: never changes ownership.
      */
     void requireTrustedOwner(Path path, Set<UserPrincipal> trustedOwners) throws IOException {
-        BasicFileAttributes attrs = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-        if (attrs.isSymbolicLink() || attrs.isOther()) {
-            throw new FileSystemException(path.toString(), null, "symbolic link or junction");
-        }
+        PathGuards.requireNotLink(path);
         UserPrincipal owner = Files.getOwner(path, LinkOption.NOFOLLOW_LINKS);
         if (!trustedOwners.contains(owner)) {
             throw new FileSystemException(path.toString(), null, "untrusted owner");

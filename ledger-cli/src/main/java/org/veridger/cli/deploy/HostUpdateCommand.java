@@ -4,7 +4,6 @@ package org.veridger.cli.deploy;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
@@ -21,6 +20,7 @@ import org.springframework.stereotype.Component;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.CliOptions;
 import org.veridger.cli.CliOutput;
+import org.veridger.cli.CliPaths;
 import org.veridger.cli.Command;
 import org.veridger.cli.CommandName;
 import org.veridger.cli.ErrorCode;
@@ -176,16 +176,12 @@ public final class HostUpdateCommand implements Command {
     }
 
     /**
-     * The path of a required option.
+     * The path of a required option, checked by the one rule of a path that a person gives ({@link CliPaths#given}).
      *
      * @throws UsageException MISSING_ARGUMENT when it is absent, INVALID_OPTION_VALUE when it is no path of this file system
+     *         or one that the rule refuses (a device name, a stream, a UNC path)
      */
     private static Path path(ApplicationArguments arguments, String name) {
-        String value = CliOptions.required(arguments, name);
-        try {
-            return Path.of(value);
-        } catch (InvalidPathException invalid) {
-            throw new UsageException(ErrorCode.INVALID_OPTION_VALUE, invalid);
-        }
+        return CliPaths.given(CliOptions.required(arguments, name), ErrorCode.INVALID_OPTION_VALUE);
     }
 }

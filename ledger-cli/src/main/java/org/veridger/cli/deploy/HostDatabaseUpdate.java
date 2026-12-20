@@ -9,12 +9,12 @@ import java.net.URI;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
-import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.GroupPrincipal;
 import java.nio.file.attribute.UserPrincipal;
 import java.security.SecureRandom;
@@ -197,15 +197,16 @@ public final class HostDatabaseUpdate {
     }
 
     private static Configuration load(Path lib) throws IOException {
+        // the folders are checked as given, before .. is dropped, so that a link followed by .. is seen (PathGuards)
+        try {
+            PathGuards.requireNoLinkAncestors(lib);
+        } catch (IOException refused) {
+            throw new IOException("Refused symbolic link ancestor for installation path", refused);
+        }
+        refuseLink(lib, "Refused a link at the installation directory");
         Path normalizedLib = lib.toAbsolutePath().normalize();
-        requireNoLinkAncestors(normalizedLib, "installation");
-        if (isReparseOrLink(normalizedLib)) {
-            throw new IOException("Refused a link at the installation directory");
-        }
         Path marker = normalizedLib.resolve(MARKER);
-        if (isReparseOrLink(marker)) {
-            throw new IOException("Refused a link at the schema migration marker");
-        }
+        refuseLink(marker, "Refused a link at the schema migration marker");
         if (!Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("Automatic schema migration is not configured on the host");
         }
@@ -220,9 +221,7 @@ public final class HostDatabaseUpdate {
         requirePgDump(pgDump);
         String owner = properties.getProperty("owner");
         Path secretFile = directory.resolve(SECRET);
-        if (isReparseOrLink(secretFile)) {
-            throw new IOException("Refused a link at the host migration credentials");
-        }
+        refuseLink(secretFile, "Refused a link at the host migration credentials");
         if (!GrantApplier.isAccountName(owner) || owner.equalsIgnoreCase(database.appAccount())
                 || !Files.isRegularFile(secretFile, LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("Host schema migration credentials are incomplete");
@@ -237,13 +236,13 @@ public final class HostDatabaseUpdate {
     }
 
     private static Path protect(Path directory) throws IOException {
-        Path normalized = directory.toAbsolutePath().normalize();
         try {
-            PathGuards.requireNoLinkAncestors(normalized);
-            PathGuards.readPlainIfPresent(normalized);
+            PathGuards.requireNoLinkAncestors(directory);
+            PathGuards.readPlainIfPresent(directory);
         } catch (IOException refused) {
             throw new IOException("Refused a link at the private update directory", refused);
         }
+        Path normalized = directory.toAbsolutePath().normalize();
         Path parent = normalized.getParent();
         if (Files.exists(normalized, LinkOption.NOFOLLOW_LINKS)
                 && (parent == null
@@ -266,12 +265,12 @@ public final class HostDatabaseUpdate {
         return normalized;
     }
 
-    private static boolean isReparseOrLink(Path path) throws IOException {
+    /** Refuses {@code path} with {@code refusal} when it is a symbolic link or a reparse point ({@link PathGuards}). */
+    private static void refuseLink(Path path, String refusal) throws IOException {
         try {
-            BasicFileAttributes attrs = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-            return attrs.isSymbolicLink() || attrs.isOther();
-        } catch (NoSuchFileException missing) {
-            return false;
+            PathGuards.readPlainIfPresent(path);
+        } catch (FileSystemException link) {
+            throw new IOException(refusal, link);
         }
     }
 
@@ -309,19 +308,21 @@ public final class HostDatabaseUpdate {
         if (directoryValue == null || directoryValue.isBlank() || keyDirValue == null || keyDirValue.isBlank()) {
             return null;
         }
+        Path keyDirGiven = Path.of(keyDirValue);
+        requirePlainDirectory(keyDirGiven, "attachment key");
         Path attachmentDir = Path.of(directoryValue).toAbsolutePath().normalize();
-        Path keyDir = Path.of(keyDirValue).toAbsolutePath().normalize();
+        Path keyDir = keyDirGiven.toAbsolutePath().normalize();
         if (keyDir.startsWith(attachmentDir)) {
             throw new IOException("Attachment key directory must not be inside the attachment directory");
         }
-        requirePlainDirectory(keyDir, "attachment key");
 
         UserPrincipal serviceUser = isPosix ? accounts.user(etc.getFileSystem(), serviceAccount) : null;
         GroupPrincipal serviceGroup = isPosix ? accounts.group(etc.getFileSystem(), serviceAccount) : null;
 
         String keyId = keyIdGenerator.get();
         Path keyTarget = keyDir.resolve(keyId);
-        if (isReparseOrLink(keyTarget) || Files.exists(keyTarget, LinkOption.NOFOLLOW_LINKS)) {
+        refuseLink(keyTarget, "Attachment key target already exists");
+        if (Files.exists(keyTarget, LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("Attachment key target already exists");
         }
         writeAttachmentKeyFile(keyDir, keyTarget, isPosix, serviceUser, serviceGroup, posix);
@@ -336,25 +337,19 @@ public final class HostDatabaseUpdate {
     }
 
     private static void requirePlainDirectory(Path directory, String label) throws IOException {
-        Path normalized = directory.toAbsolutePath().normalize();
-        if (isReparseOrLink(normalized) || !Files.isDirectory(normalized, LinkOption.NOFOLLOW_LINKS)) {
-            throw new IOException("Refused missing or non-directory " + label + " path");
-        }
-        requireNoLinkAncestors(normalized, label);
-    }
-
-    private static void requireNoLinkAncestors(Path normalized, String label) throws IOException {
+        // every folder from the root down to the directory itself, walked as given (PathGuards.requirePlainDirectories); the
+        // refusal says why (missing, a link or reparse point, not a folder) without the path
         try {
-            PathGuards.requireNoLinkAncestors(normalized);
-        } catch (IOException refused) {
-            throw new IOException("Refused symbolic link ancestor for " + label + " path", refused);
+            PathGuards.requirePlainDirectories(directory, true);
+        } catch (NoSuchFileException missing) {
+            throw new IOException("Refused missing " + label + " path", missing);
+        } catch (FileSystemException refused) {
+            throw new IOException("Refused " + label + " path: " + refused.getReason(), refused);
         }
     }
 
     private static boolean isRegularSettingsFile(Path file) throws IOException {
-        if (isReparseOrLink(file)) {
-            throw new IOException("Refused unsafe database settings file");
-        }
+        refuseLink(file, "Refused unsafe database settings file");
         return Files.exists(file, LinkOption.NOFOLLOW_LINKS);
     }
 

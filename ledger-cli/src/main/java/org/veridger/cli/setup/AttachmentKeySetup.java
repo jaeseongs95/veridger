@@ -104,13 +104,15 @@ public class AttachmentKeySetup {
      * the settings directory, its ancestors, and any existing target file are plain paths within {@link #MAX_SETTINGS_BYTES}.
      */
     static void write(Path file, String keyId) throws IOException {
-        Path normalized = file.toAbsolutePath().normalize();
+        Path given = file.toAbsolutePath();
+        Path normalized = given.normalize();
         Path parent = normalized.getParent();
-        if (parent == null) {
+        if (parent == null || given.getParent() == null) {
             throw new IOException("Refused local settings path without parent directory");
         }
         try {
-            PathGuards.requirePlainDirectories(parent, true);
+            // the folders as given, before .. is dropped: a link followed by .. is seen (PathGuards)
+            PathGuards.requirePlainDirectories(given.getParent(), true);
         } catch (IOException refused) {
             throw new IOException("Refused missing or unsafe local settings directory or ancestor: " + refused.getMessage(),
                     refused);

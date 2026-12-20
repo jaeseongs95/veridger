@@ -252,6 +252,12 @@ class HostDatabaseUpdateBoundaryTest {
             Files.deleteIfExists(linkedLib);
         }
 
+        // 2b. A path that the one rule of a given path refuses (a device name) is refused before anything is read
+        String deviceLib = installed.toAbsolutePath() + "/CON";
+        assertThat(HostUpdateRun.run(HostUpdateRun.line("backup", "lib", deviceLib, "backup", temp.resolve("bk-dev"))))
+                .as("a usage error (ExitStatus.USAGE), not a failure of the backup").isEqualTo(2);
+        assertThat(temp.resolve("bk-dev")).doesNotExist();
+
         // 3. Link at schema-update (PRIVATE_DIR)
         Path libWithLinkedPrivate = Files.createDirectory(temp.resolve("lib-linked-private"));
         Files.createFile(libWithLinkedPrivate.resolve(MARKER));
@@ -259,7 +265,7 @@ class HostDatabaseUpdateBoundaryTest {
         createDirectoryLink(linkedPrivate, privateDirectory);
         try {
             assertThat(backup(libWithLinkedPrivate, temp.resolve("bk-priv"))).isOne();
-            assertThat(output.getErr()).contains("Refused missing or non-directory");
+            assertThat(output.getErr()).contains("path: symbolic link or reparse point");
         } finally {
             Files.deleteIfExists(linkedPrivate);
         }
@@ -414,7 +420,7 @@ class HostDatabaseUpdateBoundaryTest {
         createDirectoryLink(linkedParent, realParent);
         try {
             assertThat(initKey(linkedParent.resolve("etc"))).isOne();
-            assertThat(output.getErr()).contains("symbolic link ancestor");
+            assertThat(output.getErr()).contains("Refused settings path: symbolic link or reparse point");
             assertThat(childKeys).isEmptyDirectory();
             assertThat(childEtc.resolve("local.yaml")).doesNotExist();
         } finally {
@@ -462,7 +468,7 @@ class HostDatabaseUpdateBoundaryTest {
         try {
             assertThatThrownBy(() -> access.requireTrustedOwner(link, Set.of(owner)))
                     .isInstanceOf(FileSystemException.class)
-                    .hasMessageContaining("symbolic link or junction");
+                    .hasMessageContaining("symbolic link or reparse point");
         } finally {
             Files.deleteIfExists(link);
         }

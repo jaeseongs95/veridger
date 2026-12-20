@@ -155,10 +155,18 @@ public final class PathGuards {
         }
     }
 
+    /**
+     * Whether attributes read without following links are those of a symbolic link or a reparse point: a Windows junction
+     * reads as a folder and as "other" at once, so a check that asks only whether it is a folder would follow it.
+     */
+    public static boolean isLinkOrReparse(BasicFileAttributes attributes) {
+        return attributes.isSymbolicLink() || attributes.isOther();
+    }
+
     /** Reads attributes without following links and refuses symbolic links or reparse points. */
     public static BasicFileAttributes requireNotLink(Path path) throws IOException {
         BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-        if (attributes.isSymbolicLink() || attributes.isOther()) {
+        if (isLinkOrReparse(attributes)) {
             throw new FileSystemException(path.toString(), null, "symbolic link or reparse point");
         }
         return attributes;
