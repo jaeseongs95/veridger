@@ -20,6 +20,8 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.task.SimpleAsyncTaskExecutor;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.release.ChecksumVerifier;
+import org.veridger.release.SemVer;
 
 class InstalledVersionTest {
 

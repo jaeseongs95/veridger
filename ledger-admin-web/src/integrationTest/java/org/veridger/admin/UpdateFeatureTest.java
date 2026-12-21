@@ -50,14 +50,15 @@ import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
 import org.veridger.admin.support.TestRestClient;
-import org.veridger.admin.update.ChecksumVerifier;
 import org.veridger.admin.update.FileUpdateQueue;
 import org.veridger.admin.update.GitHubReleaseClient;
 import org.veridger.admin.update.SchemaVersionSource;
-import org.veridger.admin.update.SemVer;
-import org.veridger.admin.update.TestSshSignatures;
+import org.veridger.admin.update.TestChecksums;
 import org.veridger.admin.update.UpdateService;
 import org.veridger.admin.update.UpdateStatus;
+import org.veridger.release.ChecksumVerifier;
+import org.veridger.release.SemVer;
+import org.veridger.release.TestSshSignatures;
 import org.veridger.testing.TestOwners;
 
 /**
@@ -96,7 +97,7 @@ class UpdateFeatureTest {
 
     /** The verifier of the tests: it trusts the key of the test, because the private release key is not in any test. */
     private static ChecksumVerifier signedByTestKey() {
-        return TestSshSignatures.checksumsTrusting(TEST_RELEASE_KEY);
+        return TestChecksums.trusting(TEST_RELEASE_KEY);
     }
 
     /** The build information of an installation of the version that {@code properties} configure. */
@@ -772,7 +773,7 @@ class UpdateFeatureTest {
         AtomicReference<@Nullable Runnable> failTask = new AtomicReference<>();
         UpdateService failing = new UpdateService(failProps, schema(11),
                 new GitHubReleaseClient(failProps, TestRestClient.shared(), mapper),
-                TestSshSignatures.checksumsTrusting(TestSshSignatures.newKey()),
+                TestChecksums.trusting(TestSshSignatures.newKey()),
                 new FileUpdateQueue(failProps), fixed, build(failProps), failTask::set);
         assertThat(failing.startApplyLatest(TestOwners.OWNER).accepted()).isTrue();
         Objects.requireNonNull(failTask.get()).run();

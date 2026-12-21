@@ -37,6 +37,9 @@ import org.springframework.web.client.RestClient;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.admin.app.SignInMethod;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.release.ChecksumVerifier;
+import org.veridger.release.SemVer;
+import org.veridger.release.TestSshSignatures;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -52,7 +55,7 @@ class UpdateClientServiceQueueAndChecksumTest {
     private static final JsonMapper MAPPER = JsonMapper.builder().build();
 
     private static ChecksumVerifier testVerifier() {
-        return TestSshSignatures.checksumsTrusting(TEST_KEY);
+        return TestChecksums.trusting(TEST_KEY);
     }
 
     /** The build information of an installation of {@code version}. */

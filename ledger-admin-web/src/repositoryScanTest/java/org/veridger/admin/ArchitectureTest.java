@@ -68,7 +68,10 @@ class ArchitectureTest {
                     "SetupConfiguration.driverRegistrar",
                     "the registrar is a class of the database module that serves two programs (the admin web and the command line "
                             + "tool) and takes what differs between them as arguments: the JDBC URL and the one directory a jar may "
-                            + "be in, a setting of this application; the module cannot make it a component"));
+                            + "be in, a setting of this application; the module cannot make it a component",
+                    "UpdateConfiguration.checksumVerifier",
+                    "the checksum verifier is a Spring-free class of ledger-release shared by the admin web and the command line "
+                            + "tool; ledger-release carries no Spring dependency so the console exposes it with a @Bean method"));
 
     static Stream<PrincipleRules.Rule> principleRules() {
         return PrincipleRules.all(MAIN, MAIN_JAVA, PRINCIPLE_ALLOWED).stream();

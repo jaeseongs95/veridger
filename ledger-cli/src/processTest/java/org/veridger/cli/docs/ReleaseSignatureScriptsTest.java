@@ -145,7 +145,7 @@ class ReleaseSignatureScriptsTest {
             assertThat(m.group(1)).as(script).isEqualTo(PINNED_KEY);
             assertThat(m.find()).as("%s pins exactly one key", script).isFalse();
         }
-        String java = Repository.read("ledger-admin-web/src/main/java/org/veridger/admin/update/ReleaseSignatureVerifier.java");
+        String java = Repository.read("ledger-release/src/main/java/org/veridger/release/ReleaseSignatureVerifier.java");
         assertThat(java).contains(PINNED_KEY.split(" ")[1]).contains(FINGERPRINT).contains("veridger-release-signing");
         for (String script : List.of("deploy/install.sh", "deploy/install-hook.sh", "deploy/veridger-updater.sh", "deploy/install.cmd",
                 "deploy/install-hook.cmd", "deploy/veridger-updater.cmd")) {
@@ -164,7 +164,7 @@ class ReleaseSignatureScriptsTest {
         String replacedFingerprint = new StringBuilder("C44hWKnKvLxMvPMK").reverse().toString();
         for (String file : List.of("deploy/install.sh", "deploy/install-hook.sh", "deploy/veridger-updater.sh", "deploy/install.cmd",
                 "deploy/install-hook.cmd", "deploy/veridger-updater.cmd", "docs/installation.md", "docs/installation.ko.md",
-                "ledger-admin-web/src/main/java/org/veridger/admin/update/ReleaseSignatureVerifier.java")) {
+                "ledger-release/src/main/java/org/veridger/release/ReleaseSignatureVerifier.java")) {
             assertThat(Repository.read(file)).as(file).doesNotContain(replaced).doesNotContain(replacedFingerprint);
         }
     }

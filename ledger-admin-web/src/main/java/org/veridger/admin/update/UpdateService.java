@@ -29,6 +29,9 @@ import org.springframework.boot.info.BuildProperties;
 import org.springframework.stereotype.Service;
 import org.veridger.admin.app.LedgerAdminProperties;
 import org.veridger.domain.value.OwnerIdentity;
+import org.veridger.release.ChecksumMismatchException;
+import org.veridger.release.ChecksumVerifier;
+import org.veridger.release.SemVer;
 
 /**
  * Orchestrates Veridger release checks, schema-compatibility gating, verification of the release signature of

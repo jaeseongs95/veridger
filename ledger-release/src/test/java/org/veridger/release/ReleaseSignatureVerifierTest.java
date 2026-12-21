@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.admin.update;
+package org.veridger.release;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -31,7 +31,7 @@ import org.junit.jupiter.api.Test;
  */
 class ReleaseSignatureVerifierTest {
 
-    private static final String DIRECTORY = "/org/veridger/admin/update/sshsig/";
+    private static final String DIRECTORY = "/org/veridger/release/sshsig/";
 
     private static byte[] resource(String name) throws IOException {
         try (InputStream in = ReleaseSignatureVerifierTest.class.getResourceAsStream(DIRECTORY + name)) {

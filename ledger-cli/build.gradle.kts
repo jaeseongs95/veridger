@@ -20,6 +20,8 @@ dependencies {
     implementation(project(":ledger-attestation"))
     // Shared owner-only POSIX/ACL file protection, shared with the server and the hook.
     implementation(project(":ledger-files"))
+    // Release signature/checksum verification, SemVer, and bounded HTTPS downloader (JDK only, shared with admin web).
+    implementation(project(":ledger-release"))
     // The kind map and the manifest rules that the JUnit adapter, the static scanner and the other adapters share.
     implementation(project(":ledger-test-adapter"))
     // The MCP Java SDK client of mcp-check (the SDK the server runs on) and the Jackson 3 mapper it writes JSON with (Boot BOM).
@@ -140,7 +142,7 @@ val repositoryFiles = mapOf(
     // The shipped scripts it runs, the documents and the sources the signature rules compare with them, the version of the
     // build, and the test sources of every module that the installer sandbox rule scans.
     "processTest" to listOf("deploy/**", "build.gradle.kts", "docs/installation*.md", ".github/workflows/release-publish.yml",
-        "adapters/pytest/veridger_sdk.py", "ledger-admin-web/src/main/java/org/veridger/admin/update/ReleaseSignatureVerifier.java",
+        "adapters/pytest/veridger_sdk.py", "ledger-release/src/main/java/org/veridger/release/ReleaseSignatureVerifier.java",
         "ledger-admin-web/src/main/resources/templates/fragments.html", "ledger-cli/src/main/java/**/*.java",
         "ledger-*/src/test*/java/**/*.java", "ledger-*/src/*Test/java/**/*.java"),
 )

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.admin.update;
+package org.veridger.release;
 
 import java.io.IOException;
 import java.math.BigInteger;

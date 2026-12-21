@@ -10,6 +10,8 @@ dependencies {
     implementation(project(":ledger-application"))
     // The request body limit filter shared with the MCP server (RequestSizeFilter extends it).
     implementation(project(":ledger-web"))
+    // Release signature/checksum verification and SemVer (JDK only, shared with ledger-cli).
+    implementation(project(":ledger-release"))
     // Spring MVC with server-side rendering by Thymeleaf; the CSRF token is added to th:action forms by Spring Security.
     implementation("org.springframework.boot:spring-boot-starter-webmvc")
     implementation("org.springframework.boot:spring-boot-starter-thymeleaf")
@@ -51,6 +53,7 @@ dependencies {
         // TestOwners and OwnerOnlyFiles (they need a domain class) stay in the domain test fixtures.
         suite(testFixtures(project(":ledger-attestation")))
         suite(testFixtures(project(":ledger-files")))
+        suite(testFixtures(project(":ledger-release")))
         suite(testFixtures(project(":ledger-domain")))
         // The tests play the client hook of an author: they make an Ed25519 key pair and sign as the hook does (JDK only).
         suite(project(":ledger-attestation"))

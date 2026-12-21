@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package org.veridger.admin.update;
+package org.veridger.release;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -17,13 +17,11 @@ import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
-import org.springframework.stereotype.Component;
 
 /**
  * Verifies that a {@code SHA256SUMS} manifest is the one the release key signed, parses it, and verifies downloaded
  * artifacts against it with constant-time SHA-256 comparison.
  */
-@Component
 public final class ChecksumVerifier {
 
     private static final int BUFFER_SIZE = 16_384;
