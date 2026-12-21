@@ -553,7 +553,7 @@
   }
 
   .breadcrumb-sep {
-    color: var(--border-strong);
+    color: var(--text-muted);
   }
 
   /* Responsive grid helpers (mobile-first) */

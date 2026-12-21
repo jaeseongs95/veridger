@@ -28,6 +28,7 @@ import org.veridger.admin.support.StaticAssets;
 import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Browser.Form;
+import org.veridger.attestation.ProductVersion;
 import org.veridger.admin.support.HeadlessBrowser;
 import org.veridger.admin.support.PasskeyCeremonies;
 import org.veridger.admin.support.Seeds;
@@ -357,7 +358,8 @@ class WorkRulesWebTest {
 
         String projectsHtml = owner.perform(owner.get("/projects")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        assertThat(projectsHtml).contains("data-verify-required=\"false\"", "data-min-hook=\"17.0.0\"",
+        assertThat(projectsHtml).contains("data-verify-required=\"false\"",
+                "data-min-hook=\"" + ProductVersion.current().major() + ".0.0\"",
                 "CHECK mode requires verification records to be enabled");
 
         // Create task before turning CHECK on (so author does not need an ACK yet), then set verification_required=Y + CHECK

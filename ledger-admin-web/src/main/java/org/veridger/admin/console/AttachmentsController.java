@@ -74,11 +74,18 @@ public class AttachmentsController {
         return FlashKeys.attachmentsAt(saved, "attachment-limit-message", "attachment-manifest-limit");
     }
 
-    @GetMapping("/attachments/{id}/details")
-    String details(@PathVariable("id") String id,
+    @GetMapping(value = "/attachments/{id}/details", headers = "X-Veridger-Partial=1")
+    String detailsFragment(@PathVariable("id") String id,
             @RequestParam(name = "preview", defaultValue = "true") boolean preview, Model model) {
         pages.fill(model, attachments.details(AttachmentRequests.attachmentId(id), preview));
         return "attachment-details";
+    }
+
+    @GetMapping("/attachments/{id}/details")
+    String detailsPage(@PathVariable("id") String id,
+            @RequestParam(name = "preview", defaultValue = "true") boolean preview, Model model) {
+        pages.fill(model, attachments.details(AttachmentRequests.attachmentId(id), preview));
+        return "attachment-details-page";
     }
 
     @GetMapping("/attachments/{id}/download")

@@ -500,10 +500,17 @@ class TestsConsoleTest {
                 .isEqualTo("/tests/" + project.code() + "-TC-000001");
 
         // Regression: /tests, /tests/new, /tests/waivers, /tests/runs include data-project-reload on project select
+        Seeded secondProject = testsProject(false);
         for (String path : List.of("/tests", "/tests/new", "/tests/waivers", "/tests/runs")) {
             String pageHtml = owner.perform(owner.get(path + "?project=" + project.project()))
                     .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-            assertThat(pageHtml).contains("data-project-reload=\"" + path + "\"");
+            assertThat(pageHtml).as("%s project select uses explicit reload without inline onchange", path)
+                    .containsPattern("<select[^>]*name=\"project\"[^>]*data-project-reload=\"" + Pattern.quote(path) + "\"")
+                    .doesNotContain("onchange=");
+            assertThat(pageHtml).contains("value=\"" + secondProject.project() + "\"");
+            if ("/tests/new".equals(path)) {
+                assertThat(pageHtml).contains("data-project-reload-trigger");
+            }
         }
     }
 
@@ -549,8 +556,17 @@ class TestsConsoleTest {
                 .param("pid", project.project()).update();
         String historyHtml = owner.perform(owner.get("/history?entity=test_plan"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(historyHtml).contains("<span class=\"code muted\">" + planId + "</span>")
+        assertThat(historyHtml)
+                .containsPattern("<span class=\"cell-target\">\\s*<span class=\"badge\"[^>]*>[^<]+</span>\\s*"
+                        + "<span class=\"code muted\">" + Pattern.quote(planId) + "</span>\\s*"
+                        + "<span class=\"code muted\">#\\d+</span>")
                 .doesNotContain("/tests/plans", "/tests/revisions");
+        String testCaseHistoryHtml = owner.perform(owner.get("/history?project=" + project.project() + "&entity=test_case"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(testCaseHistoryHtml)
+                .containsPattern("<span class=\"cell-target\">\\s*<span class=\"badge\"[^>]*>[^<]+</span>\\s*"
+                        + "<a class=\"code\" href=\"/tests/" + Pattern.quote(canonicalId) + "\">"
+                        + Pattern.quote(canonicalId) + "</a>\\s*<span class=\"code muted\">#\\d+</span>");
 
         // 3. Edit 409 optimistic-lock conflict reopens modal with preserved inputs AND refreshed expectedVersion
         String editCsrf = owner.csrfOf(caseLocation);

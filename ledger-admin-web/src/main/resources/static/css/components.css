@@ -1594,6 +1594,13 @@
     border-radius: var(--radius-md);
     background: var(--bg-surface-subtle);
     padding: var(--space-3) var(--space-4);
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .form-actions > .disclosure[open] {
+    flex: 1 1 100%;
+    width: 100%;
   }
 
   .disclosure summary {

@@ -232,7 +232,7 @@
         </div>
         <form id="waiver-decide-form" method="post"
               th:action="${failedWaiverId != null} ? @{/tests/waivers/{id}/decision(id=${failedWaiverId})} : @{/tests/waivers}"
-              data-spa-anchor="waivers-section" class="form-wide">
+              data-spa-anchor="waivers-section" data-spa-preserve-scroll class="form-wide">
           <input type="hidden" id="waiver-decide-version" name="expectedVersion"
                  th:value="${failedWaiverForm != null} ? ${failedWaiverForm.expectedVersion()} : '0'">
           <input type="hidden" id="waiver-decide-opkey" name="operationKey"

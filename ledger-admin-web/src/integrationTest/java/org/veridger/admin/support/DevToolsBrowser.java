@@ -84,10 +84,17 @@ public final class DevToolsBrowser implements AutoCloseable {
     /** Starts the browser with its profile in {@code work} and opens its one page at the given width and height. */
     public static DevToolsBrowser start(Path work, int width, int height) throws IOException, InterruptedException,
             ExecutionException, TimeoutException {
+        return start(work, width, height, "en-US", "en-US,en;q=0.9");
+    }
+
+    /** Starts the browser with an explicit browser locale and {@code Accept-Language} header. */
+    public static DevToolsBrowser start(Path work, int width, int height, String locale, String acceptLanguage)
+            throws IOException, InterruptedException, ExecutionException, TimeoutException {
         Path profile = work.resolve("profile");
         Files.createDirectories(profile);
         List<String> command = List.of(HeadlessBrowser.executable(), "--headless=new", "--disable-gpu",
-                "--hide-scrollbars", "--force-device-scale-factor=1", "--force-color-profile=srgb", "--lang=en-US",
+                "--hide-scrollbars", "--force-device-scale-factor=1", "--force-color-profile=srgb",
+                "--lang=" + locale,
                 "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync",
                 "--window-size=" + width + "," + height, "--remote-debugging-address=127.0.0.1",
                 "--remote-debugging-port=0", "--user-data-dir=" + profile, "about:blank");
@@ -109,7 +116,7 @@ public final class DevToolsBrowser implements AutoCloseable {
             URI page = pageSocket(http, port);
             URI browserSocket = URI.create("ws://127.0.0.1:" + port + active.get(1).strip());
             DevToolsBrowser browser = new DevToolsBrowser(process, http, browserSocket, page, width);
-            browser.prepare(height);
+            browser.prepare(height, locale, acceptLanguage);
             handedOff = true;
             return browser;
         } finally {
@@ -162,7 +169,7 @@ public final class DevToolsBrowser implements AutoCloseable {
         throw new IllegalStateException("the browser has no page: " + list.body());
     }
 
-    private void prepare(int height) {
+    private void prepare(int height, String locale, String acceptLanguage) {
         call("Page.enable", JSON.createObjectNode());
         call("Page.bringToFront", JSON.createObjectNode());
         call("Runtime.enable", JSON.createObjectNode());
@@ -170,10 +177,10 @@ public final class DevToolsBrowser implements AutoCloseable {
         call("Page.addScriptToEvaluateOnNewDocument", object().put("source", CSP_CAPTURE_INIT_SCRIPT));
         metrics(height);
         call("Emulation.setTimezoneOverride", object().put("timezoneId", "UTC"));
-        call("Emulation.setLocaleOverride", object().put("locale", "en-US"));
+        call("Emulation.setLocaleOverride", object().put("locale", locale));
         setColorScheme("light");
         ObjectNode headers = object();
-        headers.putObject("headers").put("Accept-Language", "en-US,en;q=0.9");
+        headers.putObject("headers").put("Accept-Language", acceptLanguage);
         call("Network.enable", JSON.createObjectNode());
         call("Network.setExtraHTTPHeaders", headers);
     }

@@ -516,7 +516,8 @@
         <span th:text="#{rules.field.overrides}">Overrides</span>:
         <code th:text="${p.overridesRuleId()}">R-0</code>
       </p>
-      <div th:if="${p.body() != null}" class="md-prose" th:utext="${markdown.renderBelow(p.body(), 3)}">Body</div>
+      <div th:if="${p.body() != null and p.title() != null}" class="md-prose" th:utext="${markdown.renderBelow(p.body(), 3)}">Body</div>
+      <div th:if="${p.body() != null and p.title() == null}" class="md-prose" th:utext="${markdown.renderBelow(p.body(), 2)}">Body</div>
       <p class="hint">
         <strong th:text="#{history.reason}">Reason</strong>:
         <span class="prewrap" th:text="${p.reason()}">Reason</span>

@@ -247,6 +247,8 @@
        th:text="${flashArgs != null} ? ${#messages.msgWithParams(flashKey, flashArgs)} : #{${flashKey}}">Saved.</p>
     <p th:if="${flashWarningKey != null}" class="alert alert-warning" role="status"
        th:text="${flashWarningArgs != null} ? ${#messages.msgWithParams(flashWarningKey, flashWarningArgs)} : #{${flashWarningKey}}">Warning.</p>
+    <p th:if="${@ui.reauthErrorKey() != null}" class="alert alert-danger" role="alert" data-reauth-error
+       th:text="#{${@ui.reauthErrorKey()}}">Re-authentication did not confirm a fresh sign-in.</p>
     <div th:if="${formErrorDetail != null and projectForm == null and editForm == null and attrForm == null and codeForm == null and syncForm == null and authorGrantForm == null and revokeGrantForm == null and aliasForm == null and deleteSessionForm == null and presetForm == null and deletePresetForm == null and registerForm == null and editClientForm == null and revokeClientForm == null and revokeFamilyForm == null and revokeAllForm == null and retireKeyForm == null and failedWaiverId == null and !#bools.isTrue(editFormFailed) and !#bools.isTrue(retractFailed)}" class="alert alert-danger" role="alert">
       <div class="alert-title" th:text="#{form.errorTitle}">Could not save the form</div>
       <p th:text="${formErrorDetail}">Validation failed.</p>
@@ -262,7 +264,8 @@
                 data-stored-unreadable=#{form.storedUnreadable},
                 data-dirty-message=#{modal.dirtyMessage},data-dirty-discard=#{modal.dirtyDiscard},data-dirty-keep=#{modal.dirtyKeep},
                 data-preset-applied=#{grants.presets.applied('{0}')},
-                data-preview-show-all=#{code.previewShowAll('{0}')},data-preview-collapse=#{code.previewCollapse}"></div>
+                data-preview-show-all=#{code.previewShowAll('{0}')},data-preview-collapse=#{code.previewCollapse},
+                data-sort-scope-note=#{grid.sortScopeNotice}"></div>
   <p id="navigation-status" class="sr-only" role="status"
      th:if="${@ui.console() and !#bools.isTrue(enrolling) and active != 'login' and active != 'oauth-entry' and active != 'oauth-flow' and active != 'public'}"
      th:attr="data-loading=#{navigation.loading},data-write-failed=#{navigation.writeFailed},

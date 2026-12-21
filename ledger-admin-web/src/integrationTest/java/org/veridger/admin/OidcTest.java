@@ -261,10 +261,17 @@ class OidcTest {
         callback(browser, signIn.state(), c -> c.claim("auth_time", signedInAt), signIn).andExpect(status().isOk());
 
         // the provider keeps its own session and answers without asking again: the auth_time of the sign-in comes back
-        MockHttpSession silent = stepUp(browser, signedInAt);
+        MockHttpSession silent = stepUp(browser, signedInAt, false);
         assertThat(silent.getAttribute(ReauthSession.PROOF_ATTR)).as("a proof from a repeated auth_time").isNull();
+        String errorPage = browser.perform(browser.get("/oauth").param("reauthError", "OIDC_AUTH_TIME_STALE"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(errorPage).contains("data-reauth-error", "did not confirm a fresh sign-in");
+        String errorPageKo = browser.perform(browser.get("/oauth").param("reauthError", "OIDC_AUTH_TIME_STALE")
+                .header(HttpHeaders.ACCEPT_LANGUAGE, "ko"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(errorPageKo).contains("data-reauth-error", "새 로그인 확인을 받지 못해");
 
-        MockHttpSession fresh = stepUp(browser, Date.from(clock.instant()));
+        MockHttpSession fresh = stepUp(browser, Date.from(clock.instant()), true);
         assertThat(fresh.getAttribute(ReauthSession.PROOF_ATTR)).isInstanceOfSatisfying(ReauthSession.Proof.class,
                 proof -> assertThat(proof.method()).isEqualTo(StepUpState.METHOD_OIDC));
     }
@@ -273,17 +280,19 @@ class OidcTest {
      * Starts a step-up from the browser's session, lets the provider answer with {@code authTime}, and brings the callback
      * back without the session cookie, as a cross-site navigation does; returns the session the callback made.
      */
-    private MockHttpSession stepUp(Browser browser, Date authTime) throws Exception {
+    private MockHttpSession stepUp(Browser browser, Date authTime, boolean expectFresh) throws Exception {
         String begin = Objects.requireNonNull(browser.perform(browser.get("/reauth/oidc").param("returnTo", "/oauth"))
                 .andExpect(status().is3xxRedirection()).andReturn().getResponse().getRedirectedUrl());
         Authorization authorization = authorization(browser.perform(browser.get(begin)).andReturn());
         assertThat(authorization.query().getFirst("max_age")).isEqualTo("0");
         assertThat(authorization.query().getFirst("prompt")).isEqualTo("login");
         PROVIDER.issue(authorization.nonce(), c -> c.claim("auth_time", authTime));
+        String expectedTarget = expectFresh ? "content=\"0;url=/oauth\""
+                : "content=\"0;url=/oauth?reauthError=OIDC_AUTH_TIME_STALE\"";
         MvcResult back = mvc.perform(get("/login/oauth2/code/mock").param("code", "a-code")
                 .param("state", authorization.state()).cookie(authorization.correlation()).accept(MediaType.TEXT_HTML))
                 .andExpect(status().isOk())
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("content=\"0;url=/oauth\"")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(expectedTarget)))
                 .andReturn();
         return (MockHttpSession) Objects.requireNonNull(back.getRequest().getSession(false));
     }

@@ -23,6 +23,11 @@ import org.veridger.admin.support.AdminTest;
 import org.veridger.admin.support.Browser;
 import org.veridger.admin.support.Seeds;
 import org.veridger.admin.support.Seeds.Seeded;
+import org.veridger.application.admin.GrantService;
+import org.veridger.application.admin.GrantService.GrantCommand;
+import org.veridger.application.write.AdrSaveCommand;
+import org.veridger.application.write.AdrService;
+import org.veridger.testing.TestOwners;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
@@ -39,6 +44,12 @@ class PagesTest {
 
     @Autowired
     private Seeds seeds;
+
+    @Autowired
+    private GrantService grants;
+
+    @Autowired
+    private AdrService adrs;
 
     private String page(Browser browser, String uri) throws Exception {
         return browser.perform(browser.get(uri)).andExpect(status().isOk()).andReturn().getResponse()
@@ -95,7 +106,8 @@ class PagesTest {
         assertThat(page(browser, "/specs/detail?id=" + spec)).contains("summary of the first spec",
                 "acceptance of the first spec");
         assertThat(page(browser, "/tasks?project=" + project.project())).contains(task, "the first task");
-        assertThat(page(browser, "/tasks/detail?id=" + task)).contains("purpose of the first task");
+        assertThat(page(browser, "/tasks/detail?id=" + task)).contains("purpose of the first task", "Recent changes",
+                "Created");
         assertThat(page(browser, "/criteria?project=" + project.project())).contains("criterion C1", "2.0");
         assertThat(page(browser, "/history?project=" + project.project())).contains(issue, "CREATE");
         assertThat(page(browser, "/grants?q=" + Seeds.AUTHOR)).contains(Seeds.AUTHOR, project.project());
@@ -116,17 +128,23 @@ class PagesTest {
 
     @Test
     @DisplayName("the target column of the history links each change to the record it changed, by the id of that record "
-            + "(an issue, a spec, a task), and shows the number of the change apart from it")
+            + "(an issue, a spec, a task, a criterion, an ADR), and shows the number of the change apart from it")
     void historyTargetsNameTheirRecords() throws Exception {
         Seeded project = seeds.project();
+        grants.grant(new GrantCommand(Seeds.AUTHOR, project.project(), List.of("adr_create"), null, null),
+                TestOwners.OWNER);
         String issue = seeds.issue(project, "history issue");
         String spec = seeds.spec(project, "history spec");
         String task = seeds.task(project, "history task");
+        String criterion = seeds.criterion(project, "H1", "1.0.0", "HC-1");
+        String adr = adrs.save(Seeds.AUTHOR, new AdrSaveCommand(java.util.UUID.randomUUID().toString(), null, null,
+                project.project(), "history adr", "Context", "Decision", null, null, null, null, null, null, null,
+                null, Seeds.REASON)).id();
         Browser browser = Browser.signedIn(mvc);
 
         String html = page(browser, "/history?project=" + project.project());
 
-        for (String id : List.of(issue, spec, task)) {
+        for (String id : List.of(issue, spec, task, criterion, adr)) {
             assertThat(html).as("the link of the change of %s", id)
                     .containsPattern("<span class=\"cell-target\">\\s*<span class=\"badge\"[^>]*>[^<]+</span>\\s*"
                             + "<a class=\"code\" href=\"[^\"]+\">" + Pattern.quote(id) + "</a>\\s*"

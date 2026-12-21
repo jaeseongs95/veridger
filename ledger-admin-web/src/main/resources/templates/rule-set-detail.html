@@ -64,7 +64,7 @@
       </form>
 
       <div th:if="${!ruleSet.allProjects()}">
-        <h3 th:text="#{rules.sets.linkedProjectsTitle}">Linked projects</h3>
+        <h2 th:text="#{rules.sets.linkedProjectsTitle}">Linked projects</h2>
         <p th:if="${linkedProjects.isEmpty()}" class="hint" th:text="#{rules.sets.noLinkedProjects}">Not linked to any project yet.</p>
         <div th:unless="${linkedProjects.isEmpty()}" class="pill-list">
           <a th:each="pid : ${linkedProjects}" class="button secondary btn-sm"
@@ -74,9 +74,9 @@
       </div>
 
       <div th:if="${togglePreview != null}" class="card">
-        <h3 th:text="${ruleSet.allProjects()} ? #{rules.sets.disableGlobalTitle} : #{rules.sets.enableGlobalTitle}">
+        <h2 th:text="${ruleSet.allProjects()} ? #{rules.sets.disableGlobalTitle} : #{rules.sets.enableGlobalTitle}">
           All-projects scope
-        </h3>
+        </h2>
         <dl class="facts">
           <dt th:text="#{rules.publish.affectedCount}">Affected projects</dt>
           <dd class="num" th:text="${togglePreview.affectedProjectCount()}">0</dd>

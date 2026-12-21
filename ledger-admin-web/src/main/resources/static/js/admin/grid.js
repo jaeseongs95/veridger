@@ -12,11 +12,12 @@
 // takes the room of its neighbours. The widths follow the grid's own size (ResizeObserver): a sidebar, a zoom level or a
 // window size that changes the width of the grid lays the columns out again.
 
-import { isSafeInternalHref } from "./dom.js";
+import { isSafeInternalHref, message } from "./dom.js";
 import { isDesktopLayout, isMobileShell } from "./shell.js";
 import { formatLocalTimes } from "./local-time.js";
 
 const instances = new Map();
+let sortNoteSeq = 0;
 const byTargetId = new Map();
 const byWrap = new Map();
 let pendingBuilds = 0;
@@ -823,7 +824,9 @@ function upgradeTable(tableEl) {
     pendingFilter: null,
     pendingAttentionItems: null,
     settleBuild: null,
-    enhanceSortableHeaders: () => {}
+    enhanceSortableHeaders: () => {},
+    sortNote: null,
+    sortStatus: null
   };
   setLayout(record, columnLayout(record, hostWidth(record)));
 
@@ -947,6 +950,28 @@ function upgradeTable(tableEl) {
     resolveReadyIfIdle();
   };
 
+  const ensureSortScopeNotice = () => {
+    if (record.sortNote || !wrap.parentElement || !document.querySelector(".pager")) { return; }
+    const hasSortable = tabulator.getColumns().some((col) => Boolean(col.getDefinition()?.headerSort));
+    if (!hasSortable) { return; }
+    const noteId = "vg-sort-scope-" + (++sortNoteSeq);
+    const note = document.createElement("p");
+    note.id = noteId;
+    note.className = "hint";
+    note.dataset.vgSortNote = "";
+    note.textContent = message("sortScopeNotice", "Sorting applies to rows on the current page only.");
+    const statusEl = document.createElement("span");
+    statusEl.className = "sr-only";
+    statusEl.setAttribute("role", "status");
+    statusEl.setAttribute("aria-live", "polite");
+    wrap.parentElement.insertBefore(note, wrap);
+    wrap.parentElement.insertBefore(statusEl, wrap);
+    const described = host.getAttribute("aria-describedby");
+    host.setAttribute("aria-describedby", described ? described + " " + noteId : noteId);
+    record.sortNote = note;
+    record.sortStatus = statusEl;
+  };
+
   tabulator.on("tableBuilt", () => {
     if (record.destroyed || !host.isConnected) {
       if (!tabulator.destroyed) { tabulator.destroy(); }
@@ -956,6 +981,7 @@ function upgradeTable(tableEl) {
     }
     record.built = true;
     record.enhanceSortableHeaders();
+    ensureSortScopeNotice();
     syncGridAria(host);
     if (record.pendingAttentionItems !== null) {
       const queuedItems = record.pendingAttentionItems;
@@ -979,9 +1005,17 @@ function upgradeTable(tableEl) {
     resizeObserver?.observe(host);
     record.settleBuild();
   });
-  tabulator.on("dataSorted", () => {
+  tabulator.on("dataSorted", (sorters) => {
     syncAriaSort();
     clearCellHeights(host);
+    if (record.sortStatus && record.sortNote && Array.isArray(sorters) && sorters.length > 0) {
+      const active = sorters[0];
+      const col = tabulator.getColumn(active.field);
+      const title = col?.getDefinition()?.title || "";
+      const dirMark = active.dir === "desc" ? "↓" : "↑";
+      record.sortStatus.textContent = title ? title + " " + dirMark + " — " + record.sortNote.textContent
+        : record.sortNote.textContent;
+    }
   });
   tabulator.on("renderComplete", () => {
     syncGridAria(host);
@@ -1024,6 +1058,10 @@ function destroyAll() {
     if (record.built && !record.tabulator.destroyed) {
       record.tabulator.destroy();
     }
+    record.sortNote?.remove();
+    record.sortStatus?.remove();
+    record.sortNote = null;
+    record.sortStatus = null;
     record.host.replaceChildren();
     record.settleBuild();
   });

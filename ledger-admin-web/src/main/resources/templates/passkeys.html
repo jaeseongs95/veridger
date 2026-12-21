@@ -75,7 +75,7 @@
               <span class="cell-label" th:text="#{passkeys.fingerprint}">Fingerprint</span>
               <span class="cell-code">
                 <code th:text="${passkey.fingerprint()}">0000-0000-0000-0000</code>
-                <button type="button" class="ghost btn-sm" th:attr="data-copy=${passkey.fingerprint()},aria-label=#{common.copy}" th:text="#{common.copy}">Copy</button>
+                <button type="button" class="ghost btn-sm" th:attr="data-copy=${passkey.fingerprint()},aria-label=#{passkeys.copyFingerprint(${passkey.label()})}" th:text="#{common.copy}">Copy</button>
               </span>
             </td>
             <td class="num col-p2" role="cell"><span class="cell-label" th:text="#{passkeys.registeredAt}">Registered</span><th:block th:replace="~{fragments :: time(${passkey.registeredAt()})}"></th:block></td>

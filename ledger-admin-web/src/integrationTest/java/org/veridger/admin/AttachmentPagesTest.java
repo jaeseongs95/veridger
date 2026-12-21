@@ -273,6 +273,13 @@ class AttachmentPagesTest {
                 .doesNotContain("attachment-row", "report.txt", "alert(1)");
         String page = details(browser, attachment);
 
+        assertThat(page).as("direct navigation returns a full HTML document")
+                .contains("<!DOCTYPE html>", "<html lang=", "<title>");
+        String fragment = browser.perform(browser.get("/attachments/" + attachment + "/details")
+                .header("X-Veridger-Partial", "1"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(fragment).as("partial request returns only the fragment")
+                .contains("data-attachment-content").doesNotContain("<!DOCTYPE html>", "<title>");
         assertThat(page).contains("&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;quoted&quot; &lt;b&gt;bold&lt;/b&gt;")
                 .doesNotContain("<script>alert(1)</script>").doesNotContain("<b>bold</b>");
         assertThat(page).containsPattern("<pre[^>]*>&lt;script&gt;");

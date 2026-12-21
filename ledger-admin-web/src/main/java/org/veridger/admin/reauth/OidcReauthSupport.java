@@ -12,6 +12,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
+import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -37,6 +38,7 @@ import org.springframework.security.web.savedrequest.SavedRequest;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.LocaleResolver;
 import org.springframework.web.util.HtmlUtils;
+import org.springframework.web.util.UriComponentsBuilder;
 import org.springframework.web.util.WebUtils;
 import org.veridger.admin.security.CorrelatedAuthorizationRequestRepository;
 import org.veridger.admin.security.OwnerActorResolver;
@@ -54,9 +56,10 @@ import org.veridger.domain.value.OwnerIdentity;
  * request, which {@link CorrelatedAuthorizationRequestRepository} seals into a cookie of the browser, because the cross-site
  * callback brings no session cookie. On the callback the step-up holds only for the same owner and an ID token whose
  * {@code auth_time} (OIDC Core
- * §3.1.2.1) is after the start of the step-up, within clock skew, and strictly after the {@code auth_time} of the sign-in
- * being re-authenticated: a provider that hands back its existing session without asking the person again repeats that
- * {@code auth_time}, so the skew cannot let such an answer pass. Another identity signs the browser out.
+ * §3.1.2.1) is fresh: strictly after the {@code auth_time} of the sign-in being re-authenticated (within minimal clock skew
+ * after the step-up start), or no earlier than the step-up second when no prior {@code auth_time} is recorded. A rejected
+ * {@code auth_time} returns the browser with {@code reauthError=OIDC_AUTH_TIME_STALE} so the failure is always visible.
+ * Another identity signs the browser out.
  *
  * <p><b>The end of a sign-in.</b> The callback is a navigation the provider's page started, and a browser keeps treating the
  * redirects of such a navigation as cross-site, so the {@code SameSite=Strict} session cookie set by the callback would not
@@ -66,11 +69,14 @@ import org.veridger.domain.value.OwnerIdentity;
 @Component
 public final class OidcReauthSupport {
 
-    /** Allowed clock skew between this relying party and the OIDC provider when checking {@code auth_time}. */
-    static final Duration AUTH_TIME_CLOCK_SKEW = Duration.ofSeconds(60);
+    /** Minimal allowed clock skew between this relying party and the OIDC provider when checking {@code auth_time}. */
+    static final Duration AUTH_TIME_CLOCK_SKEW = Duration.ofSeconds(5);
 
     /** Maximum age of an {@code auth_time} claim accepted for a {@code max_age=0} step-up authentication. */
     static final Duration MAX_STEP_UP_AUTH_AGE = Duration.ofMinutes(5);
+
+    /** Query indicator emitted when an OIDC step-up callback fails the {@code auth_time} freshness check. */
+    static final String AUTH_TIME_STALE_ERROR = "OIDC_AUTH_TIME_STALE";
 
     /** The start of the names of the attributes of the authorization request that carry a {@link StepUp}. */
     static final String STEP_UP_ATTRIBUTE = OidcReauthSupport.class.getName() + ".stepUp";
@@ -174,16 +180,21 @@ public final class OidcReauthSupport {
             return;
         }
         Instant now = clock.instant();
+        String target = ReauthSession.safeReturnTo(stepUp.returnTo());
         if (hasFreshAuthTime(authentication, stepUp, now)) {
             ReauthSession.markVerified(request.getSession(), StepUpState.METHOD_OIDC, now);
+            target = withoutReauthError(target);
+        } else {
+            target = withAuthTimeStaleError(target);
         }
-        continueTo(request, response, ReauthSession.safeReturnTo(stepUp.returnTo()));
+        continueTo(request, response, target);
     }
 
     /**
      * Enforces OIDC Core §3.1.2.1 for {@code max_age=0}: the ID token MUST carry an {@code auth_time} that is not in the
-     * future (beyond skew), not older than {@link #MAX_STEP_UP_AUTH_AGE}, not before the start of the step-up (within
-     * skew), and strictly after the {@code auth_time} of the sign-in being re-authenticated.
+     * future (beyond minimal skew), not older than {@link #MAX_STEP_UP_AUTH_AGE}, no earlier than the step-up second when
+     * no prior {@code auth_time} exists (preventing reuse of pre-request tokens), and otherwise not before the step-up start
+     * (within minimal skew) and strictly after the {@code auth_time} of the sign-in being re-authenticated.
      */
     static boolean hasFreshAuthTime(Authentication authentication, StepUp stepUp, Instant now) {
         if (!(authentication.getPrincipal() instanceof OidcUser oidcUser)) {
@@ -191,11 +202,26 @@ public final class OidcReauthSupport {
         }
         Instant authTime = oidcUser.getIdToken().getAuthenticatedAt();
         if (authTime == null || authTime.isAfter(now.plus(AUTH_TIME_CLOCK_SKEW))
-                || authTime.isBefore(now.minus(MAX_STEP_UP_AUTH_AGE))
-                || authTime.isBefore(stepUp.startedAt().minus(AUTH_TIME_CLOCK_SKEW))) {
+                || authTime.isBefore(now.minus(MAX_STEP_UP_AUTH_AGE))) {
             return false;
         }
-        return stepUp.priorAuthTime() == null || authTime.isAfter(stepUp.priorAuthTime());
+        if (stepUp.priorAuthTime() == null) {
+            return !authTime.isBefore(stepUp.startedAt().truncatedTo(ChronoUnit.SECONDS));
+        }
+        return !authTime.isBefore(stepUp.startedAt().minus(AUTH_TIME_CLOCK_SKEW))
+                && authTime.isAfter(stepUp.priorAuthTime());
+    }
+
+    static String withAuthTimeStaleError(String target) {
+        return UriComponentsBuilder.fromUriString(target)
+                .replaceQueryParam("reauthError", AUTH_TIME_STALE_ERROR)
+                .build().toUriString();
+    }
+
+    static String withoutReauthError(String target) {
+        return UriComponentsBuilder.fromUriString(target)
+                .replaceQueryParam("reauthError")
+                .build().toUriString();
     }
 
     private @Nullable OAuth2AuthorizationRequest applyStepUp(HttpServletRequest request,

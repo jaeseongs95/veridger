@@ -10,6 +10,7 @@ import jakarta.servlet.http.Cookie;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -185,13 +186,15 @@ class OidcReauthSupportBoundaryTest {
     @DisplayName("the step-up of the same owner with an auth_time after its start and after the sign-in it re-authenticates is verified and continues to the page it came from, escaped")
     void aFreshStepUpIsVerified() throws Exception {
         SecurityContextHolder.getContext().setAuthentication(oidc(NOW.minusSeconds(900)));
-        MockHttpServletRequest callback = callbackOf(pendingStepUp(ALICE, "/projects/DEMO/ci?a=1&b=2"));
+        MockHttpServletRequest callback = callbackOf(
+                pendingStepUp(ALICE, "/projects/DEMO/ci?a=1&b=2&reauthError=OIDC_AUTH_TIME_STALE"));
         SecurityContextHolder.clearContext();
 
         MockHttpServletResponse response = complete(callback, oidc(NOW.minusSeconds(2)));
 
         assertThat(verified(callback)).isTrue();
         assertThat(response.getContentAsString()).contains("content=\"0;url=/projects/DEMO/ci?a=1&amp;b=2\"");
+        assertThat(response.getContentAsString()).doesNotContain("reauthError");
     }
 
     @Test
@@ -206,7 +209,7 @@ class OidcReauthSupportBoundaryTest {
             MockHttpServletResponse response = complete(callback, answer);
 
             assertThat(verified(callback)).as("verified by %s", answer).isFalse();
-            assertThat(response.getContentAsString()).contains("url=/oauth");
+            assertThat(response.getContentAsString()).contains("url=/oauth?reauthError=OIDC_AUTH_TIME_STALE");
         }
     }
 
@@ -226,18 +229,25 @@ class OidcReauthSupportBoundaryTest {
     }
 
     @Test
-    @DisplayName("hasFreshAuthTime: the clock-skew floor before the start is inclusive, the auth_time of the prior sign-in itself is refused and one second after it passes, a future auth_time beyond skew and a non-OIDC principal are refused")
+    @DisplayName("hasFreshAuthTime: without prior auth_time pre-request tokens before the step-up second are refused, with prior auth_time the minimal skew floor is inclusive and prior itself is refused, and future auth_time beyond skew or non-OIDC principals are refused")
     void hasFreshAuthTimeBoundaries() {
         Instant started = NOW.minusSeconds(10);
         OidcReauthSupport.StepUp noPrior = new OidcReauthSupport.StepUp(ALICE, "/oauth", started, null);
-        Instant floor = started.minus(OidcReauthSupport.AUTH_TIME_CLOCK_SKEW);
-        assertThat(OidcReauthSupport.hasFreshAuthTime(oidc(floor), noPrior, NOW)).isTrue();
-        assertThat(OidcReauthSupport.hasFreshAuthTime(oidc(floor.minusSeconds(1)), noPrior, NOW)).isFalse();
+        Instant stepUpSecond = started.truncatedTo(ChronoUnit.SECONDS);
+        assertThat(OidcReauthSupport.hasFreshAuthTime(oidc(stepUpSecond), noPrior, NOW)).isTrue();
+        assertThat(OidcReauthSupport.hasFreshAuthTime(oidc(stepUpSecond.minusSeconds(1)), noPrior, NOW)).isFalse();
 
         Instant prior = NOW.minusSeconds(20);
         OidcReauthSupport.StepUp withPrior = new OidcReauthSupport.StepUp(ALICE, "/oauth", started, prior);
+        Instant floor = started.minus(OidcReauthSupport.AUTH_TIME_CLOCK_SKEW);
+        assertThat(OidcReauthSupport.hasFreshAuthTime(oidc(floor), withPrior, NOW)).isTrue();
+        assertThat(OidcReauthSupport.hasFreshAuthTime(oidc(floor.minusSeconds(1)), withPrior, NOW)).isFalse();
         assertThat(OidcReauthSupport.hasFreshAuthTime(oidc(prior), withPrior, NOW)).isFalse();
-        assertThat(OidcReauthSupport.hasFreshAuthTime(oidc(prior.plusSeconds(1)), withPrior, NOW)).isTrue();
+
+        Instant priorNear = floor.plusSeconds(1);
+        OidcReauthSupport.StepUp withPriorInsideFloor = new OidcReauthSupport.StepUp(ALICE, "/oauth", started, priorNear);
+        assertThat(OidcReauthSupport.hasFreshAuthTime(oidc(priorNear), withPriorInsideFloor, NOW)).isFalse();
+        assertThat(OidcReauthSupport.hasFreshAuthTime(oidc(priorNear.plusSeconds(1)), withPriorInsideFloor, NOW)).isTrue();
 
         assertThat(OidcReauthSupport.hasFreshAuthTime(oidc(NOW.plus(OidcReauthSupport.AUTH_TIME_CLOCK_SKEW)
                 .plusSeconds(1)), noPrior, NOW)).isFalse();

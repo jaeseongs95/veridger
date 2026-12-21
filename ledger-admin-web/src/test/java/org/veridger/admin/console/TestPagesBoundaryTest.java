@@ -74,7 +74,7 @@ class TestPagesBoundaryTest {
         assertThat(testPages.textPreview("[a".repeat(2000))).startsWith("[a[a");
         assertThat(testPages.textPreview("`".repeat(4000))).startsWith("`");
         assertThat(testPages.textPreview("**a".repeat(2000))).startsWith("aaa");
-        assertThat(testPages.textPreview("*a".repeat(2000))).startsWith("*a");
+        assertThat(testPages.textPreview("*a".repeat(2000))).startsWith("aaa");
         assertThat(testPages.textPreview("A".repeat(100))).isEqualTo("A".repeat(80) + "…");
         String emoji80 = "\uD83D\uDE00".repeat(80);
         String emoji81 = "\uD83D\uDE00".repeat(81);

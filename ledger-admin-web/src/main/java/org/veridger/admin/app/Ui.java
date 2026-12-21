@@ -90,6 +90,18 @@ public class Ui {
         return viewModes.currentReturnPath(currentRequest());
     }
 
+    /** Message bundle key for a known step-up re-authentication failure query indicator, or {@code null}. */
+    public @Nullable String reauthErrorKey() {
+        HttpServletRequest request = currentRequest();
+        if (request == null) {
+            return null;
+        }
+        if ("OIDC_AUTH_TIME_STALE".equals(request.getParameter("reauthError"))) {
+            return "reauth.oidc.authTimeStale";
+        }
+        return null;
+    }
+
     private ViewModeService.Resolution currentResolution() {
         HttpServletRequest request = currentRequest();
         if (request == null) {

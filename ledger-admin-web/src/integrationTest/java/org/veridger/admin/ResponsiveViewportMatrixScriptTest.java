@@ -57,6 +57,8 @@ import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.application.workrule.WorkRuleSetService;
 import org.veridger.application.write.AdrSaveCommand;
 import org.veridger.application.write.AdrService;
+import org.veridger.application.write.BatchOpInput;
+import org.veridger.application.write.BatchService;
 import org.veridger.application.write.LinkCommand;
 import org.veridger.application.write.LinkService;
 import org.veridger.application.write.RecordDeliverableCommand;
@@ -361,6 +363,190 @@ class ResponsiveViewportMatrixScriptTest {
               return problems;
             })(%s, %s, %s)""";
 
+    private static final String CONTRAST_SCRIPT = """
+            ((theme) => {
+              const parseColor = (raw) => {
+                if (!raw) return null;
+                const m = raw.match(/rgba?\\(\\s*([\\d.]+)[,\\s]+([\\d.]+)[,\\s]+([\\d.]+)(?:[,/\\s]+([\\d.]+))?\\s*\\)/i);
+                if (!m) return null;
+                return { r: Number(m[1]), g: Number(m[2]), b: Number(m[3]), a: m[4] === undefined ? 1 : Number(m[4]) };
+              };
+              const composite = (src, dst) => {
+                const a = src.a + dst.a * (1 - src.a);
+                if (a <= 0) return { r: 255, g: 255, b: 255, a: 1 };
+                return {
+                  r: (src.r * src.a + dst.r * dst.a * (1 - src.a)) / a,
+                  g: (src.g * src.a + dst.g * dst.a * (1 - src.a)) / a,
+                  b: (src.b * src.a + dst.b * dst.a * (1 - src.a)) / a,
+                  a
+                };
+              };
+              const lum = (c) => {
+                const ch = (v) => {
+                  const s = v / 255;
+                  return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+                };
+                return 0.2126 * ch(c.r) + 0.7152 * ch(c.g) + 0.0722 * ch(c.b);
+              };
+              const ratio = (a, b) => {
+                const la = lum(a);
+                const lb = lum(b);
+                return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+              };
+              const canvasBg = theme === "dark" ? { r: 11, g: 15, b: 23, a: 1 } : { r: 255, g: 255, b: 255, a: 1 };
+              const effectiveBackgrounds = (el) => {
+                const chain = [];
+                for (let cur = el; cur && cur.nodeType === 1; cur = cur.parentElement) {
+                  const st = getComputedStyle(cur);
+                  const bg = parseColor(st.backgroundColor);
+                  const grad = st.backgroundImage && st.backgroundImage.includes("linear-gradient")
+                    ? [...st.backgroundImage.matchAll(/rgba?\\([^)]+\\)/gi)].map((m) => parseColor(m[0])).filter(Boolean)
+                    : [];
+                  if (grad.length > 0) {
+                    chain.push({ stops: grad });
+                  } else if (bg && bg.a > 0) {
+                    chain.push({ stops: [bg] });
+                    if (bg.a >= 0.999) {
+                      break;
+                    }
+                  }
+                }
+                let layers = [canvasBg];
+                for (let i = chain.length - 1; i >= 0; i--) {
+                  const next = [];
+                  for (const stop of chain[i].stops) {
+                    for (const base of layers) {
+                      next.push(composite(stop, base));
+                    }
+                  }
+                  layers = next.slice(0, 6);
+                }
+                return layers;
+              };
+              const effectiveOpacity = (el) => {
+                let op = 1;
+                for (let cur = el; cur && cur.nodeType === 1; cur = cur.parentElement) {
+                  op *= parseFloat(getComputedStyle(cur).opacity || "1");
+                }
+                return op;
+              };
+              const describe = (el) => el.tagName.toLowerCase() + (el.id ? "#" + el.id : "")
+                + (typeof el.className === "string" && el.className.trim()
+                  ? "." + el.className.trim().split(/\\s+/).slice(0, 3).join(".") : "");
+              const problems = [];
+              const seen = new Set();
+              const pushProblem = (msg) => {
+                if (problems.length < 20 && !seen.has(msg)) {
+                  seen.add(msg);
+                  problems.push(msg);
+                }
+              };
+              const isHiddenByClosedDetails = (el) => {
+                for (let cur = el.closest("details:not([open])"); cur; cur = cur.parentElement?.closest("details:not([open])") || null) {
+                  const summary = cur.querySelector(":scope > summary");
+                  if (!summary || !summary.contains(el)) {
+                    return true;
+                  }
+                }
+                return false;
+              };
+              const fmtRgb = (c) => "rgb(" + Math.round(c.r) + "," + Math.round(c.g) + "," + Math.round(c.b) + ")";
+              const checkedTextEls = new Set();
+              const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+              for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                if (!node.data || !node.data.trim()) continue;
+                const el = node.parentElement;
+                if (!el || checkedTextEls.has(el)) continue;
+                checkedTextEls.add(el);
+                if (el.closest(".sr-only, [hidden], dialog:not([open]), .sidebar[data-open='false'], script, style, template, option, :disabled, [aria-disabled='true']")) continue;
+                if (isHiddenByClosedDetails(el)) continue;
+                const cs = getComputedStyle(el);
+                if (cs.display === "none" || cs.visibility === "hidden") continue;
+                const rect = el.getBoundingClientRect();
+                if (rect.width <= 0 || rect.height <= 0) continue;
+                const op = effectiveOpacity(el);
+                if (op <= 0.01) continue;
+                const fgRaw = parseColor(cs.color);
+                if (!fgRaw) continue;
+                const bgs = effectiveBackgrounds(el);
+                let worst = Infinity;
+                let worstFg = fgRaw;
+                let worstBg = canvasBg;
+                for (const bg of bgs) {
+                  const fg = composite({ r: fgRaw.r, g: fgRaw.g, b: fgRaw.b, a: fgRaw.a * op }, bg);
+                  const r = ratio(fg, bg);
+                  if (r < worst) {
+                    worst = r;
+                    worstFg = fg;
+                    worstBg = bg;
+                  }
+                }
+                const fs = parseFloat(cs.fontSize);
+                const fw = parseInt(cs.fontWeight, 10) || 400;
+                const min = (fs >= 24 || (fs >= 18.66 && fw >= 700)) ? 3.0 : 4.5;
+                if (worst < min - 0.01) {
+                  const kind = el.closest(".badge") ? "badge"
+                    : el.closest(".vg-row-selected, .session-row.is-selected") ? "selected-row"
+                    : "text";
+                  pushProblem(theme + " " + kind + "-contrast: " + describe(el)
+                    + " ratio=" + worst.toFixed(2) + " (< " + min.toFixed(1) + ")"
+                    + " fg=" + fmtRgb(worstFg) + " bg=" + fmtRgb(worstBg)
+                    + " text=" + JSON.stringify(node.data.trim().slice(0, 24)));
+                }
+              }
+              for (const track of document.querySelectorAll(".toggle-track")) {
+                if (track.closest("[hidden], dialog:not([open]), :disabled, [aria-disabled='true']")) continue;
+                const tr = track.getBoundingClientRect();
+                if (tr.width <= 0 || tr.height <= 0) continue;
+                const trackBg = parseColor(getComputedStyle(track).backgroundColor);
+                const parentBgs = effectiveBackgrounds(track.parentElement);
+                if (trackBg) {
+                  let trackVsBg = Infinity;
+                  for (const pbg of parentBgs) {
+                    trackVsBg = Math.min(trackVsBg, ratio(composite(trackBg, pbg), pbg));
+                  }
+                  if (trackVsBg < 2.99) {
+                    pushProblem(theme + " toggle-track-contrast: " + describe(track)
+                      + " ratio=" + trackVsBg.toFixed(2) + " (< 3.0)");
+                  }
+                  const thumb = track.querySelector(".toggle-thumb");
+                  const thumbBg = thumb ? parseColor(getComputedStyle(thumb).backgroundColor) : null;
+                  if (thumbBg) {
+                    const compTrack = composite(trackBg, parentBgs[0]);
+                    const thumbVsTrack = ratio(composite(thumbBg, compTrack), compTrack);
+                    if (thumbVsTrack < 2.99) {
+                      pushProblem(theme + " toggle-thumb-contrast: " + describe(thumb)
+                        + " ratio=" + thumbVsTrack.toFixed(2) + " (< 3.0)");
+                    }
+                  }
+                }
+              }
+              for (const field of document.querySelectorAll("input, select, textarea")) {
+                if (field.type === "hidden" || field.type === "checkbox" || field.type === "radio") continue;
+                if (field.disabled || field.getAttribute("aria-disabled") === "true") continue;
+                if (field.closest(".sr-only, [hidden], dialog:not([open]), details:not([open])")) continue;
+                const cs = getComputedStyle(field);
+                if (cs.display === "none" || cs.visibility === "hidden") continue;
+                const rect = field.getBoundingClientRect();
+                if (rect.width <= 0 || rect.height <= 0) continue;
+                if (parseFloat(cs.borderTopWidth) > 0 && cs.borderTopStyle !== "none") {
+                  const border = parseColor(cs.borderTopColor);
+                  if (border && border.a > 0) {
+                    const parentBgs = effectiveBackgrounds(field.parentElement);
+                    let minBorder = Infinity;
+                    for (const pbg of parentBgs) {
+                      minBorder = Math.min(minBorder, ratio(composite(border, pbg), pbg));
+                    }
+                    if (minBorder < 2.99) {
+                      pushProblem(theme + " control-border-contrast: " + describe(field)
+                        + " ratio=" + minBorder.toFixed(2) + " (< 3.0)");
+                    }
+                  }
+                }
+              }
+              return problems;
+            })(%s)""";
+
     @LocalServerPort
     private int port;
 
@@ -417,6 +603,9 @@ class ResponsiveViewportMatrixScriptTest {
 
     @Autowired
     private LinkService links;
+
+    @Autowired
+    private BatchService batch;
 
     @Autowired
     private JdbcClient jdbc;
@@ -559,12 +748,77 @@ class ResponsiveViewportMatrixScriptTest {
             //     selection, overview inline attention drilldown & error recovery, and safe internal href validation
             verifyTabulatorDefaultProjectAndInlineAttention(browser, base, data);
 
+            // 12b. Rendered WCAG 2.2 AA contrast checks across light and dark themes (including badges, selected rows,
+            //      toggle tracks/thumbs, overview gradient, and enabled form control borders)
+            verifyRenderedContrastLightAndDark(browser, base, data);
+
+            // 12c. Additional regression depth: SPA active nav scroll visibility, expanded <details> clipping,
+            //      seeded waiver decision row, 80+ char unbroken title wrapping at 390px/200% zoom, and keyboard
+            //      <select> navigation without auto-reloading
+            verifySpaActiveNavScrollVisibility(browser, base);
+            verifyExpandedDetailsNoClipping(browser, base, data);
+            verifyWaiverRowSeeded(browser, base, data);
+            verifyLongUnbrokenTitleWrapping(browser, base, data);
+            verifyKeyboardSelectNoAutoReload(browser, base, data);
+
             assertThat(browser.cspViolations()).as("interaction phases CSP violations").isEmpty();
             assertThat(browser.runtimeExceptions()).as("interaction phases runtime exceptions").isEmpty();
             assertThat(browser.consoleErrors()).as("interaction phases console errors").isEmpty();
 
             // 13. Positive control: prove the pre-load CSP violation detector catches an intentionally blocked inline script
             verifyCspViolationDetectorCatchesBlockedScript(browser, base);
+        }
+    }
+
+    @Test
+    @DisplayName("Korean (ko-KR) locale renders key screens without overflow, touch/font issues, or contrast failures")
+    void koreanLocaleRendersWithoutOverflowOrContrastDefects(@TempDir Path work) throws Exception {
+        SeededData data = seedAllScreens();
+        String base = "http://127.0.0.1:" + port;
+
+        try (DevToolsBrowser koBrowser = DevToolsBrowser.start(work, 1440, 900, "ko-KR", "ko-KR,ko;q=0.9,en;q=0.5")) {
+            koBrowser.setViewport(1440, 900, false);
+            koBrowser.open(base + "/login");
+            assertThat(koBrowser.evaluate("document.documentElement.lang").asString()).as("ko-KR login lang").isEqualTo("ko");
+            koBrowser.submit("""
+                    (() => {
+                      const field = document.getElementById("token");
+                      field.value = %s;
+                      field.form.requestSubmit();
+                      return true;
+                    })()""".formatted(quoted(AdminTestSettings.TOKEN)));
+            List<String> layoutFailures = new ArrayList<>();
+            List<String> contrastFailures = new ArrayList<>();
+            List<String> koScreens = List.of(
+                    "/?project=" + data.project().project(),
+                    "/issues?project=" + data.project().project(),
+                    "/issues/" + encode(data.issueId()),
+                    "/tests?project=" + data.project().project(),
+                    "/tests/waivers?project=" + data.project().project() + "&milestoneId=" + encode(data.milestoneId()),
+                    "/projects",
+                    "/oauth",
+                    "/history?project=" + data.project().project(),
+                    "/driver",
+                    "/passkeys");
+            for (String path : koScreens) {
+                boolean isDetail = path.startsWith("/issues/") && !path.contains("?");
+                boolean isOverview = path.startsWith("/?");
+                for (Viewport vp : List.of(new Viewport("390x844", 390, 844, true),
+                        new Viewport("1280x800", 1280, 800, false))) {
+                    koBrowser.setViewport(vp.width(), vp.height(), vp.mobile());
+                    koBrowser.open(base + path);
+                    assertThat(koBrowser.evaluate("document.documentElement.lang").asString())
+                            .as("ko lang on %s", path).isEqualTo("ko");
+                    for (JsonNode problem : koBrowser.evaluate(AUDIT_SCRIPT.formatted(vp.mobile(), isDetail, isOverview))) {
+                        layoutFailures.add(path + " @ " + vp.name() + " (ko): " + problem.asString());
+                    }
+                }
+                auditContrastThemes(koBrowser, path, contrastFailures);
+            }
+            assertThat(layoutFailures).as("ko-KR layout/touch/alignment failures").isEmpty();
+            assertThat(contrastFailures).as("ko-KR light/dark contrast failures").isEmpty();
+            assertThat(koBrowser.cspViolations()).as("ko-KR CSP violations").isEmpty();
+            assertThat(koBrowser.runtimeExceptions()).as("ko-KR runtime exceptions").isEmpty();
         }
     }
 
@@ -1285,15 +1539,251 @@ class ResponsiveViewportMatrixScriptTest {
                 (() => {
                   const toggle = document.getElementById("sidebar-open");
                   const sidebar = document.getElementById("sidebar");
+                  const nav = sidebar.querySelector(".sidebar-nav");
+                  const groupLabel = sidebar.querySelector(".nav-group-label");
+                  const navList = sidebar.querySelector(".nav-list");
                   return {
                     toggleHidden: getComputedStyle(toggle).display === "none",
                     sidebarVisible: getComputedStyle(sidebar).visibility === "visible",
-                    sidebarWidth: Math.round(sidebar.getBoundingClientRect().width)
+                    sidebarWidth: Math.round(sidebar.getBoundingClientRect().width),
+                    navGroupGap: nav ? parseFloat(getComputedStyle(nav).rowGap) || 0 : 0,
+                    groupLabelGap: groupLabel ? parseFloat(getComputedStyle(groupLabel).marginBottom) || 0 : 0,
+                    navItemGap: navList ? parseFloat(getComputedStyle(navList).rowGap) || 0 : 0
                   };
                 })()""");
         assertThat(at1200.path("toggleHidden").asBoolean()).as("1200px menu toggle hidden").isTrue();
         assertThat(at1200.path("sidebarVisible").asBoolean()).as("1200px fixed sidebar visible").isTrue();
         assertThat(at1200.path("sidebarWidth").asInt()).as("1200px fixed sidebar width").isEqualTo(248);
+        assertThat(at1200.path("navGroupGap").asDouble()).as("sidebar nav group spacing").isGreaterThanOrEqualTo(12.0);
+        assertThat(at1200.path("groupLabelGap").asDouble()).as("sidebar group label bottom spacing").isGreaterThanOrEqualTo(4.0);
+        assertThat(at1200.path("navItemGap").asDouble()).as("sidebar sibling item spacing").isGreaterThanOrEqualTo(1.0);
+    }
+
+    private void verifyRenderedContrastLightAndDark(DevToolsBrowser browser, String base, SeededData data) {
+        browser.setViewport(1280, 800, false);
+        List<String> paths = List.of(
+                "/?project=" + data.project().project(),
+                "/issues?project=" + data.project().project(),
+                "/issues/" + encode(data.issueId()),
+                "/tests?project=" + data.project().project(),
+                "/tests/waivers?project=" + data.project().project() + "&milestoneId=" + encode(data.milestoneId()),
+                "/projects",
+                "/grants?session=" + encode(Seeds.AUTHOR),
+                "/oauth",
+                "/history?project=" + data.project().project(),
+                "/driver",
+                "/passkeys",
+                "/projects/" + encode(data.project().project()) + "/rules?tab=rules");
+        List<String> failures = new ArrayList<>();
+        for (String path : paths) {
+            browser.open(base + path);
+            auditContrastThemes(browser, path, failures);
+            if (path.startsWith("/grants?")) {
+                boolean opened = browser.evaluate("""
+                        (() => {
+                          const fold = document.querySelector("[data-grants-filter-fold]");
+                          if (!fold) { return false; }
+                          fold.open = true;
+                          return true;
+                        })()""").asBoolean();
+                if (opened) {
+                    auditContrastThemes(browser, path + " [filters-open]", failures);
+                }
+            }
+        }
+        assertThat(failures).as("rendered light/dark WCAG contrast checks").isEmpty();
+    }
+
+    private void auditContrastThemes(DevToolsBrowser browser, String path, List<String> failures) {
+        for (String theme : List.of("light", "dark")) {
+            browser.evaluate("""
+                    ((theme) => {
+                      document.documentElement.setAttribute("data-theme", theme);
+                      void document.documentElement.offsetHeight;
+                      for (const anim of document.getAnimations({ subtree: true })) {
+                        if (anim instanceof CSSTransition) {
+                          anim.finish();
+                        }
+                      }
+                      void document.documentElement.offsetHeight;
+                      return true;
+                    })(%s)""".formatted(quoted(theme)));
+            browser.settle();
+            for (JsonNode problem : browser.evaluate(CONTRAST_SCRIPT.formatted(quoted(theme)))) {
+                failures.add(path + ": " + problem.asString());
+            }
+        }
+        browser.evaluate("document.documentElement.setAttribute('data-theme', 'light')");
+        browser.settle();
+    }
+
+    private void verifySpaActiveNavScrollVisibility(DevToolsBrowser browser, String base) {
+        browser.setViewport(1280, 720, false);
+        browser.open(base + "/projects");
+        JsonNode result = browser.evaluate("""
+                (async () => {
+                  const sidebar = document.getElementById("sidebar");
+                  const updates = sidebar ? sidebar.querySelector('a[href="/updates"]') : null;
+                  if (!sidebar || !updates) { return { ok: false, reason: "missing-sidebar-or-updates" }; }
+                  sidebar.scrollTop = 0;
+                  await new Promise((resolve) => {
+                    document.addEventListener("veridger:page", resolve, { once: true });
+                    updates.click();
+                  });
+                  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+                  const active = sidebar.querySelector('a[aria-current="page"]');
+                  const sr = sidebar.getBoundingClientRect();
+                  const ar = active ? active.getBoundingClientRect() : null;
+                  return {
+                    ok: Boolean(active && location.pathname === "/updates"),
+                    visible: Boolean(ar && ar.top >= sr.top - 2 && ar.bottom <= sr.bottom + 2),
+                    top: ar ? Math.round(ar.top) : -1,
+                    bottom: ar ? Math.round(ar.bottom) : -1,
+                    sidebarTop: Math.round(sr.top),
+                    sidebarBottom: Math.round(sr.bottom)
+                  };
+                })()""");
+        assertThat(result.path("ok").asBoolean()).as("SPA navigated to /updates").isTrue();
+        assertThat(result.path("visible").asBoolean())
+                .as("SPA active sidebar link visible at 1280x720 (%s)", result).isTrue();
+    }
+
+    private void verifyExpandedDetailsNoClipping(DevToolsBrowser browser, String base, SeededData data) {
+        List<String> paths = List.of(
+                "/projects/" + encode(data.project().project()) + "/rules?tab=rules",
+                "/rule-sets/" + encode(data.sharedRuleSetCode()),
+                "/issues/" + encode(data.issueId()));
+        List<String> failures = new ArrayList<>();
+        for (String path : paths) {
+            for (Viewport vp : List.of(new Viewport("1280x800", 1280, 800, false),
+                    new Viewport("390x844", 390, 844, true))) {
+                browser.setViewport(vp.width(), vp.height(), vp.mobile());
+                browser.open(base + path);
+                JsonNode issues = browser.evaluate("""
+                        (() => {
+                          const problems = [];
+                          const main = document.querySelector("main");
+                          const mr = main ? main.getBoundingClientRect() : null;
+                          for (const d of document.querySelectorAll("details.disclosure")) {
+                            d.open = true;
+                          }
+                          void document.documentElement.offsetHeight;
+                          if (document.documentElement.scrollWidth > window.innerWidth + 1) {
+                            problems.push("doc-overflow=" + document.documentElement.scrollWidth + ">" + window.innerWidth);
+                          }
+                          for (const d of document.querySelectorAll("details.disclosure")) {
+                            if (d.scrollWidth > d.clientWidth + 1) {
+                              problems.push("details-overflow=" + d.scrollWidth + ">" + d.clientWidth);
+                            }
+                            const dr = d.getBoundingClientRect();
+                            if (mr && dr.width > 0 && dr.right > mr.right + 2) {
+                              problems.push("details-outside-main=" + Math.round(dr.right) + ">" + Math.round(mr.right));
+                            }
+                          }
+                          return problems;
+                        })()""");
+                for (JsonNode p : issues) {
+                    failures.add(path + " @ " + vp.name() + ": " + p.asString());
+                }
+            }
+        }
+        assertThat(failures).as("expanded <details> clipping checks").isEmpty();
+    }
+
+    private void verifyWaiverRowSeeded(DevToolsBrowser browser, String base, SeededData data) {
+        browser.setViewport(1280, 800, false);
+        browser.open(base + "/tests/waivers?project=" + data.project().project()
+                + "&milestoneId=" + encode(data.milestoneId()));
+        JsonNode result = browser.evaluate("""
+                (() => {
+                  const decideBtn = document.querySelector('[data-modal-open="modal-waiver-decide"]');
+                  return { hasRow: Boolean(decideBtn), visible: Boolean(decideBtn && decideBtn.getBoundingClientRect().height > 0) };
+                })()""");
+        assertThat(result.path("hasRow").asBoolean()).as("seeded waiver request row rendered").isTrue();
+        assertThat(result.path("visible").asBoolean()).as("seeded waiver Decide button visible").isTrue();
+    }
+
+    private void verifyLongUnbrokenTitleWrapping(DevToolsBrowser browser, String base, SeededData data) {
+        String longTitle = "UnbrokenTitle" + "W".repeat(75);
+        String longIssueId = seeds.issue(data.project(), longTitle);
+        List<String> failures = new ArrayList<>();
+        for (String path : List.of("/issues?project=" + data.project().project(), "/issues/" + encode(longIssueId))) {
+            browser.setViewport(390, 844, true);
+            browser.open(base + path);
+            for (String fontSize : List.of("", "32px")) {
+                browser.evaluate("document.documentElement.style.fontSize = " + quoted(fontSize));
+                browser.settle();
+                JsonNode check = browser.evaluate("""
+                        ((title) => {
+                          const main = document.querySelector("main");
+                          const mr = main ? main.getBoundingClientRect() : null;
+                          const overflow = document.documentElement.scrollWidth - window.innerWidth;
+                          const walker = document.createTreeWalker(main || document.body, NodeFilter.SHOW_TEXT);
+                          let found = false;
+                          let wraps = false;
+                          let outside = false;
+                          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                            if (!node.data.includes(title)) continue;
+                            found = true;
+                            const range = document.createRange();
+                            range.selectNodeContents(node);
+                            const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+                            wraps = rects.length > 1;
+                            if (mr && rects.some((r) => r.right > mr.right + 2)) {
+                              outside = true;
+                            }
+                            break;
+                          }
+                          return { overflow, found, wraps, outside };
+                        })(%s)""".formatted(quoted(longTitle)));
+                String label = path + " @ 390x844" + (fontSize.isEmpty() ? "" : "@200%");
+                if (check.path("overflow").asInt() > 1) {
+                    failures.add(label + ": overflow=" + check.path("overflow").asInt());
+                }
+                if (!check.path("found").asBoolean()) {
+                    failures.add(label + ": long unbroken title not found");
+                } else if (!check.path("wraps").asBoolean()) {
+                    failures.add(label + ": long unbroken title did not wrap");
+                } else if (check.path("outside").asBoolean()) {
+                    failures.add(label + ": long unbroken title escaped main");
+                }
+            }
+            browser.evaluate("document.documentElement.style.fontSize = ''");
+        }
+        assertThat(failures).as("80+ char unbroken title wrapping").isEmpty();
+    }
+
+    private void verifyKeyboardSelectNoAutoReload(DevToolsBrowser browser, String base, SeededData data) {
+        Seeded second = seeds.project();
+        attributes.set(second.project(), List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)),
+                null, TestOwners.OWNER);
+        browser.setViewport(1280, 800, false);
+        for (String path : List.of("/tests?project=" + data.project().project(),
+                "/tests/new?project=" + data.project().project())) {
+            browser.open(base + path);
+            JsonNode result = browser.evaluate("""
+                    (async (targetValue, isNew) => {
+                      const select = document.querySelector("select[data-project-reload]");
+                      if (!select) { return { ok: false, reason: "no-select" }; }
+                      const before = location.pathname + location.search;
+                      select.focus();
+                      select.value = targetValue;
+                      select.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+                      select.dispatchEvent(new Event("change", { bubbles: true }));
+                      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+                      const after = location.pathname + location.search;
+                      return {
+                        ok: before === after && select.value === targetValue,
+                        hasReloadTrigger: !isNew || Boolean(document.querySelector("[data-project-reload-trigger]")),
+                        before,
+                        after
+                      };
+                    })(%s, %s)""".formatted(quoted(second.project()), path.startsWith("/tests/new")));
+            assertThat(result.path("ok").asBoolean())
+                    .as("keyboard select change on %s must not auto-navigate (%s)", path, result).isTrue();
+            assertThat(result.path("hasReloadTrigger").asBoolean())
+                    .as("/tests/new provides explicit project reload button").isTrue();
+        }
     }
 
     private void verifyCompactBottomNav(DevToolsBrowser browser, String base, String project) {
@@ -1649,6 +2139,10 @@ class ResponsiveViewportMatrixScriptTest {
                         new ResultInput(null, "suite::adaptive_table_case", "FAIL", false, 1, 88L,
                                 "Simulated failure detail message for responsive table wrapping")),
                 Seeds.REASON));
+        batch.batch(Seeds.AUTHOR, UUID.randomUUID().toString(), List.of(
+                new BatchOpInput.TestWaiver(project.project(), "request", null, "1.0.0", null,
+                        "suite::adaptive_table_case", "FLAKY", null, null,
+                        "Waiver request seeded for responsive viewport matrix verification.")));
 
         // Seed 15.1.0 CI upload token + vendor-neutral OIDC trust policy (also populates /oauth?tab=ci and audit)
         ciTokens.issue(new IssueCommand(project.project(), milestoneId, "Nightly Matrix Runner Token", 30),
