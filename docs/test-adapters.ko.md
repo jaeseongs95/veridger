@@ -57,7 +57,7 @@ JUnit 5 어댑터는 `ledger-test-adapter` 모듈(`ledger-test-adapter.jar`, Jav
 | `veridger.project.root` | `VERIDGER_PROJECT_ROOT` | 소스 경로를 상대 경로로 바꿀 기준 프로젝트 루트. `veridger-test-kinds.txt`가 있는 곳 |
 | `veridger.framework` | `VERIDGER_FRAMEWORK` | `case` 줄의 프레임워크 표시(기본값 `junit5`) |
 | `veridger.tool.name` | `VERIDGER_TOOL_NAME` | 헤더의 `tool` 값(기본값 `veridger-junit5-adapter`) |
-| `veridger.tool.version` | `VERIDGER_TOOL_VERSION` | 헤더의 `tool_version` 값(기본값 `17.0.2`) |
+| `veridger.tool.version` | `VERIDGER_TOOL_VERSION` | 헤더의 `tool_version` 값(기본값 `18.0.0`) |
 | `veridger.source.roots` | `VERIDGER_SOURCE_ROOTS` | 경로 탐색에 쓸 쉼표 구분 테스트 소스 루트(프로젝트 루트 기준 상대 경로) |
 
 ### 테스트 실행 없이 목록 수집
@@ -162,7 +162,7 @@ Maven 연동 파일은 `adapters/maven/`에 있습니다.
 ```sh
 mvn install:install-file -Dfile=path/to/ledger-test-adapter.jar \
   -DgroupId=org.veridger -DartifactId=ledger-test-adapter \
-  -Dversion=17.0.2 -Dpackaging=jar
+  -Dversion=18.0.0 -Dpackaging=jar
 
 mvn test -Pveridger-tests
 mvn test-compile exec:java@veridger-discover -Pveridger-tests

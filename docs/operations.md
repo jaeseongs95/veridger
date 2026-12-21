@@ -6,6 +6,8 @@
 
 Follow the [installation and configuration reference](installation.md) for the host prerequisites, service accounts, ports, and settings. The [administrator guide](administration.md) covers owner sign-in and permission management.
 
+For containerized deployments using Docker Compose, see [Run Veridger with Docker and Compose](docker.md) for volume backup separation, health checks, upgrades, and rollbacks.
+
 On Linux, these read-only checks use the default instance name and ports. Substitute the names and ports configured for your installation.
 
 ```sh

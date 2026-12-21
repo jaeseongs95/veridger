@@ -7,7 +7,7 @@
     Install ledger-test-adapter.jar into your local Maven repository:
       mvn install:install-file -Dfile=/path/to/ledger-test-adapter.jar \
         -DgroupId=org.veridger -DartifactId=ledger-test-adapter \
-        -Dversion=17.0.2 -Dpackaging=jar
+        -Dversion=18.0.0 -Dpackaging=jar
     Import the JUnit BOM (org.junit:junit-bom) in dependencyManagement: the profile adds junit-platform-launcher without
     a version, so that it is the one of the JUnit of the project; without the BOM Maven refuses the profile.
 
@@ -29,7 +29,7 @@
 <profile>
   <id>veridger-tests</id>
   <properties>
-    <veridger.adapter.version>17.0.2</veridger.adapter.version>
+    <veridger.adapter.version>18.0.0</veridger.adapter.version>
     <veridger.surefire.version>3.5.2</veridger.surefire.version>
     <veridger.exec.plugin.version>3.5.0</veridger.exec.plugin.version>
     <veridger.manifest.out>${project.build.directory}/veridger/manifest.ndjson</veridger.manifest.out>

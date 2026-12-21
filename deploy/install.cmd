@@ -83,7 +83,7 @@ set "%VI_K%=%~2" & shift & shift & goto :parse_named
 if "%~2"=="" (echo install.cmd: missing value for %VI_ARG%& exit /b 1)
 set "VI_FORWARD=%VI_FORWARD% "%VI_ARG%=%~2"" & shift & shift & goto :parse_named
 :bootstrap
-if "%VI_VER%"=="" set "VI_VER=v17.0.2"
+if "%VI_VER%"=="" set "VI_VER=v18.0.0"
 if not defined VI_JAVA (echo install.cmd: pass --java ^<path-to-java.exe^>; PATH is not searched& exit /b 1)
 call :check_java_path || exit /b 1
 call :check_repo || (echo install.cmd: invalid --repo value& exit /b 1)

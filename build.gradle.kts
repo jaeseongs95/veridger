@@ -29,7 +29,7 @@ plugins {
 }
 
 group = "org.veridger"
-version = "17.0.2"
+version = "18.0.0"
 
 spotless {
     java {

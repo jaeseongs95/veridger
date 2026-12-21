@@ -118,6 +118,8 @@ address only (see Reaching the servers from outside). macOS is not supported; a 
 Linux procedure. The build needs JDK 25 and the host needs a Java 25 runtime at a path that every account can execute (not
 under `/home`: the service account runs it too).
 
+For Linux container deployments with Docker Engine and Compose v2, see [Run Veridger with Docker and Compose](docker.md).
+
 What every target has in common:
 
 - **One service account.** The MCP server and the admin web run as one operating system account that belongs to no person: on

@@ -14,7 +14,7 @@ set "VH_ICACLS=%VH_SYS32%\icacls.exe" & set "VH_WHOAMI=%VH_SYS32%\whoami.exe"
 set "VH_WHERE=%VH_SYS32%\where.exe" & set "VH_SSHKEYGEN=%VH_SYS32%\OpenSSH\ssh-keygen.exe"
 rem Pinned Ed25519 release signing public key (fingerprint SHA256:90aUgyIDSjyLTOGzmcjGSPbJy+mh0GEVw5nc4eY3Vkk).
 set "RELEASE_SIGNING_KEY=ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJKpQs7Sib1tZF0cO9jINTPO3bWnHDCak/LqT6kH97Qr veridger-release-signing"
-set "VH_VER=v17.0.2" & set "VH_VER_GIVEN=" & set "VH_RESOLVED_TAG="
+set "VH_VER=v18.0.0" & set "VH_VER_GIVEN=" & set "VH_RESOLVED_TAG="
 set "VH_REPO=jaeseongs95/veridger" & set "VH_JARS=" & set "VH_JAVA="
 set "VH_STAGE=" & set "VH_FORWARD="
 

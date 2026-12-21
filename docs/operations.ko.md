@@ -6,6 +6,8 @@
 
 호스트 요구사항, 서비스 계정, 포트, 설정은 [설치와 설정](installation.ko.md)을 참조합니다. 소유자 로그인과 권한 부여는 [관리자 가이드](administration.ko.md)에 있습니다.
 
+Docker Compose 기반 컨테이너 배포의 볼륨 백업 분리, 상태 확인, 업그레이드, 롤백은 [Docker 및 Compose로 Veridger 실행](docker.ko.md)을 참조합니다.
+
 아래 Linux 명령은 시스템 상태만 조회합니다. 실제 설치에서 사용 중인 인스턴스 이름과 포트에 맞춰 실행합니다.
 
 ```sh

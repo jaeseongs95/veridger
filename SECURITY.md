@@ -8,8 +8,8 @@ Security updates are provided for the current release line listed below, as patc
 
 | Version | Supported |
 | --- | :---: |
-| `17.0.x` | Yes |
-| `< 17.0` | No |
+| `18.0.x` | Yes |
+| `< 18.0` | No |
 
 ## Reporting a Vulnerability
 

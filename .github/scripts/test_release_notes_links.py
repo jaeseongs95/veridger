@@ -5,6 +5,7 @@ import inspect
 import io
 import re
 import runpy
+import subprocess
 import sys
 import tempfile
 import time
@@ -195,7 +196,17 @@ class PublishedNotesTest(unittest.TestCase):
                 out = fixed(text, tag="v" + note.stem)
                 for match in self.LINK.finditer(out):
                     converted += 1
-                    self.assertTrue((REPOSITORY_ROOT / match.group("path")).exists(), match.group("target"))
+                    rel = match.group("path")
+                    exists = (REPOSITORY_ROOT / rel).exists()
+                    if not exists and ("v" + note.stem) in PUBLISHED_AT:
+                        probe = subprocess.run(
+                            ["git", "cat-file", "-e", f"v{note.stem}:{rel}"],
+                            cwd=REPOSITORY_ROOT,
+                            check=False,
+                            capture_output=True,
+                        )
+                        exists = probe.returncode == 0
+                    self.assertTrue(exists, match.group("target"))
                 # What is left after the fix is an absolute URL (it has a scheme) or a fragment, never a relative path.
                 remaining = [m for m in re.finditer(r"]\(([^)\s]+)", out)
                              if not urlsplit(m.group(1)).scheme and not m.group(1).startswith("#")]

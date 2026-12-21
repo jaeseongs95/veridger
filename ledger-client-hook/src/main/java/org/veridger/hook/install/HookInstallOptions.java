@@ -36,7 +36,7 @@ public record HookInstallOptions(
         boolean smoke,
         boolean help) {
 
-    public static final String DEFAULT_VERSION = "v17.0.2";
+    public static final String DEFAULT_VERSION = "v18.0.0";
     public static final String DEFAULT_REPO = "jaeseongs95/veridger";
     public static final String LOCAL_INSTALL_TAG = "local";
     public static final String USAGE =
