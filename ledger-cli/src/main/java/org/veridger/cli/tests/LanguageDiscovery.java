@@ -17,6 +17,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
@@ -234,34 +235,44 @@ final class LanguageDiscovery {
             process.getOutputStream().close();
             boolean finished = process.waitFor(time.toMillis(), TimeUnit.MILLISECONDS);
             if (!finished) {
-                endTree(process.toHandle());
+                endTree(process);
                 return new Run(-1, true, "", "");
             }
             return new Run(process.exitValue(), false, head(stdout), head(stderr));
         } catch (InterruptedException interrupted) {
-            endTree(process.toHandle());
+            endTree(process);
             Thread.currentThread().interrupt();
             throw new IOException("interrupted", interrupted);
         } finally {
             if (process.isAlive()) {
-                endTree(process.toHandle());
+                endTree(process);
             }
         }
     }
 
     /**
-     * Kills {@code process} and every process below it. The children are listed before the process is killed: once it is gone
-     * they no longer descend from it. Then it waits up to {@link #END_TIME} for them to end, without being interrupted.
+     * Kills {@code process} and every descendant it started. Descendants and their exit hooks are registered before killing so
+     * callers wait for actual exit completion rather than racing process teardown; then waits up to {@link #END_TIME} on
+     * {@code process.waitFor} first and each descendant exit future after.
      */
-    static void endTree(ProcessHandle process) {
-        List<ProcessHandle> tree = new ArrayList<>(process.descendants().toList());
-        tree.addFirst(process);
-        tree.forEach(ProcessHandle::destroyForcibly);
+    private static void endTree(Process process) {
+        List<ProcessHandle> descendants = process.descendants().toList();
+        List<CompletableFuture<ProcessHandle>> exits = descendants.stream().map(ProcessHandle::onExit).toList();
+        process.destroyForcibly();
+        descendants.forEach(ProcessHandle::destroyForcibly);
         long deadline = System.nanoTime() + END_TIME.toNanos();
-        for (ProcessHandle member : tree) {
-            long left = deadline - System.nanoTime();
+        long left = deadline - System.nanoTime();
+        if (left > 0) {
+            try {
+                process.waitFor(left, TimeUnit.NANOSECONDS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+        for (int i = 0; i < descendants.size(); i++) {
+            left = deadline - System.nanoTime();
             if (left > 0) {
-                member.onExit().completeOnTimeout(member, left, TimeUnit.NANOSECONDS).join();
+                exits.get(i).completeOnTimeout(descendants.get(i), left, TimeUnit.NANOSECONDS).join();
             }
         }
     }
