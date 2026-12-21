@@ -5,9 +5,6 @@ package org.veridger.database;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -24,10 +21,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.QueryRows;
@@ -83,30 +78,6 @@ class OAuthUpgradeTest {
     private static SchemaMigrator migrator(DataSource owner, String schema, Path files) {
         return TestSchemaServices.migrator(owner, new SchemaProperties(files.toUri().toString(), true, schema),
                 Clock.fixed(T0, java.time.ZoneOffset.UTC));
-    }
-
-    /**
-     * The grant template of 14.1: the current one without the statements on the tables V35 adds, and without those on the
-     * tables of later files, which a V34 database does not have either.
-     */
-    private static void apply141Grants(JdbcClient owner, String account) {
-        String template;
-        try {
-            template = new ClassPathResource(GrantApplier.TEMPLATE, OAuthUpgradeTest.class.getClassLoader())
-                    .getContentAsString(StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-        java.util.Set<String> existing = java.util.Set.copyOf(owner.sql("SELECT table_name FROM information_schema.tables "
-                + "WHERE table_schema = current_schema()").query(String.class).list());
-        java.util.regex.Pattern onTable = java.util.regex.Pattern.compile(" ON (\\w+) TO ");
-        template.lines().filter(line -> line.startsWith("GRANT ") && !line.contains(" oauth_"))
-                .filter(line -> {
-                    java.util.regex.Matcher table = onTable.matcher(line);
-                    return table.find() && existing.contains(table.group(1));
-                })
-                .map(line -> line.replace("${dml_account}", account).replace(";", ""))
-                .forEach(statement -> owner.sql(statement).update());
     }
 
     private static List<String> rows(JdbcClient jdbc, String table, String order) {
@@ -210,7 +181,7 @@ class OAuthUpgradeTest {
             schema.allowUsage(account);
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
-            apply141Grants(jdbc, account);
+            QueryRows.grantExisting(owner, account, table -> !table.startsWith("oauth_"));
             Map<String, TreeSet<String>> before = rights(jdbc, schema.name(), account);
             assertThat(before).as("the 14.1 grants").containsKey("owner_audit").doesNotContainKeys("oauth_client");
 

@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.PreparedStatement;
@@ -26,7 +25,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.support.StaticListableBeanFactory;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.driver.BackupConnections;
@@ -39,7 +37,6 @@ import org.veridger.database.repository.CriterionVersionArchiveRepository.Archiv
 import org.veridger.database.repository.CriterionVersionArchiveRepository.SourceKind;
 import org.veridger.database.repository.CriterionVersionBackupRepository;
 import org.veridger.database.repository.CriterionVersionBackupRepository.BackupLink;
-import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.QueryRows;
@@ -53,7 +50,6 @@ import org.veridger.testing.database.PostgresDriver;
 import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestDriverRegistration;
 import org.veridger.testing.database.TestSchema;
-import org.veridger.testing.database.TestSchemaServices;
 import org.veridger.testing.database.TestSchemaServices;
 
 /**
@@ -199,7 +195,7 @@ class CriterionVersionArchiveTest {
 
     @Test
     @DisplayName("CVL-03: after the upgrade of a granted V38 database the application account has no right on the archive until the grant step runs; then it has SELECT on it and nothing else (it cannot insert, change or delete a row), and its rights on every earlier table are those it had before")
-    void theApplicationAccountMayOnlyReadTheArchive() throws IOException {
+    void theApplicationAccountMayOnlyReadTheArchive() {
         TestDatabase database = TestDatabase.shared();
         String account = database.settings().appUser();
         try (UpgradeSchema schema = UpgradeSchema.at(38)) {
@@ -207,7 +203,7 @@ class CriterionVersionArchiveTest {
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
             // the grants of an installation before this file: the lines of the template for the tables that V38 has
-            grantExisting(jdbc, account);
+            QueryRows.grantExisting(owner, account, _ -> true);
             Map<String, TreeSet<String>> before = rights(jdbc, schema.name(), account);
             assertThat(before).containsKey("milestone_criterion").doesNotContainKey("criterion_version_link");
 
@@ -503,19 +499,6 @@ class CriterionVersionArchiveTest {
         } catch (IOException e) {
             throw new java.io.UncheckedIOException(e);
         }
-    }
-
-    private static void grantExisting(JdbcClient jdbc, String account) throws IOException {
-        String template = new ClassPathResource(GrantApplier.TEMPLATE, CriterionVersionArchiveTest.class.getClassLoader())
-                .getContentAsString(StandardCharsets.UTF_8);
-        java.util.Set<String> existing = java.util.Set.copyOf(jdbc.sql("SELECT table_name FROM information_schema.tables "
-                + "WHERE table_schema = current_schema()").query(String.class).list());
-        java.util.regex.Pattern onTable = java.util.regex.Pattern.compile(" ON (\\w+) TO ");
-        template.lines().filter(line -> line.startsWith("GRANT ")).filter(line -> {
-            java.util.regex.Matcher table = onTable.matcher(line);
-            return table.find() && existing.contains(table.group(1));
-        }).map(line -> line.replace("${dml_account}", account).replace(";", ""))
-                .forEach(statement -> jdbc.sql(statement).update());
     }
 
     private static List<String> rows(JdbcClient jdbc, String sql) {

@@ -4,11 +4,9 @@ package org.veridger.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.sql.SQLException;
 import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Function;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -115,7 +113,7 @@ class PortabilityAndTextTest {
 
     @Test
     @DisplayName("REPO-033: no text column of any table holds an empty string")
-    void noColumnHoldsAnEmptyString() throws SQLException {
+    void noColumnHoldsAnEmptyString() {
         Seed seed = new Seed(ctx);
         seed.issue(seed.project(), 1, "scan host", LedgerTestContext.START);
         JdbcClient jdbc = JdbcClient.create(ctx.pool());
@@ -124,9 +122,37 @@ class PortabilityAndTextTest {
                 + "'character large object', 'clob', 'varchar') AND table_schema = CURRENT_SCHEMA")
                 .query(String.class).set();
         assertThat(textColumns).contains("issue.title", "issue.symptom", "spec.title", "history.reason");
-        Set<String> emptyOnes = textColumns.stream().filter(column -> jdbc.sql("SELECT COUNT(*) FROM "
-                + column.substring(0, column.indexOf('.')) + " WHERE " + column.substring(column.indexOf('.') + 1)
-                + " = ''").query(Integer.class).single() > 0).collect(Collectors.toSet());
+        String emptyList = ctx.tx(() -> {
+            jdbc.sql("""
+                    DO $$
+                    DECLARE
+                      rec RECORD;
+                      found_empty BOOLEAN;
+                      result TEXT := '';
+                    BEGIN
+                      FOR rec IN
+                        SELECT table_schema, table_name, column_name
+                        FROM information_schema.columns
+                        WHERE LOWER(data_type) IN ('character varying', 'text',
+                          'character large object', 'clob', 'varchar')
+                          AND table_schema = CURRENT_SCHEMA
+                      LOOP
+                        EXECUTE format('SELECT EXISTS (SELECT 1 FROM %I.%I WHERE %I = %L)',
+                          rec.table_schema, rec.table_name, rec.column_name, '')
+                        INTO found_empty;
+                        IF found_empty THEN
+                          result := CASE WHEN result = '' THEN '' ELSE result || ',' END
+                            || LOWER(rec.table_name) || '.' || LOWER(rec.column_name);
+                        END IF;
+                      END LOOP;
+                      PERFORM set_config('ledger.empty_text_columns', result, true);
+                    END
+                    $$
+                    """).update();
+            return jdbc.sql("SELECT COALESCE(current_setting('ledger.empty_text_columns', true), '')")
+                    .query(String.class).single();
+        });
+        Set<String> emptyOnes = emptyList.isEmpty() ? Set.of() : Set.of(emptyList.split(","));
         assertThat(emptyOnes).isEmpty();
     }
 }

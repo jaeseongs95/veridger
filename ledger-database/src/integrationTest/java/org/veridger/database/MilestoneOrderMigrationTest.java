@@ -6,9 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
-import java.io.IOException;
-import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.sql.SQLException;
 import java.time.Instant;
@@ -16,18 +13,14 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.NestedExceptionUtils;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.LedgerDatabaseExtension;
@@ -70,27 +63,6 @@ class MilestoneOrderMigrationTest {
     /** A migrator over the shipped files up to V36, the file under test. */
     private SchemaMigrator toV36(DataSource pool, String schema) {
         return TestSchemaServices.migrator(pool, properties(filesUpTo(36), schema), new TestClock(T0));
-    }
-
-    /**
-     * The grants a 14.2 installation holds: the statements of the grant template of this build on the tables a V35 schema
-     * has (the template also names the tables of the later files, which do not exist yet).
-     */
-    private static void grantAsBefore(JdbcClient owner, String account) {
-        String template;
-        try {
-            template = new ClassPathResource(GrantApplier.TEMPLATE, MilestoneOrderMigrationTest.class.getClassLoader())
-                    .getContentAsString(StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
-        }
-        Pattern grant = Pattern.compile("GRANT [A-Z, ]+ ON ([a-z_]+) TO .*");
-        template.lines().map(grant::matcher).filter(Matcher::matches)
-                .filter(statement -> owner.sql("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = "
-                        + "current_schema() AND table_name = :table").param("table", statement.group(1))
-                        .query(Long.class).single() == 1)
-                .map(statement -> statement.group().replace("${dml_account}", account).replace(";", ""))
-                .forEach(statement -> owner.sql(statement).update());
     }
 
     /** A 14.2 ledger: two projects, milestones of every kind of id, criteria (one of a renamed milestone), history, receipts. */
@@ -251,7 +223,7 @@ class MilestoneOrderMigrationTest {
             schema.allowUsage(account);
             // a 14.2.2 ledger: its migrate leaves the mark of the release line (the upgrade path of this major version)
             TestSchemaServices.markAs1422(schema.dataSource(), T0);
-            grantAsBefore(JdbcClient.create(schema.dataSource()), account);
+            QueryRows.grantExisting(schema.dataSource(), account, _ -> true);
             // the grant step of this build names the tables of every later file, so the upgrade runs them all
             Path all = filesUpTo(Integer.MAX_VALUE);
             TestSchemaServices.migrator(schema.dataSource(), properties(all, schema.name()), new TestClock(T0)).migrate();

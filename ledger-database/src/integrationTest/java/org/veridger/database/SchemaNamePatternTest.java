@@ -34,17 +34,17 @@ class SchemaNamePatternTest {
         TestDatabase database = databases.database();
         TestSchema schema = databases.newSchema();
         String other = neighbour(schema);
-        database.execute("CREATE SCHEMA " + other);
+        database.createSchema(other);
         try {
-            database.execute("CREATE TABLE " + other + ".schema_history (version INTEGER)");
-            database.execute("CREATE TABLE " + schema.name() + ".schemaxhistory (version INTEGER)");
+            database.createVersionProbeTable(other, "schema_history");
+            database.createVersionProbeTable(schema.name(), "schemaxhistory");
 
             assertThat(TestSchemaServices.history(schema.dataSource()).tableExists()).isFalse();
 
-            database.execute("CREATE TABLE " + schema.name() + ".schema_history (version INTEGER)");
+            database.createVersionProbeTable(schema.name(), "schema_history");
             assertThat(TestSchemaServices.history(schema.dataSource()).tableExists()).isTrue();
         } finally {
-            database.execute("DROP SCHEMA " + other + " CASCADE");
+            database.dropSchema(other, false);
         }
     }
 }

@@ -11,7 +11,6 @@ import java.sql.DatabaseMetaData;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Statement;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -35,7 +34,7 @@ import org.slf4j.LoggerFactory;
  * <ul>
  * <li>One small pool of the owner account per test JVM ({@link #pool()}, at most {@value #SHARED_POOL_SIZE}
  *     connections) is shared by every test and every cached Spring context, so that the connections of one test JVM stay
- *     within {@value #CONNECTION_BUDGET}: the shared pool, the pool of the application account ({@value #APP_POOL_SIZE}),
+ *     within 10: the shared pool, the pool of the application account ({@value #APP_POOL_SIZE}),
  *     and {@value #EXTRA_POOL_SIZE} for one pool of a test of its own (a session in another time zone).
  * <li>Every test class or context works in a schema of its own ({@link #newSchema()}, or a name reserved with
  *     {@link #reserveSchemaName()} that the product's migrator creates through {@code ledger.schema.name}). A schema is
@@ -54,12 +53,35 @@ public final class TestDatabase {
     public static final int APP_POOL_SIZE = 2;
     /** Connections left for one pool that a test opens itself ({@link #newPool}). */
     public static final int EXTRA_POOL_SIZE = 2;
-    /** The most connections one test JVM may hold at the same time. */
-    public static final int CONNECTION_BUDGET = 10;
 
     /** The name of a test schema: {@code t}, the UTC creation time to the second, {@code _}, eight hex digits. */
     private static final Pattern SCHEMA_NAME = Pattern.compile("t(\\d{14})_[0-9a-f]{8}");
+    private static final Pattern PLAIN_IDENTIFIER = Pattern.compile("[a-z][a-z0-9_]{0,62}");
+    private static final Pattern ACCOUNT_NAME = Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,29}");
     private static final DateTimeFormatter STAMP = DateTimeFormatter.ofPattern("yyyyMMddHHmmss").withZone(ZoneOffset.UTC);
+
+    private enum SchemaDdl {
+        CREATE_SCHEMA("DO $$ BEGIN EXECUTE format('CREATE SCHEMA %I', current_setting('ledger.schema')); END $$"),
+        DROP_SCHEMA_CASCADE("DO $$ BEGIN EXECUTE format('DROP SCHEMA %I CASCADE', current_setting('ledger.schema')); END $$"),
+        DROP_SCHEMA_IF_EXISTS_CASCADE("DO $$ BEGIN EXECUTE format('DROP SCHEMA IF EXISTS %I CASCADE', "
+                + "current_setting('ledger.schema')); END $$"),
+        CREATE_VERSION_PROBE_TABLE("DO $$ BEGIN EXECUTE format('CREATE TABLE %I.%I (version INTEGER)', "
+                + "current_setting('ledger.schema'), current_setting('ledger.table')); END $$"),
+        GRANT_SCHEMA_USAGE("DO $$ BEGIN EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I', "
+                + "current_setting('ledger.schema'), current_setting('ledger.grantee')); END $$"),
+        REVOKE_SCHEMA_USAGE("DO $$ BEGIN EXECUTE format('REVOKE USAGE ON SCHEMA %I FROM %I', "
+                + "current_setting('ledger.schema'), current_setting('ledger.grantee')); END $$"),
+        GRANT_TABLE_SELECT("DO $$ BEGIN EXECUTE format('GRANT SELECT ON %I.%I TO %I', "
+                + "current_setting('ledger.schema'), current_setting('ledger.table'), current_setting('ledger.grantee')); END $$"),
+        REVOKE_TABLE_SELECT("DO $$ BEGIN EXECUTE format('REVOKE SELECT ON %I.%I FROM %I', "
+                + "current_setting('ledger.schema'), current_setting('ledger.table'), current_setting('ledger.grantee')); END $$");
+
+        private final String sql;
+
+        SchemaDdl(String sql) {
+            this.sql = sql;
+        }
+    }
     /** A schema older than this belongs to a run that ended without dropping it. */
     public static final Duration LEFTOVER_AGE = Duration.ofHours(2);
 
@@ -215,7 +237,7 @@ public final class TestDatabase {
 
     /** Creates the schema {@code name} (reserved before) and returns its handle. */
     TestSchema create(String name) {
-        execute("CREATE SCHEMA " + requireSchemaName(name));
+        createSchema(requireSchemaName(name));
         return new TestSchema(this, name);
     }
 
@@ -228,7 +250,7 @@ public final class TestDatabase {
      */
     public void drop(String name) {
         requireSchemaName(name);
-        execute("DROP SCHEMA IF EXISTS " + name + " CASCADE");
+        dropSchema(name, true);
         schemas.remove(name);
     }
 
@@ -336,12 +358,97 @@ public final class TestDatabase {
         return name;
     }
 
-    /** Runs one statement with the owner account. */
-    public void execute(String sql) {
-        try (Connection connection = pool().getConnection(); Statement statement = connection.createStatement()) {
-            statement.execute(sql);
+    private static String requireIdentifier(String label, String name) {
+        if (name == null || !PLAIN_IDENTIFIER.matcher(name).matches()) {
+            throw new IllegalArgumentException("not a plain " + label + " name: " + name);
+        }
+        return name;
+    }
+
+    private static String requireAccountName(String account) {
+        if (account == null || !ACCOUNT_NAME.matcher(account).matches()) {
+            throw new IllegalArgumentException("not a plain account name: " + account);
+        }
+        return account.toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /** Creates a schema with the owner account using transaction-local identifier binding. */
+    public void createSchema(String name) {
+        runDdl(SchemaDdl.CREATE_SCHEMA, "create schema " + name, requireIdentifier("schema", name), null, null);
+    }
+
+    /** Drops a schema (with CASCADE) using the owner account and transaction-local identifier binding. */
+    public void dropSchema(String name, boolean ifExists) {
+        SchemaDdl ddl = ifExists ? SchemaDdl.DROP_SCHEMA_IF_EXISTS_CASCADE : SchemaDdl.DROP_SCHEMA_CASCADE;
+        runDdl(ddl, "drop schema " + name, requireIdentifier("schema", name), null, null);
+    }
+
+    /** Creates a single-column probe table {@code schema.table (version INTEGER)} with the owner account. */
+    public void createVersionProbeTable(String schema, String table) {
+        runDdl(SchemaDdl.CREATE_VERSION_PROBE_TABLE, "create table " + schema + "." + table,
+                requireIdentifier("schema", schema), requireIdentifier("table", table), null);
+    }
+
+    /** Grants {@code USAGE} on {@code schema} to {@code account} with the owner account. */
+    public void grantSchemaUsage(String schema, String account) {
+        runDdl(SchemaDdl.GRANT_SCHEMA_USAGE, "grant usage on schema " + schema + " to " + account,
+                requireIdentifier("schema", schema), null, requireAccountName(account));
+    }
+
+    /** Revokes {@code USAGE} on {@code schema} from {@code account} with the owner account. */
+    public void revokeSchemaUsage(String schema, String account) {
+        runDdl(SchemaDdl.REVOKE_SCHEMA_USAGE, "revoke usage on schema " + schema + " from " + account,
+                requireIdentifier("schema", schema), null, requireAccountName(account));
+    }
+
+    /** Grants {@code SELECT} on {@code schema.table} to {@code account} with the owner account. */
+    public void grantTableSelect(String schema, String table, String account) {
+        runDdl(SchemaDdl.GRANT_TABLE_SELECT, "grant select on " + schema + "." + table + " to " + account,
+                requireIdentifier("schema", schema), requireIdentifier("table", table), requireAccountName(account));
+    }
+
+    /** Revokes {@code SELECT} on {@code schema.table} from {@code account} with the owner account. */
+    public void revokeTableSelect(String schema, String table, String account) {
+        runDdl(SchemaDdl.REVOKE_TABLE_SELECT, "revoke select on " + schema + "." + table + " from " + account,
+                requireIdentifier("schema", schema), requireIdentifier("table", table), requireAccountName(account));
+    }
+
+    private void runDdl(SchemaDdl ddl, String action, String schema, String table, String grantee) {
+        try (Connection connection = pool().getConnection()) {
+            boolean previousAutoCommit = connection.getAutoCommit();
+            connection.setAutoCommit(false);
+            try {
+                setLocalConfig(connection, "ledger.schema", schema);
+                if (table != null) {
+                    setLocalConfig(connection, "ledger.table", table);
+                }
+                if (grantee != null) {
+                    setLocalConfig(connection, "ledger.grantee", grantee);
+                }
+                try (PreparedStatement statement = connection.prepareStatement(ddl.sql)) {
+                    statement.execute();
+                }
+                connection.commit();
+            } catch (SQLException failure) {
+                try {
+                    connection.rollback();
+                } catch (SQLException rollbackFailure) {
+                    failure.addSuppressed(rollbackFailure);
+                }
+                throw failure;
+            } finally {
+                connection.setAutoCommit(previousAutoCommit);
+            }
         } catch (SQLException e) {
-            throw new IllegalStateException("the test database refused a statement of the test support: " + sql, e);
+            throw new IllegalStateException("the test database refused to " + action, e);
+        }
+    }
+
+    private static void setLocalConfig(Connection connection, String key, String value) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("SELECT set_config(?, ?, true)")) {
+            statement.setString(1, key);
+            statement.setString(2, value);
+            statement.execute();
         }
     }
 

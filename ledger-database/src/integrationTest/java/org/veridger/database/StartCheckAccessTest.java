@@ -70,7 +70,7 @@ class StartCheckAccessTest {
             List<String> tables = GrantTemplate.packaged().tables();
             assertThat(tables).contains("adr", "adr_link", "verification", "verification_waiver");
             for (String table : tables) {
-                database.execute("REVOKE SELECT ON " + schema.name() + "." + table + " FROM " + account);
+                database.revokeTableSelect(schema.name(), table, account);
                 try {
                     InfrastructureException refused = refusal(guard(app, schema.name())::afterPropertiesSet);
                     assertThat(refused.code()).as(table).isEqualTo(InfrastructureCode.SCHEMA_TABLE_NOT_GRANTED);
@@ -89,7 +89,7 @@ class StartCheckAccessTest {
         TestDatabase database = TestDatabase.shared();
         String account = database.settings().appUser();
         try (TestSchema schema = migratedAndGranted(database)) {
-            database.execute("REVOKE USAGE ON SCHEMA " + schema.name() + " FROM " + account);
+            database.revokeSchemaUsage(schema.name(), account);
             DataSource app = TestDatabase.scoped(database.appPool(), schema.name());
 
             InfrastructureException guarded = refusal(guard(app, schema.name())::afterPropertiesSet);

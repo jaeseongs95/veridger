@@ -5,8 +5,6 @@ package org.veridger.database;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -16,20 +14,15 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
-import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.QueryRows;
@@ -272,24 +265,15 @@ class AdrUpgradeTest {
 
     @Test
     @DisplayName("ADR-04: after the upgrade of a granted V36 database the application account has no right on the two new tables until the grant step runs; then it has exactly SELECT, INSERT and UPDATE on adr (no DELETE: a record is never removed) and SELECT, INSERT and DELETE on adr_link, and its rights on every earlier table are those it had before")
-    void theUpgradeGrantsLeastPrivilege() throws IOException {
+    void theUpgradeGrantsLeastPrivilege() {
         TestDatabase database = TestDatabase.shared();
         String account = database.settings().appUser();
         try (UpgradeSchema schema = UpgradeSchema.at(36)) {
             schema.allowUsage(account);
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
-            String template = new ClassPathResource(GrantApplier.TEMPLATE, AdrUpgradeTest.class.getClassLoader())
-                    .getContentAsString(StandardCharsets.UTF_8);
             // the grants of a 15.0 install before the decision records: the template's lines for the tables of V36
-            Set<String> existing = Set.copyOf(jdbc.sql("SELECT table_name FROM information_schema.tables "
-                    + "WHERE table_schema = current_schema()").query(String.class).list());
-            Pattern onTable = Pattern.compile(" ON (\\w+) TO ");
-            template.lines().filter(line -> line.startsWith("GRANT ")).filter(line -> {
-                Matcher table = onTable.matcher(line);
-                return table.find() && existing.contains(table.group(1));
-            }).map(line -> line.replace("${dml_account}", account).replace(";", ""))
-                    .forEach(statement -> jdbc.sql(statement).update());
+            QueryRows.grantExisting(owner, account, _ -> true);
             Map<String, TreeSet<String>> before = rights(jdbc, schema.name(), account);
             assertThat(before).containsKey("issue").doesNotContainKeys("adr", "adr_link");
 

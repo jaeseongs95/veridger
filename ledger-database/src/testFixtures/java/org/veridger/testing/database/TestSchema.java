@@ -36,13 +36,13 @@ public final class TestSchema implements AutoCloseable {
      * operator. The table rights come from the template ({@link GrantApplier}) or from {@link #grantSelect}.
      */
     public TestSchema allowUsage(String account) {
-        database.execute("GRANT USAGE ON SCHEMA " + name + " TO " + requireAccount(account));
+        database.grantSchemaUsage(name, requireAccount(account));
         return this;
     }
 
     /** Gives {@code account} {@code SELECT} on one table of this schema. */
     public TestSchema grantSelect(String account, String table) {
-        database.execute("GRANT SELECT ON " + name + "." + table + " TO " + requireAccount(account));
+        database.grantTableSelect(name, table, requireAccount(account));
         return this;
     }
 

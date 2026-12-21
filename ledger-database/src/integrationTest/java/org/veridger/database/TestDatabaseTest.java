@@ -203,9 +203,13 @@ class TestDatabaseTest {
     private static void awaitLockWait(TestDatabase database, String name, CompletableFuture<Void> drop) throws SQLException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(60);
         try (Connection watcher = database.pool().getConnection();
-                PreparedStatement waiting = watcher.prepareStatement("SELECT COUNT(*) FROM pg_stat_activity"
-                        + " WHERE wait_event_type = 'Lock' AND query LIKE ?")) {
-            waiting.setString(1, "DROP SCHEMA%" + name + "%");
+                PreparedStatement waiting = watcher.prepareStatement("SELECT COUNT(*) FROM pg_locks l"
+                        + " JOIN pg_namespace n ON n.oid = l.objid"
+                        + " WHERE l.locktype = 'object'"
+                        + " AND l.classid = 'pg_namespace'::regclass"
+                        + " AND NOT l.granted"
+                        + " AND n.nspname = ?")) {
+            waiting.setString(1, name);
             while (!drop.isDone() && System.nanoTime() < deadline) {
                 try (ResultSet count = waiting.executeQuery()) {
                     count.next();

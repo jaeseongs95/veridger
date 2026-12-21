@@ -72,7 +72,7 @@ class ApplicationAccountAccessTest {
 
     /** Revokes schema usage first to prove GrantApplier grants both schema usage and table rights. */
     private static void databaseRevokeAndApply(TestSchema schema) {
-        TestDatabase.shared().execute("REVOKE USAGE ON SCHEMA " + schema.name() + " FROM " + appAccount());
+        TestDatabase.shared().revokeSchemaUsage(schema.name(), appAccount());
         TestSchemaServices.grants(schema.dataSource()).apply(appAccount());
     }
 
