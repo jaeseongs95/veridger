@@ -6,13 +6,12 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import java.io.IOException;
-import java.io.Serial;
-import java.io.Serializable;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -50,9 +49,10 @@ import org.veridger.domain.value.OwnerIdentity;
  *
  * <p><b>Step-up.</b> {@link ReauthService#beginOidc} marks the session; the authorization request of that session gets
  * {@code max_age=0} and {@code prompt=login} and carries a {@link StepUp} (who, where back to, when it started, and the
- * {@code auth_time} of the sign-in it re-authenticates). The step-up rides on the request, which
- * {@link CorrelatedAuthorizationRequestRepository} keeps on the server, because the cross-site callback brings no session
- * cookie. On the callback the step-up holds only for the same owner and an ID token whose {@code auth_time} (OIDC Core
+ * {@code auth_time} of the sign-in it re-authenticates), written as text attributes of the request. The step-up rides on the
+ * request, which {@link CorrelatedAuthorizationRequestRepository} seals into a cookie of the browser, because the cross-site
+ * callback brings no session cookie. On the callback the step-up holds only for the same owner and an ID token whose
+ * {@code auth_time} (OIDC Core
  * §3.1.2.1) is after the start of the step-up, within clock skew, and strictly after the {@code auth_time} of the sign-in
  * being re-authenticated: a provider that hands back its existing session without asking the person again repeats that
  * {@code auth_time}, so the skew cannot let such an answer pass. Another identity signs the browser out.
@@ -71,17 +71,48 @@ public final class OidcReauthSupport {
     /** Maximum age of an {@code auth_time} claim accepted for a {@code max_age=0} step-up authentication. */
     static final Duration MAX_STEP_UP_AUTH_AGE = Duration.ofMinutes(5);
 
-    /** The attribute of the authorization request that carries a {@link StepUp}. */
+    /** The start of the names of the attributes of the authorization request that carry a {@link StepUp}. */
     static final String STEP_UP_ATTRIBUTE = OidcReauthSupport.class.getName() + ".stepUp";
+    private static final String ACTOR = STEP_UP_ATTRIBUTE + ".actor";
+    private static final String RETURN_TO = STEP_UP_ATTRIBUTE + ".returnTo";
+    private static final String STARTED_AT = STEP_UP_ATTRIBUTE + ".startedAt";
+    private static final String PRIOR_AUTH_TIME = STEP_UP_ATTRIBUTE + ".priorAuthTime";
 
     /**
      * A step-up re-authentication in progress: the owner it is for, the page to return to, when it started, and the
-     * {@code auth_time} of the OpenID Connect sign-in it re-authenticates ({@code null} when the session has none).
+     * {@code auth_time} of the OpenID Connect sign-in it re-authenticates ({@code null} when the session has none). It travels
+     * as text attributes of the authorization request ({@link #writeTo}, {@link #readFrom}), the one kind of value the
+     * request keeps in its cookie.
      */
-    record StepUp(String actor, String returnTo, Instant startedAt, @Nullable Instant priorAuthTime) implements Serializable {
+    record StepUp(String actor, String returnTo, Instant startedAt, @Nullable Instant priorAuthTime) {
 
-        @Serial
-        private static final long serialVersionUID = 1L;
+        /** Writes this step-up into the attributes of an authorization request. */
+        void writeTo(Map<String, Object> attributes) {
+            attributes.put(ACTOR, actor);
+            attributes.put(RETURN_TO, returnTo);
+            attributes.put(STARTED_AT, startedAt.toString());
+            if (priorAuthTime != null) {
+                attributes.put(PRIOR_AUTH_TIME, priorAuthTime.toString());
+            }
+        }
+
+        /**
+         * The step-up the attributes of an authorization request carry, or null when they carry none or only a part of one:
+         * a sign-in that is no complete step-up is an ordinary sign-in, never a re-authentication.
+         */
+        static @Nullable StepUp readFrom(Map<String, Object> attributes) {
+            if (!(attributes.get(ACTOR) instanceof String actor) || !(attributes.get(RETURN_TO) instanceof String returnTo)
+                    || !(attributes.get(STARTED_AT) instanceof String startedAt)) {
+                return null;
+            }
+            Object prior = attributes.get(PRIOR_AUTH_TIME);
+            try {
+                return new StepUp(actor, returnTo, Instant.parse(startedAt),
+                        prior instanceof String priorText ? Instant.parse(priorText) : null);
+            } catch (DateTimeParseException unreadable) {
+                return null;
+            }
+        }
     }
 
     private final OwnerActorResolver owners;
@@ -123,8 +154,8 @@ public final class OidcReauthSupport {
     public AuthenticationSuccessHandler successHandler() {
         return (HttpServletRequest request, HttpServletResponse response, Authentication authentication) -> {
             OAuth2AuthorizationRequest taken = CorrelatedAuthorizationRequestRepository.taken(request);
-            Object carried = taken == null ? null : taken.getAttributes().get(STEP_UP_ATTRIBUTE);
-            if (carried instanceof StepUp stepUp) {
+            StepUp stepUp = taken == null ? null : StepUp.readFrom(taken.getAttributes());
+            if (stepUp != null) {
                 completeStepUp(request, response, authentication, stepUp);
                 return;
             }
@@ -187,7 +218,7 @@ public final class OidcReauthSupport {
         extra.put("max_age", "0");
         extra.put("prompt", "login");
         return OAuth2AuthorizationRequest.from(base).additionalParameters(extra)
-                .attributes(attributes -> attributes.put(STEP_UP_ATTRIBUTE, stepUp)).build();
+                .attributes(stepUp::writeTo).build();
     }
 
     /** The {@code auth_time} of the OpenID Connect sign-in of the current session, or null when it is not one. */

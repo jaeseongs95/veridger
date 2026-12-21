@@ -115,7 +115,7 @@ class OidcReauthSupportBoundaryTest {
         String line = Objects.requireNonNull(started.getHeader(HttpHeaders.SET_COOKIE));
         MockHttpServletRequest callback = new MockHttpServletRequest("GET", "/login/oauth2/code/corp");
         callback.setParameter("state", Objects.requireNonNull(request.getState()));
-        callback.setCookies(new Cookie(CorrelatedAuthorizationRequestRepository.COOKIE_NAME,
+        callback.setCookies(new Cookie(CorrelatedAuthorizationRequestRepository.cookieName(request.getState()),
                 line.substring(line.indexOf('=') + 1, line.indexOf(';'))));
         // the cross-site callback brings no session cookie: what the session held must ride on the request
         repository.removeAuthorizationRequest(callback, new MockHttpServletResponse());
@@ -144,7 +144,8 @@ class OidcReauthSupportBoundaryTest {
         OAuth2AuthorizationRequest plain = Objects.requireNonNull(
                 resolver.resolve(new MockHttpServletRequest("GET", "/oauth2/authorization/corp"), "corp"));
         assertThat(plain.getAdditionalParameters()).doesNotContainKeys("max_age", "prompt");
-        assertThat(plain.getAttributes()).doesNotContainKey(OidcReauthSupport.STEP_UP_ATTRIBUTE);
+        assertThat(OidcReauthSupport.StepUp.readFrom(plain.getAttributes())).isNull();
+        assertThat(plain.getAttributes().keySet()).noneMatch(name -> name.startsWith(OidcReauthSupport.STEP_UP_ATTRIBUTE));
 
         SecurityContextHolder.getContext().setAuthentication(oidc(NOW.minusSeconds(900)));
         MockHttpSession session = pendingStepUp(ALICE, "/projects/DEMO/ci");
@@ -153,7 +154,8 @@ class OidcReauthSupportBoundaryTest {
         OAuth2AuthorizationRequest stepUp = Objects.requireNonNull(resolver.resolve(start));
 
         assertThat(stepUp.getAdditionalParameters()).containsEntry("max_age", "0").containsEntry("prompt", "login");
-        assertThat(stepUp.getAttributes().get(OidcReauthSupport.STEP_UP_ATTRIBUTE)).isEqualTo(
+        assertThat(stepUp.getAttributes().values()).allMatch(String.class::isInstance);
+        assertThat(OidcReauthSupport.StepUp.readFrom(stepUp.getAttributes())).isEqualTo(
                 new OidcReauthSupport.StepUp(ALICE, "/projects/DEMO/ci", NOW, NOW.minusSeconds(900)));
         assertThat(session.getAttribute(ReauthSession.OIDC_PENDING_ATTR)).isNull();
         assertThat(session.getAttribute(ReauthSession.OIDC_ACTOR_ATTR)).isNull();
@@ -162,8 +164,8 @@ class OidcReauthSupportBoundaryTest {
         // a page to return to that leaves this site becomes the default page
         MockHttpServletRequest hijack = new MockHttpServletRequest("GET", "/oauth2/authorization/corp");
         hijack.setSession(pendingStepUp(ALICE, "//evil.example/hijack"));
-        assertThat(Objects.requireNonNull(resolver.resolve(hijack)).getAttributes().get(OidcReauthSupport.STEP_UP_ATTRIBUTE))
-                .isInstanceOfSatisfying(OidcReauthSupport.StepUp.class, s -> assertThat(s.returnTo()).isEqualTo("/oauth"));
+        assertThat(OidcReauthSupport.StepUp.readFrom(Objects.requireNonNull(resolver.resolve(hijack)).getAttributes()))
+                .isNotNull().extracting(OidcReauthSupport.StepUp::returnTo).isEqualTo("/oauth");
     }
 
     @Test
@@ -241,5 +243,32 @@ class OidcReauthSupportBoundaryTest {
         Authentication plain = mock(Authentication.class);
         when(plain.getPrincipal()).thenReturn("plain-user");
         assertThat(OidcReauthSupport.hasFreshAuthTime(plain, noPrior, NOW)).isFalse();
+    }
+
+    @Test
+    @DisplayName("a step-up travels as text attributes and comes back equal, with and without the auth_time of the prior "
+            + "sign-in; attributes that carry only a part of one, or a time that is not one, are no step-up")
+    void aStepUpComesBackFromItsTextAttributes() {
+        OidcReauthSupport.StepUp withPrior = new OidcReauthSupport.StepUp(ALICE, "/oauth", NOW, NOW.minusSeconds(30));
+        OidcReauthSupport.StepUp noPrior = new OidcReauthSupport.StepUp(ALICE, "/oauth", NOW, null);
+        for (OidcReauthSupport.StepUp stepUp : java.util.List.of(withPrior, noPrior)) {
+            java.util.Map<String, Object> attributes = new java.util.LinkedHashMap<>();
+            stepUp.writeTo(attributes);
+            assertThat(attributes.values()).allMatch(String.class::isInstance);
+            assertThat(OidcReauthSupport.StepUp.readFrom(attributes)).isEqualTo(stepUp);
+        }
+
+        java.util.Map<String, Object> written = new java.util.LinkedHashMap<>();
+        withPrior.writeTo(written);
+        for (String name : java.util.List.copyOf(written.keySet())) {
+            java.util.Map<String, Object> part = new java.util.LinkedHashMap<>(written);
+            part.remove(name);
+            boolean onlyPriorMissing = name.endsWith(".priorAuthTime");
+            assertThat(OidcReauthSupport.StepUp.readFrom(part)).as("without %s", name)
+                    .isEqualTo(onlyPriorMissing ? noPrior : null);
+        }
+        java.util.Map<String, Object> badTime = new java.util.LinkedHashMap<>(written);
+        badTime.put(OidcReauthSupport.STEP_UP_ATTRIBUTE + ".startedAt", "yesterday");
+        assertThat(OidcReauthSupport.StepUp.readFrom(badTime)).isNull();
     }
 }

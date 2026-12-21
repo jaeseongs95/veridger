@@ -14,6 +14,7 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import jakarta.servlet.http.Cookie;
 import java.time.Instant;
 import java.util.Date;
+import java.util.List;
 import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
@@ -104,13 +105,16 @@ class OidcTest {
         MultiValueMap<String, String> query = UriComponentsBuilder.fromUriString(Objects.requireNonNull(location)).build()
                 .getQueryParams();
         assertThat(location).startsWith(PROVIDER.issuer() + "/authorize");
+        String state = decoded(Objects.requireNonNull(query.getFirst("state")));
+        // the name has the __Secure- prefix only where cookies are Secure, which this test application turns off
+        List<String> names = List.of(CorrelatedAuthorizationRequestRepository.cookieName(state, true),
+                CorrelatedAuthorizationRequestRepository.cookieName(state, false));
         String line = started.getResponse().getHeaders(HttpHeaders.SET_COOKIE).stream()
-                .filter(header -> header.startsWith(CorrelatedAuthorizationRequestRepository.COOKIE_NAME + "="))
+                .filter(header -> names.stream().anyMatch(candidate -> header.startsWith(candidate + "=")))
                 .findFirst().orElseThrow();
-        Cookie correlation = new Cookie(CorrelatedAuthorizationRequestRepository.COOKIE_NAME,
-                line.substring(line.indexOf('=') + 1, line.indexOf(';')));
-        return new Authorization(query, decoded(Objects.requireNonNull(query.getFirst("state"))),
-                decoded(Objects.requireNonNull(query.getFirst("nonce"))), correlation);
+        String name = line.substring(0, line.indexOf('='));
+        Cookie correlation = new Cookie(name, line.substring(line.indexOf('=') + 1, line.indexOf(';')));
+        return new Authorization(query, state, decoded(Objects.requireNonNull(query.getFirst("nonce"))), correlation);
     }
 
     private static String decoded(String value) {

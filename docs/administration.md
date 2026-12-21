@@ -136,7 +136,11 @@ the service account of the installation and never as root.
   `ledger.admin.token` into the login page of the application. With `oidc` the owner signs in with OpenID Connect, and the owner is **one e-mail address**
   (`ledger.admin.oidc.owner-email`, verified by the provider at `ledger.admin.oidc.issuer`); another address, or one the provider did not
   verify, is refused. Only one of the three is offered: with `oidc` or `passkey` the token form is absent and a posted token
-  finds no sign-in. The admin token `ledger.admin.token` also stays the bearer of the read-only JSON endpoints. Once signed in, owner
+  finds no sign-in. An OpenID Connect sign-in in progress lives in the browser, not on the server: each start sets an
+  encrypted and authenticated cookie (a key made at random when the admin web starts, a life of 5 minutes, sent only to the
+  callback path) that the callback reads and deletes, so any number of sign-ins may be started at once. A restart ends the
+  sign-ins in progress, which are then started again; where the cookies are `Secure` (the default) its name starts with
+  `__Secure-`. The admin token `ledger.admin.token` also stays the bearer of the read-only JSON endpoints. Once signed in, owner
   changes apply directly under session and CSRF protection without per-action passkey re-approval. The agents' token is refused, so an agent that holds the MCP token cannot grant itself
   anything. Credential checks (passkey, one-time code, token) are slowed down once more than a budget of them arrive within a window
   (`ledger.admin.lockout.*`); nothing is ever locked, because a lock that anybody can trigger with wrong credentials locks the owner out as
