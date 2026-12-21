@@ -56,27 +56,32 @@ public class TestRunRepository {
             + "fail_count, error_count, skip_count, flaky_count, created_by, created_at, published_at, version";
 
     private static final String FLAKY_IN_WINDOW_ALL_SQL =
-            "SELECT case_id, flaky_flag FROM ("
-                    + "SELECT r.case_id, r.flaky_flag, "
-                    + "ROW_NUMBER() OVER (PARTITION BY r.case_id ORDER BY u.publish_seq DESC) AS rn "
-                    + "FROM test_result r JOIN test_run u ON u.id = r.run_id "
-                    + "JOIN test_case_milestone tcm ON tcm.project_id = u.project_id "
-                    + "AND tcm.milestone_id = u.milestone_id AND tcm.case_id = r.case_id "
+            "SELECT tcm.case_id, w.flaky_flag "
+                    + "FROM test_case_milestone tcm "
+                    + "CROSS JOIN LATERAL ("
+                    + "SELECT r.flaky_flag "
+                    + "FROM test_run u "
+                    + "JOIN test_result r ON r.run_id = u.id AND r.case_id = tcm.case_id "
                     + "WHERE u.project_id = :project AND u.milestone_id = :milestone "
-                    + "AND u.state = 'PUBLISHED' AND u.publish_seq > tcm.linked_seq AND r.case_id IN (:ids)"
-                    + ") w WHERE w.rn <= :window";
+                    + "AND u.state = 'PUBLISHED' AND u.publish_seq > tcm.linked_seq "
+                    + "ORDER BY u.publish_seq DESC FETCH FIRST :window ROWS ONLY"
+                    + ") w "
+                    + "WHERE tcm.project_id = :project AND tcm.milestone_id = :milestone "
+                    + "AND tcm.case_id IN (:ids)";
 
     private static final String FLAKY_IN_WINDOW_NO_CI_SQL =
-            "SELECT case_id, flaky_flag FROM ("
-                    + "SELECT r.case_id, r.flaky_flag, "
-                    + "ROW_NUMBER() OVER (PARTITION BY r.case_id ORDER BY u.publish_seq DESC) AS rn "
-                    + "FROM test_result r JOIN test_run u ON u.id = r.run_id "
-                    + "JOIN test_case_milestone tcm ON tcm.project_id = u.project_id "
-                    + "AND tcm.milestone_id = u.milestone_id AND tcm.case_id = r.case_id "
+            "SELECT tcm.case_id, w.flaky_flag "
+                    + "FROM test_case_milestone tcm "
+                    + "CROSS JOIN LATERAL ("
+                    + "SELECT r.flaky_flag "
+                    + "FROM test_run u "
+                    + "JOIN test_result r ON r.run_id = u.id AND r.case_id = tcm.case_id "
                     + "WHERE u.project_id = :project AND u.milestone_id = :milestone "
-                    + "AND u.state = 'PUBLISHED' AND u.publish_seq > tcm.linked_seq AND u.source <> 'CI' "
-                    + "AND r.case_id IN (:ids)"
-                    + ") w WHERE w.rn <= :window";
+                    + "AND u.state = 'PUBLISHED' AND u.source <> 'CI' AND u.publish_seq > tcm.linked_seq "
+                    + "ORDER BY u.publish_seq DESC FETCH FIRST :window ROWS ONLY"
+                    + ") w "
+                    + "WHERE tcm.project_id = :project AND tcm.milestone_id = :milestone "
+                    + "AND tcm.case_id IN (:ids)";
 
     private static final int BATCH = 1000;
 
@@ -561,6 +566,9 @@ public class TestRunRepository {
     /** Variant of {@link #flakyInWindow} excluding CI runs when {@code includeCi} is {@code false}. */
     public Map<String, Integer> flakyInWindow(String project, String milestone, Collection<String> caseIds, int window,
             boolean includeCi) {
+        if (window <= 0) {
+            return Map.of();
+        }
         Map<String, Integer> out = new HashMap<>();
         for (List<String> chunk : InLists.chunks(caseIds)) {
             var query = includeCi ? jdbc.sql(FLAKY_IN_WINDOW_ALL_SQL) : jdbc.sql(FLAKY_IN_WINDOW_NO_CI_SQL);
