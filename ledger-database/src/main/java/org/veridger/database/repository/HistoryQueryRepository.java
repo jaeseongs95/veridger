@@ -28,6 +28,8 @@ import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.ProjectId;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * History lists. The ids come in order from a keyset query ({@code id > ?}, ascending); the rows are read through
@@ -359,8 +361,11 @@ public class HistoryQueryRepository {
             + "AND ref.item_kind = 'adr')))";
 
     /**
-     * The rows of the test cases of the milestone: a case linked to it or a waiver asked for it, a run published for it,
-     * and a change of the test scope of one of its issues or tasks (written with the issue or task as its owner).
+     * The rows of the test cases of the milestone, each by the milestone the row stores and never by the links of today: a
+     * link or unlink of a case (the milestone is its owner), a waiver asked or decided for it (by the waiver), a sync that
+     * changed its plan (the milestone is its owner), a run published for it, and a change of the test scope of one of its
+     * issues or tasks (written with the issue or task as its owner). A change of a case itself (its text, its retirement) is
+     * of the case and of no milestone, so a case linked to two milestones does not bring the rows of one into the other.
      */
     private static final String IN_TEST_MILESTONE = "(h.project_id = :project AND ("
             + "(h.entity = 'TEST_RUN' AND h.entity_id IN (SELECT tu.id FROM test_run tu "
@@ -368,16 +373,19 @@ public class HistoryQueryRepository {
             + "OR (h.entity = 'TEST_CASE' AND ("
             + "h.owner_key = :milestoneId "
             + "OR h.owner_key IN (SELECT tw.id FROM test_case_waiver tw "
-            + "WHERE tw.project_id = :project AND tw.milestone_id = :milestoneId) "
-            + "OR (h.op NOT IN ('LINK', 'UNLINK') "
-            + "AND (h.owner_key IS NULL OR h.owner_key = h.entity_id) "
-            + "AND (h.entity_id IN (SELECT tcm.case_id FROM test_case_milestone tcm "
-            + "WHERE tcm.project_id = :project AND tcm.milestone_id = :milestoneId) "
-            + "OR h.entity_id IN (SELECT tc.prior_id FROM test_case tc JOIN test_case_milestone tcm "
-            + "ON tcm.project_id = tc.project_id AND tcm.case_id = tc.id "
-            + "WHERE tc.project_id = :project AND tcm.milestone_id = :milestoneId AND tc.prior_id IS NOT NULL))))) "
+            + "WHERE tw.project_id = :project AND tw.milestone_id = :milestoneId))) "
+            + "OR (h.entity = 'TEST_PLAN' AND h.owner_key = :milestoneId) "
             + "OR (h.entity = 'TEST_SCOPE' AND h.owner_key IN (SELECT ref.item_id FROM milestone_item ref "
             + "WHERE ref.project_id = :project AND ref.milestone_id = :milestoneId AND ref.item_kind IN ('issue', 'task')))))";
+
+    /**
+     * The rows of the plan revisions that a ledger kept before test cases were linked to milestones: they name their
+     * milestone only in their changes, so the revisions of the milestone are resolved first ({@link #legacyPlanRevisions}).
+     */
+    private static final String IN_LEGACY_PLANS = "(h.project_id = :project AND h.entity = 'TEST_PLAN' "
+            + "AND h.entity_id IN (:legacyPlans))";
+
+    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     /**
      * The history row belongs to an item or criterion of milestone {@code :milestoneId} of project {@code :project}, is a row
@@ -762,8 +770,9 @@ public class HistoryQueryRepository {
         if (ProjectScope.excludesAll(filter.project(), filter.allowedProjects())) {
             return new KeysetPage<>(List.of(), false);
         }
+        MilestoneFilter milestone = milestoneFilter(filter, milestoneId);
         StringBuilder sql = new StringBuilder("SELECT h.id, h.occurred_at ");
-        appendMatching(sql, filter, dates, milestoneId);
+        appendMatching(sql, filter, dates, milestone);
         if (dates.sort() != null) {
             if (after != null) {
                 dates.appendSeek(sql, "h.id", after.at(), false);
@@ -785,13 +794,13 @@ public class HistoryQueryRepository {
                     chunk -> fetchPositions(limitedSql, limit, filter, dates, after, null, chunk),
                     positionOrder(dates), limit), maxRows.value());
         }
-        return KeysetPage.of(fetchPositions(limitedSql, limit, filter, dates, after, milestoneId, null), maxRows.value());
+        return KeysetPage.of(fetchPositions(limitedSql, limit, filter, dates, after, milestone, null), maxRows.value());
     }
 
     private List<Position> fetchPositions(String limitedSql, int limit, Filter filter, DateQuery dates, Position after,
-            String milestoneId, List<String> allowedChunk) {
+            MilestoneFilter milestone, List<String> allowedChunk) {
         JdbcClient.StatementSpec spec = bindMatching(jdbc.sql(limitedSql).param("row_count", limit),
-                filter, dates, milestoneId, allowedChunk);
+                filter, dates, milestone, allowedChunk);
         if (after != null) {
             spec = dates.sort() == null ? spec.param("after", after.id())
                     : dates.bindSeek(spec, after.at(), after.id());
@@ -814,8 +823,9 @@ public class HistoryQueryRepository {
         if (ProjectScope.excludesAll(filter.project(), filter.allowedProjects())) {
             return 0L;
         }
+        MilestoneFilter milestone = milestoneFilter(filter, milestoneId);
         StringBuilder sql = new StringBuilder("SELECT COUNT(*) ");
-        appendMatching(sql, filter, dates, milestoneId);
+        appendMatching(sql, filter, dates, milestone);
         String countSql = sql.toString();
         if (ProjectScope.spansAllowed(filter.project(), filter.allowedProjects())) {
             // across the allowed projects there is no project, and a milestone filter needs one (refused above)
@@ -823,7 +833,56 @@ public class HistoryQueryRepository {
                     Math.max(1, countOccurrences(countSql, ":allowedProjects"))),
                     chunk -> bindMatching(jdbc.sql(countSql), filter, dates, null, chunk).query(Long.class).single());
         }
-        return bindMatching(jdbc.sql(countSql), filter, dates, milestoneId, null).query(Long.class).single();
+        return bindMatching(jdbc.sql(countSql), filter, dates, milestone, null).query(Long.class).single();
+    }
+
+    /** A milestone filter: the milestone, and the plan revisions that named it before cases were linked to milestones. */
+    private record MilestoneFilter(String milestoneId, List<String> legacyPlans) {
+    }
+
+    private MilestoneFilter milestoneFilter(Filter filter, String milestoneId) {
+        return milestoneId == null ? null
+                : new MilestoneFilter(milestoneId, legacyPlanRevisions(filter.project().value(), milestoneId));
+    }
+
+    /**
+     * The ids of the plan revisions of milestone {@code milestoneId} that a ledger published before test cases were linked
+     * to milestones. Such a revision stored its own id as its owner and named its milestone in its changes, by the name the
+     * milestone had then; the names of the milestone are its name now and every name its own rows recorded. A revision whose
+     * milestone cannot be told (a name that no row of the milestone ever held) is of no milestone.
+     */
+    List<String> legacyPlanRevisions(String project, String milestoneId) {
+        Set<String> names = new LinkedHashSet<>(jdbc.sql("SELECT name FROM milestone WHERE project_id = :project "
+                + "AND id = :milestoneId").param("project", project).param("milestoneId", milestoneId)
+                .query(String.class).list());
+        jdbc.sql("SELECT changes FROM history WHERE project_id = :project AND entity = 'MILESTONE' "
+                + "AND entity_id = :milestoneId").param("project", project).param("milestoneId", milestoneId)
+                .query(String.class).list().forEach(changes -> names.addAll(changedValues(changes, "name")));
+        if (names.isEmpty()) {
+            return List.of();
+        }
+        List<String> revisions = new ArrayList<>();
+        jdbc.sql("SELECT entity_id, changes FROM history WHERE project_id = :project AND entity = 'TEST_PLAN' "
+                + "AND op = 'CREATE' AND owner_key = entity_id ORDER BY id").param("project", project)
+                .query(rs -> {
+                    List<String> milestone = changedValues(rs.getString("changes"), "milestone");
+                    if (!milestone.isEmpty() && names.contains(milestone.getLast())) {
+                        revisions.add(rs.getString("entity_id"));
+                    }
+                });
+        return List.copyOf(revisions);
+    }
+
+    /** The values a history row records for {@code field} (its changes map a field to [before, after]), nulls left out. */
+    private static List<String> changedValues(String changes, String field) {
+        JsonNode pair = JSON.readTree(changes).path(field);
+        List<String> values = new ArrayList<>(2);
+        for (JsonNode value : pair) {
+            if (value.isString()) {
+                values.add(value.asString());
+            }
+        }
+        return values;
     }
 
     /** Whether any row in {@code history} still has {@code project_id IS NULL} (pre-V30 or unresolved pre-existing rows). */
@@ -832,7 +891,7 @@ public class HistoryQueryRepository {
                 .query(Integer.class).list().isEmpty();
     }
 
-    private void appendMatching(StringBuilder sql, Filter filter, DateQuery dates, String milestoneId) {
+    private void appendMatching(StringBuilder sql, Filter filter, DateQuery dates, MilestoneFilter milestone) {
         sql.append("FROM history h WHERE h.id > 0");
         if (!filter.ids().isEmpty()) {
             sql.append(" AND h.id IN (:ids)");
@@ -856,8 +915,9 @@ public class HistoryQueryRepository {
                 sql.append(" AND h.entity_id = :entityId");
             }
         }
-        if (milestoneId != null) {
-            sql.append(" AND ").append(IN_MILESTONE);
+        if (milestone != null) {
+            sql.append(" AND ").append(milestone.legacyPlans().isEmpty() ? IN_MILESTONE
+                    : "(" + IN_MILESTONE + " OR " + IN_LEGACY_PLANS + ")");
         } else if (filter.project() != null) {
             if (!hasUnkeyedProjectRows()) {
                 sql.append(" AND h.project_id = :project");
@@ -889,7 +949,7 @@ public class HistoryQueryRepository {
     }
 
     private static JdbcClient.StatementSpec bindMatching(JdbcClient.StatementSpec spec, Filter filter, DateQuery dates,
-            String milestoneId, List<String> allowedChunk) {
+            MilestoneFilter milestone, List<String> allowedChunk) {
         if (!filter.ids().isEmpty()) {
             spec = spec.param("ids", filter.ids());
         }
@@ -910,7 +970,10 @@ public class HistoryQueryRepository {
         } else if (allowedChunk != null) {
             spec = spec.param("allowedProjects", allowedChunk);
         }
-        spec = MilestoneRepository.bindItemFilter(spec, milestoneId);
+        spec = MilestoneRepository.bindItemFilter(spec, milestone == null ? null : milestone.milestoneId());
+        if (milestone != null && !milestone.legacyPlans().isEmpty()) {
+            spec = spec.param("legacyPlans", milestone.legacyPlans());
+        }
         if (filter.op() != null) {
             spec = spec.param("op", filter.op().name());
         }
@@ -1055,7 +1118,8 @@ public class HistoryQueryRepository {
         if (entityIds == null || entityIds.isEmpty()) {
             return List.of();
         }
-        List<ActorId> authors = new ArrayList<>();
+        // each chunk answers its distinct authors; an author of rows in two chunks is one author
+        Set<ActorId> authors = new LinkedHashSet<>();
         for (List<String> chunk : InLists.chunks(entityIds)) {
             authors.addAll(jdbc.sql("SELECT DISTINCT author_id FROM history WHERE entity = :entity AND entity_id IN (:entityIds)")
                     .param("entity", entity.name())

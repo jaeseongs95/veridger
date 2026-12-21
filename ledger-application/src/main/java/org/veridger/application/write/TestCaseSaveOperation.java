@@ -226,6 +226,11 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
                         linkedMilestoneNames.isEmpty() ? null : String.join(", ", linkedMilestoneNames));
         long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, caseId,
                 HistoryOp.CREATE, changes).withOwner(caseId).withProject(project.value()));
+        // each link is a row of its milestone, as a later link is (the milestone is its owner)
+        for (TestMilestones.Milestone m : targets) {
+            ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, caseId, HistoryOp.LINK,
+                    ChangeSet.empty().with("milestone", null, m.name())).withOwner(m.id()).withProject(project.value()));
+        }
         return new TestCaseSaveResult(WriteStatus.COMMITTED, project.value(), caseId, kind, title,
                 TestCaseState.ACTIVE.name(), 0L, linkedMilestoneIds, historyId, ctx.author().value(), ctx.login());
     }

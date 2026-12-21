@@ -212,10 +212,15 @@ class TestAttentionTest {
                 .extracting(HistoryService.HistoryView::entityId).doesNotContain(otherManual);
         List<HistoryService.HistoryView> other = s.bean(HistoryService.class).history(new HistoryQuery(null, null,
                 null, null, null, s.projectId(), null, null, null, null, null, 200, null, OTHER)).items();
+        String otherId = s.ctx().jdbc().sql("SELECT id FROM milestone WHERE project_id = ? AND name = ?")
+                .params(s.projectId(), OTHER).query(String.class).single();
         assertThat(other).filteredOn(r -> r.entity().startsWith("test_"))
-                .extracting(HistoryService.HistoryView::entity).containsOnly("test_case", "test_scope");
+                .extracting(HistoryService.HistoryView::entity).containsOnly("test_case", "test_plan", "test_scope");
+        // the link of the manual case made with it, and the sync of the plan of the milestone (its id is the row's)
         assertThat(other).filteredOn(r -> "test_case".equals(r.entity()))
-                .extracting(HistoryService.HistoryView::entityId).containsOnly(otherManual, s.projectId());
+                .extracting(HistoryService.HistoryView::entityId).containsOnly(otherManual);
+        assertThat(other).filteredOn(r -> "test_plan".equals(r.entity()))
+                .extracting(HistoryService.HistoryView::entityId).containsOnly(otherId);
         assertThat(other).filteredOn(r -> "test_scope".equals(r.entity()))
                 .extracting(HistoryService.HistoryView::entityId).containsOnly(elsewhere);
     }
@@ -249,10 +254,16 @@ class TestAttentionTest {
         console.bulkLinkActiveCases(TestOwners.OWNER, s.projectId(), ms2Id);
         // Sync into M1 writes M1-attributed sync history
         sync(s, MILESTONE, "hist::synced");
+        // a change of the text of a case is of the case and of none of its milestones
+        syncSvc.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), caseA,
+                s.ctx().jdbc().sql("SELECT version FROM test_case WHERE project_id = ? AND id = ?")
+                        .params(s.projectId(), caseA).query(Long.class).single(), null, "Shared case A, renamed", null,
+                null, null, null, null, null, null, null, null, null, null, null, Scenario.REASON));
 
         List<HistoryService.HistoryView> m1Rows = history.history(new HistoryQuery(null, null, null, null, null,
                 s.projectId(), null, null, null, null, null, 200, null, MILESTONE)).items();
-        // M1 includes UNLINK of caseB and sync into M1, and excludes M2-only LINK and M2-only waiver of caseA
+        // M1 includes the link of caseB made with it and its later UNLINK (an unlink keeps the rows before it), the link of
+        // caseA made with it and the sync of its plan, and excludes the M2 link and the M2 waiver of caseA and every edit
         assertThat(m1Rows).anySatisfy(r -> {
             assertThat(r.entity()).isEqualTo("test_case");
             assertThat(r.entityId()).isEqualTo(caseB);
@@ -260,15 +271,26 @@ class TestAttentionTest {
         });
         assertThat(m1Rows).anySatisfy(r -> {
             assertThat(r.entity()).isEqualTo("test_case");
-            assertThat(r.entityId()).isEqualTo(s.projectId());
-            assertThat(r.op()).isEqualTo("EDIT");
-        });
-        assertThat(m1Rows).noneSatisfy(r -> {
-            assertThat(r.entity()).isEqualTo("test_case");
-            assertThat(r.entityId()).isEqualTo(caseA);
+            assertThat(r.entityId()).isEqualTo(caseB);
             assertThat(r.op()).isEqualTo("LINK");
         });
+        assertThat(m1Rows).filteredOn(r -> "test_case".equals(r.entity()) && caseA.equals(r.entityId()))
+                .extracting(HistoryService.HistoryView::op).containsExactly("LINK");
+        assertThat(m1Rows).anySatisfy(r -> {
+            assertThat(r.entity()).isEqualTo("test_plan");
+            assertThat(r.entityId()).isEqualTo(ms1Id);
+            assertThat(r.op()).isEqualTo("EDIT");
+        });
+        assertThat(m1Rows).noneSatisfy(r -> assertThat(r.entityId()).isEqualTo(s.projectId()));
         assertThat(m1Rows).noneSatisfy(r -> assertThat(r.reason()).contains("M2 only waiver"));
+        List<HistoryService.HistoryView> m2Rows = history.history(new HistoryQuery(null, null, null, null, null,
+                s.projectId(), null, null, null, null, null, 200, null, OTHER)).items();
+        assertThat(m2Rows).filteredOn(r -> "test_case".equals(r.entity()) && caseA.equals(r.entityId()))
+                .extracting(HistoryService.HistoryView::op).containsOnly("LINK", "EDIT")
+                .as("the M2 link and the M2 waiver (an EDIT of the case owned by the waiver), and no M1 row")
+                .hasSize(2);
+        assertThat(m2Rows).anySatisfy(r -> assertThat(r.reason()).contains("M2 only waiver"));
+        assertThat(m2Rows).noneSatisfy(r -> assertThat(r.entityId()).isEqualTo(ms1Id));
 
         // Bulk-linked caseB appears in caseB's own entity history (entity_id = caseB)
         List<HistoryService.HistoryView> caseBHistory = history.history(new HistoryQuery(null, null, null, "test_case",
@@ -296,5 +318,39 @@ class TestAttentionTest {
         assertThat(byOld.items()).extracting(HistoryService.HistoryView::id)
                 .containsExactlyElementsOf(byNew.items().stream().map(HistoryService.HistoryView::id).toList());
         assertThat(byOld.matchingCount()).isEqualTo(byOld.items().size());
+    }
+
+    @Test
+    @DisplayName("TCM-APP-17: a plan revision kept from before cases were linked to milestones is of the milestone its creation names, by any name that milestone had, with every row of the revision; a revision naming no name of a milestone is of none")
+    void legacyPlanRevisionsKeepTheirMilestone(Scenario s) {
+        enable(s);
+        s.ensureMilestone(OTHER);
+        String ms1Id = s.ctx().jdbc().sql("SELECT id FROM milestone WHERE project_id = ? AND name = ?")
+                .params(s.projectId(), MILESTONE).query(String.class).single();
+        legacyPlanRow(s, 900_101L, s.code() + "-TP-0001", "CREATE", "{\"milestone\":[null,\"" + MILESTONE + "\"]}");
+        legacyPlanRow(s, 900_102L, s.code() + "-TP-0001", "TRANSITION", "{\"reason\":[null,\"published by the reviewer\"]}");
+        legacyPlanRow(s, 900_103L, s.code() + "-TP-0002", "CREATE", "{\"milestone\":[null,\"" + OTHER + "\"]}");
+        legacyPlanRow(s, 900_104L, s.code() + "-TP-0003", "CREATE", "{\"milestone\":[null,\"9.9.9\"]}");
+        // the milestone is renamed after the revisions: they still name it by the name it had
+        s.bean(org.veridger.application.admin.MilestoneService.class).update(s.projectId(), ms1Id, "15.1.9", null);
+
+        HistoryService history = s.bean(HistoryService.class);
+        assertThat(history.history(new HistoryQuery(null, null, null, null, null, s.projectId(), null, null, null, null,
+                null, 200, null, "15.1.9")).items()).filteredOn(r -> "test_plan".equals(r.entity()))
+                .extracting(HistoryService.HistoryView::id).containsExactly(900_101L, 900_102L);
+        assertThat(history.history(new HistoryQuery(null, null, null, null, null, s.projectId(), null, null, null, null,
+                null, 200, null, OTHER)).items()).filteredOn(r -> "test_plan".equals(r.entity()))
+                .extracting(HistoryService.HistoryView::id).containsExactly(900_103L);
+    }
+
+    /** A history row of a plan revision as a ledger wrote it before cases were linked to milestones (the revision owns it). */
+    private static void legacyPlanRow(Scenario s, long id, String revision, String op, String changes) {
+        s.ctx().jdbc().sql("""
+                INSERT INTO history (id, entity, entity_id, op, changes, reason, author_id, login, actor_assurance,
+                  operation_key, occurred_at, owner_key, project_id, from_state, to_state)
+                VALUES (?, 'TEST_PLAN', ?, ?, ?, 'Pre-v17 plan revision', ?, 'author', 'DECLARED',
+                  ?, CURRENT_TIMESTAMP, ?, ?, ?, ?)
+                """).params(id, revision, op, changes, Scenario.AUTHOR, "pre-v17-" + id, revision, s.projectId(),
+                "TRANSITION".equals(op) ? "HELD" : null, "TRANSITION".equals(op) ? "PUBLISHED" : null).update();
     }
 }

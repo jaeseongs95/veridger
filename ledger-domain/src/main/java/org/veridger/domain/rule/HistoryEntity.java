@@ -22,9 +22,16 @@ public enum HistoryEntity implements Token {
     ADR("adr"),
     ADR_LINK("adr_link"),
     VERIFICATION("verification"),
-    /** A test case of a project: its first sight, its retirement, a rename, and the waivers asked and decided for it. */
+    /**
+     * A test case of a project (the row's id is the case id): its first sight, its retirement, a rename, a link to a milestone
+     * or its removal (the milestone is the owner), and the waivers asked and decided for it (the waiver is the owner).
+     */
     TEST_CASE("test_case"),
-    /** A revision of the plan of test cases of a milestone: its publication, its hold, and the decision of a reviewer. */
+    /**
+     * The plan of test cases of a milestone: a sync that changed it (the milestone is the row's id and owner), or the catalog
+     * of a project changed by a sync without a milestone (the project is the row's id). Before test cases were linked to
+     * milestones, a revision of the plan: its publication, its hold, and the decision of a reviewer.
+     */
     TEST_PLAN("test_plan"),
     /** A run of test cases: its opening, its publication, and its abandonment. */
     TEST_RUN("test_run"),

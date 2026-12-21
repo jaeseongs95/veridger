@@ -738,17 +738,21 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         }
     }
 
-    /** Appends the sync to the history of each target milestone, or of the project without one; the first id. */
+    /**
+     * Appends the sync to the history of the plan of each target milestone (the milestone is the row's id and owner, so the
+     * row stays a row of that milestone whatever links change later), or of the catalog of the project without one; the
+     * first id. A sync changes many cases at once, so its row is of the plan and not of one case.
+     */
     private Long appendSyncHistory(WriteContext ctx, ProjectId project, List<TestMilestones.Milestone> targets,
             ChangeSet changes) {
         if (targets.isEmpty()) {
-            return ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, project.value(),
+            return ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_PLAN, project.value(),
                     HistoryOp.EDIT, changes).withOwner(project.value()).withProject(project.value()));
         }
         Long historyId = null;
         for (TestMilestones.Milestone target : targets) {
-            long hid = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_CASE,
-                    project.value(), HistoryOp.EDIT, changes).withOwner(target.id())
+            long hid = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_PLAN,
+                    target.id(), HistoryOp.EDIT, changes).withOwner(target.id())
                     .withProject(project.value()));
             if (historyId == null) {
                 historyId = hid;
