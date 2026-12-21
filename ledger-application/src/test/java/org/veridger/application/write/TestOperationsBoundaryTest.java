@@ -191,6 +191,14 @@ class TestOperationsBoundaryTest {
             assertThatThrownBy(() -> op.prepare(new TestResultsCommand("op", "P1", "M1", null, null, null, List.of(bad), "r")))
                     .isInstanceOf(ValidationException.class);
         }
+        // a result names its case by case_id or by test_ref, never both and never neither: the rule of a file of results
+        for (ResultInput twoWays : List.of(new ResultInput("ACME-TC-UNIT-0001", "pkg.A.t1()", "PASS", false, 1, 1L, null),
+                new ResultInput(null, "  ", "PASS", false, 1, 1L, null))) {
+            assertThatThrownBy(() -> op.prepare(new TestResultsCommand("op", "P1", "M1", null, null, null,
+                    List.of(twoWays), "r"))).isInstanceOfSatisfying(ValidationException.class,
+                            e -> assertThat(e.issues().getFirst().reason())
+                                    .isEqualTo(ValidationReason.MUST_BE_EXACTLY_ONE_OF));
+        }
 
         // Valid prepare with caseId + blank caseId fallback to testRef + flaky null attempts -> defaults to 2.
         Project proj = project();

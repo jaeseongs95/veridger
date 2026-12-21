@@ -123,7 +123,8 @@ class TestCaseCoreTest {
         assertThat(again.updatedCases()).isZero();
         assertThat(again.linked()).isZero();
         assertThat(again.unlinked()).isZero();
-        assertThat(again.disabled()).isEqualTo(1);
+        // c::three was disabled by the first sync already: this sync disables no link
+        assertThat(again.disabled()).isZero();
         assertThat(s.count("SELECT COUNT(*) FROM test_case WHERE project_id = ?", s.projectId())).isEqualTo(3);
         assertThat(s.count("SELECT COUNT(*) FROM test_case_milestone WHERE project_id = ?", s.projectId()))
                 .isEqualTo(3);
@@ -145,6 +146,12 @@ class TestCaseCoreTest {
 
         // Once case1 and case20 are met, disabling case1, unlinking case20, and renaming old::name -> new::name succeed
         run(s, null, pass("suite::case1"), pass("suite::case20"));
+        // the message of an inline result carries no ledger id, as the message of a file of results does not
+        run(s, "rk-message", new ResultInput(null, "suite::case3", "FAIL", null, null, null,
+                "broke while " + s.code() + "-I-0001 was open"));
+        assertThat(s.ctx().jdbc().sql("SELECT r.message FROM test_result r JOIN test_run u ON u.id = r.run_id "
+                + "WHERE u.project_id = ? AND u.run_key = ?").params(s.projectId(), "rk-message").query(String.class)
+                .single()).isEqualTo("broke while [id] was open");
         List<CaseInput> next = new ArrayList<>(keys(19));
         next.add(tc("new::name"));
         next.add(tc("suite::extra"));

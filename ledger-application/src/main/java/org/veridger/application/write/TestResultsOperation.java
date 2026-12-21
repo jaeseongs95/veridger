@@ -446,7 +446,14 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
             }
             String caseId = null;
             TestCaseKey ref = null;
-            if (r.caseId() != null && !r.caseId().isBlank()) {
+            boolean hasCaseId = r.caseId() != null && !r.caseId().isBlank();
+            boolean hasRef = r.testRef() != null && !r.testRef().isBlank();
+            // a result names its case one way, as a line of a file of results must (TestNdjsonReader)
+            if (hasCaseId == hasRef) {
+                throw ValidationException.invalid(path + (hasCaseId ? ".case_id" : ".test_ref"),
+                        ValidationReason.MUST_BE_EXACTLY_ONE_OF, "case_id", "test_ref");
+            }
+            if (hasCaseId) {
                 caseId = TestCaseId.of(r.caseId().strip()).value();
             } else {
                 ref = TestCaseKey.of(r.testRef(), path + ".test_ref");
@@ -466,7 +473,9 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
                 throw ValidationException.invalid(path + ".duration_ms", ValidationReason.OUT_OF_RANGE, "0",
                         Long.toString(Long.MAX_VALUE));
             }
-            String message = TestSyncOperation.limited(path + ".message", r.message(), MAX_MESSAGE);
+            // a message is free text of the test run: like the message of a file of results it carries no ledger id
+            String message = TestCaseKey.withoutLedgerIds(TestSyncOperation.limited(path + ".message", r.message(),
+                    MAX_MESSAGE));
             out.add(new Reported(caseId, ref, outcome, flaky, attempts, duration, message));
         }
         return List.copyOf(out);
