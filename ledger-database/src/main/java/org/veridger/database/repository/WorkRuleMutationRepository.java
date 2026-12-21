@@ -76,9 +76,10 @@ public class WorkRuleMutationRepository {
     public void insertSet(String setCode, WorkRuleSetKind kind, String projectId, String name, boolean allProjects) {
         jdbc.sql("INSERT INTO work_rule_set (set_code, kind, project_id, name, all_projects, next_rule_no, "
                 + "next_proposal_no, draft_rev, state, version) "
-                + "VALUES (:code, :kind, :project, :name, :all, 0, 0, 0, 'ACTIVE', 0)")
+                + "VALUES (:code, :kind, :project, :name, :all, 0, 0, 0, :state, 0)")
                 .param("code", setCode)
                 .param("kind", kind.name())
+                .param("state", WorkRuleSetState.ACTIVE.token())
                 .param("project", projectId)
                 .param("name", name)
                 .param("all", allProjects ? 1 : 0)
@@ -310,8 +311,9 @@ public class WorkRuleMutationRepository {
                 + "base_ver_no, level, role, kind_code, adr_ref, source_quote, overrides_rule_id, title, body, phases, "
                 + "reason, state, proposed_by, proposed_at, version) "
                 + "VALUES (:id, :project, :set, :action, :target, :baseVer, :level, :role, :kind, :adr, :quote, "
-                + ":overrides, :title, :body, :phases, :reason, 'PENDING', :by, :at, 0)")
+                + ":overrides, :title, :body, :phases, :reason, :state, :by, :at, 0)")
                 .param("id", proposalId)
+                .param("state", WorkRuleProposalState.PENDING.token())
                 .param("project", projectId)
                 .param("set", setCode)
                 .param("action", action.name())
@@ -336,8 +338,9 @@ public class WorkRuleMutationRepository {
             Instant decidedAt, String decisionReason, long expectedVersion) {
         return jdbc.sql("UPDATE work_rule_proposal SET state = :state, decided_by = :by, decided_at = :at, "
                 + "decision_reason = :reason, version = version + 1 "
-                + "WHERE proposal_id = :id AND state = 'PENDING' AND version = :expected")
+                + "WHERE proposal_id = :id AND state = :pending AND version = :expected")
                 .param("state", newState.name())
+                .param("pending", WorkRuleProposalState.PENDING.token())
                 .param("by", decidedBy)
                 .param("at", UtcTime.toDb(decidedAt))
                 .param("reason", decisionReason)

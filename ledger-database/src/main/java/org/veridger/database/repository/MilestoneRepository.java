@@ -22,8 +22,9 @@ import org.veridger.domain.rule.MilestoneStatus;
 @Repository
 public class MilestoneRepository {
 
+    /** The status is a parameter of {@link StateParameters}: a statement that holds the fragment binds them. */
     public static final String CRITERION_ARCHIVED = "EXISTS (SELECT 1 FROM milestone m "
-            + "WHERE m.id = c.milestone_id AND m.status = 'ARCHIVED')";
+            + "WHERE m.id = c.milestone_id AND m.status = " + StateParameters.of(MilestoneStatus.ARCHIVED) + ")";
     public static final String CRITERION_NOT_ARCHIVED = "NOT " + CRITERION_ARCHIVED;
 
     /**
@@ -81,7 +82,7 @@ public class MilestoneRepository {
     private static final String LIST_ALL_SQL = "SELECT project_id, id, name, description, status, sort_order FROM milestone "
             + "WHERE project_id IN (:projects) ORDER BY project_id, sort_order";
     private static final String LIST_ACTIVE_SQL = "SELECT project_id, id, name, description, status, sort_order FROM milestone "
-            + "WHERE project_id IN (:projects) AND status = 'ACTIVE' ORDER BY project_id, sort_order";
+            + "WHERE project_id IN (:projects) AND status = :active ORDER BY project_id, sort_order";
     private static final String STORED_COLUMNS = "id, name, description, status, sort_order";
 
     private static final String READINESS_PREFIX = """
@@ -141,7 +142,7 @@ public class MilestoneRepository {
             WHERE m.project_id IN (:projects)""";
     private static final String READINESS_ALL_SQL = READINESS_PREFIX + " ORDER BY m.project_id, m.sort_order";
     private static final String READINESS_ACTIVE_SQL = READINESS_PREFIX
-            + " AND m.status = 'ACTIVE' ORDER BY m.project_id, m.sort_order";
+            + " AND m.status = :active ORDER BY m.project_id, m.sort_order";
 
     /** The milestones of {@code projects}, each project's in its sort order (the earliest first). */
     public List<Entry> list(Collection<String> projects, boolean includeInactive) {
@@ -151,7 +152,7 @@ public class MilestoneRepository {
         String query = includeInactive ? LIST_ALL_SQL : LIST_ACTIVE_SQL;
         List<Entry> out = new ArrayList<>();
         for (List<String> chunk : InLists.chunks(projects)) {
-            out.addAll(jdbc.sql(query).param("projects", chunk)
+            out.addAll(jdbc.sql(query).param("projects", chunk).param("active", MilestoneStatus.ACTIVE.token())
                     .query((rs, row) -> new Entry(rs.getString(1), rs.getString(2), rs.getString(3),
                             rs.getString(4), MilestoneStatus.valueOf(rs.getString(5)), rs.getLong(6)))
                     .list());
@@ -175,7 +176,7 @@ public class MilestoneRepository {
         Map<String, List<Readiness>> out = new LinkedHashMap<>();
         // READINESS_PREFIX binds :projects five times, so chunk size accounts for all five occurrences.
         for (List<String> chunk : InLists.chunks(projects, 5)) {
-            jdbc.sql(query).param("projects", chunk)
+            jdbc.sql(query).param("projects", chunk).param("active", MilestoneStatus.ACTIVE.token())
                     .query((rs, row) -> Map.entry(rs.getString("project_id"), new Readiness(
                             rs.getString("id"), rs.getString("name"), rs.getString("description"),
                             MilestoneStatus.valueOf(rs.getString("status")),
@@ -295,11 +296,11 @@ public class MilestoneRepository {
     public long insert(String project, String id, String name, String description) {
         jdbc.sql("""
                 INSERT INTO milestone (project_id, id, name, description, status, sort_order)
-                SELECT :project, :id, :name, :description, 'ACTIVE', COALESCE(MAX(CASE WHEN m.sort_order > 0
+                SELECT :project, :id, :name, :description, :active, COALESCE(MAX(CASE WHEN m.sort_order > 0
                   THEN m.sort_order END), 0) + 1
                 FROM milestone m WHERE m.project_id = :project
                 """).param("project", project).param("id", id).param("name", name)
-                .param("description", description).update();
+                .param("description", description).param("active", MilestoneStatus.ACTIVE.token()).update();
         return jdbc.sql("SELECT sort_order FROM milestone WHERE project_id = :project AND id = :id")
                 .param("project", project).param("id", id).query(Long.class).single();
     }

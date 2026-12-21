@@ -2,6 +2,7 @@
 
 package org.veridger.database.repository;
 
+import java.sql.Types;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -28,7 +29,6 @@ import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.ProjectId;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -380,10 +380,187 @@ public class HistoryQueryRepository {
 
     /**
      * The rows of the plan revisions that a ledger kept before test cases were linked to milestones: they name their
-     * milestone only in their changes, so the revisions of the milestone are resolved first ({@link #legacyPlanRevisions}).
+     * milestone only in their changes, so the revisions of the milestone are resolved first ({@link #earlierPlanRevisions}).
      */
-    private static final String IN_LEGACY_PLANS = "(h.project_id = :project AND h.entity = 'TEST_PLAN' "
-            + "AND h.entity_id IN (:legacyPlans))";
+    private static final String IN_EARLIER_PLANS = "(h.project_id = :project AND h.entity = 'TEST_PLAN' "
+            + "AND h.entity_id IN (:earlierPlans))";
+
+    private static final String COUNT_PREFIX = "SELECT COUNT(*) FROM history h WHERE h.id > 0";
+    private static final String COUNT_IDS = " AND h.id IN (:ids)";
+    private static final String COUNT_SCALARS =
+            " AND (CAST(:idFrom AS BIGINT) IS NULL OR h.id >= :idFrom)"
+                    + " AND (CAST(:idTo AS BIGINT) IS NULL OR h.id <= :idTo)"
+                    + " AND (CAST(:entity AS VARCHAR) IS NULL OR h.entity = :entity)"
+                    + " AND (CAST(:entityId AS VARCHAR) IS NULL OR h.entity_id = :entityId"
+                    + " OR (:expandTestCase = 'Y' AND h.entity = 'TEST_CASE' AND ("
+                    + "h.entity_id IN (SELECT tc.prior_id FROM test_case tc WHERE tc.id = :entityId AND tc.prior_id IS NOT NULL)"
+                    + " OR h.entity_id IN (SELECT tc.id FROM test_case tc WHERE tc.prior_id = :entityId))))"
+                    + " AND (CAST(:op AS VARCHAR) IS NULL OR h.op = :op)"
+                    + " AND (CAST(:author AS VARCHAR) IS NULL OR h.author_id = :author)"
+                    + " AND (CAST(:atFrom AS TIMESTAMP) IS NULL OR h.occurred_at >= :atFrom)"
+                    + " AND (CAST(:atTo AS TIMESTAMP) IS NULL OR h.occurred_at <= :atTo)"
+                    + " AND (CAST(:dateFrom AS TIMESTAMP) IS NULL OR h.occurred_at >= :dateFrom)"
+                    + " AND (CAST(:dateUntil AS TIMESTAMP) IS NULL OR h.occurred_at < :dateUntil)";
+
+    private enum CountScope {
+        ALL("", ""),
+        MILESTONE(" AND " + IN_MILESTONE, " AND " + IN_MILESTONE),
+        MILESTONE_PLANS(" AND (" + IN_MILESTONE + " OR " + IN_EARLIER_PLANS + ")",
+                " AND (" + IN_MILESTONE + " OR " + IN_EARLIER_PLANS + ")"),
+        PROJECT_KEYED(" AND h.project_id = :project", " AND h.project_id = :project"),
+        ALLOWED_KEYED(" AND h.project_id IN (:allowedProjects)", " AND h.project_id IN (:allowedProjects)"),
+        PROJECT_UNKEYED_ANY(" AND (h.project_id = :project OR (h.project_id IS NULL AND " + IN_PROJECT + "))",
+                " AND (h.project_id = :project OR (h.project_id IS NULL AND " + IN_PROJECT + "))"),
+        PROJECT_UNKEYED_ISSUE(" AND (h.project_id = :project OR (h.project_id IS NULL AND " + ISSUE_DIRECT + "))",
+                " AND (h.project_id = :project OR (h.project_id IS NULL AND " + ISSUE_DIRECT + "))"),
+        PROJECT_UNKEYED_SPEC(" AND (h.project_id = :project OR (h.project_id IS NULL AND " + SPEC_DIRECT + "))",
+                " AND (h.project_id = :project OR (h.project_id IS NULL AND " + SPEC_DIRECT + "))"),
+        PROJECT_UNKEYED_TASK(" AND (h.project_id = :project OR (h.project_id IS NULL AND " + TASK_DIRECT + "))",
+                " AND (h.project_id = :project OR (h.project_id IS NULL AND " + TASK_DIRECT + "))"),
+        PROJECT_UNKEYED_CRITERION(" AND (h.project_id = :project OR (h.project_id IS NULL AND " + CRITERION_DIRECT + "))",
+                " AND (h.project_id = :project OR (h.project_id IS NULL AND " + CRITERION_DIRECT + "))"),
+        PROJECT_UNKEYED_ISSUE_CHILD(" AND (h.project_id = :project OR (h.project_id IS NULL AND " + ISSUE_CHILD + "))",
+                " AND (h.project_id = :project OR (h.project_id IS NULL AND " + ISSUE_CHILD + "))"),
+        PROJECT_UNKEYED_SPEC_CHILD(" AND (h.project_id = :project OR (h.project_id IS NULL AND " + SPEC_CHILD + "))",
+                " AND (h.project_id = :project OR (h.project_id IS NULL AND " + SPEC_CHILD + "))"),
+        PROJECT_UNKEYED_DELIVERABLE(
+                " AND (h.project_id = :project OR (h.project_id IS NULL AND " + DELIVERABLE_IN_PROJECT + "))",
+                " AND (h.project_id = :project OR (h.project_id IS NULL AND " + DELIVERABLE_IN_PROJECT + "))"),
+        PROJECT_UNKEYED_CRITERION_CHILD(
+                " AND (h.project_id = :project OR (h.project_id IS NULL AND " + CRITERION_CHILD + "))",
+                " AND (h.project_id = :project OR (h.project_id IS NULL AND " + CRITERION_CHILD + "))"),
+        PROJECT_UNKEYED_MILESTONE(" AND (h.project_id = :project OR (h.project_id IS NULL AND " + MILESTONE_DIRECT + "))",
+                " AND (h.project_id = :project OR (h.project_id IS NULL AND " + MILESTONE_DIRECT + "))"),
+        PROJECT_UNKEYED_ADR(" AND (h.project_id = :project OR (h.project_id IS NULL AND " + ADR_DIRECT + "))",
+                " AND (h.project_id = :project OR (h.project_id IS NULL AND " + ADR_DIRECT + "))"),
+        PROJECT_UNKEYED_ADR_CHILD(" AND (h.project_id = :project OR (h.project_id IS NULL AND " + ADR_CHILD + "))",
+                " AND (h.project_id = :project OR (h.project_id IS NULL AND " + ADR_CHILD + "))"),
+        PROJECT_UNKEYED_VERIFICATION(
+                " AND (h.project_id = :project OR (h.project_id IS NULL AND " + VERIFICATION_DIRECT + "))",
+                " AND (h.project_id = :project OR (h.project_id IS NULL AND " + VERIFICATION_DIRECT + "))"),
+        PROJECT_UNKEYED_TEST(" AND (h.project_id = :project OR (h.project_id IS NULL AND " + TEST_IN_PROJECT + "))",
+                " AND (h.project_id = :project OR (h.project_id IS NULL AND " + TEST_IN_PROJECT + "))"),
+        ALLOWED_UNKEYED_ANY(
+                " AND (h.project_id IN (:allowedProjects) OR (h.project_id IS NULL AND "
+                        + IN_PROJECT.replace("= :project", "IN (:allowedProjects)") + "))",
+                " AND (h.project_id IN (:allowedProjects) OR (h.project_id IS NULL AND "
+                        + IN_PROJECT.replace("= :project", "IN (:allowedProjects)") + "))"),
+        ALLOWED_UNKEYED_ISSUE(
+                " AND (h.project_id IN (:allowedProjects) OR (h.project_id IS NULL AND "
+                        + ISSUE_DIRECT.replace("= :project", "IN (:allowedProjects)") + "))",
+                " AND (h.project_id IN (:allowedProjects) OR (h.project_id IS NULL AND "
+                        + ISSUE_DIRECT.replace("= :project", "IN (:allowedProjects)") + "))"),
+        ALLOWED_UNKEYED_SPEC(
+                " AND (h.project_id IN (:allowedProjects) OR (h.project_id IS NULL AND "
+                        + SPEC_DIRECT.replace("= :project", "IN (:allowedProjects)") + "))",
+                " AND (h.project_id IN (:allowedProjects) OR (h.project_id IS NULL AND "
+                        + SPEC_DIRECT.replace("= :project", "IN (:allowedProjects)") + "))"),
+        ALLOWED_UNKEYED_TASK(
+                " AND (h.project_id IN (:allowedProjects) OR (h.project_id IS NULL AND "
+                        + TASK_DIRECT.replace("= :project", "IN (:allowedProjects)") + "))",
+                " AND (h.project_id IN (:allowedProjects) OR (h.project_id IS NULL AND "
+                        + TASK_DIRECT.replace("= :project", "IN (:allowedProjects)") + "))"),
+        ALLOWED_UNKEYED_CRITERION(
+                " AND (h.project_id IN (:allowedProjects) OR (h.project_id IS NULL AND "
+                        + CRITERION_DIRECT.replace("= :project", "IN (:allowedProjects)") + "))",
+                " AND (h.project_id IN (:allowedProjects) OR (h.project_id IS NULL AND "
+                        + CRITERION_DIRECT.replace("= :project", "IN (:allowedProjects)") + "))"),
+        ALLOWED_UNKEYED_ISSUE_CHILD(
+                " AND (h.project_id IN (:allowedProjects) OR (h.project_id IS NULL AND "
+                        + ISSUE_CHILD.replace("= :project", "IN (:allowedProjects)") + "))",
+                " AND (h.project_id IN (:allowedProjects) OR (h.project_id IS NULL AND "
+                        + ISSUE_CHILD.replace("= :project", "IN (:allowedProjects)") + "))"),
+        ALLOWED_UNKEYED_SPEC_CHILD(
+                " AND (h.project_id IN (:allowedProjects) OR (h.project_id IS NULL AND "
+                        + SPEC_CHILD.replace("= :project", "IN (:allowedProjects)") + "))",
+                " AND (h.project_id IN (:allowedProjects) OR (h.project_id IS NULL AND "
+                        + SPEC_CHILD.replace("= :project", "IN (:allowedProjects)") + "))"),
+        ALLOWED_UNKEYED_DELIVERABLE(
+                " AND (h.project_id IN (:allowedProjects) OR (h.project_id IS NULL AND "
+                        + DELIVERABLE_IN_PROJECT.replace("= :project", "IN (:allowedProjects)") + "))",
+                " AND (h.project_id IN (:allowedProjects) OR (h.project_id IS NULL AND "
+                        + DELIVERABLE_IN_PROJECT.replace("= :project", "IN (:allowedProjects)") + "))"),
+        ALLOWED_UNKEYED_CRITERION_CHILD(
+                " AND (h.project_id IN (:allowedProjects) OR (h.project_id IS NULL AND "
+                        + CRITERION_CHILD.replace("= :project", "IN (:allowedProjects)") + "))",
+                " AND (h.project_id IN (:allowedProjects) OR (h.project_id IS NULL AND "
+                        + CRITERION_CHILD.replace("= :project", "IN (:allowedProjects)") + "))"),
+        ALLOWED_UNKEYED_MILESTONE(
+                " AND (h.project_id IN (:allowedProjects) OR (h.project_id IS NULL AND "
+                        + MILESTONE_DIRECT.replace("= :project", "IN (:allowedProjects)") + "))",
+                " AND (h.project_id IN (:allowedProjects) OR (h.project_id IS NULL AND "
+                        + MILESTONE_DIRECT.replace("= :project", "IN (:allowedProjects)") + "))"),
+        ALLOWED_UNKEYED_ADR(
+                " AND (h.project_id IN (:allowedProjects) OR (h.project_id IS NULL AND "
+                        + ADR_DIRECT.replace("= :project", "IN (:allowedProjects)") + "))",
+                " AND (h.project_id IN (:allowedProjects) OR (h.project_id IS NULL AND "
+                        + ADR_DIRECT.replace("= :project", "IN (:allowedProjects)") + "))"),
+        ALLOWED_UNKEYED_ADR_CHILD(
+                " AND (h.project_id IN (:allowedProjects) OR (h.project_id IS NULL AND "
+                        + ADR_CHILD.replace("= :project", "IN (:allowedProjects)") + "))",
+                " AND (h.project_id IN (:allowedProjects) OR (h.project_id IS NULL AND "
+                        + ADR_CHILD.replace("= :project", "IN (:allowedProjects)") + "))"),
+        ALLOWED_UNKEYED_VERIFICATION(
+                " AND (h.project_id IN (:allowedProjects) OR (h.project_id IS NULL AND "
+                        + VERIFICATION_DIRECT.replace("= :project", "IN (:allowedProjects)") + "))",
+                " AND (h.project_id IN (:allowedProjects) OR (h.project_id IS NULL AND "
+                        + VERIFICATION_DIRECT.replace("= :project", "IN (:allowedProjects)") + "))"),
+        ALLOWED_UNKEYED_TEST(
+                " AND (h.project_id IN (:allowedProjects) OR (h.project_id IS NULL AND "
+                        + TEST_IN_PROJECT.replace("= :project", "IN (:allowedProjects)") + "))",
+                " AND (h.project_id IN (:allowedProjects) OR (h.project_id IS NULL AND "
+                        + TEST_IN_PROJECT.replace("= :project", "IN (:allowedProjects)") + "))");
+
+        final String sql;
+        final String sqlWithIds;
+
+        CountScope(String clause, String clauseForIds) {
+            this.sql = COUNT_PREFIX + clause + COUNT_SCALARS;
+            this.sqlWithIds = COUNT_PREFIX + COUNT_IDS + clauseForIds + COUNT_SCALARS;
+        }
+
+        static CountScope projectUnkeyed(HistoryEntity entity) {
+            if (entity == null) {
+                return PROJECT_UNKEYED_ANY;
+            }
+            return switch (entity) {
+                case ISSUE -> PROJECT_UNKEYED_ISSUE;
+                case SPEC -> PROJECT_UNKEYED_SPEC;
+                case TASK -> PROJECT_UNKEYED_TASK;
+                case CRITERION -> PROJECT_UNKEYED_CRITERION;
+                case ISSUE_CASE, ISSUE_TASK, ISSUE_RELATION, ISSUE_SPEC, ISSUE_RULE_LINK -> PROJECT_UNKEYED_ISSUE_CHILD;
+                case SPEC_TASK -> PROJECT_UNKEYED_SPEC_CHILD;
+                case DELIVERABLE -> PROJECT_UNKEYED_DELIVERABLE;
+                case CRITERION_LINK -> PROJECT_UNKEYED_CRITERION_CHILD;
+                case MILESTONE -> PROJECT_UNKEYED_MILESTONE;
+                case ADR -> PROJECT_UNKEYED_ADR;
+                case ADR_LINK -> PROJECT_UNKEYED_ADR_CHILD;
+                case VERIFICATION -> PROJECT_UNKEYED_VERIFICATION;
+                case TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, RULE, RULE_PROPOSAL, RULE_ACK -> PROJECT_UNKEYED_TEST;
+            };
+        }
+
+        static CountScope allowedUnkeyed(HistoryEntity entity) {
+            if (entity == null) {
+                return ALLOWED_UNKEYED_ANY;
+            }
+            return switch (entity) {
+                case ISSUE -> ALLOWED_UNKEYED_ISSUE;
+                case SPEC -> ALLOWED_UNKEYED_SPEC;
+                case TASK -> ALLOWED_UNKEYED_TASK;
+                case CRITERION -> ALLOWED_UNKEYED_CRITERION;
+                case ISSUE_CASE, ISSUE_TASK, ISSUE_RELATION, ISSUE_SPEC, ISSUE_RULE_LINK -> ALLOWED_UNKEYED_ISSUE_CHILD;
+                case SPEC_TASK -> ALLOWED_UNKEYED_SPEC_CHILD;
+                case DELIVERABLE -> ALLOWED_UNKEYED_DELIVERABLE;
+                case CRITERION_LINK -> ALLOWED_UNKEYED_CRITERION_CHILD;
+                case MILESTONE -> ALLOWED_UNKEYED_MILESTONE;
+                case ADR -> ALLOWED_UNKEYED_ADR;
+                case ADR_LINK -> ALLOWED_UNKEYED_ADR_CHILD;
+                case VERIFICATION -> ALLOWED_UNKEYED_VERIFICATION;
+                case TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE, RULE, RULE_PROPOSAL, RULE_ACK -> ALLOWED_UNKEYED_TEST;
+            };
+        }
+    }
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
@@ -824,25 +1001,70 @@ public class HistoryQueryRepository {
             return 0L;
         }
         MilestoneFilter milestone = milestoneFilter(filter, milestoneId);
-        StringBuilder sql = new StringBuilder("SELECT COUNT(*) ");
-        appendMatching(sql, filter, dates, milestone);
-        String countSql = sql.toString();
+        CountScope scope = countScope(filter, milestone);
+        String countSql = filter.ids().isEmpty() ? scope.sql : scope.sqlWithIds;
         if (ProjectScope.spansAllowed(filter.project(), filter.allowedProjects())) {
             // across the allowed projects there is no project, and a milestone filter needs one (refused above)
             return InLists.sum(ProjectScope.chunks(filter.allowedProjects(), ProjectId::value,
                     Math.max(1, countOccurrences(countSql, ":allowedProjects"))),
-                    chunk -> bindMatching(jdbc.sql(countSql), filter, dates, null, chunk).query(Long.class).single());
+                    chunk -> bindCount(jdbc.sql(countSql), filter, dates, null, chunk).query(Long.class).single());
         }
-        return bindMatching(jdbc.sql(countSql), filter, dates, milestone, null).query(Long.class).single();
+        return bindCount(jdbc.sql(countSql), filter, dates, milestone, null).query(Long.class).single();
+    }
+
+    private CountScope countScope(Filter filter, MilestoneFilter milestone) {
+        if (milestone != null) {
+            return milestone.earlierPlans().isEmpty() ? CountScope.MILESTONE : CountScope.MILESTONE_PLANS;
+        }
+        if (filter.project() != null) {
+            return hasUnkeyedProjectRows() ? CountScope.projectUnkeyed(filter.entity()) : CountScope.PROJECT_KEYED;
+        }
+        if (filter.allowedProjects() != null) {
+            return hasUnkeyedProjectRows() ? CountScope.allowedUnkeyed(filter.entity()) : CountScope.ALLOWED_KEYED;
+        }
+        return CountScope.ALL;
+    }
+
+    private static JdbcClient.StatementSpec bindCount(JdbcClient.StatementSpec spec, Filter filter, DateQuery dates,
+            MilestoneFilter milestone, List<String> allowedChunk) {
+        if ((dates.from() != null || dates.until() != null) && dates.field() != DateQuery.Column.OCCURRED) {
+            throw new IllegalArgumentException("unsupported history date column: " + dates.field());
+        }
+        String expandTestCase = filter.entity() == null || filter.entity() == HistoryEntity.TEST_CASE ? "Y" : "N";
+        spec = spec
+                .param("idFrom", filter.idFrom(), Types.BIGINT)
+                .param("idTo", filter.idTo(), Types.BIGINT)
+                .param("entity", filter.entity() == null ? null : filter.entity().name(), Types.VARCHAR)
+                .param("entityId", filter.entityId(), Types.VARCHAR)
+                .param("expandTestCase", expandTestCase, Types.VARCHAR)
+                .param("op", filter.op() == null ? null : filter.op().name(), Types.VARCHAR)
+                .param("author", filter.author(), Types.VARCHAR)
+                .param("atFrom", UtcTime.toDb(filter.atFrom()), Types.TIMESTAMP)
+                .param("atTo", UtcTime.toDb(filter.atTo()), Types.TIMESTAMP)
+                .param("dateFrom", UtcTime.toDb(dates.from()), Types.TIMESTAMP)
+                .param("dateUntil", UtcTime.toDb(dates.until()), Types.TIMESTAMP);
+        if (!filter.ids().isEmpty()) {
+            spec = spec.param("ids", filter.ids());
+        }
+        if (filter.project() != null) {
+            spec = spec.param("project", filter.project().value());
+        } else if (allowedChunk != null) {
+            spec = spec.param("allowedProjects", allowedChunk);
+        }
+        spec = MilestoneRepository.bindItemFilter(spec, milestone == null ? null : milestone.milestoneId());
+        if (milestone != null && !milestone.earlierPlans().isEmpty()) {
+            spec = spec.param("earlierPlans", milestone.earlierPlans());
+        }
+        return spec;
     }
 
     /** A milestone filter: the milestone, and the plan revisions that named it before cases were linked to milestones. */
-    private record MilestoneFilter(String milestoneId, List<String> legacyPlans) {
+    private record MilestoneFilter(String milestoneId, List<String> earlierPlans) {
     }
 
     private MilestoneFilter milestoneFilter(Filter filter, String milestoneId) {
         return milestoneId == null ? null
-                : new MilestoneFilter(milestoneId, legacyPlanRevisions(filter.project().value(), milestoneId));
+                : new MilestoneFilter(milestoneId, earlierPlanRevisions(filter.project().value(), milestoneId));
     }
 
     /**
@@ -851,7 +1073,7 @@ public class HistoryQueryRepository {
      * milestone had then; the names of the milestone are its name now and every name its own rows recorded. A revision whose
      * milestone cannot be told (a name that no row of the milestone ever held) is of no milestone.
      */
-    List<String> legacyPlanRevisions(String project, String milestoneId) {
+    List<String> earlierPlanRevisions(String project, String milestoneId) {
         Set<String> names = new LinkedHashSet<>(jdbc.sql("SELECT name FROM milestone WHERE project_id = :project "
                 + "AND id = :milestoneId").param("project", project).param("milestoneId", milestoneId)
                 .query(String.class).list());
@@ -875,11 +1097,13 @@ public class HistoryQueryRepository {
 
     /** The values a history row records for {@code field} (its changes map a field to [before, after]), nulls left out. */
     private static List<String> changedValues(String changes, String field) {
-        JsonNode pair = JSON.readTree(changes).path(field);
+        Map<String, Object> fields = JSON.readerForMapOf(Object.class).readValue(changes);
         List<String> values = new ArrayList<>(2);
-        for (JsonNode value : pair) {
-            if (value.isString()) {
-                values.add(value.asString());
+        if (fields.get(field) instanceof List<?> pair) {
+            for (Object value : pair) {
+                if (value instanceof String text) {
+                    values.add(text);
+                }
             }
         }
         return values;
@@ -916,8 +1140,8 @@ public class HistoryQueryRepository {
             }
         }
         if (milestone != null) {
-            sql.append(" AND ").append(milestone.legacyPlans().isEmpty() ? IN_MILESTONE
-                    : "(" + IN_MILESTONE + " OR " + IN_LEGACY_PLANS + ")");
+            sql.append(" AND ").append(milestone.earlierPlans().isEmpty() ? IN_MILESTONE
+                    : "(" + IN_MILESTONE + " OR " + IN_EARLIER_PLANS + ")");
         } else if (filter.project() != null) {
             if (!hasUnkeyedProjectRows()) {
                 sql.append(" AND h.project_id = :project");
@@ -971,8 +1195,8 @@ public class HistoryQueryRepository {
             spec = spec.param("allowedProjects", allowedChunk);
         }
         spec = MilestoneRepository.bindItemFilter(spec, milestone == null ? null : milestone.milestoneId());
-        if (milestone != null && !milestone.legacyPlans().isEmpty()) {
-            spec = spec.param("legacyPlans", milestone.legacyPlans());
+        if (milestone != null && !milestone.earlierPlans().isEmpty()) {
+            spec = spec.param("earlierPlans", milestone.earlierPlans());
         }
         if (filter.op() != null) {
             spec = spec.param("op", filter.op().name());

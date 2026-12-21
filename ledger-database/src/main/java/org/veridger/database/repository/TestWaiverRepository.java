@@ -33,6 +33,9 @@ public class TestWaiverRepository {
     private static final String COLUMNS = "id, project_id, milestone_id, case_id, waiver_kind, reason, state, "
             + "requested_by, requested_at, decided_by, decided_at, decide_reason, version";
 
+    /** The states of a waiver that stands: asked, or approved. */
+    private static final List<String> STANDING = List.of(TestWaiverState.REQUESTED.name(), TestWaiverState.APPROVED.name());
+
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
 
@@ -98,8 +101,9 @@ public class TestWaiverRepository {
         Set<String> out = new HashSet<>();
         for (List<String> chunk : InLists.chunks(caseIds)) {
             out.addAll(jdbc.sql("SELECT case_id FROM test_case_waiver WHERE project_id = :project "
-                    + "AND milestone_id = :milestone AND state = 'APPROVED' AND case_id IN (:ids)")
+                    + "AND milestone_id = :milestone AND state = :approved AND case_id IN (:ids)")
                     .param("project", project).param("milestone", milestone).param("ids", chunk)
+                    .param("approved", TestWaiverState.APPROVED.name())
                     .query(String.class).list());
         }
         return out;
@@ -108,8 +112,9 @@ public class TestWaiverRepository {
     /** The waiver of a case of a milestone that is asked or approved, if any (there is at most one). */
     public Optional<Waiver> standing(String project, String milestone, String caseId) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM test_case_waiver WHERE project_id = :project AND milestone_id = :milestone "
-                + "AND case_id = :case AND state IN ('REQUESTED', 'APPROVED')")
+                + "AND case_id = :case AND state IN (:standing)")
                 .param("project", project).param("milestone", milestone).param("case", caseId)
+                .param("standing", STANDING)
                 .query(TestWaiverRepository::row).list().stream().findFirst();
     }
 
@@ -136,18 +141,20 @@ public class TestWaiverRepository {
     /** Expires standing (REQUESTED or APPROVED) waivers of one case in a milestone. */
     public int expireStandingOfCase(String project, String milestone, String caseId, String by, Instant at,
             String reason) {
-        return jdbc.sql("UPDATE test_case_waiver SET state = 'EXPIRED', decided_by = :by, decided_at = :at, "
+        return jdbc.sql("UPDATE test_case_waiver SET state = :expired, decided_by = :by, decided_at = :at, "
                 + "decide_reason = :reason, version = version + 1 WHERE project_id = :project "
-                + "AND milestone_id = :milestone AND case_id = :case AND state IN ('REQUESTED', 'APPROVED')")
+                + "AND milestone_id = :milestone AND case_id = :case AND state IN (:standing)")
+                .param("expired", TestWaiverState.EXPIRED.name()).param("standing", STANDING)
                 .param("by", by).param("at", UtcTime.toDb(at)).param("reason", reason)
                 .param("project", project).param("milestone", milestone).param("case", caseId).update();
     }
 
     /** Expires standing (REQUESTED or APPROVED) waivers of one case across all milestones of a project. */
     public int expireStandingOfCaseInProject(String project, String caseId, String by, Instant at, String reason) {
-        return jdbc.sql("UPDATE test_case_waiver SET state = 'EXPIRED', decided_by = :by, decided_at = :at, "
+        return jdbc.sql("UPDATE test_case_waiver SET state = :expired, decided_by = :by, decided_at = :at, "
                 + "decide_reason = :reason, version = version + 1 WHERE project_id = :project "
-                + "AND case_id = :case AND state IN ('REQUESTED', 'APPROVED')")
+                + "AND case_id = :case AND state IN (:standing)")
+                .param("expired", TestWaiverState.EXPIRED.name()).param("standing", STANDING)
                 .param("by", by).param("at", UtcTime.toDb(at)).param("reason", reason)
                 .param("project", project).param("case", caseId).update();
     }

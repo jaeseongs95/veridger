@@ -113,26 +113,6 @@ public class SchemaHistoryRepository {
         }
     }
 
-    /**
-     * Creates the schema when it is missing (the schema name is an identifier, so it cannot be a bind value). It runs on the
-     * data source whose connections already name this schema, before the schema exists: selecting a schema that is not there
-     * yet is no error on PostgreSQL ({@code Connection.setSchema} is {@code SET SESSION search_path}, and a name in the search
-     * path that matches no schema is skipped), and the schema is found by the connection as soon as it is created.
-     */
-    public void createSchemaIfMissing(String schema) {
-        if (!schemaExists(schema)) {
-            jdbc.sql(createSchemaSql(schema)).update();
-        }
-    }
-
-    private static String createSchemaSql(String schema) {
-        if (!SIMPLE_NAME.matcher(schema).matches()) {
-            throw new IllegalArgumentException("schema name must be lower case letters, digits and _ (max 30): "
-                    + schema);
-        }
-        return "CREATE SCHEMA " + schema;
-    }
-
     /** Whether the schema is there (the JDBC metadata folds the name like the DBMS does). */
     public boolean schemaExists(String schema) {
         if (!SIMPLE_NAME.matcher(schema).matches()) {
@@ -162,7 +142,7 @@ public class SchemaHistoryRepository {
      * @throws org.springframework.dao.DataAccessException when the database refuses the read
      */
     public void probeRead(String table) {
-        jdbc.sql(TableReadProbes.of(table)).query(Long.class).single();
+        TableReadProbes.execute(jdbc, table);
     }
 
     /**

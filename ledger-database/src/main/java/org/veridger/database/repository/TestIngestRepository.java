@@ -16,7 +16,6 @@ import java.util.Set;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.TestIngestFormat;
 import org.veridger.domain.rule.TestIngestState;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -53,6 +52,12 @@ public class TestIngestRepository {
     private static final String COLUMNS = "id, project_id, milestone_id, run_id, file_sha256, byte_size, file_format, "
             + "parser_version, state, error_line, error_text, created_by, created_at, purge_after, target_milestones, "
             + "unlink_missing_flag";
+
+    private static final List<String> CHUNK_COLUMNS = List.of("ingest_id", "chunk_no", "storage_key", "key_id",
+            "byte_size", "chunk_sha256", "created_at");
+
+    /** Primary key of {@code test_ingest_file}; {@code uq_test_ingest_file_key} on {@code storage_key} still fails. */
+    private static final List<String> CHUNK_KEY = List.of("ingest_id", "chunk_no");
 
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
@@ -173,17 +178,17 @@ public class TestIngestRepository {
                 .list();
     }
 
-    /** Records a stored chunk; false when the chunk of that number was recorded already (a race that this request lost). */
+    /**
+     * Records a stored chunk; returns {@code false} when {@code (ingest_id, chunk_no)} was already recorded (a race
+     * this request lost) while keeping the transaction usable. A collision on {@code storage_key}
+     * ({@code uq_test_ingest_file_key}) still fails with a unique-key error.
+     */
     public boolean insertChunk(String ingestId, Chunk c, Instant at) {
-        try {
-            jdbc.sql("INSERT INTO test_ingest_file (ingest_id, chunk_no, storage_key, key_id, byte_size, chunk_sha256, "
-                    + "created_at) VALUES (:id, :no, :key, :keyId, :size, :sha, :at)")
-                    .param("id", ingestId).param("no", c.chunkNo()).param("key", c.storageKey()).param("keyId", c.keyId())
-                    .param("size", c.byteSize()).param("sha", c.chunkSha256()).param("at", UtcTime.toDb(at)).update();
-            return true;
-        } catch (DuplicateKeyException taken) {
-            return false;
-        }
+        return sqlBuilder.generateInsertUnlessKey("test_ingest_file", CHUNK_COLUMNS, CHUNK_KEY).insert(jdbc,
+                statement -> statement.param("ingest_id", ingestId).param("chunk_no", c.chunkNo())
+                        .param("storage_key", c.storageKey()).param("key_id", c.keyId())
+                        .param("byte_size", c.byteSize()).param("chunk_sha256", c.chunkSha256())
+                        .param("created_at", UtcTime.toDb(at)));
     }
 
     /** The storage keys among {@code keys} that a chunk row names: a stored chunk file whose key is not here has no row. */

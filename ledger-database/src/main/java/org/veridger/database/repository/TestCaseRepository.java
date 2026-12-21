@@ -247,7 +247,7 @@ public class TestCaseRepository {
             ps.setString(23, c.updatedBy());
             ps.setObject(24, UtcTime.toDb(c.updatedAt()));
         });
-        PlannerStatistics.refreshAfter(jdbc, "test_case", cases.size());
+        PlannerStatistics.refreshAfter(jdbc, PlannerStatistics.Table.TEST_CASE, cases.size());
     }
 
     /** Optimistically updates mutable fields of a test case; returns false on version conflict. */
@@ -371,7 +371,7 @@ public class TestCaseRepository {
                     ps.setString(6, l.linkedBy());
                     ps.setObject(7, UtcTime.toDb(l.linkedAt()));
                 });
-        PlannerStatistics.refreshAfter(jdbc, "test_case_milestone", links.size());
+        PlannerStatistics.refreshAfter(jdbc, PlannerStatistics.Table.TEST_CASE_MILESTONE, links.size());
     }
 
     /** Updates disabled flag and {@code linked_seq} on an existing case-milestone link. */

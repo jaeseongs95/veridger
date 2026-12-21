@@ -4,6 +4,7 @@ package org.veridger.database.repository;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -93,6 +94,119 @@ public class VerificationQueryRepository {
 
     private static final String RETRACTED = "EXISTS (SELECT 1 FROM verification_retraction r WHERE r.verification_id = v.id)";
 
+    private static final String RECORD_COUNTS_SELECT =
+            "SELECT COALESCE(SUM(CASE WHEN vr.verification_id IS NULL AND v.verdict = 'PASS' THEN 1 ELSE 0 END), 0) AS passed, "
+                    + "COALESCE(SUM(CASE WHEN vr.verification_id IS NULL AND v.verdict = 'FAIL' THEN 1 ELSE 0 END), 0) AS failed, "
+                    + "COALESCE(SUM(CASE WHEN vr.verification_id IS NOT NULL THEN 1 ELSE 0 END), 0) AS retracted "
+                    + "FROM verification v LEFT JOIN verification_retraction vr ON vr.verification_id = v.id";
+    private static final String RECORD_COUNT_SCALARS =
+            " (CAST(:actor AS VARCHAR) IS NULL OR v.created_by = :actor)"
+                    + " AND (CAST(:dateFrom AS TIMESTAMP) IS NULL OR v.recorded_at >= :dateFrom)"
+                    + " AND (CAST(:dateUntil AS TIMESTAMP) IS NULL OR v.recorded_at < :dateUntil)";
+    private static final String RECORD_COUNT_TARGET_NON_LATEST =
+            " AND (:targetMode = 'NONE'"
+                    + " OR (:targetMode = 'ID_ISSUE' AND EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.issue_id = :target))"
+                    + " OR (:targetMode = 'ID_SPEC' AND EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.spec_id = :target))"
+                    + " OR (:targetMode = 'ID_TASK' AND EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.task_id = :target))"
+                    + " OR (:targetMode = 'ID_ANY' AND (EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.issue_id = :target)"
+                    + " OR EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.spec_id = :target)"
+                    + " OR EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.task_id = :target)))"
+                    + " OR (:targetMode = 'KIND_ISSUE' AND EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.issue_id IS NOT NULL))"
+                    + " OR (:targetMode = 'KIND_SPEC' AND EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.spec_id IS NOT NULL))"
+                    + " OR (:targetMode = 'KIND_TASK' AND EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.task_id IS NOT NULL)))";
+    private static final String RECORD_COUNTS_ALL =
+            RECORD_COUNTS_SELECT + " WHERE" + RECORD_COUNT_TARGET_NON_LATEST.substring(4);
+    private static final String RECORD_COUNTS_PROJECT =
+            RECORD_COUNTS_SELECT + " WHERE v.project_id = :project" + RECORD_COUNT_TARGET_NON_LATEST;
+    private static final String RECORD_COUNTS_ALLOWED =
+            RECORD_COUNTS_SELECT + " WHERE v.project_id IN (:allowedProjects)" + RECORD_COUNT_TARGET_NON_LATEST;
+    private static final String RECORD_COUNTS_ALL_SCALARS =
+            RECORD_COUNTS_SELECT + " WHERE" + RECORD_COUNT_SCALARS + RECORD_COUNT_TARGET_NON_LATEST;
+    private static final String RECORD_COUNTS_PROJECT_SCALARS =
+            RECORD_COUNTS_SELECT + " WHERE v.project_id = :project AND" + RECORD_COUNT_SCALARS
+                    + RECORD_COUNT_TARGET_NON_LATEST;
+    private static final String RECORD_COUNTS_ALLOWED_SCALARS =
+            RECORD_COUNTS_SELECT + " WHERE v.project_id IN (:allowedProjects) AND" + RECORD_COUNT_SCALARS
+                    + RECORD_COUNT_TARGET_NON_LATEST;
+
+    private enum LatestCountSql {
+        NONE("v.id IN (" + latestIdsForColumn("issue_id", false)
+                + " UNION ALL " + latestIdsForColumn("spec_id", false)
+                + " UNION ALL " + latestIdsForColumn("task_id", false) + ")"),
+        ID_ANY("(EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.issue_id = :target)"
+                + " OR EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.spec_id = :target)"
+                + " OR EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.task_id = :target))"
+                + " AND v.id IN (" + latestIdsForColumn("issue_id", true)
+                + " UNION ALL " + latestIdsForColumn("spec_id", true)
+                + " UNION ALL " + latestIdsForColumn("task_id", true) + ")"),
+        ID_ISSUE("EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.issue_id = :target)"
+                + " AND v.id IN (" + latestIdsForColumn("issue_id", true) + ")"),
+        ID_SPEC("EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.spec_id = :target)"
+                + " AND v.id IN (" + latestIdsForColumn("spec_id", true) + ")"),
+        ID_TASK("EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.task_id = :target)"
+                + " AND v.id IN (" + latestIdsForColumn("task_id", true) + ")"),
+        KIND_ISSUE("EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.issue_id IS NOT NULL)"
+                + " AND v.id IN (" + latestIdsForColumn("issue_id", false) + ")"),
+        KIND_SPEC("EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.spec_id IS NOT NULL)"
+                + " AND v.id IN (" + latestIdsForColumn("spec_id", false) + ")"),
+        KIND_TASK("EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.task_id IS NOT NULL)"
+                + " AND v.id IN (" + latestIdsForColumn("task_id", false) + ")");
+
+        final String allSql;
+        final String projectSql;
+        final String allowedSql;
+        final String allSqlScalars;
+        final String projectSqlScalars;
+        final String allowedSqlScalars;
+
+        LatestCountSql(String targetAndLatest) {
+            String base = " AND NOT " + RETRACTED + " AND " + targetAndLatest;
+            this.allSql = RECORD_COUNTS_SELECT + " WHERE NOT " + RETRACTED + " AND " + targetAndLatest;
+            this.projectSql = RECORD_COUNTS_SELECT + " WHERE v.project_id = :project" + base;
+            this.allowedSql = RECORD_COUNTS_SELECT + " WHERE v.project_id IN (:allowedProjects)" + base;
+            this.allSqlScalars = RECORD_COUNTS_SELECT + " WHERE" + RECORD_COUNT_SCALARS + base;
+            this.projectSqlScalars = RECORD_COUNTS_SELECT + " WHERE v.project_id = :project AND"
+                    + RECORD_COUNT_SCALARS + base;
+            this.allowedSqlScalars = RECORD_COUNTS_SELECT + " WHERE v.project_id IN (:allowedProjects) AND"
+                    + RECORD_COUNT_SCALARS + base;
+        }
+
+        static LatestCountSql of(Filter filter) {
+            if (filter.targetId() != null) {
+                if (filter.targetKind() == null) {
+                    return ID_ANY;
+                }
+                return switch (filter.targetKind()) {
+                    case ISSUE -> ID_ISSUE;
+                    case SPEC -> ID_SPEC;
+                    case TASK -> ID_TASK;
+                };
+            }
+            if (filter.targetKind() == null) {
+                return NONE;
+            }
+            return switch (filter.targetKind()) {
+                case ISSUE -> KIND_ISSUE;
+                case SPEC -> KIND_SPEC;
+                case TASK -> KIND_TASK;
+            };
+        }
+    }
+
+    private static final String WAIVER_COUNT_SCALARS =
+            " (CAST(:target AS VARCHAR) IS NULL OR w.target_id = :target)"
+                    + " AND (CAST(:kind AS VARCHAR) IS NULL OR w.target_entity = :kind)"
+                    + " AND (CAST(:actor AS VARCHAR) IS NULL OR w.waived_by = :actor)"
+                    + " AND (CAST(:dateFrom AS TIMESTAMP) IS NULL OR w.waived_at >= :dateFrom)"
+                    + " AND (CAST(:dateUntil AS TIMESTAMP) IS NULL OR w.waived_at < :dateUntil)";
+    private static final String WAIVER_COUNTS_ALL =
+            "SELECT COUNT(*) FROM verification_waiver w WHERE" + WAIVER_COUNT_SCALARS;
+    private static final String WAIVER_COUNTS_PROJECT =
+            "SELECT COUNT(*) FROM verification_waiver w WHERE w.project_id = :project AND" + WAIVER_COUNT_SCALARS;
+    private static final String WAIVER_COUNTS_ALLOWED =
+            "SELECT COUNT(*) FROM verification_waiver w WHERE w.project_id IN (:allowedProjects) AND"
+                    + WAIVER_COUNT_SCALARS;
+
     /**
      * Uncorrelated ANSI SQL subquery yielding the latest standing verification id per target for one target column
      * ({@code issue_id}, {@code spec_id}, or {@code task_id}) in global recording order. Each target group computes
@@ -178,18 +292,16 @@ public class VerificationQueryRepository {
         }
         Filter all = new Filter(filter.project(), filter.targetId(), filter.targetKind(), null, filter.actor(), filter.from(),
                 filter.until(), filter.latestOnly(), filter.allowedProjects());
-        StringBuilder sql = new StringBuilder(
-                "SELECT COALESCE(SUM(CASE WHEN vr.verification_id IS NULL AND v.verdict = 'PASS' THEN 1 ELSE 0 END), 0) AS passed, "
-                        + "COALESCE(SUM(CASE WHEN vr.verification_id IS NULL AND v.verdict = 'FAIL' THEN 1 ELSE 0 END), 0) AS failed, "
-                        + "COALESCE(SUM(CASE WHEN vr.verification_id IS NOT NULL THEN 1 ELSE 0 END), 0) AS retracted "
-                        + "FROM verification v LEFT JOIN verification_retraction vr ON vr.verification_id = v.id");
-        appendWhere(sql, recordConditions(all, null));
+        boolean hasScalars = all.actor() != null || all.from() != null || all.until() != null;
         if (spansAllowed(all)) {
+            String sql = all.latestOnly()
+                    ? (hasScalars ? LatestCountSql.of(all).allowedSqlScalars : LatestCountSql.of(all).allowedSql)
+                    : (hasScalars ? RECORD_COUNTS_ALLOWED_SCALARS : RECORD_COUNTS_ALLOWED);
             long passed = 0;
             long failed = 0;
             long retracted = 0;
             for (List<String> chunk : allowedChunks(all)) {
-                long[] part = bindRecords(jdbc.sql(sql.toString()), all, null, chunk)
+                long[] part = bindRecordCounts(jdbc.sql(sql), all, hasScalars, chunk)
                         .query((rs, n) -> new long[] { rs.getLong("passed"), rs.getLong("failed"), rs.getLong("retracted") })
                         .single();
                 passed += part[0];
@@ -198,10 +310,39 @@ public class VerificationQueryRepository {
             }
             return new Counts(passed, failed, retracted, countWaivers(all));
         }
-        long[] recordCounts = bindRecords(jdbc.sql(sql.toString()), all, null, null)
+        String sql = all.latestOnly()
+                ? (all.project() != null
+                        ? (hasScalars ? LatestCountSql.of(all).projectSqlScalars : LatestCountSql.of(all).projectSql)
+                        : (hasScalars ? LatestCountSql.of(all).allSqlScalars : LatestCountSql.of(all).allSql))
+                : (all.project() != null
+                        ? (hasScalars ? RECORD_COUNTS_PROJECT_SCALARS : RECORD_COUNTS_PROJECT)
+                        : (hasScalars ? RECORD_COUNTS_ALL_SCALARS : RECORD_COUNTS_ALL));
+        long[] recordCounts = bindRecordCounts(jdbc.sql(sql), all, hasScalars, null)
                 .query((rs, n) -> new long[] { rs.getLong("passed"), rs.getLong("failed"), rs.getLong("retracted") })
                 .single();
         return new Counts(recordCounts[0], recordCounts[1], recordCounts[2], countWaivers(all));
+    }
+
+    private static JdbcClient.StatementSpec bindRecordCounts(JdbcClient.StatementSpec spec, Filter filter,
+            boolean hasScalars, List<String> allowedChunk) {
+        JdbcClient.StatementSpec bound = spec;
+        if (!filter.latestOnly()) {
+            bound = bound.param("targetMode", LatestCountSql.of(filter).name(), Types.VARCHAR);
+        }
+        if (filter.targetId() != null || !filter.latestOnly()) {
+            bound = bound.param("target", filter.targetId(), Types.VARCHAR);
+        }
+        if (hasScalars) {
+            bound = bound.param("actor", filter.actor(), Types.VARCHAR)
+                    .param("dateFrom", UtcTime.toDb(filter.from()), Types.TIMESTAMP)
+                    .param("dateUntil", UtcTime.toDb(filter.until()), Types.TIMESTAMP);
+        }
+        if (filter.project() != null) {
+            bound = bound.param("project", filter.project());
+        } else if (allowedChunk != null) {
+            bound = bound.param("allowedProjects", allowedChunk);
+        }
+        return bound;
     }
 
     private static boolean spansAllowed(Filter filter) {
@@ -280,13 +421,31 @@ public class VerificationQueryRepository {
     }
 
     private long countWaivers(Filter filter) {
-        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM verification_waiver w");
-        appendWhere(sql, waiverConditions(filter));
         if (spansAllowed(filter)) {
             return InLists.sum(allowedChunks(filter),
-                    chunk -> bindWaivers(jdbc.sql(sql.toString()), filter, chunk).query(Long.class).single());
+                    chunk -> bindWaiverCounts(jdbc.sql(WAIVER_COUNTS_ALLOWED), filter, chunk).query(Long.class).single());
         }
-        return bindWaivers(jdbc.sql(sql.toString()), filter, null).query(Long.class).single();
+        String sql = filter.project() != null ? WAIVER_COUNTS_PROJECT : WAIVER_COUNTS_ALL;
+        return bindWaiverCounts(jdbc.sql(sql), filter, null).query(Long.class).single();
+    }
+
+    private static JdbcClient.StatementSpec bindWaiverCounts(JdbcClient.StatementSpec spec, Filter filter,
+            List<String> allowedChunk) {
+        if (filter.targetKind() != null) {
+            VerificationRepository.column(filter.targetKind());
+        }
+        JdbcClient.StatementSpec bound = spec
+                .param("target", filter.targetId(), Types.VARCHAR)
+                .param("kind", filter.targetKind() == null ? null : filter.targetKind().name(), Types.VARCHAR)
+                .param("actor", filter.actor(), Types.VARCHAR)
+                .param("dateFrom", UtcTime.toDb(filter.from()), Types.TIMESTAMP)
+                .param("dateUntil", UtcTime.toDb(filter.until()), Types.TIMESTAMP);
+        if (filter.project() != null) {
+            bound = bound.param("project", filter.project());
+        } else if (allowedChunk != null) {
+            bound = bound.param("allowedProjects", allowedChunk);
+        }
+        return bound;
     }
 
     private static List<String> recordConditions(Filter filter, VerificationShow show) {

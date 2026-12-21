@@ -178,6 +178,7 @@ public class SearchQueryRepository {
 
     private static JdbcClient.StatementSpec bindCommon(JdbcClient.StatementSpec spec, Filter filter,
             String milestoneId, List<String> allowedChunk) {
+        spec = StateParameters.bind(spec);
         if (filter.project() != null) {
             spec = spec.param("project", filter.project().value());
         } else if (allowedChunk != null) {

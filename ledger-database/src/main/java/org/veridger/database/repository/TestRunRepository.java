@@ -92,6 +92,10 @@ public class TestRunRepository {
     /** The primary key of {@code test_ms_summary}, its only unique key. */
     private static final List<String> SUMMARY_KEY = List.of("project_id", "milestone_id");
 
+    /** Columns overwritten when {@link #putSummary} updates an existing summary ({@code version} bumps separately). */
+    private static final List<String> SUMMARY_UPDATED = List.of("member_count", "pass_count", "fail_count",
+            "not_run_count", "waived_count", "publish_seq");
+
     private final JdbcClient jdbc;
     private final JdbcTemplate batchJdbc;
     private final SqlBuilder sqlBuilder;
@@ -473,7 +477,7 @@ public class TestRunRepository {
                     .param("run", run.id()).param("seq", publishSeq).param("at", when).update();
         }
         // the first run of a large milestone writes a state row for each case, which the standings read next
-        PlannerStatistics.refreshAfter(jdbc, "test_case_state", added);
+        PlannerStatistics.refreshAfter(jdbc, PlannerStatistics.Table.TEST_CASE_STATE, added);
     }
 
     /** Runs that are still OPEN or SEALED and began before {@code before}, oldest first. */
@@ -625,21 +629,12 @@ public class TestRunRepository {
 
     /** Writes the recomputed counts of a milestone summary, bumping its lock version. */
     public void putSummary(Summary s) {
-        int updated = jdbc.sql("UPDATE test_ms_summary SET member_count = :members, pass_count = :pass, "
-                + "fail_count = :fail, not_run_count = :notRun, waived_count = :waived, publish_seq = :seq, "
-                + "version = version + 1 WHERE project_id = :project AND milestone_id = :milestone")
-                .param("members", s.members()).param("pass", s.pass()).param("fail", s.fail())
-                .param("notRun", s.notRun()).param("waived", s.waived()).param("seq", s.publishSeq())
-                .param("project", s.projectId()).param("milestone", s.milestoneId()).update();
-        if (updated == 0) {
-            jdbc.sql("INSERT INTO test_ms_summary (project_id, milestone_id, member_count, pass_count, "
-                    + "fail_count, not_run_count, waived_count, publish_seq, version) VALUES (:project, :milestone, "
-                    + ":members, :pass, :fail, :notRun, :waived, :seq, 0)")
-                    .param("members", s.members()).param("pass", s.pass())
-                    .param("fail", s.fail()).param("notRun", s.notRun()).param("waived", s.waived())
-                    .param("seq", s.publishSeq()).param("project", s.projectId()).param("milestone", s.milestoneId())
-                    .update();
-        }
+        jdbc.sql(sqlBuilder.generateUpsert("test_ms_summary", SUMMARY_COLUMNS, SUMMARY_KEY, SUMMARY_UPDATED, "version"))
+                .param("project_id", s.projectId()).param("milestone_id", s.milestoneId())
+                .param("member_count", s.members()).param("pass_count", s.pass())
+                .param("fail_count", s.fail()).param("not_run_count", s.notRun())
+                .param("waived_count", s.waived()).param("publish_seq", s.publishSeq())
+                .param("version", 0L).update();
     }
 
     /** The latest published results of one case in a milestone, newest first. */

@@ -3,21 +3,40 @@
 package org.veridger.database.repository;
 
 import org.veridger.domain.rule.AttentionKind;
+import org.veridger.domain.rule.CriterionState;
+import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
+import org.veridger.domain.rule.IssueStatus;
+import org.veridger.domain.rule.MilestoneStatus;
+import org.veridger.domain.rule.SpecStatus;
+import org.veridger.domain.rule.TaskState;
+import org.veridger.domain.rule.TestCaseState;
+import org.veridger.domain.rule.TestOutcome;
+import org.veridger.domain.rule.TestWaiverState;
 
 /**
  * What each kind of attention means in SQL, in one place: the condition on the row of the issue, spec, task, or
- * criterion that makes it an item of the kind.
+ * criterion that makes it an item of the kind. Every state and kind it compares is a parameter of {@link StateParameters}:
+ * a statement that holds a fragment binds them with {@link StateParameters#bind}.
  */
 final class AttentionSql {
 
     private static final String HAS_DELIVERABLE = "EXISTS (SELECT 1 FROM deliverable x "
-            + "WHERE x.target_entity = 'ISSUE' AND x.target_id = issue.id)";
+            + "WHERE x.target_entity = " + text(DeliverableTarget.ISSUE) + " AND x.target_id = issue.id)";
 
     private static final String CRITERION_NOT_ARCHIVED = "NOT EXISTS (SELECT 1 FROM milestone m "
-            + "WHERE m.id = milestone_criterion.milestone_id AND m.status = 'ARCHIVED')";
+            + "WHERE m.id = milestone_criterion.milestone_id AND m.status = " + text(MilestoneStatus.ARCHIVED) + ")";
+
+    private static final String ISSUE = text(HistoryEntity.ISSUE);
+    private static final String TASK = text(HistoryEntity.TASK);
+    private static final String FAILED = text(TestOutcome.FAIL, TestOutcome.ERROR);
 
     private AttentionSql() {
+    }
+
+    /** The parameters of {@code constants} (see {@link StateParameters}); the statement binds them. */
+    private static String text(Enum<?>... constants) {
+        return StateParameters.of(constants);
     }
 
     /**
@@ -45,16 +64,18 @@ final class AttentionSql {
         return "EXISTS (SELECT 1 FROM test_scope_member tm "
                 + "JOIN test_case_milestone tcm ON tcm.project_id = tm.project_id "
                 + "AND tcm.milestone_id = tm.milestone_id AND tcm.case_id = tm.case_id AND tcm.disabled_flag = 0 "
-                + "JOIN test_case tc ON tc.project_id = tm.project_id AND tc.id = tm.case_id AND tc.state = 'ACTIVE' "
+                + "JOIN test_case tc ON tc.project_id = tm.project_id AND tc.id = tm.case_id AND tc.state = "
+                + text(TestCaseState.ACTIVE) + " "
                 + "JOIN test_case_state ts ON ts.project_id = tm.project_id AND ts.milestone_id = tm.milestone_id "
                 + "AND ts.case_id = tm.case_id "
                 + "WHERE tm.owner_entity = " + entity + " AND tm.owner_id = " + table + ".id "
                 + "AND NOT EXISTS (SELECT 1 FROM test_case_waiver tcw WHERE tcw.project_id = tm.project_id "
-                + "AND tcw.milestone_id = tm.milestone_id AND tcw.case_id = tm.case_id AND tcw.state = 'APPROVED') "
+                + "AND tcw.milestone_id = tm.milestone_id AND tcw.case_id = tm.case_id AND tcw.state = "
+                + text(TestWaiverState.APPROVED) + ") "
                 + "AND ((" + ciGateOn + " AND ts.publish_seq > tcm.linked_seq "
-                + "AND ts.outcome IN ('FAIL', 'ERROR') AND ts.result_at > " + completedAt + ") "
+                + "AND ts.outcome IN (" + FAILED + ") AND ts.result_at > " + completedAt + ") "
                 + "OR (NOT " + ciGateOn + " AND ts.non_ci_publish_seq > tcm.linked_seq "
-                + "AND ts.non_ci_outcome IN ('FAIL', 'ERROR') AND ts.non_ci_result_at > " + completedAt + ")))";
+                + "AND ts.non_ci_outcome IN (" + FAILED + ") AND ts.non_ci_result_at > " + completedAt + ")))";
     }
 
     /** The condition on one row of the table the kind is about (an issue, spec, task, or criterion). */
@@ -68,21 +89,28 @@ final class AttentionSql {
      */
     static String condition(AttentionKind kind, boolean includeArchivedCriteria) {
         return switch (kind) {
-            case OPEN_WITH_DELIVERABLE -> "status = 'OPEN' AND " + HAS_DELIVERABLE;
-            case RESOLVED_WITHOUT_DELIVERABLE -> "status IN ('RESOLVED', 'VERIFIED') AND NOT " + HAS_DELIVERABLE;
-            case OPEN_NO_OWNER -> "status = 'OPEN' AND owner_actor_id IS NULL";
-            case RESOLVED_TESTS_WAIVED -> "status = 'RESOLVED' AND " + testsWaived("'ISSUE'", "issue");
-            case RESOLVED_THEN_FAILED -> "status IN ('RESOLVED', 'VERIFIED') AND "
-                    + failedAfterCompletion("'ISSUE'", "issue", "'RESOLVED'");
-            case SPEC_COMPLETED_NOT_VERIFIED -> "status = 'COMPLETED'";
-            case TASK_UNKNOWN -> "state = 'UNKNOWN'";
-            case DONE_NOT_VERIFIED -> "state = 'COMPLETED'";
-            case DONE_TESTS_WAIVED -> "state = 'COMPLETED' AND " + testsWaived("'TASK'", "task");
-            case DONE_THEN_FAILED -> "state IN ('COMPLETED', 'VERIFIED') AND "
-                    + failedAfterCompletion("'TASK'", "task", "'COMPLETED'");
-            case CRITERION_NOT_MET -> includeArchivedCriteria ? "state = 'NOT_MET'" : "state = 'NOT_MET' AND " + CRITERION_NOT_ARCHIVED;
-            case CRITERION_COMPLETED_NOT_VERIFIED -> includeArchivedCriteria ? "state = 'COMPLETED'" : "state = 'COMPLETED' AND " + CRITERION_NOT_ARCHIVED;
+            case OPEN_WITH_DELIVERABLE -> "status = " + text(IssueStatus.OPEN) + " AND " + HAS_DELIVERABLE;
+            case RESOLVED_WITHOUT_DELIVERABLE -> "status IN (" + text(IssueStatus.RESOLVED, IssueStatus.VERIFIED)
+                    + ") AND NOT " + HAS_DELIVERABLE;
+            case OPEN_NO_OWNER -> "status = " + text(IssueStatus.OPEN) + " AND owner_actor_id IS NULL";
+            case RESOLVED_TESTS_WAIVED -> "status = " + text(IssueStatus.RESOLVED) + " AND " + testsWaived(ISSUE, "issue");
+            case RESOLVED_THEN_FAILED -> "status IN (" + text(IssueStatus.RESOLVED, IssueStatus.VERIFIED) + ") AND "
+                    + failedAfterCompletion(ISSUE, "issue", text(IssueStatus.RESOLVED));
+            case SPEC_COMPLETED_NOT_VERIFIED -> "status = " + text(SpecStatus.COMPLETED);
+            case TASK_UNKNOWN -> "state = " + text(TaskState.UNKNOWN);
+            case DONE_NOT_VERIFIED -> "state = " + text(TaskState.COMPLETED);
+            case DONE_TESTS_WAIVED -> "state = " + text(TaskState.COMPLETED) + " AND " + testsWaived(TASK, "task");
+            case DONE_THEN_FAILED -> "state IN (" + text(TaskState.COMPLETED, TaskState.VERIFIED) + ") AND "
+                    + failedAfterCompletion(TASK, "task", text(TaskState.COMPLETED));
+            case CRITERION_NOT_MET -> criterion(CriterionState.NOT_MET, includeArchivedCriteria);
+            case CRITERION_COMPLETED_NOT_VERIFIED -> criterion(CriterionState.COMPLETED, includeArchivedCriteria);
         };
+    }
+
+    /** A criterion in {@code state}, of a milestone that is not archived unless archived ones are asked for too. */
+    private static String criterion(CriterionState state, boolean includeArchivedCriteria) {
+        String inState = "state = " + text(state);
+        return includeArchivedCriteria ? inState : inState + " AND " + CRITERION_NOT_ARCHIVED;
     }
 
     /**

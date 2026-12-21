@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.veridger.database.driver.DatabaseProductName;
 import org.veridger.database.driver.RegisteredDriver;
@@ -128,6 +130,44 @@ public class SqlBuilder {
         return "LOCK TABLE " + table + " IN EXCLUSIVE MODE";
     }
 
+    /** Tables locked by migration pre-checks before moving rows. */
+    enum LockTable {
+        MILESTONE("milestone", "LOCK TABLE milestone IN EXCLUSIVE MODE"),
+        MILESTONE_ARCHIVE("milestone_archive", "LOCK TABLE milestone_archive IN EXCLUSIVE MODE"),
+        MILESTONE_CRITERION("milestone_criterion", "LOCK TABLE milestone_criterion IN EXCLUSIVE MODE"),
+        MILESTONE_ITEM("milestone_item", "LOCK TABLE milestone_item IN EXCLUSIVE MODE"),
+        PROJECT("project", "LOCK TABLE project IN EXCLUSIVE MODE"),
+        PROJECT_VERSION("project_version", "LOCK TABLE project_version IN EXCLUSIVE MODE"),
+        PROJECT_VERSION_ITEM("project_version_item", "LOCK TABLE project_version_item IN EXCLUSIVE MODE"),
+        TEST_CASE("test_case", "LOCK TABLE test_case IN EXCLUSIVE MODE"),
+        TEST_CASE_ALIAS("test_case_alias", "LOCK TABLE test_case_alias IN EXCLUSIVE MODE"),
+        TEST_CASE_STATE("test_case_state", "LOCK TABLE test_case_state IN EXCLUSIVE MODE"),
+        TEST_CASE_WAIVER("test_case_waiver", "LOCK TABLE test_case_waiver IN EXCLUSIVE MODE"),
+        TEST_PLAN_HEAD("test_plan_head", "LOCK TABLE test_plan_head IN EXCLUSIVE MODE"),
+        TEST_PLAN_MEMBER("test_plan_member", "LOCK TABLE test_plan_member IN EXCLUSIVE MODE"),
+        TEST_PLAN_REV("test_plan_rev", "LOCK TABLE test_plan_rev IN EXCLUSIVE MODE"),
+        TEST_RUN("test_run", "LOCK TABLE test_run IN EXCLUSIVE MODE"),
+        TEST_SCOPE_MEMBER("test_scope_member", "LOCK TABLE test_scope_member IN EXCLUSIVE MODE");
+
+        private final String tableName;
+        private final String lockSql;
+
+        LockTable(String tableName, String lockSql) {
+            this.tableName = tableName;
+            this.lockSql = lockSql;
+        }
+
+        String tableName() {
+            return tableName;
+        }
+    }
+
+    /** Locks a closed-set migration table against writes from other transactions until the caller's transaction ends. */
+    void lockTable(JdbcClient jdbc, LockTable table) {
+        requirePostgreSql();
+        jdbc.sql(table.lockSql).update();
+    }
+
     /**
      * The name of a table or a column that a statement of the builder may join into its text: a lowercase SQL identifier as the
      * schema files write it. The names come from the code of the repositories, never from a value from outside; the check keeps
@@ -201,6 +241,34 @@ public class SqlBuilder {
         //   row proposed for insertion: https://www.postgresql.org/docs/current/sql-insert.html#SQL-ON-CONFLICT
         return insert(table, columns) + " ON CONFLICT (" + String.join(", ", key) + ") DO UPDATE SET "
                 + String.join(", ", updated.stream().map(column -> column + " = EXCLUDED." + column).toList());
+    }
+
+    /**
+     * Same as {@link #generateUpsert(String, List, List, List)}, except {@code bumpedColumn} is incremented atomically
+     * ({@code table.col + 1}) on conflict instead of taking {@code EXCLUDED.col}.
+     *
+     * @throws IllegalArgumentException a name that is not a lowercase identifier, invalid {@code columns}/{@code key}/
+     *         {@code updated}, or a {@code bumpedColumn} not in non-key columns outside {@code updated}
+     */
+    public String generateUpsert(String table, List<String> columns, List<String> key, List<String> updated,
+            String bumpedColumn) {
+        checkKeyedWrite(table, columns, key);
+        checkNames("updated", updated);
+        checkNames("bumpedColumn", List.of(bumpedColumn));
+        Set<String> allColumns = Set.copyOf(columns);
+        if (updated.isEmpty() || !allColumns.containsAll(updated) || updated.stream().anyMatch(key::contains)) {
+            throw new IllegalArgumentException("the updated columns must be columns outside the key: " + updated);
+        }
+        if (!allColumns.contains(bumpedColumn) || key.contains(bumpedColumn) || updated.contains(bumpedColumn)) {
+            throw new IllegalArgumentException(
+                    "the bumped column must be a non-key column outside updated: " + bumpedColumn);
+        }
+        requirePostgreSql();
+        String assignments = Stream.concat(
+                updated.stream().map(column -> column + " = EXCLUDED." + column),
+                Stream.of(bumpedColumn + " = " + table + "." + bumpedColumn + " + 1"))
+                .collect(Collectors.joining(", "));
+        return insert(table, columns) + " ON CONFLICT (" + String.join(", ", key) + ") DO UPDATE SET " + assignments;
     }
 
     private static String insert(String table, List<String> columns) {

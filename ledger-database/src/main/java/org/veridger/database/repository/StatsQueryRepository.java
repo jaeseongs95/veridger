@@ -19,6 +19,21 @@ import org.veridger.domain.value.ProjectId;
 @Repository
 public class StatsQueryRepository {
 
+    private static final String ISSUE_BREAKDOWN_MILESTONE =
+            "SELECT severity, status, COUNT(*) AS n FROM issue WHERE project_id = :project "
+                    + "AND id IN (SELECT item_id FROM milestone_item WHERE project_id = :project "
+                    + "AND item_kind = 'issue' AND milestone_id = :milestoneId) "
+                    + "GROUP BY severity, status ORDER BY severity, status";
+    private static final String ISSUE_BREAKDOWN_PROJECT =
+            "SELECT severity, status, COUNT(*) AS n FROM issue WHERE project_id = :project "
+                    + "GROUP BY severity, status ORDER BY severity, status";
+    private static final String ISSUE_BREAKDOWN_ALLOWED =
+            "SELECT severity, status, COUNT(*) AS n FROM issue WHERE project_id IN (:allowedProjects) "
+                    + "GROUP BY severity, status ORDER BY severity, status";
+    private static final String ISSUE_BREAKDOWN_ALL =
+            "SELECT severity, status, COUNT(*) AS n FROM issue "
+                    + "GROUP BY severity, status ORDER BY severity, status";
+
     private final JdbcClient jdbc;
 
     public StatsQueryRepository(JdbcClient jdbc) {
@@ -46,15 +61,12 @@ public class StatsQueryRepository {
         if (ProjectScope.excludesAll(project, allowedProjects)) {
             return new IssueBreakdown(new LinkedHashMap<>(), new LinkedHashMap<>());
         }
-        StringBuilder sql = new StringBuilder("SELECT severity, status, COUNT(*) AS n FROM issue");
-        appendItemScope(sql, project, milestoneId, HistoryEntity.ISSUE, allowedProjects);
-        sql.append(" GROUP BY severity, status ORDER BY severity, status");
         if (ProjectScope.spansAllowed(project, allowedProjects)) {
             Map<String, Long> byStatus = new TreeMap<>();
             Map<String, Long> bySeverity = new TreeMap<>();
             // across the allowed projects there is no project, and a milestone filter needs one (refused above)
             for (List<String> chunk : ProjectScope.chunks(allowedProjects, ProjectId::value, 1)) {
-                bindScope(jdbc.sql(sql.toString()), null, null, chunk).query(rs -> {
+                bindScope(jdbc.sql(ISSUE_BREAKDOWN_ALLOWED), null, null, chunk).query(rs -> {
                     long n = rs.getLong("n");
                     bySeverity.merge(rs.getString("severity"), n, Long::sum);
                     byStatus.merge(rs.getString("status"), n, Long::sum);
@@ -62,7 +74,9 @@ public class StatsQueryRepository {
             }
             return new IssueBreakdown(new LinkedHashMap<>(byStatus), new LinkedHashMap<>(bySeverity));
         }
-        JdbcClient.StatementSpec spec = bindScope(jdbc.sql(sql.toString()), project, milestoneId, null);
+        String sql = project == null ? ISSUE_BREAKDOWN_ALL
+                : milestoneId == null ? ISSUE_BREAKDOWN_PROJECT : ISSUE_BREAKDOWN_MILESTONE;
+        JdbcClient.StatementSpec spec = bindScope(jdbc.sql(sql), project, milestoneId, null);
         Map<String, Long> byStatus = new LinkedHashMap<>();
         Map<String, Long> bySeverity = new LinkedHashMap<>();
         spec.query(rs -> {
@@ -344,7 +358,7 @@ public class StatsQueryRepository {
         } else if (allowedChunk != null) {
             spec = spec.param("allowedProjects", allowedChunk);
         }
-        return MilestoneRepository.bindItemFilter(spec, milestoneId);
+        return MilestoneRepository.bindItemFilter(StateParameters.bind(spec), milestoneId);
     }
 
     private static void requireProjectForMilestone(ProjectId project, String milestoneId) {

@@ -50,7 +50,9 @@ public class OAuthSigningKeyRepository {
 
     public List<OAuthSigningKey> findVerifyingOrdered() {
         return jdbc.sql("SELECT " + COLUMNS + " FROM oauth_signing_key "
-                + "WHERE key_state IN ('ACTIVE', 'VERIFY_ONLY') ORDER BY created_at DESC, key_id ASC")
+                + "WHERE key_state IN (:active, :verifyOnly) ORDER BY created_at DESC, key_id ASC")
+                .param("active", OAuthKeyState.ACTIVE.name())
+                .param("verifyOnly", OAuthKeyState.VERIFY_ONLY.name())
                 .query((rs, n) -> readRow(rs))
                 .list();
     }
@@ -60,8 +62,11 @@ public class OAuthSigningKeyRepository {
      * {@code RETIRED} keys retired after {@code retiredAfter}.
      */
     public List<OAuthSigningKey> findPublishedOrdered(Instant retiredAfter) {
-        return jdbc.sql("SELECT " + COLUMNS + " FROM oauth_signing_key WHERE key_state IN ('ACTIVE', 'VERIFY_ONLY') "
-                + "OR (key_state = 'RETIRED' AND retired_at > :after) ORDER BY created_at DESC, key_id ASC")
+        return jdbc.sql("SELECT " + COLUMNS + " FROM oauth_signing_key WHERE key_state IN (:active, :verifyOnly) "
+                + "OR (key_state = :retired AND retired_at > :after) ORDER BY created_at DESC, key_id ASC")
+                .param("active", OAuthKeyState.ACTIVE.name())
+                .param("verifyOnly", OAuthKeyState.VERIFY_ONLY.name())
+                .param("retired", OAuthKeyState.RETIRED.name())
                 .param("after", UtcTime.toDb(retiredAfter))
                 .query((rs, n) -> readRow(rs))
                 .list();
@@ -69,7 +74,8 @@ public class OAuthSigningKeyRepository {
 
     /** The ids of the {@code RETIRED} keys, which never sign again. */
     public List<String> findRetiredKeyIds() {
-        return jdbc.sql("SELECT key_id FROM oauth_signing_key WHERE key_state = 'RETIRED'")
+        return jdbc.sql("SELECT key_id FROM oauth_signing_key WHERE key_state = :retired")
+                .param("retired", OAuthKeyState.RETIRED.name())
                 .query(String.class)
                 .list();
     }

@@ -72,6 +72,28 @@ public class AdrRepository {
     private static final String COLUMNS = "id, project_id, adr_no, title, status, context_text, decision_text, "
             + "alternatives, consequences, decided_at, superseded_by, owner_actor_id, origin_ref, version, created_at, "
             + "updated_at, created_by";
+    private static final String PAGE_SELECT = "SELECT " + COLUMNS + " FROM adr WHERE project_id = :project";
+    private static final String COUNT_SELECT = "SELECT COUNT(*) FROM adr WHERE project_id = :project";
+    private static final String STATUS_FILTER = " AND status IN (:statuses)";
+    private static final String TEXT_FILTER =
+            " AND (LOWER(title) LIKE LOWER(:text) ESCAPE '\\' OR LOWER(id) LIKE LOWER(:text) ESCAPE '\\')";
+    private static final String BEFORE_FILTER = " AND adr_no < :before";
+    private static final String PAGE_ORDER = " ORDER BY adr_no DESC";
+
+    private static final String PAGE_BASE = PAGE_SELECT + PAGE_ORDER;
+    private static final String PAGE_BEFORE = PAGE_SELECT + BEFORE_FILTER + PAGE_ORDER;
+    private static final String PAGE_TEXT = PAGE_SELECT + TEXT_FILTER + PAGE_ORDER;
+    private static final String PAGE_TEXT_BEFORE = PAGE_SELECT + TEXT_FILTER + BEFORE_FILTER + PAGE_ORDER;
+    private static final String PAGE_STATUSES = PAGE_SELECT + STATUS_FILTER + PAGE_ORDER;
+    private static final String PAGE_STATUSES_BEFORE = PAGE_SELECT + STATUS_FILTER + BEFORE_FILTER + PAGE_ORDER;
+    private static final String PAGE_STATUSES_TEXT = PAGE_SELECT + STATUS_FILTER + TEXT_FILTER + PAGE_ORDER;
+    private static final String PAGE_STATUSES_TEXT_BEFORE =
+            PAGE_SELECT + STATUS_FILTER + TEXT_FILTER + BEFORE_FILTER + PAGE_ORDER;
+
+    private static final String COUNT_BASE = COUNT_SELECT;
+    private static final String COUNT_TEXT = COUNT_SELECT + TEXT_FILTER;
+    private static final String COUNT_STATUSES = COUNT_SELECT + STATUS_FILTER;
+    private static final String COUNT_STATUSES_TEXT = COUNT_SELECT + STATUS_FILTER + TEXT_FILTER;
 
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
@@ -158,13 +180,18 @@ public class AdrRepository {
 
     /** One page of the records of the filter, newest number first, after the number {@code beforeNo} (null: the first page). */
     public KeysetPage<Adr> page(Filter filter, Long beforeNo, int maxRows) {
-        StringBuilder sql = new StringBuilder("SELECT ").append(COLUMNS).append(" FROM adr");
-        appendFilter(sql, filter);
-        if (beforeNo != null) {
-            sql.append(" AND adr_no < :before");
-        }
-        sql.append(" ORDER BY adr_no DESC");
-        JdbcClient.StatementSpec spec = bind(jdbc.sql(sqlBuilder.applyLimit(sql.toString(), ":row_count"))
+        String sql = switch (filterMask(filter, beforeNo != null)) {
+            case 0 -> PAGE_BASE;
+            case 1 -> PAGE_BEFORE;
+            case 2 -> PAGE_TEXT;
+            case 3 -> PAGE_TEXT_BEFORE;
+            case 4 -> PAGE_STATUSES;
+            case 5 -> PAGE_STATUSES_BEFORE;
+            case 6 -> PAGE_STATUSES_TEXT;
+            case 7 -> PAGE_STATUSES_TEXT_BEFORE;
+            default -> throw new IllegalStateException("unreachable filter mask");
+        };
+        JdbcClient.StatementSpec spec = bind(jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count"))
                 .param("row_count", maxRows + 1), filter);
         if (beforeNo != null) {
             spec = spec.param("before", beforeNo);
@@ -174,9 +201,14 @@ public class AdrRepository {
 
     /** How many records the filter holds. */
     public long count(Filter filter) {
-        StringBuilder sql = new StringBuilder("SELECT COUNT(*) FROM adr");
-        appendFilter(sql, filter);
-        return bind(jdbc.sql(sql.toString()), filter).query(Long.class).single();
+        String sql = switch (filterMask(filter, false)) {
+            case 0 -> COUNT_BASE;
+            case 2 -> COUNT_TEXT;
+            case 4 -> COUNT_STATUSES;
+            case 6 -> COUNT_STATUSES_TEXT;
+            default -> throw new IllegalStateException("unreachable filter mask");
+        };
+        return bind(jdbc.sql(sql), filter).query(Long.class).single();
     }
 
     /** How many records of one status a project holds. */
@@ -191,14 +223,8 @@ public class AdrRepository {
                 .stream().sorted(Comparator.comparing(StatusCount::status)).toList();
     }
 
-    private static void appendFilter(StringBuilder sql, Filter filter) {
-        sql.append(" WHERE project_id = :project");
-        if (!filter.statuses().isEmpty()) {
-            sql.append(" AND status IN (:statuses)");
-        }
-        if (filter.text() != null) {
-            sql.append(" AND (LOWER(title) LIKE LOWER(:text) ESCAPE '\\' OR LOWER(id) LIKE LOWER(:text) ESCAPE '\\')");
-        }
+    private static int filterMask(Filter filter, boolean hasBefore) {
+        return (filter.statuses().isEmpty() ? 0 : 4) | (filter.text() == null ? 0 : 2) | (hasBefore ? 1 : 0);
     }
 
     private static JdbcClient.StatementSpec bind(JdbcClient.StatementSpec spec, Filter filter) {

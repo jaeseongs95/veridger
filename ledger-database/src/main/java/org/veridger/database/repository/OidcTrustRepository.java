@@ -114,9 +114,10 @@ public class OidcTrustRepository {
 
     public List<PolicyRow> listActiveByProjectAndIssuer(String projectId, String issuer) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM test_oidc_trust WHERE project_id = :projectId "
-                + "AND issuer = :issuer AND state = 'ACTIVE' ORDER BY id ASC")
+                + "AND issuer = :issuer AND state = :active ORDER BY id ASC")
                 .param("projectId", projectId)
                 .param("issuer", issuer)
+                .param("active", OidcTrustState.ACTIVE.name())
                 .query(OidcTrustRepository::readRow)
                 .list();
     }
@@ -130,16 +131,18 @@ public class OidcTrustRepository {
     }
 
     public boolean hasActivePolicyForIssuer(String issuer) {
-        return jdbc.sql("SELECT COUNT(*) FROM test_oidc_trust WHERE issuer = :issuer AND state = 'ACTIVE'")
+        return jdbc.sql("SELECT COUNT(*) FROM test_oidc_trust WHERE issuer = :issuer AND state = :active")
                 .param("issuer", issuer)
+                .param("active", OidcTrustState.ACTIVE.name())
                 .query(Long.class)
                 .single() > 0;
     }
 
     public boolean hasActivePrivateJwksPolicyForIssuer(String issuer) {
-        return jdbc.sql("SELECT COUNT(*) FROM test_oidc_trust WHERE issuer = :issuer AND state = 'ACTIVE' "
+        return jdbc.sql("SELECT COUNT(*) FROM test_oidc_trust WHERE issuer = :issuer AND state = :active "
                 + "AND allow_private_jwks = 1")
                 .param("issuer", issuer)
+                .param("active", OidcTrustState.ACTIVE.name())
                 .query(Long.class)
                 .single() > 0;
     }

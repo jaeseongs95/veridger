@@ -220,6 +220,6 @@ public class AttentionQueryRepository {
         if (milestoneId != null) {
             spec = spec.param("milestoneId", milestoneId);
         }
-        return spec;
+        return StateParameters.bind(spec);
     }
 }

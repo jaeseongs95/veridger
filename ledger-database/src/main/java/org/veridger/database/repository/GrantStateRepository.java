@@ -29,9 +29,11 @@ import org.springframework.stereotype.Repository;
 public class GrantStateRepository {
 
     private final JdbcClient jdbc;
+    private final SqlBuilder sqlBuilder;
 
-    public GrantStateRepository(JdbcClient jdbc) {
+    public GrantStateRepository(JdbcClient jdbc, SqlBuilder sqlBuilder) {
         this.jdbc = jdbc;
+        this.sqlBuilder = sqlBuilder;
     }
 
     /**
@@ -171,13 +173,13 @@ public class GrantStateRepository {
 
     /** Whether any author holds a live grant for {@code scope} on {@code project} at {@code now}. */
     public boolean hasLiveScopeOnProject(ProjectId project, Scope scope, Instant now) {
-        return !jdbc.sql("SELECT project_id FROM session_grant "
+        return !jdbc.sql(sqlBuilder.applyLimit("SELECT 1 FROM session_grant "
                 + "WHERE project_id = :project AND grant_scope = :scope AND revoked_at IS NULL "
-                + "AND (expires_at IS NULL OR expires_at > :now)")
+                + "AND (expires_at IS NULL OR expires_at > :now) ORDER BY author_id", "1"))
                 .param("project", project.value())
                 .param("scope", scope.name())
                 .param("now", UtcTime.toDb(now))
-                .query(String.class)
+                .query(Integer.class)
                 .list()
                 .isEmpty();
     }

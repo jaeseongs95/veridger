@@ -238,7 +238,8 @@ public class WorkRuleReadRepository {
 
     public Optional<SetRow> findProjectSet(String projectId) {
         return jdbc.sql("SELECT set_code, kind, project_id, name, all_projects, next_rule_no, next_proposal_no, "
-                + "draft_rev, state, version FROM work_rule_set WHERE kind = 'PROJECT' AND project_id = :project")
+                + "draft_rev, state, version FROM work_rule_set WHERE kind = :kind AND project_id = :project")
+                .param("kind", WorkRuleSetKind.PROJECT.token())
                 .param("project", projectId)
                 .query((rs, n) -> setRow(rs)).optional();
     }
@@ -251,14 +252,17 @@ public class WorkRuleReadRepository {
 
     public List<SetRow> listSharedSets() {
         return jdbc.sql("SELECT set_code, kind, project_id, name, all_projects, next_rule_no, next_proposal_no, "
-                + "draft_rev, state, version FROM work_rule_set WHERE kind = 'SHARED' ORDER BY set_code")
+                + "draft_rev, state, version FROM work_rule_set WHERE kind = :kind ORDER BY set_code")
+                .param("kind", WorkRuleSetKind.SHARED.token())
                 .query((rs, n) -> setRow(rs)).list();
     }
 
     public List<SetRow> listAllProjectsSets() {
         return jdbc.sql("SELECT set_code, kind, project_id, name, all_projects, next_rule_no, next_proposal_no, "
                 + "draft_rev, state, version FROM work_rule_set "
-                + "WHERE kind = 'SHARED' AND all_projects = 1 AND state = 'ACTIVE' ORDER BY set_code")
+                + "WHERE kind = :kind AND all_projects = 1 AND state = :state ORDER BY set_code")
+                .param("kind", WorkRuleSetKind.SHARED.token())
+                .param("state", WorkRuleSetState.ACTIVE.token())
                 .query((rs, n) -> setRow(rs)).list();
     }
 

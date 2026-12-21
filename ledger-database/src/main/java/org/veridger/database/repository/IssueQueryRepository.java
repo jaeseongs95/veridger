@@ -2,6 +2,7 @@
 
 package org.veridger.database.repository;
 
+import java.sql.Types;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -53,6 +54,87 @@ public class IssueQueryRepository {
             + "AND d3.recorded_by = :owner AND d3.target_id = issue.id) "
             + "AND " + LATEST_DELIVERABLE_OWNER + " = :owner))";
 
+    private static final String PAGE_SELECT = "SELECT id, title, category, severity, status, merged_into, "
+            + EFFECTIVE_OWNER + " AS effective_owner, version, created_at, updated_at ";
+    private static final String BASE_WHERE = "FROM issue WHERE project_id = :project "
+            + "AND (CAST(:status AS VARCHAR) IS NULL OR status = :status) "
+            + "AND (CAST(:severity AS VARCHAR) IS NULL OR severity = :severity) "
+            + "AND (CAST(:category AS VARCHAR) IS NULL OR category = :category) "
+            + "AND (CAST(:from AS TIMESTAMP) IS NULL OR created_at >= :from) "
+            + "AND (CAST(:to AS TIMESTAMP) IS NULL OR created_at <= :to) "
+            + "AND (CAST(:owner AS VARCHAR) IS NULL OR " + OWNER_EQUALS + ") "
+            + "AND (CAST(:taskId AS VARCHAR) IS NULL OR EXISTS (SELECT 1 FROM issue_task it "
+            + "WHERE it.task_id = :taskId AND it.issue_id = issue.id)) "
+            + "AND (CAST(:milestoneId AS VARCHAR) IS NULL OR id IN (SELECT item_id FROM milestone_item "
+            + "WHERE project_id = :project AND item_kind = 'issue' AND milestone_id = :milestoneId)) "
+            + "AND (CAST(:createdFrom AS TIMESTAMP) IS NULL OR created_at >= :createdFrom) "
+            + "AND (CAST(:createdUntil AS TIMESTAMP) IS NULL OR created_at < :createdUntil) "
+            + "AND (CAST(:updatedFrom AS TIMESTAMP) IS NULL OR updated_at >= :updatedFrom) "
+            + "AND (CAST(:updatedUntil AS TIMESTAMP) IS NULL OR updated_at < :updatedUntil)";
+    private static final String ATT_OPEN_WITH_DELIVERABLE =
+            " AND " + AttentionSql.condition(AttentionKind.OPEN_WITH_DELIVERABLE, HistoryEntity.ISSUE);
+    private static final String ATT_RESOLVED_WITHOUT_DELIVERABLE =
+            " AND " + AttentionSql.condition(AttentionKind.RESOLVED_WITHOUT_DELIVERABLE, HistoryEntity.ISSUE);
+    private static final String ATT_OPEN_NO_OWNER =
+            " AND " + AttentionSql.condition(AttentionKind.OPEN_NO_OWNER, HistoryEntity.ISSUE);
+    private static final String ATT_RESOLVED_TESTS_WAIVED =
+            " AND " + AttentionSql.condition(AttentionKind.RESOLVED_TESTS_WAIVED, HistoryEntity.ISSUE);
+    private static final String ATT_RESOLVED_THEN_FAILED =
+            " AND " + AttentionSql.condition(AttentionKind.RESOLVED_THEN_FAILED, HistoryEntity.ISSUE);
+    private static final String WHERE_ATT_ANY = BASE_WHERE + " AND ("
+            + "(CAST(:attention AS VARCHAR) = 'OPEN_WITH_DELIVERABLE' AND "
+            + AttentionSql.condition(AttentionKind.OPEN_WITH_DELIVERABLE, HistoryEntity.ISSUE) + ") "
+            + "OR (CAST(:attention AS VARCHAR) = 'RESOLVED_WITHOUT_DELIVERABLE' AND "
+            + AttentionSql.condition(AttentionKind.RESOLVED_WITHOUT_DELIVERABLE, HistoryEntity.ISSUE) + ") "
+            + "OR (CAST(:attention AS VARCHAR) = 'OPEN_NO_OWNER' AND "
+            + AttentionSql.condition(AttentionKind.OPEN_NO_OWNER, HistoryEntity.ISSUE) + ") "
+            + "OR (CAST(:attention AS VARCHAR) = 'RESOLVED_TESTS_WAIVED' AND "
+            + AttentionSql.condition(AttentionKind.RESOLVED_TESTS_WAIVED, HistoryEntity.ISSUE) + ") "
+            + "OR (CAST(:attention AS VARCHAR) = 'RESOLVED_THEN_FAILED' AND "
+            + AttentionSql.condition(AttentionKind.RESOLVED_THEN_FAILED, HistoryEntity.ISSUE) + "))";
+
+    private static final String SEEK_CREATED_DESC =
+            " AND created_at <= :dateAfter AND (created_at < :dateAfter OR (created_at = :dateAfter AND id < :dateAfterId))";
+    private static final String SEEK_CREATED_ASC =
+            " AND created_at >= :dateAfter AND (created_at > :dateAfter OR (created_at = :dateAfter AND id > :dateAfterId))";
+    private static final String SEEK_UPDATED_DESC =
+            " AND updated_at <= :dateAfter AND (updated_at < :dateAfter OR (updated_at = :dateAfter AND id < :dateAfterId))";
+    private static final String SEEK_UPDATED_ASC =
+            " AND updated_at >= :dateAfter AND (updated_at > :dateAfter OR (updated_at = :dateAfter AND id > :dateAfterId))";
+    private static final String ORDER_CREATED_DESC = " ORDER BY created_at DESC, id DESC";
+    private static final String ORDER_CREATED_ASC = " ORDER BY created_at ASC, id ASC";
+    private static final String ORDER_UPDATED_DESC = " ORDER BY updated_at DESC, id DESC";
+    private static final String ORDER_UPDATED_ASC = " ORDER BY updated_at ASC, id ASC";
+
+    private static final String PAGE_CREATED_DESC = PAGE_SELECT + BASE_WHERE + ORDER_CREATED_DESC;
+    private static final String PAGE_CREATED_DESC_AFTER = PAGE_SELECT + BASE_WHERE + SEEK_CREATED_DESC + ORDER_CREATED_DESC;
+    private static final String PAGE_CREATED_ASC = PAGE_SELECT + BASE_WHERE + ORDER_CREATED_ASC;
+    private static final String PAGE_CREATED_ASC_AFTER = PAGE_SELECT + BASE_WHERE + SEEK_CREATED_ASC + ORDER_CREATED_ASC;
+    private static final String PAGE_UPDATED_DESC = PAGE_SELECT + BASE_WHERE + ORDER_UPDATED_DESC;
+    private static final String PAGE_UPDATED_DESC_AFTER = PAGE_SELECT + BASE_WHERE + SEEK_UPDATED_DESC + ORDER_UPDATED_DESC;
+    private static final String PAGE_UPDATED_ASC = PAGE_SELECT + BASE_WHERE + ORDER_UPDATED_ASC;
+    private static final String PAGE_UPDATED_ASC_AFTER = PAGE_SELECT + BASE_WHERE + SEEK_UPDATED_ASC + ORDER_UPDATED_ASC;
+
+    private static final String PAGE_ATT_CREATED_DESC = PAGE_SELECT + WHERE_ATT_ANY + ORDER_CREATED_DESC;
+    private static final String PAGE_ATT_CREATED_DESC_AFTER =
+            PAGE_SELECT + WHERE_ATT_ANY + SEEK_CREATED_DESC + ORDER_CREATED_DESC;
+    private static final String PAGE_ATT_CREATED_ASC = PAGE_SELECT + WHERE_ATT_ANY + ORDER_CREATED_ASC;
+    private static final String PAGE_ATT_CREATED_ASC_AFTER =
+            PAGE_SELECT + WHERE_ATT_ANY + SEEK_CREATED_ASC + ORDER_CREATED_ASC;
+    private static final String PAGE_ATT_UPDATED_DESC = PAGE_SELECT + WHERE_ATT_ANY + ORDER_UPDATED_DESC;
+    private static final String PAGE_ATT_UPDATED_DESC_AFTER =
+            PAGE_SELECT + WHERE_ATT_ANY + SEEK_UPDATED_DESC + ORDER_UPDATED_DESC;
+    private static final String PAGE_ATT_UPDATED_ASC = PAGE_SELECT + WHERE_ATT_ANY + ORDER_UPDATED_ASC;
+    private static final String PAGE_ATT_UPDATED_ASC_AFTER =
+            PAGE_SELECT + WHERE_ATT_ANY + SEEK_UPDATED_ASC + ORDER_UPDATED_ASC;
+
+    private static final String COUNT_BASE = "SELECT COUNT(*) " + BASE_WHERE;
+    private static final String COUNT_OPEN_WITH_DELIVERABLE = COUNT_BASE + ATT_OPEN_WITH_DELIVERABLE;
+    private static final String COUNT_RESOLVED_WITHOUT_DELIVERABLE = COUNT_BASE + ATT_RESOLVED_WITHOUT_DELIVERABLE;
+    private static final String COUNT_OPEN_NO_OWNER = COUNT_BASE + ATT_OPEN_NO_OWNER;
+    private static final String COUNT_RESOLVED_TESTS_WAIVED = COUNT_BASE + ATT_RESOLVED_TESTS_WAIVED;
+    private static final String COUNT_RESOLVED_THEN_FAILED = COUNT_BASE + ATT_RESOLVED_THEN_FAILED;
+
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
 
@@ -73,15 +155,9 @@ public class IssueQueryRepository {
 
     public KeysetPage<IssueSummary> page(ProjectId project, Filter filter, MaxRows maxRows, Order order,
             DateQuery dates, Position after, String milestoneId) {
-        StringBuilder sql = new StringBuilder("SELECT id, title, category, severity, status, merged_into, "
-                + EFFECTIVE_OWNER + " AS effective_owner, version, created_at, updated_at ");
-        appendMatching(sql, filter, dates, milestoneId);
         DateQuery sort = dates.defaultOrder(DateQuery.Column.CREATED, order == Order.OLDEST_FIRST);
-        if (after != null) {
-            sort.appendSeek(sql, "id", after.at(), false);
-        }
-        sort.appendOrder(sql, "id", false);
-        JdbcClient.StatementSpec spec = bindMatching(jdbc.sql(sqlBuilder.applyLimit(sql.toString(), ":row_count"))
+        String sql = pageSql(filter.attention(), sort, after != null);
+        JdbcClient.StatementSpec spec = bindMatching(jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count"))
                 .param("row_count", maxRows.value() + 1), project, filter, dates, milestoneId);
         if (after != null) {
             spec = sort.bindSeek(spec, after.at(), after.id().value());
@@ -90,68 +166,82 @@ public class IssueQueryRepository {
     }
 
     public long count(ProjectId project, Filter filter, DateQuery dates, String milestoneId) {
-        StringBuilder sql = new StringBuilder("SELECT COUNT(*) ");
-        appendMatching(sql, filter, dates, milestoneId);
-        return bindMatching(jdbc.sql(sql.toString()), project, filter, dates, milestoneId)
+        String sql = countSql(filter.attention());
+        return bindMatching(jdbc.sql(sql), project, filter, dates, milestoneId)
                 .query(Long.class).single();
     }
 
-    private static void appendMatching(StringBuilder sql, Filter filter, DateQuery dates, String milestoneId) {
-        sql.append("FROM issue WHERE project_id = :project");
-        if (filter.status() != null) {
-            sql.append(" AND status = :status");
+    private static String countSql(AttentionKind attention) {
+        if (attention == null) {
+            return COUNT_BASE;
         }
-        if (filter.severity() != null) {
-            sql.append(" AND severity = :severity");
+        return switch (attention) {
+            case OPEN_WITH_DELIVERABLE -> COUNT_OPEN_WITH_DELIVERABLE;
+            case RESOLVED_WITHOUT_DELIVERABLE -> COUNT_RESOLVED_WITHOUT_DELIVERABLE;
+            case OPEN_NO_OWNER -> COUNT_OPEN_NO_OWNER;
+            case RESOLVED_TESTS_WAIVED -> COUNT_RESOLVED_TESTS_WAIVED;
+            case RESOLVED_THEN_FAILED -> COUNT_RESOLVED_THEN_FAILED;
+            case SPEC_COMPLETED_NOT_VERIFIED, TASK_UNKNOWN, DONE_NOT_VERIFIED, DONE_TESTS_WAIVED,
+                    DONE_THEN_FAILED, CRITERION_NOT_MET, CRITERION_COMPLETED_NOT_VERIFIED ->
+                throw new IllegalArgumentException("not an issue attention kind: " + attention);
+        };
+    }
+
+    private static String pageSql(AttentionKind attention, DateQuery sort, boolean hasAfter) {
+        boolean withAttention = attention != null;
+        if (withAttention) {
+            countSql(attention);
         }
-        if (filter.category() != null) {
-            sql.append(" AND category = :category");
-        }
-        if (filter.createdFrom() != null) {
-            sql.append(" AND created_at >= :from");
-        }
-        if (filter.createdTo() != null) {
-            sql.append(" AND created_at <= :to");
-        }
-        if (filter.owner() != null) {
-            sql.append(" AND ").append(OWNER_EQUALS);
-        }
-        if (filter.attention() != null) {
-            sql.append(" AND ").append(AttentionSql.condition(filter.attention(), HistoryEntity.ISSUE));
-        }
-        if (filter.taskId() != null) {
-            sql.append(" AND EXISTS (SELECT 1 FROM issue_task it WHERE it.task_id = :taskId AND it.issue_id = issue.id)");
-        }
-        MilestoneRepository.appendItemFilter(sql, milestoneId, "id", HistoryEntity.ISSUE);
-        dates.appendRange(sql);
+        boolean updated = switch (sort.sort()) {
+            case CREATED -> false;
+            case UPDATED -> true;
+            case OCCURRED -> throw new IllegalArgumentException("unsupported issue sort column: " + sort.sort());
+        };
+        int key = (withAttention ? 8 : 0) | (updated ? 4 : 0) | (sort.ascending() ? 2 : 0) | (hasAfter ? 1 : 0);
+        return switch (key) {
+            case 0 -> PAGE_CREATED_DESC;
+            case 1 -> PAGE_CREATED_DESC_AFTER;
+            case 2 -> PAGE_CREATED_ASC;
+            case 3 -> PAGE_CREATED_ASC_AFTER;
+            case 4 -> PAGE_UPDATED_DESC;
+            case 5 -> PAGE_UPDATED_DESC_AFTER;
+            case 6 -> PAGE_UPDATED_ASC;
+            case 7 -> PAGE_UPDATED_ASC_AFTER;
+            case 8 -> PAGE_ATT_CREATED_DESC;
+            case 9 -> PAGE_ATT_CREATED_DESC_AFTER;
+            case 10 -> PAGE_ATT_CREATED_ASC;
+            case 11 -> PAGE_ATT_CREATED_ASC_AFTER;
+            case 12 -> PAGE_ATT_UPDATED_DESC;
+            case 13 -> PAGE_ATT_UPDATED_DESC_AFTER;
+            case 14 -> PAGE_ATT_UPDATED_ASC;
+            case 15 -> PAGE_ATT_UPDATED_ASC_AFTER;
+            default -> throw new IllegalStateException("unreachable issue query mask");
+        };
     }
 
     private static JdbcClient.StatementSpec bindMatching(JdbcClient.StatementSpec spec, ProjectId project,
             Filter filter, DateQuery dates, String milestoneId) {
-        spec = spec.param("project", project.value());
-        if (filter.status() != null) {
-            spec = spec.param("status", filter.status().name());
+        Instant createdFrom = dates.field() == DateQuery.Column.CREATED ? dates.from() : null;
+        Instant createdUntil = dates.field() == DateQuery.Column.CREATED ? dates.until() : null;
+        Instant updatedFrom = dates.field() == DateQuery.Column.UPDATED ? dates.from() : null;
+        Instant updatedUntil = dates.field() == DateQuery.Column.UPDATED ? dates.until() : null;
+        if ((dates.from() != null || dates.until() != null) && dates.field() == DateQuery.Column.OCCURRED) {
+            throw new IllegalArgumentException("unsupported issue date column: " + dates.field());
         }
-        if (filter.severity() != null) {
-            spec = spec.param("severity", filter.severity().value());
-        }
-        if (filter.category() != null) {
-            spec = spec.param("category", filter.category().value());
-        }
-        if (filter.createdFrom() != null) {
-            spec = spec.param("from", UtcTime.toDb(filter.createdFrom()));
-        }
-        if (filter.createdTo() != null) {
-            spec = spec.param("to", UtcTime.toDb(filter.createdTo()));
-        }
-        if (filter.owner() != null) {
-            spec = spec.param("owner", filter.owner());
-        }
-        if (filter.taskId() != null) {
-            spec = spec.param("taskId", filter.taskId().value());
-        }
-        spec = MilestoneRepository.bindItemFilter(spec, milestoneId);
-        return dates.bindRange(spec);
+        return StateParameters.bind(spec.param("project", project.value()))
+                .param("status", filter.status() == null ? null : filter.status().name(), Types.VARCHAR)
+                .param("severity", filter.severity() == null ? null : filter.severity().value(), Types.VARCHAR)
+                .param("category", filter.category() == null ? null : filter.category().value(), Types.VARCHAR)
+                .param("from", UtcTime.toDb(filter.createdFrom()), Types.TIMESTAMP)
+                .param("to", UtcTime.toDb(filter.createdTo()), Types.TIMESTAMP)
+                .param("owner", filter.owner(), Types.VARCHAR)
+                .param("taskId", filter.taskId() == null ? null : filter.taskId().value(), Types.VARCHAR)
+                .param("milestoneId", milestoneId, Types.VARCHAR)
+                .param("attention", filter.attention() == null ? null : filter.attention().name(), Types.VARCHAR)
+                .param("createdFrom", UtcTime.toDb(createdFrom), Types.TIMESTAMP)
+                .param("createdUntil", UtcTime.toDb(createdUntil), Types.TIMESTAMP)
+                .param("updatedFrom", UtcTime.toDb(updatedFrom), Types.TIMESTAMP)
+                .param("updatedUntil", UtcTime.toDb(updatedUntil), Types.TIMESTAMP);
     }
 
 
