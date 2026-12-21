@@ -57,6 +57,7 @@ export function connectConfirmAction(signal) {
   const defaultAcceptLabel = acceptBtn ? acceptBtn.textContent : "";
   // closing the dialog in any way but accepting (cancel, Escape, the close button) forgets the form it asked about
   confirmActionDialog.addEventListener("close", () => {
+    if (confirmActionDialog.open) { return; }
     pendingConfirmForm = null;
     pendingConfirmSubmitter = null;
   }, { signal });

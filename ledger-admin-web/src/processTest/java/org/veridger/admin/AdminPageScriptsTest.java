@@ -298,6 +298,45 @@ class AdminPageScriptsTest {
     }
 
     @Test
+    @DisplayName("reopening the confirmation dialog synchronously after cancel keeps the new form when the queued close event arrives")
+    void reopeningConfirmSynchronouslyAfterCancelStillSubmitsNewForm() throws Exception {
+        String body = """
+                <main id="main">
+                <form id="revoke" method="post" action="revoke" data-confirm-title="Revoke?">
+                  <button type="submit" id="revoke-send">Revoke</button>
+                </form>
+                <form id="retire" method="post" action="retire" data-confirm-title="Retire?">
+                  <button type="submit" id="retire-send">Retire</button>
+                </form>
+                </main>
+                <dialog id="modal-confirm-action" class="modal-dialog">
+                  <h2 id="modal-confirm-action-title">Confirm action</h2>
+                  <p id="modal-confirm-action-body"></p>
+                  <button type="button" id="cancel" data-modal-close data-confirm-cancel>Cancel</button>
+                  <button type="button" id="accept" data-confirm-accept>Confirm</button>
+                </dialog>
+                """;
+        String scenario = """
+                const sent = [];
+                document.addEventListener("submit", (e) => { sent.push(e.target.id); e.preventDefault(); }, true);
+                const dialog = document.getElementById("modal-confirm-action");
+                document.getElementById("revoke-send").click();
+                document.getElementById("cancel").click();
+                // Reopen before the queued close event from the cancelled dialog fires
+                document.getElementById("retire-send").click();
+                await window.t.task();
+                const openBeforeAccept = dialog.open;
+                document.getElementById("accept").click();
+                await window.t.task();
+                window.t.done({ openBeforeAccept, sent });
+                """;
+        JsonNode result = run(page(body, false), scenario, "1280,900");
+
+        assertThat(result.get("openBeforeAccept").asBoolean()).isTrue();
+        assertThat(texts(result.get("sent"))).containsExactly("retire");
+    }
+
+    @Test
     @DisplayName("in a grid, a failed check row and the selected session row keep the colors of their state on the Tabulator rows")
     void gridRowsKeepTheColorsOfTheirState() throws Exception {
         String body = """
