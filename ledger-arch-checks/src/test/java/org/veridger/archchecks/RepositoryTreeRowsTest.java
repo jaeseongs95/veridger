@@ -13,6 +13,7 @@ import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -89,6 +90,31 @@ class RepositoryTreeRowsTest {
     // ---- ARC-026 -------------------------------------------------------------------------------------------------------
 
     private static final Pattern RETIRED_RUNTIME = Pattern.compile("(?i)\\b(node|nodejs|npm|npx|dbhub)\\b");
+    private static final String REPOSITORY_CHECKS_WORKFLOW = ".github/workflows/repository-checks.yml";
+    private static final Set<String> ALLOWED_JS_ADAPTER_CI_LINES = Set.of(
+            "- name: Set up Node.js",
+            "node-version: \"22\"",
+            "run: node adapters/js/test_adapters.js",
+            "node adapters/js/test_adapters.js");
+    private static final Pattern ALLOWED_SETUP_NODE_ACTION = Pattern.compile(
+            "^uses: actions/setup-node@[0-9a-f]{40} # v\\d+\\.\\d+\\.\\d+$");
+
+    /** Returns the first retired runtime match in {@code script}, excluding only the pinned JS adapter test lines in repository-checks.yml. */
+    static Optional<String> retiredRuntimeViolation(String script, String text) {
+        boolean allowJsAdapterCi = REPOSITORY_CHECKS_WORKFLOW.equals(script);
+        for (String line : text.lines().toList()) {
+            String stripped = line.strip();
+            if (allowJsAdapterCi && (ALLOWED_JS_ADAPTER_CI_LINES.contains(stripped)
+                    || ALLOWED_SETUP_NODE_ACTION.matcher(stripped).matches())) {
+                continue;
+            }
+            Matcher matcher = RETIRED_RUNTIME.matcher(line);
+            if (matcher.find()) {
+                return Optional.of(script + " names '" + matcher.group() + "'");
+            }
+        }
+        return Optional.empty();
+    }
 
     @Test
     @DisplayName("ARC-026: the tree holds no *.mjs file and none of the removed 1.x paths, and no script, unit text or build file runs node, npm or dbhub")
@@ -107,10 +133,7 @@ class RepositoryTreeRowsTest {
             if (script.endsWith(".py") || script.endsWith(".pyc") || script.endsWith(".pyo")) {
                 continue;
             }
-            Matcher matcher = RETIRED_RUNTIME.matcher(read(script));
-            if (matcher.find()) {
-                problems.add(script + " names '" + matcher.group() + "'");
-            }
+            retiredRuntimeViolation(script, read(script)).ifPresent(problems::add);
         }
 
         assertThat(filesUnder(ROOT).stream().map(RepositoryTreeRowsTest::relative).filter(name -> name.endsWith(".mjs")))
@@ -125,6 +148,30 @@ class RepositoryTreeRowsTest {
         assertThat(scripts).as("the scan found the scripts, the unit texts and the build files").contains("deploy/install.sh",
                 "deploy/install.cmd", "build.gradle.kts", "ledger-cli/src/main/java/org/veridger/cli/deploy/SystemdUnits.java");
         assertThat(problems).isEmpty();
+    }
+
+    @Test
+    @DisplayName("ARC-026: only the pinned JS adapter test lines in repository-checks.yml are allowed; npm, unpinned setup-node, other node calls, and other files are rejected")
+    void retiredRuntimeScanAllowsOnlyPinnedJsAdapterCiLines() {
+        String allowed = """
+                      - name: Set up Node.js
+                        uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+                        with:
+                          node-version: "22"
+                          package-manager-cache: false
+                      - name: Run JS adapter regression tests
+                        run: node adapters/js/test_adapters.js
+                        node adapters/js/test_adapters.js
+                """;
+        assertThat(retiredRuntimeViolation(REPOSITORY_CHECKS_WORKFLOW, allowed)).isEmpty();
+        assertThat(retiredRuntimeViolation(".github/workflows/main-checks.yml", allowed))
+                .hasValueSatisfying(value -> assertThat(value).contains("names 'Node'"));
+        assertThat(retiredRuntimeViolation(REPOSITORY_CHECKS_WORKFLOW, "uses: actions/setup-node@v6"))
+                .hasValueSatisfying(value -> assertThat(value).contains("names 'node'"));
+        assertThat(retiredRuntimeViolation(REPOSITORY_CHECKS_WORKFLOW, "run: npm ci"))
+                .hasValueSatisfying(value -> assertThat(value).contains("names 'npm'"));
+        assertThat(retiredRuntimeViolation(REPOSITORY_CHECKS_WORKFLOW, "run: node other.js"))
+                .hasValueSatisfying(value -> assertThat(value).contains("names 'node'"));
     }
 
     // ---- M1X-004 -------------------------------------------------------------------------------------------------------

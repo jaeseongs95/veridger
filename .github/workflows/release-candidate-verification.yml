@@ -59,6 +59,9 @@ jobs:
           # Only runs on main save the Gradle dependency cache, which every branch and pull request restores.
           # Pull requests and manual workflow_dispatch runs on other branches only read it.
           cache-read-only: ${{ github.ref != 'refs/heads/main' }}
+          # The configuration cache holds the configured build, so a run whose build files match a saved entry skips the
+          # configuration and the build of build-logic; the action saves it only encrypted, with this key.
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
       - name: Set up Python
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
@@ -132,4 +135,3 @@ jobs:
         run: |
           python3 -B .github/scripts/sonar_quality_criteria.py \
             --project "$SONAR_PROJECT_KEY" --task-id "$SONAR_CE_TASK_ID" --revision "$GITHUB_SHA"
-

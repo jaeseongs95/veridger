@@ -195,4 +195,22 @@ class VeridgerJUnitDiscoveryTest {
         assertThat(includedCases).extracting(c -> c.testRef().value())
                 .containsExactly(DiscoverableSuite.class.getName() + ".activeTest()");
     }
+
+    @Test
+    @DisplayName("writeManifest writes atomically and returns the normalized destination path")
+    void writeManifestReturnsNormalizedTargetPath() throws Exception {
+        Path target = tmp.resolve("nested").resolve("..").resolve("direct-manifest.ndjson");
+        List<ManifestFormat.CaseEntry> cases = List.of(new ManifestFormat.CaseEntry(
+                "UNIT", "org.example.DirectTest.one()", "one", "Checks direct write",
+                "junit5", "src/test/java/DirectTest.java", List.of("fast"), false));
+
+        Path written = VeridgerJUnitDiscovery.writeManifest(
+                target.toString(), "veridger-direct-discovery", ManifestFormat.DEFAULT_TOOL_VERSION, cases);
+
+        assertThat(written).isEqualTo(target.toAbsolutePath().normalize()).isRegularFile();
+        List<TestRecord> parsed = VeridgerTestExecutionListenerTest.parseWithVeridger(written);
+        assertThat(parsed.getFirst()).isInstanceOfSatisfying(Header.class,
+                h -> assertThat(h.tool()).isEqualTo("veridger-direct-discovery"));
+        assertThat(parsed).hasSize(2);
+    }
 }

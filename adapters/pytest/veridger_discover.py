@@ -367,7 +367,7 @@ def run(argv: list[str]) -> int:
         elif arg.startswith("--framework="):
             framework = vp.sanitize_framework(arg[len("--framework="):])
         elif arg.startswith("--tool="):
-            tool = arg[len("--tool="):]
+            tool = vp.sanitize_free_text(arg[len("--tool="):], vp.MAX_TOOL_CHARS) or DEFAULT_TOOL
         elif arg.startswith("--files-from="):
             files_from = arg[len("--files-from="):]
         elif arg.startswith("--files0-from="):

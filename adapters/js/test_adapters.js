@@ -1694,6 +1694,22 @@ try {
     assert.strictEqual(discover.discoverFiles([file], { projectRoot, framework: 'node-test' })[0].disabled, false);
     fs.writeFileSync(file, "test('skipped', { skip: true }, () => {});\n", 'utf8');
     assert.strictEqual(discover.discoverFiles([file], { projectRoot, framework: 'node-test' })[0].disabled, true);
+    fs.writeFileSync(file, [
+      "describe('KeptSuite', { skip: true }.never ? 1 : undefined, () => {",
+      "  it('kept child', () => {});",
+      "});",
+      "describe('KeptSuiteOr', { skip: true } || fallback, () => {",
+      "  it('kept or child', () => {});",
+      "});",
+      "describe('SkippedSuite', { skip: true }, () => {",
+      "  it('skipped child', () => {});",
+      "});"
+    ].join('\n'), 'utf8');
+    const suiteCases = new Map(discover.discoverFiles([file], { projectRoot, framework: 'node-test' })
+      .map((c) => [c.testRef, c.disabled]));
+    assert.strictEqual(suiteCases.get('KeptSuite kept child'), false);
+    assert.strictEqual(suiteCases.get('KeptSuiteOr kept or child'), false);
+    assert.strictEqual(suiteCases.get('SkippedSuite skipped child'), true);
   });
 
   test('a row name is matched to a .each title in linear time, even against many placeholders', () => {

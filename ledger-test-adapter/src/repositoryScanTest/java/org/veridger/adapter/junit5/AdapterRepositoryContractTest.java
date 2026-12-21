@@ -91,7 +91,7 @@ class AdapterRepositoryContractTest {
         List<Path> files = new ArrayList<>();
         try (Stream<Path> walk = Files.walk(adaptersDir)) {
             walk.filter(Files::isRegularFile)
-                    .filter(p -> !isInSkippedDir(adaptersDir, p))
+                    .filter(p -> isOutsideSkippedDirs(adaptersDir, p))
                     .sorted()
                     .forEach(files::add);
         }
@@ -146,7 +146,7 @@ class AdapterRepositoryContractTest {
         List<String> violations = new ArrayList<>();
         try (Stream<Path> walk = Files.walk(adaptersDir)) {
             List<Path> scripts = walk.filter(Files::isRegularFile)
-                    .filter(p -> !isInSkippedDir(adaptersDir, p))
+                    .filter(p -> isOutsideSkippedDirs(adaptersDir, p))
                     .filter(p -> {
                         String name = p.getFileName().toString();
                         return name.endsWith(".js") || name.endsWith(".py");
@@ -254,14 +254,9 @@ class AdapterRepositoryContractTest {
     void jsAdapterRegressionSuitePassesUnderNode() throws Exception {
         Path root = repoRoot();
         Optional<Path> node = allOnPath("node").stream().findFirst();
-        if (node.isEmpty()) {
-            String reason = "node executable not found on PATH";
-            if (isRequired("veridger.require.node", "VERIDGER_REQUIRE_NODE")) {
-                throw new AssertionError(reason);
-            }
-            Assumptions.abort(reason);
-            return;
-        }
+        assertThat(node)
+                .as("node executable not found on PATH; required to execute adapters/js/test_adapters.js")
+                .isPresent();
         Path script = root.resolve("adapters/js/test_adapters.js");
         ProcessBuilder pb = new ProcessBuilder(node.get().toString(), script.toString())
                 .directory(root.toFile())
@@ -279,7 +274,8 @@ class AdapterRepositoryContractTest {
         Optional<Path> python = findPythonWithPytest(root);
         if (python.isEmpty()) {
             String reason = "python3/python with pytest module not found on PATH";
-            if (isRequired("veridger.require.pytest", "VERIDGER_REQUIRE_PYTEST")) {
+            if (Boolean.getBoolean("veridger.require.pytest")
+                    || "true".equalsIgnoreCase(System.getenv("VERIDGER_REQUIRE_PYTEST"))) {
                 throw new AssertionError(reason);
             }
             Assumptions.abort(reason);
@@ -297,10 +293,6 @@ class AdapterRepositoryContractTest {
     }
 
     private record ProcessResult(boolean finished, int exitCode, String output) {
-    }
-
-    private static boolean isRequired(String propertyName, String envName) {
-        return Boolean.getBoolean(propertyName) || "true".equalsIgnoreCase(System.getenv(envName));
     }
 
     private static Optional<Path> findPythonWithPytest(Path workDir) throws InterruptedException {
@@ -379,12 +371,12 @@ class AdapterRepositoryContractTest {
         return new ProcessResult(finished, finished ? proc.exitValue() : -1, buffer.toString(StandardCharsets.UTF_8));
     }
 
-    private static boolean isInSkippedDir(Path base, Path file) {
+    private static boolean isOutsideSkippedDirs(Path base, Path file) {
         for (Path part : base.relativize(file)) {
             if (SKIPPED_DIRS.contains(part.toString())) {
-                return true;
+                return false;
             }
         }
-        return false;
+        return true;
     }
 }

@@ -312,6 +312,7 @@ def test_real_pytest_collect_only_and_execution(tmp_path: Path) -> None:
         capture_output=True,
         text=True,
         check=False,
+        stdin=subprocess.DEVNULL,
     )
     assert collect_proc.returncode == 0, collect_proc.stdout + collect_proc.stderr
     assert not marker_file.exists(), "--collect-only must not execute tests"
@@ -358,6 +359,7 @@ def test_real_pytest_collect_only_and_execution(tmp_path: Path) -> None:
         capture_output=True,
         text=True,
         check=False,
+        stdin=subprocess.DEVNULL,
     )
     assert run_proc.returncode == 1, run_proc.stdout + run_proc.stderr
     assert marker_file.exists()
@@ -876,6 +878,7 @@ def test_kind_map_file_rules_and_fail_closed_plugin(tmp_path: Path, monkeypatch:
         [sys.executable, "-B", "-m", "pytest", "-p", "veridger_pytest", "--collect-only",
          f"--veridger-manifest={manifest_out}", f"--veridger-project-root={bare}", str(suite)],
         cwd=str(bare), env=env, capture_output=True, text=True, check=False,
+        stdin=subprocess.DEVNULL,
     )
     assert proc.returncode != 0
     assert "veridger:" in proc.stdout + proc.stderr
@@ -1084,6 +1087,7 @@ def test_static_discovery_writes_the_case_lines_of_the_runtime_plugin(tmp_path: 
          f"--rootdir={tmp_path}", f"--veridger-manifest={runtime_out}", f"--veridger-project-root={tmp_path}",
          "-o", "markers=slow module_tag checkout", str(suite)],
         cwd=str(tmp_path), env=env, capture_output=True, text=True, check=False,
+        stdin=subprocess.DEVNULL,
     )
     assert collected.returncode == 0, collected.stdout + collected.stderr
 
@@ -1092,6 +1096,7 @@ def test_static_discovery_writes_the_case_lines_of_the_runtime_plugin(tmp_path: 
         [sys.executable, "-I", "-B", str(ADAPTER_DIR / "veridger_discover.py"), f"--out={static_out}",
          f"--root={tmp_path}", str(suite)],
         cwd=str(tmp_path), capture_output=True, text=True, check=False,
+        stdin=subprocess.DEVNULL,
     )
     assert discovered.returncode == 0, discovered.stdout + discovered.stderr
 
@@ -1134,6 +1139,7 @@ def test_static_discovery_refuses_what_it_cannot_read_as_python_reads_it(tmp_pat
             [sys.executable, "-I", "-B", str(ADAPTER_DIR / "veridger_discover.py"), f"--out={out}",
              f"--root={tmp_path}", str(source_file)],
             cwd=str(tmp_path), capture_output=True, text=True, check=False,
+            stdin=subprocess.DEVNULL,
         )
         assert proc.returncode == 2, (name, proc.stdout, proc.stderr)
         assert expected in proc.stderr, (name, proc.stderr)
@@ -1145,7 +1151,7 @@ def _link_or_junction(link: Path, target: Path) -> None:
         os.symlink(target, link, target_is_directory=True)
     except OSError:
         subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", str(link), str(target)],
-                       capture_output=True, encoding="utf-8", errors="replace", check=True)
+                       capture_output=True, encoding="utf-8", errors="replace", check=True, stdin=subprocess.DEVNULL)
 
 
 def test_static_discovery_never_reads_through_a_link_or_a_device_name(tmp_path: Path) -> None:
@@ -1165,7 +1171,7 @@ def test_static_discovery_never_reads_through_a_link_or_a_device_name(tmp_path: 
     def discover(*args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run([sys.executable, "-I", "-B", str(ADAPTER_DIR / "veridger_discover.py"),
                                f"--out={tmp_path / 'out.ndjson'}", *args],
-                              cwd=str(project), capture_output=True, text=True, check=False)
+                              cwd=str(project), capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL)
 
     refusals = {
         "a root reached through a link": (f"--root={project / 'linked'}", str(project / "test_own.py")),
@@ -1212,6 +1218,7 @@ def test_an_installed_package_loads_the_plugin_once_whether_or_not_it_is_named(t
              f"--rootdir={tmp_path}", f"--veridger-manifest={manifest_out}", f"--veridger-project-root={tmp_path}",
              str(suite)],
             cwd=str(tmp_path), env=env, capture_output=True, text=True, check=False,
+            stdin=subprocess.DEVNULL,
         )
         assert proc.returncode == 0, (named, proc.stdout, proc.stderr)
         assert [c["test_ref"] for c in _read_ndjson(manifest_out)[1:]] == ["test_installed.test_one"], named
@@ -1328,6 +1335,7 @@ def test_static_discovery_reads_the_pytestmark_that_python_leaves(tmp_path: Path
          f"--rootdir={tmp_path}", f"--veridger-manifest={runtime_out}", f"--veridger-project-root={tmp_path}",
          "-o", "markers=first_mod second_mod third_mod first_cls second_cls", str(suite)],
         cwd=str(tmp_path), env=env, capture_output=True, text=True, check=False,
+        stdin=subprocess.DEVNULL,
     )
     assert collected.returncode == 0, collected.stdout + collected.stderr
     static_out = tmp_path / "static.ndjson"
@@ -1335,6 +1343,7 @@ def test_static_discovery_reads_the_pytestmark_that_python_leaves(tmp_path: Path
         [sys.executable, "-I", "-B", str(ADAPTER_DIR / "veridger_discover.py"), f"--out={static_out}",
          f"--root={tmp_path}", str(suite)],
         cwd=str(tmp_path), capture_output=True, text=True, check=False,
+        stdin=subprocess.DEVNULL,
     )
     assert discovered.returncode == 0, discovered.stdout + discovered.stderr
 
@@ -1361,6 +1370,7 @@ def test_static_discovery_reads_the_nul_ended_list_that_tests_scan_writes(tmp_pa
         [sys.executable, "-I", "-B", str(ADAPTER_DIR / "veridger_discover.py"), f"--out={out}",
          f"--root={tmp_path}", f"--files0-from={listing}"],
         cwd=str(tmp_path), capture_output=True, text=True, check=False,
+        stdin=subprocess.DEVNULL,
     )
     assert discovered.returncode == 0, discovered.stdout + discovered.stderr
     assert sorted(c["test_ref"] for c in _read_ndjson(out)[1:]) == ["test_first.test_one", "test_second.test_two"]
@@ -1370,6 +1380,28 @@ def test_static_discovery_reads_the_nul_ended_list_that_tests_scan_writes(tmp_pa
         [sys.executable, "-I", "-B", str(ADAPTER_DIR / "veridger_discover.py"), f"--out={out}",
          f"--root={tmp_path}", f"--files0-from={listing}"],
         cwd=str(tmp_path), capture_output=True, text=True, check=False,
+        stdin=subprocess.DEVNULL,
     )
     assert refused.returncode != 0
     assert "not UTF-8" in refused.stderr
+
+
+def test_static_discovery_sanitizes_tool_option(tmp_path: Path) -> None:
+    import veridger_discover as vd
+
+    suite = tmp_path / "test_tool.py"
+    suite.write_text("def test_one():\n    pass\n", encoding="utf-8")
+    out = tmp_path / "tool.ndjson"
+    cases = [
+        ("", vd.DEFAULT_TOOL),
+        ("   ", vd.DEFAULT_TOOL),
+        ("\x00\u202e", vd.DEFAULT_TOOL),
+        ("scan ACME-I-0001\x00\n\u202e", "scan [id]"),
+        ("t" * (vp.MAX_TOOL_CHARS + 50), "t" * vp.MAX_TOOL_CHARS),
+        ("custom-discover", "custom-discover"),
+    ]
+    for raw_tool, expected in cases:
+        count = vd.run([f"--out={out}", f"--root={tmp_path}", f"--tool={raw_tool}", str(suite)])
+        assert count == 1
+        header = _read_ndjson(out)[0]
+        assert header["tool"] == expected, repr(raw_tool)
