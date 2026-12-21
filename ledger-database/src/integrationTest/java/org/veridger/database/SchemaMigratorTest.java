@@ -117,11 +117,11 @@ class SchemaMigratorTest {
     }
 
     private SchemaMigrator migrator(Path dir) {
-        return TestSchemaServices.migrator(pool, props(dir, null), clock);
+        return TestSchemaServices.migrator(pool, props(dir, schema), clock);
     }
 
     private SchemaVerifier verifier(Path dir) {
-        return TestSchemaServices.verifier(pool, props(dir, null));
+        return TestSchemaServices.verifier(pool, props(dir, schema));
     }
 
     private List<Row> history() {
@@ -179,7 +179,7 @@ class SchemaMigratorTest {
     @Test
     void sch001_aFreshDatabaseGetsEveryRealFileInOrderWithItsDigest() {
         SchemaMigrator real = TestSchemaServices.migrator(pool,
-                new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, null), clock);
+                new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, schema), clock);
         var shipped = MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION);
         assertThat(shipped).isNotEmpty();
         assertThat(real.migrate()).containsExactlyElementsOf(shipped.stream().map(MigrationFile::version).toList());
@@ -948,7 +948,7 @@ class SchemaMigratorTest {
         Path dir = files(Map.of("V1__one.sql", ONE, "V2__two.sql", failing));
 
         InfrastructureException failure = refusedWith(
-                () -> TestSchemaServices.migrator(refusingAfterRollback(pool), props(dir, null), clock).migrate(),
+                () -> TestSchemaServices.migrator(refusingAfterRollback(pool), props(dir, schema), clock).migrate(),
                 InfrastructureCode.SCHEMA_MIGRATION_FAILED);
 
         assertThat(failure.args()).containsExactly("2", "V2__two.sql");
@@ -1121,7 +1121,7 @@ class SchemaMigratorTest {
 
     /** Two runners over all the files of the product at the same time (no control of the overlap: RUN-012 makes it certain). */
     private List<List<Integer>> twoMigrationsAtOnce() {
-        SchemaProperties real = new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, null);
+        SchemaProperties real = new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, schema);
         Callable<List<Integer>> migrate = () -> TestSchemaServices.migrator(pool, real, clock).migrate();
         return Parallel.all(List.of(migrate, migrate));
     }
@@ -1216,8 +1216,8 @@ class SchemaMigratorTest {
     @Test
     void sch010_aDatabaseThatWasNeverMigratedIsRefused() {
         Path two = files(Map.of("V1__one.sql", ONE, "V2__two.sql", TWO));
-        DataSource empty = databases.newDataSource();
-        assertRefusedWith(() -> TestSchemaServices.verifier(empty, props(two, null))
+        TestSchema empty = databases.newSchema();
+        assertRefusedWith(() -> TestSchemaServices.verifier(empty.dataSource(), props(two, empty.name()))
                 .verify(), InfrastructureCode.SCHEMA_HISTORY_MISSING);
     }
 

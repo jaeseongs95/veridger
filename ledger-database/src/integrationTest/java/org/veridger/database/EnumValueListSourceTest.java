@@ -30,13 +30,15 @@ import org.veridger.database.repository.Counter;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.domain.rule.OwnerAction;
+import org.veridger.domain.rule.Scope;
+import org.veridger.domain.value.Token;
 
 /**
  * The value lists of the enumerated columns have one source, the Java enums: no CHECK of the latest schema lists exactly the
- * constants of an enum of the domain or of this module (V58 dropped those that did). A CHECK that states a rule (a subset of an
- * enum, a list that no enum holds, a rule over more than one column) is not a copy of an enum and may stay. The table
- * schema_history is left out: the migration runners coordinate on it, and altering it inside a migration deadlocks two runners
- * that migrate at the same time (SCH-009).
+ * constant names or the tokens of an enum of the domain or of this module (V58 dropped those that did). A CHECK that states a
+ * rule (a subset of an enum, a list that no enum holds, a rule over more than one column) is not a copy of an enum and may stay,
+ * and the rule it states is held to the enum it is a subset of. The table schema_history is left out: the migration runners
+ * coordinate on it, and altering it inside a migration deadlocks two runners that migrate at the same time (SCH-009).
  */
 @DatabaseTest
 class EnumValueListSourceTest {
@@ -51,10 +53,11 @@ class EnumValueListSourceTest {
             "CHECK \\(+(?:\\(?\\w+ IS NULL\\)? OR \\(+)?\\(?\\w+\\)?::text = ANY \\(\\(ARRAY\\[[^]]*]\\)::text\\[]\\)\\)+");
 
     @Test
-    @DisplayName("no CHECK of the latest schema repeats the constants of a Java enum of the domain or of the database module")
+    @DisplayName("no CHECK of the latest schema repeats the constant names or the tokens of a Java enum of the domain or of the database module, and the scope list of a grant preset is the assignable scopes")
     void noCheckRepeatsTheConstantsOfAnEnum(LedgerTestContext context) throws IOException, URISyntaxException, ClassNotFoundException {
         Map<Set<String>, List<String>> enums = enumConstants();
         assertThat(enums).as("the enums were found").containsKey(constantsOf(OwnerAction.class));
+        assertThat(enums).as("the tokens of the enums were found").containsKey(tokensOf(Scope.class));
 
         Map<String, Set<String>> checks = new TreeMap<>();
         JdbcClient.create(context.pool())
@@ -67,6 +70,8 @@ class EnumValueListSourceTest {
                 .forEach(check -> checks.put(check.getKey(), literals(check.getValue())));
         assertThat(checks).as("the schema still has one-column lists that state a rule (a subset of an enum)")
                 .containsKey("ck_grant_preset_scope");
+        assertThat(checks.get("ck_grant_preset_scope")).as("a preset holds exactly the scopes that can be assigned")
+                .isEqualTo(Scope.assignable().stream().map(Enum::name).collect(Collectors.toCollection(TreeSet::new)));
 
         List<String> copies = new ArrayList<>();
         checks.forEach((name, values) -> {
@@ -87,7 +92,10 @@ class EnumValueListSourceTest {
         return values;
     }
 
-    /** The constants of every enum of the domain and of this module, read without initialising the classes. */
+    /**
+     * The constant names of every enum of the domain and of this module, read without initialising the classes, and the tokens of
+     * those that are {@link Token}s (which initialises them).
+     */
     private static Map<Set<String>, List<String>> enumConstants()
             throws IOException, URISyntaxException, ClassNotFoundException {
         Map<Set<String>, List<String>> found = new HashMap<>();
@@ -117,6 +125,9 @@ class EnumValueListSourceTest {
                 Class<?> type = Class.forName(name, false, loader);
                 if (type.isEnum()) {
                     found.computeIfAbsent(constantsOf(type), _ -> new ArrayList<>()).add(type.getName());
+                    if (Token.class.isAssignableFrom(type)) {
+                        found.computeIfAbsent(tokensOf(type), _ -> new ArrayList<>()).add(type.getName() + " (tokens)");
+                    }
                 }
             }
         }
@@ -124,6 +135,11 @@ class EnumValueListSourceTest {
 
     private static Set<String> constantsOf(Class<?> type) {
         return Arrays.stream(type.getDeclaredFields()).filter(Field::isEnumConstant).map(Field::getName)
+                .collect(Collectors.toCollection(TreeSet::new));
+    }
+
+    private static Set<String> tokensOf(Class<?> type) {
+        return Arrays.stream(type.getEnumConstants()).map(constant -> ((Token) constant).token())
                 .collect(Collectors.toCollection(TreeSet::new));
     }
 }

@@ -2,9 +2,12 @@
 
 package org.veridger.database.support;
 
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
-import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.testplatform.database.ClonedDatabase;
 import org.veridger.testplatform.database.SchemaDataSource;
 import org.veridger.testplatform.database.TestDatabases;
@@ -54,7 +57,44 @@ public final class UpgradeSchema implements AutoCloseable {
         if (!ACCOUNT.matcher(account).matches()) {
             throw new IllegalArgumentException("not a plain account name: " + account);
         }
-        JdbcClient.create(copy.owner()).sql("GRANT USAGE ON SCHEMA " + copy.schema() + " TO " + account).update();
+        try (Connection connection = copy.owner().getConnection()) {
+            boolean previousAutoCommit = connection.getAutoCommit();
+            connection.setAutoCommit(false);
+            try {
+                try (PreparedStatement setSchema = connection.prepareStatement(
+                        "SELECT set_config('ledger.schema', ?, true)")) {
+                    setSchema.setString(1, copy.schema());
+                    setSchema.execute();
+                }
+                try (PreparedStatement setGrantee = connection.prepareStatement(
+                        "SELECT set_config('ledger.grantee', lower(?), true)")) {
+                    setGrantee.setString(1, account);
+                    setGrantee.execute();
+                }
+                try (Statement grant = connection.createStatement()) {
+                    grant.execute("""
+                            DO $$
+                            BEGIN
+                              EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I',
+                                current_setting('ledger.schema'), current_setting('ledger.grantee'));
+                            END
+                            $$
+                            """);
+                }
+                connection.commit();
+            } catch (SQLException failure) {
+                try {
+                    connection.rollback();
+                } catch (SQLException rollbackFailure) {
+                    failure.addSuppressed(rollbackFailure);
+                }
+                throw failure;
+            } finally {
+                connection.setAutoCommit(previousAutoCommit);
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("failed to grant USAGE on schema " + copy.schema() + " to " + account, e);
+        }
         return this;
     }
 

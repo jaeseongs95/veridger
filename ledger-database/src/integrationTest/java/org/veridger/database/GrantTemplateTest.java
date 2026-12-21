@@ -32,6 +32,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.database.schema.GrantApplier;
+import org.veridger.database.repository.SchemaPlacementRepository;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.database.schema.SchemaMigrator;
@@ -123,7 +125,8 @@ class GrantTemplateTest {
     void ins009_anInvalidAccountNameIsRefused(String name) {
         assertThat(GrantApplier.isAccountName(name)).isFalse();
         // the data source is never touched: a refusal comes before the template is read
-        GrantApplier applier = new GrantApplier(untouchedDataSource());
+        DataSource untouched = untouchedDataSource();
+        GrantApplier applier = new GrantApplier(untouched, new SchemaPlacementRepository(JdbcClient.create(untouched)));
         assertThatThrownBy(() -> applier.apply(name)).isInstanceOf(IllegalArgumentException.class)
                 .hasMessageNotContaining(name.isEmpty() ? "\0" : name);
     }
@@ -143,7 +146,8 @@ class GrantTemplateTest {
     @DisplayName("the words that name no account but a group of them (PUBLIC, CURRENT_USER, SESSION_USER, CURRENT_ROLE, in any case) are not account names: a GRANT ... TO public would give every role the DML rights; refused before any statement runs")
     void aReservedGranteeIsNotAnAccountName(String name) {
         assertThat(GrantApplier.isAccountName(name)).isFalse();
-        GrantApplier applier = new GrantApplier(untouchedDataSource());
+        DataSource untouched = untouchedDataSource();
+        GrantApplier applier = new GrantApplier(untouched, new SchemaPlacementRepository(JdbcClient.create(untouched)));
         assertThatThrownBy(() -> applier.apply(name)).isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -179,7 +183,7 @@ class GrantTemplateTest {
         TestSchemaServices.migrator(schema.dataSource(), named, Clock.systemUTC()).migrate();
         String account = database.settings().appUser();
         schema.allowUsage(account);
-        GrantApplier applier = new GrantApplier(schema.dataSource());
+        GrantApplier applier = TestSchemaServices.grants(schema.dataSource());
 
         applier.apply(account);
         applier.apply(account);

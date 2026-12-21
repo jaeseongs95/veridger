@@ -38,6 +38,7 @@ import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaFileApplier;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
+import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.schema.SchemaVerifier;
 import org.veridger.database.schema.UtcSessionCheck;
 import org.veridger.database.support.Databases;
@@ -133,6 +134,11 @@ class SchemaFailureCodesTest {
         }
 
         @Override
+        public Session session() {
+            throw problem;
+        }
+
+        @Override
         public boolean tableExists() {
             throw problem;
         }
@@ -144,7 +150,7 @@ class SchemaFailureCodesTest {
         write(directory, "V1__first.sql", VALID_FILE);
         UnreachableHistory history = new UnreachableHistory();
         SchemaVerifier verifier = new SchemaVerifier(history, new PathMatchingResourcePatternResolver(),
-                new SchemaProperties(locationOf(directory), true, null));
+                new SchemaProperties(locationOf(directory), true, SchemaProperties.DEFAULT_NAME));
 
         InfrastructureException verified = failureOf(verifier::verify);
 
@@ -216,8 +222,9 @@ class SchemaFailureCodesTest {
                 new ProjectVersionIdRepair(JdbcClient.create(dataSource)),
                 new CriterionVersionLinkRepository(JdbcClient.create(dataSource),
                         new IdAllocator(JdbcClient.create(dataSource)))),
-                new PathMatchingResourcePatternResolver(), new SchemaProperties(locationOf(directory), true, null),
-                Clock.systemUTC(), sqlBuilder, TestSchemaServices.encodings(dataSource, sqlBuilder));
+                TestSchemaServices.placement(dataSource), new PathMatchingResourcePatternResolver(),
+                new SchemaProperties(locationOf(directory), true, SchemaProperties.DEFAULT_NAME), Clock.systemUTC(),
+                sqlBuilder, TestSchemaServices.encodings(dataSource, sqlBuilder));
 
         InfrastructureException failure = failureOf(migrator::migrate);
 

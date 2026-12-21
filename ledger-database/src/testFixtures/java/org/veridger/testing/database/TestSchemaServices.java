@@ -13,12 +13,14 @@ import org.veridger.database.repository.ProjectVersionIdRepair;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.SchemaHistoryRepository.Outcome;
 import org.veridger.database.repository.SchemaHistoryRepository.Row;
+import org.veridger.database.repository.SchemaPlacementRepository;
 import org.veridger.database.repository.SessionClockRepository;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaFileApplier;
 import org.veridger.database.schema.SchemaMigrator;
+import org.veridger.database.schema.SchemaPlacement;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.schema.SchemaVerifier;
 import org.veridger.database.schema.UtcSessionCheck;
@@ -92,8 +94,17 @@ public final class TestSchemaServices {
         TransactionManager transactions = new DataSourceTransactionManager(dataSource);
         proxy.addAdvice(new TransactionInterceptor(transactions, new AnnotationTransactionAttributeSource()));
         SchemaFileApplier applier = (SchemaFileApplier) proxy.getProxy(TestSchemaServices.class.getClassLoader());
-        return new SchemaMigrator(history, applier, new PathMatchingResourcePatternResolver(), properties, clock, sqlBuilder,
-                encodings(dataSource, sqlBuilder));
+        return new SchemaMigrator(history, applier, placement(dataSource), new PathMatchingResourcePatternResolver(), properties,
+                clock, sqlBuilder, encodings(dataSource, sqlBuilder));
+    }
+
+    /** The schema placement service over the data source, called through Spring's transaction interceptor. */
+    public static SchemaPlacement placement(DataSource dataSource) {
+        ProxyFactory proxy = new ProxyFactory(new SchemaPlacement(new SchemaPlacementRepository(JdbcClient.create(dataSource))));
+        proxy.setProxyTargetClass(true);
+        TransactionManager transactions = new DataSourceTransactionManager(dataSource);
+        proxy.addAdvice(new TransactionInterceptor(transactions, new AnnotationTransactionAttributeSource()));
+        return (SchemaPlacement) proxy.getProxy(TestSchemaServices.class.getClassLoader());
     }
 
     public static SchemaVerifier verifier(DataSource dataSource, SchemaProperties properties) {
@@ -105,6 +116,11 @@ public final class TestSchemaServices {
     }
 
     public static GrantApplier grants(DataSource dataSource) {
-        return new GrantApplier(dataSource);
+        ProxyFactory proxy = new ProxyFactory(
+                new GrantApplier(dataSource, new SchemaPlacementRepository(JdbcClient.create(dataSource))));
+        proxy.setProxyTargetClass(true);
+        TransactionManager transactions = new DataSourceTransactionManager(dataSource);
+        proxy.addAdvice(new TransactionInterceptor(transactions, new AnnotationTransactionAttributeSource()));
+        return (GrantApplier) proxy.getProxy(TestSchemaServices.class.getClassLoader());
     }
 }

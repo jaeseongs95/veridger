@@ -16,7 +16,6 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.repository.DefaultProjectRepository;
-import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.Databases;
@@ -24,6 +23,7 @@ import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.SchemaFiles;
 import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchema;
+import org.veridger.testing.database.TestSchemaServices;
 
 /**
  * Verifies V55 ({@code V55__default_project.sql}) upgrade from V54, singleton CHECK/FK constraints,
@@ -64,7 +64,7 @@ class DefaultProjectMigrationAndRepositoryTest {
 
         String appAccount = TestDatabase.shared().settings().appUser();
         schema.allowUsage(appAccount);
-        new GrantApplier(schema.dataSource()).apply(appAccount);
+        TestSchemaServices.grants(schema.dataSource()).apply(appAccount);
 
         // Singleton CHECK (id = 1) and FK constraints
         assertThatThrownBy(() -> ownerJdbc.sql("INSERT INTO default_project (id, project_id) VALUES (2, NULL)").update())

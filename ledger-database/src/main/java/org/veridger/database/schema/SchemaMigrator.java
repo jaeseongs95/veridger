@@ -7,6 +7,11 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.veridger.database.repository.DatabaseEncodingRepository;
 import org.veridger.database.repository.DatabaseEncodingRepository.EncodingProbe;
 import org.veridger.database.repository.CriterionVersionLinkRepository;
@@ -75,21 +80,27 @@ public class SchemaMigrator {
 
     private static final Logger LOG = LoggerFactory.getLogger(SchemaMigrator.class);
 
+    /** The name of a table that a schema file creates (the files name their tables without a schema). */
+    private static final Pattern CREATED_TABLE = Pattern.compile(
+            "\\bCREATE\\s+TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?([a-z_][a-z0-9_]*)", Pattern.CASE_INSENSITIVE);
+
     private final SchemaHistoryRepository repository;
     private final SchemaFileApplier applier;
+    private final SchemaPlacement placement;
     private final ResourcePatternResolver resolver;
     private final SchemaProperties properties;
     private final Clock clock;
     private final SqlBuilder sqlBuilder;
     private final DatabaseEncodingRepository encodings;
 
-    public SchemaMigrator(SchemaHistoryRepository repository, SchemaFileApplier applier,
+    public SchemaMigrator(SchemaHistoryRepository repository, SchemaFileApplier applier, SchemaPlacement placement,
             ResourcePatternResolver resolver, SchemaProperties properties, Clock clock, SqlBuilder sqlBuilder,
             DatabaseEncodingRepository encodings) {
         this.sqlBuilder = sqlBuilder;
         this.encodings = encodings;
         this.repository = repository;
         this.applier = applier;
+        this.placement = placement;
         this.resolver = resolver;
         this.properties = properties;
         this.clock = clock;
@@ -122,10 +133,11 @@ public class SchemaMigrator {
             // an identifier must compare exactly (IdentifierComparison): asked before anything is made, so a new database is
             // refused before its first file and an existing one before any file
             IdentifierComparison.require(repository);
-            if (properties.name() != null) {
-                // the data source of the application already names this schema for every connection (DriverDataSources)
-                ensureSchema(properties.name());
-            }
+            // asked before anything is made: the schema becomes the default schema of the database, which only its owner can do
+            placement.requireDatabaseOwner();
+            // the data source of the application already names this schema for every connection (DriverDataSources); the tables
+            // of an earlier installation in public are moved into it here, before the upgrade path reads the history
+            place(files);
             // after the schema: before it exists the connection has no schema of its own, and the look for the history table
             // would find the table of another schema; an existing database has its schema, so nothing has been changed yet
             requireUpgradePath(files);
@@ -176,18 +188,35 @@ public class SchemaMigrator {
         }
     }
 
+    /** The tables of the ledger: those the schema files create and the history table. */
+    static Set<String> ledgerTables(List<MigrationFile> files) {
+        Set<String> tables = new TreeSet<>();
+        tables.add(SchemaHistoryRepository.HISTORY_TABLE);
+        for (MigrationFile file : files) {
+            Matcher created = CREATED_TABLE.matcher(file.text());
+            while (created.find()) {
+                tables.add(created.group(1).toLowerCase(Locale.ROOT));
+            }
+        }
+        return tables;
+    }
+
     /**
-     * Creates the schema when it is missing. A second runner may create it first: when the creation fails the schema is looked for
-     * once, and found means go on (the other runner made it), not found means the failure is thrown as it is.
+     * Places the tables in the schema ({@link SchemaPlacement#place}). A second runner may make the schema first, and then the
+     * creation of this runner fails at its commit: when the schema is there after the failure, the placement runs once more (it
+     * finds the schema and, when the other runner moved the tables of an earlier installation, the history in it); when it is not
+     * there, the failure is thrown as it is.
      */
-    private void ensureSchema(String schema) {
+    private void place(List<MigrationFile> files) {
+        Set<String> tables = ledgerTables(files);
         try {
-            repository.createSchemaIfMissing(schema);
+            placement.place(properties.name(), tables);
         } catch (DataAccessException e) {
-            if (!repository.schemaExists(schema)) {
+            if (!repository.schemaExists(properties.name())) {
                 throw e;
             }
-            LOG.info("the schema {} was created by another migration process at the same time", schema, e);
+            LOG.info("the schema {} was created by another migration process at the same time", properties.name(), e);
+            placement.place(properties.name(), tables);
         }
     }
 

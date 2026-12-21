@@ -143,11 +143,5 @@ class GrantTemplateTablesTest {
         InfrastructureException none = catchThrowableOfType(InfrastructureException.class,
                 verifier(directory, missing, "ledger")::verify);
         assertThat(none.code()).isEqualTo(InfrastructureCode.SCHEMA_HISTORY_MISSING);
-
-        for (String unset : new String[] {null, " "}) {
-            Session plain = new Session("app", null, Set.of());
-            verifier(directory, plain, unset).verify();
-            assertThat(plain.asked).containsExactly("tableExists");
-        }
     }
 }

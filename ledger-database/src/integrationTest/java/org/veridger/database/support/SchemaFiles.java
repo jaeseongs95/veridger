@@ -70,9 +70,12 @@ public final class SchemaFiles {
      * {@code dir} and without the UTC requirement of the server.
      */
     public static ConfigurableApplicationContext startGuard(DataSource pool, Clock clock, Path dir) {
+        String schema = JdbcClient.create(pool).sql("SELECT current_schema()").query(String.class).single();
         return new SpringApplicationBuilder(LedgerSchemaGuardConfiguration.class).web(WebApplicationType.NONE)
                 .properties("spring.main.banner-mode=off", "logging.level.root=WARN",
-                        "ledger.schema.location=" + dir.toUri(), "ledger.schema.require-utc=false")
+                        "ledger.schema.location=" + dir.toUri(),
+                        "ledger.schema.name=" + schema,
+                        "ledger.schema.require-utc=false")
                 .initializers(context -> {
                     context.getBeanFactory().registerSingleton("dataSource", pool);
                     context.getBeanFactory().registerSingleton("jdbcClient", JdbcClient.create(pool));

@@ -81,7 +81,7 @@ class EmbeddedDatabaseRefusalTest {
         LedgerJdbcProperties properties = new LedgerJdbcProperties("jdbc:h2:mem:ledger", "sa", null, 1, registration);
 
         try (RegisteredDriver registered = LOADER.load(registration)) {
-            assertRefused(() -> DriverDataSources.create(registered, properties, null));
+            assertRefused(() -> DriverDataSources.create(registered, properties, "ledger"));
         }
     }
 }

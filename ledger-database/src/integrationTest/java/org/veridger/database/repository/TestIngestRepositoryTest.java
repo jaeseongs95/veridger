@@ -15,6 +15,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.repository.TestIngestRepository.Chunk;
 import org.veridger.database.repository.TestIngestRepository.Ingest;
@@ -164,8 +165,15 @@ class TestIngestRepositoryTest {
             assertThat(ingests.insertChunk("r-1", new Chunk(0, "key-a", "k1", 10, "a".repeat(64)), T0)).isTrue();
             return null;
         });
-        assertThat(ingests.insertChunk("r-1", new Chunk(1, "key-c", "k1", 20, "c".repeat(64)), T0))
-                .as("on its own statement: a refused row ends the transaction it runs in").isFalse();
+        assertThat(ctx.tx(() -> {
+            boolean inserted = ingests.insertChunk("r-1", new Chunk(1, "key-c", "k1", 20, "c".repeat(64)), T0);
+            assertThat(ingests.chunks("r-1")).hasSize(2);
+            return inserted;
+        })).as("duplicate (ingest_id, chunk_no) skips cleanly and leaves the transaction usable").isFalse();
+        assertThatThrownBy(() -> ctx.tx(() ->
+                ingests.insertChunk("r-1", new Chunk(2, "key-a", "k1", 10, "a".repeat(64)), T0)))
+                .as("a colliding storage_key (uq_test_ingest_file_key) still fails")
+                .isInstanceOf(DuplicateKeyException.class);
 
         assertThat(ingests.chunks("r-1")).extracting(Chunk::chunkNo, Chunk::storageKey).containsExactly(tuple(0, "key-a"),
                 tuple(1, "key-b"));

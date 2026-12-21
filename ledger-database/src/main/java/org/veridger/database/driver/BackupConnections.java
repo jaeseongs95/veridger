@@ -5,6 +5,7 @@ package org.veridger.database.driver;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Objects;
 import java.util.Properties;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.domain.error.InfrastructureCode;
@@ -39,13 +40,14 @@ public final class BackupConnections {
      * and not kept; the caller wipes the array after the read.
      *
      * @param registered the driver of the application; it stays open after the read (its owner, the context, closes it)
-     * @param schema the schema of the ledger in the copy, or {@code null} for the default schema of the account
+     * @param schema the schema of the ledger in the copy
      *
      * @throws InfrastructureException DRIVER_INVALID when the driver does not accept the URL; SCHEMA_DATABASE_UNREACHABLE when
      *         the copy refuses the connection or the read (the URL in the arguments has no password)
      */
     public static <T> T read(RegisteredDriver registered, String url, String account, char[] password, String schema,
             Work<T> work) {
+        Objects.requireNonNull(schema, "schema");
         EmbeddedDatabaseRefusal.require(url, registered.driver().getClass().getName());
         registered.requireAccepts(url);
         Properties properties = new Properties();
@@ -68,9 +70,7 @@ public final class BackupConnections {
         connection.setAutoCommit(false);
         T result;
         try {
-            if (schema != null) {
-                connection.setSchema(SchemaHistoryRepository.fold(connection.getMetaData(), schema));
-            }
+            connection.setSchema(SchemaHistoryRepository.fold(connection.getMetaData(), schema));
             result = work.run(connection);
         } catch (SQLException | RuntimeException e) {
             rollbackSuppressing(connection, e);

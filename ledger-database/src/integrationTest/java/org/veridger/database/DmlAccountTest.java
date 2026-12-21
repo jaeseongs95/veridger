@@ -40,7 +40,6 @@ import org.veridger.database.repository.LinkRepository;
 import org.veridger.database.repository.ReceiptCompletionRepository;
 import org.veridger.database.repository.ReceiptRepository;
 import org.veridger.database.repository.SessionGrantRepository;
-import org.veridger.database.schema.GrantApplier;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
@@ -118,7 +117,7 @@ class DmlAccountTest {
         }
         if (grant) {
             // the real path of the installer: the grant template applied by GrantApplier through the owner (DDL) account
-            new GrantApplier(owner).apply(account);
+            TestSchemaServices.grants(owner).apply(account);
         }
         return new Env(schema, TestDatabase.scoped(database.appPool(), schema.name()));
     }
@@ -422,7 +421,7 @@ class DmlAccountTest {
     void sch014_theMigrationIsRefusedForTheApplicationAccountButItCanReadTheHistory() throws Exception {
         try (Env fresh = environment(false, false)) {
             assertThatThrownBy(() -> TestSchemaServices.migrator(fresh.app(),
-                    new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, null),
+                    new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, fresh.schema().name()),
                     Clock.systemUTC())
                     .migrate())
                     .isInstanceOf(InfrastructureException.class);

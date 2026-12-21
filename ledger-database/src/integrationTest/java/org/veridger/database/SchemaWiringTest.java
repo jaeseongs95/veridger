@@ -37,6 +37,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 class SchemaWiringTest {
 
     private static ApplicationContextRunner runner(DataSource pool, Class<?> configuration) {
+        String schema = JdbcClient.create(pool).sql("SELECT current_schema()").query(String.class).single();
         return new ApplicationContextRunner().withUserConfiguration(configuration)
                 // the pool belongs to the test, which runs several contexts on it: a context must not close it with itself
                 .withBean(DataSource.class, () -> pool, definition -> definition.setDestroyMethodName(""))
@@ -45,7 +46,7 @@ class SchemaWiringTest {
                 .withConfiguration(AutoConfigurations.of(DataSourceTransactionManagerAutoConfiguration.class,
                         TransactionAutoConfiguration.class))
                 .withBean(Clock.class, Clock::systemUTC)
-                .withPropertyValues("ledger.schema.require-utc=false");
+                .withPropertyValues("ledger.schema.name=" + schema, "ledger.schema.require-utc=false");
     }
 
     @Test

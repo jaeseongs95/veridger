@@ -18,7 +18,6 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.repository.GrantPresetRepository;
-import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.Databases;
@@ -30,6 +29,7 @@ import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.rule.Scope;
 import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchema;
+import org.veridger.testing.database.TestSchemaServices;
 
 /**
  * Verifies V54 ({@code V54__grant_presets.sql}) upgrade from V53, CHECK/UNIQUE/CASCADE constraints,
@@ -78,7 +78,7 @@ class GrantPresetMigrationAndRepositoryTest {
         // Apply least-privilege grants including V54 tables and execute CRUD over the app account connection
         String appAccount = TestDatabase.shared().settings().appUser();
         schema.allowUsage(appAccount);
-        new GrantApplier(schema.dataSource()).apply(appAccount);
+        TestSchemaServices.grants(schema.dataSource()).apply(appAccount);
         DataSource appDs = TestDatabase.scoped(TestDatabase.shared().appPool(), schema.name());
         JdbcClient appJdbc = JdbcClient.create(appDs);
 

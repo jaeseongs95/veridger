@@ -17,7 +17,6 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.testing.database.TestDatabase;
@@ -67,7 +66,7 @@ class UploadStagingGrantTest {
             SchemaProperties properties = new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, schema.name());
             DataSource owner = schema.dataSource();
             TestSchemaServices.migrator(owner, properties, Clock.systemUTC()).migrate();
-            new GrantApplier(owner).apply(account);
+            TestSchemaServices.grants(owner).apply(account);
             DataSource app = TestDatabase.scoped(database.appPool(), schema.name());
 
             run(app, "INSERT INTO attachment (id, created_by, created_at) VALUES ('" + BUNDLE

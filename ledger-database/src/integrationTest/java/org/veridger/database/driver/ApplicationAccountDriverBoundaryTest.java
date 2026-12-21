@@ -95,14 +95,9 @@ class ApplicationAccountDriverBoundaryTest {
         verify(upperConn).setSchema("LEDGER_SCHEMA");
         verify(upperConn, never()).close();
 
-        Connection defaultSchemaConn = mock(Connection.class);
-        when(driver.connect(eq("jdbc:postgresql://localhost/default"), any(Properties.class)))
-                .thenReturn(defaultSchemaConn);
-        ApplicationAccountDataSource noSchemaDs = new ApplicationAccountDataSource(driver,
-                "jdbc:postgresql://localhost/default", "app_user", "secret", null);
-        assertThat(noSchemaDs.getConnection()).isSameAs(defaultSchemaConn);
-        verify(defaultSchemaConn, never()).setSchema(any());
-        verify(defaultSchemaConn, never()).close();
+        assertThatThrownBy(() -> new ApplicationAccountDataSource(driver,
+                "jdbc:postgresql://localhost/default", "app_user", "secret", null))
+                .isInstanceOf(NullPointerException.class);
 
         Connection failingConn = mock(Connection.class);
         DatabaseMetaData failingMeta = mock(DatabaseMetaData.class);
@@ -169,7 +164,7 @@ class ApplicationAccountDriverBoundaryTest {
 
             LedgerJdbcProperties rejectedUrlProps = new LedgerJdbcProperties("jdbc:other://127.0.0.1/ledger", "app",
                     "pw", 1, new DriverRegistration(null, null, null, null));
-            assertThatThrownBy(() -> DriverDataSources.applicationAccountDataSource(registered, rejectedUrlProps, null))
+            assertThatThrownBy(() -> DriverDataSources.applicationAccountDataSource(registered, rejectedUrlProps, "ledger"))
                     .isInstanceOfSatisfying(InfrastructureException.class, e -> {
                         assertThat(e.code()).isEqualTo(InfrastructureCode.DRIVER_INVALID);
                         assertThat(e.args().getFirst()).contains("does not accept");
@@ -212,7 +207,7 @@ class ApplicationAccountDriverBoundaryTest {
 
             LedgerJdbcProperties mismatchProps = new LedgerJdbcProperties("jdbc:postgresql://127.0.0.1:5433/ledger",
                     "app", "pw", 1, new DriverRegistration(null, null, null, null));
-            assertThatThrownBy(() -> DriverDataSources.create(registered, mismatchProps, null))
+            assertThatThrownBy(() -> DriverDataSources.create(registered, mismatchProps, "ledger"))
                     .isInstanceOfSatisfying(InfrastructureException.class, e -> {
                         assertThat(e.code()).isEqualTo(InfrastructureCode.DATABASE_PRODUCT_MISMATCH);
                         assertThat(e.args()).containsExactly("POSTGRESQL", "MySQL");

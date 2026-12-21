@@ -23,7 +23,6 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestCaseV17BackfillRepository;
-import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.QueryRows;
@@ -77,8 +76,8 @@ class TestCaseUpgradeTest {
         return SchemaFiles.shippedUpTo(temp.resolve("up-to-" + version), version);
     }
 
-    private static SchemaMigrator migrator(DataSource owner, Path files) {
-        return TestSchemaServices.migrator(owner, new SchemaProperties(files.toUri().toString(), true, null),
+    private static SchemaMigrator migrator(DataSource owner, String schema, Path files) {
+        return TestSchemaServices.migrator(owner, new SchemaProperties(files.toUri().toString(), true, schema),
                 Clock.fixed(T0, ZoneOffset.UTC));
     }
 
@@ -164,7 +163,7 @@ class TestCaseUpgradeTest {
                     + "VALUES ('up-a', 'UPA-TC-000002', 'UPA-TC-000001', 'UPA-TP-0002')").update();
 
             // Apply V56
-            assertThat(migrator(owner, shippedFilesUpTo(56)).migrate()).containsExactly(56);
+            assertThat(migrator(owner, schema.name(), shippedFilesUpTo(56)).migrate()).containsExactly(56);
 
             // Verify 8 TEST_CASE_KIND seeds and dropped test_plan_* tables
             assertThat(jdbc.sql("SELECT code FROM common_code WHERE code_group = 'TEST_CASE_KIND' ORDER BY sort_order")
@@ -231,7 +230,7 @@ class TestCaseUpgradeTest {
             // Least-privilege grants after V56 rebuild
             String account = TestDatabase.shared().settings().appUser();
             schema.allowUsage(account);
-            new GrantApplier(owner).apply(account);
+            TestSchemaServices.grants(owner).apply(account);
             Map<String, TreeSet<String>> granted = rights(jdbc, schema.name(), account);
             RIGHTS.forEach((table, expected) -> assertThat(granted.get(table)).as(table).containsExactlyElementsOf(expected));
         }
@@ -346,7 +345,7 @@ class TestCaseUpgradeTest {
                 String checkName = scenario.getKey();
                 scenario.getValue()[0].run();
                 try {
-                    assertThatThrownBy(() -> migrator(owner, all).migrate())
+                    assertThatThrownBy(() -> migrator(owner, schema.name(), all).migrate())
                             .as("V56 pre-check %s must refuse migration", checkName)
                             .isInstanceOfSatisfying(org.veridger.domain.error.InfrastructureException.class, e -> {
                                 assertThat(e.code()).isEqualTo(org.veridger.domain.error.InfrastructureCode.SCHEMA_DATA_CONFLICT);
@@ -369,7 +368,7 @@ class TestCaseUpgradeTest {
                     + "first_rev_id, state, created_by, created_at) VALUES "
                     + "('ORPH-TC-000001', 'ghost-proj', 1, 'ghost::k1', :h, 'junit5', 'Ghost', 'ORPH-TP-0001', 'ACTIVE', 'claude:a', :ts)")
                     .param("h", Sha256.ofText("ghost::k1").hex()).param("ts", ts).update();
-            assertThatThrownBy(() -> migrator(owner, all).migrate())
+            assertThatThrownBy(() -> migrator(owner, schema.name(), all).migrate())
                     .isInstanceOfSatisfying(org.veridger.domain.error.InfrastructureException.class, e -> {
                         assertThat(e.code()).isEqualTo(org.veridger.domain.error.InfrastructureCode.SCHEMA_DATA_CONFLICT);
                         assertThat(e.args()).anyMatch(arg -> arg.contains("test_case.unknown_project=1"));
@@ -405,7 +404,7 @@ class TestCaseUpgradeTest {
             jdbc.sql("INSERT INTO test_case_alias (project_id, old_case_id, new_case_id, recorded_by, recorded_at) "
                     + "VALUES ('p1', 'PTWO-TC-UNIT-0001', 'PONE-TC-UNIT-0001', 'claude:a', :ts)").param("ts", ts).update();
             jdbc.sql("UPDATE test_case SET title = '   ' WHERE id = 'PONE-TC-UNIT-0002'").update();
-            assertThatThrownBy(() -> migrator(owner, all).migrate())
+            assertThatThrownBy(() -> migrator(owner, schema.name(), all).migrate())
                     .isInstanceOfSatisfying(org.veridger.domain.error.InfrastructureException.class, e -> {
                         assertThat(e.code()).isEqualTo(org.veridger.domain.error.InfrastructureCode.SCHEMA_DATA_CONFLICT);
                         assertThat(e.args()).anyMatch(arg -> arg.contains("test_case_alias.case_other_project=1"))
@@ -415,7 +414,7 @@ class TestCaseUpgradeTest {
 
             jdbc.sql("DELETE FROM test_case_alias").update();
             jdbc.sql("UPDATE test_case SET title = 'Title' WHERE id = 'PONE-TC-UNIT-0002'").update();
-            assertThat(migrator(owner, all).migrate()).contains(59);
+            assertThat(migrator(owner, schema.name(), all).migrate()).contains(59);
             assertThatThrownBy(() -> jdbc.sql("INSERT INTO test_case_alias (project_id, old_case_id, new_case_id, recorded_by, "
                     + "recorded_at) VALUES ('p1', 'PTWO-TC-UNIT-0001', 'PONE-TC-UNIT-0001', 'claude:a', :ts)")
                     .param("ts", ts).update()).isInstanceOf(DataIntegrityViolationException.class);

@@ -64,6 +64,6 @@ class SeekStatementShapeTest {
         assertThat(lastStatement()).contains(" AND created_at >= ? AND (created_at > ? OR (created_at = ? AND id > ?))");
         issues.page(project.id(), IssueQueryRepository.Filter.NONE, new MaxRows(2),
                 IssueQueryRepository.Order.NEWEST_FIRST, newest, null, null);
-        assertThat(lastStatement()).doesNotContain("created_at <=");
+        assertThat(lastStatement()).doesNotContain("AND created_at <= ?").doesNotContain("AND (created_at < ? OR");
     }
 }

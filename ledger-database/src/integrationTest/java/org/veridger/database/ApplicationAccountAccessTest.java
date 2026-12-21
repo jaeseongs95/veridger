@@ -11,7 +11,6 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.database.schema.ApplicationAccountAccess;
-import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.database.support.Databases;
 import org.veridger.database.support.DatabaseTest;
@@ -29,13 +28,14 @@ import org.springframework.jdbc.datasource.AbstractDataSource;
 @DatabaseTest
 class ApplicationAccountAccessTest {
 
-    private static final SchemaProperties PROPERTIES = new SchemaProperties(SchemaProperties.DEFAULT_LOCATION,
-            true, null);
+    private static SchemaProperties properties(TestSchema schema) {
+        return new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, schema.name());
+    }
 
     /** A migrated schema of its own; the application account has no right on it yet. */
     private static TestSchema migrated(Databases databases) {
         TestSchema schema = databases.newSchema();
-        TestSchemaServices.migrator(schema.dataSource(), PROPERTIES, Clock.systemUTC()).migrate();
+        TestSchemaServices.migrator(schema.dataSource(), properties(schema), Clock.systemUTC()).migrate();
         return schema;
     }
 
@@ -47,12 +47,12 @@ class ApplicationAccountAccessTest {
         return TestDatabase.scoped(TestDatabase.shared().appPool(), schema.name());
     }
 
-    private static ApplicationAccountAccess access(String account, DataSource connections) {
-        return new ApplicationAccountAccess(account, TestSchemaServices.verifier(connections, PROPERTIES));
+    private static ApplicationAccountAccess access(String account, DataSource connections, TestSchema schema) {
+        return new ApplicationAccountAccess(account, TestSchemaServices.verifier(connections, properties(schema)));
     }
 
     private static ApplicationAccountAccess access(TestSchema schema) {
-        return access(appAccount(), applicationConnections(schema));
+        return access(appAccount(), applicationConnections(schema), schema);
     }
 
     @Test
@@ -65,9 +65,15 @@ class ApplicationAccountAccessTest {
         schema.allowUsage(appAccount());
         assertThat(access(schema).canUseSchema()).as("it may use the schema but read no table").isFalse();
 
-        new GrantApplier(schema.dataSource()).apply(appAccount());
+        databaseRevokeAndApply(schema);
         assertThat(access(schema).canUseSchema()).as("the step of the operator and the grants are done").isTrue();
         assertThat(access(schema).account()).isEqualTo(appAccount());
+    }
+
+    /** Revokes schema usage first to prove GrantApplier grants both schema usage and table rights. */
+    private static void databaseRevokeAndApply(TestSchema schema) {
+        TestDatabase.shared().execute("REVOKE USAGE ON SCHEMA " + schema.name() + " FROM " + appAccount());
+        TestSchemaServices.grants(schema.dataSource()).apply(appAccount());
     }
 
     @Test
@@ -86,10 +92,10 @@ class ApplicationAccountAccessTest {
             }
         };
 
-        assertThat(access("ledger_app", refusing).canUseSchema()).isFalse();
+        assertThat(access("ledger_app", refusing, schema).canUseSchema()).isFalse();
         ApplicationAccountAccess unconfigured = ApplicationAccountAccess.notConfigured();
         assertThat(unconfigured.canUseSchema()).isFalse();
         assertThat(unconfigured.account()).isEqualTo("(not configured)");
-        assertThat(access(" ", applicationConnections(schema)).canUseSchema()).isFalse();
+        assertThat(access(" ", applicationConnections(schema), schema).canUseSchema()).isFalse();
     }
 }

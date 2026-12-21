@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.dao.DuplicateKeyException;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
@@ -256,7 +257,15 @@ class TestRepositoriesBoundaryTest {
             return null;
         });
         assertThat(ingests.stagedManifest(pid, null, Seed.ALICE.value(), sha, 10)).isPresent();
-        assertThat(ctx.tx(() -> ingests.insertChunk(ingId, chunk, T0))).isFalse();
+        TestIngestRepository.Chunk duplicateNo = new TestIngestRepository.Chunk(0, "b".repeat(32), "k1", 10, sha);
+        assertThat(ctx.tx(() -> {
+            boolean inserted = ingests.insertChunk(ingId, duplicateNo, T0);
+            assertThat(ingests.chunks(ingId)).hasSize(1);
+            return inserted;
+        })).isFalse();
+        TestIngestRepository.Chunk duplicateKey = new TestIngestRepository.Chunk(1, "a".repeat(32), "k1", 10, sha);
+        assertThatThrownBy(() -> ctx.tx(() -> ingests.insertChunk(ingId, duplicateKey, T0)))
+                .isInstanceOf(DuplicateKeyException.class);
         ctx.tx(() -> {
             ingests.markParsed(ingId, "2", T0.plusSeconds(60));
             return null;

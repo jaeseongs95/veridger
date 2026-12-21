@@ -262,7 +262,7 @@ class MilestoneOrderMigrationTest {
             assertThat(refused.code()).isEqualTo(InfrastructureCode.SCHEMA_TABLE_NOT_GRANTED);
             assertThat(refused.args()).containsExactly("milestone_criterion");
 
-            new GrantApplier(schema.dataSource()).apply(account);
+            TestSchemaServices.grants(schema.dataSource()).apply(account);
             TestSchemaServices.verifier(app, properties(all, schema.name())).verify();
             assertThat(JdbcClient.create(app).sql("SELECT COUNT(*) FROM milestone_criterion").query(Long.class).single())
                     .isZero();

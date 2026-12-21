@@ -35,6 +35,7 @@ public final class LedgerTestContext implements AutoCloseable {
     private static final String SCHEMA = TestDatabases.SCHEMA;
 
     private final DataSource pool;
+    private final String schema;
     private final HikariDataSource owned;
     /** The database this context made and drops at its end; null for a database of the caller. */
     private final ClonedDatabase database;
@@ -46,6 +47,7 @@ public final class LedgerTestContext implements AutoCloseable {
     private LedgerTestContext(DataSource pool, HikariDataSource owned, ClonedDatabase database, String schema, boolean migrate) {
         this.database = database;
         this.pool = pool;
+        this.schema = schema;
         this.owned = owned;
         this.spy = new RecordingDataSource(pool);
         if (migrate) {
@@ -112,6 +114,11 @@ public final class LedgerTestContext implements AutoCloseable {
 
     public DataSource pool() {
         return pool;
+    }
+
+    /** The schema name configured for this context ({@code ledger.schema.name}). */
+    public String schemaName() {
+        return schema;
     }
 
     public RecordingDataSource spy() {

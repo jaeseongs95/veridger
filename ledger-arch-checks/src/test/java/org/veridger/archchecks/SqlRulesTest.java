@@ -34,7 +34,12 @@ class SqlRulesTest {
     private static final String TEST_CASE_BACKFILL_REPO =
             "ledger-database/src/main/java/org/veridger/database/repository/TestCaseV17BackfillRepository.java";
     private static final Pattern MUTATING_VERB = Pattern.compile(
-            "(?is)\\b(update\\s+(?:only\\s+)?|delete\\s+from\\s+)([a-z_][a-z0-9_]*)\\b");
+            "(?is)\\b(update\\s+(?:only\\s+)?|delete\\s+from\\s+|merge\\s+into\\s+|truncate\\s+(?:table\\s+)?(?:only\\s+)?)"
+                    + "(?:[a-z_][a-z0-9_]*\\s*\\.\\s*)?([a-z_][a-z0-9_]*)\\b");
+    private static final Pattern INSERT_ON_CONFLICT_UPDATE = Pattern.compile(
+            "(?is)\\binsert\\s+into\\s+(?:[a-z_][a-z0-9_]*\\s*\\.\\s*)?([a-z_][a-z0-9_]*)\\b[^;]{0,600}?\\bon\\s+conflict\\b[^;]{0,200}?\\bdo\\s+update\\b");
+    private static final Pattern GENERATE_UPSERT_CALL = Pattern.compile(
+            "(?s)\\bgenerateUpsert\\s*\\(\\s*\"(?:[a-z_][a-z0-9_]*\\.)?([a-z_][a-z0-9_]*)\"");
     private static final Pattern COMMENTS = Pattern.compile("/\\*[\\s\\S]*?\\*/|//[^\\n]*");
     private static final Pattern INCLUDE_CALL = Pattern.compile("\\binclude\\s*\\(([^)]*)\\)");
     private static final Pattern QUOTED_MODULE = Pattern.compile("\"([^\"]+)\"");
@@ -106,11 +111,34 @@ class SqlRulesTest {
         List<Mutation> mutated = new ArrayList<>();
         Matcher matcher = MUTATING_VERB.matcher(source);
         while (matcher.find()) {
-            String verb = matcher.group(1).stripLeading().toUpperCase(Locale.ROOT).startsWith("UPDATE")
-                    ? "UPDATE" : "DELETE";
+            String leading = matcher.group(1).stripLeading().toUpperCase(Locale.ROOT);
+            String verb;
+            if (leading.startsWith("UPDATE")) {
+                verb = "UPDATE";
+            } else if (leading.startsWith("DELETE")) {
+                verb = "DELETE";
+            } else if (leading.startsWith("MERGE")) {
+                verb = "MERGE";
+            } else {
+                verb = "TRUNCATE";
+            }
             String table = matcher.group(2).toLowerCase(Locale.ROOT);
             if (appendOnlyTables.contains(table)) {
                 mutated.add(new Mutation(verb, table));
+            }
+        }
+        Matcher conflict = INSERT_ON_CONFLICT_UPDATE.matcher(source);
+        while (conflict.find()) {
+            String table = conflict.group(1).toLowerCase(Locale.ROOT);
+            if (appendOnlyTables.contains(table)) {
+                mutated.add(new Mutation("UPSERT", table));
+            }
+        }
+        Matcher upsert = GENERATE_UPSERT_CALL.matcher(source);
+        while (upsert.find()) {
+            String table = upsert.group(1).toLowerCase(Locale.ROOT);
+            if (appendOnlyTables.contains(table)) {
+                mutated.add(new Mutation("UPSERT", table));
             }
         }
         return mutated;
@@ -144,15 +172,14 @@ class SqlRulesTest {
                 .contains("test_completion_waiver", "history", "owner_audit", "schema_history")
                 .hasSizeGreaterThanOrEqualTo(32);
 
-        List<Path> databaseJava = filesUnder(root.resolve("ledger-database/src/main/java"), ".java");
-        List<Path> migrateJava = filesUnder(root.resolve("ledger-migrate-1x/src/main/java"), ".java");
-        assertThat(databaseJava).isNotEmpty();
-        assertThat(migrateJava).isNotEmpty();
-        List<Path> repoJava = new ArrayList<>(databaseJava.size() + migrateJava.size());
-        repoJava.addAll(databaseJava);
-        repoJava.addAll(migrateJava);
+        List<String> included = parseIncludedModules(Files.readString(root.resolve("settings.gradle.kts")));
+        List<Path> mainJava = new ArrayList<>();
+        for (String module : included) {
+            mainJava.addAll(filesUnder(root.resolve(module).resolve("src/main/java"), ".java"));
+        }
+        assertThat(mainJava).isNotEmpty();
         List<String> problems = new ArrayList<>();
-        for (Path file : repoJava) {
+        for (Path file : mainJava) {
             String relative = root.relativize(file).toString().replace('\\', '/');
             for (Mutation mutation : findAppendOnlyMutations(Files.readString(file), appendOnlyTables)) {
                 if (!isAllowedOwnerDdlBookkeeping(relative, mutation)) {
@@ -224,6 +251,16 @@ class SqlRulesTest {
                 .containsExactly(new Mutation("UPDATE", "history"));
         assertThat(findAppendOnlyMutations("DELETE FROM schema_history WHERE version = 1", appendOnly))
                 .containsExactly(new Mutation("DELETE", "schema_history"));
+        assertThat(findAppendOnlyMutations("UPDATE ledger.test_result SET outcome = 'PASS'", appendOnly))
+                .containsExactly(new Mutation("UPDATE", "test_result"));
+        assertThat(findAppendOnlyMutations("MERGE INTO ledger.owner_audit t USING s ON t.id = s.id WHEN MATCHED THEN UPDATE SET a = 1", appendOnly))
+                .containsExactly(new Mutation("MERGE", "owner_audit"));
+        assertThat(findAppendOnlyMutations("TRUNCATE TABLE ledger.history", appendOnly))
+                .containsExactly(new Mutation("TRUNCATE", "history"));
+        assertThat(findAppendOnlyMutations("INSERT INTO ledger.test_result (id) VALUES (1) ON CONFLICT (id) DO UPDATE SET outcome = 'PASS'", appendOnly))
+                .containsExactly(new Mutation("UPSERT", "test_result"));
+        assertThat(findAppendOnlyMutations("sqlBuilder.generateUpsert(\"test_result\", List.of(\"id\"), List.of(\"outcome\"))", appendOnly))
+                .containsExactly(new Mutation("UPSERT", "test_result"));
         assertThat(findAppendOnlyMutations("UPDATE common_code SET state = 'ACTIVE'", appendOnly)).isEmpty();
 
         assertThat(isAllowedOwnerDdlBookkeeping(SCHEMA_HISTORY_REPO, new Mutation("UPDATE", "schema_history"))).isTrue();

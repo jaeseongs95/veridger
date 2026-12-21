@@ -53,6 +53,11 @@ class SchemaGrantProbeTest {
         }
 
         @Override
+        public Session session() {
+            return new Session("app", "ledger");
+        }
+
+        @Override
         public boolean tableExists() {
             return true;
         }
@@ -88,7 +93,7 @@ class SchemaGrantProbeTest {
 
     private static SchemaVerifier verifier(Path directory, History history) {
         return new SchemaVerifier(history, new PathMatchingResourcePatternResolver(),
-                new SchemaProperties(directory.toUri().toString(), true, null));
+                new SchemaProperties(directory.toUri().toString(), true, SchemaProperties.DEFAULT_NAME));
     }
 
     @Test

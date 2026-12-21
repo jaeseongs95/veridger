@@ -13,7 +13,6 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.GrantTemplate;
 import org.veridger.database.schema.SchemaGuard;
 import org.veridger.database.schema.SchemaProperties;
@@ -43,7 +42,7 @@ class StartCheckAccessTest {
         TestSchema schema = database.newSchema();
         TestSchemaServices.migrator(schema.dataSource(), properties(schema.name()), Clock.fixed(T0, ZoneOffset.UTC))
                 .migrate();
-        new GrantApplier(schema.dataSource()).apply(database.settings().appUser());
+        TestSchemaServices.grants(schema.dataSource()).apply(database.settings().appUser());
         return schema;
     }
 
@@ -90,6 +89,7 @@ class StartCheckAccessTest {
         TestDatabase database = TestDatabase.shared();
         String account = database.settings().appUser();
         try (TestSchema schema = migratedAndGranted(database)) {
+            database.execute("REVOKE USAGE ON SCHEMA " + schema.name() + " FROM " + account);
             DataSource app = TestDatabase.scoped(database.appPool(), schema.name());
 
             InfrastructureException guarded = refusal(guard(app, schema.name())::afterPropertiesSet);

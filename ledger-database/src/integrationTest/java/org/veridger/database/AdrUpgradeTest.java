@@ -70,8 +70,8 @@ class AdrUpgradeTest {
         return SchemaFiles.shippedUpTo(temp.resolve("up-to-" + version), version);
     }
 
-    private static SchemaMigrator migrator(DataSource owner, Path files) {
-        return TestSchemaServices.migrator(owner, new SchemaProperties(files.toUri().toString(), true, null),
+    private static SchemaMigrator migrator(DataSource owner, String schema, Path files) {
+        return TestSchemaServices.migrator(owner, new SchemaProperties(files.toUri().toString(), true, schema),
                 Clock.fixed(T0, ZoneOffset.UTC));
     }
 
@@ -162,7 +162,7 @@ class AdrUpgradeTest {
             seedBefore(jdbc);
             Map<String, List<String>> before = snapshot(jdbc);
 
-            assertThat(migrator(owner, shippedFilesUpTo(37)).migrate()).containsExactly(37);
+            assertThat(migrator(owner, schema.name(), shippedFilesUpTo(37)).migrate()).containsExactly(37);
 
             assertThat(snapshot(jdbc)).isEqualTo(before);
             assertThat(rows(jdbc, "SELECT id, next_adr_no FROM project ORDER BY id")).containsExactly("alpha,0", "beta,0");
@@ -293,13 +293,13 @@ class AdrUpgradeTest {
             Map<String, TreeSet<String>> before = rights(jdbc, schema.name(), account);
             assertThat(before).containsKey("issue").doesNotContainKeys("adr", "adr_link");
 
-            QueryRows.assertGrantsNothing(() -> migrator(owner, shippedFilesUpTo(37)).migrate(), jdbc, schema.name(),
+            QueryRows.assertGrantsNothing(() -> migrator(owner, schema.name(), shippedFilesUpTo(37)).migrate(), jdbc, schema.name(),
                     account, before);
             // the grant template is that of the latest schema, which the operator's step runs after every file is applied;
             // the tables of the later files get their own rights, which their own tests check
-            migrator(owner, shippedFilesUpTo(Integer.MAX_VALUE)).migrate();
+            migrator(owner, schema.name(), shippedFilesUpTo(Integer.MAX_VALUE)).migrate();
 
-            new GrantApplier(owner).apply(account);
+            TestSchemaServices.grants(owner).apply(account);
             Map<String, TreeSet<String>> expected = new TreeMap<>(before);
             expected.put("adr", new TreeSet<>(List.of("INSERT", "SELECT", "UPDATE")));
             expected.put("adr_link", new TreeSet<>(List.of("DELETE", "INSERT", "SELECT")));

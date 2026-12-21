@@ -54,6 +54,7 @@ import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestDriverRegistration;
 import org.veridger.testing.database.TestSchema;
 import org.veridger.testing.database.TestSchemaServices;
+import org.veridger.testing.database.TestSchemaServices;
 
 /**
  * CVL-01 .. CVL-08: the read-only archive of the 12.x links of a release criterion to another version (V39) and the reads that
@@ -74,8 +75,8 @@ class CriterionVersionArchiveTest {
         return SchemaFiles.shippedUpTo(temp.resolve("up-to-" + version), version);
     }
 
-    private static SchemaMigrator migrator(DataSource owner, Path files) {
-        return TestSchemaServices.migrator(owner, new SchemaProperties(files.toUri().toString(), true, null),
+    private static SchemaMigrator migrator(DataSource owner, String schema, Path files) {
+        return TestSchemaServices.migrator(owner, new SchemaProperties(files.toUri().toString(), true, schema),
                 Clock.fixed(T0, ZoneOffset.UTC));
     }
 
@@ -144,7 +145,7 @@ class CriterionVersionArchiveTest {
                     .as("V38 does not know the operation yet").isInstanceOf(DataIntegrityViolationException.class);
             List<String> before = rows(jdbc, "SELECT id, operation FROM owner_audit ORDER BY id");
 
-            assertThat(migrator(owner, shippedFilesUpTo(39)).migrate()).containsExactly(39);
+            assertThat(migrator(owner, schema.name(), shippedFilesUpTo(39)).migrate()).containsExactly(39);
 
             assertThat(rows(jdbc, "SELECT id, operation FROM owner_audit ORDER BY id")).isEqualTo(before)
                     .hasSize(earlier.size());
@@ -210,12 +211,12 @@ class CriterionVersionArchiveTest {
             Map<String, TreeSet<String>> before = rights(jdbc, schema.name(), account);
             assertThat(before).containsKey("milestone_criterion").doesNotContainKey("criterion_version_link");
 
-            QueryRows.assertGrantsNothing(() -> migrator(owner, shippedFilesUpTo(39)).migrate(), jdbc, schema.name(),
+            QueryRows.assertGrantsNothing(() -> migrator(owner, schema.name(), shippedFilesUpTo(39)).migrate(), jdbc, schema.name(),
                     account, before);
 
             // the grant template is that of the latest schema, which the operator's step runs after every file is applied
-            migrator(owner, shippedFilesUpTo(Integer.MAX_VALUE)).migrate();
-            new GrantApplier(owner).apply(account);
+            migrator(owner, schema.name(), shippedFilesUpTo(Integer.MAX_VALUE)).migrate();
+            TestSchemaServices.grants(owner).apply(account);
             Map<String, TreeSet<String>> expected = new TreeMap<>(before);
             expected.put("criterion_version_link", new TreeSet<>(List.of("SELECT")));
             Map<String, TreeSet<String>> after = rights(jdbc, schema.name(), account);
@@ -463,12 +464,15 @@ class CriterionVersionArchiveTest {
                     .isInstanceOfSatisfying(InfrastructureException.class,
                             refused -> assertThat(refused.code()).isEqualTo(InfrastructureCode.DRIVER_NOT_CONFIGURED));
 
-            // without a schema the connection keeps the account's own default schema, and it is read-only all the same
+            // a read on an explicit schema is read-only, and a null schema is refused
             List<Boolean> state = BackupConnections.read(driver, database.settings().url(),
-                    database.settings().user(), password, null,
+                    database.settings().user(), password, schema.name(),
                     connection -> List.of(connection.isReadOnly(), connection.getAutoCommit()));
             assertThat(state)
                     .containsExactly(true, false);
+            assertThatThrownBy(() -> BackupConnections.read(driver, database.settings().url(),
+                    database.settings().user(), password, null, connection -> true))
+                    .isInstanceOf(NullPointerException.class);
         }
     }
 

@@ -122,11 +122,13 @@ class AnsiRulesTest {
     }
 
     /**
-     * Schema files and the SQL of the repositories, except {@code SqlBuilder}: it holds the row-limit clause of each product,
-     * which is vendor syntax by purpose (the clause is chosen from the product the database reports; SQB-007).
+     * Schema files and the SQL of the repositories, except {@code SqlBuilder} (the row-limit clause, SQB-007) and
+     * {@code SchemaPlacementRepository} (PostgreSQL schema placement: {@code pg_has_role}, {@code pg_advisory_xact_lock},
+     * {@code ALTER DATABASE ... SET search_path} and {@code set_config}).
      */
     static Stream<SqlText> sqlOfTheApplication() {
-        return Stream.concat(schemaFiles(), repositorySources().filter(s -> !SQL_BUILDER.equals(s.name())));
+        return Stream.concat(schemaFiles(), repositorySources()
+                .filter(s -> !SQL_BUILDER.equals(s.name()) && !"SchemaPlacementRepository.java".equals(s.name())));
     }
 
     @Test

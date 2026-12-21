@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -212,6 +213,18 @@ class StatsHistoryAttentionScopeBoundaryTest {
         // Insert one unkeyed history row (project_id = null) so hasUnkeyedProjectRows() == true and inProjectsFor() runs
         insertHistory(HistoryEntity.ISSUE, i1.id().value(), null, T0.plusSeconds(30));
         assertThat(history.count(multiFilter, DateQuery.NONE, null)).isEqualTo(4L);
+
+        // authorsOfEntities deduplicates the same author across multiple InLists chunks (>500 entity IDs)
+        assertThat(history.authorsOfEntities(HistoryEntity.ISSUE, null)).isEmpty();
+        assertThat(history.authorsOfEntities(HistoryEntity.ISSUE, List.of())).isEmpty();
+        List<String> wideEntityIds = new ArrayList<>();
+        wideEntityIds.add(i1.id().value());
+        for (int n = 1; n <= 510; n++) {
+            wideEntityIds.add(String.format("missing-entity-%04d", n));
+        }
+        wideEntityIds.add(i2.id().value());
+        assertThat(history.authorsOfEntities(HistoryEntity.ISSUE, wideEntityIds))
+                .containsExactly(Seed.ALICE);
     }
 
     @Test

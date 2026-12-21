@@ -1,0 +1,282 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.database;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.Test;
+import org.springframework.aop.framework.ProxyFactory;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
+import org.springframework.dao.DataAccessException;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.TransactionManager;
+import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
+import org.springframework.transaction.interceptor.TransactionInterceptor;
+import org.veridger.database.repository.CriterionVersionLinkRepository;
+import org.veridger.database.repository.CriterionVersionLinkRepository.Decision;
+import org.veridger.database.repository.IdAllocator;
+import org.veridger.database.repository.MigrationDataCheckRepository;
+import org.veridger.database.repository.ProjectVersionIdRepair;
+import org.veridger.database.repository.SchemaHistoryRepository;
+import org.veridger.database.repository.SqlBuilder;
+import org.veridger.database.schema.GrantTemplate;
+import org.veridger.database.schema.MigrationFile;
+import org.veridger.database.schema.SchemaFileApplier;
+import org.veridger.database.schema.SchemaMigrator;
+import org.veridger.database.schema.SchemaProperties;
+import org.veridger.database.support.Parallel;
+import org.veridger.domain.error.InfrastructureCode;
+import org.veridger.domain.error.InfrastructureException;
+import org.veridger.testing.database.TestSchemaServices;
+import org.veridger.testplatform.database.ClonedDatabase;
+import org.veridger.testplatform.database.SchemaDataSource;
+import org.veridger.testplatform.database.TestDatabases;
+
+/** Integration tests for schema placement, ownership checks, moves from {@code public}, rollback and concurrency. */
+class SchemaPlacementTest {
+
+    private static final int RELEASE_17_0_2_VERSION = 56;
+    private static final Instant T0 = Instant.parse("2026-12-21T00:00:00Z");
+    private static final Pattern GRANT_TABLE = Pattern.compile(
+            "GRANT\\s+(?:SELECT|INSERT|UPDATE|DELETE)(?:,\\s*(?:SELECT|INSERT|UPDATE|DELETE))*\\s+ON\\s+([a-z][a-z0-9_]{0,29})\\s+TO\\s+\\$\\{dml_account}");
+
+    private static SchemaProperties properties(String schema) {
+        return new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, schema);
+    }
+
+    private static SchemaMigrator migrator(DataSource dataSource, String schema) {
+        return TestSchemaServices.migrator(new SchemaDataSource(dataSource, schema), properties(schema),
+                Clock.fixed(T0, java.time.ZoneOffset.UTC));
+    }
+
+    private static List<String> tablesIn(JdbcClient jdbc, String schema) {
+        return jdbc.sql("SELECT tablename FROM pg_tables WHERE schemaname = :schema ORDER BY tablename")
+                .param("schema", schema).query(String.class).list();
+    }
+
+    private static boolean ledgerSchemaExists(JdbcClient jdbc) {
+        return jdbc.sql("SELECT COUNT(*) FROM pg_namespace WHERE nspname = 'ledger'")
+                .query(Long.class).single() > 0;
+    }
+
+    private static List<String> databaseDefaultSearchPath(JdbcClient jdbc) {
+        return jdbc.sql("""
+                SELECT setting FROM pg_db_role_setting s
+                JOIN pg_database d ON d.oid = s.setdatabase
+                CROSS JOIN LATERAL unnest(s.setconfig) AS setting
+                WHERE d.datname = current_database() AND s.setrole = 0 AND setting LIKE 'search_path=%'
+                """).query(String.class).list();
+    }
+
+    private static Set<String> tablePrivilegesIn(JdbcClient jdbc, String schema, String account) {
+        return new TreeSet<>(jdbc.sql("""
+                SELECT table_name || ':' || privilege_type
+                FROM information_schema.table_privileges
+                WHERE table_schema = :schema AND grantee = lower(:account)
+                ORDER BY table_name, privilege_type
+                """).param("schema", schema).param("account", account).query(String.class).list());
+    }
+
+    private static int applyShippedV56InPublic(ClonedDatabase db) {
+        DataSource publicDs = new SchemaDataSource(db.owner(), "public");
+        SqlBuilder sqlBuilder = new SqlBuilder(publicDs);
+        SchemaHistoryRepository history = TestSchemaServices.history(publicDs);
+        ProxyFactory proxy = new ProxyFactory(new SchemaFileApplier(publicDs, history,
+                new MigrationDataCheckRepository(JdbcClient.create(publicDs), sqlBuilder),
+                new ProjectVersionIdRepair(JdbcClient.create(publicDs)),
+                new CriterionVersionLinkRepository(JdbcClient.create(publicDs),
+                        new IdAllocator(JdbcClient.create(publicDs)))));
+        proxy.setProxyTargetClass(true);
+        TransactionManager transactions = new DataSourceTransactionManager(publicDs);
+        proxy.addAdvice(new TransactionInterceptor(transactions, new AnnotationTransactionAttributeSource()));
+        SchemaFileApplier applier = (SchemaFileApplier) proxy.getProxy(SchemaPlacementTest.class.getClassLoader());
+
+        history.createTable();
+        String longTextType = sqlBuilder.longTextType();
+        List<MigrationFile> files = MigrationFile.load(new PathMatchingResourcePatternResolver(),
+                SchemaProperties.DEFAULT_LOCATION);
+        int applied = 0;
+        for (MigrationFile file : files) {
+            if (file.version() <= RELEASE_17_0_2_VERSION) {
+                applier.apply(file, 1, T0.truncatedTo(ChronoUnit.MICROS), longTextType, Decision.NONE);
+                applied++;
+            }
+        }
+        return applied;
+    }
+
+    private static void grantExistingPublicTables(JdbcClient ownerJdbc, String account) {
+        Set<String> present = new TreeSet<>(tablesIn(ownerJdbc, "public"));
+        String text;
+        try {
+            text = new ClassPathResource(GrantTemplate.LOCATION, GrantTemplate.class.getClassLoader())
+                    .getContentAsString(StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new UncheckedIOException("failed to read grant template", e);
+        }
+        for (String statement : text.split(";")) {
+            String stripped = statement.lines().filter(line -> !line.strip().startsWith("--"))
+                    .reduce("", (a, b) -> a.isEmpty() ? b : a + "\n" + b).strip();
+            if (stripped.isEmpty()) {
+                continue;
+            }
+            Matcher matcher = GRANT_TABLE.matcher(stripped);
+            if (matcher.matches() && present.contains(matcher.group(1))) {
+                ownerJdbc.sql(stripped.replace("${dml_account}", account)).update();
+            }
+        }
+    }
+
+    private static void seedLegacyProject(JdbcClient publicJdbc) {
+        publicJdbc.sql("INSERT INTO public.project (id, code, title, version, created_by) "
+                + "VALUES ('legacy-p1', 'LEGP', 'Legacy project', 1, 'user:owner')").update();
+    }
+
+    @Test
+    void nonOwnerAccountIsRefusedBeforeChangingAnything() {
+        try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
+            JdbcClient ownerJdbc = JdbcClient.create(db.owner());
+
+            assertThatThrownBy(() -> migrator(db.app(), SchemaProperties.DEFAULT_NAME).migrate())
+                    .isInstanceOfSatisfying(InfrastructureException.class,
+                            e -> assertThat(e.code()).isEqualTo(InfrastructureCode.SCHEMA_DATABASE_NOT_OWNED));
+
+            assertThat(ledgerSchemaExists(ownerJdbc)).isFalse();
+            assertThat(tablesIn(ownerJdbc, "public")).isEmpty();
+            assertThat(databaseDefaultSearchPath(ownerJdbc)).isEmpty();
+        }
+    }
+
+    @Test
+    void freshDatabasePlacesAllProductTablesInLedgerSchemaAndSetsDefaultSearchPath() {
+        try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
+            JdbcClient ownerJdbc = JdbcClient.create(db.owner());
+
+            migrator(db.owner(), SchemaProperties.DEFAULT_NAME).migrate();
+
+            assertThat(tablesIn(ownerJdbc, SchemaProperties.DEFAULT_NAME)).containsExactlyInAnyOrderElementsOf(
+                    SchemaCatalogTest.TABLES);
+            assertThat(tablesIn(ownerJdbc, "public")).isEmpty();
+            assertThat(databaseDefaultSearchPath(ownerJdbc)).containsExactly("search_path=ledger");
+        }
+    }
+
+    @Test
+    void upgradingPublicV56InstallationMovesTablesDataAndGrantsToLedger() {
+        try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
+            JdbcClient ownerJdbc = JdbcClient.create(db.owner());
+            String appUser = TestDatabases.shared().settings().appUser();
+            int v56Count = applyShippedV56InPublic(db);
+            assertThat(v56Count).isEqualTo(RELEASE_17_0_2_VERSION);
+            seedLegacyProject(ownerJdbc);
+            grantExistingPublicTables(ownerJdbc, appUser);
+            Set<String> publicTablesBefore = new TreeSet<>(tablesIn(ownerJdbc, "public"));
+            Set<String> publicRightsBefore = tablePrivilegesIn(ownerJdbc, "public", appUser);
+            assertThat(publicTablesBefore).contains("schema_history", "project");
+            assertThat(publicRightsBefore).contains("project:SELECT", "schema_history:SELECT");
+            // V57 drops and rebuilds oauth_pending_consent, so its grants require re-running GrantApplier.
+            Set<String> movedTableRights = new TreeSet<>(publicRightsBefore);
+            movedTableRights.removeIf(right -> right.startsWith("oauth_pending_consent:"));
+
+            List<Integer> applied = migrator(db.owner(), SchemaProperties.DEFAULT_NAME).migrate();
+
+            assertThat(applied).isNotEmpty();
+            assertThat(tablesIn(ownerJdbc, "public")).isEmpty();
+            assertThat(tablesIn(ownerJdbc, SchemaProperties.DEFAULT_NAME)).containsExactlyInAnyOrderElementsOf(
+                    SchemaCatalogTest.TABLES);
+            assertThat(ownerJdbc.sql("SELECT title FROM ledger.project WHERE id = 'legacy-p1'")
+                    .query(String.class).single()).isEqualTo("Legacy project");
+            assertThat(tablePrivilegesIn(ownerJdbc, SchemaProperties.DEFAULT_NAME, appUser))
+                    .containsAll(movedTableRights);
+            TestSchemaServices.grants(new SchemaDataSource(db.owner(), SchemaProperties.DEFAULT_NAME)).apply(appUser);
+            assertThat(tablePrivilegesIn(ownerJdbc, SchemaProperties.DEFAULT_NAME, appUser))
+                    .containsAll(publicRightsBefore);
+            assertThat(databaseDefaultSearchPath(ownerJdbc)).containsExactly("search_path=ledger");
+        }
+    }
+
+    @Test
+    void failureWhileMovingTablesRollsEverythingBackToPublic() {
+        try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
+            JdbcClient ownerJdbc = JdbcClient.create(db.owner());
+            applyShippedV56InPublic(db);
+            seedLegacyProject(ownerJdbc);
+            Set<String> publicTablesBefore = new TreeSet<>(tablesIn(ownerJdbc, "public"));
+            assertThat(publicTablesBefore).contains("adr", "project", "schema_history");
+
+            // Pre-create a conflicting table in ledger without schema_history so ALTER TABLE fails mid-loop.
+            ownerJdbc.sql("CREATE SCHEMA ledger").update();
+            ownerJdbc.sql("CREATE TABLE ledger.project (id INTEGER PRIMARY KEY)").update();
+
+            assertThatThrownBy(() -> migrator(db.owner(), SchemaProperties.DEFAULT_NAME).migrate())
+                    .isInstanceOf(DataAccessException.class);
+
+            assertThat(tablesIn(ownerJdbc, "public")).containsExactlyInAnyOrderElementsOf(publicTablesBefore);
+            assertThat(tablesIn(ownerJdbc, SchemaProperties.DEFAULT_NAME)).containsExactly("project");
+            assertThat(ownerJdbc.sql("SELECT title FROM public.project WHERE id = 'legacy-p1'")
+                    .query(String.class).single()).isEqualTo("Legacy project");
+            assertThat(databaseDefaultSearchPath(ownerJdbc)).isEmpty();
+        }
+    }
+
+    @Test
+    void concurrentMigrationsCreatingSchemaBothSucceed() {
+        try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
+            JdbcClient ownerJdbc = JdbcClient.create(db.owner());
+            CyclicBarrier start = new CyclicBarrier(2);
+            Callable<List<Integer>> run = () -> {
+                start.await();
+                return migrator(db.owner(), SchemaProperties.DEFAULT_NAME).migrate();
+            };
+
+            Parallel.all(List.of(run, run));
+
+            assertThat(tablesIn(ownerJdbc, SchemaProperties.DEFAULT_NAME)).containsExactlyInAnyOrderElementsOf(
+                    SchemaCatalogTest.TABLES);
+            assertThat(tablesIn(ownerJdbc, "public")).isEmpty();
+            assertThat(databaseDefaultSearchPath(ownerJdbc)).containsExactly("search_path=ledger");
+            assertThat(ownerJdbc.sql("SELECT COUNT(*) FROM ledger.schema_history WHERE outcome = 'FAILED'")
+                    .query(Long.class).single()).isZero();
+            int newest = MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION)
+                    .stream().mapToInt(MigrationFile::version).max().orElseThrow();
+            assertThat(ownerJdbc.sql("SELECT COUNT(*) FROM ledger.schema_history WHERE outcome = 'SUCCEEDED'")
+                    .query(Long.class).single()).isEqualTo(newest);
+        }
+    }
+
+    @Test
+    void namedCustomSchemaDoesNotMovePublicInstallation() {
+        try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
+            JdbcClient ownerJdbc = JdbcClient.create(db.owner());
+            applyShippedV56InPublic(db);
+            seedLegacyProject(ownerJdbc);
+            Set<String> publicTablesBefore = new TreeSet<>(tablesIn(ownerJdbc, "public"));
+
+            migrator(db.owner(), "custom_ledger").migrate();
+
+            assertThat(tablesIn(ownerJdbc, "public")).containsExactlyInAnyOrderElementsOf(publicTablesBefore);
+            assertThat(ownerJdbc.sql("SELECT title FROM public.project WHERE id = 'legacy-p1'")
+                    .query(String.class).single()).isEqualTo("Legacy project");
+            assertThat(tablesIn(ownerJdbc, "custom_ledger")).containsExactlyInAnyOrderElementsOf(
+                    SchemaCatalogTest.TABLES);
+            assertThat(databaseDefaultSearchPath(ownerJdbc)).containsExactly("search_path=custom_ledger");
+        }
+    }
+}

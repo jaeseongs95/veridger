@@ -80,8 +80,8 @@ class OAuthUpgradeTest {
         return SchemaFiles.shippedUpTo(temp.resolve("up-to-" + version), version);
     }
 
-    private static SchemaMigrator migrator(DataSource owner, Path files) {
-        return TestSchemaServices.migrator(owner, new SchemaProperties(files.toUri().toString(), true, null),
+    private static SchemaMigrator migrator(DataSource owner, String schema, Path files) {
+        return TestSchemaServices.migrator(owner, new SchemaProperties(files.toUri().toString(), true, schema),
                 Clock.fixed(T0, java.time.ZoneOffset.UTC));
     }
 
@@ -169,7 +169,7 @@ class OAuthUpgradeTest {
             seedV34(jdbc);
             Map<String, List<String>> before = snapshot(jdbc);
 
-            assertThat(migrator(owner, shippedFilesUpTo(35)).migrate()).containsExactly(35);
+            assertThat(migrator(owner, schema.name(), shippedFilesUpTo(35)).migrate()).containsExactly(35);
 
             Map<String, List<String>> after = snapshot(jdbc);
             for (String table : List.of("ledger_session", "owner_audit", "host_key", "admin_session_family")) {
@@ -214,13 +214,13 @@ class OAuthUpgradeTest {
             Map<String, TreeSet<String>> before = rights(jdbc, schema.name(), account);
             assertThat(before).as("the 14.1 grants").containsKey("owner_audit").doesNotContainKeys("oauth_client");
 
-            QueryRows.assertGrantsNothing(() -> migrator(owner, shippedFilesUpTo(35)).migrate(), jdbc, schema.name(),
+            QueryRows.assertGrantsNothing(() -> migrator(owner, schema.name(), shippedFilesUpTo(35)).migrate(), jdbc, schema.name(),
                     account, before);
             // the grant template is that of the latest schema, which the operator's step runs after every file is applied;
             // the tables of the later files get their own rights, which their own tests check
-            migrator(owner, shippedFilesUpTo(Integer.MAX_VALUE)).migrate();
+            migrator(owner, schema.name(), shippedFilesUpTo(Integer.MAX_VALUE)).migrate();
 
-            new GrantApplier(owner).apply(account);
+            TestSchemaServices.grants(owner).apply(account);
             Map<String, TreeSet<String>> after = rights(jdbc, schema.name(), account);
             Map<String, TreeSet<String>> expected = new LinkedHashMap<>(before);
             expected.put("oauth_signing_key", new TreeSet<>(List.of("INSERT", "SELECT", "UPDATE")));
@@ -262,7 +262,7 @@ class OAuthUpgradeTest {
                     """).param("hh", "a".repeat(64)).param("state", existingState).param("ts", ts)
                     .param("later", later).update();
 
-            assertThat(migrator(owner, shippedFilesUpTo(40)).migrate()).containsExactly(40);
+            assertThat(migrator(owner, schema.name(), shippedFilesUpTo(40)).migrate()).containsExactly(40);
 
             assertThat(jdbc.sql("SELECT client_state FROM oauth_auth_code WHERE id = 1").query(String.class).single())
                     .isEqualTo(existingState);
@@ -308,7 +308,7 @@ class OAuthUpgradeTest {
                     + "VALUES (2, :ts, 'passkey:owner', 'OAUTH_CLIENT_EDITED', 'oc_1')")
                     .param("ts", ts).update()).isInstanceOf(DataIntegrityViolationException.class);
 
-            assertThat(migrator(owner, shippedFilesUpTo(41)).migrate()).containsExactly(41);
+            assertThat(migrator(owner, schema.name(), shippedFilesUpTo(41)).migrate()).containsExactly(41);
 
             assertThat(jdbc.sql("SELECT operation FROM owner_audit WHERE id = 1").query(String.class).single())
                     .isEqualTo("OAUTH_CLIENT_ADDED");
@@ -356,7 +356,7 @@ class OAuthUpgradeTest {
                     + "VALUES (1, :ts, 'passkey:owner', 'OAUTH_TTL_SET', 'oauth-token-policy')")
                     .param("ts", ts).update()).isInstanceOf(DataIntegrityViolationException.class);
 
-            assertThat(migrator(owner, shippedFilesUpTo(42)).migrate()).containsExactly(42);
+            assertThat(migrator(owner, schema.name(), shippedFilesUpTo(42)).migrate()).containsExactly(42);
 
             assertThat(jdbc.sql("SELECT COUNT(*) FROM oauth_token_policy WHERE id = 1")
                     .query(Integer.class).single()).isEqualTo(1);
@@ -404,7 +404,7 @@ class OAuthUpgradeTest {
             DataSource owner = schema.dataSource();
             JdbcClient jdbc = JdbcClient.create(owner);
 
-            assertThat(migrator(owner, shippedFilesUpTo(51)).migrate()).containsExactly(50, 51);
+            assertThat(migrator(owner, schema.name(), shippedFilesUpTo(51)).migrate()).containsExactly(50, 51);
 
             assertThat(jdbc.sql("SELECT default_val FROM project_attr_def WHERE attr_name = 'test_ci_gate'")
                     .query(String.class).single()).isEqualTo("N");

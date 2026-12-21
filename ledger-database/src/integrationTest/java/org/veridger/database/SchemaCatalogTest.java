@@ -15,13 +15,12 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
@@ -173,13 +172,24 @@ class SchemaCatalogTest {
                 .contains("source_ref", "owner_key", "project_id");
     }
 
+    private enum SchemaObjectView {
+        TRIGGERS("SELECT COUNT(*) FROM information_schema.triggers WHERE event_object_schema = :schema"),
+        ROUTINES("SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema = :schema"),
+        SEQUENCES("SELECT COUNT(*) FROM information_schema.sequences WHERE sequence_schema = :schema");
+
+        private final String countSql;
+
+        SchemaObjectView(String countSql) {
+            this.countSql = countSql;
+        }
+    }
+
     @DisplayName("ANSI-004: the schema owns no triggers routines or sequences")
     @ParameterizedTest
-    @CsvSource({"triggers,event_object_schema", "routines,routine_schema", "sequences,sequence_schema"})
-    void ansi004_theSchemaOwnsNoTriggersRoutinesOrSequences(String view, String schemaColumn) {
+    @EnumSource(SchemaObjectView.class)
+    void ansi004_theSchemaOwnsNoTriggersRoutinesOrSequences(SchemaObjectView view) {
         String schema = withConnection(Connection::getSchema);
-        assertThat(jdbc.sql("SELECT COUNT(*) FROM information_schema." + view + " WHERE " + schemaColumn
-                + " = :schema").param("schema", schema).query(Integer.class).single()).isZero();
+        assertThat(jdbc.sql(view.countSql).param("schema", schema).query(Integer.class).single()).isZero();
     }
 
     @DisplayName("REPO-002: no boolean columns")
@@ -188,7 +198,7 @@ class SchemaCatalogTest {
         assertThat(columns()).noneMatch(c -> c.type() == Types.BOOLEAN || c.type() == Types.BIT);
     }
 
-    /** The enum-valued columns of REPO-002 are text; the CHECK that closes their value set is proved by REPO-003. */
+    /** The enum-valued columns of REPO-002 are text; their closed value sets come from the Java enums (V58, {@link EnumValueListSourceTest}), not from CHECK constraints. */
     @DisplayName("REPO-002: an enum column is text")
     @ParameterizedTest
     @CsvSource({"common_code.state", "deliverable.origin", "request_receipt.operation"})
@@ -204,30 +214,36 @@ class SchemaCatalogTest {
      * test. The value lists of the enumerated columns are not such rules: their one source is the Java enums (V58,
      * {@link EnumValueListSourceTest}).
      */
-    static Stream<String> rowsThatBreakARule() {
-        return Stream.of(
-                // V4: only a relation kind can be GIVEN
-                "INSERT INTO common_code (code_group, code, name_ko, name_en, sort_order, state, direction, created_by) "
-                        + "VALUES ('ISSUE_SEVERITY', 'zz', 'a', 'a', 1, 'ACTIVE', 'GIVEN', 'user:owner')",
-                "INSERT INTO issue_relation (a, b, kind, created_by) VALUES (:issue, :issue, 'blocks', 'user:owner')",
-                // the check of schema_history stays (the runners coordinate on that table; V58 leaves it)
-                "INSERT INTO schema_history (version, attempt, script, digest, applied_at, outcome) VALUES (99, 1, "
-                        + "'V99__x.sql', '" + "a".repeat(64) + "', TIMESTAMP '2026-11-05 10:00:00', 'MAYBE')");
+    private enum BrokenRule {
+        // V4: only a relation kind can be GIVEN
+        NON_RELATION_GIVEN("INSERT INTO common_code (code_group, code, name_ko, name_en, sort_order, state, direction, created_by) "
+                + "VALUES ('ISSUE_SEVERITY', 'zz', 'a', 'a', 1, 'ACTIVE', 'GIVEN', 'user:owner')"),
+        SELF_RELATION("INSERT INTO issue_relation (a, b, kind, created_by) VALUES (:issue, :issue, 'blocks', 'user:owner')"),
+        // the check of schema_history stays (the runners coordinate on that table; V58 leaves it)
+        SCHEMA_HISTORY_OUTCOME("INSERT INTO schema_history (version, attempt, script, digest, applied_at, outcome) VALUES (99, 1, "
+                + "'V99__x.sql', :digest, TIMESTAMP '2026-11-05 10:00:00', 'MAYBE')");
+
+        private final String sql;
+
+        BrokenRule(String sql) {
+            this.sql = sql;
+        }
     }
 
     @DisplayName("REPO-003 / SCH-035: a row that breaks a rule of the schema is refused with sql state class23")
     @ParameterizedTest
-    @MethodSource("rowsThatBreakARule")
-    void repo003_aRowThatBreaksARuleIsRefusedWithSqlStateClass23(String sql) {
+    @EnumSource(BrokenRule.class)
+    void repo003_aRowThatBreaksARuleIsRefusedWithSqlStateClass23(BrokenRule rule) {
         Seed seed = new Seed(ctx);
         Project project = seed.project();
         Issue issue = seed.issue(project, 1, "check me", LedgerTestContext.START);
         var spec = seed.spec(project, 1, "check spec", LedgerTestContext.START);
         Task task = seed.task(project, 1, "check task");
         Criterion criterion = seed.criterion(project, project.code().value() + "-C-1", "1.0", "C1");
-        Throwable thrown = catchThrowable(() -> jdbc.sql(sql).param("project", project.id().value())
+        Throwable thrown = catchThrowable(() -> jdbc.sql(rule.sql).param("project", project.id().value())
                 .param("issue", issue.id().value()).param("spec", spec.id().value())
-                .param("task", task.id().value()).param("criterion", criterion.id().value()).update());
+                .param("task", task.id().value()).param("criterion", criterion.id().value())
+                .param("digest", "a".repeat(64)).update());
         assertThat(thrown).isInstanceOf(DataIntegrityViolationException.class);
         assertThat(sqlState(thrown)).startsWith("23");
     }

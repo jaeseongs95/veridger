@@ -5,6 +5,7 @@ package org.veridger.database.driver;
 import java.sql.Connection;
 import java.sql.Driver;
 import java.sql.SQLException;
+import java.util.Objects;
 import java.util.Properties;
 import org.jspecify.annotations.NullMarked;
 import org.veridger.database.repository.SchemaHistoryRepository;
@@ -24,7 +25,7 @@ final class ApplicationAccountDataSource extends SimpleDriverDataSource {
 
     ApplicationAccountDataSource(Driver driver, String url, String username, String password, String schema) {
         super(driver, url, username, password);
-        this.schema = schema;
+        this.schema = Objects.requireNonNull(schema, "schema");
     }
 
     @NullMarked
@@ -34,9 +35,7 @@ final class ApplicationAccountDataSource extends SimpleDriverDataSource {
         Connection connection = super.getConnectionFromDriver(properties);
         boolean ready = false;
         try {
-            if (schema != null) {
-                connection.setSchema(SchemaHistoryRepository.fold(connection.getMetaData(), schema));
-            }
+            connection.setSchema(SchemaHistoryRepository.fold(connection.getMetaData(), schema));
             ready = true;
             return connection;
         } finally {

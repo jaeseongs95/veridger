@@ -145,23 +145,40 @@ class TestDatabasesTest {
     @Test
     @DisplayName("the sweep drops a copy of an earlier run and the template of other schema files, and keeps a young copy and the current template")
     void theSweepDropsLeftovers() {
-        String baseName = DATABASES.settings().baseDatabase();
+        // Use an isolated database prefix so a concurrent test JVM sweeping the shared prefix cannot remove the fixtures.
+        DatabaseSettings shared = DATABASES.settings();
+        String baseName = shared.baseDatabase() + "_swp_"
+                + java.util.UUID.randomUUID().toString().substring(0, 8);
+        DatabaseSettings isolatedSettings = new DatabaseSettings(shared.urlOf(baseName), shared.user(),
+                shared.appUser(), shared.ownerPasswordFile(), shared.appPasswordFile());
+        TestDatabases isolated = new TestDatabases(isolatedSettings);
         String stamp = LocalDateTime.now(ZoneOffset.UTC).minusHours(3).format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
+        String youngStamp = LocalDateTime.now(ZoneOffset.UTC).format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
         String old = baseName + "_c" + stamp + "_0badc0de";
+        String young = baseName + "_c" + youngStamp + "_12345678";
         String otherTemplate = baseName + "_tpl_000000000000";
+        String currentTemplate = baseName + "_tpl_" + TestDatabases.schemaDigest();
+        DATABASES.execute("CREATE DATABASE " + baseName);
+        // Open the isolated admin pool before seeding leftovers so its first-use sweep does not drop them early.
+        isolated.execute("SELECT 1");
         DATABASES.execute("CREATE DATABASE " + old);
+        DATABASES.execute("CREATE DATABASE " + young);
         DATABASES.execute("CREATE DATABASE " + otherTemplate);
-        try (ClonedDatabase young = DATABASES.newDatabase()) {
-            List<String> dropped = DATABASES.sweep(Duration.ofHours(2));
+        DATABASES.execute("CREATE DATABASE " + currentTemplate);
+        try {
+            List<String> dropped = isolated.sweep(Duration.ofHours(2));
 
-            assertThat(dropped).contains(old, otherTemplate).doesNotContain(young.name(), DATABASES.template());
+            assertThat(dropped).contains(old, otherTemplate).doesNotContain(young, currentTemplate);
             assertThat(exists(old)).isFalse();
             assertThat(exists(otherTemplate)).isFalse();
-            assertThat(exists(young.name())).isTrue();
-            assertThat(exists(DATABASES.template())).isTrue();
+            assertThat(exists(young)).isTrue();
+            assertThat(exists(currentTemplate)).isTrue();
         } finally {
             DATABASES.execute("DROP DATABASE IF EXISTS " + old);
+            DATABASES.execute("DROP DATABASE IF EXISTS " + young);
             DATABASES.execute("DROP DATABASE IF EXISTS " + otherTemplate);
+            DATABASES.execute("DROP DATABASE IF EXISTS " + currentTemplate);
+            DATABASES.execute("DROP DATABASE IF EXISTS " + baseName + " WITH (FORCE)");
         }
     }
 

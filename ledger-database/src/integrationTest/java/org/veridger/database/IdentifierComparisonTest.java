@@ -37,7 +37,7 @@ class IdentifierComparisonTest {
             + "check, by the verifier of the startup guard and by the migrator")
     void anInsensitiveCollationIsRefused() {
         SchemaHistoryRepository history = TestSchemaServices.history(ctx.pool());
-        SchemaProperties properties = new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, null);
+        SchemaProperties properties = new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, ctx.schemaName());
         SchemaVerifier verifier = TestSchemaServices.verifier(ctx.pool(), properties);
         IdentifierComparison.require(history);
         verifier.verify();

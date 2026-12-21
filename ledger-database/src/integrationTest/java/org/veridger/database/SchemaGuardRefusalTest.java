@@ -69,7 +69,7 @@ class SchemaGuardRefusalTest {
     }
 
     private SchemaMigrator migrator(Path dir) {
-        return TestSchemaServices.migrator(pool, new SchemaProperties(dir.toUri().toString(), true, null), clock);
+        return TestSchemaServices.migrator(pool, new SchemaProperties(dir.toUri().toString(), true, schema), clock);
     }
 
     private List<Row> history() {

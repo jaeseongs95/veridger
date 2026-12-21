@@ -75,6 +75,9 @@ class SqlBuilderTest {
                 builder -> builder.generateWriteLock("milestone"),
                 builder -> builder.generateInsertUnlessKey("test_case_seq", COLUMNS, KEY),
                 builder -> builder.generateUpsert("test_case_seq", COLUMNS, KEY, UPDATED),
+                builder -> builder.generateUpsert("test_ms_summary",
+                        List.of("project_id", "milestone_id", "member_count", "version"),
+                        List.of("project_id", "milestone_id"), List.of("member_count"), "version"),
                 builder -> builder.applyLimit("SELECT 1 FROM t ORDER BY 1", "?"));
     }
 
@@ -147,6 +150,29 @@ class SqlBuilderTest {
                 .isEqualTo(PLAIN_INSERT + " ON CONFLICT (project_id, kind_code) DO NOTHING");
         assertThat(builder.generateUpsert("test_case_seq", COLUMNS, KEY, UPDATED))
                 .isEqualTo(PLAIN_INSERT + " ON CONFLICT (project_id, kind_code) DO UPDATE SET next_no = EXCLUDED.next_no");
+        assertThat(builder.generateUpsert("test_ms_summary",
+                List.of("project_id", "milestone_id", "member_count", "version"),
+                List.of("project_id", "milestone_id"), List.of("member_count"), "version"))
+                .isEqualTo("INSERT INTO test_ms_summary (project_id, milestone_id, member_count, version) "
+                        + "VALUES (:project_id, :milestone_id, :member_count, :version) "
+                        + "ON CONFLICT (project_id, milestone_id) DO UPDATE SET "
+                        + "member_count = EXCLUDED.member_count, version = test_ms_summary.version + 1");
+        assertThatThrownBy(() -> builder.generateUpsert("test_ms_summary",
+                List.of("project_id", "milestone_id", "member_count", "version"),
+                List.of("project_id", "milestone_id"), List.of("member_count"), "member_count"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> builder.generateUpsert("test_ms_summary",
+                List.of("project_id", "milestone_id", "member_count", "version"),
+                List.of("project_id", "milestone_id"), List.of("member_count"), "project_id"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> builder.generateUpsert("test_ms_summary",
+                List.of("project_id", "milestone_id", "member_count", "version"),
+                List.of("project_id", "milestone_id"), List.of("member_count"), "other"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> builder.generateUpsert("test_ms_summary",
+                List.of("project_id", "milestone_id", "member_count", "version"),
+                List.of("project_id", "milestone_id"), List.of("member_count"), "BadName"))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

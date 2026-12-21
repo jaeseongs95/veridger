@@ -322,15 +322,10 @@ class SessionTokenAndCodeRepositoryTest {
 
         assertThatThrownBy(() -> repo.schemaExists("BadName"))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> repo.createSchemaIfMissing("1_bad"))
-                .isInstanceOf(IllegalArgumentException.class);
 
         String reserved = databases.reserveSchemaName();
         assertThat(repo.schemaExists(reserved)).isFalse();
-        repo.createSchemaIfMissing(reserved);
-        assertThat(repo.schemaExists(reserved)).isTrue();
-        // Second call when schema already exists is a clean no-op
-        repo.createSchemaIfMissing(reserved);
+        JdbcClient.create(freshSchema.dataSource()).sql("CREATE SCHEMA " + reserved).update();
         assertThat(repo.schemaExists(reserved)).isTrue();
 
         repo.createTable();

@@ -22,7 +22,6 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.MigrationFile;
 import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
@@ -63,8 +62,8 @@ class VerificationUpgradeTest {
         return SchemaFiles.shippedUpTo(temp.resolve("up-to-" + version), version);
     }
 
-    private static SchemaMigrator migrator(DataSource owner, Path files) {
-        return TestSchemaServices.migrator(owner, new SchemaProperties(files.toUri().toString(), true, null),
+    private static SchemaMigrator migrator(DataSource owner, String schema, Path files) {
+        return TestSchemaServices.migrator(owner, new SchemaProperties(files.toUri().toString(), true, schema),
                 Clock.fixed(T0, ZoneOffset.UTC));
     }
 
@@ -109,7 +108,7 @@ class VerificationUpgradeTest {
             List<String> grants = rows(jdbc, "SELECT * FROM session_grant ORDER BY id");
             List<String> projects = rows(jdbc, "SELECT id, code, title, version, next_issue_no FROM project ORDER BY id");
 
-            assertThat(migrator(owner, shippedFilesUpTo(version)).migrate()).containsExactly(version);
+            assertThat(migrator(owner, schema.name(), shippedFilesUpTo(version)).migrate()).containsExactly(version);
 
             assertThat(rows(jdbc, "SELECT * FROM issue ORDER BY id")).isEqualTo(issues);
             assertThat(rows(jdbc, "SELECT * FROM history ORDER BY id")).isEqualTo(history);
@@ -167,10 +166,10 @@ class VerificationUpgradeTest {
             }
             // the grant template is that of the latest schema, which the operator's step runs after every file is applied;
             // step through 15.0.4 (V41) -> 16.1.0 (V55) first as the 17.0.0 upgrade path requires
-            migrator(owner, shippedFilesUpTo(41)).migrate();
-            migrator(owner, shippedFilesUpTo(56)).migrate();
-            migrator(owner, shippedFilesUpTo(Integer.MAX_VALUE)).migrate();
-            new GrantApplier(owner).apply(account);
+            migrator(owner, schema.name(), shippedFilesUpTo(41)).migrate();
+            migrator(owner, schema.name(), shippedFilesUpTo(56)).migrate();
+            migrator(owner, schema.name(), shippedFilesUpTo(Integer.MAX_VALUE)).migrate();
+            TestSchemaServices.grants(owner).apply(account);
             Map<String, TreeSet<String>> after = rights(jdbc, schema.name(), account);
             for (String table : TABLES) {
                 assertThat(after.get(table)).as(table).containsExactly("INSERT", "SELECT");

@@ -22,8 +22,8 @@ import org.springframework.stereotype.Component;
  * <ul>
  * <li>A configured schema ({@link SchemaProperties#name()}) that is there but that the account of the connection may not use
  * stops with {@code SCHEMA_NOT_USABLE}, naming the account and the schema: the connection is then in no schema (or in another
- * one), so the history is neither looked for elsewhere nor read without its schema. The right to use a schema is a statement of
- * the DBMS and no part of the product SQL, so the operator gives it with the tools of the DBMS.</li>
+ * one), so the history is neither looked for elsewhere nor read without its schema. Running
+ * {@code ledger-cli migrate --app-account=<account>} grants usage on the schema together with the table rights.</li>
  * <li>An up-to-date schema is also read, without a row, for every table that the grant template gives the account
  * ({@link GrantTemplate#tables()}, the one list of those tables): a table that the account was not granted (a table that an
  * upgrade made again lost its grants with the old one, a table that an upgrade added has none until the grants are applied
@@ -89,9 +89,6 @@ public class SchemaVerifier {
      */
     private void requireUsableSchema() {
         String configured = properties.name();
-        if (configured == null || configured.isBlank()) {
-            return;
-        }
         SchemaHistoryRepository.Session session = repository.session();
         if (configured.equalsIgnoreCase(session.schema())) {
             return;

@@ -47,9 +47,13 @@ class AttentionSingleSourceTest {
     private static final Path REPOSITORIES = Path.of("src", "main", "java", "org", "veridger", "database",
             "repository");
 
-    /** Pieces of the meaning of the six kinds: they are written in {@code AttentionSql} and nowhere else. */
-    private static final List<String> MEANINGS = List.of("status IN ('RESOLVED', 'VERIFIED')", "FROM deliverable x",
-            "state = 'UNKNOWN'", "status = 'OPEN' AND owner_actor_id IS NULL", "status = 'COMPLETED'");
+    /**
+     * Pieces of the meaning of the six kinds: they are written in {@code AttentionSql} and nowhere else. The states are
+     * bound parameters, so the pieces are the Java text that names them.
+     */
+    private static final List<String> MEANINGS = List.of("text(IssueStatus.RESOLVED, IssueStatus.VERIFIED)",
+            "FROM deliverable x", "text(TaskState.UNKNOWN)", "text(IssueStatus.OPEN) + \" AND owner_actor_id IS NULL",
+            "text(SpecStatus.COMPLETED)");
 
     @Autowired
     private ApplicationContext context;
@@ -84,9 +88,9 @@ class AttentionSingleSourceTest {
     @DisplayName("REPO-062: the attention list and its counts, the issue list, the spec list and the task list read the meaning of a kind from AttentionSql, and none of the repositories writes it a second time")
     void repo062_theKindsAreWrittenOnce() throws IOException {
         assertThat(source("AttentionQueryRepository.java")).contains("AttentionSql.branch(", "AttentionSql.countLimited(");
-        assertThat(source("IssueQueryRepository.java")).contains("AttentionSql.condition(filter.attention(), HistoryEntity.ISSUE)");
-        assertThat(source("SpecQueryRepository.java")).contains("AttentionSql.condition(filter.attention(), HistoryEntity.SPEC)");
-        assertThat(source("TaskQueryRepository.java")).contains("AttentionSql.condition(filter.attention(), HistoryEntity.TASK)");
+        assertThat(source("IssueQueryRepository.java")).contains("AttentionSql.condition(AttentionKind.OPEN_WITH_DELIVERABLE, HistoryEntity.ISSUE)");
+        assertThat(source("SpecQueryRepository.java")).contains("AttentionSql.condition(AttentionKind.SPEC_COMPLETED_NOT_VERIFIED, HistoryEntity.SPEC)");
+        assertThat(source("TaskQueryRepository.java")).contains("AttentionSql.condition(AttentionKind.TASK_UNKNOWN, HistoryEntity.TASK)");
 
         List<String> writtenTwice = new ArrayList<>();
         try (Stream<Path> files = Files.list(REPOSITORIES)) {
@@ -108,7 +112,7 @@ class AttentionSingleSourceTest {
         for (String meaning : MEANINGS) {
             assertThat(text).contains(meaning);
         }
-        assertThat(text).contains("state = 'COMPLETED'");
+        assertThat(text).contains("text(TaskState.COMPLETED)");
     }
 
     @Test

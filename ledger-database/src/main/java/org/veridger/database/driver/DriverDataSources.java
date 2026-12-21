@@ -13,6 +13,7 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.datasource.SimpleDriverDataSource;
 import java.sql.DatabaseMetaData;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Builds the pool from a registered driver: {@code Driver} -> {@link SimpleDriverDataSource} -> Hikari. The
@@ -34,8 +35,8 @@ public final class DriverDataSources {
      * The pool is made ready after the product of its connections is checked against the configured JDBC URL
      * ({@link #requireConfiguredProduct}); a pool that fails the check is closed.
      *
-     * @param schema the schema every connection uses, or {@code null} for the default schema of the account. It need not
-     *               exist yet (the migrator creates it through this pool): the pool names it with
+     * @param schema the schema every connection uses. It need not exist yet (the migrator creates it through this pool):
+     *               the pool names it with
      *               {@code Connection.setSchema} ({@code HikariConfig.setSchema}), which on PostgreSQL is
      *               {@code SET SESSION search_path} and takes a schema that is not there yet; PostgreSQL's documentation says
      *               "The first schema in the search path that exists is the default location for creating new objects"
@@ -44,6 +45,7 @@ public final class DriverDataSources {
      */
     public static HikariDataSource create(RegisteredDriver registered, LedgerJdbcProperties properties,
             String schema) {
+        Objects.requireNonNull(schema, "schema");
         // a registration written by hand cannot make the embedded database the ledger database either
         EmbeddedDatabaseRefusal.require(properties.url(), registered.driver().getClass().getName());
         registered.requireAccepts(properties.url());
@@ -61,9 +63,7 @@ public final class DriverDataSources {
         // JDBC standard name instead of left to the default of the DBMS, which a server or a driver setting can change.
         // A service that needs another isolation level declares it on its @Transactional method.
         config.setTransactionIsolation("TRANSACTION_READ_COMMITTED");
-        if (schema != null) {
-            config.setSchema(foldedSchema(simple, schema));
-        }
+        config.setSchema(foldedSchema(simple, schema));
         // principle 3.9: the one place that makes the pool; only @Bean methods call this factory (the one of
         // LedgerDataSourceConfiguration, and the one of a command line tool that has a second data source), and the
         // container closes what they return (destroyMethod = "close")
@@ -101,10 +101,11 @@ public final class DriverDataSources {
      * ({@link ApplicationAccountDataSource} connects at each call), so there is nothing for the container to close.
      *
      * @param application the settings of the application account ({@code ledger.jdbc.*} without the owner account of the run)
-     * @param schema      the schema every connection uses, or {@code null} for the default schema of the account
+     * @param schema      the schema every connection uses
      */
     public static DataSource applicationAccountDataSource(RegisteredDriver registered, LedgerJdbcProperties application,
             String schema) {
+        Objects.requireNonNull(schema, "schema");
         EmbeddedDatabaseRefusal.require(application.url(), registered.driver().getClass().getName());
         registered.requireAccepts(application.url());
         return new ApplicationAccountDataSource(registered.driver(), application.url(), application.username(),

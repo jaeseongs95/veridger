@@ -266,7 +266,7 @@ class DriverBoundaryTest {
         LedgerJdbcProperties properties = new LedgerJdbcProperties(url, settings.user(),
                 settings.ownerPassword().orElse(null), 2, registration);
         try (RegisteredDriver registered = LOADER.load(registration);
-                HikariDataSource pool = DriverDataSources.create(registered, properties, null)) {
+                HikariDataSource pool = DriverDataSources.create(registered, properties, "ledger")) {
             // red before the fix: the pool left the isolation to the default of the DBMS (null here)
             assertThat(pool.getTransactionIsolation()).isEqualTo("TRANSACTION_READ_COMMITTED");
             try (Connection c = pool.getConnection()) {
@@ -473,7 +473,7 @@ class DriverBoundaryTest {
         try (RegisteredDriver registered = LOADER.load(registration);
                 HikariDataSource pool = DriverDataSources.create(registered,
                         new LedgerJdbcProperties(url, settings.user(), settings.ownerPassword().orElse(null), 1,
-                                registration), null);
+                                registration), "ledger");
                 Connection c = pool.getConnection()) {
             assertThat(c.isValid(2)).isTrue();
         }

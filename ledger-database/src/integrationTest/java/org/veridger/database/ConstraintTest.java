@@ -8,12 +8,11 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.groups.Tuple.tuple;
 
 import java.sql.SQLException;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.CriterionRepository;
 import org.veridger.database.repository.DeliverableRepository;
@@ -188,46 +187,51 @@ class ConstraintTest {
         assertThat(links.tasksOfSpec(spec.id())).containsExactly(task.id().value());
     }
 
-    static Stream<String> orphansAndBrokenChecks() {
-        return Stream.of(
-                "INSERT INTO task (id, id_key, project_id, title, purpose, success_condition, state, version, created_at, "
-                        + "updated_at, created_by) VALUES ('ORPHAN-T', 'ORPHAN-T', 'nope', 't', 'p', 's', 'PLANNED', 1, "
-                        + "TIMESTAMP '2026-11-05 10:00:00', TIMESTAMP '2026-11-05 10:00:00', 'user:owner')",
-                "INSERT INTO spec (id, id_key, project_id, title, status, version, created_at, updated_at, created_by) "
-                        + "VALUES ('ORPHAN-S', 'ORPHAN-S', 'nope', 's', 'PLANNED', 1, TIMESTAMP '2026-11-05 10:00:00', "
-                        + "TIMESTAMP '2026-11-05 10:00:00', 'user:owner')",
-                "INSERT INTO issue (id, project_id, title, category, severity, status, symptom, root_cause, "
-                        + "version, created_at, updated_at, created_by) VALUES ('ORPHAN-I-0001', 'nope', 't', 'PROCESS', "
-                        + "'P1', 'OPEN', 'b', 'c', 1, TIMESTAMP '2026-11-05 10:00:00', TIMESTAMP '2026-11-05 "
-                        + "10:00:00', 'user:owner')",
-                "UPDATE issue SET status = 'MERGED', merged_into = 'NOSUCH-I-0001' WHERE id = :issue",
-                "INSERT INTO issue_case (id, issue_id, observation, recorded_by, recorded_at) VALUES (990001, "
-                        + "'NOSUCH-I-0001', 'o', 'claude:a', TIMESTAMP '2026-11-05 10:00:00')",
-                "INSERT INTO issue_task (issue_id, task_id, created_by) VALUES ('NOSUCH-I-0001', 'X', 'user:owner')",
-                "INSERT INTO issue_relation (a, b, kind, created_by) VALUES ('AAA-I-0001', 'AAA-I-0002', 'k', "
-                        + "'user:owner')",
-                "INSERT INTO milestone_criterion (id, id_key, project_id, milestone_id, code, criterion_text, state, "
-                        + "version, created_by) VALUES ('ORPHAN-C', 'ORPHAN-C', 'nope', 'nope-ms', 'c', 't', 'UNKNOWN', 1, "
-                        + "'user:owner')",
-                "INSERT INTO criterion_link (link_key, criterion_id, task_id, created_by) VALUES ('k', 'NOSUCH', "
-                        + "'X', 'user:owner')",
-                "INSERT INTO session_grant (id, author_id, project_id, grant_scope, granted_by, granted_at, active_key) "
-                        + "VALUES (990002, 'claude:a', 'nope', 'ISSUE', 'user:owner', TIMESTAMP '2026-11-05 "
-                        + "10:00:00', 'orphan-key')",
-                "INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, op, changes, "
-                        + "reason, corrects_id, operation_key) VALUES (990003, TIMESTAMP '2026-11-05 10:00:00', "
-                        + "'claude:a', 'ledger_author', 'DECLARED', 'ISSUE', 'X', 'CORRECT', '{}', "
-                        + "'a reason of length', 424242, '11111111-1111-1111-1111-111111111111')",
-                "UPDATE issue SET status = 'MERGED' WHERE id = :issue",
-                "UPDATE issue SET merged_into = id WHERE id = :issue");
+    private enum BrokenRow {
+        ORPHAN_TASK("INSERT INTO task (id, id_key, project_id, title, purpose, success_condition, state, version, created_at, "
+                + "updated_at, created_by) VALUES ('ORPHAN-T', 'ORPHAN-T', 'nope', 't', 'p', 's', 'PLANNED', 1, "
+                + "TIMESTAMP '2026-11-05 10:00:00', TIMESTAMP '2026-11-05 10:00:00', 'user:owner')"),
+        ORPHAN_SPEC("INSERT INTO spec (id, id_key, project_id, title, status, version, created_at, updated_at, created_by) "
+                + "VALUES ('ORPHAN-S', 'ORPHAN-S', 'nope', 's', 'PLANNED', 1, TIMESTAMP '2026-11-05 10:00:00', "
+                + "TIMESTAMP '2026-11-05 10:00:00', 'user:owner')"),
+        ORPHAN_ISSUE("INSERT INTO issue (id, project_id, title, category, severity, status, symptom, root_cause, "
+                + "version, created_at, updated_at, created_by) VALUES ('ORPHAN-I-0001', 'nope', 't', 'PROCESS', "
+                + "'P1', 'OPEN', 'b', 'c', 1, TIMESTAMP '2026-11-05 10:00:00', TIMESTAMP '2026-11-05 "
+                + "10:00:00', 'user:owner')"),
+        ISSUE_MERGED_INTO_MISSING("UPDATE issue SET status = 'MERGED', merged_into = 'NOSUCH-I-0001' WHERE id = :issue"),
+        ORPHAN_ISSUE_CASE("INSERT INTO issue_case (id, issue_id, observation, recorded_by, recorded_at) VALUES (990001, "
+                + "'NOSUCH-I-0001', 'o', 'claude:a', TIMESTAMP '2026-11-05 10:00:00')"),
+        ORPHAN_ISSUE_TASK("INSERT INTO issue_task (issue_id, task_id, created_by) VALUES ('NOSUCH-I-0001', 'X', 'user:owner')"),
+        ORPHAN_ISSUE_RELATION("INSERT INTO issue_relation (a, b, kind, created_by) VALUES ('AAA-I-0001', 'AAA-I-0002', 'k', "
+                + "'user:owner')"),
+        ORPHAN_CRITERION("INSERT INTO milestone_criterion (id, id_key, project_id, milestone_id, code, criterion_text, state, "
+                + "version, created_by) VALUES ('ORPHAN-C', 'ORPHAN-C', 'nope', 'nope-ms', 'c', 't', 'UNKNOWN', 1, "
+                + "'user:owner')"),
+        ORPHAN_CRITERION_LINK("INSERT INTO criterion_link (link_key, criterion_id, task_id, created_by) VALUES ('k', 'NOSUCH', "
+                + "'X', 'user:owner')"),
+        ORPHAN_SESSION_GRANT("INSERT INTO session_grant (id, author_id, project_id, grant_scope, granted_by, granted_at, active_key) "
+                + "VALUES (990002, 'claude:a', 'nope', 'ISSUE', 'user:owner', TIMESTAMP '2026-11-05 "
+                + "10:00:00', 'orphan-key')"),
+        ORPHAN_HISTORY_CORRECTION("INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, op, changes, "
+                + "reason, corrects_id, operation_key) VALUES (990003, TIMESTAMP '2026-11-05 10:00:00', "
+                + "'claude:a', 'ledger_author', 'DECLARED', 'ISSUE', 'X', 'CORRECT', '{}', "
+                + "'a reason of length', 424242, '11111111-1111-1111-1111-111111111111')"),
+        ISSUE_MERGED_WITHOUT_TARGET("UPDATE issue SET status = 'MERGED' WHERE id = :issue"),
+        ISSUE_MERGED_INTO_SELF("UPDATE issue SET merged_into = id WHERE id = :issue");
+
+        private final String sql;
+
+        BrokenRow(String sql) {
+            this.sql = sql;
+        }
     }
 
     @DisplayName("REPO-022: a child without its parent or an impossible row is refused with class23")
     @ParameterizedTest
-    @MethodSource("orphansAndBrokenChecks")
-    void repo022_aChildWithoutItsParentOrAnImpossibleRowIsRefusedWithClass23(String sql) {
+    @EnumSource(BrokenRow.class)
+    void repo022_aChildWithoutItsParentOrAnImpossibleRowIsRefusedWithClass23(BrokenRow row) {
         Issue issue = seed.issue(seed.project(), 1, "host", LedgerTestContext.START);
-        Throwable thrown = catchThrowable(() -> jdbc.sql(sql).param("issue", issue.id().value()).update());
+        Throwable thrown = catchThrowable(() -> jdbc.sql(row.sql).param("issue", issue.id().value()).update());
         assertThat(thrown).isInstanceOf(DataIntegrityViolationException.class);
         assertThat(((SQLException) NestedExceptionUtils.getMostSpecificCause(thrown)).getSQLState())
                 .startsWith("23");

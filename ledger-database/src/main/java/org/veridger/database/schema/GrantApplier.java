@@ -8,6 +8,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
+import org.veridger.database.repository.SchemaPlacementRepository;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.springframework.core.io.ByteArrayResource;
@@ -28,7 +29,7 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>The account name is the only value that enters the SQL text, so it must be a plain identifier ({@link #isAccountName}):
  * no quoting is needed and no text of the operator can become SQL. The statements run through Spring's
  * {@link ResourceDatabasePopulator}, as the schema files do (see {@link SchemaFileApplier}), on the ledger data source, whose
- * connections already use the schema of {@link SchemaProperties#name()} when one is configured. Reference:
+ * connections already use the schema of {@link SchemaProperties#name()}. Reference:
  * https://docs.spring.io/spring-framework/reference/data-access/jdbc/embedded-database-support.html (script execution).
  *
  * <p>The grant step is one use case, so it is one transaction (principle 4.4): {@link #apply} is a {@code @Transactional}
@@ -64,9 +65,11 @@ public class GrantApplier {
     private static final Set<String> NOT_AN_ACCOUNT = Set.of("PUBLIC", "CURRENT_USER", "SESSION_USER", "CURRENT_ROLE");
 
     private final DataSource dataSource;
+    private final SchemaPlacementRepository placement;
 
-    public GrantApplier(DataSource dataSource) {
+    public GrantApplier(DataSource dataSource, SchemaPlacementRepository placement) {
         this.dataSource = dataSource;
+        this.placement = placement;
     }
 
     /**
@@ -79,7 +82,7 @@ public class GrantApplier {
     }
 
     /**
-     * Grants the rights of the template to the account.
+     * Lets the account use the schema of the ledger and grants it the rights of the template, in one transaction.
      *
      * @throws IllegalArgumentException when the text is not an account name (nothing is run)
      * @throws InfrastructureException SCHEMA_GRANT_FAILED when the database refuses a statement, for example because the
@@ -95,6 +98,7 @@ public class GrantApplier {
         ResourceDatabasePopulator populator = new ResourceDatabasePopulator(false, false, "UTF-8",
                 new ByteArrayResource(sql.getBytes(StandardCharsets.UTF_8)));
         try {
+            placement.grantSchemaUsage(account);
             DatabasePopulatorUtils.execute(populator, dataSource);
         } catch (DataAccessException e) {
             // the account must exist and the connection must be allowed to grant

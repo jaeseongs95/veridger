@@ -24,9 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
-import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -74,6 +72,7 @@ class MilestoneMigrationIntegrityTest {
     private static final String GATE_CODE = "G-1";
 
     private DataSource pool;
+    private String schema;
     private JdbcClient jdbc;
     private int directories;
 
@@ -81,6 +80,7 @@ class MilestoneMigrationIntegrityTest {
     @BeforeEach
     void setUp(Databases databases) {
         ClonedDatabase created = databases.newDatabaseAt(31);
+        schema = created.schema();
         pool = Databases.tablesOf(created);
         jdbc = JdbcClient.create(pool);
     }
@@ -88,7 +88,7 @@ class MilestoneMigrationIntegrityTest {
     /** A migrator over the shipped schema files up to {@code last}, copied into a directory of their own. */
     private SchemaMigrator upTo(int last) {
         Path dir = SchemaFiles.shippedUpTo(temp.resolve("d" + directories++), last);
-        return TestSchemaServices.migrator(pool, new SchemaProperties(dir.toUri().toString(), true, null),
+        return TestSchemaServices.migrator(pool, new SchemaProperties(dir.toUri().toString(), true, schema),
                 new TestClock(T0));
     }
 
@@ -282,50 +282,91 @@ class MilestoneMigrationIntegrityTest {
         assertThat(legacyState()).isEqualTo(before);
     }
 
-    static Stream<Arguments> rowsV32WouldNotCarry() {
-        return Stream.of(
-                Arguments.of("a version without id", List.of(
-                        "INSERT INTO project_version (project_id, id, name) VALUES ('p1', NULL, 'unnamed id')"),
-                        "project_version.incomplete=1"),
-                Arguments.of("a version of a project that does not exist", List.of(
-                        "INSERT INTO project_version (project_id, id, name) VALUES ('gone', 'v-9', '9.0')"),
-                        "project_version.incomplete=1"),
-                Arguments.of("a second description of one version name", List.of(
-                        "INSERT INTO project_version (project_id, id, name, description) VALUES "
-                                + "('p1', 'v-a', '1.0', 'kept'), ('p1', 'v-b', '1.0', 'other text')"),
-                        "project_version.description_dropped=1"),
-                Arguments.of("a link of a kind V32 does not carry", List.of(
-                        "INSERT INTO project_version (project_id, id, name) VALUES ('p1', 'v-1', '1.0')",
-                        "INSERT INTO project_version_item (project_id, version_id, item_kind, item_id) "
-                                + "VALUES ('p1', 'v-1', 'deliverable', '42')"),
-                        "project_version_item.not_carried=1"),
-                Arguments.of("a link to a version that does not exist", List.of(
-                        "INSERT INTO project_version_item (project_id, version_id, item_kind, item_id) "
-                                + "VALUES ('p1', 'v-missing', 'issue', 'P1-I-0001')"),
-                        "project_version_item.not_carried=1"),
-                Arguments.of("a criterion linked to a version other than its own milestone", List.of(
-                        "INSERT INTO project_version (project_id, id, name) VALUES ('p1', 'v-1', '1.0')",
-                        "INSERT INTO milestone_criterion (id, id_key, project_id, milestone_name, code, state, version, "
-                                + "created_by) VALUES ('P1-C-1', 'P1-C-1', 'p1', '2.0', 'G', 'UNKNOWN', 1, 'claude:a')",
-                        "INSERT INTO project_version_item (project_id, version_id, item_kind, item_id) "
-                                + "VALUES ('p1', 'v-1', 'criterion', 'P1-C-1')"),
-                        "project_version_item.not_carried=1"),
-                Arguments.of("an archive flag of a project that does not exist", List.of(
-                        "INSERT INTO milestone_archive (project_id, milestone_name, archived) VALUES ('gone', '1.0', 1)"),
-                        "milestone_archive.unknown_project=1"));
+    private enum UncarriableRow {
+        VERSION_WITHOUT_ID("a version without id", "project_version.incomplete=1") {
+            @Override
+            void seed(JdbcClient jdbc) {
+                jdbc.sql("INSERT INTO project_version (project_id, id, name) VALUES ('p1', NULL, 'unnamed id')")
+                        .update();
+            }
+        },
+        VERSION_UNKNOWN_PROJECT("a version of a project that does not exist", "project_version.incomplete=1") {
+            @Override
+            void seed(JdbcClient jdbc) {
+                jdbc.sql("INSERT INTO project_version (project_id, id, name) VALUES ('gone', 'v-9', '9.0')").update();
+            }
+        },
+        SECOND_DESCRIPTION("a second description of one version name", "project_version.description_dropped=1") {
+            @Override
+            void seed(JdbcClient jdbc) {
+                jdbc.sql("INSERT INTO project_version (project_id, id, name, description) VALUES "
+                        + "('p1', 'v-a', '1.0', 'kept'), ('p1', 'v-b', '1.0', 'other text')").update();
+            }
+        },
+        LINK_UNCARRIED_KIND("a link of a kind V32 does not carry", "project_version_item.not_carried=1") {
+            @Override
+            void seed(JdbcClient jdbc) {
+                jdbc.sql("INSERT INTO project_version (project_id, id, name) VALUES ('p1', 'v-1', '1.0')").update();
+                jdbc.sql("INSERT INTO project_version_item (project_id, version_id, item_kind, item_id) "
+                        + "VALUES ('p1', 'v-1', 'deliverable', '42')").update();
+            }
+        },
+        LINK_MISSING_VERSION("a link to a version that does not exist", "project_version_item.not_carried=1") {
+            @Override
+            void seed(JdbcClient jdbc) {
+                jdbc.sql("INSERT INTO project_version_item (project_id, version_id, item_kind, item_id) "
+                        + "VALUES ('p1', 'v-missing', 'issue', 'P1-I-0001')").update();
+            }
+        },
+        CRITERION_OTHER_VERSION("a criterion linked to a version other than its own milestone",
+                "project_version_item.not_carried=1") {
+            @Override
+            void seed(JdbcClient jdbc) {
+                jdbc.sql("INSERT INTO project_version (project_id, id, name) VALUES ('p1', 'v-1', '1.0')").update();
+                jdbc.sql("INSERT INTO milestone_criterion (id, id_key, project_id, milestone_name, code, state, version, "
+                        + "created_by) VALUES ('P1-C-1', 'P1-C-1', 'p1', '2.0', 'G', 'UNKNOWN', 1, 'claude:a')")
+                        .update();
+                jdbc.sql("INSERT INTO project_version_item (project_id, version_id, item_kind, item_id) "
+                        + "VALUES ('p1', 'v-1', 'criterion', 'P1-C-1')").update();
+            }
+        },
+        ARCHIVE_UNKNOWN_PROJECT("an archive flag of a project that does not exist",
+                "milestone_archive.unknown_project=1") {
+            @Override
+            void seed(JdbcClient jdbc) {
+                jdbc.sql("INSERT INTO milestone_archive (project_id, milestone_name, archived) VALUES ('gone', '1.0', 1)")
+                        .update();
+            }
+        };
+
+        private final String label;
+        private final String check;
+
+        UncarriableRow(String label, String check) {
+            this.label = label;
+            this.check = check;
+        }
+
+        abstract void seed(JdbcClient jdbc);
+
+        @Override
+        public String toString() {
+            return label;
+        }
     }
 
     @ParameterizedTest(name = "{0}")
-    @MethodSource("rowsV32WouldNotCarry")
+    @EnumSource(UncarriableRow.class)
     @DisplayName("every other row V32 would drop stops the upgrade before V32 with the check that found it; nothing is changed")
-    void everyRowV32WouldDropStopsTheUpgrade(String label, List<String> statements, String check) {
+    void everyRowV32WouldDropStopsTheUpgrade(UncarriableRow sample) {
         project("p1");
-        statements.forEach(statement -> jdbc.sql(statement).update());
+        sample.seed(jdbc);
         List<String> before = legacyState();
 
         InfrastructureException refused = refused(upTo(33));
 
-        assertThat(refused.args()).as(label).containsExactly("32", V32_FILE, check, check.substring(check.indexOf('=') + 1));
+        assertThat(refused.args()).as(sample.label).containsExactly("32", V32_FILE, sample.check,
+                sample.check.substring(sample.check.indexOf('=') + 1));
         assertThat(appliedVersions()).hasSize(31);
         assertThat(legacyState()).isEqualTo(before);
     }
