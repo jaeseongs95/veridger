@@ -5,6 +5,7 @@ package org.veridger.application.admin;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.gate.ProjectPinner;
@@ -49,7 +50,7 @@ public class TestCaseV17Renumbering {
      * Renumbers all pre-v17 test cases of one project inside a single transaction, or returns {@code null} when none
      * remain (idempotent across partial reruns).
      */
-    public TestCaseV17Backfill.Renumbered renumberProject(BackfillProject project) {
+    public TestCaseV17Backfill.@Nullable Renumbered renumberProject(BackfillProject project) {
         projectPinner.pin(ProjectId.of(project.id()));
         List<TestCaseRepository.Case> pending = repo.unmigratedCases(project.id());
         if (pending.isEmpty()) {
@@ -59,14 +60,14 @@ public class TestCaseV17Renumbering {
         Map<String, Long> counters = new HashMap<>(repo.maxMigratedKindSeqs(project.id()));
         java.util.Set<String> stage1Kinds = new java.util.LinkedHashSet<>();
         for (TestCaseRepository.Case row : pending) {
-            if (row.kindCode() != null && !row.kindCode().isBlank()) {
+            if (!row.kindCode().isBlank()) {
                 stage1Kinds.add(row.kindCode());
             }
             String kind = classifyKind(row);
             long seq = counters.getOrDefault(kind, 0L) + 1L;
             counters.put(kind, seq);
             String newId = TestCaseId.of(code, kind, seq).value();
-            String rawPurpose = row.purpose() != null && !row.purpose().isBlank() ? row.purpose() : row.id();
+            String rawPurpose = !row.purpose().isBlank() ? row.purpose() : row.id();
             String newPurpose = TestCaseText.clipPurpose(rawPurpose);
             if (newPurpose.isEmpty()) {
                 newPurpose = TestCaseText.clipPurpose(row.testRef());
@@ -103,7 +104,8 @@ public class TestCaseV17Renumbering {
      * {@code MANUAL} -> {@code SEC} -> {@code UI} -> {@code CLI} -> {@code MIG} -> {@code E2E} -> {@code INT} ->
      * default {@code UNIT}.
      */
-    public static String inferKind(String existingKind, String testRef, String sourcePath, String tags) {
+    public static String inferKind(@Nullable String existingKind, @Nullable String testRef,
+            @Nullable String sourcePath, @Nullable String tags) {
         if ("MANUAL".equals(existingKind) || testRef == null || testRef.isBlank()) {
             return "MANUAL";
         }
@@ -131,7 +133,7 @@ public class TestCaseV17Renumbering {
         return "UNIT";
     }
 
-    private static java.util.Set<String> tokenize(String... inputs) {
+    private static java.util.Set<String> tokenize(@Nullable String... inputs) {
         java.util.Set<String> out = new java.util.HashSet<>();
         StringBuilder cur = new StringBuilder();
         for (String input : inputs) {

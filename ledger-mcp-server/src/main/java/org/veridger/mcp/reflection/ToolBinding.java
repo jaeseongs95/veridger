@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.attestation.ArgumentsDigest;
 import org.veridger.domain.context.ToolScope;
 import org.veridger.domain.error.ValidationCode;
@@ -55,7 +56,7 @@ import tools.jackson.databind.json.JsonMapper;
  * reason, and no Spring AI property exists for it.</li>
  * </ul>
  * Documents (read): Spring AI reference "MCP Annotations - Server"
- * (https://docs.spring.io/spring-ai/reference/api/mcp/mcp-annotations-server.html). Its section "Exception Handling"
+ * (<a href="https://docs.spring.io/spring-ai/reference/api/mcp/mcp-annotations-server.html">https://docs.spring.io/spring-ai/reference/api/mcp/mcp-annotations-server.html</a>). Its section "Exception Handling"
  * says "A {@code RuntimeException} is converted to an error {@code CallToolResult} and conveyed to the model, which
  * can reason about it or retry." and names no setting that changes the exception class, so a structured error token
  * cannot be produced by that path. The page does not describe argument binding or conversion, input validation, or a
@@ -128,18 +129,18 @@ public final class ToolBinding {
      *
      * @throws ValidationException when the arguments do not fit the tool
      */
-    public Object call(Map<String, Object> arguments) {
+    public Object call(@Nullable Map<String, Object> arguments) {
         return call(arguments, Set.of());
     }
 
-    public Object call(Map<String, Object> arguments, Set<String> responseOptions) {
+    public Object call(@Nullable Map<String, Object> arguments, Set<String> responseOptions) {
         Map<String, Object> given = arguments == null ? Map.of() : arguments;
         List<ValidationIssue> issues = new ArrayList<>();
         List<JacksonException> causes = new ArrayList<>();
         given.keySet().stream().filter(key -> !declaredParameters.contains(key) && !responseOptions.contains(key))
                 .sorted().forEach(key -> issues.add(new ValidationIssue(key, ValidationReason.UNKNOWN_ARGUMENT,
                         List.of(), List.of())));
-        Object[] values = new Object[parameters.size()];
+        @Nullable Object[] values = new @Nullable Object[parameters.size()];
         for (int i = 0; i < values.length; i++) {
             ToolParameter parameter = parameters.get(i);
             Object raw = given.get(parameter.name());
@@ -169,7 +170,7 @@ public final class ToolBinding {
      * is left out of the digest). Non-JSON arguments leave the digest {@code null}, so no attestation matches them, and log a
      * debug diagnostic.
      */
-    private String argumentsDigest(Map<String, Object> given) {
+    private @Nullable String argumentsDigest(Map<String, Object> given) {
         if (!given.containsKey(ArgumentsDigest.ATTESTATION_MEMBER)) {
             return null;
         }
@@ -183,7 +184,7 @@ public final class ToolBinding {
         }
     }
 
-    private Object bind(ToolParameter parameter, JavaType type, Object raw, List<ValidationIssue> issues,
+    private @Nullable Object bind(ToolParameter parameter, JavaType type, Object raw, List<ValidationIssue> issues,
             List<JacksonException> causes) {
         try {
             if (raw instanceof String && parameter.structured()) {
@@ -220,7 +221,7 @@ public final class ToolBinding {
             }
         }
         return switch (failure) {
-            case PropertyBindingException unknown ->
+            case PropertyBindingException ignored ->
                 new ValidationIssue(path.toString(), ValidationReason.UNKNOWN_ARGUMENT, List.of(), List.of());
             case MismatchedInputException mismatch when mismatch.getTargetType() != null ->
                 new ValidationIssue(path.toString(), ValidationReason.WRONG_TYPE,
@@ -252,7 +253,7 @@ public final class ToolBinding {
                 Arrays.stream(subtypes.value()).map(JsonSubTypes.Type::name).toList());
     }
 
-    private void checkChoice(ChoiceSlot slot, Object[] values, List<ValidationIssue> issues) {
+    private void checkChoice(ChoiceSlot slot, @Nullable Object[] values, List<ValidationIssue> issues) {
         List<SlotPath.Segment> segments = SlotPath.parse(slot.path());
         for (int i = 0; i < values.length; i++) {
             if (Objects.equals(parameters.get(i).name(), slot.parameter())) {
@@ -261,8 +262,8 @@ public final class ToolBinding {
         }
     }
 
-    private void checkChoiceSegment(Object current, List<SlotPath.Segment> segments, int index, String issuePath,
-            List<String> allowed, List<ValidationIssue> issues) {
+    private void checkChoiceSegment(@Nullable Object current, List<SlotPath.Segment> segments, int index,
+            String issuePath, List<String> allowed, List<ValidationIssue> issues) {
         if (current == null) {
             return;
         }
@@ -304,7 +305,7 @@ public final class ToolBinding {
     }
 
     /** The name of the variant that the value is, read from the {@code @JsonSubTypes} of its union; null for no variant. */
-    private static String typeName(Object value) {
+    private static @Nullable String typeName(Object value) {
         for (Class<?> union : value.getClass().getInterfaces()) {
             JsonSubTypes subtypes = union.getAnnotation(JsonSubTypes.class);
             if (subtypes != null) {
@@ -318,7 +319,7 @@ public final class ToolBinding {
         return null;
     }
 
-    private Object readRecordProperty(Object record, String wireName) {
+    private @Nullable Object readRecordProperty(Object record, String wireName) {
         for (RecordComponent component : record.getClass().getRecordComponents()) {
             JsonProperty wire = component.getAnnotation(JsonProperty.class);
             String key = wire == null || wire.value().isEmpty() ? component.getName() : wire.value();
@@ -333,7 +334,7 @@ public final class ToolBinding {
         return MISSING_PROPERTY;
     }
 
-    private Object invoke(Object[] values) {
+    private Object invoke(@Nullable Object[] values) {
         try {
             return method.invoke(bean, values);
         } catch (InvocationTargetException failure) {

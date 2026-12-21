@@ -20,7 +20,6 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
-import org.springframework.core.convert.ConversionService;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.ui.ConcurrentModel;
 import org.springframework.web.servlet.mvc.support.RedirectAttributesModelMap;
@@ -219,7 +218,7 @@ class CiAndOAuthWebUnitBoundaryTest {
         MapConfigurationPropertySource source = new MapConfigurationPropertySource(Map.of("ledger.mcp.oauth.enabled", "false",
                 "ledger.mcp.oauth.dcr-enabled", "true", "ledger.mcp.oauth.dcr-max-clients", "5",
                 "ledger.mcp.oauth.prune-retention", "2d"));
-        McpOAuthProperties bound = new Binder(List.of(source), null, (ConversionService) null, editors -> { })
+        McpOAuthProperties bound = new Binder(List.of(source), null, null, _ -> { })
                 .bind("ledger.mcp.oauth", McpOAuthProperties.class).get();
         assertThat(bound).isEqualTo(new McpOAuthProperties(false, true, 5, Duration.ofDays(2)));
     }

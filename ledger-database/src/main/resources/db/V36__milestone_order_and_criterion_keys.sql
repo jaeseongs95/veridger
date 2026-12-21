@@ -1,11 +1,12 @@
--- Milestones get a sort order of their own, and a release criterion refers to its milestone by the milestone id only.
--- 1) milestone.sort_order: unique in a project. This file gives every existing milestone a distinct value of zero or below;
---    ledger-cli migrate then numbers each project 1..n from the evidence of the ledger (a value of zero or below marks a
---    project that is not numbered yet). The application gives a new milestone the largest value of its project plus one.
--- 2) The history knows the milestone as a kind of entry (creation, edit and move of a milestone).
--- 3) milestone_criterion keeps no copy of the milestone name: the table is made again under the same name, with the
---    milestone id required and the code unique per milestone id. The application account needs its grants on the new
---    table again (ledger-cli migrate --app-account).
+-- Milestones get their own sort order, and a release criterion refers to its milestone by milestone ID only.
+-- 1) milestone.sort_order is unique within a project. This file gives every existing milestone a distinct value of zero or below.
+--    Then ledger-cli migrate numbers each project from 1 to n using ledger evidence.
+--    A value of zero or below marks a project that is not numbered yet.
+--    The application assigns each new milestone the largest value in its project plus one.
+-- 2) The history tracks milestones as an entry kind (creation, edit, and move of a milestone).
+-- 3) milestone_criterion no longer copies the milestone name.
+--    The table is recreated under the same name, with the milestone ID required and the code unique per milestone ID.
+--    The application account needs its grants on the new table again (ledger-cli migrate --app-account).
 
 ALTER TABLE milestone ADD COLUMN sort_order BIGINT DEFAULT 0 NOT NULL;
 CREATE TABLE ms_sort_fill (

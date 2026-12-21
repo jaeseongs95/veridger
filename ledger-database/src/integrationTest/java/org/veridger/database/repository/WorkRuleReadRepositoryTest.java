@@ -53,19 +53,18 @@ class WorkRuleReadRepositoryTest {
         shared = "S" + project.code().value() + "A";
         everywhere = "S" + project.code().value() + "B";
         own = "O" + project.code().value();
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             write.insertNamespace(shared, WorkRuleSetKind.SHARED);
             write.insertSet(shared, WorkRuleSetKind.SHARED, null, "Shared rules", false);
             write.insertNamespace(everywhere, WorkRuleSetKind.SHARED);
             write.insertSet(everywhere, WorkRuleSetKind.SHARED, null, "Rules of every project", true);
             write.insertNamespace(own, WorkRuleSetKind.PROJECT);
             write.insertSet(own, WorkRuleSetKind.PROJECT, pid, "Rules of the project", false);
-            return null;
         });
     }
 
     private void rule(String ruleId, String setCode, long verNo, int sortOrder, List<WorkRulePhase> phases) {
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             if (verNo == 1) {
                 write.insertRule(ruleId, setCode, 1, WorkRuleSetState.ACTIVE);
             } else {
@@ -73,16 +72,14 @@ class WorkRuleReadRepositoryTest {
             }
             write.insertRuleVer(ruleId, verNo, WorkRuleLevel.MUST, WorkRuleRole.AUTHOR, "PROCESS", null, null, null, sortOrder, phases,
                     ruleId + " v" + verNo, "the body of " + ruleId, OWNER, T0.plusSeconds(verNo));
-            return null;
         });
     }
 
     private void revision(String setCode, long revNo, Map<String, Long> items) {
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             write.insertSetRev(setCode, revNo, Sha256.ofText(setCode + revNo).hex(), OWNER, T0.plusSeconds(10 * revNo), "rev " + revNo,
                     revNo == 2);
             items.forEach((rule, ver) -> write.insertSetRevItem(setCode, revNo, rule, ver));
-            return null;
         });
     }
 
@@ -91,13 +88,12 @@ class WorkRuleReadRepositoryTest {
             + "apart; a project links to sets in its order")
     void setsAndTheirLinks() {
         String second = shared + "2";
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             write.insertNamespace(second, WorkRuleSetKind.SHARED);
             write.insertSet(second, WorkRuleSetKind.SHARED, null, "Second shared", false);
             write.insertSetLink(pid, second, 1);
             write.insertSetLink(pid, shared, 2);
             write.insertSetLink(seed.project().id().value(), shared, 1);
-            return null;
         });
 
         assertThat(rules.findSet(own)).get().extracting(WorkRuleReadRepository.SetRow::kind, WorkRuleReadRepository.SetRow::projectId,
@@ -174,12 +170,11 @@ class WorkRuleReadRepositoryTest {
         revision(own, 1, Map.of(first, 1L));
         revision(shared, 1, Map.of(other, 1L));
         String sha = Sha256.ofText("project rev 1").hex();
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             write.insertHead(pid, 1, sha);
             write.insertProjectRev(pid, 1, sha, T0);
             write.insertProjectRevSet(pid, 1, 0, shared, 1, Sha256.ofText(shared + 1).hex());
             write.insertProjectRevSet(pid, 1, 1, own, 1, Sha256.ofText(own + 1).hex());
-            return null;
         });
 
         assertThat(rules.findHead(pid)).contains(new WorkRuleReadRepository.HeadRow(pid, 1, sha, 0));
@@ -201,7 +196,7 @@ class WorkRuleReadRepositoryTest {
     void proposalsAndDrafts() {
         String target = own + "-WR-0001";
         rule(target, own, 1, 1, List.of(WorkRulePhase.GENERAL));
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             write.insertProposal(own + "-RP-0001", pid, own, WorkRuleDraftAction.ADD, null, null, WorkRuleLevel.SHOULD, WorkRuleRole.ALL,
                     "PROCESS", null, null, null, "add a rule", "its body", List.of(WorkRulePhase.GENERAL), "we need it", "claude:alice", T0);
             write.insertProposal(own + "-RP-0002", pid, own, WorkRuleDraftAction.RETIRE, target, 1L, null, null, null, null, null, null,
@@ -210,7 +205,6 @@ class WorkRuleReadRepositoryTest {
                     null, null, null, 2, "a draft", "draft body", List.of(WorkRulePhase.BEFORE_REVIEW), "claude:alice", own + "-RP-0001");
             write.insertDraft(target, own, target, WorkRuleDraftAction.CHANGE, WorkRuleLevel.MUST, WorkRuleRole.AUTHOR, "PROCESS", null,
                     null, null, 1, "changed", "changed body", List.of(WorkRulePhase.GENERAL), "claude:alice", null);
-            return null;
         });
         WorkRuleReadRepository.ProposalRow retire = rules.findProposal(own + "-RP-0002").orElseThrow();
         assertThat(ctx.tx(() -> write.decideProposal(retire.proposalId(), WorkRuleProposalState.REJECTED, OWNER, T0.plusSeconds(60),
@@ -241,11 +235,10 @@ class WorkRuleReadRepositoryTest {
     @DisplayName("an acknowledgement is found for its project, author and revision; the latest one per author is the highest revision")
     void acknowledgements() {
         WorkRuleAckRepository acks = ctx.bean(WorkRuleAckRepository.class);
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             acks.insertAckIfAbsent(pid, "claude:alice", 1, Sha256.ofText("r1").hex(), T0);
             acks.insertAckIfAbsent(pid, "claude:alice", 2, Sha256.ofText("r2").hex(), T0.plusSeconds(5));
             acks.insertAckIfAbsent(pid, "codex:bob", 1, Sha256.ofText("r1").hex(), T0.plusSeconds(1));
-            return null;
         });
 
         assertThat(rules.hasAck(pid, "claude:alice", 2)).isTrue();

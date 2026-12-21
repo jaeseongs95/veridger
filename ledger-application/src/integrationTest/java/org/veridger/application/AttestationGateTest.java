@@ -62,9 +62,9 @@ class AttestationGateTest {
     }
 
     private static long writtenBy(Scenario s, String author) {
-        return s.count("SELECT COUNT(*) FROM request_receipt WHERE author_id = ?", author)
-                + s.count("SELECT COUNT(*) FROM history WHERE author_id = ?", author)
-                + s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId());
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE author_id = ?").param(author).query(Long.class).single()
+                + s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE author_id = ?").param(author).query(Long.class).single()
+                + s.issueCountInProject();
     }
 
     @Test
@@ -129,7 +129,7 @@ class AttestationGateTest {
         assertThat(s.bean(SaveService.class).save(author, create(s, operationKey, "original"))).isEqualTo(first);
         Expect.fails(() -> s.bean(SaveService.class).save(author, create(s, operationKey, "different content")),
                 ConflictCode.OPERATION_CONFLICT);
-        assertThat(s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId())).isEqualTo(1);
+        assertThat(s.issueCountInProject()).isEqualTo(1);
     }
 
     @Test
@@ -152,10 +152,8 @@ class AttestationGateTest {
                 new BatchOpInput.Save("issue", Fields.of(s.issueFields("two")), Scenario.REASON, null, null));
         assertThat(s.bean(BatchService.class).batch(author, batchId, ops).results()).hasSize(2);
         OperationKey batchKey = OperationKey.parse(batchId);
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ? AND operation = 'BATCH'",
-                batchId)).isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key IN (?, ?)",
-                batchKey.derive(0).toString(), batchKey.derive(1).toString())).isEqualTo(2);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ? AND operation = 'BATCH'").param(batchId).query(Long.class).single()).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE operation_key IN (?, ?)").param(batchKey.derive(0).toString()).param(batchKey.derive(1).toString()).query(Long.class).single()).isEqualTo(2);
     }
 
     @ParameterizedTest
@@ -221,14 +219,13 @@ class AttestationGateTest {
         assertThat(noDigest.details()).containsEntry("field", List.of("arguments")).doesNotContainKey("op_index");
         Expect.fails(() -> batch.batch(token, batchId, ops), TrustCode.ATTESTATION_BINDING_MISMATCH);
         assertThat(writtenBy(s, author)).isZero();
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ?", batchId)).isZero();
+        assertThat(s.requestReceiptCountForKey(batchId)).isZero();
 
         ScopedValue.where(ToolScope.TOOL_NAME, "ledger_batch").where(ToolScope.ARGUMENTS_DIGEST, signedDigest)
                 .run(() -> assertThat(batch.batch(token, batchId, ops).results()).hasSize(1));
         ScopedValue.where(ToolScope.TOOL_NAME, "ledger_batch").where(ToolScope.ARGUMENTS_DIGEST, signedDigest)
                 .run(() -> assertThat(batch.batch(token, batchId, ops).results()).hasSize(1));
-        assertThat(s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId())).isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ? AND operation = 'BATCH'",
-                batchId)).isEqualTo(1);
+        assertThat(s.issueCountInProject()).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ? AND operation = 'BATCH'").param(batchId).query(Long.class).single()).isEqualTo(1);
     }
 }

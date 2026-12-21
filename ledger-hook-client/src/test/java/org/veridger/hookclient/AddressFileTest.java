@@ -90,7 +90,7 @@ class AddressFileTest {
     @DisplayName("a file that is not an address (empty, cut, a port or pid that is no number, a port out of range, no build, a secret of the wrong size or not base64, no start time, no secret, a name without a value) is no address and never an error: it is a stale file")
     void aFileThatIsNotAnAddressIsStale(String content) throws IOException {
         Path path = folder.resolve("address");
-        Files.write(path, content.getBytes(StandardCharsets.UTF_8));
+        Files.writeString(path, content, StandardCharsets.UTF_8);
         assertThat(new AddressFile(path).read()).isEmpty();
     }
 
@@ -164,7 +164,7 @@ class AddressFileTest {
             Future<?> holder = pool.submit(() -> {
                 try (InputStream open = Files.newInputStream(target)) {
                     opened.countDown();
-                    open.read();
+                    assertThat(open.read()).isNotNegative();
                     assertThat(letGo.await(60, TimeUnit.SECONDS)).isTrue();
                 }
                 closed.countDown();
@@ -200,7 +200,7 @@ class AddressFileTest {
         Path other = Files.createFile(folder.resolve("probe.other"));
         try (InputStream open = Files.newInputStream(probe)) {
             Files.move(other, probe, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            open.read();
+            assertThat(open.read()).isEqualTo(-1);
             return false;
         } catch (AccessDeniedException blocked) {
             return true;
@@ -315,7 +315,7 @@ class AddressFileTest {
                     .satisfies(failure -> assertThat(failure.getSuppressed()).hasAtLeastOneElementOfType(InterruptedException.class));
             assertThat(Thread.currentThread().isInterrupted()).isTrue();
         } finally {
-            Thread.interrupted();
+            boolean _ = Thread.interrupted();
         }
     }
 
@@ -351,7 +351,7 @@ class AddressFileTest {
                     .satisfies(failure -> assertThat(failure.getSuppressed()).hasAtLeastOneElementOfType(InterruptedException.class));
             assertThat(Thread.currentThread().isInterrupted()).isTrue();
         } finally {
-            Thread.interrupted();
+            boolean _ = Thread.interrupted();
         }
         assertOnlyTheAddressFileIsLeft(target);
     }
@@ -371,8 +371,8 @@ class AddressFileTest {
             Future<?> holder = pool.submit(() -> {
                 try (InputStream open = Files.newInputStream(target)) {
                     opened.countDown();
-                    open.read();
-                    release.await(10, TimeUnit.SECONDS);
+                    assertThat(open.read()).isNotNegative();
+                    assertThat(release.await(10, TimeUnit.SECONDS)).isTrue();
                 }
                 return null;
             });

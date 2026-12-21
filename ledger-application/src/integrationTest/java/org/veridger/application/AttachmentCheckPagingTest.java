@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.attachment.AttachmentCheck;
@@ -67,7 +68,7 @@ class AttachmentCheckPagingTest {
                     storages.insert(new AttachmentStorage(id(i), 0, 1, StorageKey.of(String.format("f%031x", i)), "k2", T0));
                 }
             }
-            return null;
+            return Boolean.TRUE;
         });
     }
 
@@ -93,7 +94,7 @@ class AttachmentCheckPagingTest {
         });
         assertThat(first.entries().get(1).file()).isNotNull();
         assertThat(first.entries().get(1).current()).as("bundle 1 has a file and no copy").isNull();
-        assertThat(first.entries().get(2).current().rev()).as("bundle 2: the highest revision is the current copy").isEqualTo(1);
+        assertThat(Objects.requireNonNull(first.entries().get(2).current()).rev()).as("bundle 2: the highest revision is the current copy").isEqualTo(1);
         StoredPage end = maintenance.storedEntriesAfter(id(BUNDLES - 1), 10);
         assertThat(end.entries()).as("past the last id the walk is over").isEmpty();
         assertThat(end.lastId()).isEqualTo(id(BUNDLES - 1));

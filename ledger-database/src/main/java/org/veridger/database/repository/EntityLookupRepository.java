@@ -7,6 +7,8 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.HistoryEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -25,7 +27,8 @@ public class EntityLookupRepository {
     private static final int FIND_ANY_BINDINGS = 5;
 
     /** The columns every kind has in common; {@code mergedInto} is only set for a merged defect. */
-    public record Found(String id, String projectId, String state, long version, String mergedInto) {
+    public record Found(String id, @Nullable String projectId, String state, long version,
+            @Nullable String mergedInto) {
     }
 
     /** A row matched across any of the five primary entity tables in a single round-trip. */
@@ -57,7 +60,7 @@ public class EntityLookupRepository {
             + "SELECT 'ADR' AS entity, id, project_id, status AS state, version, CAST(NULL AS VARCHAR(120)) AS merged_into "
             + "FROM adr WHERE id IN (:ids)";
 
-    public List<TypedFound> findAny(Collection<String> ids) {
+    public List<TypedFound> findAny(@Nullable Collection<String> ids) {
         if (ids == null || ids.isEmpty()) {
             return List.of();
         }
@@ -74,26 +77,27 @@ public class EntityLookupRepository {
     }
 
     /** Exact case-sensitive lookup of tasks with owner actor id and project id, used by detail views without N+1 queries. */
-    public record TaskSummaryRow(String id, String state, String ownerActorId, String projectId) {
-        public TaskSummaryRow(String id, String state, String ownerActorId) {
+    public record TaskSummaryRow(String id, String state, @Nullable String ownerActorId, @Nullable String projectId) {
+        public TaskSummaryRow(String id, String state, @Nullable String ownerActorId) {
             this(id, state, ownerActorId, null);
         }
     }
 
     /** Batched display metadata for hydrating attention rows on the admin overview without N+1 queries. */
-    public record AttentionDetailRow(HistoryEntity entity, String id, String title, String ownerActorId,
-            Instant updatedAt) {
+    public record AttentionDetailRow(HistoryEntity entity, String id, String title, @Nullable String ownerActorId,
+            @Nullable Instant updatedAt) {
     }
 
     /** Batched display metadata (title, current state, and project id) for hydrating verification targets without N+1 queries. */
-    public record TargetSummaryRow(HistoryEntity entity, String id, String title, String state, String projectId) {
+    public record TargetSummaryRow(HistoryEntity entity, String id, String title, String state,
+            @Nullable String projectId) {
         public TargetSummaryRow(HistoryEntity entity, String id, String title, String state) {
             this(entity, id, title, state, null);
         }
     }
 
-    public List<TargetSummaryRow> targetSummaries(Collection<String> issueIds, Collection<String> specIds,
-            Collection<String> taskIds) {
+    public List<TargetSummaryRow> targetSummaries(@Nullable Collection<String> issueIds,
+            @Nullable Collection<String> specIds, @Nullable Collection<String> taskIds) {
         List<TargetSummaryRow> out = new ArrayList<>();
         if (issueIds != null && !issueIds.isEmpty()) {
             for (List<String> chunk : InLists.chunks(issueIds)) {
@@ -129,13 +133,14 @@ public class EntityLookupRepository {
             + "(SELECT d.recorded_by FROM deliverable d WHERE d.id = "
             + "(SELECT MAX(d2.id) FROM deliverable d2 WHERE d2.target_entity = 'ISSUE' AND d2.target_id = issue.id)))";
 
-    public List<AttentionDetailRow> attentionDetails(Collection<String> issueIds, Collection<String> specIds,
-            Collection<String> taskIds) {
+    public List<AttentionDetailRow> attentionDetails(@Nullable Collection<String> issueIds,
+            @Nullable Collection<String> specIds, @Nullable Collection<String> taskIds) {
         return attentionDetails(issueIds, specIds, taskIds, List.of());
     }
 
-    public List<AttentionDetailRow> attentionDetails(Collection<String> issueIds, Collection<String> specIds,
-            Collection<String> taskIds, Collection<String> criterionIds) {
+    public List<AttentionDetailRow> attentionDetails(@Nullable Collection<String> issueIds,
+            @Nullable Collection<String> specIds, @Nullable Collection<String> taskIds,
+            @Nullable Collection<String> criterionIds) {
         List<AttentionDetailRow> out = new ArrayList<>();
         if (issueIds != null && !issueIds.isEmpty()) {
             for (List<String> chunk : InLists.chunks(issueIds)) {
@@ -143,7 +148,8 @@ public class EntityLookupRepository {
                         + "FROM issue WHERE id IN (:ids)")
                         .param("ids", chunk)
                         .query((rs, _) -> new AttentionDetailRow(HistoryEntity.ISSUE, rs.getString("id"),
-                                rs.getString("title"), rs.getString("effective_owner"), UtcTime.read(rs, "updated_at")))
+                                rs.getString("title"), rs.getString("effective_owner"),
+                                Objects.requireNonNull(UtcTime.read(rs, "updated_at"))))
                         .list());
             }
         }
@@ -152,7 +158,8 @@ public class EntityLookupRepository {
                 out.addAll(jdbc.sql("SELECT id, title, owner_actor_id, updated_at FROM spec WHERE id IN (:ids)")
                         .param("ids", chunk)
                         .query((rs, _) -> new AttentionDetailRow(HistoryEntity.SPEC, rs.getString("id"),
-                                rs.getString("title"), rs.getString("owner_actor_id"), UtcTime.read(rs, "updated_at")))
+                                rs.getString("title"), rs.getString("owner_actor_id"),
+                                Objects.requireNonNull(UtcTime.read(rs, "updated_at"))))
                         .list());
             }
         }
@@ -161,7 +168,8 @@ public class EntityLookupRepository {
                 out.addAll(jdbc.sql("SELECT id, title, owner_actor_id, updated_at FROM task WHERE id IN (:ids)")
                         .param("ids", chunk)
                         .query((rs, _) -> new AttentionDetailRow(HistoryEntity.TASK, rs.getString("id"),
-                                rs.getString("title"), rs.getString("owner_actor_id"), UtcTime.read(rs, "updated_at")))
+                                rs.getString("title"), rs.getString("owner_actor_id"),
+                                Objects.requireNonNull(UtcTime.read(rs, "updated_at"))))
                         .list());
             }
         }
@@ -183,7 +191,7 @@ public class EntityLookupRepository {
         return out;
     }
 
-    public List<TaskSummaryRow> taskSummaries(Collection<String> ids) {
+    public List<TaskSummaryRow> taskSummaries(@Nullable Collection<String> ids) {
         if (ids == null || ids.isEmpty()) {
             return List.of();
         }
@@ -200,7 +208,7 @@ public class EntityLookupRepository {
     }
 
     /** Exact case-sensitive lookup of issues by id. */
-    public List<Found> issues(Collection<String> ids) {
+    public List<Found> issues(@Nullable Collection<String> ids) {
         if (ids == null || ids.isEmpty()) {
             return List.of();
         }
@@ -216,7 +224,7 @@ public class EntityLookupRepository {
     }
 
     /** Exact case-sensitive lookup of specifications by id. */
-    public List<Found> specs(Collection<String> ids) {
+    public List<Found> specs(@Nullable Collection<String> ids) {
         if (ids == null || ids.isEmpty()) {
             return List.of();
         }
@@ -232,7 +240,7 @@ public class EntityLookupRepository {
     }
 
     /** Exact case-sensitive lookup of tasks by id. */
-    public List<Found> tasks(Collection<String> ids) {
+    public List<Found> tasks(@Nullable Collection<String> ids) {
         if (ids == null || ids.isEmpty()) {
             return List.of();
         }
@@ -248,7 +256,7 @@ public class EntityLookupRepository {
     }
 
     /** Exact case-sensitive lookup of milestone criteria by id. */
-    public List<Found> criteria(Collection<String> ids) {
+    public List<Found> criteria(@Nullable Collection<String> ids) {
         if (ids == null || ids.isEmpty()) {
             return List.of();
         }

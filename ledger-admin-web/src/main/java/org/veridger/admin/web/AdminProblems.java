@@ -46,6 +46,33 @@ public class AdminProblems {
     /** The token of a signed-in identity that is not the owner (the owner list of the OIDC sign-in). */
     public static final String FORBIDDEN = "FORBIDDEN";
 
+    private static final Map<String, String> ERROR_KEYS = Map.of(
+            "FORBIDDEN", "error.FORBIDDEN",
+            "OIDC_CANCELLED", "error.OIDC_CANCELLED",
+            "OIDC_EMAIL_UNVERIFIED", "error.OIDC_EMAIL_UNVERIFIED",
+            "OIDC_NOT_OWNER", "error.OIDC_NOT_OWNER",
+            "OIDC_SIGN_IN_EXPIRED", "error.OIDC_SIGN_IN_EXPIRED",
+            "OIDC_FAILED", "error.OIDC_FAILED");
+
+    private static final Map<String, String> FIELD_ERROR_KEYS = Map.of(
+            "author.MUST_MATCH", "form.error.author.MUST_MATCH",
+            "author.MUST_START_WITH", "form.error.author.MUST_START_WITH",
+            "confirm_impact.REQUIRED", "form.error.confirm_impact.REQUIRED",
+            "confirmName.MUST_MATCH", "form.error.confirmName.MUST_MATCH",
+            "project_code.MUST_MATCH", "form.error.project_code.MUST_MATCH",
+            "project_id.MUST_MATCH", "form.error.project_id.MUST_MATCH",
+            "redirectUrisText.OAUTH_REDIRECT_URI_INVALID", "form.error.redirectUrisText.OAUTH_REDIRECT_URI_INVALID",
+            "ttlValue.OUT_OF_RANGE", "form.error.ttlValue.OUT_OF_RANGE");
+
+    private static final Map<String, String> REASON_ERROR_KEYS = Map.of(
+            "REQUIRED", "form.error.REQUIRED",
+            "MUST_MATCH", "form.error.MUST_MATCH",
+            "MUST_BE_AT_MOST_CHARS", "form.error.MUST_BE_AT_MOST_CHARS",
+            "MUST_BE_CHARS_RANGE", "form.error.MUST_BE_CHARS_RANGE",
+            "NOT_AN_INTEGER", "form.error.NOT_AN_INTEGER",
+            "OUT_OF_RANGE", "form.error.OUT_OF_RANGE",
+            "UNKNOWN_VALUE", "form.error.UNKNOWN_VALUE");
+
     private final MessageSource messages;
     private final IdGenerator ids;
 
@@ -75,8 +102,9 @@ public class AdminProblems {
 
     /** A problem for a status that has no business code: the sentence comes from the bundle key {@code error.<token>}. */
     public ProblemDetail problem(HttpStatus status, String token, Locale locale) {
+        String key = ERROR_KEYS.getOrDefault(token, "error." + token);
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(status,
-                messages.getMessage("error." + token, new Object[0], token, locale));
+                messages.getMessage(key, new Object[0], token, locale));
         problem.setProperty("code", token);
         return problem;
     }
@@ -157,9 +185,11 @@ public class AdminProblems {
         Map<String, String> sentences = new LinkedHashMap<>();
         for (ValidationIssue issue : failure.issues()) {
             String reason = issue.reason().name();
+            String fieldKey = FIELD_ERROR_KEYS.getOrDefault(issue.path() + "." + reason,
+                    "form.error." + issue.path() + "." + reason);
+            String reasonKey = REASON_ERROR_KEYS.getOrDefault(reason, "form.error." + reason);
             MessageSourceResolvable resolvable = new DefaultMessageSourceResolvable(
-                    new String[] {"form.error." + issue.path() + "." + reason, "form.error." + reason,
-                        issue.reason().messageKey()},
+                    new String[] {fieldKey, reasonKey, issue.reason().messageKey()},
                     issue.reasonArgs().toArray(), reason);
             sentences.putIfAbsent(issue.path(), messages.getMessage(resolvable, locale));
         }

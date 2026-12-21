@@ -8,6 +8,7 @@ import org.veridger.testing.TestOwners;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Stream;
@@ -46,7 +47,7 @@ import org.veridger.domain.rule.HistoryOp;
 class NormTest {
 
     /** A write that gives optional fields as blank; the SQL counts the rows that hold NULL in all of them. */
-    record Blank(String name, Function<Scenario, String> write, String sql) {
+    record Blank(String name, Function<Scenario, String> write, BiFunction<Scenario, String, Long> countNullRows) {
         @Override
         public String toString() {
             return name;
@@ -60,7 +61,9 @@ class NormTest {
                     fields.put("owner_actor_id", "  ");
                     s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("issue", null, fields));
                     return s.projectId();
-                }, "SELECT COUNT(*) FROM issue WHERE project_id = ? AND owner_actor_id IS NULL"),
+                }, (s, param) -> s.ctx().jdbc()
+                        .sql("SELECT COUNT(*) FROM issue WHERE project_id = ? AND owner_actor_id IS NULL")
+                        .param(param).query(Long.class).single()),
                 new Blank("spec parent_id, priority, owner, origin_ref, origin_quote", s -> {
                     var fields = s.specFields("sp");
                     fields.put("parent_id", " ");
@@ -70,8 +73,10 @@ class NormTest {
                     fields.put("origin_quote", "  ");
                     s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("spec", null, fields));
                     return s.projectId();
-                }, "SELECT COUNT(*) FROM spec WHERE project_id = ? AND parent_id IS NULL AND priority IS NULL "
-                        + "AND owner_actor_id IS NULL AND origin_ref IS NULL AND origin_quote IS NULL"),
+                }, (s, param) -> s.ctx().jdbc()
+                        .sql("SELECT COUNT(*) FROM spec WHERE project_id = ? AND parent_id IS NULL AND priority IS NULL "
+                                + "AND owner_actor_id IS NULL AND origin_ref IS NULL AND origin_quote IS NULL")
+                        .param(param).query(Long.class).single()),
                 new Blank("task owner, origin_ref, origin_quote", s -> {
                     var fields = s.taskFields("t");
                     fields.put("owner_actor_id", "");
@@ -79,43 +84,55 @@ class NormTest {
                     fields.put("origin_quote", "");
                     s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("task", null, fields));
                     return s.projectId();
-                }, "SELECT COUNT(*) FROM task WHERE project_id = ? AND owner_actor_id IS NULL "
-                        + "AND origin_ref IS NULL AND origin_quote IS NULL"),
+                }, (s, param) -> s.ctx().jdbc()
+                        .sql("SELECT COUNT(*) FROM task WHERE project_id = ? AND owner_actor_id IS NULL "
+                                + "AND origin_ref IS NULL AND origin_quote IS NULL")
+                        .param(param).query(Long.class).single()),
                 new Blank("criterion goal_label", s -> {
                     s.ensureMilestone("r");
                     var fields = s.criterionFields("r", "c");
                     fields.put("goal_label", " ");
                     s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("criterion", s.criterionId("1"), fields));
                     return s.projectId();
-                }, "SELECT COUNT(*) FROM milestone_criterion WHERE project_id = ? AND goal_label IS NULL"),
+                }, (s, param) -> s.ctx().jdbc()
+                        .sql("SELECT COUNT(*) FROM milestone_criterion WHERE project_id = ? AND goal_label IS NULL")
+                        .param(param).query(Long.class).single()),
                 new Blank("case evidence and source_quote", s -> {
                     SaveResult i = s.newIssue("i");
                     s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new RecordCaseCommand(Scenario.uuid(),
                             i.id(), "seen", Scenario.REASON, " ", "", null)));
                     return i.id();
-                }, "SELECT COUNT(*) FROM issue_case WHERE issue_id = ? AND evidence IS NULL AND source_quote IS NULL"),
+                }, (s, param) -> s.ctx().jdbc()
+                        .sql("SELECT COUNT(*) FROM issue_case WHERE issue_id = ? AND evidence IS NULL AND source_quote IS NULL")
+                        .param(param).query(Long.class).single()),
                 new Blank("deliverable location and check_ref", s -> {
                     SaveResult i = s.newIssue("i");
                     s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
                             s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(), "code_change",
                                     Scenario.ref('a'), Scenario.REASON, "  ", "Deliverable summary", "", "", "", null)));
                     return i.id();
-                }, "SELECT COUNT(*) FROM deliverable WHERE target_entity = 'ISSUE' AND target_id = ? "
-                        + "AND location IS NULL AND check_ref IS NULL AND check_result IS NULL"),
+                }, (s, param) -> s.ctx().jdbc()
+                        .sql("SELECT COUNT(*) FROM deliverable WHERE target_entity = 'ISSUE' AND target_id = ? "
+                                + "AND location IS NULL AND check_ref IS NULL AND check_result IS NULL")
+                        .param(param).query(Long.class).single()),
                 new Blank("transition evidence_sha256 and merged_into", s -> {
                     SaveResult i = s.newIssue("i");
                     s.bean(TransitionService.class).transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(),
                             "issue", i.id(), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, " ", " ",
                             s.archivedAttachment(Scenario.AUTHOR)));
                     return i.id();
-                }, "SELECT COUNT(*) FROM history WHERE entity = 'ISSUE' AND entity_id = ? AND op = 'TRANSITION' "
-                        + "AND evidence_sha256 IS NULL"),
+                }, (s, param) -> s.ctx().jdbc()
+                        .sql("SELECT COUNT(*) FROM history WHERE entity = 'ISSUE' AND entity_id = ? AND op = 'TRANSITION' "
+                                + "AND evidence_sha256 IS NULL")
+                        .param(param).query(Long.class).single()),
                 new Blank("grant note", s -> {
                     s.ctx().enroll("claude:note");
                     s.bean(GrantService.class).grant(new GrantService.GrantCommand("claude:note", s.projectId(),
                             List.of("issue"), null, "   "), TestOwners.OWNER);
                     return "claude:note";
-                }, "SELECT COUNT(*) FROM session_grant WHERE author_id = ? AND note IS NULL"));
+                }, (s, param) -> s.ctx().jdbc()
+                        .sql("SELECT COUNT(*) FROM session_grant WHERE author_id = ? AND note IS NULL")
+                        .param(param).query(Long.class).single()));
     }
 
     @ParameterizedTest
@@ -123,7 +140,7 @@ class NormTest {
     @DisplayName("SVC-NORM-01: a blank optional field is stored as NULL")
     void norm01_blankOptionalsBecomeNull(Blank blank, Scenario s) {
         String parameter = blank.write().apply(s);
-        assertThat(s.count(blank.sql(), parameter)).isEqualTo(1);
+        assertThat(blank.countNullRows().apply(s, parameter)).isEqualTo(1);
     }
 
     @Test
@@ -190,8 +207,8 @@ class NormTest {
     void norm02_blankRequiredFields(Required required, Scenario s) {
         LedgerException e = Expect.failure(() -> required.write().accept(s), required.code());
         assertThat(((ValidationException) e).issues().getFirst().path()).isEqualTo(required.path());
-        assertThat(s.count("SELECT COUNT(*) FROM issue_case WHERE issue_id IN (SELECT id FROM issue "
-                + "WHERE project_id = ?)", s.projectId())).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue_case WHERE issue_id IN (SELECT id FROM issue "
+                + "WHERE project_id = ?)").param(s.projectId()).query(Long.class).single()).isZero();
     }
 
     @Test

@@ -4,6 +4,7 @@ package org.veridger.domain.value;
 
 import java.text.Normalizer;
 import java.util.Locale;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
@@ -14,8 +15,8 @@ import org.veridger.domain.error.ValidationReason;
  * <p>Treats all Unicode whitespace, Unicode space separators ({@code Zs}, including NBSP {@code U+00A0},
  * figure space {@code U+2007}, and narrow NBSP {@code U+202F}), Hangul filler characters ({@code U+115F},
  * {@code U+1160}, {@code U+3164}, {@code U+FFA0}), Braille Pattern Blank ({@code U+2800}), and Combining
- * Grapheme Joiner ({@code U+034F}) as invisible edge characters, and requires at least one visible base
- * glyph (excluding standalone combining marks {@code Mn}/{@code Me} and variation selectors).
+ * Grapheme Joiner ({@code U+034F}) as invisible edge characters. Requires at least one visible base glyph
+ * (excluding standalone combining marks {@code Mn}/{@code Me} and variation selectors).
  *
  * <p>{@link #text} is the one order of the checks: a character the field may not hold is refused before anything is stripped,
  * so a control character at an edge of a value is refused, never trimmed away.
@@ -26,13 +27,13 @@ public final class VisibleText {
     }
 
     /**
-     * The value of a human-entered text field, normalised and checked the one way every such field is: CR LF and CR become LF in
+     * The value of a human-entered text field, normalized and checked the one way every such field is: CR LF and CR become LF in
      * a field of many lines, the text is put in Unicode NFC, a character the field may not hold ({@link #firstDisallowed}) is
      * refused, a value without a visible glyph is {@code null}, and a trimmed field loses its invisible edge characters.
      *
      * @throws ValidationException CONTAINS_CONTROL_CHAR naming the first character the field may not hold
      */
-    public static String text(String field, String raw, boolean multiLine, boolean trimmed) {
+    public static @Nullable String text(String field, @Nullable String raw, boolean multiLine, boolean trimmed) {
         if (raw == null) {
             return null;
         }
@@ -52,7 +53,8 @@ public final class VisibleText {
      *
      * @throws ValidationException MUST_BE_AT_MOST_CHARS when the value is too long
      */
-    public static String text(String field, String raw, boolean multiLine, boolean trimmed, int max) {
+    public static @Nullable String text(String field, @Nullable String raw, boolean multiLine, boolean trimmed,
+            int max) {
         String value = text(field, raw, multiLine, trimmed);
         if (value != null && value.codePointCount(0, value.length()) > max) {
             throw ValidationException.invalid(field, ValidationReason.MUST_BE_AT_MOST_CHARS, Integer.toString(max));
@@ -80,9 +82,9 @@ public final class VisibleText {
 
     /**
      * Trims leading and trailing invisible edge characters (code-point safe). The edge characters include the white space control
-     * characters (TAB, LF, CR, VT, FF and U+001C..U+001F): a validator checks the characters first ({@link #text}).
+     * characters (TAB, LF, CR, VT, FF and U+001C–U+001F): a validator checks the characters first ({@link #text}).
      */
-    public static String stripEdges(String text) {
+    public static String stripEdges(@Nullable String text) {
         if (text == null || text.isEmpty()) {
             return "";
         }
@@ -111,7 +113,7 @@ public final class VisibleText {
      * composed solely of whitespace, blank fillers, standalone combining marks ({@code Mn}/{@code Me}),
      * or variation selectors ({@code U+FE00..U+FE0F}, {@code U+E0100..U+E01EF}).
      */
-    public static boolean hasVisibleGlyph(String text) {
+    public static boolean hasVisibleGlyph(@Nullable String text) {
         if (text == null || text.isEmpty()) {
             return false;
         }

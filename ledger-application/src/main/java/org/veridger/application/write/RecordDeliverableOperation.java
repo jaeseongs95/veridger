@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentLinks;
 import org.veridger.application.gate.Lookup;
 import org.veridger.application.gate.Target;
@@ -180,8 +181,9 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
     }
 
     private RecordDeliverableResult execute(WriteContext ctx, DeliverableTarget target, String targetId,
-            CodeValue kind, String deliverableRef, String location, String summary, String checkRef,
-            CheckResult checkResult, Instant checkedAt, Completion mark, String attachment) {
+            CodeValue kind, String deliverableRef, @Nullable String location, String summary, @Nullable String checkRef,
+            @Nullable CheckResult checkResult, @Nullable Instant checkedAt, Completion mark,
+            @Nullable String attachment) {
         attachments.requireOwnedBy(attachment, ctx.author());
         Instant now = clock.instant();
         AuthorId author = ctx.author();
@@ -199,7 +201,7 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
         DeliverableWrite write = switch (targetUpdate.known()) {
             case Known.Recorded recorded -> amendDeliverable(ctx, recorded.row(), delivHistoryId, checkRef,
                     checkResult, checkedAt, evidence, recorded.amended(), attachment, targetUpdate.projectId());
-            case Known.New unrecorded -> insertDeliverable(ctx, target, targetId, delivHistoryId, kind,
+            case Known.New _ -> insertDeliverable(ctx, target, targetId, delivHistoryId, kind,
                     deliverableRef, location, summary, checkRef, checkResult, checkedAt, evidence, now, attachment,
                     targetUpdate.projectId());
         };
@@ -229,7 +231,8 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
             }
             if (targetUpdate.testsWaived() != null) {
                 testGate.recordWaiver(ctx, transitionHistoryId, target.historyEntity(), targetId,
-                        targetUpdate.projectId(), targetUpdate.toState(), mark.testsWaiver(), targetUpdate.testsWaived());
+                        targetUpdate.projectId(), targetUpdate.toState(), Objects.requireNonNull(mark.testsWaiver()),
+                        targetUpdate.testsWaived());
             }
             if (targetUpdate.rulesWaived() != null) {
                 workRuleCheckGate.recordWaiver(ctx, transitionHistoryId, target.historyEntity(), targetId,
@@ -271,7 +274,8 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
      * amendment that changes nothing.
      */
     private Known readKnown(DeliverableTarget target, String targetId, CodeValue kind, String deliverableRef,
-            String location, String checkRef, CheckResult checkResult, Instant checkedAt) {
+            @Nullable String location, @Nullable String checkRef, @Nullable CheckResult checkResult,
+            @Nullable Instant checkedAt) {
         return findDeliverable(target, targetId, kind, deliverableRef, location)
                 .<Known>map(row -> new Known.Recorded(row, amendedChanges(row, checkRef, checkResult, checkedAt)))
                 .orElseGet(() -> {
@@ -281,7 +285,7 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
     }
 
     private Optional<Deliverable> findDeliverable(DeliverableTarget target, String targetId, CodeValue kind,
-            String reference, String location) {
+            String reference, @Nullable String location) {
         return deliverables.findByTargetEntityAndTargetIdAndKindAndDeliverableRefAndLocationKey(target, targetId, kind,
                 reference, Deliverable.locationKeyOf(location))
                 .or(() -> location == null ? soleDeliverable(target, targetId, kind, reference) : Optional.empty());
@@ -295,12 +299,13 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
         return byRef.size() == 1 ? Optional.of(byRef.getFirst()) : Optional.empty();
     }
 
-    private record TargetUpdate(ProjectId projectId, HistoryOp op, String fromState, String toState, String oldOwner,
-            String newOwner, long version, Snapshot before, Known known, String waived, TestGate.Status testsWaived,
-            WorkRuleCheckGate.WaiverPlan rulesWaived) {
+    private record TargetUpdate(ProjectId projectId, @Nullable HistoryOp op, String fromState, String toState,
+            @Nullable String oldOwner, @Nullable String newOwner, long version, Snapshot before, Known known,
+            @Nullable String waived, TestGate.@Nullable Status testsWaived,
+            WorkRuleCheckGate.@Nullable WaiverPlan rulesWaived) {
 
-        TargetUpdate(ProjectId projectId, HistoryOp op, String fromState, String toState, String oldOwner,
-                String newOwner, long version, Snapshot before, Known known) {
+        TargetUpdate(ProjectId projectId, @Nullable HistoryOp op, String fromState, String toState,
+                @Nullable String oldOwner, @Nullable String newOwner, long version, Snapshot before, Known known) {
             this(projectId, op, fromState, toState, oldOwner, newOwner, version, before, known, null, null, null);
         }
     }
@@ -308,11 +313,12 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
     /**
      * Whether the call completes its target ({@code mark_done}), and the waiver reasons of the completion gates.
      */
-    private record Completion(boolean done, String waiver, String testsWaiver, String rulesWaiver) {
+    private record Completion(boolean done, @Nullable String waiver, @Nullable String testsWaiver,
+            @Nullable String rulesWaiver) {
     }
 
     private TargetUpdate updateIssue(WriteContext ctx, IssueId id, Supplier<Known> afterTheTarget, AuthorId author,
-            Completion mark, Instant now, String attachment) {
+            Completion mark, Instant now, @Nullable String attachment) {
         ctx.requirePinnedIssue(id);
         if (mark.done() && !ctx.isBatched()) {
             // a completion is decided on the verification records of the issue, which their writers write holding its row
@@ -350,7 +356,7 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
     }
 
     private TargetUpdate updateSpec(WriteContext ctx, SpecId id, Supplier<Known> afterTheTarget, AuthorId author,
-            boolean mark, Instant now, String attachment) {
+            boolean mark, Instant now, @Nullable String attachment) {
         ProjectId pinnedProject = ctx.pinSpec(rows, id);
         Spec row = rows.specForWrite(id, null);
         Known known = afterTheTarget.get();
@@ -379,7 +385,7 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
     }
 
     private TargetUpdate updateTask(WriteContext ctx, TaskId id, Supplier<Known> afterTheTarget, AuthorId author,
-            Completion mark, Instant now, String attachment) {
+            Completion mark, Instant now, @Nullable String attachment) {
         ProjectId pinnedProject = ctx.pinTask(rows, id);
         Task row = rows.taskForWrite(id, null);
         Known known = afterTheTarget.get();
@@ -418,9 +424,9 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
     }
 
     private DeliverableWrite insertDeliverable(WriteContext ctx, DeliverableTarget target, String targetId,
-            String delivHistoryId, CodeValue kind, String deliverableRef, String location, String summary,
-            String checkRef, CheckResult checkResult, Instant checkedAt, Evidence evidence, Instant now,
-            String attachment, ProjectId projectId) {
+            String delivHistoryId, CodeValue kind, String deliverableRef, @Nullable String location, String summary,
+            @Nullable String checkRef, @Nullable CheckResult checkResult, @Nullable Instant checkedAt,
+            Evidence evidence, Instant now, @Nullable String attachment, ProjectId projectId) {
         Deliverable row = Deliverable.record(ids.next(Counter.DELIVERABLE), target, targetId, kind, deliverableRef,
                 location, summary, checkRef, checkResult, checkedAt, attachment, ctx.author(), now);
         long deliverableId = inserted(() -> deliverables.insert(row), target.token() + " " + targetId).id();
@@ -439,8 +445,8 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
         return new DeliverableWrite(deliverableId, historyId);
     }
 
-    private static ChangeSet amendedChanges(Deliverable known, String checkRef, CheckResult checkResult,
-            Instant checkedAt) {
+    private static ChangeSet amendedChanges(Deliverable known, @Nullable String checkRef,
+            @Nullable CheckResult checkResult, @Nullable Instant checkedAt) {
         if (checkRef == null) {
             throw new TransitionException(TransitionCode.DELIVERABLE_ALREADY_RECORDED, List.of());
         }
@@ -455,8 +461,8 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
     }
 
     private DeliverableWrite amendDeliverable(WriteContext ctx, Deliverable known, String delivHistoryId,
-            String checkRef, CheckResult checkResult, Instant checkedAt, Evidence evidence, ChangeSet changes,
-            String attachment, ProjectId projectId) {
+            @Nullable String checkRef, @Nullable CheckResult checkResult, @Nullable Instant checkedAt,
+            Evidence evidence, ChangeSet changes, @Nullable String attachment, ProjectId projectId) {
         deliverables.update(known.withCheck(checkRef, checkResult, checkedAt));
         long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.DELIVERABLE, delivHistoryId,
                 HistoryOp.EDIT, changes).withEvidence(evidence).withBefore(Snapshot.DeliverableRow.of(known))
@@ -466,7 +472,7 @@ public class RecordDeliverableOperation extends WriteOperation<RecordDeliverable
         return new DeliverableWrite(known.id(), historyId);
     }
 
-    private static String name(CheckResult checkResult) {
+    private static @Nullable String name(@Nullable CheckResult checkResult) {
         return checkResult == null ? null : checkResult.name();
     }
 

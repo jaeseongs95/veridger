@@ -12,6 +12,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.write.BatchResult;
 import org.veridger.application.write.WhoamiService;
 import org.veridger.application.write.WriteResult;
@@ -42,7 +43,7 @@ public final class WriteOutputs {
             @JsonProperty("id") String id, @JsonProperty("milestone_id") String milestoneId,
             @JsonProperty("action") String action, @JsonProperty("selector_no") int selectorNo,
             @JsonProperty("members") int members, @JsonProperty("left") int left,
-            @JsonProperty("history_id") Long historyId) implements Result {
+            @JsonProperty("history_id") @Nullable Long historyId) implements Result {
     }
 
     /** A waiver of a test case asked for or taken back: its id, its state and its version for a later write. */
@@ -50,23 +51,39 @@ public final class WriteOutputs {
     public record TestWaiverChanged(@JsonProperty("project_id") String projectId,
             @JsonProperty("milestone_id") String milestoneId, @JsonProperty("waiver_id") String waiverId,
             @JsonProperty("case_id") String caseId, @JsonProperty("state") String state,
-            @JsonProperty("version") long version, @JsonProperty("history_id") Long historyId) implements Result {
+            @JsonProperty("version") long version, @JsonProperty("history_id") @Nullable Long historyId)
+            implements Result {
     }
 
     /** A single test case created or updated via {@code ledger_test_case_save} or {@code ledger_batch}. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record TestCaseSaved(@JsonProperty("status") WriteStatus status, @JsonProperty("project_id") String projectId,
+    public record TestCaseSaved(@JsonProperty("status") @Nullable WriteStatus status,
+            @JsonProperty("project_id") String projectId,
             @JsonProperty("id") String id, @JsonProperty("kind") String kind, @JsonProperty("title") String title,
             @JsonProperty("state") String state, @JsonProperty("version") long version,
             @JsonProperty("milestone_ids") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> milestoneIds,
-            @JsonProperty("history_id") long historyId, @JsonProperty("author") String author,
-            @JsonProperty("login") String login,
+            @JsonProperty("history_id") long historyId, @JsonProperty("author") @Nullable String author,
+            @JsonProperty("login") @Nullable String login,
             @JsonProperty("rules_notice") @JsonInclude(JsonInclude.Include.NON_EMPTY)
-            List<WorkRuleOutputs.RuleNotice> rulesNotice)
+            @Nullable List<WorkRuleOutputs.RuleNotice> rulesNotice)
             implements Result, WorkRuleOutputs.Noticeable<TestCaseSaved> {
 
-        public TestCaseSaved {
-            milestoneIds = milestoneIds == null ? List.of() : List.copyOf(milestoneIds);
+        public TestCaseSaved(@Nullable WriteStatus status, String projectId, String id, String kind, String title,
+                String state, long version, @Nullable List<String> milestoneIds, long historyId,
+                @Nullable String author, @Nullable String login,
+                @Nullable List<WorkRuleOutputs.RuleNotice> rulesNotice) {
+            this.status = status;
+            this.projectId = projectId;
+            this.id = id;
+            this.kind = kind;
+            this.title = title;
+            this.state = state;
+            this.version = version;
+            this.milestoneIds = milestoneIds == null ? List.of() : List.copyOf(milestoneIds);
+            this.historyId = historyId;
+            this.author = author;
+            this.login = login;
+            this.rulesNotice = rulesNotice;
         }
 
         @Override
@@ -81,20 +98,38 @@ public final class WriteOutputs {
      * a file names that file in {@code upload}: the call that stages it answers zero counts and the file with its ticket.
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record TestSynced(@JsonProperty("status") WriteStatus status, @JsonProperty("project_id") String projectId,
+    public record TestSynced(@JsonProperty("status") @Nullable WriteStatus status,
+            @JsonProperty("project_id") String projectId,
             @JsonProperty("milestone_ids") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> milestoneIds,
             @JsonProperty("total_cases") int totalCases, @JsonProperty("new_cases") int newCases,
             @JsonProperty("updated_cases") int updatedCases, @JsonProperty("linked") int linked,
             @JsonProperty("unlinked") int unlinked, @JsonProperty("renamed") int renamed,
-            @JsonProperty("disabled") int disabled, @JsonProperty("history_id") Long historyId,
-            @JsonProperty("author") String author, @JsonProperty("login") String login,
-            @JsonProperty("upload") TestUpload upload,
+            @JsonProperty("disabled") int disabled, @JsonProperty("history_id") @Nullable Long historyId,
+            @JsonProperty("author") @Nullable String author, @JsonProperty("login") @Nullable String login,
+            @JsonProperty("upload") @Nullable TestUpload upload,
             @JsonProperty("rules_notice") @JsonInclude(JsonInclude.Include.NON_EMPTY)
-            List<WorkRuleOutputs.RuleNotice> rulesNotice)
+            @Nullable List<WorkRuleOutputs.RuleNotice> rulesNotice)
             implements Result, WorkRuleOutputs.Noticeable<TestSynced> {
 
-        public TestSynced {
-            milestoneIds = milestoneIds == null ? List.of() : List.copyOf(milestoneIds);
+        public TestSynced(@Nullable WriteStatus status, String projectId, @Nullable List<String> milestoneIds,
+                int totalCases, int newCases, int updatedCases, int linked, int unlinked, int renamed, int disabled,
+                @Nullable Long historyId, @Nullable String author, @Nullable String login, @Nullable TestUpload upload,
+                @Nullable List<WorkRuleOutputs.RuleNotice> rulesNotice) {
+            this.status = status;
+            this.projectId = projectId;
+            this.milestoneIds = milestoneIds == null ? List.of() : List.copyOf(milestoneIds);
+            this.totalCases = totalCases;
+            this.newCases = newCases;
+            this.updatedCases = updatedCases;
+            this.linked = linked;
+            this.unlinked = unlinked;
+            this.renamed = renamed;
+            this.disabled = disabled;
+            this.historyId = historyId;
+            this.author = author;
+            this.login = login;
+            this.upload = upload;
+            this.rulesNotice = rulesNotice;
         }
 
         @Override
@@ -109,17 +144,17 @@ public final class WriteOutputs {
      * the milestone stands after it ({@code met} of {@code members} enabled linked cases count).
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record TestResultsRecorded(@JsonProperty("status") WriteStatus status,
+    public record TestResultsRecorded(@JsonProperty("status") @Nullable WriteStatus status,
             @JsonProperty("project_id") String projectId, @JsonProperty("milestone_id") String milestoneId,
             @JsonProperty("run_id") String runId, @JsonProperty("run_key") String runKey,
             @JsonProperty("replayed") boolean replayed, @JsonProperty("pass") int pass, @JsonProperty("fail") int fail,
             @JsonProperty("error") int error, @JsonProperty("skip") int skip, @JsonProperty("flaky") int flaky,
             @JsonProperty("members") int members, @JsonProperty("met") int met, @JsonProperty("unmet") int unmet,
-            @JsonProperty("history_id") Long historyId, @JsonProperty("author") String author,
-            @JsonProperty("login") String login, @JsonProperty("state") String state,
-            @JsonProperty("upload") TestUpload upload,
+            @JsonProperty("history_id") @Nullable Long historyId, @JsonProperty("author") @Nullable String author,
+            @JsonProperty("login") @Nullable String login, @JsonProperty("state") String state,
+            @JsonProperty("upload") @Nullable TestUpload upload,
             @JsonProperty("rules_notice") @JsonInclude(JsonInclude.Include.NON_EMPTY)
-            List<WorkRuleOutputs.RuleNotice> rulesNotice)
+            @Nullable List<WorkRuleOutputs.RuleNotice> rulesNotice)
             implements Result, WorkRuleOutputs.Noticeable<TestResultsRecorded> {
 
         @Override
@@ -139,8 +174,10 @@ public final class WriteOutputs {
     public record TestUpload(@JsonProperty("ingest_id") String ingestId, @JsonProperty("size") long size,
             @JsonProperty("sha256") String sha256, @JsonProperty("format") String format,
             @JsonProperty("received") long received, @JsonProperty("state") String state,
-            @JsonProperty("ticket") String ticket, @JsonProperty("ticket_expires_at") Instant ticketExpiresAt,
-            @JsonProperty("transfer_url") String transferUrl, @JsonProperty("chunk_bytes") Integer chunkBytes) {
+            @JsonProperty("ticket") @Nullable String ticket,
+            @JsonProperty("ticket_expires_at") @Nullable Instant ticketExpiresAt,
+            @JsonProperty("transfer_url") @Nullable String transferUrl,
+            @JsonProperty("chunk_bytes") @Nullable Integer chunkBytes) {
 
         @Override
         public String toString() {
@@ -149,12 +186,13 @@ public final class WriteOutputs {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record VerificationRecorded(@JsonProperty("status") WriteStatus status, @JsonProperty("id") String id,
+    public record VerificationRecorded(@JsonProperty("status") @Nullable WriteStatus status,
+            @JsonProperty("id") String id,
             @JsonProperty("project_id") String projectId, @JsonProperty("result") String result,
             @JsonProperty("targets") List<String> targets, @JsonProperty("history_id") long historyId,
-            @JsonProperty("author") String author, @JsonProperty("login") String login,
+            @JsonProperty("author") @Nullable String author, @JsonProperty("login") @Nullable String login,
             @JsonProperty("rules_notice") @JsonInclude(JsonInclude.Include.NON_EMPTY)
-            List<WorkRuleOutputs.RuleNotice> rulesNotice)
+            @Nullable List<WorkRuleOutputs.RuleNotice> rulesNotice)
             implements Result, WorkRuleOutputs.Noticeable<VerificationRecorded> {
 
         public VerificationRecorded {
@@ -168,12 +206,12 @@ public final class WriteOutputs {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record Saved(@JsonProperty("status") WriteStatus status, @JsonProperty("entity") String entity,
+    public record Saved(@JsonProperty("status") @Nullable WriteStatus status, @JsonProperty("entity") String entity,
             @JsonProperty("id") String id, @JsonProperty("version") long version,
-            @JsonProperty("history_id") long historyId, @JsonProperty("author") String author,
-            @JsonProperty("login") String login,
+            @JsonProperty("history_id") long historyId, @JsonProperty("author") @Nullable String author,
+            @JsonProperty("login") @Nullable String login,
             @JsonProperty("rules_notice") @JsonInclude(JsonInclude.Include.NON_EMPTY)
-            List<WorkRuleOutputs.RuleNotice> rulesNotice)
+            @Nullable List<WorkRuleOutputs.RuleNotice> rulesNotice)
             implements Result, WorkRuleOutputs.Noticeable<Saved> {
 
         @Override
@@ -183,12 +221,13 @@ public final class WriteOutputs {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record Transitioned(@JsonProperty("status") WriteStatus status, @JsonProperty("entity") String entity,
+    public record Transitioned(@JsonProperty("status") @Nullable WriteStatus status,
+            @JsonProperty("entity") String entity,
             @JsonProperty("id") String id, @JsonProperty("from") String from, @JsonProperty("to") String to,
             @JsonProperty("version") long version, @JsonProperty("history_id") long historyId,
-            @JsonProperty("author") String author, @JsonProperty("login") String login,
+            @JsonProperty("author") @Nullable String author, @JsonProperty("login") @Nullable String login,
             @JsonProperty("rules_notice") @JsonInclude(JsonInclude.Include.NON_EMPTY)
-            List<WorkRuleOutputs.RuleNotice> rulesNotice)
+            @Nullable List<WorkRuleOutputs.RuleNotice> rulesNotice)
             implements Result, WorkRuleOutputs.Noticeable<Transitioned> {
 
         @Override
@@ -198,15 +237,15 @@ public final class WriteOutputs {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record DeliverableRecorded(@JsonProperty("status") WriteStatus status,
+    public record DeliverableRecorded(@JsonProperty("status") @Nullable WriteStatus status,
             @JsonProperty("target_entity") String targetEntity, @JsonProperty("target_id") String targetId,
             @JsonProperty("deliverable_id") long deliverableId, @JsonProperty("target_state") String targetState,
-            @JsonProperty("owner_actor_id") String ownerActorId, @JsonProperty("version") long version,
+            @JsonProperty("owner_actor_id") @Nullable String ownerActorId, @JsonProperty("version") long version,
             @JsonProperty("history_id") long historyId,
-            @JsonProperty("transition_history_id") Long transitionHistoryId,
-            @JsonProperty("author") String author, @JsonProperty("login") String login,
+            @JsonProperty("transition_history_id") @Nullable Long transitionHistoryId,
+            @JsonProperty("author") @Nullable String author, @JsonProperty("login") @Nullable String login,
             @JsonProperty("rules_notice") @JsonInclude(JsonInclude.Include.NON_EMPTY)
-            List<WorkRuleOutputs.RuleNotice> rulesNotice)
+            @Nullable List<WorkRuleOutputs.RuleNotice> rulesNotice)
             implements Result, WorkRuleOutputs.Noticeable<DeliverableRecorded> {
 
         @Override
@@ -217,12 +256,13 @@ public final class WriteOutputs {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record CaseRecorded(@JsonProperty("status") WriteStatus status, @JsonProperty("entity") String entity,
+    public record CaseRecorded(@JsonProperty("status") @Nullable WriteStatus status,
+            @JsonProperty("entity") String entity,
             @JsonProperty("id") String id, @JsonProperty("case_id") long caseId,
             @JsonProperty("issue") String issue, @JsonProperty("history_id") long historyId,
-            @JsonProperty("author") String author, @JsonProperty("login") String login,
+            @JsonProperty("author") @Nullable String author, @JsonProperty("login") @Nullable String login,
             @JsonProperty("rules_notice") @JsonInclude(JsonInclude.Include.NON_EMPTY)
-            List<WorkRuleOutputs.RuleNotice> rulesNotice)
+            @Nullable List<WorkRuleOutputs.RuleNotice> rulesNotice)
             implements Result, WorkRuleOutputs.Noticeable<CaseRecorded> {
 
         @Override
@@ -232,12 +272,12 @@ public final class WriteOutputs {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record Linked(@JsonProperty("status") WriteStatus status, @JsonProperty("entity") String entity,
+    public record Linked(@JsonProperty("status") @Nullable WriteStatus status, @JsonProperty("entity") String entity,
             @JsonProperty("id") String id, @JsonProperty("removed") boolean removed,
-            @JsonProperty("history_id") long historyId, @JsonProperty("author") String author,
-            @JsonProperty("login") String login,
+            @JsonProperty("history_id") long historyId, @JsonProperty("author") @Nullable String author,
+            @JsonProperty("login") @Nullable String login,
             @JsonProperty("rules_notice") @JsonInclude(JsonInclude.Include.NON_EMPTY)
-            List<WorkRuleOutputs.RuleNotice> rulesNotice)
+            @Nullable List<WorkRuleOutputs.RuleNotice> rulesNotice)
             implements Result, WorkRuleOutputs.Noticeable<Linked> {
 
         @Override
@@ -247,11 +287,12 @@ public final class WriteOutputs {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record Corrected(@JsonProperty("status") WriteStatus status, @JsonProperty("corrects") long corrects,
-            @JsonProperty("history_id") long historyId, @JsonProperty("author") String author,
-            @JsonProperty("login") String login,
+    public record Corrected(@JsonProperty("status") @Nullable WriteStatus status,
+            @JsonProperty("corrects") long corrects,
+            @JsonProperty("history_id") long historyId, @JsonProperty("author") @Nullable String author,
+            @JsonProperty("login") @Nullable String login,
             @JsonProperty("rules_notice") @JsonInclude(JsonInclude.Include.NON_EMPTY)
-            List<WorkRuleOutputs.RuleNotice> rulesNotice)
+            @Nullable List<WorkRuleOutputs.RuleNotice> rulesNotice)
             implements Result, WorkRuleOutputs.Noticeable<Corrected> {
 
         @Override
@@ -263,20 +304,26 @@ public final class WriteOutputs {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record MilestoneChanged(@JsonProperty("project_id") String projectId,
             @JsonProperty("milestone_id") String milestoneId, @JsonProperty("name") String name,
-            @JsonProperty("created") boolean created, @JsonProperty("sort_order") Long sortOrder,
+            @JsonProperty("created") boolean created, @JsonProperty("sort_order") @Nullable Long sortOrder,
             @JsonProperty("linked") int linked, @JsonProperty("unlinked") int unlinked) implements Result {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Batched(@JsonProperty("status") WriteStatus status, @JsonProperty("count") int count,
-            @JsonProperty("author") String author, @JsonProperty("login") String login,
+            @JsonProperty("author") @Nullable String author, @JsonProperty("login") @Nullable String login,
             @JsonProperty("results") List<Result> results,
             @JsonProperty("rules_notice") @JsonInclude(JsonInclude.Include.NON_EMPTY)
-            List<WorkRuleOutputs.RuleNotice> rulesNotice)
+            @Nullable List<WorkRuleOutputs.RuleNotice> rulesNotice)
             implements WorkRuleOutputs.Noticeable<Batched> {
 
-        public Batched {
-            results = results == null ? List.of() : List.copyOf(results);
+        public Batched(WriteStatus status, int count, @Nullable String author, @Nullable String login,
+                @Nullable List<Result> results, @Nullable List<WorkRuleOutputs.RuleNotice> rulesNotice) {
+            this.status = status;
+            this.count = count;
+            this.author = author;
+            this.login = login;
+            this.results = results == null ? List.of() : List.copyOf(results);
+            this.rulesNotice = rulesNotice;
         }
 
         @Override
@@ -293,9 +340,11 @@ public final class WriteOutputs {
     public record ProjectGrant(@JsonProperty("project") String project, @JsonProperty("scopes") List<String> scopes,
             @JsonProperty("expiring") @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, Instant> expiring) {
 
-        public ProjectGrant {
-            scopes = scopes == null ? List.of() : List.copyOf(scopes);
-            expiring = expiring == null ? Map.of() : Map.copyOf(expiring);
+        public ProjectGrant(String project, @Nullable List<String> scopes,
+                @Nullable Map<String, Instant> expiring) {
+            this.project = project;
+            this.scopes = scopes == null ? List.of() : List.copyOf(scopes);
+            this.expiring = expiring == null ? Map.of() : Map.copyOf(expiring);
         }
     }
 
@@ -306,8 +355,13 @@ public final class WriteOutputs {
             @JsonProperty("can_verify_login") boolean canVerifyLogin,
             @JsonProperty("grants") List<ProjectGrant> grants) {
 
-        public Whoami {
-            grants = grants == null ? List.of() : List.copyOf(grants);
+        public Whoami(String sessionUser, String author, boolean authorFormatOk, boolean canVerifyLogin,
+                @Nullable List<ProjectGrant> grants) {
+            this.sessionUser = sessionUser;
+            this.author = author;
+            this.authorFormatOk = authorFormatOk;
+            this.canVerifyLogin = canVerifyLogin;
+            this.grants = grants == null ? List.of() : List.copyOf(grants);
         }
     }
 
@@ -349,7 +403,7 @@ public final class WriteOutputs {
     }
 
     /** The answer with the file of the manifest as {@code upload} gives it (its ticket while it is staged), or none. */
-    public static TestSynced testSynced(WriteResult.TestSyncResult r, TestUpload upload) {
+    public static TestSynced testSynced(WriteResult.TestSyncResult r, @Nullable TestUpload upload) {
         return new TestSynced(r.status(), r.projectId(), r.milestoneIds(), r.totalCases(), r.newCases(),
                 r.updatedCases(), r.linked(), r.unlinked(), r.renamed(), r.disabled(), r.historyId(), r.author(),
                 r.login(), upload, null);
@@ -360,7 +414,8 @@ public final class WriteOutputs {
     }
 
     /** The answer with the file of the run as {@code upload} gives it (its ticket while it is staged), or none. */
-    public static TestResultsRecorded testResultsRecorded(WriteResult.TestResultsResult r, TestUpload upload) {
+    public static TestResultsRecorded testResultsRecorded(WriteResult.TestResultsResult r,
+            @Nullable TestUpload upload) {
         return new TestResultsRecorded(r.status(), r.projectId(), r.milestoneId(), r.runId(), r.runKey(),
                 r.replayed(), r.pass(), r.fail(), r.error(), r.skip(), r.flaky(), r.members(), r.met(), r.unmet(),
                 r.historyId(), r.author(), r.login(), r.state(), upload, null);
@@ -437,7 +492,7 @@ public final class WriteOutputs {
         };
     }
 
-    private static String loginOf(WriteResult result) {
+    private static @Nullable String loginOf(WriteResult result) {
         return switch (result) {
             case WriteResult.SaveResult r -> r.login();
             case WriteResult.TransitionResult r -> r.login();
@@ -461,16 +516,11 @@ public final class WriteOutputs {
     }
 
     public static Batched of(BatchResult result) {
-        String author = null;
+        String author = result.results().isEmpty() ? null : authorOf(result.results().getFirst());
         String login = null;
         for (WriteResult item : result.results()) {
-            if (author == null) {
-                author = authorOf(item);
-            }
-            if (login == null) {
-                login = loginOf(item);
-            }
-            if (author != null && login != null) {
+            login = loginOf(item);
+            if (login != null) {
                 break;
             }
         }
@@ -485,7 +535,8 @@ public final class WriteOutputs {
         for (WhoamiService.GrantView g : whoami.grants()) {
             scopesByProject.computeIfAbsent(g.project(), ignored -> new LinkedHashSet<>()).add(g.scope());
             Set<String> permanent = permanentByProject.computeIfAbsent(g.project(), ignored -> new HashSet<>());
-            if (g.expiresAt() == null) {
+            Instant expiresAt = g.expiresAt();
+            if (expiresAt == null) {
                 permanent.add(g.scope());
                 Map<String, Instant> exp = expiringByProject.get(g.project());
                 if (exp != null) {
@@ -493,7 +544,7 @@ public final class WriteOutputs {
                 }
             } else if (!permanent.contains(g.scope())) {
                 expiringByProject.computeIfAbsent(g.project(), ignored -> new LinkedHashMap<>())
-                        .merge(g.scope(), g.expiresAt(), (a, b) -> a.isAfter(b) ? a : b);
+                        .merge(g.scope(), expiresAt, (a, b) -> a.isAfter(b) ? a : b);
             }
         }
         List<ProjectGrant> grouped = scopesByProject.entrySet().stream()

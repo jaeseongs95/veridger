@@ -5,7 +5,9 @@ package org.veridger.application.read;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Consumer;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.ChoiceLists;
@@ -45,7 +47,7 @@ class MilestoneReadsTest {
     }
 
     /** Each read narrowed to the milestone named by {@code milestoneId} and {@code name}. */
-    private static List<Consumer<Scenario>> reads(String milestoneId, String name) {
+    private static List<Consumer<Scenario>> reads(@Nullable String milestoneId, @Nullable String name) {
         return List.of(
                 s -> s.bean(ListService.class).issues(new IssuesQuery(s.projectId(), null, null, null, null, null,
                         null, null, null, null, null, null, name, milestoneId)),
@@ -144,30 +146,32 @@ class MilestoneReadsTest {
 
         var screen = s.bean(ListScreens.class).issues(new IssueRequest(s.projectId(), null, null, null, null, null,
                 null, "gone", 50, null), DateRange.NONE);
-        assertThat(screen.page().items()).isEmpty();
-        assertThat(screen.page().matchingCount()).isZero();
+        var screenPage = Objects.requireNonNull(screen.page());
+        assertThat(screenPage.items()).isEmpty();
+        assertThat(screenPage.matchingCount()).isZero();
         assertThat(screen.data().get("milestoneListed")).isEqualTo(false);
         ListScreens lists = s.bean(ListScreens.class);
-        assertThat(lists.specs(new ListScreens.SpecRequest(s.projectId(), null, null, null, null, "gone", 50, null),
-                DateRange.NONE).page().items()).isEmpty();
-        assertThat(lists.tasks(new ListScreens.TaskRequest(s.projectId(), null, null, null, "gone", 50, null),
-                DateRange.NONE).page().items()).isEmpty();
+        assertThat(Objects.requireNonNull(lists.specs(new ListScreens.SpecRequest(s.projectId(), null, null, null, null,
+                "gone", 50, null), DateRange.NONE).page()).items()).isEmpty();
+        assertThat(Objects.requireNonNull(lists.tasks(new ListScreens.TaskRequest(s.projectId(), null, null, null,
+                "gone", 50, null), DateRange.NONE).page()).items()).isEmpty();
         var criteria = lists.criteria(new ListScreens.CriterionRequest(s.projectId(), null, "gone", 50, null, false),
                 DateRange.NONE);
-        assertThat(criteria.page().items()).isEmpty();
+        assertThat(Objects.requireNonNull(criteria.page()).items()).isEmpty();
         assertThat(criteria.data().get("customMilestone")).isEqualTo(true);
         var history = lists.history(new ListScreens.HistoryRequest(s.projectId(), null, null, null, null, "gone", 50,
                 null), DateRange.NONE);
-        assertThat(history.page().items()).isEmpty();
+        assertThat(Objects.requireNonNull(history.page()).items()).isEmpty();
         assertThat(history.data().get("milestoneListed")).isEqualTo(false);
         // the history of a known milestone lists the rows of the milestone itself
-        assertThat(lists.history(new ListScreens.HistoryRequest(s.projectId(), "milestone", null, null, null,
-                "a-second", 50, null), DateRange.NONE).page().items()).extracting(HistoryService.HistoryView::entityId)
+        assertThat(Objects.requireNonNull(lists.history(new ListScreens.HistoryRequest(s.projectId(), "milestone", null,
+                null, null, "a-second", 50, null), DateRange.NONE).page()).items())
+                .extracting(HistoryService.HistoryView::entityId)
                 .containsExactly(second);
         // the page of the history names the project and the current name of a milestone row; a row of a milestone that is
         // not there (written by hand) names neither
-        long row = s.history(HistoryEntity.MILESTONE, second).getFirst().id();
-        long orphan = s.count("SELECT issued_no FROM id_counter WHERE name = 'HISTORY'") + 1;
+        long row = Objects.requireNonNull(s.history(HistoryEntity.MILESTONE, second).getFirst().id());
+        long orphan = s.historyIssuedNo() + 1;
         s.ctx().jdbc().sql("INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, op, "
                 + "changes, reason, operation_key, project_id) SELECT ?, occurred_at, author_id, login, actor_assurance, "
                 + "entity, 'no-such-milestone', op, changes, reason, ?, project_id FROM history WHERE id = ?")

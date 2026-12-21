@@ -3,6 +3,7 @@
 package org.veridger.domain.model;
 
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.value.CodeValue;
 
@@ -11,7 +12,8 @@ import org.veridger.domain.value.CodeValue;
  * is keyed by the code, so a multi-valued attribute holds one row per code; any other value is the text {@code text} under the key
  * {@link #SINGLE}. {@code mainFlag} (1) marks the main code of an attribute that has one.
  */
-public record ProjectAttrValue(String attr, String key, CodeGroup group, CodeValue code, String text, int mainFlag) {
+public record ProjectAttrValue(String attr, String key, @Nullable CodeGroup group, @Nullable CodeValue code,
+        @Nullable String text, int mainFlag) {
 
     /** The key of the value of an attribute that holds one text value. */
     public static final String SINGLE = "-";
@@ -44,6 +46,6 @@ public record ProjectAttrValue(String attr, String key, CodeGroup group, CodeVal
 
     /** The value as one text: the code or the text. */
     public String display() {
-        return code != null ? code.value() : text;
+        return code != null ? code.value() : Objects.requireNonNull(text);
     }
 }

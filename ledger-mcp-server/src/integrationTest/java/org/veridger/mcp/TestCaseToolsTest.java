@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Stream;
 import org.assertj.core.groups.Tuple;
 import org.junit.jupiter.api.DisplayName;
@@ -160,20 +161,22 @@ class TestCaseToolsTest {
                 TestOutputs.Tests.class);
         assertThat(catalogWithTally.view()).isEqualTo("catalog");
         assertThat(catalogWithTally.cases()).hasSize(3);
-        assertThat(catalogWithTally.tally().members()).isEqualTo(3);
-        assertThat(catalogWithTally.tally().met()).isEqualTo(2);
-        assertThat(catalogWithTally.tally().failed()).isEqualTo(1);
-        assertThat(catalogWithTally.tally().satisfied()).isFalse();
+        TestOutputs.Tally tally = Objects.requireNonNull(catalogWithTally.tally());
+        assertThat(tally.members()).isEqualTo(3);
+        assertThat(tally.met()).isEqualTo(2);
+        assertThat(tally.failed()).isEqualTo(1);
+        assertThat(tally.satisfied()).isFalse();
 
-        String firstCaseId = catalogWithTally.cases().getFirst().id();
+        String firstCaseId = Objects.requireNonNull(catalogWithTally.cases()).getFirst().id();
         TestOutputs.Tests singleCase = session.ok("ledger_tests", read(project, "view", "case", "id", firstCaseId),
                 TestOutputs.Tests.class);
         assertThat(singleCase.view()).isEqualTo("case");
-        assertThat(singleCase.testCase().id()).isEqualTo(firstCaseId);
-        assertThat(singleCase.testCase().kind()).isEqualTo("UNIT");
-        assertThat(singleCase.testCase().title()).isEqualTo("Test a.CaseTest#one");
-        assertThat(singleCase.testCase().purpose()).isEqualTo("Verify a.CaseTest#one");
-        assertThat(singleCase.testCase().milestoneIds()).containsExactlyElementsOf(synced.milestoneIds());
+        TestOutputs.Case firstCase = Objects.requireNonNull(singleCase.testCase());
+        assertThat(firstCase.id()).isEqualTo(firstCaseId);
+        assertThat(firstCase.kind()).isEqualTo("UNIT");
+        assertThat(firstCase.title()).isEqualTo("Test a.CaseTest#one");
+        assertThat(firstCase.purpose()).isEqualTo("Verify a.CaseTest#one");
+        assertThat(firstCase.milestoneIds()).containsExactlyElementsOf(synced.milestoneIds());
 
         // Removed v16 views revision and diff are rejected with VALIDATION_FAILED
         for (String removedView : List.of("revision", "diff")) {
@@ -201,7 +204,7 @@ class TestCaseToolsTest {
         assertThat(first.cases()).hasSize(2);
         assertThat(first.truncated()).isTrue();
         TestOutputs.Tests second = session.ok("ledger_tests", read(project, "view", "catalog", "max_rows", 2,
-                "cursor", first.nextCursor()), TestOutputs.Tests.class);
+                "cursor", Objects.requireNonNull(first.nextCursor())), TestOutputs.Tests.class);
         assertThat(second.cases()).extracting(TestOutputs.Case::testRef).containsExactly("b.OtherTest#three");
         assertThat(second.truncated()).isFalse();
 
@@ -250,7 +253,8 @@ class TestCaseToolsTest {
 
         TestOutputs.Tests scope = session.ok("ledger_tests", read(project, "view", "scope", "id", task),
                 TestOutputs.Tests.class);
-        assertThat(scope.scope().selectors()).extracting(TestOutputs.Selector::pattern).containsExactly("a.CaseTest#");
+        assertThat(Objects.requireNonNull(scope.scope()).selectors()).extracting(TestOutputs.Selector::pattern)
+                .containsExactly("a.CaseTest#");
         assertThat(scope.gaps()).extracting(TestOutputs.Gap::testRef, TestOutputs.Gap::standing).containsExactlyInAnyOrder(
                 Tuple.tuple("a.CaseTest#one", "NOT_RUN"),
                 Tuple.tuple("a.CaseTest#two", "WAIVED"));
@@ -291,13 +295,14 @@ class TestCaseToolsTest {
         TestOutputs.Tests detail = session.ok("ledger_tests", read(project, "id", created.id()),
                 TestOutputs.Tests.class);
         assertThat(detail.view()).isEqualTo("case");
-        assertThat(detail.testCase().title()).isEqualTo("Verify manual login lockout");
-        assertThat(detail.testCase().purpose()).isEqualTo("Ensure repeated failed logins lock the account cleanly");
-        assertThat(detail.testCase().preconditions()).isEqualTo("A seeded user account exists");
-        assertThat(detail.testCase().priority()).isEqualTo("P1");
-        assertThat(detail.testCase().testRef()).isNull();
-        assertThat(detail.testCase().tags()).containsExactly("auth", "smoke");
-        assertThat(detail.testCase().version()).isZero();
+        TestOutputs.Case detailCase = Objects.requireNonNull(detail.testCase());
+        assertThat(detailCase.title()).isEqualTo("Verify manual login lockout");
+        assertThat(detailCase.purpose()).isEqualTo("Ensure repeated failed logins lock the account cleanly");
+        assertThat(detailCase.preconditions()).isEqualTo("A seeded user account exists");
+        assertThat(detailCase.priority()).isEqualTo("P1");
+        assertThat(detailCase.testRef()).isNull();
+        assertThat(detailCase.tags()).containsExactly("auth", "smoke");
+        assertThat(detailCase.version()).isZero();
 
         // 3. Record manual result by case_id
         WriteOutputs.TestResultsRecorded manualRun = session.ok("ledger_test_results", call(Scenario.AUTHOR,
@@ -318,8 +323,8 @@ class TestCaseToolsTest {
         assertThat(edited.version()).isEqualTo(1L);
         assertThat(edited.title()).isEqualTo("Verify manual login lockout threshold");
 
-        TestOutputs.Case afterEdit = session.ok("ledger_tests", read(project, "view", "case", "id", created.id()),
-                TestOutputs.Tests.class).testCase();
+        TestOutputs.Case afterEdit = Objects.requireNonNull(session.ok("ledger_tests",
+                read(project, "view", "case", "id", created.id()), TestOutputs.Tests.class).testCase());
         assertThat(afterEdit.title()).isEqualTo("Verify manual login lockout threshold");
         assertThat(afterEdit.purpose()).isEqualTo("Ensure repeated failed logins lock the account cleanly");
         assertThat(afterEdit.preconditions()).isNull();
@@ -396,8 +401,8 @@ class TestCaseToolsTest {
         session.ok("ledger_link", call(Scenario.AUTHOR,
                 "kind", "test_case_milestone", "a", caseA.id(), "b", m2Id), WriteOutputs.Linked.class);
 
-        TestOutputs.Case loadedA = session.ok("ledger_tests", read(project, "view", "case", "id", caseA.id()),
-                TestOutputs.Tests.class).testCase();
+        TestOutputs.Case loadedA = Objects.requireNonNull(session.ok("ledger_tests",
+                read(project, "view", "case", "id", caseA.id()), TestOutputs.Tests.class).testCase());
         assertThat(loadedA.milestoneIds()).containsExactlyInAnyOrder(m1Id, m2Id);
 
         // Submitting results for unlinked caseB on M1 fails TEST_CASE_NOT_IN_MILESTONE
@@ -454,8 +459,8 @@ class TestCaseToolsTest {
                 "kind", "test_case_milestone", "a", caseA.id(), "b", m1Id, "remove", true),
                 WriteOutputs.Linked.class);
         assertThat(unlinked.removed()).isTrue();
-        TestOutputs.Case afterUnlink = session.ok("ledger_tests", read(project, "view", "case", "id", caseA.id()),
-                TestOutputs.Tests.class).testCase();
+        TestOutputs.Case afterUnlink = Objects.requireNonNull(session.ok("ledger_tests",
+                read(project, "view", "case", "id", caseA.id()), TestOutputs.Tests.class).testCase());
         assertThat(afterUnlink.milestoneIds()).containsExactly(m2Id);
     }
 
@@ -511,7 +516,8 @@ class TestCaseToolsTest {
         assertThat(synced.linked()).isEqualTo(1);
 
         TestOutputs.Tests catalog = session.ok("ledger_tests", read(project, "view", "catalog"), TestOutputs.Tests.class);
-        TestOutputs.Case syncedRow = catalog.cases().stream().filter(c -> "rt.full.sync".equals(c.testRef())).findFirst()
+        TestOutputs.Case syncedRow = Objects.requireNonNull(catalog.cases()).stream()
+                .filter(c -> "rt.full.sync".equals(c.testRef())).findFirst()
                 .orElseThrow();
         assertThat(syncedRow.kind()).isEqualTo("SEC");
         assertThat(syncedRow.title()).isEqualTo("Full Sync Title");
@@ -531,11 +537,11 @@ class TestCaseToolsTest {
         TestOutputs.Tests defaultCaseView = session.ok("ledger_tests", read(project, "id", syncedRow.id()),
                 TestOutputs.Tests.class);
         assertThat(defaultCaseView.view()).isEqualTo("case");
-        assertThat(defaultCaseView.testCase().id()).isEqualTo(syncedRow.id());
+        assertThat(Objects.requireNonNull(defaultCaseView.testCase()).id()).isEqualTo(syncedRow.id());
         TestOutputs.Tests defaultRunView = session.ok("ledger_tests", read(project, "id", run.runId()),
                 TestOutputs.Tests.class);
         assertThat(defaultRunView.view()).isEqualTo("run");
-        assertThat(defaultRunView.run().id()).isEqualTo(run.runId());
+        assertThat(Objects.requireNonNull(defaultRunView.run()).id()).isEqualTo(run.runId());
 
         // 5) Unambiguous receipt framing: reusing an operationKey with ["a,b"] vs ["a","b"] fails OPERATION_CONFLICT
         String sharedKey = java.util.UUID.randomUUID().toString();
@@ -604,8 +610,8 @@ class TestCaseToolsTest {
         assertThat(saved.title()).isEqualTo("save title");
         assertThat(saved.state()).isEqualTo("ACTIVE");
         assertThat(saved.milestoneIds()).containsExactly(m1Id);
-        assertStored(session.ok("ledger_tests", read(project, "view", "case", "id", saved.id()),
-                TestOutputs.Tests.class).testCase(), "save", "INT", m1Id);
+        assertStored(Objects.requireNonNull(session.ok("ledger_tests", read(project, "view", "case", "id", saved.id()),
+                TestOutputs.Tests.class).testCase()), "save", "INT", m1Id);
 
         Map<String, Object> valid = new LinkedHashMap<>(fullCase("batch", "E2E"));
         valid.put("op", "test_case_save");
@@ -627,8 +633,8 @@ class TestCaseToolsTest {
         assertThat(batchId).as("the failed batch used up no number").isEqualTo(scenario.code() + "-TC-E2E-0001");
         assertThat(batch.path("results").get(0).path("kind").asString()).isEqualTo("E2E");
         assertThat(batch.path("results").get(0).path("title").asString()).isEqualTo("batch title");
-        assertStored(session.ok("ledger_tests", read(project, "view", "case", "id", batchId),
-                TestOutputs.Tests.class).testCase(), "batch", "E2E", m1Id);
+        assertStored(Objects.requireNonNull(session.ok("ledger_tests", read(project, "view", "case", "id", batchId),
+                TestOutputs.Tests.class).testCase()), "batch", "E2E", m1Id);
     }
 
     @Test

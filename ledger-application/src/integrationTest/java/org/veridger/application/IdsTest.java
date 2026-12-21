@@ -8,9 +8,10 @@ import org.veridger.testing.TestOwners;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.stream.IntStream;
-import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.GrantService;
@@ -27,7 +28,6 @@ import org.veridger.application.write.RecordCaseCommand;
 import org.veridger.application.write.RecordCaseService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
-import org.veridger.application.write.WriteResult;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.database.repository.TaskRepository;
 import org.veridger.domain.context.ActorScope;
@@ -52,7 +52,7 @@ import org.veridger.domain.value.TaskId;
 @LedgerServiceTest
 class IdsTest {
 
-    private static SaveCommand issue(Scenario s, String id, String title) {
+    private static SaveCommand issue(Scenario s, @Nullable String id, String title) {
         return s.create("issue", id, s.issueFields(title));
     }
 
@@ -100,7 +100,15 @@ class IdsTest {
     }
 
     private static long counter(Scenario s, String column) {
-        return s.count("SELECT " + column + " FROM project WHERE id = ?", s.projectId());
+        return switch (column) {
+            case "next_issue_no" -> s.ctx().jdbc().sql("SELECT next_issue_no FROM project WHERE id = ?")
+                    .param(s.projectId()).query(Long.class).single();
+            case "next_spec_no" -> s.ctx().jdbc().sql("SELECT next_spec_no FROM project WHERE id = ?")
+                    .param(s.projectId()).query(Long.class).single();
+            case "next_task_no" -> s.ctx().jdbc().sql("SELECT next_task_no FROM project WHERE id = ?")
+                    .param(s.projectId()).query(Long.class).single();
+            default -> throw new IllegalArgumentException("Unexpected project counter column: " + column);
+        };
     }
 
     @Test
@@ -134,8 +142,8 @@ class IdsTest {
         s.newIssue("one");
         s.newIssue("two");
         s.newIssue("three");
-        long history = s.count("SELECT COUNT(*) FROM history");
-        long issues = s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId());
+        long history = s.historyCount();
+        long issues = s.issueCountInProject();
         for (String id : List.of(s.issueId(5), s.issueId(100), s.code() + "-I-999999999999999999")) {
             LedgerException e = Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                     issue(s, id, "ahead")), ValidationCode.ID_NUMBER_AHEAD);
@@ -145,11 +153,12 @@ class IdsTest {
             assertThat(issue.reason()).isEqualTo(ValidationReason.NUMBER_ABOVE_NEXT);
             assertThat(issue.reasonArgs()).containsExactly(s.issueId(4));
             assertThat(Expect.message(e)).contains(id, s.issueId(4));
-            assertThat(s.count("SELECT COUNT(*) FROM issue WHERE id = ?", id)).isZero();
+            assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue WHERE id = ?")
+                    .param(id).query(Long.class).single()).isZero();
         }
         assertThat(counter(s, "next_issue_no")).isEqualTo(3);
-        assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
-        assertThat(s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId())).isEqualTo(issues);
+        assertThat(s.historyCount()).isEqualTo(history);
+        assertThat(s.issueCountInProject()).isEqualTo(issues);
         assertThat(s.newIssue("next").id()).isEqualTo(s.issueId(4));
     }
 
@@ -165,7 +174,8 @@ class IdsTest {
             LedgerException e = Expect.failure(() -> save.save(Scenario.AUTHOR,
                     s.create("task", ahead, s.taskFields("ahead"))), ValidationCode.ID_NUMBER_AHEAD);
             assertThat(e.args()).containsExactly(ahead, s.taskId(3));
-            assertThat(s.count("SELECT COUNT(*) FROM task WHERE id = ?", ahead)).isZero();
+            assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM task WHERE id = ?")
+                    .param(ahead).query(Long.class).single()).isZero();
         }
         for (String free : List.of(s.code() + "-T-first", s.code() + "-T|PIPE", s.code() + "-T-" + "9".repeat(19))) {
             assertThat(save.save(Scenario.AUTHOR, s.create("task", free, s.taskFields("free"))).id()).isEqualTo(free);
@@ -193,7 +203,7 @@ class IdsTest {
         s.newIssue("one");
         s.newIssue("two");
         SaveService save = s.bean(SaveService.class);
-        long issues = s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId());
+        long issues = s.issueCountInProject();
         for (String padded : List.of(s.code() + "-I-00002", s.code() + "-I-000003")) {
             long number = Long.parseLong(padded.substring(padded.lastIndexOf('-') + 1));
             LedgerException e = Expect.failure(() -> save.save(Scenario.AUTHOR, issue(s, padded, "padded")),
@@ -207,7 +217,7 @@ class IdsTest {
                 ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(zero).path()).isEqualTo("id");
         assertThat(Expect.firstIssue(zero).reason()).isEqualTo(ValidationReason.MUST_BE_POSITIVE);
-        assertThat(s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId())).isEqualTo(issues);
+        assertThat(s.issueCountInProject()).isEqualTo(issues);
         assertThat(counter(s, "next_issue_no")).isEqualTo(2);
         assertThat(save.save(Scenario.AUTHOR, issue(s, s.issueId(3), "three")).id()).isEqualTo(s.issueId(3));
         Expect.fails(() -> save.save(Scenario.AUTHOR, issue(s, s.code() + "-I-999999999999999999", "huge")),
@@ -255,10 +265,12 @@ class IdsTest {
                 () -> s.bean(SaveService.class).save(Scenario.AUTHOR, issue(s, s.issueId(4), "b")));
         List<Outcome<SaveResult>> outcomes = Parallel.all(calls);
         assertThat(outcomes.stream().filter(Outcome::succeeded)).hasSize(1);
-        assertThat(outcomes.stream().filter(o -> !o.succeeded()).map(o -> ((LedgerException) o.failure()).code()))
+        assertThat(outcomes.stream().filter(o -> !o.succeeded())
+                .map(o -> ((LedgerException) Objects.requireNonNull(o.failure())).code()))
                 .containsExactly(ConflictCode.DUPLICATE_KEY);
         assertThat(counter(s, "next_issue_no")).isEqualTo(4);
-        assertThat(s.count("SELECT COUNT(*) FROM issue WHERE id = ?", s.issueId(4))).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue WHERE id = ?")
+                .param(s.issueId(4)).query(Long.class).single()).isEqualTo(1);
     }
 
     @Test
@@ -273,11 +285,12 @@ class IdsTest {
         List<Outcome<SaveResult>> outcomes = Parallel.all(calls);
         assertThat(outcomes.get(0).failure()).as("the automatic create always succeeds").isNull();
         if (outcomes.get(1).succeeded()) {
-            assertThat(outcomes.getFirst().value().id()).isEqualTo(s.issueId(5));
+            assertThat(Objects.requireNonNull(outcomes.getFirst().value()).id()).isEqualTo(s.issueId(5));
             assertThat(counter(s, "next_issue_no")).isEqualTo(5);
         } else {
-            assertThat(((LedgerException) outcomes.get(1).failure()).code()).isEqualTo(ConflictCode.DUPLICATE_KEY);
-            assertThat(outcomes.get(0).value().id()).isEqualTo(s.issueId(4));
+            assertThat(((LedgerException) Objects.requireNonNull(outcomes.get(1).failure())).code())
+                    .isEqualTo(ConflictCode.DUPLICATE_KEY);
+            assertThat(Objects.requireNonNull(outcomes.get(0).value()).id()).isEqualTo(s.issueId(4));
             assertThat(counter(s, "next_issue_no")).isEqualTo(4);
         }
     }
@@ -297,8 +310,8 @@ class IdsTest {
             assertThat(counter(s, "next_issue_no")).isEqualTo(5);
         } else {
             assertThat(outcomes.get(1).failure()).isInstanceOf(LedgerException.class);
-            assertThat(((LedgerException) outcomes.get(1).failure()).code()).isIn(ValidationCode.ID_NUMBER_AHEAD,
-                    ConflictCode.ID_COUNTER_CHANGED);
+            assertThat(((LedgerException) Objects.requireNonNull(outcomes.get(1).failure())).code())
+                    .isIn(ValidationCode.ID_NUMBER_AHEAD, ConflictCode.ID_COUNTER_CHANGED);
             assertThat(counter(s, "next_issue_no")).isEqualTo(4);
         }
     }
@@ -342,15 +355,16 @@ class IdsTest {
         Task planted = Task.plan(TaskId.of(s.taskId(2)), fields, s.ctx().clock().instant());
         s.ctx().tx(() -> ScopedValue.where(ActorScope.CURRENT, AuthorId.OWNER)
                 .call(() -> s.bean(TaskRepository.class).save(planted)));
-        long history = s.count("SELECT COUNT(*) FROM history");
+        long history = s.historyCount();
 
         LedgerException behind = Expect.failure(() -> s.newTask("next"), InfrastructureCode.INTEGRITY_VIOLATION);
 
         assertThat(behind.args().getFirst()).contains("task " + s.taskId(2), "counter of project " + s.code());
-        assertThat(s.count("SELECT COUNT(*) FROM task WHERE project_id = ?", s.projectId())).isEqualTo(2);
+        assertThat(s.taskCountInProject()).isEqualTo(2);
         assertThat(s.task(s.taskId(2)).title()).isEqualTo("planted");
-        assertThat(s.count("SELECT COUNT(*) FROM task WHERE id = ?", s.taskId(3))).as("no number is skipped").isZero();
-        assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM task WHERE id = ?")
+                .param(s.taskId(3)).query(Long.class).single()).as("no number is skipped").isZero();
+        assertThat(s.historyCount()).isEqualTo(history);
         assertThat(counter(s, "next_task_no")).as("the number taken is given back").isEqualTo(1);
         assertThat(Expect.outcome(() -> s.newTask("again"))).contains(InfrastructureCode.INTEGRITY_VIOLATION);
     }
@@ -365,7 +379,7 @@ class IdsTest {
         s.newTask("two");
         s.ctx().jdbc().sql("UPDATE project SET next_issue_no = 1, next_spec_no = 0, next_task_no = 1 WHERE id = ?")
                 .param(s.projectId()).update();
-        long history = s.count("SELECT COUNT(*) FROM history");
+        long history = s.historyCount();
 
         LedgerException issue = Expect.failure(() -> s.newIssue("again"), InfrastructureCode.INTEGRITY_VIOLATION);
         LedgerException spec = Expect.failure(() -> s.newSpec("again"), InfrastructureCode.INTEGRITY_VIOLATION);
@@ -374,10 +388,10 @@ class IdsTest {
         assertThat(issue.args().getFirst()).contains("issue " + s.issueId(2));
         assertThat(spec.args().getFirst()).contains("spec " + s.specId(1));
         assertThat(task.args().getFirst()).contains("task " + s.taskId(2));
-        assertThat(s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId())).isEqualTo(2);
-        assertThat(s.count("SELECT COUNT(*) FROM spec WHERE project_id = ?", s.projectId())).isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM task WHERE project_id = ?", s.projectId())).isEqualTo(2);
-        assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
+        assertThat(s.issueCountInProject()).isEqualTo(2);
+        assertThat(s.specCountInProject()).isEqualTo(1);
+        assertThat(s.taskCountInProject()).isEqualTo(2);
+        assertThat(s.historyCount()).isEqualTo(history);
         assertThat(List.of(counter(s, "next_issue_no"), counter(s, "next_spec_no"), counter(s, "next_task_no")))
                 .containsExactly(1L, 0L, 1L);
     }
@@ -416,9 +430,11 @@ class IdsTest {
         }
         List<Outcome<SaveResult>> outcomes = Parallel.all(calls, 20);
         assertThat(outcomes).allSatisfy(o -> assertThat(o.failure()).isNull());
-        assertThat(outcomes.stream().map(o -> o.value().id()).filter(id -> id.contains("-I-")).toList())
+        assertThat(outcomes.stream().map(o -> Objects.requireNonNull(o.value()).id())
+                .filter(id -> id.contains("-I-")).toList())
                 .containsExactlyInAnyOrderElementsOf(IntStream.rangeClosed(1, 50).mapToObj(s::issueId).toList());
-        assertThat(outcomes.stream().map(o -> o.value().id()).filter(id -> id.contains("-T-")).toList())
+        assertThat(outcomes.stream().map(o -> Objects.requireNonNull(o.value()).id())
+                .filter(id -> id.contains("-T-")).toList())
                 .containsExactlyInAnyOrderElementsOf(IntStream.rangeClosed(1, 50).mapToObj(s::taskId).toList());
     }
 
@@ -446,30 +462,53 @@ class IdsTest {
     @DisplayName("SVC-IDS-13: history, deliverable, case and grant ids are distinct and gapless after 64 concurrent writes")
     void ids13_surrogateKeys(Scenario s) {
         List<SaveResult> issues = IntStream.range(0, 32).mapToObj(i -> s.newIssue("i" + i)).toList();
-        List<Callable<WriteResult>> calls = new ArrayList<>();
+        List<Callable<Boolean>> calls = new ArrayList<>();
         for (int i = 0; i < 16; i++) {
             String issueId = issues.get(i).id();
             String ref = Scenario.ref((char) ('a' + i % 6));
-            calls.add(() -> s.deliver(Scenario.AUTHOR, issueId, ref));
+            calls.add(() -> {
+                s.deliver(Scenario.AUTHOR, issueId, ref);
+                return Boolean.TRUE;
+            });
             String caseOn = issues.get(16 + i).id();
-            calls.add(() -> s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, new RecordCaseCommand(Scenario.uuid(),
-                    caseOn, "seen", Scenario.REASON, null, null, null)));
-            calls.add(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("task", null,
-                    s.taskFields("t"))));
+            calls.add(() -> {
+                s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, new RecordCaseCommand(Scenario.uuid(),
+                        caseOn, "seen", Scenario.REASON, null, null, null));
+                return Boolean.TRUE;
+            });
+            calls.add(() -> {
+                s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("task", null, s.taskFields("t")));
+                return Boolean.TRUE;
+            });
             String author = "claude:grant" + i;
             s.ctx().enroll(author);
             calls.add(() -> {
                 s.bean(GrantService.class).grant(new GrantService.GrantCommand(author, s.projectId(),
                         List.of("issue"), null, null), TestOwners.OWNER);
-                return null;
+                return Boolean.TRUE;
             });
         }
         assertThat(Parallel.all(calls, 16)).allSatisfy(o -> assertThat(o.failure()).isNull());
-        Stream.of("history", "deliverable", "issue_case", "session_grant").forEach(table -> {
-            assertThat(s.count("SELECT COUNT(DISTINCT id) FROM " + table)).as(table).isEqualTo(
-                    s.count("SELECT COUNT(*) FROM " + table));
-            assertThat(s.count("SELECT MAX(id) FROM " + table)).as(table + " has no gaps").isEqualTo(
-                    s.count("SELECT COUNT(*) FROM " + table));
-        });
+        assertGapless("history",
+                s.ctx().jdbc().sql("SELECT COUNT(DISTINCT id) FROM history").query(Long.class).single(),
+                s.ctx().jdbc().sql("SELECT MAX(id) FROM history").query(Long.class).single(),
+                s.historyCount());
+        assertGapless("deliverable",
+                s.ctx().jdbc().sql("SELECT COUNT(DISTINCT id) FROM deliverable").query(Long.class).single(),
+                s.ctx().jdbc().sql("SELECT MAX(id) FROM deliverable").query(Long.class).single(),
+                s.ctx().jdbc().sql("SELECT COUNT(*) FROM deliverable").query(Long.class).single());
+        assertGapless("issue_case",
+                s.ctx().jdbc().sql("SELECT COUNT(DISTINCT id) FROM issue_case").query(Long.class).single(),
+                s.ctx().jdbc().sql("SELECT MAX(id) FROM issue_case").query(Long.class).single(),
+                s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue_case").query(Long.class).single());
+        assertGapless("session_grant",
+                s.ctx().jdbc().sql("SELECT COUNT(DISTINCT id) FROM session_grant").query(Long.class).single(),
+                s.ctx().jdbc().sql("SELECT MAX(id) FROM session_grant").query(Long.class).single(),
+                s.ctx().jdbc().sql("SELECT COUNT(*) FROM session_grant").query(Long.class).single());
+    }
+
+    private static void assertGapless(String table, long distinctIds, long maxId, long totalRows) {
+        assertThat(distinctIds).as(table).isEqualTo(totalRows);
+        assertThat(maxId).as(table + " has no gaps").isEqualTo(totalRows);
     }
 }

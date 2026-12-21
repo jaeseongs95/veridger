@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.workrule.WorkRuleEnforcementPolicy;
 import org.veridger.application.write.Rows;
@@ -54,9 +55,10 @@ public class ProjectAttributeService {
      * A definition to add or change. The English name falls back to the Korean one, the type to TEXT, the state to ACTIVE, the
      * maximum to 1 (10 for a multi-valued attribute). A system attribute keeps its type, code group and number of values.
      */
-    public record DefinitionCommand(String name, String nameKo, String nameEn, String type, String codeGroup,
-            Boolean multi, Boolean main, Boolean required, Integer maxCount, String defaultValue, String showWhen,
-            Integer sortOrder, String state, Long version) {
+    public record DefinitionCommand(@Nullable String name, @Nullable String nameKo, @Nullable String nameEn,
+            @Nullable String type, @Nullable String codeGroup, @Nullable Boolean multi, @Nullable Boolean main,
+            @Nullable Boolean required, @Nullable Integer maxCount, @Nullable String defaultValue,
+            @Nullable String showWhen, @Nullable Integer sortOrder, @Nullable String state, @Nullable Long version) {
     }
 
     /** The values that a change would store: the rows by attribute and the {@code name=value} texts for the audit row. */
@@ -121,7 +123,8 @@ public class ProjectAttributeService {
      *
      * @throws ConflictException CONCURRENT_MODIFICATION when the project changed after {@code version} was read
      */
-    public boolean set(String projectId, List<ProjectAttrInput> inputs, Long version, OwnerIdentity actor) {
+    public boolean set(String projectId, @Nullable List<ProjectAttrInput> inputs, @Nullable Long version,
+            OwnerIdentity actor) {
         Project project = projects.findById(ProjectId.of(projectId))
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("project", projectId)));
         ValuesPlan plan = plan(project.id().value(), inputs, false);
@@ -141,7 +144,7 @@ public class ProjectAttributeService {
     }
 
     /** Returns the target {@link RulesEnforce} if {@code plan} alters {@code rules_enforce}, or empty otherwise. */
-    public Optional<RulesEnforce> plannedRulesEnforce(ValuesPlan plan) {
+    public Optional<RulesEnforce> plannedRulesEnforce(@Nullable ValuesPlan plan) {
         if (plan == null || !plan.rows().containsKey(ProjectAttrDef.RULES_ENFORCE)) {
             return Optional.empty();
         }
@@ -156,7 +159,7 @@ public class ProjectAttributeService {
      * refused. Nothing is written.
      */
     @Transactional(readOnly = true)
-    public ValuesPlan plan(String projectId, List<ProjectAttrInput> inputs, boolean adding) {
+    public ValuesPlan plan(String projectId, @Nullable List<ProjectAttrInput> inputs, boolean adding) {
         Map<String, ProjectAttrDef> definitions = new LinkedHashMap<>();
         for (ProjectAttrDef def : attrs.definitions()) {
             definitions.put(def.name(), def);
@@ -204,7 +207,7 @@ public class ProjectAttributeService {
     }
 
     /** Refreshes stored milestone test standings when {@code plan} alters {@code test_cases} or {@code test_ci_gate}. */
-    public void refreshStandingsIfAffected(ValuesPlan plan) {
+    public void refreshStandingsIfAffected(@Nullable ValuesPlan plan) {
         if (plan != null && (plan.rows().containsKey(ProjectAttrDef.TEST_CI_GATE)
                 || plan.rows().containsKey(ProjectAttrDef.TEST_CASES))) {
             testStandings.refreshAllForProject(plan.projectId());
@@ -256,7 +259,7 @@ public class ProjectAttributeService {
         return attrs.findDefinition(name).orElseThrow();
     }
 
-    private ProjectAttrDef build(DefinitionCommand command, String name, ProjectAttrDef current) {
+    private ProjectAttrDef build(DefinitionCommand command, String name, @Nullable ProjectAttrDef current) {
         AttributeFormat type = command.type() == null || command.type().isBlank()
                 ? (current != null ? current.type() : AttributeFormat.TEXT)
                 : Tokens.parse("val_type", command.type(), AttributeFormat.values());

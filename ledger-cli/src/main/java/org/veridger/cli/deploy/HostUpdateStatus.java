@@ -14,6 +14,7 @@ import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 import java.util.Properties;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Serialized state written to {@code status.properties} inside {@code <etc>/update}, matching the exact keys and state
@@ -38,7 +39,7 @@ public record HostUpdateStatus(State state, String targetVersion, String updated
         UNKNOWN;
 
         /** Parses a persisted state token, returning {@link #UNKNOWN} for missing or unrecognized values. */
-        public static State parse(String raw) {
+        public static State parse(@Nullable String raw) {
             if (raw != null) {
                 for (State candidate : values()) {
                     if (Objects.equals(candidate.name(), raw)) {
@@ -119,7 +120,7 @@ public record HostUpdateStatus(State state, String targetVersion, String updated
         return singleLine;
     }
 
-    private static String sanitizeSingleLine(String raw) {
+    private static String sanitizeSingleLine(@Nullable String raw) {
         if (raw == null || raw.isEmpty()) {
             return "";
         }

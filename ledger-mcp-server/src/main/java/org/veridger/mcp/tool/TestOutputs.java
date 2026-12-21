@@ -6,6 +6,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Instant;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.read.TestReadService;
 import org.veridger.domain.rule.TestTally;
 
@@ -26,12 +27,13 @@ public final class TestOutputs {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Case(@JsonProperty("id") String id, @JsonProperty("kind") String kind,
             @JsonProperty("title") String title, @JsonProperty("purpose") String purpose,
-            @JsonProperty("preconditions") String preconditions, @JsonProperty("steps") String steps,
-            @JsonProperty("expected_result") String expectedResult, @JsonProperty("priority") String priority,
-            @JsonProperty("test_ref") String testRef, @JsonProperty("framework") String framework,
-            @JsonProperty("source_path") String sourcePath,
+            @JsonProperty("preconditions") @Nullable String preconditions, @JsonProperty("steps") @Nullable String steps,
+            @JsonProperty("expected_result") @Nullable String expectedResult,
+            @JsonProperty("priority") @Nullable String priority,
+            @JsonProperty("test_ref") @Nullable String testRef, @JsonProperty("framework") @Nullable String framework,
+            @JsonProperty("source_path") @Nullable String sourcePath,
             @JsonProperty("tags") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> tags,
-            @JsonProperty("prior_id") String priorId, @JsonProperty("state") String state,
+            @JsonProperty("prior_id") @Nullable String priorId, @JsonProperty("state") String state,
             @JsonProperty("version") long version,
             @JsonProperty("milestone_ids") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> milestoneIds,
             @JsonProperty("created_by") String createdBy, @JsonProperty("created_at") Instant createdAt,
@@ -40,27 +42,27 @@ public final class TestOutputs {
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Run(@JsonProperty("id") String id, @JsonProperty("run_no") long runNo,
-            @JsonProperty("run_key") String runKey, @JsonProperty("environment") String environment,
+            @JsonProperty("run_key") String runKey, @JsonProperty("environment") @Nullable String environment,
             @JsonProperty("source") String source, @JsonProperty("state") String state,
             @JsonProperty("pass") int pass, @JsonProperty("fail") int fail, @JsonProperty("error") int error,
             @JsonProperty("skip") int skip, @JsonProperty("flaky") int flaky,
             @JsonProperty("created_by") String createdBy, @JsonProperty("created_at") Instant createdAt,
-            @JsonProperty("published_at") Instant publishedAt) {
+            @JsonProperty("published_at") @Nullable Instant publishedAt) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record Result(@JsonProperty("case_id") String caseId, @JsonProperty("kind") String kind,
-            @JsonProperty("title") String title, @JsonProperty("test_ref") String testRef,
+    public record Result(@JsonProperty("case_id") String caseId, @JsonProperty("kind") @Nullable String kind,
+            @JsonProperty("title") @Nullable String title, @JsonProperty("test_ref") @Nullable String testRef,
             @JsonProperty("outcome") String outcome, @JsonProperty("flaky") boolean flaky,
-            @JsonProperty("attempts") int attempts, @JsonProperty("duration_ms") Long durationMs,
-            @JsonProperty("message") String message) {
+            @JsonProperty("attempts") int attempts, @JsonProperty("duration_ms") @Nullable Long durationMs,
+            @JsonProperty("message") @Nullable String message) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record Gap(@JsonProperty("case_id") String caseId, @JsonProperty("kind") String kind,
-            @JsonProperty("title") String title, @JsonProperty("test_ref") String testRef,
-            @JsonProperty("standing") String standing, @JsonProperty("waiver_id") String waiverId,
-            @JsonProperty("waiver_state") String waiverState) {
+    public record Gap(@JsonProperty("case_id") String caseId, @JsonProperty("kind") @Nullable String kind,
+            @JsonProperty("title") @Nullable String title, @JsonProperty("test_ref") @Nullable String testRef,
+            @JsonProperty("standing") String standing, @JsonProperty("waiver_id") @Nullable String waiverId,
+            @JsonProperty("waiver_state") @Nullable String waiverState) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -71,28 +73,29 @@ public final class TestOutputs {
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Scope(@JsonProperty("entity") String entity, @JsonProperty("id") String id,
-            @JsonProperty("milestone_id") String milestoneId, @JsonProperty("selectors") List<Selector> selectors) {
+            @JsonProperty("milestone_id") @Nullable String milestoneId, @JsonProperty("selectors") List<Selector> selectors) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Waiver(@JsonProperty("id") String id, @JsonProperty("case_id") String caseId,
-            @JsonProperty("title") String title, @JsonProperty("test_ref") String testRef,
+            @JsonProperty("title") @Nullable String title, @JsonProperty("test_ref") @Nullable String testRef,
             @JsonProperty("kind") String kind, @JsonProperty("state") String state,
             @JsonProperty("reason") String reason, @JsonProperty("requested_by") String requestedBy,
-            @JsonProperty("requested_at") Instant requestedAt, @JsonProperty("decided_by") String decidedBy,
-            @JsonProperty("decided_at") Instant decidedAt, @JsonProperty("decide_reason") String decideReason,
+            @JsonProperty("requested_at") Instant requestedAt, @JsonProperty("decided_by") @Nullable String decidedBy,
+            @JsonProperty("decided_at") @Nullable Instant decidedAt,
+            @JsonProperty("decide_reason") @Nullable String decideReason,
             @JsonProperty("version") long version) {
     }
 
     /** The answer of {@code ledger_tests}: the rows of the view asked for, with the cursor of the next page. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Tests(@JsonProperty("view") String view, @JsonProperty("project_id") String projectId,
-            @JsonProperty("milestone_id") String milestoneId, @JsonProperty("tally") Tally tally,
-            @JsonProperty("test_case") Case testCase, @JsonProperty("run") Run run,
-            @JsonProperty("cases") List<Case> cases, @JsonProperty("runs") List<Run> runs,
-            @JsonProperty("results") List<Result> results, @JsonProperty("gaps") List<Gap> gaps,
-            @JsonProperty("scope") Scope scope, @JsonProperty("waivers") List<Waiver> waivers,
-            @JsonProperty("truncated") boolean truncated, @JsonProperty("next_cursor") String nextCursor) {
+            @JsonProperty("milestone_id") @Nullable String milestoneId, @JsonProperty("tally") @Nullable Tally tally,
+            @JsonProperty("test_case") @Nullable Case testCase, @JsonProperty("run") @Nullable Run run,
+            @JsonProperty("cases") @Nullable List<Case> cases, @JsonProperty("runs") @Nullable List<Run> runs,
+            @JsonProperty("results") @Nullable List<Result> results, @JsonProperty("gaps") @Nullable List<Gap> gaps,
+            @JsonProperty("scope") @Nullable Scope scope, @JsonProperty("waivers") @Nullable List<Waiver> waivers,
+            @JsonProperty("truncated") boolean truncated, @JsonProperty("next_cursor") @Nullable String nextCursor) {
     }
 
     public static Tests of(TestReadService.View v) {
@@ -113,7 +116,7 @@ public final class TestOutputs {
                 v.truncated(), v.nextCursor());
     }
 
-    private static Tally tally(TestTally t) {
+    private static @Nullable Tally tally(@Nullable TestTally t) {
         return t == null ? null : new Tally(t.members(), t.met(), t.waived(), t.notRun(), t.failed(), t.errored(),
                 t.skipped(), t.unstable(), t.satisfied());
     }

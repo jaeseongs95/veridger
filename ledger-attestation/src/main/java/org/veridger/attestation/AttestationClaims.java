@@ -6,6 +6,7 @@ import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 
 /**
  * What an attestation says and what the signature covers: who writes ({@code author}, {@code <vendor>:<host id>}),
@@ -75,7 +76,7 @@ public record AttestationClaims(String author, String tool, String operationKey,
      * @param operationKey    the operation key of the call, or {@code null} for a call that has none
      * @param argumentsDigest the digest of the arguments of the call, or {@code null} outside a tool call
      */
-    public Optional<Field> firstMismatch(String tool, String operationKey, String argumentsDigest) {
+    public Optional<Field> firstMismatch(@Nullable String tool, @Nullable String operationKey, @Nullable String argumentsDigest) {
         if (!Objects.equals(tool, this.tool)) {
             return Optional.of(Field.TOOL);
         }

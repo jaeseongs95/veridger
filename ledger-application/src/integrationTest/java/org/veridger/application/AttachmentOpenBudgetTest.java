@@ -37,13 +37,13 @@ class AttachmentOpenBudgetTest {
         byte[] keptBody = Uploads.body(2 * KIB, 61);
         String kept = Uploads.upload(flow, actor, keptBody, 512).attachmentId();
         Begun open = flow.begin(actor, Uploads.begin(Uploads.body(KIB, 62)));
-        long rows = s.count("SELECT COUNT(*) FROM upload_staging WHERE owner = ?", actor);
+        long rows = s.uploadStagingCountForOwner(actor);
 
         LedgerException refused = Expect.failure(() -> flow.begin(actor, Uploads.begin(Uploads.body(2 * KIB, 63))),
                 ConflictCode.ARTIFACT_LIMIT);
 
         assertThat(refused.details().get("limit")).containsExactly("attachment-budget");
-        assertThat(s.count("SELECT COUNT(*) FROM upload_staging WHERE owner = ?", actor)).as("no row for the refused begin")
+        assertThat(s.uploadStagingCountForOwner(actor)).as("no row for the refused begin")
                 .isEqualTo(rows);
         assertThat(flow.uploadStatus(actor, open.files().getFirst().uploadId()).state())
                 .as("the open upload is not touched").isEqualTo("STAGING");

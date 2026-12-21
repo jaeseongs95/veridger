@@ -4,10 +4,13 @@ package org.veridger.database.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
 import java.util.List;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.schema.GrantTemplate;
 
 /**
@@ -29,7 +32,8 @@ class TableReadProbesTest {
         for (String unknown : List.of("no_such_table", "Milestone Criterion", "")) {
             assertThatThrownBy(() -> TableReadProbes.of(unknown)).as(unknown).isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining("no read probe");
-            assertThatThrownBy(() -> new SchemaHistoryRepository(null, null).probeRead(unknown)).as(unknown)
+            assertThatThrownBy(() -> new SchemaHistoryRepository(mock(JdbcClient.class), mock(DataSource.class))
+                    .probeRead(unknown)).as(unknown)
                     .isInstanceOf(IllegalArgumentException.class);
         }
     }

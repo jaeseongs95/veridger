@@ -65,8 +65,8 @@ class HookClientCallBudgetTest {
             return new Parts(home, environment, state, jar, processes, addressFile, finder, client, launcher, files);
         }
 
-        HookClient hook(long budgetMillis) {
-            return new HookClient(jar, finder, client, launcher, processes, budgetMillis);
+        HookClient hook() {
+            return new HookClient(jar, finder, client, launcher, processes, HookClient.CALL_BUDGET_MILLIS);
         }
     }
 
@@ -125,8 +125,8 @@ class HookClientCallBudgetTest {
         return pid;
     }
 
-    private static HookClient hook(TimingRig rig, long budgetMillis) {
-        return new HookClient(rig.jar, rig.finder, rig.client, rig.launcher, rig.processes, budgetMillis, rig.ticker);
+    private static HookClient hook(TimingRig rig) {
+        return new HookClient(rig.jar, rig.finder, rig.client, rig.launcher, rig.processes, 1_500, rig.ticker);
     }
 
     @Test
@@ -135,7 +135,7 @@ class HookClientCallBudgetTest {
         try (TimingRig rig = new TimingRig(dir); TimingRig.RefusingProgram refusing = new TimingRig.RefusingProgram()) {
             long pid = aProgramThatTakesNoCall(rig, refusing);
 
-            assertThatThrownBy(() -> hook(rig, 1_500).call(CALL)).isInstanceOf(ResidentException.class)
+            assertThatThrownBy(() -> hook(rig).call(CALL)).isInstanceOf(ResidentException.class)
                     .hasMessage("the hook call ran out of its time (1 s, below the 10 s that the hosts allow a hook); try the call "
                             + "again in a few seconds (the log of the resident hook program is " + rig.state.logFile() + ")");
             assertThat(rig.ticker.elapsedMillis()).as("the wait for its end was cut to the budget").isEqualTo(1_500);
@@ -153,7 +153,7 @@ class HookClientCallBudgetTest {
             aProgramThatTakesNoCall(rig, refusing);
             Deadline halfAMilliOver = Deadline.from(rig.ticker.nanoTime() + 500_000L, 300, rig.ticker::nanoTime);
 
-            assertThatThrownBy(() -> hook(rig, 1_500).call(CALL, halfAMilliOver)).isInstanceOf(ResidentException.class)
+            assertThatThrownBy(() -> hook(rig).call(CALL, halfAMilliOver)).isInstanceOf(ResidentException.class)
                     .hasMessage("the hook call ran out of its time (1 s, below the 10 s that the hosts allow a hook); try the call "
                             + "again in a few seconds (the log of the resident hook program is " + rig.state.logFile() + ")");
             assertThat(rig.ticker.elapsedMillis()).isEqualTo(300);
@@ -169,7 +169,7 @@ class HookClientCallBudgetTest {
     void aSpentBudgetStartsNothing(@TempDir Path dir) throws Exception {
         Parts parts = Parts.in(dir, HookClientStartDeadlineTest.LateResidentStub.class);
 
-        assertThatThrownBy(() -> parts.hook(HookClient.CALL_BUDGET_MILLIS).call(CALL, Deadline.after(0)))
+        assertThatThrownBy(() -> parts.hook().call(CALL, Deadline.after(0)))
                 .isInstanceOf(ResidentException.class).hasMessageStartingWith("the hook call ran out of its time (9 s, below");
         assertThat(parts.state().logFile()).as("no program was started").doesNotExist();
     }
@@ -261,7 +261,7 @@ class HookClientCallBudgetTest {
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             ByteArrayOutputStream err = new ByteArrayOutputStream();
 
-            int exit = new ClientCommand(parts.hook(HookClient.CALL_BUDGET_MILLIS)).run(new String[] {"claude", "extra"},
+            int exit = new ClientCommand(parts.hook()).run(new String[] {"claude", "extra"},
                     new ByteArrayInputStream("{}".getBytes(StandardCharsets.UTF_8)), new PrintStream(out, true, StandardCharsets.UTF_8),
                     new PrintStream(err, true, StandardCharsets.UTF_8));
 
@@ -304,7 +304,7 @@ class HookClientCallBudgetTest {
      */
     public static final class ServingStub {
 
-        public static void main(String[] args) throws IOException, InterruptedException {
+        static void main(String[] args) throws IOException, InterruptedException {
             Path stateDir = Path.of(args[1]);
             long pid = ProcessHandle.current().pid();
             Files.writeString(stateDir.resolve("stub-" + pid), Long.toString(pid));

@@ -13,6 +13,8 @@ import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
+import org.jspecify.annotations.NullUnmarked;
 
 /**
  * The modes of the files of the product, one place for what depends on the kind of the file system ({@link FileKind}): where the
@@ -80,7 +82,7 @@ public final class FileModes {
             setPermissions(file, PosixFilePermissions.fromString(mode));
         } else if (FileKind.hasDosView(file)) {
             PathGuards.requireNotLink(file);
-            DosFileAttributeView dos = Files.getFileAttributeView(file, DosFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+            DosFileAttributeView dos = findDosView(file);
             if (dos != null) {
                 dos.setReadOnly(readOnly);
             }
@@ -91,7 +93,7 @@ public final class FileModes {
         // Keep LinkOption.NOFOLLOW_LINKS so kernel-level O_NOFOLLOW also applies once fixed in the JDK: OpenJDK 25
         // UnixFileAttributeViews$Posix.setMode passes O_NOFOLLOW as the 3rd arg (mode) of open(file, O_RDONLY, O_NOFOLLOW)
         // instead of flags, so open(2) still follows symbolic links before fchmod(2).
-        PosixFileAttributeView posix = Files.getFileAttributeView(file, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+        PosixFileAttributeView posix = findPosixView(file);
         if (posix != null) {
             var attributes = posix.readAttributes();
             if (attributes.isSymbolicLink() || attributes.isOther()) {
@@ -99,5 +101,15 @@ public final class FileModes {
             }
             posix.setPermissions(permissions);
         }
+    }
+
+    @NullUnmarked
+    private static @Nullable DosFileAttributeView findDosView(Path file) {
+        return Files.getFileAttributeView(file, DosFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+    }
+
+    @NullUnmarked
+    private static @Nullable PosixFileAttributeView findPosixView(Path file) {
+        return Files.getFileAttributeView(file, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
     }
 }

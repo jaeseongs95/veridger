@@ -143,8 +143,10 @@ public final class DriverRegistrationFile {
     /** The new file next to the old one (same directory, so the move is atomic), readable by the owner and the group. */
     private Pending prepare(DriverRegistration registration) {
         Document document = new Document(new Document.Ledger(new Document.Jdbc(new Document.Driver(
-                registration.jar().toString(), registration.className(), registration.sha256(),
-                registration.registeredAt()))));
+                Objects.requireNonNull(registration.jar(), "jar").toString(),
+                Objects.requireNonNull(registration.className(), "className"),
+                Objects.requireNonNull(registration.sha256(), "sha256"),
+                Objects.requireNonNull(registration.registeredAt(), "registeredAt")))));
         Path directory = file.getParent();
         Path temporary = null;
         boolean prepared = false;

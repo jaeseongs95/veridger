@@ -6,6 +6,7 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 
 /**
@@ -24,7 +25,7 @@ public record TaskId(String value) {
     }
 
     /** The id of a text, or none when the text is not an id; nothing is thrown. */
-    public static Optional<TaskId> parse(String value) {
+    public static Optional<TaskId> parse(@Nullable String value) {
         return EntityId.isValid(value) ? Optional.of(new TaskId(value)) : Optional.empty();
     }
 

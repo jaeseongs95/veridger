@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -62,7 +63,7 @@ class AttachmentTransferControllersTest {
         MultipartFile file = mock(MultipartFile.class);
         String ticket = tickets.issue(AUTHOR, ATTACHMENT, UPLOAD, 4L, SHA, clock.instant().plusSeconds(60)).value();
 
-        for (String refused : new String[] {null, "garbage", ticket + "x"}) {
+        for (String refused : new @Nullable String[] {null, "garbage", ticket + "x"}) {
             assertThatThrownBy(() -> controller.upload(refused, VERSION, UPLOAD, 0, SHA, file))
                     .isInstanceOfSatisfying(ResponseStatusException.class,
                             failure -> assertThat(failure.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));
@@ -105,7 +106,7 @@ class AttachmentTransferControllersTest {
         String foreign = new AttachmentUploadTickets(clock, json)
                 .issue(AUTHOR, ATTACHMENT, UPLOAD, 4L, SHA, clock.instant().plusSeconds(60)).value();
 
-        for (String refused : new String[] {null, "garbage", foreign}) {
+        for (String refused : new @Nullable String[] {null, "garbage", foreign}) {
             assertThatThrownBy(() -> controller.download(refused, VERSION, new MockHttpServletResponse()))
                     .isInstanceOfSatisfying(ResponseStatusException.class,
                             failure -> assertThat(failure.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN));

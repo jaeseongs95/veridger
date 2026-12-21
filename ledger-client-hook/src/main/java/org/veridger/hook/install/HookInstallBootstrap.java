@@ -52,15 +52,16 @@ public final class HookInstallBootstrap {
         List<Path> pathEntries = splitPathEntries(valueOf(hostValues, "PATH"));
 
         String xdgData = valueOf(hostValues, "XDG_DATA_HOME");
+        Path localAppDataDir = localAppData.isBlank() ? null : Path.of(localAppData);
         Path dataDir = !xdgData.isBlank()
                 ? Path.of(xdgData)
-                : (!localAppData.isBlank()
-                        ? Path.of(localAppData).resolve("Programs")
+                : (localAppDataDir != null
+                        ? localAppDataDir.resolve("Programs")
                         : homeDir.resolve(".local").resolve("share"));
         String xdgConfig = valueOf(hostValues, "XDG_CONFIG_HOME");
         Path configDir = !xdgConfig.isBlank() ? Path.of(xdgConfig) : homeDir.resolve(".config");
-        Path defaultCliBin = !localAppData.isBlank()
-                ? Path.of(localAppData).resolve("Microsoft").resolve("WindowsApps")
+        Path defaultCliBin = localAppDataDir != null
+                ? localAppDataDir.resolve("Microsoft").resolve("WindowsApps")
                 : homeDir.resolve(".local").resolve("bin");
 
         Path javaExecutable = resolveJavaExecutable(valueOf(hostValues, "java.home"));
@@ -73,14 +74,15 @@ public final class HookInstallBootstrap {
                 .orElse(HookWrapperWriter.WrapperKind.POSIX);
 
         List<Path> schedulerDirs = new ArrayList<>(POSIX_SEARCH_DIRS.stream().map(Path::of).toList());
-        if (!systemRoot.isBlank()) {
-            schedulerDirs.add(Path.of(systemRoot).resolve("System32"));
+        Path systemRootDir = systemRoot.isBlank() ? null : Path.of(systemRoot);
+        if (systemRootDir != null) {
+            schedulerDirs.add(systemRootDir.resolve("System32"));
         }
         schedulerDirs.addAll(pathEntries);
 
         String shellExecutable = firstPresent(hostValues, "SHELL");
-        String cmdExecutable = systemRoot.isBlank() ? "cmd.exe"
-                : Path.of(systemRoot).resolve("System32").resolve("cmd.exe").toString();
+        String cmdExecutable = systemRootDir == null ? "cmd.exe"
+                : systemRootDir.resolve("System32").resolve("cmd.exe").toString();
 
         return new HookInstallEnvironment(
                 homeDir,

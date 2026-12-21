@@ -96,14 +96,15 @@ class SystemHookAutostartTest {
                 });
 
         assertThat(autostart.kind()).isEqualTo(SchedulerKind.LAUNCHD);
+        Path workingDir = Path.of("/opt/veridger");
         AutostartEntry withoutFile = new AutostartEntry(
                 "org.veridger.hook", List.of("/usr/bin/java", "-jar", "/opt/hook.jar"),
-                Path.of("/opt/veridger"), "Veridger hook");
+                workingDir, "Veridger hook");
         assertThatThrownBy(() -> autostart.register(withoutFile)).isInstanceOf(IllegalArgumentException.class);
 
         AutostartEntry withFile = new AutostartEntry(
                 "org.veridger.hook", List.of("/usr/bin/java", "-jar", "/opt/hook.jar"),
-                Path.of("/opt/veridger"), "Veridger hook", plist);
+                workingDir, "Veridger hook", plist);
         autostart.register(withFile);
         assertThat(autostart.isRegistered("org.veridger.hook")).isTrue();
         autostart.remove("org.veridger.hook");
@@ -124,15 +125,16 @@ class SystemHookAutostartTest {
                 "veridger-hook", List.of("java", "-version"), emptyDir, "desc");
         assertThatThrownBy(() -> missing.register(entry)).isInstanceOf(UnsupportedOperationException.class);
         assertThatThrownBy(() -> missing.remove("veridger-hook")).isInstanceOf(UnsupportedOperationException.class);
+        SystemHookAutostart.ExecutableLocator systemctl = locatorOf(Map.of("systemctl", Path.of("/usr/bin/systemctl")));
 
         SystemHookAutostart failing = new SystemHookAutostart(
-                locatorOf(Map.of("systemctl", Path.of("/usr/bin/systemctl"))),
+                systemctl,
                 (_, _) -> new CommandOutput(2, "permission denied", false));
         assertThatThrownBy(() -> failing.register(entry)).isInstanceOf(IOException.class)
                 .hasMessageContaining("permission denied");
 
         SystemHookAutostart timedOut = new SystemHookAutostart(
-                locatorOf(Map.of("systemctl", Path.of("/usr/bin/systemctl"))),
+                systemctl,
                 (_, _) -> new CommandOutput(-1, "", true));
         assertThatThrownBy(() -> timedOut.register(entry)).isInstanceOf(IOException.class)
                 .hasMessageContaining("timed out");

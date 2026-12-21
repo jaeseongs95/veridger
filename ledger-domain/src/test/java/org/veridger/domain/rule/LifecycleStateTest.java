@@ -19,17 +19,19 @@ import org.veridger.domain.value.OperationKey;
 /** DOM-045: the verification states, the review returns and the reversal of a return. */
 class LifecycleStateTest {
 
-    private static HistoryEntry create(String reason) {
+    private static final String REASON = "a reason of enough length";
+
+    private static HistoryEntry create() {
         return new HistoryEntry(null, DomainFixtures.NOW, AuthorId.OWNER, Channel.AUTHOR.login(),
                 ActorAssurance.DECLARED, HistoryEntity.ISSUE, "E2E-I-0001", HistoryOp.CREATE, null, null,
-                JsonDocument.EMPTY_OBJECT, null, reason, null, null, null,
+                JsonDocument.EMPTY_OBJECT, null, REASON, null, null, null,
                 new OperationKey(UUID.randomUUID().toString()), null, null);
     }
 
     private static HistoryEntry transition(String from, String to, Channel channel) {
         return new HistoryEntry(null, DomainFixtures.NOW, AuthorId.OWNER, channel.login(), ActorAssurance.DECLARED,
                 HistoryEntity.ISSUE, "E2E-I-0001", HistoryOp.TRANSITION, from, to, JsonDocument.EMPTY_OBJECT,
-                JsonDocument.EMPTY_OBJECT, "a reason of enough length", null, null, null,
+                JsonDocument.EMPTY_OBJECT, REASON, null, null, null,
                 new OperationKey(UUID.randomUUID().toString()), null, null);
     }
 
@@ -53,8 +55,8 @@ class LifecycleStateTest {
         assertThat(transition("RESOLVED", "VERIFIED", Channel.REVIEWER).involvesVerification()).isTrue();
         assertThat(transition("VERIFIED", "OPEN", Channel.AUTHOR).involvesVerification()).isTrue();
         assertThat(transition("OPEN", "DISPUTED", Channel.AUTHOR).involvesVerification()).isFalse();
-        assertThat(create("a reason of enough length").involvesVerification()).isFalse();
-        Expect.invalid(() -> transition("RESOLVED", "VERIFIED", Channel.AUTHOR));
+        assertThat(create().involvesVerification()).isFalse();
+        Expect.assertInvalid(() -> transition("RESOLVED", "VERIFIED", Channel.AUTHOR));
     }
 
     @Test
@@ -86,6 +88,6 @@ class LifecycleStateTest {
         assertThat(transition("OPEN", "RESOLVED", Channel.REVIEWER).involvesVerification()).isTrue();
         assertThat(transition("OPEN", "VERIFIED", Channel.REVIEWER).involvesVerification()).isTrue();
         assertThat(transition("OPEN", "RESOLVED", Channel.AUTHOR).involvesVerification()).isFalse();
-        Expect.invalid(() -> transition("OPEN", "VERIFIED", Channel.AUTHOR));
+        Expect.assertInvalid(() -> transition("OPEN", "VERIFIED", Channel.AUTHOR));
     }
 }

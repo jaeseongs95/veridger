@@ -14,6 +14,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.PasskeyService;
@@ -67,17 +68,17 @@ class PasskeyRaceTest {
     }
 
     /** Runs the two calls while a second connection holds the audit counter, and returns what each of them ended with. */
-    private static List<Throwable> runTogether(Scenario s, Runnable first, Runnable second) throws Exception {
+    private static List<@Nullable Throwable> runTogether(Scenario s, Runnable first, Runnable second) throws Exception {
         HeldTransaction<Integer> holder = HeldTransaction.start(s.ctx(), () -> s.ctx().jdbc()
                 .sql("UPDATE id_counter SET issued_no = issued_no WHERE name = 'OWNER_AUDIT'").update());
         holder.awaitHeld();
-        Future<?> one = Parallel.start(() -> {
+        Future<Boolean> one = Parallel.start(() -> {
             first.run();
-            return null;
+            return Boolean.TRUE;
         });
-        Future<?> two = Parallel.start(() -> {
+        Future<Boolean> two = Parallel.start(() -> {
             second.run();
-            return null;
+            return Boolean.TRUE;
         });
         await().atMost(Duration.ofSeconds(30)).pollInterval(Duration.ofMillis(10)).until(() -> s.ctx().jdbc()
                 .sql("SELECT COUNT(*) FROM pg_stat_activity WHERE datname = current_database() "
@@ -87,7 +88,7 @@ class PasskeyRaceTest {
     }
 
     /** The failure of a finished call, or null. */
-    private static Throwable failure(Future<?> call) throws Exception {
+    private static @Nullable Throwable failure(Future<?> call) throws Exception {
         try {
             call.get(60, TimeUnit.SECONDS);
             return null;
@@ -102,7 +103,7 @@ class PasskeyRaceTest {
         PasskeyService service = s.bean(PasskeyService.class);
         List<String> keys = livePasskeys(s, 2);
 
-        List<Throwable> ended = runTogether(s, () -> service.revoke(keys.getFirst(), null, WEB),
+        List<@Nullable Throwable> ended = runTogether(s, () -> service.revoke(keys.getFirst(), null, WEB),
                 () -> service.revoke(keys.get(1), null, WEB));
 
         assertThat(service.live()).as("the last live passkey is never closed").hasSize(1);
@@ -117,7 +118,7 @@ class PasskeyRaceTest {
         PasskeyService service = s.bean(PasskeyService.class);
         List<String> keys = livePasskeys(s, 3);
 
-        List<Throwable> ended = runTogether(s, () -> service.revoke(keys.getFirst(), null, WEB),
+        List<@Nullable Throwable> ended = runTogether(s, () -> service.revoke(keys.getFirst(), null, WEB),
                 () -> service.revoke(keys.getFirst(), null, WEB));
 
         assertThat(service.live()).hasSize(2);
@@ -156,7 +157,7 @@ class PasskeyRaceTest {
         int audits = s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'PASSKEY_REGISTERED'")
                 .query(Integer.class).single();
 
-        List<Throwable> ended = runTogether(s, () -> service.save(a, WEB), () -> service.save(b, WEB));
+        List<@Nullable Throwable> ended = runTogether(s, () -> service.save(a, WEB), () -> service.save(b, WEB));
 
         assertThat(service.live()).as("one passkey is live, never two").hasSize(1);
         assertThat(ended).filteredOn(Objects::isNull).hasSize(1);

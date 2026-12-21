@@ -3,7 +3,6 @@
 package org.veridger.admin.console;
 
 import java.util.List;
-import java.util.Locale;
 import org.jspecify.annotations.Nullable;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import org.veridger.application.admin.GrantService.SyncResult;
@@ -44,13 +43,22 @@ final class FlashKeys {
             return FlashMessage.of("milestones.statusUnchanged");
         }
         if (result.unchangedCount() > 0) {
-            return new FlashMessage("milestones.bulkStatusPartial." + result.status().name(),
-                    List.of(changed, result.unchangedCount()));
+            String key = switch (result.status()) {
+                case ACTIVE -> "milestones.bulkStatusPartial.ACTIVE";
+                case CLOSED -> "milestones.bulkStatusPartial.CLOSED";
+                case ARCHIVED -> "milestones.bulkStatusPartial.ARCHIVED";
+            };
+            return new FlashMessage(key, List.of(changed, result.unchangedCount()));
         }
         if (changed == 1) {
             return FlashMessage.of("milestones.statusSaved");
         }
-        return new FlashMessage("milestones.bulkStatusSaved." + result.status().name(), List.of(changed));
+        String key = switch (result.status()) {
+            case ACTIVE -> "milestones.bulkStatusSaved.ACTIVE";
+            case CLOSED -> "milestones.bulkStatusSaved.CLOSED";
+            case ARCHIVED -> "milestones.bulkStatusSaved.ARCHIVED";
+        };
+        return new FlashMessage(key, List.of(changed));
     }
 
     static String milestoneSingleStatus(boolean changed) {
@@ -104,7 +112,15 @@ final class FlashKeys {
 
     /** The sentence of the choice of the place of the new attachment files. */
     static String storageChoice(Change result) {
-        return "attachments.storage." + result.name().toLowerCase(Locale.ROOT);
+        return switch (result) {
+            case SAVED -> "attachments.storage.saved";
+            case UNCHANGED -> "attachments.storage.unchanged";
+            case NOT_ALLOWED -> "attachments.storage.not_allowed";
+            case UNAVAILABLE -> "attachments.storage.unavailable";
+            case OVERLAPPING -> "attachments.storage.overlapping";
+            case INVALID_NAME -> "attachments.storage.invalid_name";
+            case NOT_EMPTY -> "attachments.storage.not_empty";
+        };
     }
 
     /**

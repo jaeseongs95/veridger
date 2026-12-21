@@ -5,7 +5,7 @@ package org.veridger.cli.project;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -23,7 +23,7 @@ class AttributeArgumentsBoundaryTest {
     void parsesAndRejectsNullAndMalformedEntries() {
         assertThat(AttributeArguments.parse(null)).isEmpty();
 
-        assertThatThrownBy(() -> AttributeArguments.parse(Arrays.asList((String) null)))
+        assertThatThrownBy(() -> AttributeArguments.parse(Collections.singletonList(null)))
                 .isInstanceOf(UsageException.class)
                 .extracting(ex -> ((UsageException) ex).code())
                 .isEqualTo(ErrorCode.INVALID_OPTION_VALUE);

@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.history.Change;
@@ -41,8 +43,8 @@ class RecordDeliverableRowsTest {
 
     private static final String CODE_CHANGE = "code_change";
 
-    private static RecordDeliverableCommand command(String issueId, String ref, String checkRef, String checkResult,
-            String checkedAt, Boolean markDone) {
+    private static RecordDeliverableCommand command(String issueId, String ref, @Nullable String checkRef,
+            @Nullable String checkResult, @Nullable String checkedAt, @Nullable Boolean markDone) {
         return new RecordDeliverableCommand(Scenario.uuid(), "issue", issueId, CODE_CHANGE, ref, Scenario.REASON,
                 "repo/e2e", "Deliverable summary", checkRef, checkResult, checkedAt, markDone);
     }
@@ -69,10 +71,10 @@ class RecordDeliverableRowsTest {
         assertThat(second.targetState()).isEqualTo("RESOLVED");
         assertThat(second.ownerActorId()).isEqualTo(Scenario.REVIEWER);
         assertThat(s.issue(issue.id()).status()).isEqualTo(IssueStatus.RESOLVED);
-        HistoryEntry edit = s.historyRow(second.transitionHistoryId());
+        HistoryEntry edit = s.historyRow(Objects.requireNonNull(second.transitionHistoryId()));
         assertThat(edit.entity()).isEqualTo(HistoryEntity.ISSUE);
         assertThat(edit.op()).isEqualTo(HistoryOp.EDIT);
-        assertThat(s.changes(edit.id()).entries()).containsOnly(
+        assertThat(s.changes(Objects.requireNonNull(edit.id())).entries()).containsOnly(
                 java.util.Map.entry("owner_actor_id", new Change(Scenario.AUTHOR, Scenario.REVIEWER)));
     }
 
@@ -95,8 +97,8 @@ class RecordDeliverableRowsTest {
         HistoryEntry row = s.historyRow(amended.historyId());
         assertThat(row.entity()).isEqualTo(HistoryEntity.DELIVERABLE);
         assertThat(row.op()).isEqualTo(HistoryOp.EDIT);
-        assertThat(s.changes(row.id()).entries()).containsKey("check_result");
-        assertThat(s.issue(issue.id()).ownerActorId().value()).isEqualTo(Scenario.AUTHOR);
+        assertThat(s.changes(Objects.requireNonNull(row.id())).entries()).containsKey("check_result");
+        assertThat(Objects.requireNonNull(s.issue(issue.id()).ownerActorId()).value()).isEqualTo(Scenario.AUTHOR);
         assertThat(s.issue(issue.id()).status()).isEqualTo(IssueStatus.RESOLVED);
         assertThat(s.history(HistoryEntity.ISSUE, issue.id())).hasSize(issueHistory);
     }
@@ -132,12 +134,12 @@ class RecordDeliverableRowsTest {
 
         assertThat(result.targetState()).isEqualTo("OPEN");
         assertThat(s.issue(issue.id()).status()).isEqualTo(IssueStatus.OPEN);
-        assertThat(s.issue(issue.id()).ownerActorId().value()).isEqualTo(Scenario.AUTHOR);
+        assertThat(Objects.requireNonNull(s.issue(issue.id()).ownerActorId()).value()).isEqualTo(Scenario.AUTHOR);
         assertThat(result.version()).isEqualTo(2);
         assertThat(s.issue(issue.id()).version()).isEqualTo(2);
-        HistoryEntry edit = s.historyRow(result.transitionHistoryId());
+        HistoryEntry edit = s.historyRow(Objects.requireNonNull(result.transitionHistoryId()));
         assertThat(edit.op()).isEqualTo(HistoryOp.EDIT);
-        assertThat(s.changes(edit.id()).entries()).containsOnly(
+        assertThat(s.changes(Objects.requireNonNull(edit.id())).entries()).containsOnly(
                 java.util.Map.entry("owner_actor_id", new Change(null, Scenario.AUTHOR)));
     }
 

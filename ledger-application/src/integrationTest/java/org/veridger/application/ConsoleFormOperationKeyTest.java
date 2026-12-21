@@ -7,8 +7,10 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Supplier;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -81,7 +83,7 @@ class ConsoleFormOperationKeyTest {
     /** The console's side of {@link FailurePage}: it keeps the page the service registered. */
     private static final class Registered<T> implements FailurePage<T> {
 
-        private Supplier<T> page;
+        private @Nullable Supplier<T> page;
 
         @Override
         public void show(Supplier<T> page) {
@@ -90,11 +92,11 @@ class ConsoleFormOperationKeyTest {
 
         T read() {
             assertThat(page).as("the page of a refusal was registered before the write").isNotNull();
-            return page.get();
+            return Objects.requireNonNull(page).get();
         }
     }
 
-    private static void assertKeyRequired(String key, ThrowingCallable call) {
+    private static void assertKeyRequired(@Nullable String key, ThrowingCallable call) {
         ValidationException thrown = catchThrowableOfType(ValidationException.class, call);
         assertThat(thrown).as("the form without a key is refused").isNotNull();
         assertThat(thrown.issues().getFirst().path()).isEqualTo(OperationKey.WIRE_NAME);
@@ -103,7 +105,7 @@ class ConsoleFormOperationKeyTest {
     }
 
     /** The key the page of a refusal puts in the form: a key the write would take. */
-    private static void assertFreshKey(Object shown) {
+    private static void assertFreshKey(@Nullable Object shown) {
         assertThat(shown).isInstanceOf(String.class);
         assertThat(OperationKey.find((String) shown)).as("the page of the refusal issues a usable key").isPresent();
     }
@@ -213,7 +215,7 @@ class ConsoleFormOperationKeyTest {
                 .id();
     }
 
-    private static VerificationReadService.RetractionView retraction(Scenario s, String id) {
+    private static VerificationReadService.@Nullable RetractionView retraction(Scenario s, String id) {
         return s.bean(VerificationReadService.class).detail(id).retraction();
     }
 
@@ -276,7 +278,7 @@ class ConsoleFormOperationKeyTest {
     }
 
     private static long cases(Scenario s) {
-        return s.count("SELECT COUNT(*) FROM test_case WHERE project_id = ?", s.projectId());
+        return s.testCaseCountInProject();
     }
 
     private static NewCaseForm newCase(Scenario s, String key) {
@@ -312,7 +314,7 @@ class ConsoleFormOperationKeyTest {
         assertKeyRequired(key, () -> s.bean(TestScreens.class).createCase(TestOwners.OWNER, newCase(s, key), failure));
 
         assertThat(cases(s)).isZero();
-        NewCaseForm shown = (NewCaseForm) failure.read().attributes().get("caseForm");
+        NewCaseForm shown = (NewCaseForm) Objects.requireNonNull(failure.read().attributes().get("caseForm"));
         assertThat(shown.title()).isEqualTo("Console key case");
         assertFreshKey(shown.operationKey());
     }
@@ -347,7 +349,8 @@ class ConsoleFormOperationKeyTest {
         assertThat(after.version()).isEqualTo(stored.version());
         assertThat(after.title()).isEqualTo("Console key case");
         assertThat(failure.read().attributes()).containsEntry("editFormFailed", true);
-        assertFreshKey(((EditCaseForm) failure.read().attributes().get("editForm")).operationKey());
+        assertFreshKey(((EditCaseForm) Objects.requireNonNull(failure.read().attributes().get("editForm")))
+                .operationKey());
     }
 
     @Test
@@ -440,7 +443,7 @@ class ConsoleFormOperationKeyTest {
 
         var entries = s.history(HistoryEntity.TEST_CASE, stored.id());
         assertThat(entries).hasSize(rows + 1);
-        assertThat(entries.getLast().operationKey().value()).isEqualTo(key);
+        assertThat(Objects.requireNonNull(entries.getLast().operationKey()).value()).isEqualTo(key);
     }
 
     @ParameterizedTest(name = "key [{0}]")
@@ -489,7 +492,7 @@ class ConsoleFormOperationKeyTest {
 
         var entries = s.history(HistoryEntity.TEST_CASE, stored.id());
         assertThat(entries).hasSize(rows + 1);
-        assertThat(entries.getLast().operationKey().value()).isEqualTo(key);
+        assertThat(Objects.requireNonNull(entries.getLast().operationKey()).value()).isEqualTo(key);
     }
 
     // ---- test case waivers ----
@@ -533,7 +536,8 @@ class ConsoleFormOperationKeyTest {
         assertThat(waiverState(s, waiver)).isEqualTo(TestWaiverState.REQUESTED);
         ListView<WaiverItemView> shown = failure.read();
         assertThat(shown.data()).containsEntry("failedWaiverId", waiver.waiverId());
-        assertFreshKey(((WaiverDecisionForm) shown.data().get("failedWaiverForm")).operationKey());
+        assertFreshKey(((WaiverDecisionForm) Objects.requireNonNull(shown.data().get("failedWaiverForm")))
+                .operationKey());
         assertThat(shown.page().items()).filteredOn(item -> waiver.waiverId().equals(item.id()))
                 .singleElement().satisfies(item -> assertFreshKey(item.operationKey()));
     }
@@ -560,7 +564,7 @@ class ConsoleFormOperationKeyTest {
     }
 
     private static long issues(Scenario s) {
-        return s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId());
+        return s.issueCountInProject();
     }
 
     @ParameterizedTest(name = "key [{0}]")

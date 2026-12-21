@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.ProjectService;
@@ -44,14 +45,15 @@ class WorkRuleLifecycleTest {
     private static final String PUBLISH_REASON = "publish work rules for integration test";
 
     private static DraftInput addDraft(String title, String body, String level, List<String> phases,
-            String adrRef, String sourceQuote, String overrides, Integer sortOrder) {
+            @Nullable String adrRef, @Nullable String overrides, @Nullable Integer sortOrder) {
         return new DraftInput(null, WorkRuleDraftAction.ADD, level, phases, "ALL", "PROCESS",
-                adrRef, sourceQuote, overrides, sortOrder, title, body);
+                adrRef, null, overrides, sortOrder, title, body);
     }
 
-    private static DraftInput changeDraft(String ruleId, String title, String body, String level, List<String> phases,
-            String adrRef, String sourceQuote, String overrides, Integer sortOrder) {
-        return new DraftInput(ruleId, WorkRuleDraftAction.CHANGE, level, phases, "ALL", "PROCESS",
+    private static DraftInput changeDraft(String ruleId, String title, String body, List<String> phases,
+            @Nullable String adrRef, @Nullable String sourceQuote, @Nullable String overrides,
+            @Nullable Integer sortOrder) {
+        return new DraftInput(ruleId, WorkRuleDraftAction.CHANGE, "MUST", phases, "ALL", "PROCESS",
                 adrRef, sourceQuote, overrides, sortOrder, title, body);
     }
 
@@ -97,7 +99,7 @@ class WorkRuleLifecycleTest {
         // Save ADD draft: not visible in ledger_rules before publish
         DraftItemView d1 = drafts.saveDraftAsOwner(s.code(),
                 addDraft("Test first", "Run full tests before completing.", "MUST",
-                        List.of("BEFORE_COMPLETE", "GENERAL"), null, null, null, 1),
+                        List.of("BEFORE_COMPLETE", "GENERAL"), null, null, 1),
                 TestOwners.OWNER);
         assertThat(d1.ruleId()).isEqualTo(s.code() + "-R-0001");
         RulesSnapshot beforePub = read.readRules(s.projectId(), null, null, true, null, "json", null, null);
@@ -122,7 +124,7 @@ class WorkRuleLifecycleTest {
 
         // Identical CHANGE draft -> NO_CHANGE
         drafts.saveDraftAsOwner(s.code(),
-                changeDraft(d1.ruleId(), "Test first", "Run full tests before completing.", "MUST",
+                changeDraft(d1.ruleId(), "Test first", "Run full tests before completing.",
                         List.of("BEFORE_COMPLETE", "GENERAL"), null, null, null, 1),
                 TestOwners.OWNER);
         assertThatThrownBy(() -> publish.publishAsOwner(s.code(), PUBLISH_REASON, null, TestOwners.OWNER))
@@ -131,7 +133,7 @@ class WorkRuleLifecycleTest {
 
         // source_quote-only change is NOT NO_CHANGE
         drafts.saveDraftAsOwner(s.code(),
-                changeDraft(d1.ruleId(), "Test first", "Run full tests before completing.", "MUST",
+                changeDraft(d1.ruleId(), "Test first", "Run full tests before completing.",
                         List.of("BEFORE_COMPLETE", "GENERAL"), null, "User quote 1", null, 1),
                 TestOwners.OWNER);
         PublishResult pub2 = publish.publishAsOwner(s.code(), PUBLISH_REASON, null, TestOwners.OWNER);
@@ -148,7 +150,7 @@ class WorkRuleLifecycleTest {
 
         // Revive retired rule with identical content -> new ver_no = 3 (not reusing ver 2!)
         drafts.saveDraftAsOwner(s.code(),
-                changeDraft(d1.ruleId(), "Test first", "Run full tests before completing.", "MUST",
+                changeDraft(d1.ruleId(), "Test first", "Run full tests before completing.",
                         List.of("BEFORE_COMPLETE", "GENERAL"), null, "User quote 1", null, 1),
                 TestOwners.OWNER);
         PublishResult pub4 = publish.publishAsOwner(s.code(), PUBLISH_REASON, null, TestOwners.OWNER);
@@ -185,7 +187,7 @@ class WorkRuleLifecycleTest {
 
         // First publish (even with 0 drafts -> empty set rev 1) advances linked project head to rev 1
         drafts.saveDraftAsOwner(demo, addDraft("Shared rule", "Shared body", "MUST", List.of("GENERAL"),
-                null, null, null, 10), TestOwners.OWNER);
+                null, null, 10), TestOwners.OWNER);
         PublishResult demoPub = publish.publishAsOwner(demo, PUBLISH_REASON, null, TestOwners.OWNER);
         assertThat(demoPub.setRevNo()).isEqualTo(1L);
         assertThat(read.readRules(betaId, null, null, false, null, "json", null, null).rulesRev()).isEqualTo(1L);
@@ -206,7 +208,7 @@ class WorkRuleLifecycleTest {
 
         // Publish extra set, link it, then reorder -> advances head +1 and flips composition order
         drafts.saveDraftAsOwner(extra, addDraft("Extra rule", "Extra body", "SHOULD", List.of("GENERAL"),
-                null, null, null, 10), TestOwners.OWNER);
+                null, null, 10), TestOwners.OWNER);
         publish.publishAsOwner(extra, PUBLISH_REASON, null, TestOwners.OWNER);
         sets.linkSharedSet(betaId, extra, 20, TestOwners.OWNER);
         assertThat(read.readRules(betaId, null, null, false, null, "json", null, null).composition())
@@ -272,16 +274,16 @@ class WorkRuleLifecycleTest {
 
         // PROJECT set accepts local ADR, rejects foreign ADR and missing ADR
         assertThatThrownBy(() -> drafts.saveDraftAsOwner(s.code(),
-                addDraft("Bad ADR", "Body", "MUST", List.of("GENERAL"), foreignAdr.id(), null, null, 1),
+                addDraft("Bad ADR", "Body", "MUST", List.of("GENERAL"), foreignAdr.id(), null, 1),
                 TestOwners.OWNER))
                 .isInstanceOf(ValidationException.class);
         assertThatThrownBy(() -> drafts.saveDraftAsOwner(s.code(),
-                addDraft("Missing ADR", "Body", "MUST", List.of("GENERAL"), s.code() + "-ADR-9999", null, null, 1),
+                addDraft("Missing ADR", "Body", "MUST", List.of("GENERAL"), s.code() + "-ADR-9999", null, 1),
                 TestOwners.OWNER))
                 .isInstanceOf(ValidationException.class);
 
         DraftItemView projR1 = drafts.saveDraftAsOwner(s.code(),
-                addDraft("Rule 1", "Body 1", "MUST", List.of("GENERAL"), localAdr.id(), null, null, 10),
+                addDraft("Rule 1", "Body 1", "MUST", List.of("GENERAL"), localAdr.id(), null, 10),
                 TestOwners.OWNER);
         PublishResult rev1 = publish.publishAsOwner(s.code(), PUBLISH_REASON, null, TestOwners.OWNER);
 
@@ -289,13 +291,13 @@ class WorkRuleLifecycleTest {
         String sh = "SHOV" + s.code();
         sets.addSharedSet(sh, "Override Shared", TestOwners.OWNER);
         DraftItemView shR1 = drafts.saveDraftAsOwner(sh,
-                addDraft("Shared 1", "Body", "MUST", List.of("GENERAL"), foreignAdr.id(), null, null, 10),
+                addDraft("Shared 1", "Body", "MUST", List.of("GENERAL"), foreignAdr.id(), null, 10),
                 TestOwners.OWNER);
         publish.publishAsOwner(sh, PUBLISH_REASON, null, TestOwners.OWNER);
 
         // Missing override target -> VALIDATION_FAILED at publish
         DraftItemView badMissing = drafts.saveDraftAsOwner(s.code(),
-                addDraft("Bad ov", "Body", "MUST", List.of("GENERAL"), null, null, sh + "-R-9999", 20),
+                addDraft("Bad ov", "Body", "MUST", List.of("GENERAL"), null, sh + "-R-9999", 20),
                 TestOwners.OWNER);
         assertThatThrownBy(() -> publish.publishAsOwner(s.code(), PUBLISH_REASON, null, TestOwners.OWNER))
                 .isInstanceOf(ValidationException.class);
@@ -303,7 +305,7 @@ class WorkRuleLifecycleTest {
 
         // Same-set override -> VALIDATION_FAILED
         DraftItemView badSame = drafts.saveDraftAsOwner(s.code(),
-                addDraft("Bad same", "Body", "MUST", List.of("GENERAL"), null, null, projR1.ruleId(), 20),
+                addDraft("Bad same", "Body", "MUST", List.of("GENERAL"), null, projR1.ruleId(), 20),
                 TestOwners.OWNER);
         assertThatThrownBy(() -> publish.publishAsOwner(s.code(), PUBLISH_REASON, null, TestOwners.OWNER))
                 .isInstanceOf(ValidationException.class);
@@ -311,13 +313,13 @@ class WorkRuleLifecycleTest {
 
         // Cross-set valid override: projR1 overrides shR1; then shR1 trying to override projR1 -> cycle!
         drafts.saveDraftAsOwner(s.code(),
-                changeDraft(projR1.ruleId(), "Rule 1", "Body 1", "MUST", List.of("GENERAL"),
+                changeDraft(projR1.ruleId(), "Rule 1", "Body 1", List.of("GENERAL"),
                         localAdr.id(), null, shR1.ruleId(), 10),
                 TestOwners.OWNER);
         publish.publishAsOwner(s.code(), PUBLISH_REASON, null, TestOwners.OWNER);
 
         drafts.saveDraftAsOwner(sh,
-                changeDraft(shR1.ruleId(), "Shared 1", "Body", "MUST", List.of("GENERAL"),
+                changeDraft(shR1.ruleId(), "Shared 1", "Body", List.of("GENERAL"),
                         foreignAdr.id(), null, projR1.ruleId(), 10),
                 TestOwners.OWNER);
         assertThatThrownBy(() -> publish.publishAsOwner(sh, PUBLISH_REASON, null, TestOwners.OWNER))
@@ -326,11 +328,11 @@ class WorkRuleLifecycleTest {
 
         // Add rule 2 and publish rev 3, plus stage an uncommitted ADD draft; then revert drafts to rev 1
         drafts.saveDraftAsOwner(s.code(),
-                addDraft("Rule 2", "Body 2", "SHOULD", List.of("GENERAL"), null, null, null, 20),
+                addDraft("Rule 2", "Body 2", "SHOULD", List.of("GENERAL"), null, null, 20),
                 TestOwners.OWNER);
         publish.publishAsOwner(s.code(), PUBLISH_REASON, null, TestOwners.OWNER);
         drafts.saveDraftAsOwner(s.code(),
-                addDraft("Unpublished pending", "Pending", "SHOULD", List.of("GENERAL"), null, null, null, 30),
+                addDraft("Unpublished pending", "Pending", "SHOULD", List.of("GENERAL"), null, null, 30),
                 TestOwners.OWNER);
 
         RevertResult reverted = drafts.revertDraftsToRevAsOwner(s.code(), 1L, TestOwners.OWNER);
@@ -343,7 +345,7 @@ class WorkRuleLifecycleTest {
         });
         // Add-only rev 5 -> revert back to rev 4 reproduces identical set hash because ver_no matches
         drafts.saveDraftAsOwner(s.code(),
-                addDraft("Rule 3", "Body 3", "SHOULD", List.of("GENERAL"), null, null, null, 30),
+                addDraft("Rule 3", "Body 3", "SHOULD", List.of("GENERAL"), null, null, 30),
                 TestOwners.OWNER);
         publish.publishAsOwner(s.code(), "add rule 3", null, TestOwners.OWNER);
         drafts.revertDraftsToRevAsOwner(s.code(), afterRevert.setRevNo(), TestOwners.OWNER);
@@ -384,7 +386,7 @@ class WorkRuleLifecycleTest {
         // 18 rules * ~3850 bytes > 65536 bytes
         for (int i = 0; i < 18; i++) {
             drafts.saveDraftAsOwner(bigByteSet,
-                    addDraft("Big rule " + i, body3800, "SHOULD", List.of("GENERAL"), null, null, null, i),
+                    addDraft("Big rule " + i, body3800, "SHOULD", List.of("GENERAL"), null, null, i),
                     TestOwners.OWNER);
         }
         assertThatThrownBy(() -> publish.publishAsOwner(bigByteSet, PUBLISH_REASON, null, TestOwners.OWNER))
@@ -395,7 +397,7 @@ class WorkRuleLifecycleTest {
         sets.addSharedSet(manySet, "Too Many Rules", TestOwners.OWNER);
         for (int i = 0; i < 201; i++) {
             drafts.saveDraftAsOwner(manySet,
-                    addDraft("R" + i, "B" + i, "SHOULD", List.of("GENERAL"), null, null, null, i),
+                    addDraft("R" + i, "B" + i, "SHOULD", List.of("GENERAL"), null, null, i),
                     TestOwners.OWNER);
         }
         assertThatThrownBy(() -> publish.publishAsOwner(manySet, PUBLISH_REASON, null, TestOwners.OWNER))

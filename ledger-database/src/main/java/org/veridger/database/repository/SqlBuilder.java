@@ -10,6 +10,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.driver.DatabaseProductName;
 import org.veridger.database.driver.RegisteredDriver;
 import org.veridger.domain.error.InfrastructureCode;
@@ -132,22 +133,8 @@ public class SqlBuilder {
 
     /** Tables locked by migration pre-checks before moving rows. */
     enum LockTable {
-        MILESTONE("milestone", "LOCK TABLE milestone IN EXCLUSIVE MODE"),
-        MILESTONE_ARCHIVE("milestone_archive", "LOCK TABLE milestone_archive IN EXCLUSIVE MODE"),
-        MILESTONE_CRITERION("milestone_criterion", "LOCK TABLE milestone_criterion IN EXCLUSIVE MODE"),
-        MILESTONE_ITEM("milestone_item", "LOCK TABLE milestone_item IN EXCLUSIVE MODE"),
-        PROJECT("project", "LOCK TABLE project IN EXCLUSIVE MODE"),
-        PROJECT_VERSION("project_version", "LOCK TABLE project_version IN EXCLUSIVE MODE"),
-        PROJECT_VERSION_ITEM("project_version_item", "LOCK TABLE project_version_item IN EXCLUSIVE MODE"),
         TEST_CASE("test_case", "LOCK TABLE test_case IN EXCLUSIVE MODE"),
-        TEST_CASE_ALIAS("test_case_alias", "LOCK TABLE test_case_alias IN EXCLUSIVE MODE"),
-        TEST_CASE_STATE("test_case_state", "LOCK TABLE test_case_state IN EXCLUSIVE MODE"),
-        TEST_CASE_WAIVER("test_case_waiver", "LOCK TABLE test_case_waiver IN EXCLUSIVE MODE"),
-        TEST_PLAN_HEAD("test_plan_head", "LOCK TABLE test_plan_head IN EXCLUSIVE MODE"),
-        TEST_PLAN_MEMBER("test_plan_member", "LOCK TABLE test_plan_member IN EXCLUSIVE MODE"),
-        TEST_PLAN_REV("test_plan_rev", "LOCK TABLE test_plan_rev IN EXCLUSIVE MODE"),
-        TEST_RUN("test_run", "LOCK TABLE test_run IN EXCLUSIVE MODE"),
-        TEST_SCOPE_MEMBER("test_scope_member", "LOCK TABLE test_scope_member IN EXCLUSIVE MODE");
+        TEST_CASE_ALIAS("test_case_alias", "LOCK TABLE test_case_alias IN EXCLUSIVE MODE");
 
         private final String tableName;
         private final String lockSql;
@@ -291,7 +278,7 @@ public class SqlBuilder {
             throw new IllegalArgumentException(what + " names a column twice: " + names);
         }
         for (String name : names) {
-            if (name == null || !IDENTIFIER.matcher(name).matches()) {
+            if (!IDENTIFIER.matcher(name).matches()) {
                 throw new IllegalArgumentException(what + " holds a name that is not a lowercase identifier: " + name);
             }
         }
@@ -301,7 +288,7 @@ public class SqlBuilder {
 
     /** Appends the row limit to an otherwise complete query; it must end with an ORDER BY, so the rows it keeps are always the same. */
     public String applyLimit(String statement, String parameter) {
-        if (statement == null || !ORDER_BY_CLAUSE.matcher(statement).find()) {
+        if (!ORDER_BY_CLAUSE.matcher(statement).find()) {
             throw new IllegalArgumentException("applyLimit requires an ORDER BY clause, so the rows it keeps are always the same");
         }
         return statement + " " + generateLimit(parameter);
@@ -315,7 +302,7 @@ public class SqlBuilder {
     public static void requirePostgreSqlUrl(String jdbcUrl) {
         if (DatabaseDriver.fromJdbcUrl(jdbcUrl) != DatabaseDriver.POSTGRESQL) {
             throw new InfrastructureException(InfrastructureCode.DATABASE_PRODUCT_UNSUPPORTED,
-                    List.of(String.valueOf(RegisteredDriver.sanitize(jdbcUrl))));
+                    List.of(RegisteredDriver.sanitize(jdbcUrl)));
         }
     }
 
@@ -324,7 +311,7 @@ public class SqlBuilder {
      *
      * @throws InfrastructureException DATABASE_PRODUCT_UNSUPPORTED
      */
-    public static void requirePostgreSqlProduct(String productName) {
+    public static void requirePostgreSqlProduct(@Nullable String productName) {
         if (DatabaseDriver.fromProductName(productName) != DatabaseDriver.POSTGRESQL) {
             throw new InfrastructureException(InfrastructureCode.DATABASE_PRODUCT_UNSUPPORTED,
                     List.of(String.valueOf(productName)));
@@ -339,7 +326,7 @@ public class SqlBuilder {
      *         DATABASE_PRODUCT_MISMATCH (the configured product and the name the connection reports) when the connection is of
      *         another product
      */
-    public static void requireSame(String jdbcUrl, String productName) {
+    public static void requireSame(String jdbcUrl, @Nullable String productName) {
         requirePostgreSqlUrl(jdbcUrl);
         if (DatabaseDriver.fromProductName(productName) != DatabaseDriver.POSTGRESQL) {
             throw new InfrastructureException(InfrastructureCode.DATABASE_PRODUCT_MISMATCH,

@@ -5,6 +5,7 @@ package org.veridger.domain.error;
 import java.io.Serial;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 
 /** Failure of category {@link ErrorCategory#TRANSITION}: state rules, evidence, fixes, merges, no-ops. */
 public final class TransitionException extends LedgerException {
@@ -16,7 +17,7 @@ public final class TransitionException extends LedgerException {
         this(code, args, Map.of());
     }
 
-    public TransitionException(TransitionCode code, List<String> args, Throwable cause) {
+    public TransitionException(TransitionCode code, List<String> args, @Nullable Throwable cause) {
         this(code, args, Map.of(), cause);
     }
 
@@ -25,7 +26,7 @@ public final class TransitionException extends LedgerException {
     }
 
     public TransitionException(TransitionCode code, List<String> args, Map<String, List<String>> details,
-            Throwable cause) {
+            @Nullable Throwable cause) {
         super(code, args, details, cause);
     }
 

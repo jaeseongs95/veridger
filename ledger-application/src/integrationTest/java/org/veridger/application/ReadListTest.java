@@ -9,9 +9,11 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -96,7 +98,7 @@ class ReadListTest {
         });
     }
 
-    private static Page<?> call(Scenario s, Tool tool, Number maxRows, String cursor, boolean narrowed) {
+    private static Page<?> call(Scenario s, Tool tool, @Nullable Number maxRows, @Nullable String cursor, boolean narrowed) {
         String project = s.projectId();
         return switch (tool) {
             case ISSUES -> s.bean(ListService.class).issues(new IssuesQuery(project, narrowed ? "OPEN" : null, null,
@@ -121,17 +123,15 @@ class ReadListTest {
     private static int total(Scenario s, Tool tool) {
         return (int) switch (tool) {
             case ISSUES, SPECS, TASKS, CRITERIA, ATTENTION -> ROWS;
-            case HISTORY -> s.count("SELECT COUNT(*) FROM history WHERE entity_id IN (SELECT id FROM issue "
-                    + "WHERE project_id = ?)", s.projectId()) + s.count("SELECT COUNT(*) FROM history WHERE "
-                    + "entity_id IN (SELECT id FROM spec WHERE project_id = ?)", s.projectId()) + s.count(
-                    "SELECT COUNT(*) FROM history WHERE entity_id IN (SELECT id FROM task WHERE project_id = ?)",
-                    s.projectId()) + s.count("SELECT COUNT(*) FROM history WHERE entity_id IN (SELECT id FROM "
-                    + "milestone_criterion WHERE project_id = ?)", s.projectId())
+            case HISTORY -> s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE entity_id IN (SELECT id FROM issue "
+                    + "WHERE project_id = ?)").param(s.projectId()).query(Long.class).single() + s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE "
+                    + "entity_id IN (SELECT id FROM spec WHERE project_id = ?)").param(s.projectId()).query(Long.class).single() + s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE entity_id IN (SELECT id FROM task WHERE project_id = ?)").param(s.projectId()).query(Long.class).single() + s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE entity_id IN (SELECT id FROM "
+                    + "milestone_criterion WHERE project_id = ?)").param(s.projectId()).query(Long.class).single()
                     // the rows of the milestones themselves (their creation)
-                    + s.count("SELECT COUNT(*) FROM history WHERE entity = 'MILESTONE' AND project_id = ?", s.projectId());
+                    + s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE entity = 'MILESTONE' AND project_id = ?").param(s.projectId()).query(Long.class).single();
             case SEARCH -> 3L * ROWS;
-            case PROJECTS -> s.count("SELECT COUNT(*) FROM project");
-            case CODES -> s.count("SELECT COUNT(*) FROM common_code WHERE code_group = 'RELATION_KIND'");
+            case PROJECTS -> s.projectCount();
+            case CODES -> s.ctx().jdbc().sql("SELECT COUNT(*) FROM common_code WHERE code_group = 'RELATION_KIND'").query(Long.class).single();
         };
     }
 
@@ -265,8 +265,8 @@ class ReadListTest {
         String foreign = call(s, tool == Tool.ISSUES ? Tool.TASKS : Tool.ISSUES, 10, null, false).nextCursor();
         String bad = switch (damage) {
             case GARBAGE -> "%%%garbage%%%";
-            case CUT -> valid.substring(0, valid.length() / 2);
-            case FOREIGN -> foreign;
+            case CUT -> Objects.requireNonNull(valid).substring(0, valid.length() / 2);
+            case FOREIGN -> Objects.requireNonNull(foreign);
         };
         ValidationException e = (ValidationException) Expect.failure(() -> call(s, tool, 10, bad, false),
                 ValidationCode.VALIDATION_FAILED);
@@ -278,7 +278,7 @@ class ReadListTest {
     @DisplayName("MCR-009: a cursor made for other filters is refused")
     void mcr009_changedFilters(Tool tool, LedgerAppContext ctx) {
         Scenario s = fixture(ctx);
-        String cursor = call(s, tool, 10, null, false).nextCursor();
+        String cursor = Objects.requireNonNull(call(s, tool, 10, null, false).nextCursor());
         ValidationException e = (ValidationException) Expect.failure(() -> call(s, tool, 10, cursor, true),
                 ValidationCode.VALIDATION_FAILED);
         assertThat(e.issues().getFirst().path()).isEqualTo("cursor");

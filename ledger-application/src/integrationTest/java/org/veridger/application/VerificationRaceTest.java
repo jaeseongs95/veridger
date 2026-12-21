@@ -69,7 +69,7 @@ class VerificationRaceTest {
 
         assertThat(outcome).isEmpty();
         assertThat(VerificationRuleTest.state(s, kind, id)).isEqualTo(VerificationRuleTest.done(kind));
-        assertThat(s.count("SELECT COUNT(*) FROM verification_target WHERE issue_id = ? OR task_id = ?", id, id))
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM verification_target WHERE issue_id = ? OR task_id = ?").param(id).param(id).query(Long.class).single())
                 .isEqualTo(2);
     }
 

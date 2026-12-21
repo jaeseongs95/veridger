@@ -44,12 +44,12 @@ class SeedBundleTest {
     Path directory;
 
     private Path sources(String defaults) throws IOException {
-        return sources(directory.resolve("sources"), CATEGORIES, defaults);
+        return sources(directory.resolve("sources"), defaults);
     }
 
-    private static Path sources(Path folder, String categories, String defaults) throws IOException {
+    private static Path sources(Path folder, String defaults) throws IOException {
         Files.createDirectories(folder);
-        Files.writeString(folder.resolve(SeedSources.CATEGORIES), categories, StandardCharsets.UTF_8);
+        Files.writeString(folder.resolve(SeedSources.CATEGORIES), CATEGORIES, StandardCharsets.UTF_8);
         Files.writeString(folder.resolve(SeedSources.DEFAULTS_FILE), defaults, StandardCharsets.UTF_8);
         return folder;
     }
@@ -57,7 +57,7 @@ class SeedBundleTest {
     /** A class path root that holds the two files below {@link SeedBundle#RESOURCE_DIRECTORY}. */
     private Path classPathRoot() throws IOException {
         Path root = directory.resolve("classes");
-        sources(root.resolve(SeedBundle.RESOURCE_DIRECTORY), CATEGORIES, DEFAULTS);
+        sources(root.resolve(SeedBundle.RESOURCE_DIRECTORY), DEFAULTS);
         return root;
     }
 

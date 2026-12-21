@@ -74,14 +74,22 @@ class WorkRuleGatesTest {
     }
 
     private static DraftItemView addAndPublishRule(Scenario s, String level, List<String> phases, String title,
-            String body, String overrides) {
+            String body) {
         DraftItemView draft = s.bean(WorkRuleDraftService.class).saveDraftAsOwner(s.code(),
                 new DraftInput(null, WorkRuleDraftAction.ADD, level, phases, "ALL", "PROCESS",
-                        null, null, overrides, 10, title, body),
+                        null, null, null, 10, title, body),
                 TestOwners.OWNER);
         s.bean(WorkRulePublishService.class).publishAsOwner(s.code(), "publish rule for gate test", null,
                 TestOwners.OWNER);
         return draft;
+    }
+
+    private static void ackBoth(Scenario s, WorkRuleReadService read, WorkRuleWriteService ruleWrites) {
+        var snap = read.readRules(s.projectId(), null, null, false, null, "json", null, null);
+        ruleWrites.ack(Scenario.AUTHOR, new RulesAckCommand(Scenario.uuid(), s.projectId(),
+                snap.rulesRev(), snap.rulesSha256()));
+        ruleWrites.ack(Scenario.REVIEWER, new RulesAckCommand(Scenario.uuid(), s.projectId(),
+                snap.rulesRev(), snap.rulesSha256()));
     }
 
     @Test
@@ -100,7 +108,7 @@ class WorkRuleGatesTest {
         assertThat(notices.forWrite(prePub, List.of())).isEmpty();
 
         // Publish rule 1 -> rev 1
-        addAndPublishRule(s, "MUST", List.of("GENERAL"), "Always log", "Log all decisions", null);
+        addAndPublishRule(s, "MUST", List.of("GENERAL"), "Always log", "Log all decisions");
         var snap = read.readRules(s.projectId(), null, null, false, null, "json", null, null);
         assertThat(snap.rulesRev()).isEqualTo(1L);
 
@@ -177,14 +185,10 @@ class WorkRuleGatesTest {
 
         // Publish 1 MUST+BEFORE_COMPLETE rule and 1 SHOULD+BEFORE_COMPLETE rule
         DraftItemView mustRule = addAndPublishRule(s, "MUST", List.of("BEFORE_COMPLETE"),
-                "Check tests", "Verify full suite", null);
+                "Check tests", "Verify full suite");
         addAndPublishRule(s, "SHOULD", List.of("BEFORE_COMPLETE"),
-                "Advisory check", "Advisory only", null);
-        var snap = read.readRules(s.projectId(), null, null, false, null, "json", null, null);
-        ruleWrites.ack(Scenario.AUTHOR, new RulesAckCommand(Scenario.uuid(), s.projectId(),
-                snap.rulesRev(), snap.rulesSha256()));
-        ruleWrites.ack(Scenario.REVIEWER, new RulesAckCommand(Scenario.uuid(), s.projectId(),
-                snap.rulesRev(), snap.rulesSha256()));
+                "Advisory check", "Advisory only");
+        ackBoth(s, read, ruleWrites);
 
         // Create a task and move to ACTIVE
         SaveResult task = saves.save(Scenario.AUTHOR,
@@ -233,11 +237,7 @@ class WorkRuleGatesTest {
         PublishResult rev3 = s.bean(WorkRulePublishService.class).publishAsOwner(s.code(), "bump must rule", null,
                 TestOwners.OWNER);
         assertThat(rev3.setRevNo()).isEqualTo(3L);
-        var snap3 = read.readRules(s.projectId(), null, null, false, null, "json", null, null);
-        ruleWrites.ack(Scenario.AUTHOR, new RulesAckCommand(Scenario.uuid(), s.projectId(),
-                snap3.rulesRev(), snap3.rulesSha256()));
-        ruleWrites.ack(Scenario.REVIEWER, new RulesAckCommand(Scenario.uuid(), s.projectId(),
-                snap3.rulesRev(), snap3.rulesSha256()));
+        ackBoth(s, read, ruleWrites);
 
         // Grant REVIEWER task scope too so it can run same-batch VER + transition in one batch
         s.bean(GrantService.class).grant(new GrantCommand(Scenario.REVIEWER, s.projectId(), List.of("task"), null,

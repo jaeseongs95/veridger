@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Objects;
 import java.util.PropertyResourceBundle;
 import java.util.ResourceBundle;
 import org.junit.jupiter.api.DisplayName;
@@ -18,7 +19,7 @@ class OAuthAgentGuidanceTest {
 
     private static ResourceBundle bundle(String name) throws IOException {
         try (InputStream stream = OAuthAgentGuidanceTest.class.getResourceAsStream("/messages/" + name)) {
-            return new PropertyResourceBundle(stream);
+            return new PropertyResourceBundle(Objects.requireNonNull(stream));
         }
     }
 
@@ -36,7 +37,8 @@ class OAuthAgentGuidanceTest {
 
         YamlPropertiesFactoryBean yaml = new YamlPropertiesFactoryBean();
         yaml.setResources(new ClassPathResource("application.yml"));
-        String instructions = yaml.getObject().getProperty("spring.ai.mcp.server.instructions");
+        String instructions = Objects.requireNonNull(yaml.getObject())
+                .getProperty("spring.ai.mcp.server.instructions");
         assertThat(instructions).contains("_hostAttestation (auto-filled by a client hook of the server's major version; never set manually; OAuth clients "
                 + "omit it, their calls act as the oauth: author of the access token within its grants)");
     }

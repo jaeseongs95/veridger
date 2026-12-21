@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -100,7 +101,7 @@ class TestsUploadCommandTest {
     }
 
     /** The answer of {@code ledger_test_results} with {@code upload}, saved whole as an agent would save it. */
-    private Path staging(Staged staged, String ticket) throws Exception {
+    private Path staging(Staged staged, @Nullable String ticket) throws Exception {
         Map<String, Object> upload = new java.util.LinkedHashMap<>();
         upload.put("ingest_id", staged.id);
         upload.put("size", staged.declared.length);

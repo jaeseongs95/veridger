@@ -5,6 +5,8 @@ package org.veridger.application;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.DetailScreens;
@@ -31,7 +33,7 @@ import org.veridger.domain.value.AuthorId;
 @LedgerServiceTest
 class ConsoleMilestoneHistoryTest {
 
-    private static final FailurePage<PageModel> NO_PAGE = page -> {
+    private static final FailurePage<PageModel> NO_PAGE = _ -> {
     };
 
     @Test
@@ -39,11 +41,11 @@ class ConsoleMilestoneHistoryTest {
     void workspaceLinkAndUnlinkAreRecorded(Scenario s) {
         s.grant(Scenario.AUTHOR, s.projectId(), "milestone_create", "milestone_update");
         s.bean(MilestoneService.class).add(s.projectId(), "M-W", null);
-        String milestoneId = milestoneId(s, "M-W");
+        String milestoneId = workspaceMilestoneId(s);
         String task = s.newTask("console-task").id();
         String reference = s.newTask("reference-task").id();
-        batch(s, "M-W", List.of(reference), null);
-        batch(s, "M-W", null, List.of(reference));
+        batchWorkspace(s, List.of(reference), null);
+        batchWorkspace(s, null, List.of(reference));
         MilestoneScreens screens = s.bean(MilestoneScreens.class);
 
         // remove=false links, remove=true unlinks; the second of each changes nothing
@@ -74,7 +76,7 @@ class ConsoleMilestoneHistoryTest {
 
         List<HistoryEntry> rows = linkRows(s, HistoryEntity.ISSUE, issue);
         assertThat(rows).extracting(HistoryEntry::op).containsExactly(HistoryOp.LINK, HistoryOp.UNLINK);
-        assertThat(rows).extracting(row -> s.changes(row.id()).entries().get("milestone"))
+        assertThat(rows).extracting(row -> s.changes(Objects.requireNonNull(row.id())).entries().get("milestone"))
                 .extracting(change -> change.before() + "->" + change.after()).containsExactly("null->M-P", "M-P->null");
         assertRecordedByTheOwner(rows, s.projectId());
     }
@@ -90,9 +92,9 @@ class ConsoleMilestoneHistoryTest {
         assertThat(rows).extracting(HistoryEntry::operationKey).doesNotHaveDuplicates();
     }
 
-    private static void batch(Scenario s, String milestone, List<String> link, List<String> unlink) {
+    private static void batchWorkspace(Scenario s, @Nullable List<String> link, @Nullable List<String> unlink) {
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.Milestone(s.projectId(),
-                milestone, Scenario.REASON, false, null,
+                "M-W", Scenario.REASON, false, null,
                 link == null ? null : new BatchOpInput.MilestoneItems(null, null, link),
                 unlink == null ? null : new BatchOpInput.MilestoneItems(null, null, unlink))));
     }
@@ -102,8 +104,8 @@ class ConsoleMilestoneHistoryTest {
                 .toList();
     }
 
-    private static String milestoneId(Scenario s, String name) {
-        return s.bean(MilestoneService.class).list(s.projectId(), true).stream().filter(m -> name.equals(m.name()))
+    private static String workspaceMilestoneId(Scenario s) {
+        return s.bean(MilestoneService.class).list(s.projectId(), true).stream().filter(m -> "M-W".equals(m.name()))
                 .findFirst().orElseThrow().id();
     }
 }

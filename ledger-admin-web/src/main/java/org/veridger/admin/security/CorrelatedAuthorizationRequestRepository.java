@@ -220,7 +220,7 @@ public class CorrelatedAuthorizationRequestRepository implements AuthorizationRe
         } catch (IllegalArgumentException notBase64) {
             return null;
         }
-        if (!constantTimeEquals(ENCODER.encodeToString(bytes), value) || bytes.length < HEADER_BYTES + TAG_BITS / Byte.SIZE
+        if (constantTimeDiffers(ENCODER.encodeToString(bytes), value) || bytes.length < HEADER_BYTES + TAG_BITS / Byte.SIZE
                 || bytes[0] != VERSION) {
             return null;
         }
@@ -235,15 +235,15 @@ public class CorrelatedAuthorizationRequestRepository implements AuthorizationRe
             return null;
         }
         // the tag held, so the JSON is one this repository wrote: complete() guards a key that wrote another layout
-        if (!sealed.complete() || !constantTimeEquals(state, sealed.state())
+        if (!sealed.complete() || constantTimeDiffers(state, sealed.state())
                 || !Instant.ofEpochMilli(sealed.expiresAt()).isAfter(clock.instant())) {
             return null;
         }
         return sealed.request();
     }
 
-    private static boolean constantTimeEquals(String expected, @Nullable String actual) {
-        return actual != null && MessageDigest.isEqual(
+    private static boolean constantTimeDiffers(String expected, @Nullable String actual) {
+        return actual == null || !MessageDigest.isEqual(
                 expected.getBytes(StandardCharsets.UTF_8), actual.getBytes(StandardCharsets.UTF_8));
     }
 

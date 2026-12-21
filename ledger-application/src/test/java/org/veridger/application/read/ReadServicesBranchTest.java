@@ -15,11 +15,13 @@ import static org.mockito.Mockito.when;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.read.AttentionService.BoundedCount;
@@ -148,7 +150,7 @@ class ReadServicesBranchTest {
         verify(criterionRepo).milestoneRollups(ProjectId.of("p1"), Boolean.TRUE, null);
     }
 
-    private static ValidationReason refusalOf(Runnable call) {
+    private static @Nullable ValidationReason refusalOf(Runnable call) {
         try {
             call.run();
             return null;
@@ -379,7 +381,7 @@ class ReadServicesBranchTest {
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS));
 
         // Null keyword element -> MUST_NOT_BE_BLANK
-        assertThatThrownBy(() -> service.search(new SearchQuery("p1", null, Arrays.asList((String) null), null, null,
+        assertThatThrownBy(() -> service.search(new SearchQuery("p1", null, Collections.singletonList(null), null, null,
                 null, null, null, null)))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_NOT_BE_BLANK));
@@ -390,7 +392,7 @@ class ReadServicesBranchTest {
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.UNKNOWN_VALUE));
         assertThatThrownBy(() -> service.search(new SearchQuery("p1", List.of(), List.of("kw"), null,
-                Arrays.asList((String) null), null, null, null, null)))
+                Collections.singletonList(null), null, null, null, null)))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.UNKNOWN_VALUE));
         assertThatThrownBy(() -> service.search(new SearchQuery("p1", null, List.of("kw"), null,

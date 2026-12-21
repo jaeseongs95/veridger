@@ -49,9 +49,9 @@ class JvmZoneTest {
     private record Ran(int exit, String output) {
     }
 
-    private static Ran runInHostZone(String zone, Class<?> main) throws IOException, InterruptedException {
+    private static Ran runInHostZone(Class<?> main) throws IOException, InterruptedException {
         Path java = Path.of(ProcessHandle.current().info().command().orElseThrow());
-        Process process = new ProcessBuilder(List.of(java.toString(), "-Duser.timezone=" + zone, "-cp",
+        Process process = new ProcessBuilder(List.of(java.toString(), "-Duser.timezone=Asia/Seoul", "-cp",
                 System.getProperty("java.class.path"), main.getName())).redirectErrorStream(true).start();
         String output;
         try (BufferedReader reader = process.inputReader(StandardCharsets.UTF_8)) {
@@ -64,7 +64,7 @@ class JvmZoneTest {
     @Test
     @DisplayName("a program whose host zone is Asia/Seoul runs in UTC after the entry point has pinned the zone: the database layer's JVM zone check passes")
     void theEntryPointPinsUtcWhateverTheHostZoneIs() throws Exception {
-        Ran ran = runInHostZone("Asia/Seoul", EntryPoint.class);
+        Ran ran = runInHostZone(EntryPoint.class);
 
         assertThat(ran.exit()).as(ran.output()).isZero();
         assertThat(ran.output()).contains("UTC");
@@ -73,7 +73,7 @@ class JvmZoneTest {
     @Test
     @DisplayName("the check itself is kept: a JVM whose zone is not UTC and that did not pin it is still refused (JVM_ZONE_NOT_UTC)")
     void theCheckStillRefusesAnUnpinnedZone() throws Exception {
-        Ran ran = runInHostZone("Asia/Seoul", EntryPointWithoutPin.class);
+        Ran ran = runInHostZone(EntryPointWithoutPin.class);
 
         assertThat(ran.exit()).isNotZero();
         assertThat(ran.output()).contains("JVM_ZONE_NOT_UTC");

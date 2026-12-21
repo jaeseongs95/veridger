@@ -115,9 +115,8 @@ class CiAuthAndGateIntegrationTest {
                 new CiTokenService.IssueCommand(s.projectId(), ms1, "nightly runner", 30), TestOwners.OWNER);
         assertThat(issued.rawToken()).startsWith(CiToken.PREFIX);
         assertThat(issued.token().tokenPrefix()).startsWith(CiToken.PREFIX).hasSize(12);
-        assertThat(s.count("SELECT COUNT(*) FROM test_ci_token WHERE token_hash = ? OR token_prefix = ?",
-                issued.rawToken(), issued.rawToken())).isZero();
-        assertThat(s.count("SELECT COUNT(*) FROM owner_audit WHERE operation = 'CI_TOKEN_ISSUE'")).isGreaterThanOrEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_ci_token WHERE token_hash = ? OR token_prefix = ?").param(issued.rawToken()).param(issued.rawToken()).query(Long.class).single()).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'CI_TOKEN_ISSUE'").query(Long.class).single()).isGreaterThanOrEqualTo(1);
 
         // Authenticate and verify last_used_at updates
         CiAuthService ciAuth = s.bean(CiAuthService.class);
@@ -226,7 +225,7 @@ class CiAuthAndGateIntegrationTest {
         KeyPair ecPair = ecGen.generateKeyPair();
 
         AtomicBoolean txActiveDuringKeyResolution = new AtomicBoolean(true);
-        OidcKeySource stubKeys = (iss, kid, allowPriv) -> {
+        OidcKeySource stubKeys = (_, _, _) -> {
             txActiveDuringKeyResolution.set(TransactionSynchronizationManager.isActualTransactionActive());
             return List.of(
                     new OidcKeySource.VerificationKey("rsa-1", "RS256", rsaPair.getPublic()),
@@ -360,7 +359,7 @@ class CiAuthAndGateIntegrationTest {
         ecGen.initialize(new ECGenParameterSpec("secp256r1"));
         KeyPair ecPair = ecGen.generateKeyPair();
 
-        OidcKeySource stubKeys = (iss, kid, allowPriv) -> List.of(
+        OidcKeySource stubKeys = (_, _, _) -> List.of(
                 new OidcKeySource.VerificationKey("ec-r1", "ES256", ecPair.getPublic()));
         Clock clock = s.bean(Clock.class);
         LedgerJson json = s.bean(LedgerJson.class);
@@ -375,7 +374,7 @@ class CiAuthAndGateIntegrationTest {
 
         var first = exchange.exchange(s.projectId(), canonicalJwt, null);
         assertThat(first.accessToken()).startsWith("vdc_");
-        assertThat(s.count("SELECT COUNT(*) FROM test_ci_exchange WHERE trust_id = ?", policy.id())).isEqualTo(1L);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_ci_exchange WHERE trust_id = ?").param(policy.id()).query(Long.class).single()).isEqualTo(1L);
 
         // Exact replay is refused
         Expect.fails(() -> exchange.exchange(s.projectId(), canonicalJwt, null), TrustCode.CI_OIDC_REJECTED);
@@ -391,7 +390,7 @@ class CiAuthAndGateIntegrationTest {
         String trailingBitJwt = canonicalJwt.substring(0, canonicalJwt.length() - 1) + mutatedChar;
         Expect.fails(() -> exchange.exchange(s.projectId(), trailingBitJwt, null), TrustCode.CI_OIDC_REJECTED);
 
-        assertThat(s.count("SELECT COUNT(*) FROM test_ci_exchange WHERE trust_id = ?", policy.id())).isEqualTo(1L);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_ci_exchange WHERE trust_id = ?").param(policy.id()).query(Long.class).single()).isEqualTo(1L);
     }
 
     @Test
@@ -428,8 +427,8 @@ class CiAuthAndGateIntegrationTest {
                                 "Verify disabled link is excluded from gate tally", null, null, null, null,
                                 "junit", "Ci.java", null, true)),
                 List.of(), "rev-edit", Scenario.REASON));
-        assertThat(s.count("SELECT COUNT(*) FROM test_case_milestone WHERE project_id = ? AND milestone_id = ? "
-                + "AND disabled_flag = 1", s.projectId(), msId)).isEqualTo(1L);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_case_milestone WHERE project_id = ? AND milestone_id = ? "
+                + "AND disabled_flag = 1").param(s.projectId()).param(msId).query(Long.class).single()).isEqualTo(1L);
         assertThat(s.bean(TestStandings.class).of(s.projectId(), msId)).hasSize(1);
 
         CiTokenService.IssuedToken issued = ciTokens.issue(

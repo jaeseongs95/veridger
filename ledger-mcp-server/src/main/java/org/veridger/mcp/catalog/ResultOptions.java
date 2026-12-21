@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import tools.jackson.core.type.TypeReference;
@@ -21,7 +22,7 @@ record ResultOptions(Fields fields, boolean structuredOnly) {
     private static final Pattern FIELD_PATH = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*){0,3}");
     private static final TypeReference<Map<String, Object>> DATA_OBJECT = new TypeReference<>() {};
 
-    static ResultOptions parse(Map<String, Object> arguments, SchemaDocument output) {
+    static ResultOptions parse(@Nullable Map<String, Object> arguments, SchemaDocument output) {
         if (arguments == null) {
             return new ResultOptions(new Fields(), false);
         }
@@ -74,7 +75,7 @@ record ResultOptions(Fields fields, boolean structuredOnly) {
                 return output;
             }
             Map<String, Object> source = mapper.convertValue(output, DATA_OBJECT);
-            Map<String, Object> selected = takeProperties(source);
+            Map<String, @Nullable Object> selected = takeProperties(source);
             if (children.containsKey("items")) {
                 keep(source, selected, "truncated", "next_cursor");
             }
@@ -89,7 +90,7 @@ record ResultOptions(Fields fields, boolean structuredOnly) {
             return selected;
         }
 
-        private static void keep(Map<String, Object> source, Map<String, Object> target, String... keys) {
+        private static void keep(Map<String, Object> source, Map<String, @Nullable Object> target, String... keys) {
             for (String key : keys) {
                 if (source.containsKey(key)) {
                     target.putIfAbsent(key, source.get(key));
@@ -97,7 +98,7 @@ record ResultOptions(Fields fields, boolean structuredOnly) {
             }
         }
 
-        private Object take(Object source) {
+        private @Nullable Object take(@Nullable Object source) {
             if (entire || source == null) {
                 return source;
             }
@@ -107,8 +108,8 @@ record ResultOptions(Fields fields, boolean structuredOnly) {
             return source instanceof Map<?, ?> properties ? takeProperties(properties) : Map.of();
         }
 
-        private Map<String, Object> takeProperties(Map<?, ?> properties) {
-            Map<String, Object> selected = new LinkedHashMap<>();
+        private Map<String, @Nullable Object> takeProperties(Map<?, ?> properties) {
+            Map<String, @Nullable Object> selected = new LinkedHashMap<>();
             for (Map.Entry<String, Fields> field : children.entrySet()) {
                 String key = field.getKey();
                 if (properties.containsKey(key)) {

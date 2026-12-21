@@ -24,7 +24,7 @@ import org.springframework.stereotype.Component;
 /**
  * The access of an installation on a file system with ACLs (Windows), written with the ACL view of {@link AclAccess} (the
  * {@code AclFileAttributeView} of {@code ledger-files}, the one place that takes it) and no {@code icacls}:
- * https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/file/attribute/AclFileAttributeView.html .
+ * <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/file/attribute/AclFileAttributeView.html">AclFileAttributeView</a>.
  * The rights are the ones the installer gave with {@code icacls}: the home is closed to every account but SYSTEM and
  * Administrators; the one service account (LocalService) reads and runs the jars, changes the settings and writes its logs and
  * the attachments. The secrets are the installing user's (a folder made by {@code prepare-host} has the ACL of

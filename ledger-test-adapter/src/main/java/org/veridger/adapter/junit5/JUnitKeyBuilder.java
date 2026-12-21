@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.junit.platform.commons.PreconditionViolationException;
 import org.junit.platform.engine.TestSource;
 import org.junit.platform.engine.TestTag;
@@ -41,11 +42,11 @@ final class JUnitKeyBuilder {
             "org.junit.jupiter.api.Disabled",
             "org.junit.Ignore");
 
-    private final Path projectRoot;
+    private final @Nullable Path projectRoot;
     private final List<String> sourceRoots;
     private final TestKindMap kinds;
 
-    JUnitKeyBuilder(Path projectRoot, List<String> sourceRoots, TestKindMap kinds) {
+    JUnitKeyBuilder(@Nullable Path projectRoot, @Nullable List<String> sourceRoots, TestKindMap kinds) {
         this.kinds = kinds;
         this.projectRoot = projectRoot == null ? null : projectRoot.toAbsolutePath().normalize();
         this.sourceRoots = sourceRoots == null || sourceRoots.isEmpty()
@@ -54,7 +55,8 @@ final class JUnitKeyBuilder {
     }
 
     /** Builds a normalized v2 {@link ManifestFormat.CaseEntry} from {@code identifier} and {@code plan}. */
-    ManifestFormat.CaseEntry buildCaseEntry(TestIdentifier identifier, TestPlan plan, String framework, boolean disabled) {
+    ManifestFormat.CaseEntry buildCaseEntry(TestIdentifier identifier, @Nullable TestPlan plan, String framework,
+            boolean disabled) {
         String testRef = keyOf(identifier);
         VeridgerCase methodAnn = methodAnnotation(identifier);
         String path = pathOf(identifier);
@@ -115,7 +117,7 @@ final class JUnitKeyBuilder {
         return identifier.getUniqueId();
     }
 
-    private static String customMethodTestRef(MethodSource ms) {
+    private static @Nullable String customMethodTestRef(MethodSource ms) {
         Method method = resolveJavaMethod(ms);
         if (method == null) {
             return null;
@@ -142,7 +144,7 @@ final class JUnitKeyBuilder {
         return resolveTitle(identifier, methodAnnotation(identifier));
     }
 
-    private static String resolveTitle(TestIdentifier identifier, VeridgerCase methodAnn) {
+    private static String resolveTitle(TestIdentifier identifier, @Nullable VeridgerCase methodAnn) {
         if (methodAnn != null && !methodAnn.title().isBlank()) {
             return methodAnn.title().strip();
         }
@@ -157,7 +159,7 @@ final class JUnitKeyBuilder {
         return identifier.getDisplayName();
     }
 
-    private static String methodDisplayNameAnnotation(MethodSource ms) {
+    private static @Nullable String methodDisplayNameAnnotation(MethodSource ms) {
         Method method = resolveJavaMethod(ms);
         if (method == null) {
             return null;
@@ -183,14 +185,14 @@ final class JUnitKeyBuilder {
     }
 
     /** The kind declared on the method or on an enclosing class ({@code @VeridgerCase(kind)}), or null. */
-    private static String declaredKind(TestIdentifier identifier, VeridgerCase methodAnn) {
+    private static @Nullable String declaredKind(TestIdentifier identifier, @Nullable VeridgerCase methodAnn) {
         if (methodAnn != null && !methodAnn.kind().isBlank()) {
             return methodAnn.kind();
         }
         return inheritedClassKind(identifier.getSource().orElse(null));
     }
 
-    private static String resolvePriority(TestIdentifier identifier, VeridgerCase methodAnn) {
+    private static @Nullable String resolvePriority(TestIdentifier identifier, @Nullable VeridgerCase methodAnn) {
         if (methodAnn != null && !methodAnn.priority().isBlank()) {
             return ManifestFormat.normalizePriority(methodAnn.priority());
         }
@@ -198,7 +200,7 @@ final class JUnitKeyBuilder {
         return ManifestFormat.normalizePriority(inherited);
     }
 
-    private static VeridgerCase methodAnnotation(TestIdentifier identifier) {
+    private static @Nullable VeridgerCase methodAnnotation(TestIdentifier identifier) {
         Optional<TestSource> maybeSource = identifier.getSource();
         if (maybeSource.isPresent() && maybeSource.get() instanceof MethodSource) {
             Method method = resolveJavaMethod((MethodSource) maybeSource.get());
@@ -209,7 +211,7 @@ final class JUnitKeyBuilder {
         return null;
     }
 
-    private static String inheritedClassKind(TestSource source) {
+    private static @Nullable String inheritedClassKind(@Nullable TestSource source) {
         Class<?> current = resolveSourceClass(source);
         while (current != null) {
             VeridgerCase ann = current.getAnnotation(VeridgerCase.class);
@@ -221,7 +223,7 @@ final class JUnitKeyBuilder {
         return null;
     }
 
-    private static String inheritedClassPriority(TestSource source) {
+    private static @Nullable String inheritedClassPriority(@Nullable TestSource source) {
         Class<?> current = resolveSourceClass(source);
         while (current != null) {
             VeridgerCase ann = current.getAnnotation(VeridgerCase.class);
@@ -233,7 +235,7 @@ final class JUnitKeyBuilder {
         return null;
     }
 
-    private static Class<?> resolveSourceClass(TestSource source) {
+    private static @Nullable Class<?> resolveSourceClass(@Nullable TestSource source) {
         if (source instanceof MethodSource) {
             return resolveJavaClass((MethodSource) source);
         }
@@ -243,12 +245,12 @@ final class JUnitKeyBuilder {
         return null;
     }
 
-    private static String nonBlankOr(String preferred, String fallback) {
+    private static String nonBlankOr(@Nullable String preferred, String fallback) {
         String trimmed = nonBlankOrNull(preferred);
         return trimmed != null ? trimmed : fallback;
     }
 
-    private static String nonBlankOrNull(String raw) {
+    private static @Nullable String nonBlankOrNull(@Nullable String raw) {
         if (raw == null) {
             return null;
         }
@@ -257,17 +259,21 @@ final class JUnitKeyBuilder {
     }
 
     /** Extracts a normalized relative source path when available. */
-    String pathOf(TestIdentifier identifier) {
-        return identifier.getSource().map(source -> switch (source) {
+    @Nullable String pathOf(TestIdentifier identifier) {
+        TestSource source = identifier.getSource().orElse(null);
+        if (source == null) {
+            return null;
+        }
+        return switch (source) {
             case FileSource file -> ManifestFormat.sanitizePath(relativize(file.getFile().toPath()));
             case MethodSource method -> resolveClassPath(method.getClassName());
             case ClassSource type -> resolveClassPath(type.getClassName());
             default -> null;
-        }).orElse(null);
+        };
     }
 
     /** Collects normalized tags from the identifier and its ancestors in {@code plan}. */
-    List<String> tagsOf(TestIdentifier identifier, TestPlan plan) {
+    List<String> tagsOf(TestIdentifier identifier, @Nullable TestPlan plan) {
         List<String> collected = new ArrayList<>();
         for (TestTag tag : identifier.getTags()) {
             collected.add(tag.getName());
@@ -285,7 +291,7 @@ final class JUnitKeyBuilder {
         return ManifestFormat.normalizeTags(collected);
     }
 
-    private static void collectVeridgerCaseTags(TestSource source, List<String> out) {
+    private static void collectVeridgerCaseTags(@Nullable TestSource source, List<String> out) {
         if (source instanceof MethodSource ms) {
             Method method = resolveJavaMethod(ms);
             if (method != null) {
@@ -297,7 +303,7 @@ final class JUnitKeyBuilder {
         }
     }
 
-    private static void collectClassHierarchyVeridgerCaseTags(Class<?> type, List<String> out) {
+    private static void collectClassHierarchyVeridgerCaseTags(@Nullable Class<?> type, List<String> out) {
         Class<?> current = type;
         while (current != null) {
             addVeridgerCaseTags(current.getAnnotation(VeridgerCase.class), out);
@@ -305,7 +311,7 @@ final class JUnitKeyBuilder {
         }
     }
 
-    private static void addVeridgerCaseTags(VeridgerCase annotation, List<String> out) {
+    private static void addVeridgerCaseTags(@Nullable VeridgerCase annotation, List<String> out) {
         if (annotation == null) {
             return;
         }
@@ -313,7 +319,7 @@ final class JUnitKeyBuilder {
     }
 
     /** Returns true when the test method or any enclosing class carries {@code @Disabled} or {@code @Ignore}. */
-    boolean isDisabledInSource(TestIdentifier identifier, TestPlan plan) {
+    boolean isDisabledInSource(TestIdentifier identifier, @Nullable TestPlan plan) {
         if (hasDisabledAnnotationOnSource(identifier.getSource().orElse(null))) {
             return true;
         }
@@ -344,7 +350,7 @@ final class JUnitKeyBuilder {
         return false;
     }
 
-    private boolean hasDisabledAnnotationOnSource(TestSource source) {
+    private boolean hasDisabledAnnotationOnSource(@Nullable TestSource source) {
         if (source instanceof MethodSource ms) {
             Method method = resolveJavaMethod(ms);
             if (method != null && hasDisabledAnnotation(method.getAnnotations())) {
@@ -358,7 +364,7 @@ final class JUnitKeyBuilder {
         return false;
     }
 
-    private static boolean hasDisabledAnnotationOnClassHierarchy(Class<?> type) {
+    private static boolean hasDisabledAnnotationOnClassHierarchy(@Nullable Class<?> type) {
         Class<?> current = type;
         while (current != null) {
             if (hasDisabledAnnotation(current.getAnnotations())) {
@@ -382,7 +388,7 @@ final class JUnitKeyBuilder {
      * The method of {@code source}, or null when its class or method cannot be found. A {@link LinkageError} (a class that
      * is found but cannot be linked) is not a missing method: it propagates.
      */
-    private static Method resolveJavaMethod(MethodSource source) {
+    private static @Nullable Method resolveJavaMethod(MethodSource source) {
         try {
             return source.getJavaMethod();
         } catch (PreconditionViolationException unavailable) {
@@ -390,7 +396,7 @@ final class JUnitKeyBuilder {
         }
     }
 
-    private static Class<?> resolveJavaClass(MethodSource source) {
+    private static @Nullable Class<?> resolveJavaClass(MethodSource source) {
         try {
             return source.getJavaClass();
         } catch (PreconditionViolationException unavailable) {
@@ -398,7 +404,7 @@ final class JUnitKeyBuilder {
         }
     }
 
-    private static Class<?> resolveJavaClass(ClassSource source) {
+    private static @Nullable Class<?> resolveJavaClass(ClassSource source) {
         try {
             return source.getJavaClass();
         } catch (PreconditionViolationException unavailable) {
@@ -406,7 +412,7 @@ final class JUnitKeyBuilder {
         }
     }
 
-    private String resolveClassPath(String className) {
+    private @Nullable String resolveClassPath(String className) {
         int nested = className.indexOf('$');
         String topLevel = nested >= 0 ? className.substring(0, nested) : className;
         String basePath = topLevel.replace('.', '/');
@@ -432,7 +438,7 @@ final class JUnitKeyBuilder {
         return normalized.getFileName().toString();
     }
 
-    static String simpleParameterList(String parameterTypes) {
+    static String simpleParameterList(@Nullable String parameterTypes) {
         if (parameterTypes == null || parameterTypes.isBlank()) {
             return "";
         }
@@ -509,7 +515,7 @@ final class JUnitKeyBuilder {
         return String.join("/", parts);
     }
 
-    static List<String> parseSourceRoots(String raw) {
+    static List<String> parseSourceRoots(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             return DEFAULT_SOURCE_ROOTS;
         }

@@ -22,8 +22,8 @@ import java.nio.file.attribute.UserPrincipal;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
@@ -49,22 +49,23 @@ class FileProtectionTest {
             asked.incrementAndGet();
             return new FileProtection.Acl(OWNER);
         };
-        InMemoryFileSystem acl = new InMemoryFileSystem(InMemoryFileSystem.POSIX).withStoreViews(InMemoryFileSystem.ACL);
-        Path aclFolder = acl.path("/acl");
-        acl.add(aclFolder, true);
+        try (InMemoryFileSystem acl = new InMemoryFileSystem(InMemoryFileSystem.POSIX).withStoreViews(InMemoryFileSystem.ACL);
+                InMemoryFileSystem posix = new InMemoryFileSystem(InMemoryFileSystem.ACL).withStoreViews(InMemoryFileSystem.POSIX);
+                InMemoryFileSystem neither = new InMemoryFileSystem(InMemoryFileSystem.ACL).withStoreViews(FileSystemWithViews.NEITHER)) {
+            Path aclFolder = acl.path("/acl");
+            acl.add(aclFolder, true);
 
-        assertThat(FileProtection.select(folderOn(InMemoryFileSystem.POSIX), choice)).containsInstanceOf(FileProtection.Posix.class);
-        assertThat(asked).hasValue(0);
-        assertThat(FileProtection.select(aclFolder, choice)).contains(new FileProtection.Acl(OWNER));
-        assertThat(FileProtection.select(aclFolder.resolve("not-yet"), choice)).contains(new FileProtection.Acl(OWNER));
-        assertThat(asked).hasValue(2);
-        assertThat(FileProtection.select(folderOn(FileSystemWithViews.NEITHER), choice)).isEmpty();
-        assertThat(asked).hasValue(2);
+            assertThat(FileProtection.select(folderIn(posix), choice)).containsInstanceOf(FileProtection.Posix.class);
+            assertThat(asked).hasValue(0);
+            assertThat(FileProtection.select(aclFolder, choice)).contains(new FileProtection.Acl(OWNER));
+            assertThat(FileProtection.select(aclFolder.resolve("not-yet"), choice)).contains(new FileProtection.Acl(OWNER));
+            assertThat(asked).hasValue(2);
+            assertThat(FileProtection.select(folderIn(neither), choice)).isEmpty();
+            assertThat(asked).hasValue(2);
+        }
     }
 
-    /** A folder on a volume with {@code views}, of a file system that has ACLs. */
-    private static Path folderOn(Set<String> views) {
-        InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL).withStoreViews(views);
+    private static Path folderIn(InMemoryFileSystem files) {
         Path folder = files.path("/folder");
         files.add(folder, true);
         return folder;
@@ -102,18 +103,19 @@ class FileProtectionTest {
     @DisplayName("the POSIX protection reports the mode when any group or other bit is set, and nothing when only the owner has bits; "
             + "settling a POSIX path is inspecting it")
     void posixExposure() throws IOException {
-        InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.POSIX);
-        FileProtection posix = new FileProtection.Posix();
-        Path closed = files.path("/closed");
-        files.add(closed, false).permissions = PosixFilePermissions.fromString("rwx------");
+        try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.POSIX)) {
+            FileProtection posix = new FileProtection.Posix();
+            Path closed = files.path("/closed");
+            files.add(closed, false).permissions = PosixFilePermissions.fromString("rwx------");
 
-        assertThat(posix.openExposure(closed)).isEmpty();
-        for (String mode : new String[] {"rw-r-----", "rw--w----", "rw---x---", "rw----r--", "rw-----w-", "rwx-----x"}) {
-            Path open = files.path("/" + mode);
-            files.add(open, false).permissions = PosixFilePermissions.fromString(mode);
-            assertThat(posix.openExposure(open)).as(mode).contains(new Exposure.PosixMode(mode));
-            assertThat(posix.settle(open, true)).contains(new Exposure.PosixMode(mode));
-            assertThat(files.node(open).permissionChanges).isZero();
+            assertThat(posix.openExposure(closed)).isEmpty();
+            for (String mode : new String[] {"rw-r-----", "rw--w----", "rw---x---", "rw----r--", "rw-----w-", "rwx-----x"}) {
+                Path open = files.path("/" + mode);
+                files.add(open, false).permissions = PosixFilePermissions.fromString(mode);
+                assertThat(posix.openExposure(open)).as(mode).contains(new Exposure.PosixMode(mode));
+                assertThat(posix.settle(open, true)).contains(new Exposure.PosixMode(mode));
+                assertThat(Objects.requireNonNull(files.node(open)).permissionChanges).isZero();
+            }
         }
     }
 
@@ -185,7 +187,7 @@ class FileProtectionTest {
                 .as("on a folder the same entry is the read the reader is given").isEmpty();
         Path inherited = path(files, "/inherited", acl.entries(true).toArray(AclEntry[]::new));
         assertThat(acl.settle(inherited, false)).as("settling a file puts the read of a file in its place").isEmpty();
-        assertThat(files.node(inherited).acl).isEqualTo(acl.entries(false));
+        assertThat(Objects.requireNonNull(files.node(inherited)).acl).isEqualTo(acl.entries(false));
     }
 
     @Test
@@ -211,11 +213,11 @@ class FileProtectionTest {
         InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL);
         FileProtection.Acl acl = new FileProtection.Acl(OWNER);
         Path folder = path(files, "/folder", fullControl(OWNER), fullControl(OTHER));
-        Node folderNode = files.node(folder);
+        Node folderNode = Objects.requireNonNull(files.node(folder));
         folderNode.directory = true;
         folderNode.owner = OTHER;
         Path file = path(files, "/file", acl.entries(false).toArray(AclEntry[]::new));
-        Node fileNode = files.node(file);
+        Node fileNode = Objects.requireNonNull(files.node(file));
         fileNode.owner = OTHER;
         Path exposedFile = path(files, "/exposed", fullControl(OTHER));
 
@@ -230,10 +232,11 @@ class FileProtectionTest {
         assertThat(acl.settle(file, true)).isEmpty();
         assertThat(fileNode.ownerChanges).isEqualTo(1);
         assertThat(acl.settle(exposedFile, true)).isEmpty();
-        assertThat(files.node(exposedFile).acl).isEqualTo(acl.entries(false));
-        assertThat(new InMemoryFileSystem(InMemoryFileSystem.ACL).withPersistentExposure("stranger"))
-                .satisfies(leaky -> assertThat(acl.settle(path(leaky, "/x", fullControl(OWNER)), true))
-                        .as("what stays exposed after the settlement is reported").contains(new Exposure.AclPrincipal("stranger")));
+        assertThat(Objects.requireNonNull(files.node(exposedFile)).acl).isEqualTo(acl.entries(false));
+        try (InMemoryFileSystem leaky = new InMemoryFileSystem(InMemoryFileSystem.ACL).withPersistentExposure("stranger")) {
+            assertThat(acl.settle(path(leaky, "/x", fullControl(OWNER)), true))
+                    .as("what stays exposed after the settlement is reported").contains(new Exposure.AclPrincipal("stranger"));
+        }
     }
 
     @Test

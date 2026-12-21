@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.function.ToLongFunction;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The one place that cuts the values of an {@code IN} list into portable chunks (at most {@value #CHUNK_SIZE} per
@@ -28,7 +29,7 @@ public final class InLists {
     }
 
     /** The distinct values in the order they came in, cut into lists of at most {@value #CHUNK_SIZE}. */
-    static <T> List<List<T>> chunks(Collection<T> values) {
+    static <T> List<List<T>> chunks(@Nullable Collection<T> values) {
         return chunks(values, 1);
     }
 
@@ -37,7 +38,7 @@ public final class InLists {
      * {@code occurrences} times in one SQL statement stays within both {@value #CHUNK_SIZE} items per {@code IN} clause
      * and {@value #MAX_SQL_PARAMETERS} total bound parameters.
      */
-    static <T> List<List<T>> chunks(Collection<T> values, int occurrences) {
+    static <T> List<List<T>> chunks(@Nullable Collection<T> values, int occurrences) {
         if (occurrences < 1) {
             throw new IllegalArgumentException("occurrences must be at least 1: " + occurrences);
         }

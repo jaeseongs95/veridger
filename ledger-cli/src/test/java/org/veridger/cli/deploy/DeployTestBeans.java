@@ -3,6 +3,7 @@
 package org.veridger.cli.deploy;
 
 import jakarta.validation.Validation;
+import jakarta.validation.ValidatorFactory;
 import java.util.List;
 import java.util.Map;
 import org.veridger.cli.seed.InstallDefaults;
@@ -23,16 +24,12 @@ final class DeployTestBeans {
         HostFiles host = new HostFiles(files);
         HostAccounts accounts = new SystemHostAccounts();
         return new ServicePlatforms(List.of(new LinuxPlatform(accounts, host, files),
-                new WindowsPlatform(accounts, fileSystem -> () -> "tester", new WindowsAccess(), host, files)));
+                new WindowsPlatform(accounts, _ -> () -> "tester", new WindowsAccess(), host, files)));
     }
 
     /** The install defaults of the seed bundle that the build made (the class path of the tests has it). */
     static InstallDefaults defaults() {
         return new InstallDefaults(new PackagedSeed());
-    }
-
-    static DeployInputReader reader() {
-        return new DeployInputReader(Validation.buildDefaultValidatorFactory().getValidator(), platforms(), defaults());
     }
 
     static DeployRenderer renderer() {
@@ -41,7 +38,9 @@ final class DeployTestBeans {
 
     /** The validated parameters of the options (the refusals of the reader are thrown). */
     static DeployParameters parameters(Map<String, String> values) {
-        return reader().parameters(values);
+        try (ValidatorFactory factory = Validation.buildDefaultValidatorFactory()) {
+            return new DeployInputReader(factory.getValidator(), platforms(), defaults()).parameters(values);
+        }
     }
 
     static List<RenderedFile> render(Map<String, String> values) {

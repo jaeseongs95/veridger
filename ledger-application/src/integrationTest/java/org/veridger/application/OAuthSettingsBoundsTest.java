@@ -11,6 +11,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -56,8 +57,8 @@ class OAuthSettingsBoundsTest {
                 .sql("SELECT issued_at, expires_at FROM oauth_auth_code WHERE client_id = :client")
                 .param("client", clientId)
                 .query((rs, n) -> {
-                    Instant issued = UtcTime.read(rs, "issued_at");
-                    Instant expires = UtcTime.read(rs, "expires_at");
+                    Instant issued = Objects.requireNonNull(UtcTime.read(rs, "issued_at"));
+                    Instant expires = Objects.requireNonNull(UtcTime.read(rs, "expires_at"));
                     return Duration.between(issued, expires);
                 })
                 .list();

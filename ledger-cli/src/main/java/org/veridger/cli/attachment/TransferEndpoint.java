@@ -4,6 +4,7 @@ package org.veridger.cli.attachment;
 
 import java.net.URI;
 import java.util.Locale;
+import org.jspecify.annotations.Nullable;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 import org.veridger.cli.net.WebAddress;
@@ -37,7 +38,7 @@ class TransferEndpoint {
      * @throws UsageException {@code INVALID_OPTION_VALUE} for a {@code --url} that is not allowed,
      *                        {@code ATTACHMENTS_TRANSFER_URL_INVALID} for an address of the data object that is not
      */
-    URI resolve(String urlOption, String advertised) {
+    URI resolve(@Nullable String urlOption, @Nullable String advertised) {
         if (urlOption != null || advertised == null || advertised.isBlank()) {
             return resolve(urlOption);
         }
@@ -49,7 +50,7 @@ class TransferEndpoint {
     }
 
     /** The {@code scheme://authority} of the server for the {@code --url} value, or of the local server when it is null. */
-    URI resolve(String urlOption) {
+    URI resolve(@Nullable String urlOption) {
         URI uri;
         try {
             uri = URI.create((urlOption == null ? "http://127.0.0.1:" + defaults.mcpPort() : urlOption).strip());

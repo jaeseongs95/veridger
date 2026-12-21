@@ -16,8 +16,10 @@ import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -29,21 +31,21 @@ import org.junit.jupiter.params.provider.NullSource;
 class ArgumentsDigestTest {
 
     /** {@code levels} objects, each the only member "a" of the next one, around an empty object. */
-    static Map<String, Object> nested(int levels) {
-        Map<String, Object> value = object();
+    static Map<String, @Nullable Object> nested(int levels) {
+        Map<String, @Nullable Object> value = object();
         for (int i = 0; i < levels; i++) {
             value = object("a", value);
         }
         return value;
     }
 
-    private static Map<String, Object> call() {
+    private static Map<String, @Nullable Object> call() {
         return object("operationKey", "r1", "entity", "defect", "fields", object("title", "t", "project_id", "p"),
                 "ops", List.of(object("op", "save"), object("op", "link")));
     }
 
-    private static Map<String, Object> callWith(Consumer<Map<String, Object>> change) {
-        Map<String, Object> changed = call();
+    private static Map<String, @Nullable Object> callWith(Consumer<Map<String, @Nullable Object>> change) {
+        Map<String, @Nullable Object> changed = call();
         change.accept(changed);
         return changed;
     }
@@ -97,13 +99,13 @@ class ArgumentsDigestTest {
     void nullMembersAreLeftOut() {
         String without = ArgumentsDigest.of(object("operationKey", "k", "entity", "defect", "fields", object("title", "t"),
                 "ops", List.of(object("op", "save", "fields", object("title", "t")))));
-        Map<String, Object> with = object("operationKey", "k", "entity", "defect", "note", null,
+        Map<String, @Nullable Object> with = object("operationKey", "k", "entity", "defect", "note", null,
                 "fields", object("title", "t", "owner_actor_id", null, "deeper", object("x", null)),
                 "ops", List.of(object("op", "save", "reason", null, "fields", object("title", "t", "a", null))));
 
         // "deeper" holds only a null member, so it stays as an empty object
         assertThat(ArgumentsDigest.of(with)).isNotEqualTo(without);
-        ((Map<?, ?>) with.get("fields")).remove("deeper");
+        Objects.requireNonNull((Map<?, ?>) with.get("fields")).remove("deeper");
         assertThat(ArgumentsDigest.of(with)).isEqualTo(without);
         assertThat(ArgumentsDigest.of(object("a", null))).isEqualTo(EMPTY_ARGUMENTS);
         assertThat(ArgumentsDigest.of(object("fields", object("owner_actor_id", null)))).isEqualTo(ArgumentsDigest.of(object("fields", object())))
@@ -126,7 +128,7 @@ class ArgumentsDigestTest {
     @DisplayName("OPK-021 the depth limit holds with null members left out, in objects and in arrays (256 levels, not 257); only the "
             + "top-level _hostAttestation is ignored, null or not; below the top level the name is content")
     void depthLimitAndAttestationMemberStay() {
-        Map<String, Object> deepWithNull = nested(300);
+        Map<String, @Nullable Object> deepWithNull = nested(300);
         deepWithNull.put("n", null);
         List<Object> deepList = new ArrayList<>();
         List<Object> inner = deepList;

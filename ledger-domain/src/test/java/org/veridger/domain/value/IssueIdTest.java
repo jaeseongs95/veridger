@@ -21,7 +21,7 @@ class IssueIdTest {
         assertThat(IssueId.of("E2E-I-10000").number()).isEqualTo(10000);
         assertThat(IssueId.of("E2E-I-0001").projectCode()).isEqualTo(ProjectCode.of("E2E"));
         for (String bad : List.of("E2E-I-001", "e2e-I-0001", "E2E-I-", "E2E-T-0001", "")) {
-            Expect.invalid(() -> IssueId.of(bad));
+            Expect.assertInvalid(() -> IssueId.of(bad));
         }
         assertThat(IssueId.of(ProjectCode.of("E2E"), 1).value()).isEqualTo("E2E-I-0001");
         assertThat(IssueId.of(ProjectCode.of("E2E"), 9999).value()).isEqualTo("E2E-I-9999");
@@ -37,14 +37,14 @@ class IssueIdTest {
         assertThat(IssueId.of(eighteen).number()).isEqualTo(999_999_999_999_999_999L);
         assertThat(IssueId.parse(eighteen)).isPresent();
         assertThat(IssueId.FORMAT.matcher(eighteen).matches()).isTrue();
-        Expect.invalid(() -> IssueId.of(nineteen));
-        Expect.invalid(() -> IssueId.of("E2E-I-" + "9".repeat(40)));
+        Expect.assertInvalid(() -> IssueId.of(nineteen));
+        Expect.assertInvalid(() -> IssueId.of("E2E-I-" + "9".repeat(40)));
         assertThat(IssueId.parse(nineteen)).isEmpty();
         assertThat(IssueId.FORMAT.matcher(nineteen).matches()).isFalse();
         assertThat(IssueId.of(ProjectCode.of("E2E"), 999_999_999_999_999_999L).value()).isEqualTo(eighteen);
-        Expect.invalid(() -> IssueId.of(ProjectCode.of("E2E"), 1_000_000_000_000_000_000L));
-        Expect.invalid(() -> IssueId.of(ProjectCode.of("E2E"), Long.MAX_VALUE));
-        Expect.invalid(() -> TaskId.issue(ProjectCode.of("E2E"), Long.MAX_VALUE));
-        Expect.invalid(() -> SpecId.issue(ProjectCode.of("E2E"), Long.MAX_VALUE));
+        Expect.assertInvalid(() -> IssueId.of(ProjectCode.of("E2E"), 1_000_000_000_000_000_000L));
+        Expect.assertInvalid(() -> IssueId.of(ProjectCode.of("E2E"), Long.MAX_VALUE));
+        Expect.assertInvalid(() -> TaskId.issue(ProjectCode.of("E2E"), Long.MAX_VALUE));
+        Expect.assertInvalid(() -> SpecId.issue(ProjectCode.of("E2E"), Long.MAX_VALUE));
     }
 }

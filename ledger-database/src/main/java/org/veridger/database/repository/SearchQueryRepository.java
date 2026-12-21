@@ -7,8 +7,10 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.database.time.UtcTime;
@@ -32,11 +34,12 @@ public class SearchQueryRepository {
      * state names. When {@code allowedProjects} is non-null, results are restricted to projects in that set (empty returns no
      * hits).
      */
-    public record Filter(ProjectId project, Set<Kind> kinds, List<String> keywords, KeywordMatch match,
-            Set<String> excludeStatuses, Instant createdFrom, Instant createdTo, Set<ProjectId> allowedProjects) {
+    public record Filter(@Nullable ProjectId project, Set<Kind> kinds, List<String> keywords, KeywordMatch match,
+            Set<String> excludeStatuses, @Nullable Instant createdFrom, @Nullable Instant createdTo,
+            @Nullable Set<ProjectId> allowedProjects) {
 
-        public Filter(ProjectId project, Set<Kind> kinds, List<String> keywords, KeywordMatch match,
-                Set<String> excludeStatuses, Instant createdFrom, Instant createdTo) {
+        public Filter(@Nullable ProjectId project, Set<Kind> kinds, List<String> keywords, KeywordMatch match,
+                Set<String> excludeStatuses, @Nullable Instant createdFrom, @Nullable Instant createdTo) {
             this(project, kinds, keywords, match, excludeStatuses, createdFrom, createdTo, null);
         }
 
@@ -53,14 +56,15 @@ public class SearchQueryRepository {
     }
 
     /** One found row. {@code createdAt} is null for a criterion. */
-    public record Hit(Kind kind, String id, String projectId, String title, String state, Instant createdAt) {
+    public record Hit(Kind kind, String id, String projectId, String title, String state, @Nullable Instant createdAt) {
     }
 
     /** Position after the last row of a page. */
     public record Position(Instant createdAt, Kind kind, String id) {
     }
 
-    private static final Comparator<Hit> TIMED_ORDER = Comparator.comparing(Hit::createdAt, Comparator.reverseOrder())
+    private static final Comparator<Hit> TIMED_ORDER = Comparator
+            .comparing((Hit hit) -> Objects.<Instant>requireNonNull(hit.createdAt()), Comparator.reverseOrder())
             .thenComparing(Hit::id, Comparator.reverseOrder())
             .thenComparing(hit -> hit.kind().name(), Comparator.reverseOrder());
 
@@ -74,11 +78,12 @@ public class SearchQueryRepository {
         this.sqlBuilder = sqlBuilder;
     }
 
-    public KeysetPage<Hit> page(Filter filter, MaxRows maxRows, Position after) {
+    public KeysetPage<Hit> page(Filter filter, MaxRows maxRows, @Nullable Position after) {
         return page(filter, maxRows, after, null);
     }
 
-    public KeysetPage<Hit> page(Filter filter, MaxRows maxRows, Position after, String milestoneId) {
+    public KeysetPage<Hit> page(Filter filter, MaxRows maxRows, @Nullable Position after,
+            @Nullable String milestoneId) {
         if (milestoneId != null && filter.project() == null) {
             throw new IllegalArgumentException("milestone filter requires a project");
         }
@@ -105,7 +110,7 @@ public class SearchQueryRepository {
         return KeysetPage.of(fetched, maxRows.value());
     }
 
-    private List<Hit> fetchTimed(Filter filter, int limit, Position after, String milestoneId) {
+    private List<Hit> fetchTimed(Filter filter, int limit, @Nullable Position after, @Nullable String milestoneId) {
         List<String> selects = new ArrayList<>();
         boolean hasAfter = after != null;
         if (filter.kinds().contains(Kind.ISSUE)) {
@@ -129,15 +134,15 @@ public class SearchQueryRepository {
                 + ") hits ORDER BY created_at DESC, id DESC, kind DESC";
         String limitedSql = sqlBuilder.applyLimit(sql, ":row_count");
         if (ProjectScope.spansAllowed(filter.project(), filter.allowedProjects())) {
-            return InLists.firstRows(ProjectScope.chunks(filter.allowedProjects(), ProjectId::value,
+            return InLists.firstRows(ProjectScope.chunks(Objects.requireNonNull(filter.allowedProjects()), ProjectId::value,
                     Math.max(1, selects.size())),
                     chunk -> runTimed(limitedSql, filter, limit, after, milestoneId, chunk), TIMED_ORDER, limit);
         }
         return runTimed(limitedSql, filter, limit, after, milestoneId, null);
     }
 
-    private List<Hit> runTimed(String limitedSql, Filter filter, int limit, Position after, String milestoneId,
-            List<String> allowedChunk) {
+    private List<Hit> runTimed(String limitedSql, Filter filter, int limit, @Nullable Position after,
+            @Nullable String milestoneId, @Nullable List<String> allowedChunk) {
         JdbcClient.StatementSpec spec = bindCommon(
                 jdbc.sql(limitedSql).param("row_count", limit), filter, milestoneId, allowedChunk);
         if (filter.createdFrom() != null) {
@@ -150,34 +155,35 @@ public class SearchQueryRepository {
             spec = spec.param("after", UtcTime.toDb(after.createdAt())).param("afterId", after.id())
                     .param("afterKind", after.kind().name());
         }
-        return spec.query((rs, n) -> mapHit(rs)).list();
+        return spec.query((rs, _) -> mapHit(rs)).list();
     }
 
-    private List<Hit> fetchCriteria(Filter filter, int limit, Position criterionAfter, String milestoneId) {
+    private List<Hit> fetchCriteria(Filter filter, int limit, @Nullable Position criterionAfter,
+            @Nullable String milestoneId) {
         String sql = select(HistoryEntity.CRITERION, "criterion_text", "state", null, "milestone_criterion",
                 List.of("criterion_text", "code", "goal_label", CriterionQueryRepository.MILESTONE_NAME),
                 filter, criterionAfter != null, milestoneId) + " ORDER BY id DESC";
         String limitedSql = sqlBuilder.applyLimit(sql, ":row_count");
         if (ProjectScope.spansAllowed(filter.project(), filter.allowedProjects())) {
-            return InLists.firstRows(ProjectScope.chunks(filter.allowedProjects(), ProjectId::value, 1),
+            return InLists.firstRows(ProjectScope.chunks(Objects.requireNonNull(filter.allowedProjects()), ProjectId::value, 1),
                     chunk -> runCriteria(limitedSql, filter, limit, criterionAfter, milestoneId, chunk), CRITERION_ORDER,
                     limit);
         }
         return runCriteria(limitedSql, filter, limit, criterionAfter, milestoneId, null);
     }
 
-    private List<Hit> runCriteria(String limitedSql, Filter filter, int limit, Position criterionAfter,
-            String milestoneId, List<String> allowedChunk) {
+    private List<Hit> runCriteria(String limitedSql, Filter filter, int limit, @Nullable Position criterionAfter,
+            @Nullable String milestoneId, @Nullable List<String> allowedChunk) {
         JdbcClient.StatementSpec spec = bindCommon(
                 jdbc.sql(limitedSql).param("row_count", limit), filter, milestoneId, allowedChunk);
         if (criterionAfter != null) {
             spec = spec.param("afterId", criterionAfter.id()).param("afterKind", criterionAfter.kind().name());
         }
-        return spec.query((rs, n) -> mapCriterionHit(rs)).list();
+        return spec.query((rs, _) -> mapCriterionHit(rs)).list();
     }
 
     private static JdbcClient.StatementSpec bindCommon(JdbcClient.StatementSpec spec, Filter filter,
-            String milestoneId, List<String> allowedChunk) {
+            @Nullable String milestoneId, @Nullable List<String> allowedChunk) {
         spec = StateParameters.bind(spec);
         if (filter.project() != null) {
             spec = spec.param("project", filter.project().value());
@@ -207,8 +213,8 @@ public class SearchQueryRepository {
                 rs.getString("state"), null);
     }
 
-    private static String select(HistoryEntity entity, String title, String state, String created, String table,
-            List<String> textColumns, Filter filter, boolean withAfter, String milestoneId) {
+    private static String select(HistoryEntity entity, String title, String state, @Nullable String created,
+            String table, List<String> textColumns, Filter filter, boolean withAfter, @Nullable String milestoneId) {
         String kind = switch (entity) {
             case ISSUE -> "'ISSUE'";
             case SPEC -> "'SPEC'";
@@ -235,7 +241,7 @@ public class SearchQueryRepository {
                 sql.append(" AND ").append(MilestoneRepository.CRITERION_NOT_ARCHIVED);
             }
         } else {
-            MilestoneRepository.appendItemFilter(sql, milestoneId, "id", entity);
+            MilestoneRepository.appendItemFilter(sql, milestoneId, entity);
         }
         if (!filter.keywords().isEmpty()) {
             List<String> terms = new ArrayList<>();
@@ -264,8 +270,9 @@ public class SearchQueryRepository {
             if (entity == HistoryEntity.CRITERION) {
                 sql.append(" AND (id < :afterId OR (id = :afterId AND ").append(kind).append(" < :afterKind))");
             } else {
-                sql.append(" AND ").append(created).append(" <= :after AND (").append(created)
-                        .append(" < :after OR (").append(created).append(" = :after AND (")
+                String createdCol = Objects.requireNonNull(created);
+                sql.append(" AND ").append(createdCol).append(" <= :after AND (").append(createdCol)
+                        .append(" < :after OR (").append(createdCol).append(" = :after AND (")
                         .append("id < :afterId OR (id = :afterId AND ").append(kind)
                         .append(" < :afterKind))))");
             }

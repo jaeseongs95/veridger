@@ -5,6 +5,8 @@ package org.veridger.cli;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -34,7 +36,7 @@ class CliErrorTranslatorTest {
         int asked;
 
         @Override
-        public Command getObject(Object... args) {
+        public Command getObject(@Nullable Object... args) {
             asked++;
             throw new IllegalStateException("the commands were asked for");
         }
@@ -99,7 +101,7 @@ class CliErrorTranslatorTest {
         };
         ObjectProvider<Command> provider = new ObjectProvider<>() {
             @Override
-            public Command getObject(Object... args) {
+            public Command getObject(@Nullable Object... args) {
                 return only;
             }
 
@@ -133,7 +135,7 @@ class CliErrorTranslatorTest {
                 .translate(new UsageException(ErrorCode.MISSING_COMMAND));
 
         assertThat(report.status()).isEqualTo(ExitStatus.USAGE);
-        assertThat(report.action().lines().toList()).hasSize(2);
+        assertThat(Objects.requireNonNull(report.action()).lines().toList()).hasSize(2);
         assertThat(report.action()).startsWith("Usage: java -jar ledger-cli.jar").contains("secret-set");
     }
 }

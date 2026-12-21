@@ -6,8 +6,10 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
@@ -28,27 +30,30 @@ public class UploadStagingRepository {
             + "declared_size, declared_sha256, received_bytes, stored_bytes, next_sequence, last_chunk_sha256, "
             + "storage_key, key_id, state, expires_at, created_at, updated_at, storage_directory";
 
-    private static final RowMapper<UploadStaging> MAPPER = (rs, rowNum) -> new UploadStaging(
-            rs.getString("id"),
-            rs.getString("attachment_id"),
-            rs.getInt("seq"),
-            AuthorId.of(rs.getString("owner")),
-            rs.getString("operation_key"),
-            rs.getString("file_name"),
-            rs.getString("media_type"),
-            rs.getLong("declared_size"),
-            Sha256.of(rs.getString("declared_sha256")),
-            rs.getLong("received_bytes"),
-            rs.getLong("stored_bytes"),
-            rs.getLong("next_sequence"),
-            rs.getString("last_chunk_sha256") == null ? null : Sha256.of(rs.getString("last_chunk_sha256")),
-            StorageKey.of(rs.getString("storage_key")),
-            rs.getString("key_id"),
-            UploadState.valueOf(rs.getString("state")),
-            UtcTime.read(rs, "expires_at"),
-            UtcTime.read(rs, "created_at"),
-            UtcTime.read(rs, "updated_at"),
-            rs.getString("storage_directory"));
+    private static final RowMapper<UploadStaging> MAPPER = (rs, _) -> {
+        String lastChunkSha256 = rs.getString("last_chunk_sha256");
+        return new UploadStaging(
+                rs.getString("id"),
+                rs.getString("attachment_id"),
+                rs.getInt("seq"),
+                AuthorId.of(rs.getString("owner")),
+                rs.getString("operation_key"),
+                rs.getString("file_name"),
+                rs.getString("media_type"),
+                rs.getLong("declared_size"),
+                Sha256.of(rs.getString("declared_sha256")),
+                rs.getLong("received_bytes"),
+                rs.getLong("stored_bytes"),
+                rs.getLong("next_sequence"),
+                lastChunkSha256 == null ? null : Sha256.of(lastChunkSha256),
+                StorageKey.of(rs.getString("storage_key")),
+                rs.getString("key_id"),
+                UploadState.valueOf(rs.getString("state")),
+                Objects.requireNonNull(UtcTime.read(rs, "expires_at")),
+                Objects.requireNonNull(UtcTime.read(rs, "created_at")),
+                Objects.requireNonNull(UtcTime.read(rs, "updated_at")),
+                rs.getString("storage_directory"));
+    };
 
     private final JdbcClient jdbc;
     private final SqlBuilder sql;
@@ -73,7 +78,7 @@ public class UploadStagingRepository {
      */
     public QuotaCounters quotaCounters() {
         return jdbc.sql("SELECT staging_bytes, kept_bytes FROM upload_quota_gate WHERE id = 1")
-                .query((rs, rowNum) -> new QuotaCounters(rs.getLong("staging_bytes"), rs.getLong("kept_bytes")))
+                .query((rs, _) -> new QuotaCounters(rs.getLong("staging_bytes"), rs.getLong("kept_bytes")))
                 .single();
     }
 
@@ -118,6 +123,7 @@ public class UploadStagingRepository {
     }
 
     public void insert(UploadStaging row) {
+        Sha256 lastChunkSha256 = row.lastChunkSha256();
         jdbc.sql("INSERT INTO upload_staging (id, attachment_id, seq, owner, operation_key, file_name, media_type, "
                 + "declared_size, declared_sha256, received_bytes, stored_bytes, next_sequence, last_chunk_sha256, "
                 + "storage_key, key_id, state, expires_at, created_at, updated_at, storage_directory) "
@@ -134,7 +140,7 @@ public class UploadStagingRepository {
                 .param(row.receivedBytes())
                 .param(row.storedBytes())
                 .param(row.nextSequence())
-                .param(row.lastChunkSha256() == null ? null : row.lastChunkSha256().hex())
+                .param(lastChunkSha256 == null ? null : lastChunkSha256.hex())
                 .param(row.storageKey().hex())
                 .param(row.keyId())
                 .param(row.state().name())
@@ -217,7 +223,7 @@ public class UploadStagingRepository {
 
     public Set<String> openKeyIds() {
         return new LinkedHashSet<>(jdbc.sql("SELECT DISTINCT key_id FROM upload_staging WHERE state = 'STAGING'")
-                .query(String.class).list());
+                .query((rs, _) -> rs.getString(1)).list());
     }
 
     public boolean holdsStorageKey(StorageKey storageKey) {
@@ -226,7 +232,7 @@ public class UploadStagingRepository {
     }
 
     /** Subset of {@code storageKeys} referenced by any {@code upload_staging} row. */
-    public Set<StorageKey> heldStorageKeys(Collection<StorageKey> storageKeys) {
+    public Set<StorageKey> heldStorageKeys(@Nullable Collection<StorageKey> storageKeys) {
         if (storageKeys == null || storageKeys.isEmpty()) {
             return Set.of();
         }
@@ -234,7 +240,7 @@ public class UploadStagingRepository {
         for (List<String> chunk : InLists.chunks(storageKeys.stream().map(StorageKey::hex).toList())) {
             found.addAll(jdbc.sql("SELECT storage_key FROM upload_staging WHERE storage_key IN (:keys)")
                     .param("keys", chunk)
-                    .query((rs, rowNum) -> StorageKey.of(rs.getString("storage_key")))
+                    .query((rs, _) -> StorageKey.of(rs.getString("storage_key")))
                     .list());
         }
         return Set.copyOf(found);

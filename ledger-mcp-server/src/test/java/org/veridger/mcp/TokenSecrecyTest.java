@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -132,7 +133,7 @@ class TokenSecrecyTest {
         new ApplicationContextRunner().withUserConfiguration(TokenConfiguration.class)
                 .withPropertyValues("ledger.mcp.token=" + token).run(context -> {
                     assertThat(context).hasFailed();
-                    String shown = everythingShownAbout(context.getStartupFailure());
+                    String shown = everythingShownAbout(Objects.requireNonNull(context.getStartupFailure()));
                     assertThat(shown).contains("ledger.mcp.token");
                     assertThat(shown).doesNotContain("Value: ").doesNotContain("\"" + token + "\"");
                     if (!token.isBlank()) {

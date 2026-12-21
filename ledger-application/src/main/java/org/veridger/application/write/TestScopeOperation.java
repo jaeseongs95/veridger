@@ -11,6 +11,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.gate.Lookup;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
@@ -118,7 +119,8 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
     }
 
     /** The change as read: an added selector, or the number of one to take away. */
-    record Change(boolean add, TestSelectorMode mode, TestPatternKind kind, String pattern, Integer selectorNo) {
+    record Change(boolean add, @Nullable TestSelectorMode mode, @Nullable TestPatternKind kind,
+            @Nullable String pattern, @Nullable Integer selectorNo) {
     }
 
     @Override
@@ -143,7 +145,7 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
     }
 
     private TestScopeResult execute(WriteContext ctx, ProjectId project, TestScopeRepository.Owner owner, TestScopeCommand c,
-            Change change, String reason) {
+            Change change, @Nullable String reason) {
         ctx.pinProject(rows, project);
         ctx.authorize(gate, List.of(new Target(project, Scope.TEST_SCOPE)));
         milestones.requireEnabled(project.value());
@@ -160,13 +162,15 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
                         Integer.toString(MAX_SELECTORS));
             }
             touched = new TestScopeRepository.Selector(project.value(), owner.entity(), owner.id(),
-                    scopes.nextSelectorNo(owner), milestone.id(), change.mode(), change.kind(), change.pattern(),
+                    scopes.nextSelectorNo(owner), milestone.id(), Objects.requireNonNull(change.mode()),
+                    Objects.requireNonNull(change.kind()), Objects.requireNonNull(change.pattern()),
                     ctx.author().value(), now);
             after.add(touched);
         } else {
-            touched = current.stream().filter(s -> s.selectorNo() == change.selectorNo()).findFirst()
+            int selectorNo = Objects.requireNonNull(change.selectorNo());
+            touched = current.stream().filter(s -> s.selectorNo() == selectorNo).findFirst()
                     .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND,
-                            List.of("test_selector", owner.id() + "#" + change.selectorNo())));
+                            List.of("test_selector", owner.id() + "#" + selectorNo)));
             after.remove(touched);
         }
 
@@ -217,7 +221,7 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
     }
 
     /** The owner named by the command: an issue or a task by its id. */
-    static TestScopeRepository.Owner owner(String entity, String id) {
+    static TestScopeRepository.Owner owner(@Nullable String entity, @Nullable String id) {
         if (entity == null || entity.isBlank()) {
             throw ValidationException.invalid("entity", ValidationReason.REQUIRED);
         }

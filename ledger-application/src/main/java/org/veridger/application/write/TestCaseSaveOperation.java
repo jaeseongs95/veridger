@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.gate.Lookup;
@@ -110,7 +111,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
         ProjectId project = ProjectId.of(c.projectId());
         CanonicalPayload.Fields payload = CanonicalPayload.Fields.empty()
                 .text("project_id", project.value())
-                .text("id", c.isCreate() ? null : c.id().strip())
+                .text("id", c.isCreate() ? null : Objects.requireNonNull(c.id()).strip())
                 .text("expected_version", c.expectedVersion() == null ? null : c.expectedVersion().toString())
                 .text("kind", c.kind())
                 .text("title", c.title())
@@ -130,7 +131,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
         if (c.isCreate()) {
             return new Prepared<>(payload, ctx -> create(ctx, project, c));
         }
-        String caseId = TestCaseId.of(c.id().strip()).value();
+        String caseId = TestCaseId.of(Objects.requireNonNull(c.id()).strip()).value();
         if (c.expectedVersion() == null) {
             throw ValidationException.invalid("expected_version", ValidationReason.REQUIRED);
         }
@@ -250,12 +251,13 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
 
         TestCaseRepository.Case existing = cases.findCase(project.value(), caseId)
                 .orElseThrow(() -> Rows.notFound("test_case", caseId));
+        long expectedVersion = Objects.requireNonNull(c.expectedVersion());
         if (c.kind() != null && !c.kind().isBlank()
                 && !Objects.equals(existing.kindCode(), TestCaseText.requiredKindCode(c.kind(), "kind"))) {
             throw ValidationException.invalid("kind", ValidationReason.NOT_AN_EDITABLE_FIELD_OF, "test_case");
         }
-        if (existing.version() != c.expectedVersion()) {
-            throw Rows.versionConflict("test_case", caseId, c.expectedVersion(), existing.version());
+        if (existing.version() != expectedVersion) {
+            throw Rows.versionConflict("test_case", caseId, expectedVersion, existing.version());
         }
 
         String title = c.title() == null ? existing.title() : TestCaseText.requiredTitle(c.title(), "title");
@@ -351,9 +353,9 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
             enforceAntiGaming(project.value(), existing, updated, linked, msById, retiring, refChanged);
         }
 
-        if (!cases.updateCase(updated, c.expectedVersion())) {
+        if (!cases.updateCase(updated, expectedVersion)) {
             long current = cases.findCase(project.value(), caseId).map(TestCaseRepository.Case::version).orElse(-1L);
-            throw Rows.versionConflict("test_case", caseId, c.expectedVersion(), current);
+            throw Rows.versionConflict("test_case", caseId, expectedVersion, current);
         }
 
         if (retiring) {
@@ -443,7 +445,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
         }
     }
 
-    private String requireActiveKind(String raw) {
+    private String requireActiveKind(@Nullable String raw) {
         String code = TestCaseText.requiredKindCode(raw, "kind");
         CodeCatalog catalog = codes.catalog(CodeGroup.TEST_CASE_KIND);
         catalog.check("kind", CodeValue.of(code), null);

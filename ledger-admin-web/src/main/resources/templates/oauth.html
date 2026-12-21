@@ -325,8 +325,8 @@
             <td class="col-p2" role="cell">
               <span class="cell-label" th:text="#{oauth.clients.kind}">Registration</span>
               <span>
-                <span class="badge" th:text="#{${'oauth.regKind.' + c.registrationKind().name()}}">DCR</span>
-                <span class="oauth-auth-method" th:text="#{${'oauth.authMethod.' + c.authMethod().wireValue()}}">Public (PKCE)</span>
+                <span class="badge" th:text="${@labels.oauthRegKind(c.registrationKind().name())}">DCR</span>
+                <span class="oauth-auth-method" th:text="${@labels.oauthAuthMethod(c.authMethod().wireValue())}">Public (PKCE)</span>
               </span>
             </td>
             <td class="col-p2" role="cell">
@@ -415,7 +415,7 @@
               <span class="cell-label" th:text="#{oauth.families.status}">Status</span>
               <span th:if="${live}" class="badge badge-ACTIVE" th:text="#{oauth.status.live}">Active</span>
               <span th:if="${!live and f.revocationReason() != null}" class="badge"
-                    th:text="#{${'oauth.reason.' + f.revocationReason().name()}}">Revoked</span>
+                    th:text="${@labels.oauthReason(f.revocationReason().name())}">Revoked</span>
               <span th:if="${!live and f.revocationReason() == null}" class="badge"
                     th:text="#{oauth.status.expired}">Expired</span>
             </td>
@@ -485,7 +485,7 @@
             <td class="col-p1" role="cell">
               <span class="cell-label" th:text="#{oauth.keys.state}">State</span>
               <span class="badge" th:classappend="${k.state().name() == 'ACTIVE'} ? ' badge-ACTIVE' : ''"
-                    th:text="#{${'oauth.keyState.' + k.state().name()}}">ACTIVE</span>
+                    th:text="${@labels.oauthKeyState(k.state().name())}">ACTIVE</span>
             </td>
             <td class="num cell-time col-p2" role="cell"><span class="cell-label" th:text="#{oauth.keys.created}">Created</span><th:block th:replace="~{fragments :: time(${k.createdAt()})}"></th:block></td>
             <td class="num cell-time col-p3" role="cell">
@@ -753,7 +753,7 @@
             <td class="col-p1" role="cell">
               <span class="cell-label" th:text="#{oauth.clients.status}">Status</span>
               <span class="badge" th:classappend="${p.state().name() == 'ACTIVE'} ? ' badge-ACTIVE' : ''"
-                    th:text="#{${'ci.oidc.state.' + p.state().name()}}">ACTIVE</span>
+                    th:text="${@labels.ciOidcState(p.state().name())}">ACTIVE</span>
             </td>
             <td class="col-p1" role="cell"><span class="cell-label" th:text="#{col.project}">Project</span><a th:href="@{/projects/{id}/ci(id=${p.projectId()})}" th:title="${p.projectId()}" th:text="${projectNames != null ? projectNames.getOrDefault(p.projectId(), p.projectId()) : p.projectId()}">p1</a></td>
             <td class="col-p2" role="cell">
@@ -892,8 +892,8 @@
             <input type="radio" name="authMethod" th:value="${m.wireValue()}"
                    th:checked="${manualClientForm.authMethod() == m.wireValue()}">
             <span class="radio-option-text">
-              <span th:text="#{${'oauth.authMethod.' + m.wireValue()}}">Public client</span>
-              <span class="hint" th:text="#{${'oauth.authMethod.help.' + m.wireValue()}}">For desktop and command-line apps.</span>
+              <span th:text="${@labels.oauthAuthMethod(m.wireValue())}">Public client</span>
+              <span class="hint" th:text="${@labels.oauthAuthMethodHelp(m.wireValue())}">For desktop and command-line apps.</span>
             </span>
           </label>
           <p th:if="${authMethodFailed}" id="oauth-auth-method-error" class="field-error"

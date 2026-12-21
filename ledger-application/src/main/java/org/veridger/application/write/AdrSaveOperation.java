@@ -12,6 +12,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.UnaryOperator;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.gate.Lookup;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
@@ -93,11 +95,11 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
     }
 
     /** A text field of the command: whether it was given, and its value ({@code null} clears it). */
-    private record Text(boolean given, String value) {
+    private record Text(boolean given, @Nullable String value) {
 
         static final Text ABSENT = new Text(false, null);
 
-        String or(String current) {
+        @Nullable String or(@Nullable String current) {
             return given ? value : current;
         }
     }
@@ -111,9 +113,10 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
     }
 
     /** The validated input of a call. */
-    private record Input(AdrId id, Long expectedVersion, ProjectId project, String title, Text context, Text decision,
-            Text alternatives, Text consequences, Text owner, Text originRef, AdrStatus status, List<AdrId> supersedes,
-            AdrId supersededBy, List<LinkChange> links) {
+    private record Input(@Nullable AdrId id, @Nullable Long expectedVersion, @Nullable ProjectId project,
+            @Nullable String title, Text context, Text decision, Text alternatives, Text consequences, Text owner,
+            Text originRef, @Nullable AdrStatus status, List<AdrId> supersedes, @Nullable AdrId supersededBy,
+            List<LinkChange> links) {
 
         boolean create() {
             return id == null;
@@ -157,7 +160,7 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
                 || !c.supersedes().isEmpty() || !c.links().isEmpty();
     }
 
-    private static ProjectId requiredProject(String raw) {
+    private static ProjectId requiredProject(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             throw ValidationException.invalid("project_id", ValidationReason.REQUIRED);
         }
@@ -181,7 +184,7 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
                 .empty().text("kind", link.kind()).text("id", link.id()).text("remove", Boolean.toString(link.remove())))
                 .toList();
         CanonicalPayload.Fields payload = CanonicalPayload.Fields.empty()
-                .text("id", input.create() ? null : input.id().value())
+                .text("id", input.id() == null ? null : input.id().value())
                 .text("v", input.expectedVersion() == null ? null : Long.toString(input.expectedVersion()))
                 .text("project_id", input.project() == null ? null : input.project().value())
                 .with("fields", fields)
@@ -192,7 +195,7 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
         return new Prepared<>(payload, ctx -> input.create() ? create(ctx, input) : change(ctx, input));
     }
 
-    private static String payload(Text text) {
+    private static @Nullable String payload(Text text) {
         if (!text.given()) {
             return null;
         }
@@ -236,18 +239,18 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
                 text(c.originRef(), TextRule.ORIGIN_REF), status, supersedes, supersededBy, links(c.links()));
     }
 
-    private static Text text(String raw, TextRule rule) {
+    private static Text text(@Nullable String raw, TextRule rule) {
         return raw == null ? Text.ABSENT : new Text(true, rule.optional(raw));
     }
 
-    private static Text owner(String raw) {
+    private static Text owner(@Nullable String raw) {
         if (raw == null) {
             return Text.ABSENT;
         }
         return new Text(true, raw.isBlank() ? null : AuthorId.of(raw).value());
     }
 
-    private static List<AdrId> supersedes(AdrSaveCommand c, AdrId self) {
+    private static List<AdrId> supersedes(AdrSaveCommand c, @Nullable AdrId self) {
         if (c.supersedes().size() > AdrSaveCommand.MAX_SUPERSEDES) {
             throw ValidationException.invalid("supersedes", ValidationReason.MUST_HOLD_ITEMS, "0",
                     Integer.toString(AdrSaveCommand.MAX_SUPERSEDES));
@@ -267,7 +270,7 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
         return List.copyOf(out);
     }
 
-    private static List<LinkChange> links(List<AdrSaveCommand.LinkInput> raw) {
+    private static List<LinkChange> links(List<AdrSaveCommand.@Nullable LinkInput> raw) {
         if (raw.size() > AdrSaveCommand.MAX_LINKS) {
             throw ValidationException.invalid("links", ValidationReason.MUST_HOLD_ITEMS, "0",
                     Integer.toString(AdrSaveCommand.MAX_LINKS));
@@ -288,31 +291,28 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
 
     /** The kinds of link of a call: the three kinds of record ({@link LinkKind}) and {@code milestone}. */
     private static final List<String> LINK_KINDS = List.of("issue", "spec", "task", "milestone");
+    private static final Map<String, UnaryOperator<String>> LINK_TARGET_PARSERS = Map.of(
+            "issue", raw -> IssueId.parse(raw).orElseThrow(IssueId::malformed).value(),
+            "spec", raw -> SpecId.of(raw).value(),
+            "task", raw -> TaskId.of(raw).value(),
+            "milestone", raw -> MilestoneIds.required("links.id", raw));
 
     /** The id of the target of a link in its canonical form, or the milestone id / name for a milestone. */
     private static String linkTarget(String kind, String raw) {
-        if ("issue".equals(kind)) {
-            return IssueId.parse(raw).orElseThrow(IssueId::malformed).value();
+        UnaryOperator<String> parser = LINK_TARGET_PARSERS.get(kind);
+        if (parser == null) {
+            throw ValidationException.invalid("links.kind", ValidationReason.UNKNOWN_VALUE, LINK_KINDS, kind);
         }
-        if ("spec".equals(kind)) {
-            return SpecId.of(raw).value();
-        }
-        if ("task".equals(kind)) {
-            return TaskId.of(raw).value();
-        }
-        if ("milestone".equals(kind)) {
-            return MilestoneIds.required("links.id", raw);
-        }
-        throw ValidationException.invalid("links.kind", ValidationReason.UNKNOWN_VALUE, LINK_KINDS, kind);
+        return parser.apply(raw);
     }
 
     private AdrResult create(WriteContext ctx, Input in) {
         Instant now = clock.instant();
-        Project project = rows.project(in.project());
+        Project project = rows.project(Objects.requireNonNull(in.project()));
         ctx.pinProject(rows, project.id());
         authorize(ctx, project.id(), in);
         AdrId id = AdrId.of(project.code(), ids.nextAdrNo(project.code()));
-        Adr row = new Adr(id, project.id(), in.title(), AdrStatus.PROPOSED, in.context().value(),
+        Adr row = new Adr(id, project.id(), Objects.requireNonNull(in.title()), AdrStatus.PROPOSED, in.context().value(),
                 in.decision().value(), in.alternatives().value(), in.consequences().value(), null, null,
                 in.owner().value(), in.originRef().value(), 1, now, now, ctx.author().value());
         IssuedIds.insert(() -> {
@@ -333,10 +333,11 @@ public class AdrSaveOperation extends WriteOperation<AdrSaveCommand, AdrResult> 
 
     private AdrResult change(WriteContext ctx, Input in) {
         Instant now = clock.instant();
-        Adr hint = load(in.id());
+        AdrId id = Objects.requireNonNull(in.id());
+        Adr hint = load(id);
         ctx.pinProject(rows, hint.projectId());
         // read again under the pin: what a write of the project committed before it is seen now
-        Adr row = load(in.id());
+        Adr row = load(id);
         Rows.requireVersion(HistoryEntity.ADR.token(), row.id().value(), in.expectedVersion(), row.version());
         if (in.project() != null && !Objects.equals(in.project(), row.projectId())) {
             throw new TransitionException(TransitionCode.PROJECT_MOVE_FORBIDDEN, List.of());

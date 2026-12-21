@@ -125,7 +125,7 @@ public class TestManifestService {
                             c.expectedResult(), c.priority() == null ? null : c.priority().token(), c.framework(),
                             c.path(), c.tags().isEmpty() ? null : c.tags(), c.disabled()));
                     case TestRecord.ResultLine r -> throw new IngestFormatException(IngestProblem.NOT_MANIFEST, r.line());
-                    case TestRecord.Header h -> {
+                    case TestRecord.Header _ -> {
                         // the header names the tool that wrote the file; it holds nothing to keep
                     }
                 }

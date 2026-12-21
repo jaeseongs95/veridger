@@ -57,9 +57,8 @@ class SecurityRepositoryTest {
         Instant t0 = LedgerTestContext.START;
         OwnerPasskey passkey = new OwnerPasskey(id, "UserHandleCase", "cHVibGljLWtleQ", 2L, 1, 0, 0, "usb",
                 "YXR0ZXN0", "yubikey", "AABB-CCDD-EEFF-0011", "cli:owner", t0);
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             repo.insert(passkey);
-            return null;
         });
 
         assertThat(repo.exists(id)).isTrue();

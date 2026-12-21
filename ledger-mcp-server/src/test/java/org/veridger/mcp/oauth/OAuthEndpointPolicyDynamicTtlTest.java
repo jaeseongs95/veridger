@@ -20,12 +20,13 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.slf4j.LoggerFactory;
-import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
 import org.springframework.beans.BeansException;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpHeaders;
@@ -50,26 +51,26 @@ import org.veridger.mcp.config.LedgerMcpProperties;
 @Isolated("captures the shared log of the OAuth entry point, which the other OAuth tests write to")
 class OAuthEndpointPolicyDynamicTtlTest {
 
-    private static <T> ObjectProvider<T> providerOf(T value) {
+    private static <T> ObjectProvider<T> providerOf(@Nullable T value) {
         return new ObjectProvider<>() {
             @Override
-            public T getObject(Object... args) throws BeansException {
+            public T getObject(@Nullable Object... args) throws BeansException {
+                return Objects.requireNonNull(value);
+            }
+
+            @Override
+            public @Nullable T getIfAvailable() throws BeansException {
                 return value;
             }
 
             @Override
-            public T getIfAvailable() throws BeansException {
-                return value;
-            }
-
-            @Override
-            public T getIfUnique() throws BeansException {
+            public @Nullable T getIfUnique() throws BeansException {
                 return value;
             }
 
             @Override
             public T getObject() throws BeansException {
-                return value;
+                return Objects.requireNonNull(value);
             }
         };
     }
@@ -139,7 +140,7 @@ class OAuthEndpointPolicyDynamicTtlTest {
                 .thenReturn(new EffectiveTokenPolicy(Duration.ofMinutes(15), Duration.ofDays(30), false, null, null));
         TokenPolicy initial = endpointPolicy.tokenPolicy();
         TokenPolicy cached = endpointPolicy.tokenPolicy();
-        assertThat(initial.accessTokenTtl()).isEqualTo(Duration.ofMinutes(15));
+        assertThat(Objects.requireNonNull(initial).accessTokenTtl()).isEqualTo(Duration.ofMinutes(15));
         assertThat(initial.refreshTokenTtl()).isEqualTo(Duration.ofDays(30));
         assertThat(cached).isSameAs(initial);
         verify(policyService, times(1)).resolveEffective(Duration.ofMinutes(15), Duration.ofDays(30));
@@ -151,7 +152,7 @@ class OAuthEndpointPolicyDynamicTtlTest {
                         "passkey:owner", Instant.parse("2026-12-09T12:00:06Z")));
         now.set(Instant.parse("2026-12-09T12:00:06Z"));
         TokenPolicy updated = endpointPolicy.tokenPolicy();
-        assertThat(updated.accessTokenTtl()).isEqualTo(Duration.ofMinutes(1));
+        assertThat(Objects.requireNonNull(updated).accessTokenTtl()).isEqualTo(Duration.ofMinutes(1));
         assertThat(updated.refreshTokenTtl()).isEqualTo(Duration.ofMinutes(5));
         assertThat(updated.retiredKeyLifetime()).isGreaterThanOrEqualTo(OAuthTokenPolicyService.MAX_ACCESS_TTL);
         assertThat(endpointPolicy.existingTokenRetentionWindow())
@@ -170,13 +171,13 @@ class OAuthEndpointPolicyDynamicTtlTest {
         OAuthEndpointPolicy endpointPolicy = new OAuthEndpointPolicy(oauthProperties(true), providerOf(null),
                 policyService, mutableClock(now), mock(OAuthSettingService.class));
 
-        assertThat(endpointPolicy.tokenPolicy().accessTokenTtl()).isEqualTo(Duration.ofMinutes(10));
+        assertThat(Objects.requireNonNull(endpointPolicy.tokenPolicy()).accessTokenTtl()).isEqualTo(Duration.ofMinutes(10));
         now.set(Instant.parse("2026-12-09T12:00:00Z").plus(OAuthEndpointPolicy.POLICY_CACHE_TTL).minusMillis(1));
-        assertThat(endpointPolicy.tokenPolicy().refreshTokenTtl()).isEqualTo(Duration.ofDays(14));
+        assertThat(Objects.requireNonNull(endpointPolicy.tokenPolicy()).refreshTokenTtl()).isEqualTo(Duration.ofDays(14));
         verify(policyService, times(1)).resolveEffective(Duration.ofMinutes(15), Duration.ofDays(30));
 
         now.set(Instant.parse("2026-12-09T12:00:00Z").plus(OAuthEndpointPolicy.POLICY_CACHE_TTL));
-        assertThat(endpointPolicy.tokenPolicy().accessTokenTtl()).isEqualTo(Duration.ofMinutes(10));
+        assertThat(Objects.requireNonNull(endpointPolicy.tokenPolicy()).accessTokenTtl()).isEqualTo(Duration.ofMinutes(10));
         verify(policyService, times(2)).resolveEffective(Duration.ofMinutes(15), Duration.ofDays(30));
     }
 

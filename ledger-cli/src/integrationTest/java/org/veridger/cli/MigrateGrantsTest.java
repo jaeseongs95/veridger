@@ -77,9 +77,9 @@ class MigrateGrantsTest {
 
     /** Whether the schema history table exists in the test schema of this test (and only there). */
     private boolean schemaExists() {
-        return !database.rows(
-                "SELECT 1 FROM information_schema.tables WHERE table_schema = ? AND table_name = 'schema_history'",
-                database.schemaName()).isEmpty();
+        return !database.jdbc().sql(
+                "SELECT 1 FROM information_schema.tables WHERE table_schema = ? AND table_name = 'schema_history'")
+                .param(database.schemaName()).query().listOfRows().isEmpty();
     }
 
     @Test

@@ -28,6 +28,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.UserPrincipal;
+import org.jspecify.annotations.Nullable;
 import java.nio.file.attribute.UserPrincipalLookupService;
 import java.nio.file.attribute.UserPrincipalNotFoundException;
 import java.nio.file.spi.FileSystemProvider;
@@ -71,7 +72,7 @@ class AttachmentStoreBranchTest {
 
     @Test
     @DisplayName("AttachmentStore handles null and managed locations, pending folders, unmanaged roots, and full disk")
-    void locationSelectionPendingAndDiskSpaceBranches() throws IOException {
+    void locationSelectionPendingAndDiskSpaceBranches() {
         assertThat(store.at(null)).isSameAs(store);
 
         // Pending managed location does not exist yet: prepare, list, and listQuarantined are safe no-ops
@@ -97,7 +98,7 @@ class AttachmentStoreBranchTest {
         // Unmanaged location outside locationsDirectory requires existing directory
         Path missingUnmanaged = fixture.root().resolve("unmanaged-missing");
         AttachmentStore unmanaged = store.at(missingUnmanaged.toString());
-        assertThatThrownBy(() -> unmanaged.prepare())
+        assertThatThrownBy(unmanaged::prepare)
                 .isInstanceOfSatisfying(InfrastructureException.class,
                         e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE));
         assertThatThrownBy(unmanaged::list)
@@ -160,7 +161,7 @@ class AttachmentStoreBranchTest {
         FileChannel shortProbe = mock(FileChannel.class);
         when(shortProbe.size()).thenReturn(bodySize);
         when(mockFiles.openRead(realFile)).thenReturn(shortProbe);
-        when(mockFiles.openExistingReadWrite(realFile)).thenAnswer(inv -> {
+        when(mockFiles.openExistingReadWrite(realFile)).thenAnswer(_ -> {
             org.veridger.files.FileModes.makeWritable(realFile);
             return FileChannel.open(realFile, StandardOpenOption.READ, StandardOpenOption.WRITE);
         });
@@ -172,13 +173,13 @@ class AttachmentStoreBranchTest {
         long s1 = store.append(tailKey, fixture.keyId(), 0L, 0L, chunk, chunkSha);
         Path tailFile = fixture.fileOf(tailKey);
         try (FileChannel ch = FileChannel.open(tailFile, StandardOpenOption.WRITE)) {
-            ch.write(ByteBuffer.allocate(10), s1);
+            assertThat(ch.write(ByteBuffer.allocate(10), s1)).isEqualTo(10);
         }
         FileChannel exactProbe = mock(FileChannel.class);
         when(exactProbe.size()).thenReturn(s1);
         when(mockFiles.openRead(tailFile)).thenReturn(exactProbe);
         when(mockFiles.openExistingReadWrite(tailFile))
-                .thenAnswer(inv -> FileChannel.open(tailFile, StandardOpenOption.READ, StandardOpenOption.WRITE));
+                .thenAnswer(_ -> FileChannel.open(tailFile, StandardOpenOption.READ, StandardOpenOption.WRITE));
         assertThatThrownBy(() -> mockedStore.finish(tailKey, fixture.keyId(), s1, 1L, chunk.length, chunkSha))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_INCOMPLETE));
@@ -339,14 +340,26 @@ class AttachmentStoreBranchTest {
 
         // openExistingReadWrite on missing path throws NoSuchFileException
         Path missing = nested.resolve("absent.bin");
-        assertThatThrownBy(() -> pf.openExistingReadWrite(missing))
+        assertThatThrownBy(() -> {
+            try (FileChannel ignored = pf.openExistingReadWrite(missing)) {
+                assertThat(ignored.isOpen()).isTrue();
+            }
+        })
                 .isInstanceOf(NoSuchFileException.class);
 
         // openRead on missing path and on directory -> ARTIFACT_STORAGE_UNSAFE
-        assertThatThrownBy(() -> pf.openRead(missing))
+        assertThatThrownBy(() -> {
+            try (FileChannel ignored = pf.openRead(missing)) {
+                assertThat(ignored.isOpen()).isTrue();
+            }
+        })
                 .isInstanceOfSatisfying(InfrastructureException.class,
                         e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE));
-        assertThatThrownBy(() -> pf.openRead(nested))
+        assertThatThrownBy(() -> {
+            try (FileChannel ignored = pf.openRead(nested)) {
+                assertThat(ignored.isOpen()).isTrue();
+            }
+        })
                 .isInstanceOfSatisfying(InfrastructureException.class,
                         e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE));
 
@@ -435,7 +448,7 @@ class AttachmentStoreBranchTest {
     }
 
     /** A folder on an in-memory volume with {@code views}, whose accounts are looked up with {@code lookup} when one is given. */
-    private static Path folderOn(Set<String> views, UserPrincipalLookupService lookup) {
+    private static Path folderOn(Set<String> views, @Nullable UserPrincipalLookupService lookup) {
         InMemoryFileSystem files = new InMemoryFileSystem(views).withStoreViews(views);
         if (lookup != null) {
             files.withUserLookup(lookup);

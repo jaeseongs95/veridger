@@ -4,8 +4,10 @@ package org.veridger.database.support;
 
 import com.zaxxer.hikari.HikariDataSource;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -36,15 +38,16 @@ public final class LedgerTestContext implements AutoCloseable {
 
     private final DataSource pool;
     private final String schema;
-    private final HikariDataSource owned;
+    private final @Nullable HikariDataSource owned;
     /** The database this context made and drops at its end; null for a database of the caller. */
-    private final ClonedDatabase database;
+    private final @Nullable ClonedDatabase database;
     private final RecordingDataSource spy;
     private final TestClock clock = new TestClock(START);
     private final ConfigurableApplicationContext context;
     private final TransactionTemplate transactions;
 
-    private LedgerTestContext(DataSource pool, HikariDataSource owned, ClonedDatabase database, String schema, boolean migrate) {
+    private LedgerTestContext(DataSource pool, @Nullable HikariDataSource owned, @Nullable ClonedDatabase database,
+            String schema, boolean migrate) {
         this.database = database;
         this.pool = pool;
         this.schema = schema;
@@ -78,7 +81,8 @@ public final class LedgerTestContext implements AutoCloseable {
         if ("UTC".equals(zone)) {
             ClonedDatabase copy = TestDatabases.shared().newDatabase();
             try {
-                return new LedgerTestContext(new SchemaDataSource(copy.owner(), copy.schema()), null, copy, copy.schema(), false);
+                String copySchema = Objects.requireNonNull(copy.schema(), "copy schema");
+                return new LedgerTestContext(new SchemaDataSource(copy.owner(), copySchema), null, copy, copySchema, false);
             } catch (RuntimeException e) {
                 copy.close();
                 throw e;
@@ -135,12 +139,22 @@ public final class LedgerTestContext implements AutoCloseable {
 
     /** Runs {@code work} inside a transaction managed here (the repositories join it). */
     public <T> T tx(Supplier<T> work) {
-        return transactions.execute(status -> work.get());
+        return transactions.execute(_ -> work.get());
+    }
+
+    /** Runs {@code work} inside a transaction managed here (the repositories join it) without returning a value. */
+    public void txVoid(Runnable work) {
+        transactions.executeWithoutResult(_ -> work.run());
     }
 
     /** Runs {@code work} with {@code actor} bound for auditing. */
     public static <T> T as(ActorId actor, Supplier<T> work) {
         return ScopedValue.where(ActorScope.CURRENT, actor).call(work::get);
+    }
+
+    /** Runs {@code work} with {@code actor} bound for auditing without returning a value. */
+    public static void asVoid(ActorId actor, Runnable work) {
+        ScopedValue.where(ActorScope.CURRENT, actor).run(work);
     }
 
     @Override

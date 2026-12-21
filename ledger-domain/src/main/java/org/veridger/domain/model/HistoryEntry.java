@@ -7,6 +7,7 @@ import java.util.EnumSet;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.annotation.PersistenceCreator;
 import org.springframework.data.relational.core.mapping.Column;
@@ -31,10 +32,12 @@ import org.veridger.domain.value.Sha256;
  * rows). The record is immutable and the invariants of the CHECK constraints of the table are enforced on construction.
  */
 @Table("history")
-public record HistoryEntry(@Id Long id, @Column("occurred_at") Instant at, ActorId authorId, String login, ActorAssurance actorAssurance,
-        HistoryEntity entity, String entityId, HistoryOp op, String fromState, String toState, JsonDocument changes,
-        JsonDocument beforeData, String reason, String evidenceUri, Sha256 evidenceSha256, Long correctsId,
-        OperationKey operationKey, String sourceRef, String attachmentId, String ownerKey, String projectId) {
+public record HistoryEntry(@Id @Nullable Long id, @Column("occurred_at") Instant at, ActorId authorId, String login,
+        ActorAssurance actorAssurance, HistoryEntity entity, String entityId, HistoryOp op, @Nullable String fromState,
+        @Nullable String toState, JsonDocument changes, @Nullable JsonDocument beforeData, String reason,
+        @Nullable String evidenceUri, @Nullable Sha256 evidenceSha256, @Nullable Long correctsId,
+        @Nullable OperationKey operationKey, @Nullable String sourceRef, @Nullable String attachmentId,
+        @Nullable String ownerKey, @Nullable String projectId) {
 
     /** The longest {@code entity_id}, in characters (code points): the length of the column {@code history.entity_id}. */
     public static final int MAX_ENTITY_ID_LENGTH = 300;
@@ -50,10 +53,11 @@ public record HistoryEntry(@Id Long id, @Column("occurred_at") Instant at, Actor
      * A row without an attachment (an imported row and every row written before attachments existed). {@code attachmentId} is the
      * id of a row of {@code attachment}, a plain column without a foreign key: the write that makes the row checks it.
      */
-    public HistoryEntry(Long id, Instant at, ActorId authorId, String login, ActorAssurance actorAssurance,
-            HistoryEntity entity, String entityId, HistoryOp op, String fromState, String toState,
-            JsonDocument changes, JsonDocument beforeData, String reason, String evidenceUri, Sha256 evidenceSha256,
-            Long correctsId, OperationKey operationKey, String sourceRef) {
+    public HistoryEntry(@Nullable Long id, Instant at, ActorId authorId, String login, ActorAssurance actorAssurance,
+            HistoryEntity entity, String entityId, HistoryOp op, @Nullable String fromState, @Nullable String toState,
+            @Nullable JsonDocument changes, @Nullable JsonDocument beforeData, String reason,
+            @Nullable String evidenceUri, @Nullable Sha256 evidenceSha256, @Nullable Long correctsId,
+            @Nullable OperationKey operationKey, @Nullable String sourceRef) {
         this(id, at, authorId, login, actorAssurance, entity, entityId, op, fromState, toState, changes, beforeData,
                 reason, evidenceUri, evidenceSha256, correctsId, operationKey, sourceRef, null);
     }
@@ -61,31 +65,37 @@ public record HistoryEntry(@Id Long id, @Column("occurred_at") Instant at, Actor
     /**
      * A row that does not store its owner ({@code owner_key} null): a row of an entity itself, and a row whose owner was not certain
      * when the column was filled (a row written before the column existed, or imported from an older ledger). {@code ownerKey} is
-     * the id of the entity that a case, link or deliverable row belongs to, a plain column without a foreign key that the write
-     * fills from its command and the history list reads to find the project and the version of the row.
+     * the id of the entity that a case, link or deliverable row belongs to, stored in a plain column without a foreign key. The
+     * write fills it from its command, and the history list reads it to find the project and version of the row.
      */
-    public HistoryEntry(Long id, Instant at, ActorId authorId, String login, ActorAssurance actorAssurance,
-            HistoryEntity entity, String entityId, HistoryOp op, String fromState, String toState,
-            JsonDocument changes, JsonDocument beforeData, String reason, String evidenceUri, Sha256 evidenceSha256,
-            Long correctsId, OperationKey operationKey, String sourceRef, String attachmentId) {
+    public HistoryEntry(@Nullable Long id, Instant at, ActorId authorId, String login, ActorAssurance actorAssurance,
+            HistoryEntity entity, String entityId, HistoryOp op, @Nullable String fromState, @Nullable String toState,
+            @Nullable JsonDocument changes, @Nullable JsonDocument beforeData, String reason,
+            @Nullable String evidenceUri, @Nullable Sha256 evidenceSha256, @Nullable Long correctsId,
+            @Nullable OperationKey operationKey, @Nullable String sourceRef, @Nullable String attachmentId) {
         this(id, at, authorId, login, actorAssurance, entity, entityId, op, fromState, toState, changes, beforeData,
                 reason, evidenceUri, evidenceSha256, correctsId, operationKey, sourceRef, attachmentId, null, null);
     }
 
     /** A row without {@code projectId} (existing callers and tests before V30). */
-    public HistoryEntry(Long id, Instant at, ActorId authorId, String login, ActorAssurance actorAssurance,
-            HistoryEntity entity, String entityId, HistoryOp op, String fromState, String toState,
-            JsonDocument changes, JsonDocument beforeData, String reason, String evidenceUri, Sha256 evidenceSha256,
-            Long correctsId, OperationKey operationKey, String sourceRef, String attachmentId, String ownerKey) {
+    public HistoryEntry(@Nullable Long id, Instant at, ActorId authorId, String login, ActorAssurance actorAssurance,
+            HistoryEntity entity, String entityId, HistoryOp op, @Nullable String fromState, @Nullable String toState,
+            @Nullable JsonDocument changes, @Nullable JsonDocument beforeData, String reason,
+            @Nullable String evidenceUri, @Nullable Sha256 evidenceSha256, @Nullable Long correctsId,
+            @Nullable OperationKey operationKey, @Nullable String sourceRef, @Nullable String attachmentId,
+            @Nullable String ownerKey) {
         this(id, at, authorId, login, actorAssurance, entity, entityId, op, fromState, toState, changes, beforeData,
                 reason, evidenceUri, evidenceSha256, correctsId, operationKey, sourceRef, attachmentId, ownerKey, null);
     }
 
     @PersistenceCreator
-    public HistoryEntry {
-        if (changes == null) {
-            changes = JsonDocument.EMPTY_OBJECT;
-        }
+    public HistoryEntry(@Nullable Long id, Instant at, ActorId authorId, String login, ActorAssurance actorAssurance,
+            HistoryEntity entity, @Nullable String entityId, HistoryOp op, @Nullable String fromState,
+            @Nullable String toState, @Nullable JsonDocument changes, @Nullable JsonDocument beforeData,
+            @Nullable String reason, @Nullable String evidenceUri, @Nullable Sha256 evidenceSha256,
+            @Nullable Long correctsId, @Nullable OperationKey operationKey, @Nullable String sourceRef,
+            @Nullable String attachmentId, @Nullable String ownerKey, @Nullable String projectId) {
+        JsonDocument resolvedChanges = changes == null ? JsonDocument.EMPTY_OBJECT : changes;
         require((op == HistoryOp.TRANSITION) == (toState != null), "to_state", ValidationReason.SET_EXACTLY_FOR,
                 "TRANSITION");
         require((op == HistoryOp.CORRECT) == (correctsId != null), "corrects_id", ValidationReason.SET_EXACTLY_FOR,
@@ -112,6 +122,27 @@ public record HistoryEntry(@Id Long id, @Column("occurred_at") Instant at, Actor
                     || Objects.equals(Channel.REVIEWER.login(), login), "login",
                     ValidationReason.VERIFICATION_NEEDS_REVIEWER_CHANNEL);
         }
+        this.id = id;
+        this.at = at;
+        this.authorId = authorId;
+        this.login = login;
+        this.actorAssurance = actorAssurance;
+        this.entity = entity;
+        this.entityId = entityId;
+        this.op = op;
+        this.fromState = fromState;
+        this.toState = toState;
+        this.changes = resolvedChanges;
+        this.beforeData = beforeData;
+        this.reason = reason;
+        this.evidenceUri = evidenceUri;
+        this.evidenceSha256 = evidenceSha256;
+        this.correctsId = correctsId;
+        this.operationKey = operationKey;
+        this.sourceRef = sourceRef;
+        this.attachmentId = attachmentId;
+        this.ownerKey = ownerKey;
+        this.projectId = projectId;
     }
 
     /** Whether this transition records a review decision or withdraws a previous decision. */

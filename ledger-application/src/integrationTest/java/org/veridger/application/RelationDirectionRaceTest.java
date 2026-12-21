@@ -35,7 +35,7 @@ import org.veridger.testing.database.LockWaits;
 @LedgerServiceTest
 class RelationDirectionRaceTest {
 
-    private static CodeCommand relationKind(String kind, String direction) {
+    private static CodeCommand relationKind(String kind, @Nullable String direction) {
         return new CodeCommand("RELATION_KIND", kind, "경쟁", "Race", null, null, 64, null, direction);
     }
 
@@ -67,7 +67,7 @@ class RelationDirectionRaceTest {
 
         String direction = s.ctx().jdbc().sql("SELECT direction FROM common_code WHERE code_group = 'RELATION_KIND' "
                 + "AND code = :code").param("code", kind).query(String.class).single();
-        long stored = s.count("SELECT COUNT(*) FROM issue_relation WHERE kind = ?", kind);
+        long stored = s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue_relation WHERE kind = ?").param(kind).query(Long.class).single();
         assertThat("GIVEN".equals(direction) && stored > 0)
                 .as("the code is %s and %d relation(s) of it are stored in the order of the other direction", direction, stored)
                 .isFalse();

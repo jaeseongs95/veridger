@@ -4,6 +4,8 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -30,7 +32,8 @@ import org.veridger.domain.value.CodeValue;
 @LedgerServiceTest
 class FixVerifyIndependenceTest {
 
-    private static RecordDeliverableCommand deliverable(String issueId, char ref, String checkRef, String checkResult) {
+    private static RecordDeliverableCommand deliverable(String issueId, char ref, @Nullable String checkRef,
+            @Nullable String checkResult) {
         return new RecordDeliverableCommand(Scenario.uuid(), "issue", issueId, "code_change", Scenario.ref(ref),
                 Scenario.REASON, "repo/e2e", "Deliverable summary", checkRef, checkResult,
                 checkResult == null ? null : "2026-11-05T09:00:00Z", null);
@@ -45,7 +48,7 @@ class FixVerifyIndependenceTest {
                 s.withEvidence(actor, s.move("issue", issueId, version, "VERIFIED", Scenario.EVIDENCE)));
     }
 
-    private static CheckResult storedCheck(Scenario s, String issueId, char ref) {
+    private static @Nullable CheckResult storedCheck(Scenario s, String issueId, char ref) {
         return s.bean(DeliverableRepository.class)
                 .findByTargetEntityAndTargetIdAndKindAndDeliverableRefAndLocationKey(DeliverableTarget.ISSUE, issueId,
                         CodeValue.of("code_change"), Scenario.ref(ref), Deliverable.locationKeyOf("repo/e2e"))
@@ -64,7 +67,7 @@ class FixVerifyIndependenceTest {
 
         verify(s, Scenario.REVIEWER, issue.id(), 2);
         assertThat(s.issue(issue.id()).status()).isEqualTo(IssueStatus.VERIFIED);
-        assertThat(storedCheck(s, issue.id(), 'a').token()).as("the check conclusion is kept as it was recorded")
+        assertThat(Objects.requireNonNull(storedCheck(s, issue.id(), 'a')).token()).as("the check conclusion is kept as it was recorded")
                 .isEqualTo(result);
     }
 
@@ -79,7 +82,7 @@ class FixVerifyIndependenceTest {
         verify(s, independent, issue.id(), 3);
 
         assertThat(s.issue(issue.id()).status()).isEqualTo(IssueStatus.VERIFIED);
-        assertThat(storedCheck(s, issue.id(), 'a').token()).isEqualTo("failed");
+        assertThat(Objects.requireNonNull(storedCheck(s, issue.id(), 'a')).token()).isEqualTo("failed");
         assertThat(storedCheck(s, issue.id(), 'b')).isNull();
     }
 }

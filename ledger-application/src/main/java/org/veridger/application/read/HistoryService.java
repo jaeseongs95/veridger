@@ -5,12 +5,13 @@ package org.veridger.application.read;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.function.Function;
-import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.DateQuery;
 import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.HistoryRepository;
@@ -45,20 +46,26 @@ public class HistoryService {
     public static final int MAX_IDS = 200;
 
     /** The criteria, all optional and combined with AND; a blank text is a criterion that is not given. */
-    public record HistoryQuery(@Size(max = MAX_IDS, message = "{reason.MUST_HOLD_ITEMS}") List<Long> ids, Long idFrom, Long idTo, String entity, String entityId,
-            String project, String op, String authorId, String atFrom, String atTo, Boolean includeBefore,
-            Number maxRows, String cursor, String milestone, String milestoneId) {
+    public record HistoryQuery(
+            @Size(max = MAX_IDS, message = "{reason.MUST_HOLD_ITEMS}") @Nullable List<@Nullable Long> ids,
+            @Nullable Long idFrom, @Nullable Long idTo, @Nullable String entity, @Nullable String entityId,
+            @Nullable String project, @Nullable String op, @Nullable String authorId, @Nullable String atFrom,
+            @Nullable String atTo, @Nullable Boolean includeBefore, @Nullable Number maxRows, @Nullable String cursor,
+            @Nullable String milestone, @Nullable String milestoneId) {
 
-        public HistoryQuery(List<Long> ids, Long idFrom, Long idTo, String entity, String entityId,
-                String project, String op, String authorId, String atFrom, String atTo, Boolean includeBefore,
-                Number maxRows, String cursor, String milestone) {
+        public HistoryQuery(@Nullable List<@Nullable Long> ids, @Nullable Long idFrom, @Nullable Long idTo,
+                @Nullable String entity, @Nullable String entityId, @Nullable String project, @Nullable String op,
+                @Nullable String authorId, @Nullable String atFrom, @Nullable String atTo,
+                @Nullable Boolean includeBefore, @Nullable Number maxRows, @Nullable String cursor,
+                @Nullable String milestone) {
             this(ids, idFrom, idTo, entity, entityId, project, op, authorId, atFrom, atTo, includeBefore, maxRows,
                     cursor, milestone, null);
         }
 
-        public HistoryQuery(List<Long> ids, Long idFrom, Long idTo, String entity, String entityId,
-                String project, String op, String authorId, String atFrom, String atTo, Boolean includeBefore,
-                Number maxRows, String cursor) {
+        public HistoryQuery(@Nullable List<@Nullable Long> ids, @Nullable Long idFrom, @Nullable Long idTo,
+                @Nullable String entity, @Nullable String entityId, @Nullable String project, @Nullable String op,
+                @Nullable String authorId, @Nullable String atFrom, @Nullable String atTo,
+                @Nullable Boolean includeBefore, @Nullable Number maxRows, @Nullable String cursor) {
             this(ids, idFrom, idTo, entity, entityId, project, op, authorId, atFrom, atTo, includeBefore, maxRows,
                     cursor, null);
         }
@@ -84,10 +91,11 @@ public class HistoryService {
      * {@code entityId} starts with), or null for a row without one; a page reads the owner of a composite row from it
      * ({@code HistoryKey}), not from the key alone.
      */
-    public record HistoryView(long id, Instant at, String authorId, String vendor, String login,
-            String actorAssurance, String entity, String entityId, String op, String fromState, String toState,
-            JsonDocument changes, JsonDocument beforeData, String reason, String evidenceUri, Long correctsId,
-            String operationKey, String sourceRef, String attachmentId, String ownerKey) {
+    public record HistoryView(long id, Instant at, String authorId, @Nullable String vendor, String login,
+            String actorAssurance, String entity, String entityId, String op, @Nullable String fromState,
+            @Nullable String toState, JsonDocument changes, @Nullable JsonDocument beforeData, String reason,
+            @Nullable String evidenceUri, @Nullable Long correctsId, String operationKey, @Nullable String sourceRef,
+            @Nullable String attachmentId, @Nullable String ownerKey) {
     }
 
     /**
@@ -114,7 +122,7 @@ public class HistoryService {
         return history(q, DateRange.NONE, false, null, null);
     }
 
-    public Page<HistoryView> history(@Valid HistoryQuery q, Set<ProjectId> allowedProjects) {
+    public Page<HistoryView> history(@Valid HistoryQuery q, @Nullable Set<ProjectId> allowedProjects) {
         return history(q, DateRange.NONE, false, null, allowedProjects);
     }
 
@@ -122,19 +130,27 @@ public class HistoryService {
         return history(q, range, false, null, null);
     }
 
-    public Page<HistoryView> history(@Valid HistoryQuery q, DateRange range, boolean countMatches, String milestoneOverride) {
+    public Page<HistoryView> history(@Valid HistoryQuery q, DateRange range, boolean countMatches,
+            @Nullable String milestoneOverride) {
         return history(q, range, countMatches, milestoneOverride, null);
     }
 
     public Page<HistoryView> history(@Valid HistoryQuery q, DateRange range, boolean countMatches,
-            String milestoneOverride, Set<ProjectId> allowedProjects) {
+            @Nullable String milestoneOverride, @Nullable Set<ProjectId> allowedProjects) {
         DateQuery dates = range.query();
         // @Size counts the list and does not look at its items: an item that is null is refused here, as a blank keyword of a
         // search is, and does not reach the filter (whose copy of the list refuses a null with a NullPointerException)
-        if (q.ids() != null && q.ids().stream().anyMatch(Objects::isNull)) {
-            throw ValidationException.invalid("ids", ValidationReason.REQUIRED);
+        List<Long> filteredIds = null;
+        if (q.ids() != null) {
+            filteredIds = new ArrayList<>(q.ids().size());
+            for (Long id : q.ids()) {
+                if (id == null) {
+                    throw ValidationException.invalid("ids", ValidationReason.REQUIRED);
+                }
+                filteredIds.add(id);
+            }
         }
-        HistoryQueryRepository.Filter filter = new HistoryQueryRepository.Filter(q.ids(), q.idFrom(), q.idTo(),
+        HistoryQueryRepository.Filter filter = new HistoryQueryRepository.Filter(filteredIds, q.idFrom(), q.idTo(),
                 q.entity() == null ? null : Tokens.parse("entity", q.entity(), HistoryEntity.values()),
                 q.entityId(),
                 q.project() == null ? null : ProjectId.of(q.project()),
@@ -154,9 +170,8 @@ public class HistoryService {
                 : List.of(filter, MilestoneFilters.cursorKey(q.milestoneId(), name)));
         var after = cursors.decode(q.cursor(), PageCursor.Kind.HISTORY, criteriaKey).map(pos -> historyPosition(pos, dates));
         String milestoneId = MilestoneFilters.resolve(milestones, filter.project(), q.milestoneId(), name);
-        String selectedMilestoneId = milestoneId;
-        var positions = after.map(pos -> queries.positions(filter, maxRows, dates, pos, selectedMilestoneId))
-                .orElseGet(() -> queries.positions(filter, maxRows, dates, null, selectedMilestoneId));
+        var positions = after.map(pos -> queries.positions(filter, maxRows, dates, pos, milestoneId))
+                .orElseGet(() -> queries.positions(filter, maxRows, dates, null, milestoneId));
         Long matchingCount = null;
         if (countMatches) {
             matchingCount = after.isEmpty() && !positions.truncated() ? positions.rows().size()
@@ -166,15 +181,20 @@ public class HistoryService {
             return new Page<>(List.of(), false, null, matchingCount);
         }
         List<Long> ids = positions.rows().stream().map(HistoryQueryRepository.Position::id).toList();
-        Map<Long, HistoryEntry> entries = rows.findByIdIn(ids).stream()
-                .collect(Collectors.toMap(HistoryEntry::id, Function.identity()));
+        Map<Long, HistoryEntry> entries = new HashMap<>();
+        for (HistoryEntry entry : rows.findByIdIn(ids)) {
+            Long id = Objects.requireNonNull(entry.id(), "id");
+            if (entries.put(id, entry) != null) {
+                throw new IllegalStateException("Duplicate key " + id);
+            }
+        }
         boolean withBefore = q.includeBefore() != null && q.includeBefore();
         // the id of an entity is compared exactly (preserving canonical id <-> prior_id equivalence for TEST_CASE)
         Set<String> allowedEntityIds = null;
         if (q.entityId() != null) {
             if (filter.entity() == null || filter.entity() == HistoryEntity.TEST_CASE) {
                 Set<String> eq = queries.equivalentTestCaseIds(q.entityId());
-                allowedEntityIds = eq == null || eq.isEmpty() ? Set.of(q.entityId()) : eq;
+                allowedEntityIds = eq.isEmpty() ? Set.of(q.entityId()) : eq;
             } else {
                 allowedEntityIds = Set.of(q.entityId());
             }
@@ -185,7 +205,8 @@ public class HistoryService {
                 .map(row -> view(row, withBefore)).toList();
         var last = positions.rows().getLast();
         String next = positions.truncated() ? cursors.encode(PageCursor.Kind.HISTORY, criteriaKey,
-                dates.sort() == null ? null : last.at().toString(), Long.toString(last.id())) : null;
+                dates.sort() == null ? null : Objects.requireNonNull(last.at(), "at").toString(),
+                Long.toString(last.id())) : null;
         return new Page<>(views, positions.truncated(), next, matchingCount);
     }
 
@@ -221,11 +242,12 @@ public class HistoryService {
                 .orElseGet(() -> view(row, null, before));
     }
 
-    private static HistoryView view(HistoryEntry row, String vendor, JsonDocument before) {
-        return new HistoryView(row.id(), row.at(), row.authorId().value(), vendor,
+    private static HistoryView view(HistoryEntry row, @Nullable String vendor, @Nullable JsonDocument before) {
+        return new HistoryView(Objects.requireNonNull(row.id(), "id"), row.at(), row.authorId().value(), vendor,
                 row.login(), row.actorAssurance().name(), row.entity().token(), row.entityId(), row.op().name(),
                 row.fromState(), row.toState(), row.changes(), before, row.reason(),
-                row.evidenceUri(), row.correctsId(), row.operationKey().toString(), row.sourceRef(),
+                row.evidenceUri(), row.correctsId(), Objects.requireNonNull(row.operationKey(), "operationKey").toString(),
+                row.sourceRef(),
                 row.attachmentId(), row.ownerKey());
     }
 }

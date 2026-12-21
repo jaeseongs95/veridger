@@ -8,7 +8,9 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Consumer;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.MilestoneService;
@@ -68,8 +70,8 @@ class AdrTest {
                 null, null, null, null, null, null, null, null, Scenario.REASON);
     }
 
-    private static AdrSaveCommand createAs(Scenario s, String title, String status, List<String> supersedes,
-            List<LinkInput> links) {
+    private static AdrSaveCommand createAs(Scenario s, String title, @Nullable String status,
+            @Nullable List<String> supersedes, @Nullable List<LinkInput> links) {
         return new AdrSaveCommand(Scenario.uuid(), null, null, s.projectId(), title, "the context", "the decision",
                 null, null, null, null, status, supersedes, null, links, Scenario.REASON);
     }
@@ -79,7 +81,7 @@ class AdrTest {
                 null, null, null, Scenario.REASON);
     }
 
-    private static AdrSaveCommand edit(String id, long version, String title, String context) {
+    private static AdrSaveCommand edit(String id, long version, @Nullable String title, @Nullable String context) {
         return new AdrSaveCommand(Scenario.uuid(), id, version, null, title, context, null, null, null, null, null,
                 null, null, null, null, Scenario.REASON);
     }
@@ -148,7 +150,7 @@ class AdrTest {
         HistoryEntry row = s.history(HistoryEntity.ADR, created.id()).getLast();
         assertThat(row.op()).isEqualTo(HistoryOp.EDIT);
         assertThat(row.beforeData()).isNotNull();
-        assertThat(s.changes(row.id()).entries()).containsOnlyKeys("title", "context");
+        assertThat(s.changes(Objects.requireNonNull(row.id())).entries()).containsOnlyKeys("title", "context");
 
         assertThat(refused(() -> adrs(s).save(Scenario.AUTHOR, edit(created.id(), 2, "Draft 2", null))))
                 .isEqualTo(TransitionCode.NOTHING_CHANGES);
@@ -176,7 +178,7 @@ class AdrTest {
         assertThat(moved.op()).isEqualTo(HistoryOp.TRANSITION);
         assertThat(moved.fromState()).isEqualTo("PROPOSED");
         assertThat(moved.toState()).isEqualTo("ACCEPTED");
-        assertThat(s.changes(moved.id()).entries()).containsKeys("status", "decided_at");
+        assertThat(s.changes(Objects.requireNonNull(moved.id())).entries()).containsKeys("status", "decided_at");
 
         List<AdrSaveCommand> edits = List.of(
                 edit(created.id(), 2, "New title", null),
@@ -297,7 +299,7 @@ class AdrTest {
         assertThat(superseded.adrStatus()).isEqualTo("SUPERSEDED");
         assertThat(row(s, a.id()).supersededBy()).isEqualTo(AdrId.of(b.id()));
         assertThat(row(s, b.id()).version()).as("the successor row is not written").isEqualTo(2);
-        assertThat(s.changes(s.history(HistoryEntity.ADR, a.id()).getLast().id()).entries())
+        assertThat(s.changes(Objects.requireNonNull(s.history(HistoryEntity.ADR, a.id()).getLast().id())).entries())
                 .containsKeys("status", "superseded_by");
     }
 
@@ -557,7 +559,8 @@ class AdrTest {
         assertThat(row(s, created.id()).version()).isEqualTo(created.version());
 
         // in a batch the correction pins the project of the record and needs the same grant
-        List<BatchOpInput> batched = List.of(new BatchOpInput.Correct(createRow.id(), Scenario.REASON, null));
+        List<BatchOpInput> batched = List.of(
+                new BatchOpInput.Correct(Objects.requireNonNull(createRow.id()), Scenario.REASON, null));
         BatchService batches = s.bean(BatchService.class);
         assertThat(refused(() -> batches.batch(Scenario.ISSUE_ONLY, Scenario.uuid(), batched)))
                 .isEqualTo(TrustCode.SESSION_NOT_GRANTED);

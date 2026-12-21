@@ -107,7 +107,7 @@
               <label th:each="scope : ${scopes}" class="scope-filter-option">
                 <input type="checkbox" name="scope" th:value="${scope.token()}"
                        th:checked="${#lists.contains(filter.scopeTokens(), scope.token())}">
-                <span th:text="#{${'grants.scope.' + scope.token()}}">Issue</span>
+                <span th:text="${@labels.scope(scope.token())}">Issue</span>
               </label>
             </div>
           </details>
@@ -116,14 +116,14 @@
           <label for="grant-status-filter" th:text="#{grants.filter.status}">Status</label>
           <select id="grant-status-filter" name="status">
             <option th:each="st : ${statuses}" th:value="${st.name() == 'ANY' ? '' : #strings.toLowerCase(st.name())}"
-                    th:text="#{${'grants.status.' + st.name()}}" th:selected="${st == filter.statusValue()}">Any</option>
+                    th:text="${@labels.grantStatus(st.name())}" th:selected="${st == filter.statusValue()}">Any</option>
           </select>
         </div>
         <div class="filter-field">
           <label for="grant-sort" th:text="#{grants.sort.label}">Sort by</label>
           <select id="grant-sort" name="sort">
             <option th:each="so : ${sorts}" th:value="${so.name() == 'ALIAS' ? '' : #strings.toLowerCase(so.name())}"
-                    th:text="#{${'grants.sort.' + so.name()}}" th:selected="${so == filter.sortValue()}">Alias</option>
+                    th:text="${@labels.grantSort(so.name())}" th:selected="${so == filter.sortValue()}">Alias</option>
           </select>
         </div>
         <div class="filter-field filter-field-sm">
@@ -271,7 +271,7 @@
               <tr>
                 <th scope="col" th:text="#{common.project}">Project</th>
                 <th scope="col" th:text="#{grants.col.read}">Read</th>
-                <th scope="col" th:each="group : ${scopeGroups}" th:text="#{${'grants.matrix.col.' + group}}">Issues</th>
+                <th scope="col" th:each="group : ${scopeGroups}" th:text="${@labels.grantMatrixCol(group)}">Issues</th>
                 <th scope="col" th:text="#{grants.col.verify}">Verify</th>
                 <th scope="col" th:text="#{grants.expiresAt}">Expires</th>
                 <th scope="col"><span class="sr-only" th:text="#{common.actions}">Actions</span></th>
@@ -291,7 +291,7 @@
                   <span th:unless="${p.read()}"><span aria-hidden="true">–</span><span class="sr-only" th:text="#{grants.matrix.noneText}">none</span></span>
                 </td>
                 <td th:each="cell : ${p.cells()}" class="matrix-cell" th:classappend="${cell.none()} ? 'is-none' : (${cell.all()} ? 'is-all' : 'is-some')">
-                  <span class="sr-only" th:text="|#{${'grants.matrix.col.' + cell.group()}}: |">Issues: </span>
+                  <span class="sr-only" th:text="|${@labels.grantMatrixCol(cell.group())}: |">Issues: </span>
                   <span th:if="${cell.all()}" th:text="#{grants.matrix.all}">All</span>
                   <span th:if="${cell.none()}"><span aria-hidden="true">–</span><span class="sr-only" th:text="#{grants.matrix.noneText}">none</span></span>
                   <span th:if="${!cell.all() and !cell.none()}" th:text="#{grants.matrix.some(${cell.held()}, ${cell.total()})}">1 of 2</span>
@@ -407,7 +407,7 @@
           <span class="scope-group-caption" th:text="#{grants.group.caption}">Select by item</span>
           <label th:each="group : ${scopeGroups}" class="scope-group-option">
             <input type="checkbox" th:attr="data-scope-group=${group}">
-            <span th:text="#{${'grants.group.' + group}}">Issues</span>
+            <span th:text="${@labels.grantGroup(group)}">Issues</span>
           </label>
         </div>
 
@@ -420,17 +420,17 @@
             <label th:fragment="scopeChipControl(token, selected)" class="scope-chip-control">
               <input type="checkbox" name="scopes" th:value="${token}" th:checked="${selected}">
               <span class="scope-chip-head">
-                <span class="scope-chip-title" th:text="#{${'grants.scope.' + token}}">Issue</span>
+                <span class="scope-chip-title" th:text="${@labels.scope(token)}">Issue</span>
                 <span class="scope-chip-code" th:text="${token}">issue</span>
               </span>
-              <span class="scope-chip-desc" th:text="#{${'grants.scope.desc.' + token}}">Create issues</span>
+              <span class="scope-chip-desc" th:text="${@labels.scopeDesc(token)}">Create issues</span>
             </label>
             <details th:fragment="scopeChipHelp(token)" class="scope-chip-help"
-                     th:with="scopeLabel=#{${'grants.scope.' + token}}">
+                     th:with="scopeLabel=${@labels.scope(token)}">
               <summary th:attr="aria-label=#{grants.scope.helpLabel(${scopeLabel})}">
                 <span aria-hidden="true">?</span>
               </summary>
-              <p th:text="#{${'grants.scope.help.' + token}}">Permission details</p>
+              <p th:text="${@labels.scopeHelp(token)}">Permission details</p>
             </details>
           </div>
         </div>

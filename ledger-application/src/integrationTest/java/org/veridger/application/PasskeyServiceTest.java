@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.AdminSessionService;
@@ -61,7 +62,7 @@ class PasskeyServiceTest {
         return s.bean(PasskeyService.class).issueCode(CLI, true);
     }
 
-    private static List<String> audit(Scenario s, String operation) {
+    private static List<@Nullable String> audit(Scenario s, String operation) {
         return s.ctx().jdbc().sql("SELECT actor || ' ' || subject || ' ' || COALESCE(detail, '') FROM owner_audit "
                 + "WHERE operation = :operation ORDER BY id DESC").param("operation", operation).query(String.class)
                 .list();
@@ -89,7 +90,7 @@ class PasskeyServiceTest {
         PasskeyService service = s.bean(PasskeyService.class);
         IssuedCode issued = reset(s);
 
-        for (String code : new String[] {null, "", "AAAA-AAAA-AAAA-AAAA-AAAA"}) {
+        for (@Nullable String code : new @Nullable String[] {null, "", "AAAA-AAAA-AAAA-AAAA-AAAA"}) {
             Expect.fails(() -> service.spendCode(code), AdminCode.PASSKEY_CODE_INVALID);
         }
         service.spendCode(issued.code().replace("-", "").toLowerCase(java.util.Locale.ROOT));
@@ -168,7 +169,8 @@ class PasskeyServiceTest {
         assertThat(service.findLive(stored.credentialId())).isPresent();
         assertThat(audit(s, "PASSKEY_REGISTERED")).first()
                 .isEqualTo(WEB.value() + " " + PasskeyService.fingerprint(stored.publicKey()) + " label=phone");
-        assertThat(audit(s, "PASSKEY_REGISTERED").stream().filter(row -> row.contains("renamed")).count()).isZero();
+        assertThat(audit(s, "PASSKEY_REGISTERED").stream()
+                .filter(row -> row != null && row.contains("renamed")).count()).isZero();
     }
 
     @Test

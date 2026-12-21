@@ -5,6 +5,8 @@ package org.veridger.application.tests.ingest;
 import java.io.IOException;
 import java.io.StringWriter;
 import java.io.Writer;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.tests.ingest.TestRecord.CaseLine;
 import org.veridger.application.tests.ingest.TestRecord.Header;
 import org.veridger.application.tests.ingest.TestRecord.ResultLine;
@@ -65,7 +67,8 @@ public final class TestNdjsonWriter {
                     if (r.caseId() != null) {
                         json.writeStringProperty(TestNdjsonReader.CASE_ID, r.caseId());
                     } else {
-                        json.writeStringProperty(TestNdjsonReader.TEST_REF, r.testRef().value());
+                        json.writeStringProperty(TestNdjsonReader.TEST_REF,
+                                Objects.requireNonNull(r.testRef()).value());
                     }
                     json.writeStringProperty(TestNdjsonReader.OUTCOME, r.outcome().name());
                     if (r.flaky()) {
@@ -86,7 +89,7 @@ public final class TestNdjsonWriter {
         out.write('\n');
     }
 
-    private static void text(JsonGenerator json, String name, String value) {
+    private static void text(JsonGenerator json, String name, @Nullable String value) {
         if (value != null) {
             json.writeStringProperty(name, value);
         }

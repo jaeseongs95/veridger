@@ -5,6 +5,7 @@ package org.veridger.application.support;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.write.FieldsInput;
 import org.veridger.domain.value.Patch;
 
@@ -57,7 +58,7 @@ public final class Fields {
         return of(one);
     }
 
-    private static Patch<String> patch(Map<String, String> raw, String key) {
+    private static @Nullable Patch<String> patch(Map<String, String> raw, String key) {
         return raw.containsKey(key) ? Patch.set(raw.get(key)) : null;
     }
 }

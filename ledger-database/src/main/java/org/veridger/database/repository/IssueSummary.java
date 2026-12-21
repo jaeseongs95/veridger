@@ -3,6 +3,7 @@
 package org.veridger.database.repository;
 
 import java.time.Instant;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.rule.IssueStatus;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.IssueId;
@@ -12,5 +13,5 @@ import org.veridger.domain.value.IssueId;
  * when the issue has no explicit owner.
  */
 public record IssueSummary(IssueId id, String title, CodeValue category, CodeValue severity, IssueStatus status,
-        IssueId mergedInto, String owner, long version, Instant createdAt, Instant updatedAt) {
+        @Nullable IssueId mergedInto, @Nullable String owner, long version, Instant createdAt, Instant updatedAt) {
 }

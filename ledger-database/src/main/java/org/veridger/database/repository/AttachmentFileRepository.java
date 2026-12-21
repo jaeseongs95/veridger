@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.model.AttachmentFile;
 import org.veridger.domain.value.Sha256;
 import org.springframework.jdbc.core.RowMapper;
@@ -21,7 +22,7 @@ import org.springframework.stereotype.Repository;
 @Repository
 public class AttachmentFileRepository {
 
-    private static final RowMapper<AttachmentFile> MAPPER = (rs, rowNum) -> new AttachmentFile(
+    private static final RowMapper<AttachmentFile> MAPPER = (rs, _) -> new AttachmentFile(
             rs.getString("attachment_id"),
             rs.getInt("seq"),
             rs.getString("file_name"),
@@ -54,7 +55,8 @@ public class AttachmentFileRepository {
     }
 
     /** Batch-loads files for all non-blank {@code attachmentIds} ordered by {@code attachment_id, seq}. */
-    public Map<String, List<AttachmentFile>> ofAttachments(Collection<String> attachmentIds) {
+    public Map<String, List<AttachmentFile>> ofAttachments(
+            @Nullable Collection<? extends @Nullable String> attachmentIds) {
         if (attachmentIds == null || attachmentIds.isEmpty()) {
             return Map.of();
         }

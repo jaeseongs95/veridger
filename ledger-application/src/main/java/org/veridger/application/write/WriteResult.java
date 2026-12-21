@@ -5,6 +5,7 @@ package org.veridger.application.write;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.Instant;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Result of a write operation, persisted in {@code request_receipt} and replayed idempotently.
@@ -17,18 +18,19 @@ public sealed interface WriteResult {
 
     record TransitionResult(WriteStatus status, String entity, String id, String from, String to, long version,
             long historyId, String author, String login,
-            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean reviewReturn,
-            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean reviewReversal) implements WriteResult {
+            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable Boolean reviewReturn,
+            @JsonInclude(JsonInclude.Include.NON_NULL) @Nullable Boolean reviewReversal) implements WriteResult {
 
         /** A result of an ordinary transition or of a return (no reversal). */
         public TransitionResult(WriteStatus status, String entity, String id, String from, String to, long version,
-                long historyId, String author, String login, Boolean reviewReturn) {
+                long historyId, String author, String login, @Nullable Boolean reviewReturn) {
             this(status, entity, id, from, to, version, historyId, author, login, reviewReturn, null);
         }
     }
 
     record RecordDeliverableResult(WriteStatus status, String targetEntity, String targetId, long deliverableId,
-            String targetState, String ownerActorId, long version, long historyId, Long transitionHistoryId,
+            String targetState, @Nullable String ownerActorId, long version, long historyId,
+            @Nullable Long transitionHistoryId,
             String author, String login) implements WriteResult {
     }
 
@@ -72,8 +74,20 @@ public sealed interface WriteResult {
             long version, List<String> milestoneIds, long historyId, String author, String login)
             implements WriteResult {
 
-        public TestCaseSaveResult {
-            milestoneIds = milestoneIds == null ? List.of() : List.copyOf(milestoneIds);
+        public TestCaseSaveResult(WriteStatus status, String projectId, String id, String kind, String title,
+                String state, long version, @Nullable List<String> milestoneIds, long historyId, String author,
+                String login) {
+            this.status = status;
+            this.projectId = projectId;
+            this.id = id;
+            this.kind = kind;
+            this.title = title;
+            this.state = state;
+            this.version = version;
+            this.milestoneIds = milestoneIds == null ? List.of() : List.copyOf(milestoneIds);
+            this.historyId = historyId;
+            this.author = author;
+            this.login = login;
         }
     }
 
@@ -84,15 +98,30 @@ public sealed interface WriteResult {
      * the links of the target milestones that it made disabled), so a repeated sync of the same manifest answers zeros.
      */
     record TestSyncResult(WriteStatus status, String projectId, List<String> milestoneIds, int totalCases, int newCases,
-            int updatedCases, int linked, int unlinked, int renamed, int disabled, Long historyId, String author,
-            String login, TestResultsResult.Upload upload) implements WriteResult {
+            int updatedCases, int linked, int unlinked, int renamed, int disabled, @Nullable Long historyId,
+            String author, String login, TestResultsResult.@Nullable Upload upload) implements WriteResult {
 
-        public TestSyncResult {
-            milestoneIds = milestoneIds == null ? List.of() : List.copyOf(milestoneIds);
+        public TestSyncResult(WriteStatus status, String projectId, @Nullable List<String> milestoneIds,
+                int totalCases, int newCases, int updatedCases, int linked, int unlinked, int renamed, int disabled,
+                @Nullable Long historyId, String author, String login, TestResultsResult.@Nullable Upload upload) {
+            this.status = status;
+            this.projectId = projectId;
+            this.milestoneIds = milestoneIds == null ? List.of() : List.copyOf(milestoneIds);
+            this.totalCases = totalCases;
+            this.newCases = newCases;
+            this.updatedCases = updatedCases;
+            this.linked = linked;
+            this.unlinked = unlinked;
+            this.renamed = renamed;
+            this.disabled = disabled;
+            this.historyId = historyId;
+            this.author = author;
+            this.login = login;
+            this.upload = upload;
         }
 
         /** The same sync with the file of its manifest. */
-        public TestSyncResult withUpload(TestResultsResult.Upload file) {
+        public TestSyncResult withUpload(TestResultsResult.@Nullable Upload file) {
             return new TestSyncResult(status, projectId, milestoneIds, totalCases, newCases, updatedCases, linked,
                     unlinked, renamed, disabled, historyId, author, login, file);
         }
@@ -104,7 +133,8 @@ public sealed interface WriteResult {
      */
     record TestResultsResult(WriteStatus status, String projectId, String milestoneId, String runId, String runKey,
             boolean replayed, int pass, int fail, int error, int skip, int flaky, int members, int met, int unmet,
-            Long historyId, String author, String login, String state, Upload upload) implements WriteResult {
+            @Nullable Long historyId, String author, String login, String state, @Nullable Upload upload)
+            implements WriteResult {
 
         /**
          * A test file that comes over HTTP, the results of a run or a manifest: its id, size and SHA-256, how many of its bytes are in, and whether it
@@ -112,7 +142,7 @@ public sealed interface WriteResult {
          * is given up if it is not sent and read by then ({@code stagedUntil}, otherwise null).
          */
         public record Upload(String ingestId, long size, String sha256, String format, long received, String state,
-                Instant stagedUntil) {
+                @Nullable Instant stagedUntil) {
         }
     }
 
@@ -134,7 +164,7 @@ public sealed interface WriteResult {
      * The answer of a milestone operation; {@code sortOrder} is the place of the milestone in its project after the operation
      * (absent in an answer stored before 15.0.0 and replayed).
      */
-    record MilestoneResult(String projectId, String milestoneId, String name, boolean created, Long sortOrder,
+    record MilestoneResult(String projectId, String milestoneId, String name, boolean created, @Nullable Long sortOrder,
             int linked, int unlinked, String author, String reason) implements WriteResult {
     }
 
@@ -142,8 +172,8 @@ public sealed interface WriteResult {
             long historyId, String author, String login) implements WriteResult {
     }
 
-    record RulesAckResult(WriteStatus status, String projectId, long ackedRev, String rulesSha256,
-            boolean newlyRecorded, Long historyId, String author, String login) implements WriteResult {
+    record RulesAckResult(WriteStatus status, String projectId, long ackedRev, @Nullable String rulesSha256,
+            boolean newlyRecorded, @Nullable Long historyId, String author, String login) implements WriteResult {
     }
 
     record RuleDecideResult(WriteStatus status, String proposalId, String projectId, String setCode, String state,
@@ -155,8 +185,20 @@ public sealed interface WriteResult {
             List<org.veridger.application.workrule.WorkRuleModels.PublishedRuleVer> newVersions,
             String author, String login) implements WriteResult {
 
-        public RulesPublishResult {
-            newVersions = newVersions == null ? List.of() : List.copyOf(newVersions);
+        public RulesPublishResult(WriteStatus status, String projectId, String setCode, long setRevNo,
+                String setSha256, long rulesRev, String rulesSha256,
+                @Nullable List<org.veridger.application.workrule.WorkRuleModels.PublishedRuleVer> newVersions,
+                String author, String login) {
+            this.status = status;
+            this.projectId = projectId;
+            this.setCode = setCode;
+            this.setRevNo = setRevNo;
+            this.setSha256 = setSha256;
+            this.rulesRev = rulesRev;
+            this.rulesSha256 = rulesSha256;
+            this.newVersions = newVersions == null ? List.of() : List.copyOf(newVersions);
+            this.author = author;
+            this.login = login;
         }
     }
 }

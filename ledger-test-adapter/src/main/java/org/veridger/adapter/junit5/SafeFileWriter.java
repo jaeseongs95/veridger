@@ -17,6 +17,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Cross-platform safe NDJSON file writer. Rejects UNC/mixed-slash UNC paths, Windows device prefixes ({@code \\?\},
@@ -36,7 +37,7 @@ final class SafeFileWriter {
     }
 
     /** Validates {@code rawPath} against UNC, device, reserved-name, and link-traversal hazards. */
-    static Path validateOutputPath(String rawPath) throws IOException {
+    static Path validateOutputPath(@Nullable String rawPath) throws IOException {
         if (rawPath == null || rawPath.isBlank()) {
             throw new IOException("output path must not be blank");
         }
@@ -119,11 +120,11 @@ final class SafeFileWriter {
      *
      * @throws IOException when the file can be neither deleted nor emptied; the failure to empty it is suppressed
      */
-    static void clearStaleOutput(String rawPath) throws IOException {
+    static void clearStaleOutput(@Nullable String rawPath) throws IOException {
         clearStaleOutput(rawPath, Files::deleteIfExists);
     }
 
-    static void clearStaleOutput(String rawPath, TempCleaner deleter) throws IOException {
+    static void clearStaleOutput(@Nullable String rawPath, TempCleaner deleter) throws IOException {
         if (rawPath == null || rawPath.isBlank()) {
             return;
         }
@@ -244,7 +245,7 @@ final class SafeFileWriter {
     }
 
     /** Calls {@code readAttributes(..., NOFOLLOW_LINKS)} directly without a racy {@code exists} pre-check. */
-    private static BasicFileAttributes readNoFollowOrNull(Path path) throws IOException {
+    private static @Nullable BasicFileAttributes readNoFollowOrNull(Path path) throws IOException {
         try {
             return Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
         } catch (NoSuchFileException missing) {

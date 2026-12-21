@@ -25,7 +25,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.UnaryOperator;
-import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.veridger.cli.TemporaryFile;
@@ -141,7 +141,7 @@ public final class OAuthTokenCache {
                 .orElseThrow(() -> new IOException("Private OAuth cache protection is unavailable"));
     }
 
-    private void ensurePrivateDirectory(Path path, FileProtection protection, UserPrincipal owner) throws IOException {
+    private void ensurePrivateDirectory(@Nullable Path path, FileProtection protection, UserPrincipal owner) throws IOException {
         createPrivateDirectoryIfAbsent(path, protection);
         requirePrivateDirectory(path, protection, owner);
     }
@@ -150,7 +150,7 @@ public final class OAuthTokenCache {
      * Creates {@code path} with the private protection when it is absent (another process may make it at the same time; the
      * caller's check then judges that directory). A missing path (the parent of a root) is refused.
      */
-    private void createPrivateDirectoryIfAbsent(Path path, FileProtection protection) throws IOException {
+    private void createPrivateDirectoryIfAbsent(@Nullable Path path, FileProtection protection) throws IOException {
         if (path == null) {
             throw new IOException("Private OAuth cache directory has no parent");
         }
@@ -168,7 +168,7 @@ public final class OAuthTokenCache {
     }
 
     /** ACL file systems: creates {@code ~/.veridger} private to the account when absent, and accepts an existing one that is safe. */
-    private void ensureTrustedParent(Path path, FileProtection protection, UserPrincipal owner) throws IOException {
+    private void ensureTrustedParent(@Nullable Path path, FileProtection protection, UserPrincipal owner) throws IOException {
         createPrivateDirectoryIfAbsent(path, protection);
         requireTrustedAncestor(path, owner);
     }
@@ -177,7 +177,7 @@ public final class OAuthTokenCache {
      * Accepts a directory above the cache when it is a real directory owned by the account, the system or the administrators and
      * no other account may add to, delete from, rename in or re-permission it. Other accounts may read it.
      */
-    private void requireTrustedAncestor(Path path, UserPrincipal current) throws IOException {
+    private void requireTrustedAncestor(@Nullable Path path, UserPrincipal current) throws IOException {
         if (path == null) {
             throw new IOException("Current user's home directory is unavailable");
         }
@@ -199,7 +199,7 @@ public final class OAuthTokenCache {
         }
     }
 
-    private void requireOwnedHome(Path home, UserPrincipal owner) throws IOException {
+    private void requireOwnedHome(@Nullable Path home, UserPrincipal owner) throws IOException {
         if (home == null) {
             throw new IOException("Current user's home directory is unavailable");
         }
@@ -339,16 +339,16 @@ public final class OAuthTokenCache {
             @JsonProperty("issuer") String issuer,
             @JsonProperty("client_id") String clientId, @JsonProperty("redirect_uri") String redirectUri,
             @JsonProperty("token_endpoint") String tokenEndpoint, @JsonProperty("access_token") String accessToken,
-            @JsonProperty("refresh_token") String refreshToken,
-            @JsonProperty("expires_at_epoch_millis") Long expiresAtEpochMillis) {
+            @JsonProperty("refresh_token") @Nullable String refreshToken,
+            @JsonProperty("expires_at_epoch_millis") @Nullable Long expiresAtEpochMillis) {
 
         @Override
-        public @NonNull String toString() {
+        public String toString() {
             return "OAuthTokenCache.Entry[redacted]";
         }
     }
 
-    private record Index(@JsonProperty("client_id") String clientId) {
+    private record Index(@JsonProperty("client_id") @Nullable String clientId) {
     }
 
     final class Locked implements AutoCloseable {
@@ -422,7 +422,8 @@ public final class OAuthTokenCache {
             } finally {
                 Arrays.fill(index, (byte) 0);
             }
-            if (!blank(previousClientId) && !Objects.equals(previousClientId, entry.clientId())) {
+            if (previousClientId != null && !previousClientId.isBlank()
+                    && !Objects.equals(previousClientId, entry.clientId())) {
                 Path previousPath = entryPath(identity, previousClientId);
                 if (attributesIfPresent(previousPath).isPresent()) {
                     requirePrivateFile(previousPath, protection, owner);
@@ -449,7 +450,7 @@ public final class OAuthTokenCache {
             java.nio.file.Files.delete(indexPath);
         }
 
-        private String readIndex(Path path) throws IOException {
+        private @Nullable String readIndex(Path path) throws IOException {
             byte[] bytes = readPrivateFile(path, protection, owner);
             try {
                 Index index = json.readValue(bytes, Index.class);
@@ -461,7 +462,7 @@ public final class OAuthTokenCache {
             }
         }
 
-        private Entry readEntry(Path path) throws IOException {
+        private @Nullable Entry readEntry(Path path) throws IOException {
             byte[] bytes = readPrivateFile(path, protection, owner);
             try {
                 return json.readValue(bytes, Entry.class);
@@ -492,7 +493,7 @@ public final class OAuthTokenCache {
         }
     }
 
-    private static boolean blank(String value) {
+    private static boolean blank(@Nullable String value) {
         return value == null || value.isBlank();
     }
 }

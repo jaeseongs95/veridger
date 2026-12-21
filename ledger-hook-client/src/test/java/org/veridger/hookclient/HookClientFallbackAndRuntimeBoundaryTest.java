@@ -70,7 +70,7 @@ class HookClientFallbackAndRuntimeBoundaryTest {
             assertThat(kept).isEqualTo(1);
             assertThat(Thread.currentThread().isInterrupted()).isTrue();
         } finally {
-            Thread.interrupted();
+            boolean _ = Thread.interrupted();
         }
     }
 }

@@ -4,6 +4,7 @@ package org.veridger.domain.rule;
 
 import java.util.Objects;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.veridger.attestation.ProductVersion;
 
 /**
@@ -41,7 +42,7 @@ public record Deprecation(Kind kind, String name, String since, String replaceme
         }
     }
 
-    public Deprecation {
+    public Deprecation(Kind kind, @Nullable String name, String since, @Nullable String replacement) {
         Objects.requireNonNull(kind, "kind");
         if (name == null || !kind.names(name)) {
             throw new IllegalArgumentException("not the name of a " + kind + ": " + name);
@@ -52,6 +53,10 @@ public record Deprecation(Kind kind, String name, String since, String replaceme
         if (replacement == null || replacement.isBlank()) {
             throw new IllegalArgumentException("a deprecation names its replacement");
         }
+        this.kind = kind;
+        this.name = name;
+        this.since = since;
+        this.replacement = replacement;
     }
 
     /** The major version that removes it: the one after the major version of {@link #since}. */

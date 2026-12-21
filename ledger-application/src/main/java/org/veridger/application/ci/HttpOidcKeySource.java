@@ -44,6 +44,7 @@ import org.apache.hc.client5.http.impl.io.PoolingHttpClientConnectionManagerBuil
 import org.apache.hc.core5.http.Header;
 import org.apache.hc.core5.http.HttpEntity;
 import org.apache.hc.core5.util.Timeout;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -78,21 +79,21 @@ public class HttpOidcKeySource implements OidcKeySource {
     private static final int MAX_CACHED_ISSUERS = 256;
     private static final int MIN_RSA_BITS = 2048;
 
-    private record DiscoveryDocument(String issuer, String jwksUri) {
+    private record DiscoveryDocument(@Nullable String issuer, @Nullable String jwksUri) {
     }
 
-    private record JwksDocument(List<JwkEntry> keys) {
+    private record JwksDocument(@Nullable List<@Nullable JwkEntry> keys) {
     }
 
-    private record JwkEntry(String kty, String kid, String alg, String use, String n, String e, String crv, String x,
-            String y) {
+    private record JwkEntry(@Nullable String kty, @Nullable String kid, @Nullable String alg, @Nullable String use,
+            @Nullable String n, @Nullable String e, @Nullable String crv, @Nullable String x, @Nullable String y) {
     }
 
     private record CacheKey(String issuer, boolean allowPrivateJwks) {
     }
 
     private record CachedKeys(List<VerificationKey> keys, Instant fetchedAt, Instant expiresAt) {
-        boolean hasKid(String kid) {
+        boolean hasKid(@Nullable String kid) {
             if (kid == null || kid.isBlank()) {
                 return !keys.isEmpty();
             }
@@ -124,7 +125,7 @@ public class HttpOidcKeySource implements OidcKeySource {
     }
 
     @Override
-    public List<VerificationKey> resolveKeys(String issuer, String kid, boolean allowPrivateJwks) {
+    public List<VerificationKey> resolveKeys(@Nullable String issuer, @Nullable String kid, boolean allowPrivateJwks) {
         if (issuer == null || issuer.isBlank() || !trusts.hasActivePolicyForIssuer(issuer)) {
             throw rejected();
         }
@@ -152,7 +153,8 @@ public class HttpOidcKeySource implements OidcKeySource {
      * The cached keys when they answer: unexpired, and holding the kid or fetched within the cooldown of a missing kid;
      * otherwise {@code null}, and the keys are fetched again.
      */
-    private static List<VerificationKey> usable(CachedKeys cached, String kid, Instant now) {
+    private static @Nullable List<VerificationKey> usable(@Nullable CachedKeys cached, @Nullable String kid,
+            Instant now) {
         if (cached == null || !cached.expiresAt().isAfter(now)) {
             return null;
         }
@@ -186,7 +188,7 @@ public class HttpOidcKeySource implements OidcKeySource {
         // looked up once and checked: both requests go to these addresses, never to a second answer of the DNS
         List<InetAddress> addresses = checkedAddresses(issuerUri.getHost(), allowPrivateJwks);
         URI discoveryUri = buildDiscoveryUri(issuerUri);
-        OidcHttpTransport.Response discoveryResp = performGet(discoveryUri, addresses);
+        CheckedResponse discoveryResp = performGet(discoveryUri, addresses);
         DiscoveryDocument doc = decodeJson(discoveryResp.body(), DiscoveryDocument.class);
         if (doc == null || doc.jwksUri() == null || doc.jwksUri().isBlank()) {
             throw rejected();
@@ -199,7 +201,7 @@ public class HttpOidcKeySource implements OidcKeySource {
             LOG.warn("OIDC JWKS URI host mismatch for issuer {}", issuer);
             throw rejected();
         }
-        OidcHttpTransport.Response jwksResp = performGet(jwksUri, addresses);
+        CheckedResponse jwksResp = performGet(jwksUri, addresses);
         JwksDocument jwks = decodeJson(jwksResp.body(), JwksDocument.class);
         if (jwks == null || jwks.keys() == null || jwks.keys().isEmpty()) {
             throw rejected();
@@ -212,13 +214,16 @@ public class HttpOidcKeySource implements OidcKeySource {
         return new CachedKeys(List.copyOf(parsed), now, now.plus(ttl));
     }
 
-    private OidcHttpTransport.Response performGet(URI uri, List<InetAddress> addresses) {
+    private record CheckedResponse(String body, @Nullable String cacheControl) {
+    }
+
+    private CheckedResponse performGet(URI uri, List<InetAddress> addresses) {
         try {
             OidcHttpTransport.Response resp = transport.get(uri, addresses, REQUEST_TIMEOUT, MAX_RESPONSE_BYTES);
             if (resp == null || resp.statusCode() != 200 || resp.body() == null || resp.body().isBlank()) {
                 throw rejected();
             }
-            return resp;
+            return new CheckedResponse(resp.body(), resp.cacheControl());
         } catch (IOException failure) {
             LOG.info("OIDC key fetch failed for {}: {}", uri.getHost(), failure.getMessage());
             throw rejected(failure);
@@ -307,7 +312,7 @@ public class HttpOidcKeySource implements OidcKeySource {
         }
         byte[] raw = address.getAddress();
         if (raw.length == 4) {
-            return isNonPublicIpv4(raw[0], raw[1], raw[2], raw[3]);
+            return isNonPublicIpv4(raw[0], raw[1], raw[2]);
         }
         if (raw.length == 16) {
             // IPv4-mapped IPv6 ::ffff:0:0/96
@@ -319,7 +324,7 @@ public class HttpOidcKeySource implements OidcKeySource {
                 }
             }
             if (mapped && (raw[10] & 0xFF) == 0xFF && (raw[11] & 0xFF) == 0xFF) {
-                return isNonPublicIpv4(raw[12], raw[13], raw[14], raw[15]);
+                return isNonPublicIpv4(raw[12], raw[13], raw[14]);
             }
             return isNonPublicIpv6(raw);
         }
@@ -350,12 +355,12 @@ public class HttpOidcKeySource implements OidcKeySource {
             return true;
         }
         if (b0 == 0x20 && b1 == 0x02) {
-            return isNonPublicIpv4(raw[2], raw[3], raw[4], raw[5]);
+            return isNonPublicIpv4(raw[2], raw[3], raw[4]);
         }
         return false;
     }
 
-    private static boolean isNonPublicIpv4(byte b0, byte b1, byte b2, byte b3) {
+    private static boolean isNonPublicIpv4(byte b0, byte b1, byte b2) {
         int o0 = b0 & 0xFF;
         int o1 = b1 & 0xFF;
         int o2 = b2 & 0xFF;
@@ -377,7 +382,7 @@ public class HttpOidcKeySource implements OidcKeySource {
                 || (o0 == 203 && o1 == 0 && o2 == 113) || o0 >= 224;
     }
 
-    private static Duration computeTtl(String cacheControl) {
+    private static Duration computeTtl(@Nullable String cacheControl) {
         if (cacheControl == null || cacheControl.isBlank()) {
             return MAX_CACHE_TTL;
         }
@@ -402,7 +407,7 @@ public class HttpOidcKeySource implements OidcKeySource {
         return MAX_CACHE_TTL;
     }
 
-    private static List<VerificationKey> parseKeys(List<JwkEntry> entries) {
+    private static List<VerificationKey> parseKeys(List<@Nullable JwkEntry> entries) {
         List<VerificationKey> out = new ArrayList<>();
         for (JwkEntry entry : entries) {
             if (entry == null || (entry.use() != null && !"sig".equals(entry.use()))) {
@@ -416,7 +421,7 @@ public class HttpOidcKeySource implements OidcKeySource {
         return out;
     }
 
-    private static PublicKey toPublicKey(JwkEntry entry) {
+    private static @Nullable PublicKey toPublicKey(JwkEntry entry) {
         try {
             if ("RSA".equals(entry.kty()) && entry.n() != null && entry.e() != null) {
                 BigInteger modulus = new BigInteger(1, Base64.getUrlDecoder().decode(entry.n()));

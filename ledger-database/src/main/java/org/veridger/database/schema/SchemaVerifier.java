@@ -97,7 +97,7 @@ public class SchemaVerifier {
             throw new InfrastructureException(InfrastructureCode.SCHEMA_HISTORY_MISSING, List.of());
         }
         throw new InfrastructureException(InfrastructureCode.SCHEMA_NOT_USABLE,
-                List.of(String.valueOf(session.account()), configured));
+                List.of(session.account(), configured));
     }
 
     /** Reads every other table of the grant template that the schema holds (the history was read already). */

@@ -16,7 +16,9 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.i18n.LocaleContextHolder;
@@ -188,7 +190,7 @@ class OverviewServiceAndControllerTest {
         when(milestones.readiness("p1", false)).thenReturn(List.of(ready("9.0.0", 1), ready("1.0.9", 2),
                 ready("10.0.0", 3), ready("v1.0.9", 4), blocked(), ready("1.0.10", 6), ready("v1.0.10", 7)));
 
-        Map<String, Object> model = service(mcp, choices, milestones, stats, attention, mock(PageSessions.class))
+        Map<String, @Nullable Object> model = service(mcp, choices, milestones, stats, attention, mock(PageSessions.class))
                 .page("p1").attributes();
 
         assertThat((List<?>) model.get("milestoneReadiness")).extracting(m -> ((MilestoneService.Readiness) m).name())
@@ -249,7 +251,8 @@ class OverviewServiceAndControllerTest {
 
             // Blank project resolves to defaultProjectId ("p1")
             PageModel defaultPage = service.page(null, null);
-            OverviewService.Overview ovDefault = (OverviewService.Overview) defaultPage.attributes().get("overview");
+            OverviewService.Overview ovDefault = Objects.requireNonNull(
+                    (OverviewService.Overview) defaultPage.attributes().get("overview"));
             assertThat(ovDefault.project()).isEqualTo("p1");
             assertThat(defaultPage.attributes()).containsEntry("defaultProjectId", "p1")
                     .containsEntry("allProjectsToken", OverviewService.ALL_PROJECTS);
@@ -257,7 +260,8 @@ class OverviewServiceAndControllerTest {
             // Explicit ALL_PROJECTS ("*") overrides defaultProjectId to show all projects
             assertThat(OverviewService.ALL_PROJECTS).isEqualTo("*");
             PageModel allPage = service.page(OverviewService.ALL_PROJECTS, null);
-            OverviewService.Overview ovAll = (OverviewService.Overview) allPage.attributes().get("overview");
+            OverviewService.Overview ovAll = Objects.requireNonNull(
+                    (OverviewService.Overview) allPage.attributes().get("overview"));
             assertThat(ovAll.project()).isNull();
 
             // A valid ProjectId named "__all__" is treated as a real project, not coerced to all-projects

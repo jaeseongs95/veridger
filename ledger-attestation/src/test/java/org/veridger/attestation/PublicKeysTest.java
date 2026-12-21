@@ -15,6 +15,7 @@ import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Locale;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -53,7 +54,7 @@ class PublicKeysTest {
         String fingerprint = PublicKeys.fingerprint(SIGNER.getPublic());
 
         assertThat(PublicKeys.isFingerprint(fingerprint)).isTrue();
-        for (String other : new String[] {fingerprint.toUpperCase(Locale.ROOT), fingerprint.substring(1), fingerprint + "0", "g"
+        for (@Nullable String other : new @Nullable String[] {fingerprint.toUpperCase(Locale.ROOT), fingerprint.substring(1), fingerprint + "0", "g"
                 + fingerprint.substring(1), "", null}) {
             assertThat(PublicKeys.isFingerprint(other)).as("%s", other).isFalse();
         }

@@ -44,15 +44,16 @@ class HostFilesUnitTest {
 
         // every folder is judged by its own volume: one folder on a volume without POSIX permissions refuses the host, even when
         // the file system and the other folders have them
-        InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.POSIX);
-        Path posixFolder = files.path("/opt/veridger");
-        files.add(posixFolder, true);
-        InMemoryFileSystem stick = new InMemoryFileSystem(InMemoryFileSystem.POSIX).withStoreViews(InMemoryFileSystem.DOS_ONLY);
-        Path stickFolder = stick.path("/mnt/stick");
-        stick.add(stickFolder, true);
-        hostFiles.requireKind(List.of(posixFolder, posixFolder.resolve("not-yet")), FileKind.POSIX);
-        assertThatThrownBy(() -> hostFiles.requireKind(List.of(posixFolder, stickFolder), FileKind.POSIX))
-                .isInstanceOfSatisfying(FailureException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.HOST_UNSUPPORTED));
+        try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.POSIX);
+                InMemoryFileSystem stick = new InMemoryFileSystem(InMemoryFileSystem.POSIX).withStoreViews(InMemoryFileSystem.DOS_ONLY)) {
+            Path posixFolder = files.path("/opt/veridger");
+            files.add(posixFolder, true);
+            Path stickFolder = stick.path("/mnt/stick");
+            stick.add(stickFolder, true);
+            hostFiles.requireKind(List.of(posixFolder, posixFolder.resolve("not-yet")), FileKind.POSIX);
+            assertThatThrownBy(() -> hostFiles.requireKind(List.of(posixFolder, stickFolder), FileKind.POSIX))
+                    .isInstanceOfSatisfying(FailureException.class, e -> assertThat(e.code()).isEqualTo(ErrorCode.HOST_UNSUPPORTED));
+        }
 
         // save(missing) returns Optional.empty()
         assertThat(hostFiles.save(tempDir.resolve("does-not-exist"))).isEmpty();

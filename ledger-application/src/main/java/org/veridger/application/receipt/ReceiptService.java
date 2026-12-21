@@ -111,7 +111,7 @@ public class ReceiptService {
         return switch (loaded) {
             case LoadedReceipt.Found found -> new Reservation.Replayed<>(
                     storedResponse(found.receipt(), author, id, operation, digest, channel, responseType));
-            case LoadedReceipt.Absent absent ->
+            case LoadedReceipt.Absent _ ->
                     insertReservation(id, operation, digest, author, channel, responseType);
         };
     }

@@ -64,8 +64,8 @@ class AttestationGateRowsTest {
     /** A host key pair that the owner registered under a label of its own (so it can be revoked without the test host). */
     private record Host(KeyPair pair, String keyId, String label) {
 
-        String token(String author, String tool, String operationKey, String digest, Instant issuedAt) {
-            return TestKeyRing.token(pair, keyId, author, tool, operationKey, digest, issuedAt);
+        String saveToken(String author, String operationKey, Instant issuedAt) {
+            return TestKeyRing.token(pair, keyId, author, SAVE_TOOL, operationKey, DIGEST, issuedAt);
         }
     }
 
@@ -105,8 +105,8 @@ class AttestationGateRowsTest {
         return new SaveCommand(operationKey, "issue", null, 0L, Fields.of(fields), Scenario.REASON);
     }
 
-    private static SaveResult save(Scenario s, String token, String tool, String digest, SaveCommand command) {
-        return asTool(tool, digest, () -> s.bean(SaveService.class).save(token, command));
+    private static SaveResult save(Scenario s, String token, String digest, SaveCommand command) {
+        return asTool(SAVE_TOOL, digest, () -> s.bean(SaveService.class).save(token, command));
     }
 
     private static List<BatchOpInput> oneSave(Scenario s) {
@@ -114,11 +114,11 @@ class AttestationGateRowsTest {
     }
 
     private static long issues(Scenario s) {
-        return s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId());
+        return s.issueCountInProject();
     }
 
     private static long receipts(Scenario s, String operationKey) {
-        return s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ?", operationKey);
+        return s.requestReceiptCountForKey(operationKey);
     }
 
     @Test
@@ -164,25 +164,25 @@ class AttestationGateRowsTest {
         String author = s.actorWith("issue");
 
         String firstKey = newKey();
-        SaveResult first = save(s, old.token(author, SAVE_TOOL, firstKey, DIGEST, now(s)), SAVE_TOOL, DIGEST,
+        SaveResult first = save(s, old.saveToken(author, firstKey, now(s)), DIGEST,
                 create(s, firstKey, "written while the key is live"));
         assertThat(first.author()).isEqualTo(author);
         assertThat(issues(s)).isEqualTo(1);
 
         s.bean(HostKeyService.class).revoke(old.label(), TestOwners.OWNER);
         String revokedKey = newKey();
-        String revokedToken = old.token(author, SAVE_TOOL, revokedKey, DIGEST, now(s));
-        Expect.fails(() -> save(s, revokedToken, SAVE_TOOL, DIGEST, create(s, revokedKey, "revoked")),
+        String revokedToken = old.saveToken(author, revokedKey, now(s));
+        Expect.fails(() -> save(s, revokedToken, DIGEST, create(s, revokedKey, "revoked")),
                 TrustCode.ATTESTATION_SIGNATURE_INVALID);
         assertThat(issues(s)).isEqualTo(1);
         assertThat(receipts(s, revokedKey)).isZero();
 
         Host fresh = register(s);
-        Expect.fails(() -> save(s, revokedToken, SAVE_TOOL, DIGEST, create(s, revokedKey, "old key again")),
+        Expect.fails(() -> save(s, revokedToken, DIGEST, create(s, revokedKey, "old key again")),
                 TrustCode.ATTESTATION_SIGNATURE_INVALID);
         assertThat(issues(s)).isEqualTo(1);
         String newKey = newKey();
-        SaveResult written = save(s, fresh.token(author, SAVE_TOOL, newKey, DIGEST, now(s)), SAVE_TOOL, DIGEST,
+        SaveResult written = save(s, fresh.saveToken(author, newKey, now(s)), DIGEST,
                 create(s, newKey, "written with the new key"));
         assertThat(written.author()).isEqualTo(author);
         assertThat(issues(s)).isEqualTo(2);
@@ -197,13 +197,13 @@ class AttestationGateRowsTest {
         String token = keys.token(author, SAVE_TOOL, key, DIGEST, now(s));
         SaveCommand original = create(s, key, "original");
 
-        SaveResult first = save(s, token, SAVE_TOOL, DIGEST, original);
-        assertThat(save(s, token, SAVE_TOOL, DIGEST, original)).isEqualTo(first);
-        Expect.fails(() -> save(s, token, SAVE_TOOL, DIGEST, create(s, key, "different content")),
+        SaveResult first = save(s, token, DIGEST, original);
+        assertThat(save(s, token, DIGEST, original)).isEqualTo(first);
+        Expect.fails(() -> save(s, token, DIGEST, create(s, key, "different content")),
                 ConflictCode.OPERATION_CONFLICT);
         String otherKey = newKey();
         LedgerException other = Expect.failure(
-                () -> save(s, token, SAVE_TOOL, DIGEST, create(s, otherKey, "another key")),
+                () -> save(s, token, DIGEST, create(s, otherKey, "another key")),
                 TrustCode.ATTESTATION_BINDING_MISMATCH);
         assertThat(other.details()).containsEntry("field", List.of("operationKey"));
 
@@ -224,44 +224,44 @@ class AttestationGateRowsTest {
         // forged signature + unknown project + no grant
         String k1 = newKey();
         String forged = TestKeyRing.token(stranger, keys.keyId(), ungranted, SAVE_TOOL, k1, DIGEST, now(s));
-        Expect.fails(() -> save(s, forged, SAVE_TOOL, DIGEST, createInUnknownProject(s, k1)),
+        Expect.fails(() -> save(s, forged, DIGEST, createInUnknownProject(s, k1)),
                 TrustCode.ATTESTATION_SIGNATURE_INVALID);
 
         // unregistered key + wrong tool + stale time
         String k2 = newKey();
         String unregistered = TestKeyRing.token(stranger, strangerId, granted, "ledger_link", k2, DIGEST, stale);
-        Expect.fails(() -> save(s, unregistered, SAVE_TOOL, DIGEST, create(s, k2, "unregistered")),
+        Expect.fails(() -> save(s, unregistered, DIGEST, create(s, k2, "unregistered")),
                 TrustCode.ATTESTATION_SIGNATURE_INVALID);
 
         // wrong arguments digest + stale time: the digest is checked before the window
         String k3 = newKey();
         String wrongDigest = keys.token(granted, SAVE_TOOL, k3, "a".repeat(64), stale);
-        LedgerException digest = Expect.failure(() -> save(s, wrongDigest, SAVE_TOOL, DIGEST, create(s, k3, "digest")),
+        LedgerException digest = Expect.failure(() -> save(s, wrongDigest, DIGEST, create(s, k3, "digest")),
                 TrustCode.ATTESTATION_BINDING_MISMATCH);
         assertThat(digest.details()).containsEntry("field", List.of("arguments"));
 
         // wrong tool + stale time
         String k4 = newKey();
         String wrongTool = keys.token(granted, "ledger_link", k4, DIGEST, stale);
-        LedgerException tool = Expect.failure(() -> save(s, wrongTool, SAVE_TOOL, DIGEST, create(s, k4, "tool")),
+        LedgerException tool = Expect.failure(() -> save(s, wrongTool, DIGEST, create(s, k4, "tool")),
                 TrustCode.ATTESTATION_BINDING_MISMATCH);
         assertThat(tool.details()).containsEntry("field", List.of("tool"));
 
         // stale time + unknown project
         String k5 = newKey();
         String staleToken = keys.token(granted, SAVE_TOOL, k5, DIGEST, stale);
-        Expect.fails(() -> save(s, staleToken, SAVE_TOOL, DIGEST, createInUnknownProject(s, k5)),
+        Expect.fails(() -> save(s, staleToken, DIGEST, createInUnknownProject(s, k5)),
                 TrustCode.ATTESTATION_TIME_WINDOW);
 
         // valid attestation + unknown project
         String k6 = newKey();
         String valid = keys.token(granted, SAVE_TOOL, k6, DIGEST, now(s));
-        Expect.fails(() -> save(s, valid, SAVE_TOOL, DIGEST, createInUnknownProject(s, k6)), LookupCode.NOT_FOUND);
+        Expect.fails(() -> save(s, valid, DIGEST, createInUnknownProject(s, k6)), LookupCode.NOT_FOUND);
 
         // valid attestation + no grant
         String k7 = newKey();
         String noGrant = keys.token(ungranted, SAVE_TOOL, k7, DIGEST, now(s));
-        Expect.fails(() -> save(s, noGrant, SAVE_TOOL, DIGEST, create(s, k7, "no grant")),
+        Expect.fails(() -> save(s, noGrant, DIGEST, create(s, k7, "no grant")),
                 TrustCode.SESSION_NOT_GRANTED);
 
         // verification through the author channel + garbage attestation
@@ -403,18 +403,18 @@ class AttestationGateRowsTest {
         String token = keys.token(author, SAVE_TOOL, key, signedDigest, now(s));
         SaveCommand command = create(s, key, "legitimate");
 
-        LedgerException before = Expect.failure(() -> save(s, token, SAVE_TOOL, otherDigest, command),
+        LedgerException before = Expect.failure(() -> save(s, token, otherDigest, command),
                 TrustCode.ATTESTATION_BINDING_MISMATCH);
         assertThat(before.details()).containsEntry("field", List.of("arguments"));
         assertThat(receipts(s, key)).isZero();
         assertThat(issues(s)).isZero();
 
-        SaveResult written = save(s, token, SAVE_TOOL, signedDigest, command);
+        SaveResult written = save(s, token, signedDigest, command);
         assertThat(written.author()).isEqualTo(author);
         assertThat(receipts(s, key)).isEqualTo(1);
 
         LedgerException after = Expect.failure(
-                () -> save(s, token, SAVE_TOOL, otherDigest, create(s, key, "another payload")),
+                () -> save(s, token, otherDigest, create(s, key, "another payload")),
                 TrustCode.ATTESTATION_BINDING_MISMATCH);
         assertThat(after.details()).containsEntry("field", List.of("arguments"));
         assertThat(issues(s)).isEqualTo(1);
@@ -432,17 +432,17 @@ class AttestationGateRowsTest {
         String token = keys.token(author, SAVE_TOOL, key, signedDigest, now(s));
         SaveCommand failing = createInUnknownProject(s, key);
 
-        Expect.fails(() -> save(s, token, SAVE_TOOL, signedDigest, failing), LookupCode.NOT_FOUND);
+        Expect.fails(() -> save(s, token, signedDigest, failing), LookupCode.NOT_FOUND);
         assertThat(receipts(s, key)).isZero();
 
-        LedgerException captured = Expect.failure(() -> save(s, token, SAVE_TOOL, otherDigest, create(s, key, "other")),
+        LedgerException captured = Expect.failure(() -> save(s, token, otherDigest, create(s, key, "other")),
                 TrustCode.ATTESTATION_BINDING_MISMATCH);
         assertThat(captured.details()).containsEntry("field", List.of("arguments"));
         assertThat(receipts(s, key)).isZero();
         assertThat(issues(s)).isZero();
 
         // the call with D is the only one that gets further: it is the same refusal of the business rule again
-        Expect.fails(() -> save(s, token, SAVE_TOOL, signedDigest, failing), LookupCode.NOT_FOUND);
+        Expect.fails(() -> save(s, token, signedDigest, failing), LookupCode.NOT_FOUND);
         assertThat(receipts(s, key)).isZero();
     }
 
@@ -483,7 +483,7 @@ class AttestationGateRowsTest {
                     String presented = token;
                     events.list.clear();
                     LedgerException failure = SAVE_TOOL.equals(tool)
-                            ? Expect.failure(() -> save(s, presented, SAVE_TOOL, DIGEST, create(s, operationKey, "x")),
+                            ? Expect.failure(() -> save(s, presented, DIGEST, create(s, operationKey, "x")),
                                     TrustCode.ATTESTATION_SIGNATURE_INVALID)
                             : Expect.failure(() -> asTool(WHOAMI, DIGEST,
                                     () -> s.bean(WhoamiService.class).whoami(presented, Channel.AUTHOR)),
@@ -518,14 +518,14 @@ class AttestationGateRowsTest {
         String keyB = newKey();
         String token = keys.token(author, SAVE_TOOL, keyA, DIGEST, now(s));
 
-        LedgerException withB = Expect.failure(() -> save(s, token, SAVE_TOOL, DIGEST, create(s, keyB, "under the key B")),
+        LedgerException withB = Expect.failure(() -> save(s, token, DIGEST, create(s, keyB, "under the key B")),
                 TrustCode.ATTESTATION_BINDING_MISMATCH);
         assertThat(withB.details()).containsEntry("field", List.of("operationKey"));
         assertThat(issues(s)).isZero();
         assertThat(receipts(s, keyB)).isZero();
         assertThat(receipts(s, keyA)).isZero();
 
-        SaveResult written = save(s, token, SAVE_TOOL, DIGEST, create(s, keyA, "under the key A"));
+        SaveResult written = save(s, token, DIGEST, create(s, keyA, "under the key A"));
         assertThat(written.author()).isEqualTo(author);
         assertThat(issues(s)).isEqualTo(1);
         assertThat(receipts(s, keyA)).isEqualTo(1);

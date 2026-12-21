@@ -2,12 +2,10 @@
 
 package org.veridger.cli.criterion;
 
-import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Pattern;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
@@ -21,16 +19,10 @@ import org.veridger.cli.CliOptions;
 import org.veridger.cli.CliOutput;
 import org.veridger.cli.Command;
 import org.veridger.cli.ErrorCode;
-import org.veridger.cli.FailureException;
 import org.veridger.cli.UsageException;
 import org.veridger.cli.database.CliLedger;
 import org.veridger.cli.database.DatabaseBeans;
-import org.veridger.cli.secret.SecretInput;
-import org.veridger.cli.secret.StandardInput;
-import org.veridger.cli.secret.StdinSecretInput;
 import org.veridger.database.driver.DriverRegistrar;
-import org.veridger.database.driver.RegisteredDriver;
-import org.veridger.domain.error.InfrastructureException;
 
 /**
  * {@code criterion-version-links list|restore|discard}: the 12.x links of a release criterion to a version other than its own
@@ -46,31 +38,19 @@ import org.veridger.domain.error.InfrastructureException;
  *     the owner's audit trail each, and changes nothing else.</li>
  * </ul>
  *
- * <p>The source is the history of the ledger ({@code --source=history}, the default: the links that the upgrade decision
- * {@code keep} recorded, and the 12.x history rows, which can miss links) or a copy of the database from before the upgrade
- * ({@code --source=backup --backup-url=<jdbc-url> --backup-account=<account> [--backup-schema=<schema>]}), read over one
- * read-only connection. The password of the backup account is typed with hidden input, or with {@code --stdin} read from the
- * next line of standard input (after the line of the owner account when {@code --owner-account} is given too); it is used for
- * the connection only and never stored. A URL that holds a password is refused before any command runs, as every option
- * of that kind is ({@code CliRunner}), so no secret is on the command line. {@code --dry-run} shows what {@code restore} or {@code discard} would write and writes nothing. A link restored
- * or given up already is left alone, so a second run writes nothing.
+ * <p>The links are read from the history of the ledger: the links that the upgrade decision {@code keep} recorded, and the
+ * 12.x history rows, which can miss links. {@code --dry-run} shows what {@code restore} or {@code discard} would write and
+ * writes nothing. A link restored or given up already is left alone, so a second run writes nothing.
  */
 @Component
 public class CriterionVersionLinksCommand implements Command {
 
     static final String PROJECT = "project";
-    static final String SOURCE = "source";
-    static final String BACKUP_URL = "backup-url";
-    static final String BACKUP_ACCOUNT = "backup-account";
-    static final String BACKUP_SCHEMA = "backup-schema";
     static final String DRY_RUN = "dry-run";
     static final String OWNER_ACCOUNT = "owner-account";
     static final String STDIN = "stdin";
 
-    private static final Set<String> OPTIONS = Set.of(PROJECT, SOURCE, BACKUP_URL, BACKUP_ACCOUNT, BACKUP_SCHEMA, DRY_RUN,
-            OWNER_ACCOUNT, STDIN);
-    /** The schema name rule of the ledger setting {@code ledger.schema.name}: no other text becomes an identifier. */
-    private static final Pattern SCHEMA = Pattern.compile("[a-z][a-z0-9_]{0,29}");
+    private static final Set<String> OPTIONS = Set.of(PROJECT, DRY_RUN, OWNER_ACCOUNT, STDIN);
     private static final String NONE = "-";
 
     /** What the command does. */
@@ -81,21 +61,13 @@ public class CriterionVersionLinksCommand implements Command {
     /** The word of each action on the command line. */
     private static final Map<String, Action> ACTIONS = Map.of("list", Action.LIST, "restore", Action.RESTORE, "discard",
             Action.DISCARD);
-    private static final String HISTORY_SOURCE = "history";
-    /** The word of each source on the command line, and whether it is the copy of the database. */
-    private static final Map<String, Boolean> SOURCES = Map.of(HISTORY_SOURCE, false, "backup", true);
 
     private final ObjectProvider<CliLedger> ledger;
-    private final SecretInput input;
-    private final StandardInput standardInput;
     private final CliOutput output;
     private final CliMessages messages;
 
-    CriterionVersionLinksCommand(ObjectProvider<CliLedger> ledger, SecretInput input, StandardInput standardInput,
-            CliOutput output, CliMessages messages) {
+    CriterionVersionLinksCommand(ObjectProvider<CliLedger> ledger, CliOutput output, CliMessages messages) {
         this.ledger = ledger;
-        this.input = input;
-        this.standardInput = standardInput;
         this.output = output;
         this.messages = messages;
     }
@@ -114,7 +86,6 @@ public class CriterionVersionLinksCommand implements Command {
     public void run(List<String> operands, ApplicationArguments arguments) {
         Action action = action(operands);
         String project = CliOptions.valueOrNull(arguments, PROJECT);
-        boolean backup = backupSource(arguments);
         boolean dryRun = CliOptions.flag(arguments, DRY_RUN);
         boolean ownerAccount = CliOptions.value(arguments, OWNER_ACCOUNT).isPresent();
         boolean stdin = CliOptions.flag(arguments, STDIN);
@@ -122,19 +93,17 @@ public class CriterionVersionLinksCommand implements Command {
             // list writes nothing anyway: a dry run of it is a mistake of the command line
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
-        if (stdin && !backup && !ownerAccount) {
+        if (stdin && !ownerAccount) {
             // --stdin gives a password: with no account that asks for one it has no use
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
         if (action == Action.RESTORE && !dryRun && !ownerAccount) {
             throw new UsageException(ErrorCode.OWNER_ACCOUNT_REQUIRED);
         }
-        BackupOptions backupOptions = backup ? backupOptions(arguments) : null;
         CliLedger target = DatabaseBeans.require(ledger);
         CriterionVersionLinkService links = target.criterionVersionLinks();
-        List<Link> found = backupOptions == null ? target.call(() -> links.historyLinks(project))
-                : readBackup(target, links, backupOptions, project, stdin);
-        if (!backup && found.stream().anyMatch(link -> link.source() == CriterionVersionLinkService.Source.HISTORY)) {
+        List<Link> found = target.call(() -> links.historyLinks(project));
+        if (found.stream().anyMatch(link -> link.source() == CriterionVersionLinkService.Source.HISTORY)) {
             output.warn(messages.get("criterion-version-links.history-incomplete"));
         }
         List<Entry> entries;
@@ -176,85 +145,59 @@ public class CriterionVersionLinksCommand implements Command {
         return action;
     }
 
-    /** Whether the source is a copy of the database; the backup options are refused with the history source. */
-    private static boolean backupSource(ApplicationArguments arguments) {
-        Boolean backup = SOURCES.get(CliOptions.value(arguments, SOURCE).orElse(HISTORY_SOURCE));
-        if (backup == null) {
-            throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
-        }
-        boolean backupOptions = arguments.containsOption(BACKUP_URL) || arguments.containsOption(BACKUP_ACCOUNT)
-                || arguments.containsOption(BACKUP_SCHEMA);
-        if (!backup && backupOptions) {
-            throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
-        }
-        return backup;
-    }
-
-    private record BackupOptions(String url, String account, String schema) {
-    }
-
-    private static BackupOptions backupOptions(ApplicationArguments arguments) {
-        String url = CliOptions.required(arguments, BACKUP_URL);
-        String account = CliOptions.required(arguments, BACKUP_ACCOUNT);
-        String schema = CliOptions.valueOrNull(arguments, BACKUP_SCHEMA);
-        if (schema != null && !SCHEMA.matcher(schema).matches()) {
-            throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
-        }
-        return new BackupOptions(url, account, schema);
-    }
-
-    private List<Link> readBackup(CliLedger target, CriterionVersionLinkService links, BackupOptions options,
-            String project, boolean stdin) {
-        String schema = options.schema() != null ? options.schema() : target.schemaName();
-        // made here, not injected: the source is chosen per command line (the flag), as for secret-set
-        SecretInput source = stdin ? new StdinSecretInput(standardInput.stream()) : input;
-        char[] password = source.read(messages.get("criterion-version-links.backup-prompt", options.account()));
-        try {
-            if (password == null || password.length == 0) {
-                throw new FailureException(ErrorCode.EMPTY_SECRET);
-            }
-            CriterionVersionLinkService.BackupLinks read = target.call(() -> {
-                try {
-                    return links.backupLinks(options.url(), options.account(), password, schema, project);
-                } catch (InfrastructureException unreadable) {
-                    // the copy, not the ledger, failed: the reason names the URL without a password and the kind of the
-                    // failure; the cause is in the log
-                    throw new FailureException(ErrorCode.BACKUP_UNREADABLE, unreadable,
-                            RegisteredDriver.sanitize(options.url()), unreadable.getMessage());
-                }
-            });
-            if (!read.beforeUpgrade()) {
-                throw new FailureException(ErrorCode.BACKUP_AFTER_UPGRADE, String.valueOf(read.schemaVersion()));
-            }
-            return read.links();
-        } finally {
-            if (password != null) {
-                Arrays.fill(password, '\0');
-            }
-        }
-    }
-
     private String line(Action action, boolean dryRun, Entry entry) {
         Link link = entry.link();
-        String milestone = entry.milestoneId() == null ? messages.get("criterion-version-links.no-milestone")
-                : messages.get("criterion-version-links.milestone", printable(entry.milestoneName()),
-                        printable(entry.milestoneId()), messages.get("criterion-version-links.match." + entry.match()));
-        String source = messages.get("criterion-version-links.source." + link.source())
+        String milestoneId = entry.milestoneId();
+        String milestone = milestoneId == null ? messages.get("criterion-version-links.no-milestone")
+                : messages.get("criterion-version-links.milestone",
+                        entry.milestoneName() == null ? NONE : printable(entry.milestoneName()),
+                        printable(milestoneId), messages.get(matchKey(entry.match())));
+        String source = messages.get(sourceKey(link.source()))
                 + (entry.discarded() ? messages.get("criterion-version-links.given-up") : "");
+        String versionId = link.versionId();
         return messages.get("criterion-version-links.line", outcome(action, dryRun, entry), printable(link.projectId()),
                 printable(link.criterionId()), printable(link.versionName()),
-                link.versionId() == null ? NONE : printable(link.versionId()), milestone, source);
+                versionId == null ? NONE : printable(versionId), milestone, source);
     }
 
     /** The status of the entry for {@code list}, or what {@code restore} or {@code discard} did (or would do) with it. */
     private String outcome(Action action, boolean dryRun, Entry entry) {
-        String status = messages.get("criterion-version-links.status." + entry.status());
+        String status = messages.get(statusKey(entry.status()));
         boolean acted = action == Action.RESTORE ? entry.restorable() : action == Action.DISCARD && entry.discardable();
         if (!acted) {
             return status;
         }
-        String verb = action == Action.RESTORE ? "restore" : "discard";
-        return messages.get("criterion-version-links." + (dryRun ? "would-" + verb + "-one" : "did-" + verb));
+        if (action == Action.RESTORE) {
+            return messages.get(dryRun ? "criterion-version-links.would-restore-one"
+                    : "criterion-version-links.did-restore");
+        }
+        return messages.get(dryRun ? "criterion-version-links.would-discard-one"
+                : "criterion-version-links.did-discard");
+    }
+
+    private static String matchKey(CriterionVersionLinkService.Match match) {
+        return switch (match) {
+            case ID -> "criterion-version-links.match.ID";
+            case NAME -> "criterion-version-links.match.NAME";
+            case NONE -> "criterion-version-links.match.NONE";
+        };
+    }
+
+    private static String sourceKey(CriterionVersionLinkService.Source source) {
+        return switch (source) {
+            case HISTORY_KEEP -> "criterion-version-links.source.HISTORY_KEEP";
+            case HISTORY -> "criterion-version-links.source.HISTORY";
+        };
+    }
+
+    private static String statusKey(Status status) {
+        return switch (status) {
+            case NO_CRITERION -> "criterion-version-links.status.NO_CRITERION";
+            case RESTORED -> "criterion-version-links.status.RESTORED";
+            case NO_MATCH -> "criterion-version-links.status.NO_MATCH";
+            case OWN_MILESTONE -> "criterion-version-links.status.OWN_MILESTONE";
+            case RESTORABLE -> "criterion-version-links.status.RESTORABLE";
+        };
     }
 
     private String summary(List<Entry> entries) {

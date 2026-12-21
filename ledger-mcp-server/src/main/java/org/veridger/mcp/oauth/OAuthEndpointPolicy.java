@@ -8,6 +8,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
@@ -36,19 +37,19 @@ public class OAuthEndpointPolicy {
     private final String authorizationEndpoint;
     private final String tokenEndpoint;
     private final String revocationEndpoint;
-    private final String registrationEndpoint;
+    private final @Nullable String registrationEndpoint;
     private final String jwksUri;
     private final String protectedResourceMetadataUrl;
     static final Duration POLICY_CACHE_TTL = Duration.ofSeconds(5);
 
-    private final Duration defaultAccessTokenTtl;
-    private final Duration defaultRefreshTokenTtl;
-    private final Duration existingTokenRetentionWindow;
+    private final @Nullable Duration defaultAccessTokenTtl;
+    private final @Nullable Duration defaultRefreshTokenTtl;
+    private final @Nullable Duration existingTokenRetentionWindow;
     private final OAuthTokenPolicyService tokenPolicyService;
     private final OAuthSettingService settingService;
     private final Clock clock;
-    private volatile CachedPolicy cachedPolicy;
-    private volatile CachedSetting cachedSetting;
+    private volatile @Nullable CachedPolicy cachedPolicy;
+    private volatile @Nullable CachedSetting cachedSetting;
 
     private record CachedPolicy(TokenPolicy policy, Instant expiresAt) {
     }
@@ -115,7 +116,7 @@ public class OAuthEndpointPolicy {
     }
 
     /** The path of the MCP endpoint: its setting has text (its setter refuses any other), or "/mcp" without the setting bean. */
-    private static String resolveMcpPath(McpServerStreamableHttpProperties props) {
+    private static String resolveMcpPath(@Nullable McpServerStreamableHttpProperties props) {
         if (props == null) {
             return "/mcp";
         }
@@ -191,7 +192,7 @@ public class OAuthEndpointPolicy {
         return revocationEndpoint;
     }
 
-    public String registrationEndpoint() {
+    public @Nullable String registrationEndpoint() {
         return dcrEnabled() && effectiveState() != OAuthOperationalState.OFF ? registrationEndpoint : null;
     }
 
@@ -219,11 +220,11 @@ public class OAuthEndpointPolicy {
      * connection liveness/pruning so lowering the dynamic access-token TTL never retroactively invalidates already-issued
      * tokens or connections.
      */
-    public Duration existingTokenRetentionWindow() {
+    public @Nullable Duration existingTokenRetentionWindow() {
         return existingTokenRetentionWindow;
     }
 
-    public TokenPolicy tokenPolicy() {
+    public @Nullable TokenPolicy tokenPolicy() {
         if (!enabled) {
             return null;
         }
@@ -232,9 +233,11 @@ public class OAuthEndpointPolicy {
         if (cached != null && now.isBefore(cached.expiresAt())) {
             return cached.policy();
         }
-        EffectiveTokenPolicy effective = tokenPolicyService.resolveEffective(defaultAccessTokenTtl,
-                defaultRefreshTokenTtl);
-        Duration retiredWindow = maxDuration(existingTokenRetentionWindow, effective.accessTokenTtl());
+        EffectiveTokenPolicy effective = tokenPolicyService.resolveEffective(
+                Objects.requireNonNull(defaultAccessTokenTtl),
+                Objects.requireNonNull(defaultRefreshTokenTtl));
+        Duration retiredWindow = maxDuration(Objects.requireNonNull(existingTokenRetentionWindow),
+                effective.accessTokenTtl());
         TokenPolicy resolved = new TokenPolicy(issuer, resourceUri, effective.accessTokenTtl(),
                 effective.refreshTokenTtl(), retiredWindow);
         this.cachedPolicy = new CachedPolicy(resolved, now.plus(POLICY_CACHE_TTL));

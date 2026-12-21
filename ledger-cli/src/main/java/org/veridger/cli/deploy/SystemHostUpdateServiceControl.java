@@ -32,6 +32,23 @@ public final class SystemHostUpdateServiceControl implements HostUpdateServiceCo
     private static final Duration QUERY_TIMEOUT = Duration.ofSeconds(15);
     private static final long MAX_OUTPUT_BYTES = 64L * 1024L;
     private static final Pattern SERVICE_NAME_PATTERN = Pattern.compile("^[a-z][a-z0-9-]{0,28}$");
+    private static final Map<String, Phase> WINSW_PHASES = Map.ofEntries(
+            Map.entry("started", Phase.ACTIVE),
+            Map.entry("running", Phase.ACTIVE),
+            Map.entry("active (running)", Phase.ACTIVE),
+            Map.entry("starting", Phase.ACTIVATING),
+            Map.entry("startpending", Phase.ACTIVATING),
+            Map.entry("activating", Phase.ACTIVATING),
+            Map.entry("restarting", Phase.AUTO_RESTART),
+            Map.entry("stopped", Phase.INACTIVE),
+            Map.entry("nonexistent", Phase.INACTIVE),
+            Map.entry("inactive", Phase.INACTIVE),
+            Map.entry("inactive (stopped)", Phase.INACTIVE));
+    private static final Map<String, Phase> SYSTEMD_PHASES = Map.of(
+            "active", Phase.ACTIVE,
+            "activating", Phase.ACTIVATING,
+            "failed", Phase.FAILED,
+            "inactive", Phase.INACTIVE);
 
     private final HostCommands commands;
     private final Path lib;
@@ -130,22 +147,7 @@ public final class SystemHostUpdateServiceControl implements HostUpdateServiceCo
         if (normalized.isEmpty()) {
             return ServiceState.unknown();
         }
-        if ("started".equals(normalized) || "running".equals(normalized) || "active (running)".equals(normalized)) {
-            return new ServiceState(Phase.ACTIVE, trimmed, trimmed, 0L);
-        }
-        if ("starting".equals(normalized) || "startpending".equals(normalized) || "activating".equals(normalized)) {
-            return new ServiceState(Phase.ACTIVATING, trimmed, trimmed, 0L);
-        }
-        if ("restarting".equals(normalized)) {
-            return new ServiceState(Phase.AUTO_RESTART, trimmed, trimmed, 0L);
-        }
-        if ("stopped".equals(normalized)
-                || "nonexistent".equals(normalized)
-                || "inactive".equals(normalized)
-                || "inactive (stopped)".equals(normalized)) {
-            return new ServiceState(Phase.INACTIVE, trimmed, trimmed, 0L);
-        }
-        return new ServiceState(Phase.UNKNOWN, trimmed, trimmed, 0L);
+        return new ServiceState(WINSW_PHASES.getOrDefault(normalized, Phase.UNKNOWN), trimmed, trimmed, 0L);
     }
 
     private void stopWinswService(Path wrapper, String serviceName) throws IOException, InterruptedException {
@@ -195,19 +197,7 @@ public final class SystemHostUpdateServiceControl implements HostUpdateServiceCo
         if (subState.startsWith("auto-restart")) {
             return Phase.AUTO_RESTART;
         }
-        if ("active".equals(activeState)) {
-            return Phase.ACTIVE;
-        }
-        if ("activating".equals(activeState)) {
-            return Phase.ACTIVATING;
-        }
-        if ("failed".equals(activeState)) {
-            return Phase.FAILED;
-        }
-        if ("inactive".equals(activeState)) {
-            return Phase.INACTIVE;
-        }
-        return Phase.UNKNOWN;
+        return SYSTEMD_PHASES.getOrDefault(activeState, Phase.UNKNOWN);
     }
 
     private static long parseNonNegativeLong(String raw) {

@@ -4,6 +4,7 @@ package org.veridger.cli.code;
 
 import java.util.List;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.CommonCodeService.CodeCommand;
 import org.veridger.application.admin.CommonCodeService.CodeResult;
 import org.veridger.cli.CliCommand;
@@ -97,8 +98,8 @@ public class CodeSetCommand implements Command {
      * The attribute columns the command names, in the order of the columns: an absent option is null (the code keeps the
      * value), {@code --atrbNN=} with nothing after it is blank (the column is cleared). Null when no column is named.
      */
-    private static List<String> attributes(ApplicationArguments arguments) {
-        List<String> values = new java.util.ArrayList<>();
+    private static @Nullable List<@Nullable String> attributes(ApplicationArguments arguments) {
+        List<@Nullable String> values = new java.util.ArrayList<>();
         boolean named = false;
         for (String option : ATTRIBUTES) {
             List<String> given = arguments.getOptionValues(option);

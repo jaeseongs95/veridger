@@ -10,6 +10,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.BiConsumer;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.OwnerAuditWriter;
@@ -105,7 +106,7 @@ public class WorkRulePublishService {
      * Owner publish for a {@code PROJECT} or {@code SHARED} set. Pass {@code expectedDraftRev} from the admin web
      * preview ({@code VERSION_CONFLICT} on mismatch) or {@code null} from {@code ledger-cli rules-publish}.
      */
-    public PublishResult publishAsOwner(String rawSetCode, String rawReason, Long expectedDraftRev,
+    public PublishResult publishAsOwner(String rawSetCode, @Nullable String rawReason, @Nullable Long expectedDraftRev,
             OwnerIdentity actor) {
         return publishAsOwner(rawSetCode, rawReason, expectedDraftRev, actor, NO_REAUTH_CHECK);
     }
@@ -114,7 +115,7 @@ public class WorkRulePublishService {
      * Owner publish that runs {@code requireGlobalReauth} after acquiring {@code work_rule_lock -> work_rule_set} when
      * the locked set targets {@code all_projects}, so a concurrent toggle cannot bypass step-up verification.
      */
-    public PublishResult publishAsOwner(String rawSetCode, String rawReason, Long expectedDraftRev,
+    public PublishResult publishAsOwner(String rawSetCode, @Nullable String rawReason, @Nullable Long expectedDraftRev,
             OwnerIdentity actor, Runnable requireGlobalReauth) {
         Objects.requireNonNull(requireGlobalReauth, "requireGlobalReauth");
         WorkRuleSetCode code = WorkRuleSetCode.of(rawSetCode);
@@ -145,7 +146,8 @@ public class WorkRulePublishService {
         if (set.kind() == WorkRuleSetKind.PROJECT) {
             WriteContext ownerCtx = new WriteContext(new GateSession(AuthorId.OWNER, Channel.ADMIN),
                     Reason.of(reason), OperationKey.parse(UUID.randomUUID().toString()));
-            appendRuleHistory(ownerCtx, set.projectId(), plan.nextRevNo(), newVersions, plan.retiredRuleIds());
+            appendRuleHistory(ownerCtx, Objects.requireNonNull(set.projectId(), "project_id"), plan.nextRevNo(),
+                    newVersions, plan.retiredRuleIds());
         }
         return new PublishResult(code.value(), plan.nextRevNo(), plan.setSha256(), affected, newVersions);
     }
@@ -158,7 +160,7 @@ public class WorkRulePublishService {
      * and returns the result (caller writes {@code history} and stamps its {@code session_grant}).
      */
     public DelegatedPublishOutcome publishDelegatedProjectSet(String projectId, String setCode, long expectedDraftRev,
-            String reason, String publisherAuthorId, BiConsumer<Long, String> ackCheckOnLockedHead) {
+            String reason, String publisherAuthorId, BiConsumer<Long, @Nullable String> ackCheckOnLockedHead) {
         mut.lockSentinel();
         lockSetForPublish(setCode, expectedDraftRev);
 
@@ -214,7 +216,7 @@ public class WorkRulePublishService {
         }
     }
 
-    private void lockSetForPublish(String setCode, Long expectedDraftRev) {
+    private void lockSetForPublish(String setCode, @Nullable Long expectedDraftRev) {
         if (expectedDraftRev == null) {
             if (!mut.lockSet(setCode)) {
                 throw new LookupException(LookupCode.NOT_FOUND, List.of("work_rule_set", setCode));

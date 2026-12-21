@@ -18,6 +18,7 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -143,7 +144,7 @@ class OAuthRuntimeStateMcpTest {
             assertThat(mcpInitializeStatus(http, issued.accessToken())).isEqualTo(200);
             Reply refreshed = postForm(http, "/oauth/token", Map.of(
                     "grant_type", "refresh_token",
-                    "refresh_token", issued.refreshToken(),
+                    "refresh_token", Objects.requireNonNull(issued.refreshToken()),
                     "client_id", client.clientId(),
                     "resource", RESOURCE));
             assertThat(refreshed.status()).isEqualTo(200);
@@ -157,10 +158,10 @@ class OAuthRuntimeStateMcpTest {
             assertThat(http.postText("/oauth/register", dcrBody).status()).isEqualTo(404);
             assertThat(postForm(http, "/oauth/token", Map.of(
                     "grant_type", "refresh_token",
-                    "refresh_token", afterRefresh.refreshToken(),
+                    "refresh_token", Objects.requireNonNull(afterRefresh.refreshToken()),
                     "client_id", client.clientId())).status()).isEqualTo(404);
             assertThat(postForm(http, "/oauth/revoke", Map.of(
-                    "token", afterRefresh.refreshToken(),
+                    "token", Objects.requireNonNull(afterRefresh.refreshToken()),
                     "client_id", client.clientId())).status()).isEqualTo(404);
             assertThat(http.get("/.well-known/oauth-authorization-server").status()).isEqualTo(404);
             assertThat(http.get("/.well-known/oauth-protected-resource").status()).isEqualTo(404);

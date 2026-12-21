@@ -2,6 +2,8 @@
 
 package org.veridger.database.schema;
 
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.InfrastructureException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,15 +24,15 @@ public final class ApplicationAccountAccess {
     /** What is shown for an account that is not configured. */
     private static final String NOT_CONFIGURED = "(not configured)";
 
-    private final String account;
-    private final SchemaVerifier verifier;
+    private final @Nullable String account;
+    private final @Nullable SchemaVerifier verifier;
 
     /**
      * @param account  the name of the application account, or null when none is configured (the answer is then no)
      * @param verifier the verifier over the connections of the application account, not those of the run (its repository
      *                 is made over that account's data source by the configuration that makes this object)
      */
-    public ApplicationAccountAccess(String account, SchemaVerifier verifier) {
+    public ApplicationAccountAccess(@Nullable String account, @Nullable SchemaVerifier verifier) {
         this.account = account == null || account.isBlank() ? null : account;
         this.verifier = verifier;
     }
@@ -52,7 +54,7 @@ public final class ApplicationAccountAccess {
             return false;
         }
         try {
-            verifier.verify();
+            Objects.requireNonNull(verifier, "verifier").verify();
             return true;
         } catch (InfrastructureException | DataAccessException cannot) {
             LOG.warn("the application account {} cannot use the ledger schema: {}", account, cannot, cannot);

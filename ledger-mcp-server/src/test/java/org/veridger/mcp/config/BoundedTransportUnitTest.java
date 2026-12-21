@@ -21,9 +21,11 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -206,7 +208,7 @@ class BoundedTransportUnitTest {
             // Initialize session 2 -> 200 OK; session 3 -> 503 maxSessions reached
             ServerResponse initResp2 = dispatch(transport, initRequest(11));
             assertThat(initResp2.statusCode()).isEqualTo(HttpStatus.OK);
-            String session2 = initResp2.headers().getFirst(HttpHeaders.MCP_SESSION_ID);
+            String session2 = Objects.requireNonNull(initResp2.headers().getFirst(HttpHeaders.MCP_SESSION_ID));
             assertThat(transport.activeSessionCount()).isEqualTo(2);
             assertThat(dispatch(transport, initRequest(12)).statusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
 
@@ -229,12 +231,7 @@ class BoundedTransportUnitTest {
             ServerResponse pingResp = dispatch(transport, pingReq);
             assertThat(pingResp.statusCode()).isEqualTo(HttpStatus.OK);
             MockHttpServletResponse servletResp = new MockHttpServletResponse();
-            ServerResponse.Context ctx = new ServerResponse.Context() {
-                @Override
-                public List<org.springframework.http.converter.HttpMessageConverter<?>> messageConverters() {
-                    return List.of(new JacksonJsonHttpMessageConverter(rawMapper));
-                }
-            };
+            ServerResponse.Context ctx = () -> List.of(new JacksonJsonHttpMessageConverter(rawMapper));
             pingResp.writeTo(pingReq, servletResp, ctx);
 
             // POST JSONRPCRequest for unknown method -> exercises SSE error frame path (sendError)
@@ -305,12 +302,15 @@ class BoundedTransportUnitTest {
                         })
                         .build())
                 .build();
-        AtomicReference<Throwable> workerFailure = new AtomicReference<>();
+        AtomicReference<@Nullable Throwable> workerFailure = new AtomicReference<>();
         Thread worker = null;
         try {
-            String busy = dispatch(transport, initRequest(1)).headers().getFirst(HttpHeaders.MCP_SESSION_ID);
-            String listening = dispatch(transport, initRequest(2)).headers().getFirst(HttpHeaders.MCP_SESSION_ID);
-            String idle = dispatch(transport, initRequest(3)).headers().getFirst(HttpHeaders.MCP_SESSION_ID);
+            String busy = Objects.requireNonNull(
+                    dispatch(transport, initRequest(1)).headers().getFirst(HttpHeaders.MCP_SESSION_ID));
+            String listening = Objects.requireNonNull(
+                    dispatch(transport, initRequest(2)).headers().getFirst(HttpHeaders.MCP_SESSION_ID));
+            String idle = Objects.requireNonNull(
+                    dispatch(transport, initRequest(3)).headers().getFirst(HttpHeaders.MCP_SESSION_ID));
             assertThat(List.of(busy, listening, idle)).doesNotHaveDuplicates();
 
             ServerResponse.Context context = () -> List.of(new JacksonJsonHttpMessageConverter(rawMapper));
@@ -385,7 +385,7 @@ class BoundedTransportUnitTest {
         return postRequest(body, null);
     }
 
-    private static MockHttpServletRequest postRequest(String body, String sessionId) {
+    private static MockHttpServletRequest postRequest(String body, @Nullable String sessionId) {
         MockHttpServletRequest req = new MockHttpServletRequest(HttpMethod.POST.name(), "/mcp");
         req.addHeader("Accept", MediaType.APPLICATION_JSON_VALUE + ", " + MediaType.TEXT_EVENT_STREAM_VALUE);
         req.setContentType(MediaType.APPLICATION_JSON_VALUE);

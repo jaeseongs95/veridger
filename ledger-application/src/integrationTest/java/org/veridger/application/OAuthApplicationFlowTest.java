@@ -68,6 +68,7 @@ class OAuthApplicationFlowTest {
     private static final OwnerIdentity OWNER = OwnerIdentity.of("passkey:owner");
     private static final String ISSUER = "https://mcp.example.test";
     private static final String RESOURCE_URI = "https://mcp.example.test/mcp";
+    private static final String LOCK_ORDER_REDIRECT = "https://client.example.test/lock-order";
     private static final TokenPolicy POLICY = new TokenPolicy(ISSUER, RESOURCE_URI, Duration.ofMinutes(15),
             Duration.ofDays(30));
 
@@ -233,8 +234,8 @@ class OAuthApplicationFlowTest {
 
         // Owner revocations take Counter.OWNER_AUDIT first: while they wait for it they hold neither the row of the
         // client nor that of a family, so a third connection can lock both without waiting
-        String client = OAuthFlows.publicClient(s, "https://client.example.test/lock-order");
-        String firstFamily = liveFamilyAfterExchange(s, client, "https://client.example.test/lock-order");
+        String client = OAuthFlows.publicClient(s, LOCK_ORDER_REDIRECT);
+        String firstFamily = liveFamilyAfterExchange(s, client);
         HeldTransaction<Integer> counterHold = holdOwnerAuditCounter(s);
         int holder = counterHold.awaitHeld();
         var familyRevocation = Parallel.start(() -> admin.revokeTokenFamily(firstFamily, OWNER));
@@ -246,7 +247,7 @@ class OAuthApplicationFlowTest {
         assertThat(tokenRepo(s).findFamily(firstFamily).orElseThrow().revocationReason())
                 .isEqualTo(OAuthRevocationReason.OWNER_REVOKED);
 
-        String secondFamily = liveFamilyAfterExchange(s, client, "https://client.example.test/lock-order");
+        String secondFamily = liveFamilyAfterExchange(s, client);
         counterHold = holdOwnerAuditCounter(s);
         holder = counterHold.awaitHeld();
         var clientRevocation = Parallel.start(() -> admin.revokeClient(client, OWNER));
@@ -276,14 +277,14 @@ class OAuthApplicationFlowTest {
                 + " = :id FOR UPDATE NOWAIT").param("id", id).query(String.class).list().size());
     }
 
-    private static String liveFamilyAfterExchange(Scenario s, String clientId, String redirect) {
-        String code = OAuthFlows.approvedCode(s, OAuthFlows.query(clientId, redirect, null));
-        assertThat(OAuthFlows.exchange(s, clientId, code, redirect, OAuthFlows.VERIFIER, null))
+    private static String liveFamilyAfterExchange(Scenario s, String clientId) {
+        String code = OAuthFlows.approvedCode(s, OAuthFlows.query(clientId, LOCK_ORDER_REDIRECT, null));
+        assertThat(OAuthFlows.exchange(s, clientId, code, LOCK_ORDER_REDIRECT, OAuthFlows.VERIFIER, null))
                 .isInstanceOf(TokenOutcome.Issued.class);
         return tokenRepo(s).findLiveFamilies(s.bean(TestClock.class).instant()).stream()
                 .filter(family -> family.clientId().equals(clientId))
                 .map(OAuthTokenFamily::familyId)
-                .reduce((a, b) -> { throw new AssertionError("more than one live family of " + clientId); })
+                .reduce((_, _) -> { throw new AssertionError("more than one live family of " + clientId); })
                 .orElseThrow();
     }
 }

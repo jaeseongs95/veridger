@@ -108,13 +108,12 @@ class RenderDeployRowsTest {
     }
 
     private static Map<String, String> personalPc() {
-        Map<String, String> values = new HashMap<>();
-        values.put(DeployOptions.PLATFORM, "windows");
-        values.put(DeployOptions.HOME, "C:/ProgramData/veridger");
-        values.put(DeployOptions.JAVA, "C:/Program Files/Java/jdk-25/bin/java.exe");
-        values.put(DeployOptions.JDBC_URL, "jdbc:postgresql://localhost:5432/ledger");
-        values.put(DeployOptions.APP_ACCOUNT, "ledger_app");
-        return values;
+        return Map.of(
+                DeployOptions.PLATFORM, "windows",
+                DeployOptions.HOME, "C:/ProgramData/veridger",
+                DeployOptions.JAVA, "C:/Program Files/Java/jdk-25/bin/java.exe",
+                DeployOptions.JDBC_URL, "jdbc:postgresql://localhost:5432/ledger",
+                DeployOptions.APP_ACCOUNT, "ledger_app");
     }
 
     private static boolean hasTokenLike(String content) {

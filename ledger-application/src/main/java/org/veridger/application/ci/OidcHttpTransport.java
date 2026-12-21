@@ -8,6 +8,7 @@ import java.net.URI;
 import java.net.UnknownHostException;
 import java.time.Duration;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Minimal HTTP and DNS boundary used by {@link HttpOidcKeySource} so SSRF, redirect, timeout, size-cap, and cache
@@ -16,7 +17,7 @@ import java.util.List;
 public interface OidcHttpTransport {
 
     /** Raw HTTP GET answer returned by {@link #get}. */
-    record Response(int statusCode, String body, String cacheControl) {
+    record Response(int statusCode, @Nullable String body, @Nullable String cacheControl) {
     }
 
     /** Resolves DNS addresses for a hostname. */

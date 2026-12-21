@@ -3,6 +3,7 @@
 package org.veridger.database.driver;
 
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 
@@ -31,7 +32,7 @@ public final class EmbeddedDatabaseRefusal {
      * @param className the driver class, or null when none is known yet
      * @throws InfrastructureException DRIVER_INVALID with {@link #REASON} when either names H2
      */
-    public static void require(String jdbcUrl, String className) {
+    public static void require(@Nullable String jdbcUrl, @Nullable String className) {
         boolean urlIsH2 = jdbcUrl != null && jdbcUrl.strip().regionMatches(true, 0, URL_PREFIX, 0, URL_PREFIX.length());
         boolean classIsH2 = className != null && className.strip().startsWith(CLASS_PREFIX);
         if (urlIsH2 || classIsH2) {

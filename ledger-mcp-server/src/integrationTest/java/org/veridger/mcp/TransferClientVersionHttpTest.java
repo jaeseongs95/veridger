@@ -12,6 +12,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -68,7 +69,7 @@ class TransferClientVersionHttpTest {
         return URI.create("http://localhost:" + environment.getRequiredProperty("local.server.port") + path);
     }
 
-    private static HttpResponse<String> progress(URI endpoint, String ticket, String version)
+    private static HttpResponse<String> progress(URI endpoint, String ticket, @Nullable String version)
             throws IOException, InterruptedException {
         HttpRequest.Builder request = HttpRequest.newBuilder(endpoint).timeout(Duration.ofSeconds(10)).GET()
                 .header(UPLOAD_HEADER, ticket);
@@ -78,7 +79,8 @@ class TransferClientVersionHttpTest {
         return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
     }
 
-    private static HttpResponse<String> chunk(URI endpoint, Staged staged, byte[] bytes, String version)
+    private static HttpResponse<String> chunk(URI endpoint, Staged staged, byte[] bytes,
+            @Nullable String version)
             throws IOException, InterruptedException {
         String boundary = UUID.randomUUID().toString();
         String form = field(boundary, "uploadId", staged.uploadId()) + field(boundary, "sequence", "0")

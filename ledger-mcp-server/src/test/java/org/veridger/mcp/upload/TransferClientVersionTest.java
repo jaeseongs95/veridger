@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -22,7 +23,7 @@ class TransferClientVersionTest {
 
     private static final ProductVersion SERVER = new ProductVersion(15, 2, 3);
 
-    private static ClientVersionRefusal refused(String header) {
+    private static ClientVersionRefusal refused(@Nullable String header) {
         ClientVersionRefusal refusal = catchThrowableOfType(ClientVersionRefusal.class,
                 () -> TransferClientVersion.require(header, SERVER));
         assertThat(refusal).as(String.valueOf(header)).isNotNull();

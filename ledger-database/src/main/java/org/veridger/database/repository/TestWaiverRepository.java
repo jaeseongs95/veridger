@@ -8,8 +8,10 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.TestWaiverKind;
 import org.veridger.domain.rule.TestWaiverState;
@@ -27,7 +29,7 @@ public class TestWaiverRepository {
     /** One waiver. */
     public record Waiver(String id, String projectId, String milestoneId, String caseId,
             TestWaiverKind kind, String reason, TestWaiverState state, String requestedBy, Instant requestedAt,
-            String decidedBy, Instant decidedAt, String decideReason, long version) {
+            @Nullable String decidedBy, @Nullable Instant decidedAt, @Nullable String decideReason, long version) {
     }
 
     private static final String COLUMNS = "id, project_id, milestone_id, case_id, waiver_kind, reason, state, "
@@ -44,7 +46,10 @@ public class TestWaiverRepository {
         this.sqlBuilder = sqlBuilder;
     }
 
-    public Optional<Waiver> find(String id) {
+    public Optional<Waiver> find(@Nullable String id) {
+        if (id == null) {
+            return Optional.empty();
+        }
         return jdbc.sql("SELECT " + COLUMNS + " FROM test_case_waiver WHERE id = :id").param("id", id)
                 .query(TestWaiverRepository::row).optional();
     }
@@ -61,8 +66,8 @@ public class TestWaiverRepository {
      * Keyset page of waivers of a project (optionally filtered by milestone and state), newest requested first
      * ({@code requested_at DESC, id DESC}), before {@code (beforeAt, beforeId)} when non-null, at most {@code limit}.
      */
-    public List<Waiver> waiverPage(String project, String milestone, TestWaiverState state, Instant beforeAt,
-            String beforeId, int limit) {
+    public List<Waiver> waiverPage(String project, @Nullable String milestone, @Nullable TestWaiverState state,
+            @Nullable Instant beforeAt, @Nullable String beforeId, int limit) {
         StringBuilder sql = new StringBuilder("SELECT " + COLUMNS + " FROM test_case_waiver WHERE project_id = :project");
         if (milestone != null) {
             sql.append(" AND milestone_id = :milestone");
@@ -104,7 +109,7 @@ public class TestWaiverRepository {
                     + "AND milestone_id = :milestone AND state = :approved AND case_id IN (:ids)")
                     .param("project", project).param("milestone", milestone).param("ids", chunk)
                     .param("approved", TestWaiverState.APPROVED.name())
-                    .query(String.class).list());
+                    .query((rs, _) -> rs.getString(1)).list());
         }
         return out;
     }
@@ -163,7 +168,8 @@ public class TestWaiverRepository {
         return new Waiver(rs.getString("id"), rs.getString("project_id"), rs.getString("milestone_id"),
                 rs.getString("case_id"), TestWaiverKind.valueOf(rs.getString("waiver_kind")),
                 rs.getString("reason"), TestWaiverState.valueOf(rs.getString("state")), rs.getString("requested_by"),
-                UtcTime.read(rs, "requested_at"), rs.getString("decided_by"), UtcTime.read(rs, "decided_at"),
+                Objects.requireNonNull(UtcTime.read(rs, "requested_at")), rs.getString("decided_by"),
+                UtcTime.read(rs, "decided_at"),
                 rs.getString("decide_reason"), rs.getLong("version"));
     }
 }

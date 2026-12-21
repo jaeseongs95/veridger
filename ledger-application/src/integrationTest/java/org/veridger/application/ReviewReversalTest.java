@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -66,7 +68,7 @@ class ReviewReversalTest {
     }
 
     private TransitionResult review(Scenario s, String actor, HistoryEntity kind, String id, long version, String to,
-            String evidence) {
+            @Nullable String evidence) {
         return s.bean(ReviewService.class).review(actor,
                 s.withEvidence(actor, s.move(kind.token(), id, version, to, evidence)));
     }
@@ -88,14 +90,14 @@ class ReviewReversalTest {
         };
     }
 
-    private Map<String, String> titleChange(Scenario s, HistoryEntity kind) {
+    private Map<String, String> titleChange(HistoryEntity kind) {
         Map<String, String> fields = new LinkedHashMap<>();
         fields.put("title", "changed after the return " + kind.token());
         return fields;
     }
 
-    private void workerEdits(Scenario s, HistoryEntity kind, String id, long version) {
-        s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit(kind.token(), id, version, titleChange(s, kind)));
+    private void workerEditsAfterReturn(Scenario s, HistoryEntity kind, String id) {
+        s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit(kind.token(), id, 3, titleChange(kind)));
     }
 
     @ParameterizedTest
@@ -180,7 +182,7 @@ class ReviewReversalTest {
         SaveResult record = reported(s, kind);
         String reviewer = s.actorWith("verify");
         returned(s, reviewer, kind, record.id());
-        workerEdits(s, kind, record.id(), 3);
+        workerEditsAfterReturn(s, kind, record.id());
 
         Expect.fails(() -> review(s, reviewer, kind, record.id(), 4, "VERIFIED", EVIDENCE),
                 TransitionCode.TRANSITION_INVALID);
@@ -254,7 +256,7 @@ class ReviewReversalTest {
         TransitionResult returned = returned(s, reviewer, HistoryEntity.ISSUE, record.id());
         s.bean(ReviewService.class).reviewCorrect(reviewer,
                 new CorrectCommand(Scenario.uuid(), returned.historyId(), Scenario.REASON));
-        long created = s.history(HistoryEntity.ISSUE, record.id()).getFirst().id();
+        long created = Objects.requireNonNull(s.history(HistoryEntity.ISSUE, record.id()).getFirst().id());
         s.bean(CorrectService.class).correct(Scenario.AUTHOR, new CorrectCommand(Scenario.uuid(), created,
                 Scenario.REASON));
 

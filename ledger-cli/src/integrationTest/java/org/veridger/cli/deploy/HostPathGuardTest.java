@@ -61,7 +61,7 @@ class HostPathGuardTest {
 
     @Test
     @DisplayName("CLI-PRN-03 render-deploy --check without a root refuses the platform whose paths are not paths of this host (naming platform, no value) and accepts the platform of the host; with a root both are accepted; nothing is written")
-    void renderDeployCheck(Cli cli) throws Exception {
+    void renderDeployCheck(Cli cli) {
         String[][] platforms = { LINUX, WINDOWS };
         DeployLayout[] layouts = { DeployLayout.linux(DeployTestBeans.defaults().instanceName()),
                 DeployLayout.windows(DeployTestBeans.defaults().instanceName(), "C:/ProgramData/veridger") };

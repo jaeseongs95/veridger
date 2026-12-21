@@ -7,6 +7,7 @@ import java.sql.SQLException;
 import java.sql.Types;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -64,7 +65,7 @@ public class CiTokenRepository {
 
     public List<CiToken> listByProject(String projectId) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM test_ci_token WHERE project_id = :projectId "
-                + "ORDER BY created_at DESC, id ASC")
+                + "ORDER BY created_at DESC, id")
                 .param("projectId", projectId)
                 .query(CiTokenRepository::readRow)
                 .list();
@@ -105,8 +106,8 @@ public class CiTokenRepository {
                 rs.getString("token_hash"),
                 rs.getString("allowed_scope"),
                 rs.getString("created_by"),
-                UtcTime.read(rs, "created_at"),
-                UtcTime.read(rs, "expires_at"),
+                Objects.requireNonNull(UtcTime.read(rs, "created_at")),
+                Objects.requireNonNull(UtcTime.read(rs, "expires_at")),
                 UtcTime.read(rs, "last_used_at"),
                 UtcTime.read(rs, "revoked_at"),
                 rs.getString("revoked_by"));

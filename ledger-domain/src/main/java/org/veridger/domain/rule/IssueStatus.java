@@ -4,6 +4,7 @@ package org.veridger.domain.rule;
 
 import java.util.List;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.value.Evidence;
@@ -21,14 +22,14 @@ public enum IssueStatus implements LifecycleState {
 
     /**
      * Checks a move from this status to {@code to}: same state is refused, RESOLVED requires at least one recorded
-     * deliverable, leaving VERIFIED requires evidence, entering VERIFIED requires RESOLVED + evidence + deliverables
-     * and an independent reviewer session.
+     * deliverable, and leaving VERIFIED requires evidence. Entering VERIFIED requires the issue to be RESOLVED, with
+     * evidence, deliverables, and an independent reviewer session.
      *
      * @param self   the issue being moved
      * @param target the merge target, or {@code null}
      */
     public void requireTransitionTo(IssueStatus to, Evidence evidence, DeliverableHistory deliverables, SessionKey actor,
-            IssueId self, MergeTarget target) {
+            IssueId self, @Nullable MergeTarget target) {
         if (this == to) {
             throw new TransitionException(TransitionCode.TRANSITION_INVALID, List.of(name(), to.name()));
         }

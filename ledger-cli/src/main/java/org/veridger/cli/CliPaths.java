@@ -21,7 +21,7 @@ public final class CliPaths {
         try {
             return PathGuards.userPath(raw).toAbsolutePath();
         } catch (InvalidPathException refused) {
-            throw new UsageException(code, refused, String.valueOf(raw));
+            throw new UsageException(code, refused, raw);
         }
     }
 
@@ -37,7 +37,7 @@ public final class CliPaths {
             try {
                 PathGuards.requirePlainDirectories(parent, true);
             } catch (IOException refused) {
-                throw new UsageException(code, refused, String.valueOf(raw));
+                throw new UsageException(code, refused, raw);
             }
         }
         return path;

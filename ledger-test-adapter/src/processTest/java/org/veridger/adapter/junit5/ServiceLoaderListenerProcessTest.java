@@ -44,7 +44,7 @@ class ServiceLoaderListenerProcessTest {
         private Launch() {
         }
 
-        public static void main(String[] args) {
+        static void main(String[] args) {
             LauncherFactory.create().execute(LauncherDiscoveryRequestBuilder.request()
                     .configurationParameter("junit.jupiter.execution.parallel.enabled", "false")
                     .selectors(DiscoverySelectors.selectClass(args[0])).build());

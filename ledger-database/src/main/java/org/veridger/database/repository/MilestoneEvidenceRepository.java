@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.database.time.UtcTime;
@@ -37,8 +38,8 @@ public class MilestoneEvidenceRepository {
     public List<Receipt> milestoneReceipts() {
         return jdbc.sql("SELECT author_id, operation_key, response, created_at FROM request_receipt "
                 + "WHERE operation = 'BATCH' AND response LIKE '%\"milestone_id\"%'")
-                .query((rs, row) -> new Receipt(rs.getString("author_id"), rs.getString("operation_key"),
-                        rs.getString("response"), UtcTime.read(rs, "created_at"))).list();
+                .query((rs, _) -> new Receipt(rs.getString("author_id"), rs.getString("operation_key"),
+                        rs.getString("response"), Objects.requireNonNull(UtcTime.read(rs, "created_at")))).list();
     }
 
     /** The creation and link rows of the items and criteria of {@code project} whose changes name a milestone. */
@@ -48,8 +49,9 @@ public class MilestoneEvidenceRepository {
                 WHERE project_id = :project AND entity IN ('ISSUE', 'SPEC', 'TASK', 'CRITERION')
                   AND op IN ('CREATE', 'LINK') AND changes LIKE '%"milestone"%'
                 """).param("project", project)
-                .query((rs, row) -> new Mention(rs.getLong("id"), rs.getString("entity"), rs.getString("entity_id"),
-                        rs.getString("op"), rs.getString("changes"), UtcTime.read(rs, "occurred_at"))).list();
+                .query((rs, _) -> new Mention(rs.getLong("id"), rs.getString("entity"), rs.getString("entity_id"),
+                        rs.getString("op"), rs.getString("changes"),
+                        Objects.requireNonNull(UtcTime.read(rs, "occurred_at")))).list();
     }
 
     /** The earliest creation row of each milestone of {@code project} in the history (milestone id to its time). */
@@ -61,7 +63,7 @@ public class MilestoneEvidenceRepository {
                 GROUP BY entity_id
                 """).param("project", project)
                 .query(rs -> {
-                    out.put(rs.getString("entity_id"), UtcTime.read(rs, "created_at"));
+                    out.put(rs.getString("entity_id"), Objects.requireNonNull(UtcTime.read(rs, "created_at")));
                 });
         return out;
     }

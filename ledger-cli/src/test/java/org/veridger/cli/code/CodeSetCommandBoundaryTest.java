@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 
 import java.util.List;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -76,9 +77,9 @@ class CodeSetCommandBoundaryTest {
 
         ArgumentCaptor<CodeCommand> captor = ArgumentCaptor.forClass(CodeCommand.class);
         verify(codes).set(captor.capture(), any());
-        List<String> capturedAtrb = captor.getValue().attributes();
+        List<@Nullable String> capturedAtrb = captor.getValue().attributes();
         assertThat(capturedAtrb).hasSize(10);
-        assertThat(capturedAtrb.get(0)).isEqualTo("");
+        assertThat(capturedAtrb.getFirst()).isEqualTo("");
         assertThat(capturedAtrb.subList(1, 10)).containsOnlyNulls();
     }
 

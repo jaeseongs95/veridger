@@ -69,13 +69,9 @@ class ResidentReplacementTest {
         }
 
         ResidentLauncher launcher(ResidentLauncher.ProcessControl processes) {
-            return launcher(processes, 5_000);
-        }
-
-        ResidentLauncher launcher(ResidentLauncher.ProcessControl processes, long goneWaitMillis) {
             ResidentFinder finder = new ResidentFinder(addressFile, new ResidentProcess());
             return new ResidentLauncher(state, environment, jar, finder, new ResidentClient(new Wire(), 1_000), processes,
-                    addressFile, goneWaitMillis);
+                    addressFile, 100);
         }
 
         /**
@@ -85,7 +81,7 @@ class ResidentReplacementTest {
         ResidentLauncher launcher(ResidentLauncher.ProcessControl processes, FakeTicker ticker, AtomicInteger starts) {
             ResidentFinder finder = new ResidentFinder(addressFile, new ResidentProcess());
             return new ResidentLauncher(state, environment, jar, finder, new ResidentClient(new Wire(), 1_000), processes,
-                    addressFile, ResidentLauncher.GONE_WAIT_MILLIS, ticker, command -> {
+                    addressFile, ResidentLauncher.GONE_WAIT_MILLIS, ticker, _ -> {
                         starts.incrementAndGet();
                         return new ResidentLauncher.StartedResident() {
                             @Override
@@ -139,8 +135,7 @@ class ResidentReplacementTest {
         AtomicInteger starts = new AtomicInteger();
         AtomicBoolean ended = new AtomicBoolean();
         AtomicLong letGoAt = new AtomicLong(-1L);
-        RandomAccessFile held = new RandomAccessFile(oldCopy.toFile(), "r");
-        try {
+        try (RandomAccessFile held = new RandomAccessFile(oldCopy.toFile(), "r")) {
             // the old program: seen ended at once when it is ended, but it holds the copy of its jar 400 ms longer (on the clock
             // of the test)
             ResidentLauncher.ProcessControl endingProcess = new ResidentLauncher.ProcessControl() {
@@ -157,11 +152,7 @@ class ResidentReplacementTest {
                     }
                     ended.set(true);
                     ticker.at(400, () -> {
-                        try {
-                            held.close();
-                        } catch (IOException failure) {
-                            throw new UncheckedIOException(failure);
-                        }
+                        closeEarly(held);
                         letGoAt.set(ticker.elapsedMillis());
                     });
                 }
@@ -177,8 +168,14 @@ class ResidentReplacementTest {
             assertThat(starts).as("the program of this build was started after it").hasValue(1);
             assertThat(ticker.elapsedMillis()).as("the start waited the rest of the deadline")
                     .isBetween(2_000L, 2_000L + ResidentLauncher.POLL_MILLIS);
-        } finally {
-            held.close();
+        }
+    }
+
+    private static void closeEarly(RandomAccessFile file) {
+        try {
+            file.close();
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
         }
     }
 
@@ -236,7 +233,7 @@ class ResidentReplacementTest {
         Parts parts = Parts.in(dir);
         ResidentAddress old = parts.oldProgram();
         AtomicInteger destroyed = new AtomicInteger();
-        ResidentLauncher launcher = parts.launcher(neverEnding(old, destroyed), 100);
+        ResidentLauncher launcher = parts.launcher(neverEnding(old, destroyed));
 
         assertThatThrownBy(() -> launcher.retire(old, DeadlineTest.stopsHalfAMilliShort(100)))
                 .isInstanceOf(ResidentException.class)
@@ -286,7 +283,7 @@ class ResidentReplacementTest {
 
         private FileHolder() {}
 
-        public static void main(String[] args) throws IOException, InterruptedException {
+        static void main(String[] args) throws IOException, InterruptedException {
             try (RandomAccessFile file = new RandomAccessFile(args[0], "r")) {
                 file.read();
                 System.out.print('o');

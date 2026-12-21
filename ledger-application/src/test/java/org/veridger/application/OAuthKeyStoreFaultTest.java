@@ -24,8 +24,8 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import java.util.function.Predicate;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -295,9 +295,10 @@ class OAuthKeyStoreFaultTest {
 
     @Test
     @DisplayName("OCV-20: with ACLs, an account of the key ACL that the file system does not know is OAUTH_KEY_STORAGE_UNSAFE naming it (this process, the service) and a lookup that fails is OAUTH_KEY_STORAGE_IO_ERROR; on POSIX no account is looked up and a key is made")
-    void accountsOfTheKeyAcl() throws IOException {
+    void accountsOfTheKeyAcl() {
         String process = ProcessAccount.name().orElseThrow();
-        record Case(String directory, Function<String, IOException> lookup, InfrastructureCode code, String argument) {
+        record Case(String directory, Function<String, @Nullable IOException> lookup, InfrastructureCode code,
+                String argument) {
         }
         List<Case> cases = List.of(
                 new Case("process-unknown", name -> name.equals(process) ? new UserPrincipalNotFoundException(name)

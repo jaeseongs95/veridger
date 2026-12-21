@@ -122,9 +122,9 @@
                                 data-hides-criteria=${m.criteriaNotMet() > 0 or m.criteriaAwaitingVerification() > 0},
                                 aria-label=#{milestones.selectRow(${m.name()})}">
                 <strong th:text="${m.name()}">Milestone name</strong>
-                <span th:class="'badge badge-' + ${m.status().name()}" th:text="#{${'milestones.status.' + m.status().name()}}">Active</span>
+                <span th:class="'badge badge-' + ${m.status().name()}" th:text="${@labels.milestoneStatus(m.status().name())}">Active</span>
                 <span th:class="'badge badge-' + ${m.readinessState().name()}"
-                      th:text="#{${'milestones.readiness.' + m.readinessState().name()}}">Ready</span>
+                      th:text="${@labels.milestoneReadiness(m.readinessState().name())}">Ready</span>
               </div>
               <div th:if="${m.description() != null}" class="md-prose" th:utext="${markdown.render(m.description())}">Description</div>
               <div class="version-readiness-items">

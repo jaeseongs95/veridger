@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -37,24 +38,20 @@ class CiTokenRepositoryTest {
         project = new Seed(ctx).project();
     }
 
-    private static CiToken token(String projectId, String milestoneId, String label, Instant createdAt) {
+    private static CiToken token(String projectId, @Nullable String milestoneId, String label, Instant createdAt) {
         String id = "ct_" + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
         return new CiToken(id, projectId, milestoneId, label, "vdu_" + id.substring(3, 11), Sha256.ofText("vdu-" + id).hex(),
                 CiToken.UPLOAD_SCOPE, "token:owner", createdAt, createdAt.plus(Duration.ofDays(30)), null, null, null);
     }
 
     private void insert(CiToken token) {
-        ctx.tx(() -> {
-            tokens.insert(token);
-            return null;
-        });
+        ctx.txVoid(() -> tokens.insert(token));
     }
 
-    private String milestone(String name, long sortOrder) {
-        String id = project.id().value() + "|" + name;
-        ctx.bean(JdbcClient.class).sql("INSERT INTO milestone (id, project_id, name, sort_order, status) VALUES (:id, :project, :name, "
-                + ":sort, 'ACTIVE')").param("id", id).param("project", project.id().value()).param("name", name).param("sort", sortOrder)
-                .update();
+    private String milestone() {
+        String id = project.id().value() + "|1.0";
+        ctx.bean(JdbcClient.class).sql("INSERT INTO milestone (id, project_id, name, sort_order, status) VALUES (:id, :project, '1.0', "
+                + "1, 'ACTIVE')").param("id", id).param("project", project.id().value()).update();
         return id;
     }
 
@@ -62,7 +59,7 @@ class CiTokenRepositoryTest {
     @DisplayName("a token reads back whole by its id and by its hash, with its milestone and every time in UTC; another id or hash finds "
             + "nothing")
     void aTokenReadsBackWhole() {
-        CiToken stored = token(project.id().value(), milestone("1.0", 1), "nightly", T0.plusNanos(123_000));
+        CiToken stored = token(project.id().value(), milestone(), "nightly", T0.plusNanos(123_000));
         insert(stored);
 
         assertThat(tokens.findById(stored.id())).contains(stored);

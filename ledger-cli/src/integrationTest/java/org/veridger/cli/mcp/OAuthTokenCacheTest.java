@@ -22,6 +22,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -51,7 +52,7 @@ class OAuthTokenCacheTest {
 
     private Path home;
     private Path directory;
-    private final ProcessUser ownerOfHome = fileSystem -> Files.getOwner(home);
+    private final ProcessUser ownerOfHome = _ -> Files.getOwner(home);
 
     @BeforeEach
     void makeTheHome() throws IOException {
@@ -66,7 +67,7 @@ class OAuthTokenCacheTest {
 
     /** A cache of a file system with POSIX permissions, as far as the cache can tell: no entries of its own, the owner judged. */
     private OAuthTokenCache plainCache() {
-        return cache(protection -> new FileProtection.Unprotected());
+        return cache(_ -> new FileProtection.Unprotected());
     }
 
     private static OAuthTokenCache.Entry entry(String clientId, String accessToken) {
@@ -247,7 +248,7 @@ class OAuthTokenCacheTest {
     @DisplayName("a sign-in waits for the lock only so long: past its limit the lock is refused as busy, naming the lock file, and the holder keeps it")
     void theWaitForTheLockHasALimit() throws Exception {
         OAuthTokenCache hurried = new OAuthTokenCache(JsonMapper.builder().build(), ownerOfHome, directory, WellKnownAccounts.host(),
-                protection -> new FileProtection.Unprotected(), Duration.ofMillis(300));
+                _ -> new FileProtection.Unprotected(), Duration.ofMillis(300));
         try (OAuthTokenCache.Locked held = hurried.lock(RESOURCE, RESOURCE, ISSUER)) {
             try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
                 Future<OAuthTokenCache.Locked> second = pool.submit(() -> hurried.lock(RESOURCE, RESOURCE, ISSUER));
@@ -263,8 +264,8 @@ class OAuthTokenCacheTest {
     @DisplayName("a thread that is interrupted while it waits for the lock stops waiting, keeps its interrupt and reports an IOException")
     void waitingForTheLockCanBeInterrupted() throws Exception {
         OAuthTokenCache cache = plainCache();
-        AtomicReference<Throwable> failure = new AtomicReference<>();
-        AtomicReference<Boolean> interrupted = new AtomicReference<>();
+        AtomicReference<@Nullable Throwable> failure = new AtomicReference<>();
+        AtomicReference<@Nullable Boolean> interrupted = new AtomicReference<>();
         try (OAuthTokenCache.Locked held = cache.lock(RESOURCE, RESOURCE, ISSUER)) {
             Thread waiting = new Thread(() -> {
                 try {
@@ -292,8 +293,8 @@ class OAuthTokenCacheTest {
     @DisplayName("the home must be a directory the account owns where the file system has POSIX permissions; one that another account owns or that is not a directory is refused and nothing is made")
     void aHomeThatIsNotTheAccountsIsRefused() throws IOException {
         UserPrincipal stranger = () -> "stranger";
-        OAuthTokenCache another = new OAuthTokenCache(JsonMapper.builder().build(), fileSystem -> stranger, directory,
-                WellKnownAccounts.host(), protection -> new FileProtection.Unprotected());
+        OAuthTokenCache another = new OAuthTokenCache(JsonMapper.builder().build(), _ -> stranger, directory,
+                WellKnownAccounts.host(), _ -> new FileProtection.Unprotected());
         assertThatThrownBy(() -> lockExpectingFailure(another)).isInstanceOf(IOException.class)
                 .hasMessageContaining("home directory is unsafe");
         assertThat(home.resolve(".veridger")).doesNotExist();
@@ -301,7 +302,7 @@ class OAuthTokenCacheTest {
         Path fileHome = Files.createFile(root.resolve("file-home"));
         OAuthTokenCache notADirectory = new OAuthTokenCache(JsonMapper.builder().build(), ownerOfHome,
                 fileHome.resolve(".veridger").resolve("oauth"), WellKnownAccounts.host(),
-                protection -> new FileProtection.Unprotected());
+                _ -> new FileProtection.Unprotected());
         assertThatThrownBy(() -> lockExpectingFailure(notADirectory)).isInstanceOf(IOException.class)
                 .hasMessageContaining("home directory is unsafe");
     }
@@ -312,9 +313,9 @@ class OAuthTokenCacheTest {
         Path top = root.getRoot();
         UserPrincipal owner = Files.getOwner(home);
         OAuthTokenCache plain = new OAuthTokenCache(JsonMapper.builder().build(), ownerOfHome, top, WellKnownAccounts.host(),
-                protection -> new FileProtection.Unprotected());
+                _ -> new FileProtection.Unprotected());
         OAuthTokenCache acl = new OAuthTokenCache(JsonMapper.builder().build(), ownerOfHome, top.resolve("oauth"),
-                WellKnownAccounts.host(), protection -> new FileProtection.Acl(owner));
+                WellKnownAccounts.host(), _ -> new FileProtection.Acl(owner));
 
         assertThatThrownBy(() -> lockExpectingFailure(plain)).isInstanceOf(IOException.class)
                 .hasMessageContaining("home directory is unavailable");
@@ -348,7 +349,7 @@ class OAuthTokenCacheTest {
     /** A protection of the kind that has no entries of its own, whose answers are the ones that {@code answer} gives, else the plain ones. */
     private static UnaryOperator<FileProtection> answering(String method, Object answer) {
         FileProtection plain = new FileProtection.Unprotected();
-        return protection -> mock(FileProtection.Unprotected.class, invocation ->
+        return _ -> mock(FileProtection.Unprotected.class, invocation ->
                 method.equals(invocation.getMethod().getName()) ? answer
                         : invocation.getMethod().invoke(plain, invocation.getArguments()));
     }
@@ -375,7 +376,7 @@ class OAuthTokenCacheTest {
      * has found it missing and before it creates it.
      */
     private UnaryOperator<FileProtection> racing(FileProtection real) {
-        return protection -> mock(real.getClass(), invocation -> {
+        return _ -> mock(real.getClass(), invocation -> {
             if ("directoryAttributes".equals(invocation.getMethod().getName())) {
                 for (Path folder : List.of(directory.getParent(), directory)) {
                     if (!Files.exists(folder)) {
@@ -428,7 +429,7 @@ class OAuthTokenCacheTest {
         UserPrincipal owner = Files.getOwner(home);
         // a home as Windows makes one: only the account, the system and the administrators (what this test checks is not the ACL)
         AclAccess.set(home, ServicePrincipalAcl.ownerOnly(owner, true));
-        UnaryOperator<FileProtection> acl = protection -> new FileProtection.Acl(owner);
+        UnaryOperator<FileProtection> acl = _ -> new FileProtection.Acl(owner);
 
         Files.createFile(home.resolve(".veridger"));
         OAuthTokenCache parentIsAFile = cache(acl);
@@ -445,7 +446,7 @@ class OAuthTokenCacheTest {
         WellKnownAccounts nobody = account -> "NOBODY\\" + account.name();
         Path otherHome = Files.createDirectories(root.resolve("other-home"));
         OAuthTokenCache foreignOwner = new OAuthTokenCache(JsonMapper.builder().build(), ignored -> stranger,
-                otherHome.resolve(".veridger").resolve("oauth"), nobody, protection -> new FileProtection.Acl(stranger));
+                otherHome.resolve(".veridger").resolve("oauth"), nobody, _ -> new FileProtection.Acl(stranger));
         assertThatThrownBy(() -> lockExpectingFailure(foreignOwner)).isInstanceOf(IOException.class)
                 .hasMessageContaining("owned by another account");
     }

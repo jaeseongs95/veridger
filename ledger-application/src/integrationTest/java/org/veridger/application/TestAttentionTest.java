@@ -4,9 +4,11 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.sql.Types;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.ProjectAttributeService;
@@ -88,7 +90,7 @@ class TestAttentionTest {
                 s.projectId(), kind, id, "add", null, null, null, "PREFIX", prefix, null, Scenario.REASON)));
     }
 
-    private static void complete(Scenario s, String kind, String id, String testsWaiver) {
+    private static void complete(Scenario s, String kind, String id, @Nullable String testsWaiver) {
         later(s);
         if ("issue".equals(kind)) {
             s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR,
@@ -111,7 +113,7 @@ class TestAttentionTest {
         return queue(s, kind, null);
     }
 
-    private static List<String> queue(Scenario s, String kind, String milestone) {
+    private static List<String> queue(Scenario s, String kind, @Nullable String milestone) {
         return s.bean(AttentionService.class).attention(new AttentionQuery(s.projectId(), kind, milestone, 100, null))
                 .items().stream().map(AttentionService.Item::id).toList();
     }
@@ -358,8 +360,18 @@ class TestAttentionTest {
                   operation_key, occurred_at, owner_key, project_id, from_state, to_state)
                 VALUES (?, 'TEST_PLAN', ?, ?, ?, 'Pre-v17 plan revision', ?, 'author', 'DECLARED',
                   ?, CURRENT_TIMESTAMP, ?, ?, ?, ?)
-                """).params(id, revision, op, changes, Scenario.AUTHOR, "pre-v17-" + id, revision, s.projectId(),
-                "TRANSITION".equals(op) ? "HELD" : null, "TRANSITION".equals(op) ? "PUBLISHED" : null).update();
+                """)
+                .param(1, id)
+                .param(2, revision)
+                .param(3, op)
+                .param(4, changes)
+                .param(5, Scenario.AUTHOR)
+                .param(6, "pre-v17-" + id)
+                .param(7, revision)
+                .param(8, s.projectId())
+                .param(9, "TRANSITION".equals(op) ? "HELD" : null, Types.VARCHAR)
+                .param(10, "TRANSITION".equals(op) ? "PUBLISHED" : null, Types.VARCHAR)
+                .update();
         return id;
     }
 }

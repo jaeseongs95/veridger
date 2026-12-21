@@ -178,7 +178,7 @@ class SystemHostCommandsTest {
     @DisplayName("terminates child and descendant processes when timeout expires")
     void terminatesProcessTreeOnTimeout(@TempDir Path temp) throws IOException, InterruptedException {
         Path grandchildPidFile = temp.resolve("grandchild.pid");
-        SystemHostCommands timeoutCommands = new SystemHostCommands((running, limit) -> {
+        SystemHostCommands timeoutCommands = new SystemHostCommands((_, _) -> {
             Waits.untilOrFail("grandchild pid file", Duration.ofSeconds(15),
                     () -> Files.isRegularFile(grandchildPidFile) && Files.size(grandchildPidFile) > 0);
             return false;
@@ -220,62 +220,68 @@ class SystemHostCommandsTest {
         private SampleChild() {
         }
 
-        public static void main(String[] args) throws IOException, InterruptedException {
+        static void main(String[] args) throws IOException, InterruptedException {
             String mode = args[0];
-            if ("echo".equals(mode)) {
-                System.out.print("stdout-line");
-                System.err.print("stderr-line");
-            } else if ("fail".equals(mode)) {
-                System.exit(7);
-            } else if ("flood".equals(mode)) {
-                String block = "X".repeat(1024);
-                for (int i = 0; i < 128; i++) {
-                    System.out.print(block);
+            switch (mode) {
+                case "echo" -> {
+                    System.out.print("stdout-line");
+                    System.err.print("stderr-line");
                 }
-            } else if ("flood-both".equals(mode)) {
-                Thread stderrWriter = Thread.ofPlatform().start(() -> {
-                    String errBlock = "E".repeat(1024);
+                case "fail" -> System.exit(7);
+                case "flood" -> {
+                    String block = "X".repeat(1024);
+                    for (int i = 0; i < 128; i++) {
+                        System.out.print(block);
+                    }
+                }
+                case "flood-both" -> {
+                    Thread stderrWriter = Thread.ofPlatform().start(() -> {
+                        String errBlock = "E".repeat(1024);
+                        for (int i = 0; i < 256; i++) {
+                            System.err.print(errBlock);
+                        }
+                        System.err.flush();
+                    });
+                    String outBlock = "O".repeat(1024);
                     for (int i = 0; i < 256; i++) {
-                        System.err.print(errBlock);
+                        System.out.print(outBlock);
                     }
-                    System.err.flush();
-                });
-                String outBlock = "O".repeat(1024);
-                for (int i = 0; i < 256; i++) {
-                    System.out.print(outBlock);
+                    System.out.flush();
+                    stderrWriter.join();
                 }
-                System.out.flush();
-                stderrWriter.join();
-            } else if ("env".equals(mode)) {
-                long pathCount = System.getenv().keySet().stream()
-                        .filter(key -> key.toUpperCase(java.util.Locale.ROOT).startsWith("PATH"))
-                        .count();
-                System.out.print("pathCount=" + pathCount + ";override=" + System.getenv(args[1]));
-            } else if ("stdin".equals(mode)) {
-                StringBuilder buffer = new StringBuilder();
-                try (var reader = new InputStreamReader(System.in, StandardCharsets.UTF_8)) {
-                    char[] chunk = new char[1024];
-                    int read;
-                    while ((read = reader.read(chunk)) >= 0) {
-                        buffer.append(chunk, 0, read);
+                case "env" -> {
+                    long pathCount = System.getenv().keySet().stream()
+                            .filter(key -> key.toUpperCase(java.util.Locale.ROOT).startsWith("PATH"))
+                            .count();
+                    System.out.print("pathCount=" + pathCount + ";override=" + System.getenv(args[1]));
+                }
+                case "stdin" -> {
+                    StringBuilder buffer = new StringBuilder();
+                    try (var reader = new InputStreamReader(System.in, StandardCharsets.UTF_8)) {
+                        char[] chunk = new char[1024];
+                        int read;
+                        while ((read = reader.read(chunk)) >= 0) {
+                            buffer.append(chunk, 0, read);
+                        }
                     }
+                    String input = buffer.toString();
+                    System.out.println(input);
+                    System.err.println("stderr-stdin");
                 }
-                String input = buffer.toString();
-                System.out.println(input);
-                System.err.println("stderr-stdin");
-            } else if ("spawn-and-hang".equals(mode)) {
-                Path pidFile = Path.of(args[1]);
-                Process grandchild = new ProcessBuilder(
-                        ProcessHandle.current().info().command().orElseThrow(),
-                        "-cp", System.getProperty("java.class.path"),
-                        SampleChild.class.getName(), "hang")
-                        .start();
-                Path tmpPid = pidFile.resolveSibling(pidFile.getFileName() + ".tmp");
-                Files.writeString(tmpPid, Long.toString(grandchild.pid()), StandardCharsets.UTF_8);
-                Files.move(tmpPid, pidFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-                new CountDownLatch(1).await();
-            } else if ("hang".equals(mode)) {
-                new CountDownLatch(1).await();
+                case "spawn-and-hang" -> {
+                    Path pidFile = Path.of(args[1]);
+                    Process grandchild = new ProcessBuilder(
+                            ProcessHandle.current().info().command().orElseThrow(),
+                            "-cp", System.getProperty("java.class.path"),
+                            SampleChild.class.getName(), "hang")
+                            .start();
+                    Path tmpPid = pidFile.resolveSibling(pidFile.getFileName() + ".tmp");
+                    Files.writeString(tmpPid, Long.toString(grandchild.pid()), StandardCharsets.UTF_8);
+                    Files.move(tmpPid, pidFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+                    new CountDownLatch(1).await();
+                }
+                case "hang" -> new CountDownLatch(1).await();
+                default -> { }
             }
         }
     }

@@ -17,6 +17,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
@@ -506,10 +507,11 @@ class TestSyncOperationBoundaryUnitTest {
     @DisplayName("target_milestones encoding round-trips commas, colons, semicolons, and newlines losslessly and rejects malformed values")
     void targetMilestonesRoundTripAndRejectMalformed() {
         List<String> special = List.of("ms,1", "ms;2:3", "ms\n4", "plain");
-        String encoded = TestSyncOperation.encodeList(special);
+        String encoded = Objects.requireNonNull(TestSyncOperation.encodeList(special));
         assertThat(TestSyncOperation.decodeList(encoded)).containsExactlyElementsOf(special);
-        assertThat(TestSyncOperation.decodeList(TestSyncOperation.encodeList(List.of()))).isEmpty();
-        assertThat(TestSyncOperation.decodeList(TestSyncOperation.encodeList(java.util.Arrays.asList("a", null, "b"))))
+        assertThat(TestSyncOperation.decodeList(Objects.requireNonNull(TestSyncOperation.encodeList(List.of())))).isEmpty();
+        assertThat(TestSyncOperation.decodeList(Objects.requireNonNull(
+                TestSyncOperation.encodeList(java.util.Arrays.asList("a", null, "b")))))
                 .containsExactly("a", null, "b");
 
         WriteGate gate = mock(WriteGate.class);

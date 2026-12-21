@@ -11,10 +11,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Properties;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -73,22 +75,26 @@ class SetupCommandTest {
                 .run(tmp.resolve("secrets"), null, output, args);
     }
 
-    private long number(String sql) {
-        return ((Number) database.rows(sql).getFirst().values().iterator().next()).longValue();
-    }
-
     private List<SeedCode> codesOfTheDatabase() {
-        return database.rows(CODES).stream().map(row -> new SeedCode((String) row.get("code_group"), (String) row.get("code"),
-                (String) row.get("name_ko"), (String) row.get("name_en"), (String) row.get("description_ko"),
-                (String) row.get("description_en"), ((Number) row.get("sort_order")).intValue(), (String) row.get("state")))
+        return database.jdbc().sql(CODES).query().listOfRows().stream()
+                .map(row -> new SeedCode(
+                        Objects.requireNonNull((String) row.get("code_group")),
+                        Objects.requireNonNull((String) row.get("code")),
+                        Objects.requireNonNull((String) row.get("name_ko")),
+                        Objects.requireNonNull((String) row.get("name_en")),
+                        Objects.requireNonNull((String) row.get("description_ko")),
+                        Objects.requireNonNull((String) row.get("description_en")),
+                        ((Number) Objects.requireNonNull(row.get("sort_order"))).intValue(),
+                        Objects.requireNonNull((String) row.get("state"))))
                 .toList();
     }
 
     /** Everything a run of setup could change: the codes, their revision, the audit trail and the history. */
     private List<Object> state() {
-        return List.of(database.rows("SELECT * FROM common_code ORDER BY code_group, code"),
-                number("SELECT revision FROM code_revision WHERE id = 1"), number("SELECT COUNT(*) FROM owner_audit"),
-                number("SELECT COUNT(*) FROM history"));
+        return List.of(database.jdbc().sql("SELECT * FROM common_code ORDER BY code_group, code").query().listOfRows(),
+                database.jdbc().sql("SELECT revision FROM code_revision WHERE id = 1").query(Long.class).single(),
+                database.jdbc().sql("SELECT COUNT(*) FROM owner_audit").query(Long.class).single(),
+                database.jdbc().sql("SELECT COUNT(*) FROM history").query(Long.class).single());
     }
 
     private static String report(RecordingOutput output) {
@@ -111,8 +117,11 @@ class SetupCommandTest {
         assertThat(result.failure()).isNull();
         assertThat(seed).hasSize(14);
         assertThat(codesOfTheDatabase()).isEqualTo(seed);
-        assertThat(number("SELECT revision FROM code_revision WHERE id = 1")).isEqualTo(14);
-        List<Map<String, Object>> audit = database.rows("SELECT actor, subject FROM owner_audit WHERE operation = 'CODE_SET' ORDER BY id");
+        assertThat(database.jdbc().sql("SELECT revision FROM code_revision WHERE id = 1").query(Long.class).single())
+                .isEqualTo(14);
+        List<Map<String, @Nullable Object>> audit = database.jdbc()
+                .sql("SELECT actor, subject FROM owner_audit WHERE operation = 'CODE_SET' ORDER BY id")
+                .query().listOfRows();
         assertThat(audit).hasSize(14).allSatisfy(row -> assertThat(row.get("actor")).isEqualTo("cli:alice"));
         assertThat(audit.stream().map(row -> (String) row.get("subject"))).containsExactlyInAnyOrderElementsOf(
                 seed.stream().map(code -> "ISSUE_CATEGORY/" + code.code()).toList());
@@ -154,9 +163,10 @@ class SetupCommandTest {
 
         assertThat(result.exitCode()).isZero();
         assertThat(state()).as("not a row, the revision or the audit trail changed").isEqualTo(before);
-        assertThat(database.rows("SELECT name_ko, state FROM common_code WHERE code = 'ARC'").getFirst())
+        assertThat(database.jdbc().sql("SELECT name_ko, state FROM common_code WHERE code = 'ARC'").query().singleRow())
                 .containsEntry("name_ko", "내 이름").containsEntry("state", "ACTIVE");
-        assertThat(database.rows("SELECT state FROM common_code WHERE code = 'CON'").getFirst()).containsEntry("state", "INACTIVE");
+        assertThat(database.jdbc().sql("SELECT state FROM common_code WHERE code = 'CON'").query().singleRow())
+                .containsEntry("state", "INACTIVE");
         assertThat(report(output)).startsWith("Seed check: 14 codes in the seed, 14 present in the database, 12 equal to the seed, 2 differ from the seed and were kept (" + KEPT_REASON + ")");
         Matcher digests = DIGESTS.matcher(report(output));
         assertThat(digests.find()).isTrue();
@@ -168,10 +178,10 @@ class SetupCommandTest {
     void reh4Seed01_categoriesThatAnImportReplaced(Cli cli) {
         run(cli, new RecordingOutput(), true, "setup", "--app-account=" + account(database));
         // what an import writes over the seed: the names, the descriptions and the order of two categories
-        database.update("UPDATE common_code SET name_ko = ?, name_en = ?, sort_order = ? WHERE code_group = 'ISSUE_CATEGORY' AND code = ?",
-                "옛 구조", "Old structure", 91, "ARC");
-        database.update("UPDATE common_code SET name_ko = ?, name_en = ?, sort_order = ? WHERE code_group = 'ISSUE_CATEGORY' AND code = ?",
-                "옛 동시성", "Old concurrency", 92, "CON");
+        database.jdbc().sql("UPDATE common_code SET name_ko = ?, name_en = ?, sort_order = ? WHERE code_group = 'ISSUE_CATEGORY' AND code = ?")
+                .params("옛 구조", "Old structure", 91, "ARC").update();
+        database.jdbc().sql("UPDATE common_code SET name_ko = ?, name_en = ?, sort_order = ? WHERE code_group = 'ISSUE_CATEGORY' AND code = ?")
+                .params("옛 동시성", "Old concurrency", 92, "CON").update();
         List<Object> before = state();
         RecordingOutput output = new RecordingOutput();
 
@@ -179,8 +189,9 @@ class SetupCommandTest {
 
         assertThat(result.exitCode()).isZero();
         assertThat(state()).as("the second setup changes no row, revision or audit row").isEqualTo(before);
-        assertThat(number("SELECT sort_order FROM common_code WHERE code = 'ARC'")).isEqualTo(91);
-        assertThat(database.rows("SELECT name_ko FROM common_code WHERE code = 'ARC'").getFirst())
+        assertThat(database.jdbc().sql("SELECT sort_order FROM common_code WHERE code = 'ARC'").query(Long.class).single())
+                .isEqualTo(91);
+        assertThat(database.jdbc().sql("SELECT name_ko FROM common_code WHERE code = 'ARC'").query().singleRow())
                 .containsEntry("name_ko", "옛 구조");
         assertThat(report(output)).startsWith("Seed check: 14 codes in the seed, 14 present in the database, 12 equal to the seed, 2 differ from the seed and were kept (" + KEPT_REASON + ")");
         Matcher digests = DIGESTS.matcher(report(output));
@@ -204,10 +215,12 @@ class SetupCommandTest {
         assertThat(result.exitCode()).isEqualTo(ExitStatus.OPERATOR_STEP.code());
         assertThat(result.code()).contains(ErrorCode.APP_ACCOUNT_NO_ACCESS);
         assertThat(result.refusal().orElseThrow().arguments()).containsExactly(CliExtension.APPLICATION_ACCOUNT_NAME);
-        assertThat(number("SELECT COUNT(*) FROM schema_history")).isPositive();
-        assertThat(number("SELECT COUNT(*) FROM common_code WHERE code_group = 'ISSUE_CATEGORY'")).isZero();
-        assertThat(number("SELECT revision FROM code_revision WHERE id = 1")).isZero();
-        assertThat(number("SELECT COUNT(*) FROM owner_audit")).isZero();
+        assertThat(database.jdbc().sql("SELECT COUNT(*) FROM schema_history").query(Long.class).single()).isPositive();
+        assertThat(database.jdbc().sql("SELECT COUNT(*) FROM common_code WHERE code_group = 'ISSUE_CATEGORY'")
+                .query(Long.class).single()).isZero();
+        assertThat(database.jdbc().sql("SELECT revision FROM code_revision WHERE id = 1").query(Long.class).single())
+                .isZero();
+        assertThat(database.jdbc().sql("SELECT COUNT(*) FROM owner_audit").query(Long.class).single()).isZero();
         String guidance = bundle().getProperty(ErrorCode.APP_ACCOUNT_NO_ACCESS.messageKey());
         assertThat(guidance).contains("setup --app-account=").contains("migrate --app-account=")
                 .contains("let this account use the schema");
@@ -258,8 +271,8 @@ class SetupCommandTest {
 
         assertThat(result.exitCode()).isEqualTo(ExitStatus.USAGE.code());
         assertThat(result.code()).contains(code);
-        assertThat(database.rows("SELECT 1 FROM information_schema.tables WHERE table_schema = ? AND table_name = 'schema_history'",
-                database.schemaName())).as("nothing was migrated").isEmpty();
+        assertThat(database.jdbc().sql("SELECT 1 FROM information_schema.tables WHERE table_schema = ? AND table_name = 'schema_history'")
+                .param(database.schemaName()).query().listOfRows()).as("nothing was migrated").isEmpty();
     }
 
     @Test
@@ -269,7 +282,8 @@ class SetupCommandTest {
 
         assertThat(refused.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
         assertThat(refused.code()).contains(ErrorCode.GRANT_FAILED);
-        assertThat(number("SELECT COUNT(*) FROM common_code WHERE code_group = 'ISSUE_CATEGORY'")).isZero();
+        assertThat(database.jdbc().sql("SELECT COUNT(*) FROM common_code WHERE code_group = 'ISSUE_CATEGORY'")
+                .query(Long.class).single()).isZero();
 
         Outcome finished = run(cli, new RecordingOutput(), true, "setup", "--app-account=" + account(database));
 

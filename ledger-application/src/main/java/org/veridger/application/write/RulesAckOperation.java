@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.gate.Lookup;
 import org.veridger.application.gate.WriteGate;
@@ -92,7 +93,8 @@ public class RulesAckOperation extends WriteOperation<RulesAckCommand, RulesAckR
         return new Prepared<>(payload, ctx -> execute(ctx, projectId, c.rulesRev(), sha));
     }
 
-    private RulesAckResult execute(WriteContext ctx, ProjectId projectId, long rulesRev, String rulesSha256) {
+    private RulesAckResult execute(WriteContext ctx, ProjectId projectId, long rulesRev,
+            @Nullable String rulesSha256) {
         HeadRow head = read.findHead(projectId.value())
                 .orElse(new HeadRow(projectId.value(), 0L, null, 0L));
         boolean matchesRev = head.revNo() == rulesRev;

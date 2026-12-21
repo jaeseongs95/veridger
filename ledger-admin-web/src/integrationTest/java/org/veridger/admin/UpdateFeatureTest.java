@@ -170,14 +170,15 @@ class UpdateFeatureTest {
 
     /** Serves release 4.1.1 (its three jars, SHA256SUMS and the signature of the test key) and returns the address of the feed. */
     private String serveRelease411() throws Exception {
-        return serveSignedRelease("v4.1.1", "# veridger-required-schema V11", "Patch release. Schema-Version: V11");
+        return serveSignedRelease("# veridger-required-schema V11", "Patch release. Schema-Version: V11");
     }
 
     /**
-     * Serves release {@code tag} with the three jars of 4.1.1, a SHA256SUMS whose second line is {@code schemaLine} and its
+     * Serves release v4.1.1 with its three jars, a SHA256SUMS whose second line is {@code schemaLine} and its
      * signature with the test key, and {@code body} as the text of the release; returns the address of the feed.
      */
-    private String serveSignedRelease(String tag, String schemaLine, String body) throws Exception {
+    private String serveSignedRelease(String schemaLine, String body) throws Exception {
+        String tag = "v4.1.1";
         String sums = "# veridger-release " + tag + "\n" + schemaLine + "\n" + sha256Hex(CLI_411) + "  ledger-cli.jar\n"
                 + sha256Hex(MCP_411) + "  ledger-mcp-server.jar\n"
                 + sha256Hex(ADMIN_411) + "  ledger-admin-web.jar\n";
@@ -405,7 +406,7 @@ class UpdateFeatureTest {
         stopServer();
 
         // the text of the release names the installed schema; the signed SHA256SUMS needs V12
-        String base = serveSignedRelease("v4.1.1", "# veridger-required-schema V12", "Schema-Version: V11");
+        String base = serveSignedRelease("# veridger-required-schema V12", "Schema-Version: V11");
         Path updateDir = tempDir.resolve("update");
         LedgerAdminProperties p = props(base, updateDir, "4.1.0");
         UpdateService service = new UpdateService(p, schema(11), new GitHubReleaseClient(p, TestRestClient.shared(), mapper),

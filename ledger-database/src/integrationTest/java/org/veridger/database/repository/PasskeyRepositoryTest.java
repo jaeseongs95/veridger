@@ -6,6 +6,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
+import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -21,43 +24,66 @@ class PasskeyRepositoryTest {
 
     private static final Instant T0 = Instant.parse("2026-12-10T09:00:00.654321Z");
 
-    private static LedgerTestContext ctx;
-    private static PasskeyRepository passkeys;
+    private static @Nullable LedgerTestContext ctx;
+    private static @Nullable PasskeyRepository passkeys;
+
+    private static <T> T tx(Supplier<T> work) {
+        LedgerTestContext current = ctx;
+        if (current == null) {
+            throw new IllegalStateException("ctx");
+        }
+        return current.tx(work);
+    }
+
+    private static void txVoid(Runnable work) {
+        LedgerTestContext current = ctx;
+        if (current == null) {
+            throw new IllegalStateException("ctx");
+        }
+        current.txVoid(work);
+    }
+
+    private static PasskeyRepository passkeys() {
+        return Objects.requireNonNull(passkeys, "passkeys");
+    }
 
     @BeforeAll
     static void openDatabase() {
-        ctx = LedgerTestContext.create();
-        passkeys = ctx.bean(PasskeyRepository.class);
+        LedgerTestContext created = LedgerTestContext.create();
+        ctx = created;
+        passkeys = created.bean(PasskeyRepository.class);
     }
 
     @AfterAll
     static void closeDatabase() {
-        ctx.close();
+        if (ctx != null) {
+            ctx.close();
+        }
     }
 
     @BeforeEach
     void emptyTables() {
-        JdbcClient jdbc = ctx.bean(JdbcClient.class);
-        ctx.tx(() -> {
+        LedgerTestContext current = ctx;
+        if (current == null) {
+            throw new IllegalStateException("ctx");
+        }
+        JdbcClient jdbc = current.bean(JdbcClient.class);
+        current.txVoid(() -> {
             for (String table : List.of("owner_passkey_revocation", "owner_passkey_counter", "owner_passkey", "owner_passkey_user")) {
                 jdbc.sql("DELETE FROM " + table).update();
             }
-            return null;
         });
     }
 
     private static OwnerPasskey passkey(String id, long count, Instant registeredAt) {
         OwnerPasskey passkey = new OwnerPasskey(id, "user-handle", "cHVibGljLWtleQ", count, 1, 1, 0, "usb,nfc", "YXR0ZXN0",
                 "key " + id, "AABB-CCDD-EEFF-0011", "cli:owner", registeredAt);
-        ctx.tx(() -> {
-            passkeys.insert(passkey);
-            return null;
-        });
+        txVoid(() -> passkeys().insert(passkey));
         return passkey;
     }
 
     private static boolean advance(String id, long count) {
-        return ctx.tx(() -> passkeys.advanceSignatureCount(id, count, T0.plusSeconds(60)));
+        return tx(() -> passkeys().advanceSignatureCount(id, count, T0.plusSeconds(60)));
     }
 
     @Test
@@ -65,18 +91,15 @@ class PasskeyRepositoryTest {
     void aPasskeyReadsBackWhole() {
         OwnerPasskey stored = passkey("cred-1", 3, T0);
 
-        assertThat(passkeys.find("cred-1")).contains(stored);
-        assertThat(passkeys.findLive("cred-1")).contains(stored);
-        ctx.tx(() -> {
-            passkeys.revoke("cred-1", "cli:owner", T0.plusSeconds(5));
-            return null;
-        });
+        assertThat(passkeys().find("cred-1")).contains(stored);
+        assertThat(passkeys().findLive("cred-1")).contains(stored);
+        txVoid(() -> passkeys().revoke("cred-1", "cli:owner", T0.plusSeconds(5)));
 
-        assertThat(passkeys.find("cred-1")).contains(stored);
-        assertThat(passkeys.findLive("cred-1")).isEmpty();
-        assertThat(passkeys.exists("cred-1")).isTrue();
-        assertThat(passkeys.find("cred-2")).isEmpty();
-        assertThat(passkeys.exists("cred-2")).isFalse();
+        assertThat(passkeys().find("cred-1")).contains(stored);
+        assertThat(passkeys().findLive("cred-1")).isEmpty();
+        assertThat(passkeys().exists("cred-1")).isTrue();
+        assertThat(passkeys().find("cred-2")).isEmpty();
+        assertThat(passkeys().exists("cred-2")).isFalse();
     }
 
     @Test
@@ -85,19 +108,16 @@ class PasskeyRepositoryTest {
     void theCounterRefusals() {
         passkey("zero", 0, T0);
         passkey("ended", 1, T0);
-        ctx.tx(() -> {
-            passkeys.revoke("ended", "cli:owner", T0);
-            return null;
-        });
+        txVoid(() -> passkeys().revoke("ended", "cli:owner", T0));
 
         assertThat(advance("zero", -1)).isFalse();
         assertThat(advance("unknown", 5)).isFalse();
         assertThat(advance("ended", 5)).isFalse();
         assertThat(advance("zero", 0)).isTrue();
-        assertThat(passkeys.find("zero").orElseThrow().signatureCount()).isZero();
+        assertThat(passkeys().find("zero").orElseThrow().signatureCount()).isZero();
         assertThat(advance("zero", 1)).as("a counter that starts counting").isTrue();
         assertThat(advance("zero", 0)).as("a counter that went back to zero").isFalse();
-        assertThat(passkeys.findLive("zero").orElseThrow().signatureCount()).isEqualTo(1);
+        assertThat(passkeys().findLive("zero").orElseThrow().signatureCount()).isEqualTo(1);
     }
 
     @Test
@@ -108,33 +128,29 @@ class PasskeyRepositoryTest {
         passkey("cred-a", 0, T0);
         passkey("cred-c", 0, T0.minusSeconds(60));
         passkey("cred-d", 0, T0);
-        ctx.tx(() -> {
-            passkeys.revoke("cred-d", "cli:owner", T0);
-            return null;
-        });
+        txVoid(() -> passkeys().revoke("cred-d", "cli:owner", T0));
 
-        assertThat(passkeys.findAllLive()).extracting(OwnerPasskey::credentialId).containsExactly("cred-c", "cred-a", "cred-b");
-        assertThat(passkeys.countLive()).isEqualTo(3);
-        assertThat(ctx.tx(() -> passkeys.revokeAllLive("cli:reset", T0.plusSeconds(1)))).isEqualTo(3);
-        assertThat(ctx.tx(() -> passkeys.revokeAllLive("cli:reset", T0.plusSeconds(2)))).isZero();
-        assertThat(passkeys.countLive()).isZero();
-        assertThat(passkeys.findAllLive()).isEmpty();
+        assertThat(passkeys().findAllLive()).extracting(OwnerPasskey::credentialId).containsExactly("cred-c", "cred-a", "cred-b");
+        assertThat(passkeys().countLive()).isEqualTo(3);
+        assertThat(tx(() -> passkeys().revokeAllLive("cli:reset", T0.plusSeconds(1)))).isEqualTo(3);
+        assertThat(tx(() -> passkeys().revokeAllLive("cli:reset", T0.plusSeconds(2)))).isZero();
+        assertThat(passkeys().countLive()).isZero();
+        assertThat(passkeys().findAllLive()).isEmpty();
     }
 
     @Test
     @DisplayName("the owner as user entity is absent until made, then found as the user and by its exact handle, with or without a "
             + "display name")
     void theOwnerAsUserEntity() {
-        assertThat(passkeys.findUser()).isEmpty();
+        assertThat(passkeys().findUser()).isEmpty();
         PasskeyUser owner = new PasskeyUser("handle-B", "owner", null);
-        ctx.tx(() -> {
-            passkeys.insertUser(owner);
-            passkeys.insertUser(new PasskeyUser("handle-C", "second", "Second"));
-            return null;
+        txVoid(() -> {
+            passkeys().insertUser(owner);
+            passkeys().insertUser(new PasskeyUser("handle-C", "second", "Second"));
         });
 
-        assertThat(passkeys.findUser()).contains(owner);
-        assertThat(passkeys.findUserById("handle-C")).contains(new PasskeyUser("handle-C", "second", "Second"));
-        assertThat(passkeys.findUserById("handle-b")).isEmpty();
+        assertThat(passkeys().findUser()).contains(owner);
+        assertThat(passkeys().findUserById("handle-C")).contains(new PasskeyUser("handle-C", "second", "Second"));
+        assertThat(passkeys().findUserById("handle-b")).isEmpty();
     }
 }

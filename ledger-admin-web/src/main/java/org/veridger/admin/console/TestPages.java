@@ -303,8 +303,8 @@ public class TestPages {
     }
 
     /** The model that every test list starts from: the data of the screen, its filter, project choice and page sizes. */
-    private static Map<String, Object> listModel(Object filter, ListView<?> view) {
-        Map<String, Object> model = new LinkedHashMap<>(view.data());
+    private static Map<String, @Nullable Object> listModel(Object filter, ListView<?> view) {
+        Map<String, @Nullable Object> model = new LinkedHashMap<>(view.data());
         model.put("filter", filter);
         model.put("choice", view.choice());
         model.put("testsEnabled", view.testsEnabled());
@@ -313,7 +313,7 @@ public class TestPages {
     }
 
     PageModel cases(CasesFilter filter, ListView<CaseItemView> view) {
-        Map<String, Object> model = listModel(filter, view);
+        Map<String, @Nullable Object> model = listModel(filter, view);
         model.put("page", view.page());
         String selected = view.choice().selected();
         model.put("hasFilters", ListPages.hasAny(filter.milestoneId(), filter.kind(), filter.state(), filter.priority(),
@@ -333,7 +333,7 @@ public class TestPages {
 
     PageModel caseDetail(String id, PageModel page, @Nullable Integer limit, @Nullable String cursor, @Nullable String back,
             @Nullable String from) {
-        Map<String, Object> model = new LinkedHashMap<>(page.attributes());
+        Map<String, @Nullable Object> model = new LinkedHashMap<>(page.attributes());
         String project = page.attributes().get("testsNavProject") instanceof String p ? p : null;
         model.put("backHref", ListPages.isListOf(CASES, from) ? from : links.projectHref(CASES, project));
         model.put("sizes", Paging.SIZES);
@@ -346,7 +346,7 @@ public class TestPages {
     }
 
     PageModel waivers(WaiversFilter filter, ListView<WaiverItemView> view) {
-        Map<String, Object> model = listModel(filter, view);
+        Map<String, @Nullable Object> model = listModel(filter, view);
         model.put("waiversPage", view.page());
         String selected = view.choice().selected();
         model.put("hasFilters", ListPages.hasAny(filter.milestoneId(), filter.waiverState()));
@@ -363,7 +363,7 @@ public class TestPages {
     }
 
     PageModel runs(RunsFilter filter, ListView<RunItemView> view) {
-        Map<String, Object> model = listModel(filter, view);
+        Map<String, @Nullable Object> model = listModel(filter, view);
         model.put("page", view.page());
         String selected = view.choice().selected();
         model.put("hasFilters", ListPages.hasAny(filter.milestoneId(), filter.state(), filter.source()));
@@ -378,7 +378,7 @@ public class TestPages {
     }
 
     PageModel runDetail(String id, RunResultsFilter filter, PageModel page) {
-        Map<String, Object> model = new LinkedHashMap<>(page.attributes());
+        Map<String, @Nullable Object> model = new LinkedHashMap<>(page.attributes());
         String project = page.attributes().get("projectId") instanceof String p ? p : null;
         String from = filter.from();
         model.put("backHref", ListPages.isListOf(RUNS, from) ? from : links.projectHref(RUNS, project));
@@ -404,7 +404,8 @@ public class TestPages {
             redirect.addAttribute("id", resolved.redirectToId());
             return "redirect:/tests/{id}";
         }
-        pages.fill(model, caseDetail(id, resolved.page(), limit, cursor, back, from));
+        PageModel detail = Objects.requireNonNull(resolved.page(), "page");
+        pages.fill(model, caseDetail(id, detail, limit, cursor, back, from));
         return "tests-case";
     }
 

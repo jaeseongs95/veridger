@@ -10,7 +10,9 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.TestKindMap;
@@ -35,7 +37,7 @@ class ManifestContractVectorsTest {
     }
 
     /** A text of the vectors: a string, null, or {"before": b, "repeat": s, "count": n, "then": t}. */
-    static String text(JsonNode node) {
+    static @Nullable String text(@Nullable JsonNode node) {
         if (node == null || node.isNull()) {
             return null;
         }
@@ -47,8 +49,8 @@ class ManifestContractVectorsTest {
         return before + node.get("repeat").asString().repeat(node.get("count").asInt()) + then;
     }
 
-    static List<String> texts(JsonNode array) {
-        List<String> out = new ArrayList<>();
+    static List<@Nullable String> texts(JsonNode array) {
+        List<@Nullable String> out = new ArrayList<>();
         array.forEach(item -> out.add(text(item)));
         return out;
     }
@@ -91,14 +93,14 @@ class ManifestContractVectorsTest {
         assertThat(limits.get("maxPathChars").asInt()).isEqualTo(ScannedTestCase.MAX_PATH_CHARS);
         assertThat(limits.get("maxTagCount").asInt()).isEqualTo(ScannedTestCase.MAX_TAG_COUNT);
         assertThat(limits.get("maxTagsJoinedChars").asInt()).isEqualTo(ScannedTestCase.MAX_TAGS_JOINED_CHARS);
-        Map<String, Function<String, String>> cleaners = Map.of(
+        Map<String, Function<@Nullable String, @Nullable String>> cleaners = Map.of(
                 "title", input -> ScannedTestCase.sanitizeSingleLineProse(input, TestCaseText.MAX_TITLE),
                 "purpose", input -> ScannedTestCase.sanitizeMultiLineProse(input, TestCaseText.MAX_PURPOSE),
                 "path", ScannedTestCase::sanitizePath);
         int checked = 0;
         for (JsonNode vector : vectors.get("caseText").get("fields")) {
             String field = vector.get("field").asString();
-            Function<String, String> cleaner = cleaners.get(field);
+            Function<@Nullable String, @Nullable String> cleaner = cleaners.get(field);
             if (cleaner == null) {
                 throw new IllegalArgumentException("a field the vectors should not name: " + field);
             }
@@ -115,13 +117,19 @@ class ManifestContractVectorsTest {
         JsonNode caseText = vectors().get("caseText");
         for (JsonNode vector : caseText.get("tags")) {
             assertThat(ScannedTestCase.normalizeTags(texts(vector.get("tags")))).as(vector.get("name").asString())
-                    .containsExactlyElementsOf(texts(vector.get("expect")));
+                    .containsExactlyElementsOf(nonNullTexts(vector.get("expect")));
         }
         for (JsonNode vector : caseText.get("invalidTags")) {
-            List<String> tags = texts(vector.get("tags"));
+            List<@Nullable String> tags = texts(vector.get("tags"));
             assertThatThrownBy(() -> ScannedTestCase.normalizeTags(tags)).as(vector.get("why").asString())
                     .isInstanceOfAny(IllegalArgumentException.class, ValidationException.class);
         }
         assertThat(caseText.get("invalidTags")).hasSizeGreaterThanOrEqualTo(2);
+    }
+
+    private static List<String> nonNullTexts(JsonNode array) {
+        List<String> out = new ArrayList<>();
+        array.forEach(item -> out.add(Objects.requireNonNull(text(item))));
+        return out;
     }
 }

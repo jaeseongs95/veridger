@@ -14,10 +14,12 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -48,12 +50,12 @@ class OAuthOperatorDocsTest {
      * when the component has none. The header is split at the commas outside string literals and generic brackets, so the
      * reading takes one pass over the header.
      */
-    private static Map<String, String> components(String source, String header) {
+    private static Map<String, @Nullable String> components(String source, String header) {
         int start = source.indexOf(header);
         assertThat(start).as("%s in the source", header).isNotNegative();
         String parameters = source.substring(start + header.length(), source.indexOf('{', start)).strip();
         assertThat(parameters).as("the header %s ends with a parenthesis", header).endsWith(")");
-        Map<String, String> components = new LinkedHashMap<>();
+        Map<String, @Nullable String> components = new LinkedHashMap<>();
         for (String component : topLevel(parameters.substring(0, parameters.length() - 1))) {
             String declaration = component.strip();
             String name = declaration.substring(declaration.lastIndexOf(' ') + 1);
@@ -87,7 +89,7 @@ class OAuthOperatorDocsTest {
     }
 
     /** The default of one component, as the documentation must name it, or {@code null} when it has none. */
-    private static String defaultOf(String source, String component) {
+    private static @Nullable String defaultOf(String source, String component) {
         if (!component.startsWith(DEFAULT_VALUE)) {
             return null;
         }
@@ -121,7 +123,7 @@ class OAuthOperatorDocsTest {
             + "names its default as written in the code or says it is required; the removed lifetime setting of the "
             + "authorization code is named nowhere")
     void odx07_everyOAuthSettingIsInTheReference(Language language) {
-        Map<String, String> settings = new LinkedHashMap<>();
+        Map<String, @Nullable String> settings = new LinkedHashMap<>();
         components(Repository.read(MCP_PROPERTIES), "public record OAuth(")
                 .forEach((name, value) -> settings.put("ledger.mcp.oauth." + name, value));
         components(Repository.read(ADMIN_PROPERTIES), "public record OAuthUiProperties(")
@@ -135,7 +137,7 @@ class OAuthOperatorDocsTest {
         settings.forEach((key, value) -> {
             List<String> row = table.rowOf(key);
             assertThat(row).as("the row of %s", key).isNotNull();
-            String meaning = row.getLast();
+            String meaning = Objects.requireNonNull(row).getLast();
             if (value == null) {
                 assertThat(meaning).as("%s has no default", key).contains(required);
             } else {

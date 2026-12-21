@@ -17,6 +17,7 @@ import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.jspecify.annotations.Nullable;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.testing.DirectoryLinks;
 import org.veridger.testing.files.InMemoryFileSystem.Node;
@@ -29,29 +30,30 @@ class PathGuardsTest {
     @DisplayName("requireNotLink gives the attributes of a plain path and refuses a link or a reparse point; readPlainIfPresent is empty "
             + "for a missing path; requirePlainDirectory gives the attributes of a folder and refuses a file")
     void theThreeChecks() throws IOException {
-        InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.POSIX);
-        Path folder = files.path("/folder");
-        files.add(folder, true);
-        Path file = files.path("/file");
-        files.add(file, false);
-        Path link = files.path("/link");
-        files.add(link, false).link = true;
-        Path junction = files.path("/junction");
-        files.add(junction, true).other = true;
+        try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.POSIX)) {
+            Path folder = files.path("/folder");
+            files.add(folder, true);
+            Path file = files.path("/file");
+            files.add(file, false);
+            Path link = files.path("/link");
+            files.add(link, false).link = true;
+            Path junction = files.path("/junction");
+            files.add(junction, true).other = true;
 
-        assertThat(PathGuards.requireNotLink(file).isRegularFile()).isTrue();
-        assertThat(PathGuards.readPlainIfPresent(folder)).hasValueSatisfying(attributes -> assertThat(attributes.isDirectory()).isTrue());
-        assertThat(PathGuards.readPlainIfPresent(files.path("/missing"))).isEmpty();
-        assertThat(PathGuards.requirePlainDirectory(folder).isDirectory()).isTrue();
-        for (Path refused : new Path[] {link, junction}) {
-            assertThatThrownBy(() -> PathGuards.requireNotLink(refused)).isInstanceOf(FileSystemException.class)
-                    .hasMessageContaining("symbolic link or reparse point");
-            assertThatThrownBy(() -> PathGuards.readPlainIfPresent(refused)).isInstanceOf(FileSystemException.class);
-            assertThatThrownBy(() -> PathGuards.requirePlainDirectory(refused)).isInstanceOf(FileSystemException.class);
+            assertThat(PathGuards.requireNotLink(file).isRegularFile()).isTrue();
+            assertThat(PathGuards.readPlainIfPresent(folder)).hasValueSatisfying(attributes -> assertThat(attributes.isDirectory()).isTrue());
+            assertThat(PathGuards.readPlainIfPresent(files.path("/missing"))).isEmpty();
+            assertThat(PathGuards.requirePlainDirectory(folder).isDirectory()).isTrue();
+            for (Path refused : new Path[] {link, junction}) {
+                assertThatThrownBy(() -> PathGuards.requireNotLink(refused)).isInstanceOf(FileSystemException.class)
+                        .hasMessageContaining("symbolic link or reparse point");
+                assertThatThrownBy(() -> PathGuards.readPlainIfPresent(refused)).isInstanceOf(FileSystemException.class);
+                assertThatThrownBy(() -> PathGuards.requirePlainDirectory(refused)).isInstanceOf(FileSystemException.class);
+            }
+            assertThatThrownBy(() -> PathGuards.requirePlainDirectory(file)).isInstanceOf(FileSystemException.class)
+                    .hasMessageContaining("not a directory");
+            assertThatThrownBy(() -> PathGuards.requireNotLink(files.path("/missing"))).isInstanceOf(NoSuchFileException.class);
         }
-        assertThatThrownBy(() -> PathGuards.requirePlainDirectory(file)).isInstanceOf(FileSystemException.class)
-                .hasMessageContaining("not a directory");
-        assertThatThrownBy(() -> PathGuards.requireNotLink(files.path("/missing"))).isInstanceOf(NoSuchFileException.class);
     }
 
     @Test
@@ -60,33 +62,34 @@ class PathGuardsTest {
             + "reparse point above the path")
     void theFoldersAboveAPath(@TempDir Path temp) throws IOException {
         Path file = Files.writeString(temp.resolve("plain-file"), "data");
-        InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.POSIX);
-        files.add(files.path("/"), true);
-        files.add(files.path("/etc"), true);
-        files.add(files.path("/etc/link"), true).link = true;
-        files.add(files.path("/etc/junction"), true).other = true;
-        InMemoryFileSystem relative = new InMemoryFileSystem(InMemoryFileSystem.POSIX).withRelativePathsAsTheyAre();
-        relative.add(relative.path("dir"), true);
-        relative.add(relative.path("file"), false);
+        try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.POSIX);
+                InMemoryFileSystem relative = new InMemoryFileSystem(InMemoryFileSystem.POSIX).withRelativePathsAsTheyAre()) {
+            files.add(files.path("/"), true);
+            files.add(files.path("/etc"), true);
+            files.add(files.path("/etc/link"), true).link = true;
+            files.add(files.path("/etc/junction"), true).other = true;
+            relative.add(relative.path("dir"), true);
+            relative.add(relative.path("file"), false);
 
-        PathGuards.requireNoLinkAncestors(temp.toAbsolutePath().getRoot());
-        PathGuards.requireNoLinkAncestors(temp.resolve("not-yet-created").resolve("leaf.txt"));
-        PathGuards.requireNoLinkAncestors(files.path("/etc/new/leaf"));
-        PathGuards.requireNoLinkAncestors(relative.path("dir/leaf"));
-        assertThatThrownBy(() -> PathGuards.requireNoLinkAncestors(file.resolve("child.txt"))).isInstanceOf(FileSystemException.class)
-                .hasMessageContaining("not a directory");
-        assertThatThrownBy(() -> PathGuards.requireNoLinkAncestors(relative.path("file/leaf"))).isInstanceOf(FileSystemException.class)
-                .hasMessageContaining("not a directory");
-        assertThatThrownBy(() -> PathGuards.requireNoLinkAncestors(files.path("/etc/link/leaf"))).isInstanceOf(FileSystemException.class);
-        assertThatThrownBy(() -> PathGuards.requireNoLinkAncestors(files.path("/etc/junction/a/leaf")))
-                .isInstanceOf(FileSystemException.class);
+            PathGuards.requireNoLinkAncestors(temp.toAbsolutePath().getRoot());
+            PathGuards.requireNoLinkAncestors(temp.resolve("not-yet-created").resolve("leaf.txt"));
+            PathGuards.requireNoLinkAncestors(files.path("/etc/new/leaf"));
+            PathGuards.requireNoLinkAncestors(relative.path("dir/leaf"));
+            assertThatThrownBy(() -> PathGuards.requireNoLinkAncestors(file.resolve("child.txt"))).isInstanceOf(FileSystemException.class)
+                    .hasMessageContaining("not a directory");
+            assertThatThrownBy(() -> PathGuards.requireNoLinkAncestors(relative.path("file/leaf"))).isInstanceOf(FileSystemException.class)
+                    .hasMessageContaining("not a directory");
+            assertThatThrownBy(() -> PathGuards.requireNoLinkAncestors(files.path("/etc/link/leaf"))).isInstanceOf(FileSystemException.class);
+            assertThatThrownBy(() -> PathGuards.requireNoLinkAncestors(files.path("/etc/junction/a/leaf")))
+                    .isInstanceOf(FileSystemException.class);
+        }
     }
 
     @Test
     @DisplayName("userPath is the one check of a path a person gives: blank, NUL, UNC and device paths in any mix of separators, "
             + "drive-relative paths and device names in any segment are refused; other paths come back absolute and normalized")
     void userPathIsTheOneCheckOfAGivenPath(@TempDir Path temp) {
-        for (String refused : new String[] {null, "", "   ", "a\0b", "\\\\host\\share\\x", "//host/share/x", "\\/host/share",
+        for (@Nullable String refused : new @Nullable String[] {null, "", "   ", "a\0b", "\\\\host\\share\\x", "//host/share/x", "\\/host/share",
                 "/\\host/share", " \\\\?\\C:\\x", "\\\\.\\pipe\\x", "C:", "c:foo", "x/NUL", "NUL .ndjson", "con.txt",
                 "dir/LPT9   ", "a\\COM1.log", "CONIN$", "out/conout$.txt", "COM¹", "lpt³.log", "NUL:stream",
                 "nul.", "x/AUX . log", "report.txt:hidden", "dir:stream/x", "out/file.ndjson:$DATA", "x/C:y", "COM0", "lpt0.txt",
@@ -112,27 +115,28 @@ class PathGuardsTest {
     @DisplayName("requirePlainDirectories checks every segment from the root: a link, a reparse point or a file anywhere is refused, "
             + "and a missing segment is refused only when the folders have to exist")
     void requirePlainDirectoriesChecksEverySegment() throws IOException {
-        InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.POSIX);
-        files.add(files.path("/"), true);
-        files.add(files.path("/a"), true);
-        files.add(files.path("/a/b"), true);
-        files.add(files.path("/a/link"), true).link = true;
-        files.add(files.path("/a/junction"), true).other = true;
-        files.add(files.path("/a/file"), false);
+        try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.POSIX)) {
+            files.add(files.path("/"), true);
+            files.add(files.path("/a"), true);
+            files.add(files.path("/a/b"), true);
+            files.add(files.path("/a/link"), true).link = true;
+            files.add(files.path("/a/junction"), true).other = true;
+            files.add(files.path("/a/file"), false);
 
-        PathGuards.requirePlainDirectories(files.path("/a/b"), true);
-        PathGuards.requirePlainDirectories(files.path("/a/b/new/deeper"), false);
-        assertThatThrownBy(() -> PathGuards.requirePlainDirectories(files.path("/a/b/new"), true))
-                .isInstanceOf(NoSuchFileException.class);
-        for (String refused : new String[] {"/a/link/x", "/a/junction", "/a/junction/x/y", "/a/file/x", "/a/link/../b",
-                "/a/junction/../b", "/a/b/../link/x"}) {
-            assertThatThrownBy(() -> PathGuards.requirePlainDirectories(files.path(refused), false)).as(refused)
+            PathGuards.requirePlainDirectories(files.path("/a/b"), true);
+            PathGuards.requirePlainDirectories(files.path("/a/b/new/deeper"), false);
+            assertThatThrownBy(() -> PathGuards.requirePlainDirectories(files.path("/a/b/new"), true))
+                    .isInstanceOf(NoSuchFileException.class);
+            for (String refused : new String[] {"/a/link/x", "/a/junction", "/a/junction/x/y", "/a/file/x", "/a/link/../b",
+                    "/a/junction/../b", "/a/b/../link/x"}) {
+                assertThatThrownBy(() -> PathGuards.requirePlainDirectories(files.path(refused), false)).as(refused)
+                        .isInstanceOf(FileSystemException.class);
+            }
+            // a .. over a plain folder is its parent, and . is nothing
+            PathGuards.requirePlainDirectories(files.path("/a/b/./../b"), true);
+            assertThatThrownBy(() -> PathGuards.requireNoLinkAncestors(files.path("/a/link/../leaf")))
                     .isInstanceOf(FileSystemException.class);
         }
-        // a .. over a plain folder is its parent, and . is nothing
-        PathGuards.requirePlainDirectories(files.path("/a/b/./../b"), true);
-        assertThatThrownBy(() -> PathGuards.requireNoLinkAncestors(files.path("/a/link/../leaf")))
-                .isInstanceOf(FileSystemException.class);
     }
 
     @Test
@@ -163,34 +167,35 @@ class PathGuardsTest {
             + "the private folder, the POSIX access and protection and the modes; a file system that lists a view it does not hand "
             + "out is an IOException")
     void everyOperationRefusesAReparsePoint() {
-        InMemoryFileSystem acl = new InMemoryFileSystem(InMemoryFileSystem.ACL);
-        List<AclEntry> entries = new FileProtection.Acl(OWNER).entries(true);
-        FileProtection.Acl protection = new FileProtection.Acl(OWNER);
-        Path aclJunction = acl.path("C:/junction");
-        Node aclNode = acl.add(aclJunction, true);
-        aclNode.other = true;
-        InMemoryFileSystem posix = new InMemoryFileSystem(InMemoryFileSystem.POSIX);
-        Path posixJunction = posix.path("/junction");
-        Node posixNode = posix.add(posixJunction, true);
-        posixNode.other = true;
-        InMemoryFileSystem noAclView = new InMemoryFileSystem(InMemoryFileSystem.ACL).withoutView("acl");
-        Path plain = noAclView.path("C:/plain");
-        noAclView.add(plain, true);
+        try (InMemoryFileSystem acl = new InMemoryFileSystem(InMemoryFileSystem.ACL);
+                InMemoryFileSystem posix = new InMemoryFileSystem(InMemoryFileSystem.POSIX);
+                InMemoryFileSystem noAclView = new InMemoryFileSystem(InMemoryFileSystem.ACL).withoutView("acl")) {
+            List<AclEntry> entries = new FileProtection.Acl(OWNER).entries(true);
+            FileProtection.Acl protection = new FileProtection.Acl(OWNER);
+            Path aclJunction = acl.path("C:/junction");
+            Node aclNode = acl.add(aclJunction, true);
+            aclNode.other = true;
+            Path posixJunction = posix.path("/junction");
+            Node posixNode = posix.add(posixJunction, true);
+            posixNode.other = true;
+            Path plain = noAclView.path("C:/plain");
+            noAclView.add(plain, true);
 
-        assertThatThrownBy(() -> AclAccess.read(aclJunction)).isInstanceOf(FileSystemException.class);
-        assertThatThrownBy(() -> AclAccess.set(aclJunction, entries)).isInstanceOf(FileSystemException.class);
-        assertThatThrownBy(() -> AclAccess.restore(aclJunction, entries)).isInstanceOf(FileSystemException.class);
-        assertThatThrownBy(() -> protection.openExposure(aclJunction)).isInstanceOf(FileSystemException.class);
-        assertThatThrownBy(() -> protection.settle(aclJunction, true)).isInstanceOf(FileSystemException.class);
-        assertThatThrownBy(() -> PrivateFolder.ensure(aclJunction, _ -> entries)).isInstanceOf(FileSystemException.class);
-        assertThatThrownBy(() -> PosixAccess.give(posixJunction, FileModes.PRIVATE_DIRECTORY, null, null))
-                .isInstanceOf(FileSystemException.class);
-        assertThatThrownBy(() -> PosixAccess.read(posixJunction)).isInstanceOf(FileSystemException.class);
-        assertThatThrownBy(() -> new FileProtection.Posix().openExposure(posixJunction)).isInstanceOf(FileSystemException.class);
-        assertThat(aclNode.aclChanges + aclNode.ownerChanges + posixNode.permissionChanges + posixNode.ownerChanges).isZero();
-        for (var call : new ThrowingCallable[] {() -> AclAccess.set(plain, entries),
-                () -> AclAccess.read(plain), () -> AclAccess.restore(plain, entries), () -> protection.openExposure(plain)}) {
-            assertThatThrownBy(call).isInstanceOf(IOException.class).hasMessageContaining("no ACLs");
+            assertThatThrownBy(() -> AclAccess.read(aclJunction)).isInstanceOf(FileSystemException.class);
+            assertThatThrownBy(() -> AclAccess.set(aclJunction, entries)).isInstanceOf(FileSystemException.class);
+            assertThatThrownBy(() -> AclAccess.restore(aclJunction, entries)).isInstanceOf(FileSystemException.class);
+            assertThatThrownBy(() -> protection.openExposure(aclJunction)).isInstanceOf(FileSystemException.class);
+            assertThatThrownBy(() -> protection.settle(aclJunction, true)).isInstanceOf(FileSystemException.class);
+            assertThatThrownBy(() -> PrivateFolder.ensure(aclJunction, _ -> entries)).isInstanceOf(FileSystemException.class);
+            assertThatThrownBy(() -> PosixAccess.give(posixJunction, FileModes.PRIVATE_DIRECTORY, null, null))
+                    .isInstanceOf(FileSystemException.class);
+            assertThatThrownBy(() -> PosixAccess.read(posixJunction)).isInstanceOf(FileSystemException.class);
+            assertThatThrownBy(() -> new FileProtection.Posix().openExposure(posixJunction)).isInstanceOf(FileSystemException.class);
+            assertThat(aclNode.aclChanges + aclNode.ownerChanges + posixNode.permissionChanges + posixNode.ownerChanges).isZero();
+            for (var call : new ThrowingCallable[] {() -> AclAccess.set(plain, entries),
+                    () -> AclAccess.read(plain), () -> AclAccess.restore(plain, entries), () -> protection.openExposure(plain)}) {
+                assertThatThrownBy(call).isInstanceOf(IOException.class).hasMessageContaining("no ACLs");
+            }
         }
     }
 }

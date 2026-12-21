@@ -3,6 +3,7 @@
 package org.veridger.domain.value;
 
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 
 /** Id of a milestone criterion: free text ({@link EntityId#PATTERN}, any case), supplied by the caller. */
@@ -13,7 +14,7 @@ public record CriterionId(String value) {
     }
 
     /** The id of a text, or empty when the text is not a valid id; nothing is thrown. */
-    public static Optional<CriterionId> parse(String value) {
+    public static Optional<CriterionId> parse(@Nullable String value) {
         return EntityId.isValid(value) ? Optional.of(new CriterionId(value)) : Optional.empty();
     }
 

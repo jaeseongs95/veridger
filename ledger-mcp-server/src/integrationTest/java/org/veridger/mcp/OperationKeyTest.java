@@ -6,10 +6,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.BiFunction;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -142,7 +145,7 @@ class OperationKeyTest {
     // ---------------------------------------------------------------------------------------------- OPK-005 (wire)
 
     /** An operation of a batch and a key that the operation must not carry. */
-    private record OpWithKey(String op, Object operation, String key) {
+    private record OpWithKey(String op, Object operation, @Nullable String key) {
 
         @Override
         public String toString() {
@@ -198,7 +201,7 @@ class OperationKeyTest {
         Args opArgs = given.operation() instanceof Args prepared ? prepared
                 : Args.from(session.mapper(), given.operation());
         List<Object> ops = List.of(Args.from(session.mapper(), Calls.Op.recordCase("I-1", "first")),
-                opArgs.with(given.key(), UUID.randomUUID().toString()));
+                opArgs.with(Objects.requireNonNull(given.key()), UUID.randomUUID().toString()));
         Args call = Args.from(session.mapper(), new Calls.Batch(List.of(), batchKey, Scenario.AUTHOR)).with("ops", ops);
 
         ToolError error = session.failed("ledger_batch", call);
@@ -215,7 +218,7 @@ class OperationKeyTest {
             + "not an internal error, and nothing is written")
     void aNullOperationIsRefusedAtItsPosition(McpSession session, Scenario scenario) {
         Object first = Args.from(session.mapper(), Calls.Op.recordCase("I-1", "first"));
-        List<List<Object>> lists = List.of(java.util.Arrays.asList((Object) null),
+        List<List<@Nullable Object>> lists = List.of(Collections.singletonList(null),
                 java.util.Arrays.asList(first, null), java.util.Arrays.asList(null, first));
         List<Integer> positions = List.of(0, 1, 0);
         for (int i = 0; i < lists.size(); i++) {
@@ -543,7 +546,7 @@ class OperationKeyTest {
         assertThat(error.code()).isEqualTo("VALIDATION_FAILED");
         assertThat(error.issues()).containsExactly(form.issue());
         assertThat(Ledger.history(session, scenario.projectId())).isEmpty();
-        assertThat(Ledger.receipts(scenario, (String) call.values().get(KEY))).isZero();
+        assertThat(Ledger.receipts(scenario, Objects.requireNonNull((String) call.values().get(KEY)))).isZero();
     }
 
     @Test

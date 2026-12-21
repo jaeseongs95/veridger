@@ -339,8 +339,9 @@ class VerificationPagesTest {
         assertThat(tasks.findById(TaskId.of(task)).orElseThrow().state().name()).isEqualTo("COMPLETED");
         HistoryEntry row = history.findByEntityAndEntityIdOrderById(HistoryEntity.TASK, task).getLast();
         assertThat(row.toState()).isEqualTo("COMPLETED");
-        assertThat(verifications.waiver(row.id()).orElseThrow().reason()).isEqualTo(WAIVER);
-        assertThat(verifications.waiver(row.id()).orElseThrow().waivedBy()).isEqualTo("user:owner");
+        long historyId = Objects.requireNonNull(row.id(), "row.id");
+        assertThat(verifications.waiver(historyId).orElseThrow().reason()).isEqualTo(WAIVER);
+        assertThat(verifications.waiver(historyId).orElseThrow().waivedBy()).isEqualTo("user:owner");
         String afterWaiver = page(browser, uri);
         assertThat(afterWaiver).containsPattern("verification-waived[\\s\\S]*?<time datetime=\"[^\"]+\"");
     }

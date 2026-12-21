@@ -32,7 +32,7 @@ import org.w3c.dom.Document;
  */
 class PathCharactersTest {
 
-    private static final String KOREAN = "\ud55c\uae00 \ud3f4\ub354";
+    private static final String KOREAN = "한글 폴더";
 
     private static Map<String, String> personalPc(String home, String java) {
         Map<String, String> values = new HashMap<>();
@@ -56,9 +56,9 @@ class PathCharactersTest {
     static Stream<Arguments> acceptedWindowsPaths() {
         return Stream.of(
                 Arguments.of("C:/ProgramData/veridger", "C:/Program Files (x86)/Java/jdk-25/bin/java.exe"),
-                Arguments.of("C:/Users/\ud64d\uae38\ub3d9/\ubca0\ub9ac\uc800", "C:/" + KOREAN + "/jdk-25/bin/java.exe"),
+                Arguments.of("C:/Users/홍길동/베리저", "C:/" + KOREAN + "/jdk-25/bin/java.exe"),
                 Arguments.of("D:/Apps(2)/veridger", "C:/Program Files/Eclipse Adoptium/jdk-25.0.1+9 (LTS)/bin/java.exe"),
-                Arguments.of("C:/caf\u00e9/\u00fcber", "C:/jdk-\u00e9t\u00e9/bin/java.exe"));
+                Arguments.of("C:/café/über", "C:/jdk-été/bin/java.exe"));
     }
 
     @ParameterizedTest
@@ -117,14 +117,14 @@ class PathCharactersTest {
     @DisplayName("a Linux Java path may have parentheses and letters outside ASCII too, and the unit file holds them unchanged; a space or a systemd specifier is still refused")
     void linuxPaths() {
         Map<String, String> values = new HashMap<>();
-        values.put(DeployOptions.JAVA, "/opt/\uc790\ubc14 (25)".replace(' ', '-') + "/bin/java");
+        values.put(DeployOptions.JAVA, "/opt/자바 (25)".replace(' ', '-') + "/bin/java");
         values.put(DeployOptions.JDBC_URL, "jdbc:postgresql://db.example.org:5432/ledger");
         values.put(DeployOptions.APP_ACCOUNT, "ledger_app");
 
         List<RenderedFile> files = DeployTestBeans.render(values);
 
         assertThat(file(files, "/etc/systemd/system/veridger.service"))
-                .contains("ExecStart=/opt/\uc790\ubc14-(25)/bin/java -Duser.timezone=UTC");
+                .contains("ExecStart=/opt/자바-(25)/bin/java -Duser.timezone=UTC");
         for (String bad : List.of("/opt/java 25/bin/java", "/opt/%h/java", "/opt/$HOME/java", "/opt/a\"b/java", "/opt/a;b/java")) {
             Map<String, String> refused = new HashMap<>(values);
             refused.put(DeployOptions.JAVA, bad);
@@ -139,7 +139,7 @@ class PathCharactersTest {
     void winswEscapesXml() throws Exception {
         DeployLayout layout = DeployLayout.windows("veridger", "C:/ProgramData/veridger");
         DeployParameters parameters = new DeployParameters(layout, "C:/a&b <c>\"d'/java.exe",
-                "jdbc:postgresql://127.0.0.1:5432/ledger", "ledger_app", null, 8864, 8865, null, null);
+                "jdbc:postgresql://127.0.0.1:5432/ledger", "ledger_app", "ledger", 8864, 8865, null, null);
 
         String configuration = WinswServices.configuration(parameters, Service.mcp(layout));
 

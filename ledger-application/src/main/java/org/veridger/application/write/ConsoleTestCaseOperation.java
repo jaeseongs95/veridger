@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.gate.GateSession;
 import org.veridger.application.history.ChangeSet;
@@ -46,15 +47,19 @@ public class ConsoleTestCaseOperation {
     public static final String REASON_BULK_LINK = "Bulk test case milestone link performed by the owner at the admin console";
 
     /** Input for creating a test case from {@code /tests/new}. */
-    public record CreateCaseCommand(String projectId, String kind, String title, String purpose, String preconditions,
-            String steps, String expectedResult, String priority, String testRef, String framework, String sourcePath,
-            String tagsCsv, List<String> milestoneIds, String operationKey) {
+    public record CreateCaseCommand(String projectId, String kind, String title, String purpose,
+            @Nullable String preconditions, @Nullable String steps, @Nullable String expectedResult,
+            @Nullable String priority, @Nullable String testRef, @Nullable String framework,
+            @Nullable String sourcePath, @Nullable String tagsCsv, @Nullable List<@Nullable String> milestoneIds,
+            String operationKey) {
     }
 
     /** Input for editing a test case from {@code /tests/{id}}. */
     public record EditCaseCommand(String projectId, String id, Long expectedVersion, String title, String purpose,
-            String preconditions, String steps, String expectedResult, String priority, String testRef, String framework,
-            String sourcePath, String tagsCsv, String state, String reason, String operationKey) {
+            @Nullable String preconditions, @Nullable String steps, @Nullable String expectedResult,
+            @Nullable String priority, @Nullable String testRef, @Nullable String framework,
+            @Nullable String sourcePath, @Nullable String tagsCsv, @Nullable String state, @Nullable String reason,
+            String operationKey) {
     }
 
     /** Outcome of a bulk link or carry-over action. */
@@ -128,8 +133,8 @@ public class ConsoleTestCaseOperation {
     }
 
     /** Links or unlinks a single case and milestone from the owner console via {@link LinkOperation#runAsConsole}. */
-    public void changeMilestoneLink(OwnerIdentity owner, String rawCaseId, String rawMilestoneId, boolean remove,
-            String operationKey) {
+    public void changeMilestoneLink(OwnerIdentity owner, @Nullable String rawCaseId, @Nullable String rawMilestoneId,
+            boolean remove, String operationKey) {
         Objects.requireNonNull(owner);
         linkOp.runAsConsole(owner, new LinkCommand(operationKey, "test_case_milestone",
                 rawCaseId == null ? null : rawCaseId.strip(),
@@ -171,7 +176,7 @@ public class ConsoleTestCaseOperation {
     }
 
     private BulkLinkResult bulkLinkCases(OwnerIdentity owner, ProjectId project, TestMilestones.Milestone target,
-            List<TestCaseRepository.Case> sourceCases, String fromMilestoneName, OperationKey operationKey) {
+            List<TestCaseRepository.Case> sourceCases, @Nullable String fromMilestoneName, OperationKey operationKey) {
         TestRunRepository.Summary summary = runs.ensureSummary(project.value(), target.id());
         milestonePin.pin(project.value(), target.id());
         Map<String, TestCaseRepository.MilestoneLink> existing = caseRepo.milestoneLinks(project.value(), target.id());
@@ -205,7 +210,7 @@ public class ConsoleTestCaseOperation {
         return new BulkLinkResult(project.value(), target.id(), toAdd.size(), skipped);
     }
 
-    private static List<String> splitTags(String csv) {
+    private static List<String> splitTags(@Nullable String csv) {
         if (csv == null || csv.isBlank()) {
             return List.of();
         }
@@ -218,7 +223,7 @@ public class ConsoleTestCaseOperation {
         return List.copyOf(out);
     }
 
-    private static String blankToNull(String s) {
+    private static @Nullable String blankToNull(@Nullable String s) {
         return s == null || s.isBlank() ? null : s.strip();
     }
 }

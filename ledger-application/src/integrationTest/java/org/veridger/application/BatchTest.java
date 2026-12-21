@@ -5,10 +5,12 @@ package org.veridger.application;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -90,15 +92,15 @@ class BatchTest {
         Expect.fails(() -> batch(s, Scenario.NOGRANT, Scenario.uuid(), List.of(saveIssue(s, "x"))),
                 TrustCode.SESSION_NOT_GRANTED);
 
-        for (List<BatchOpInput> ops : List.of(Arrays.asList((BatchOpInput) null),
+        for (List<BatchOpInput> ops : List.of(Collections.singletonList((BatchOpInput) null),
                 Arrays.<BatchOpInput>asList(saveIssue(s, "first"), null))) {
             String key = Scenario.uuid();
-            long receipts = s.count("SELECT COUNT(*) FROM request_receipt");
+            long receipts = s.requestReceiptCount();
             ValidationException refused = (ValidationException) Expect.failure(
                     () -> batch(s, Scenario.AUTHOR, key, ops), ValidationCode.VALIDATION_FAILED);
             assertThat(refused.issues().getFirst().path()).isEqualTo("ops[" + ops.indexOf(null) + "]");
             assertThat(refused.issues().getFirst().reason()).isEqualTo(ValidationReason.REQUIRED);
-            assertThat(s.count("SELECT COUNT(*) FROM request_receipt")).isEqualTo(receipts);
+            assertThat(s.requestReceiptCount()).isEqualTo(receipts);
         }
     }
 
@@ -113,16 +115,16 @@ class BatchTest {
     }
 
     private void assertRefused(Scenario s, List<BatchOpInput> ops, String path) {
-        long count = s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId());
+        long count = s.issueCountInProject();
         String batchKey = Scenario.uuid();
         ValidationException e = (ValidationException) Expect.failure(() -> s.bean(BatchService.class)
                 .batch(Scenario.AUTHOR, batchKey, ops), ValidationCode.VALIDATION_FAILED);
         assertThat(e.issues().getFirst().path()).startsWith(path);
-        assertThat(s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId())).isEqualTo(count);
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ?", batchKey)).isZero();
+        assertThat(s.issueCountInProject()).isEqualTo(count);
+        assertThat(s.requestReceiptCountForKey(batchKey)).isZero();
     }
 
-    record Size(int count, ErrorCode expected) {
+    record Size(int count, @Nullable ErrorCode expected) {
         @Override
         public String toString() {
             return count + " operations";
@@ -138,7 +140,7 @@ class BatchTest {
     @MethodSource("sizes")
     @DisplayName("SVC-BAT-07: 1 to 200 operations")
     void bat07_sizes(Size size, Scenario s) {
-        List<BatchOpInput> ops = IntStream.range(0, size.count()).<BatchOpInput>mapToObj(i -> saveIssue(s, "x"))
+        List<BatchOpInput> ops = IntStream.range(0, size.count()).<BatchOpInput>mapToObj(_ -> saveIssue(s, "x"))
                 .toList();
         assertThat(Expect.outcome(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), ops)))
                 .isEqualTo(Optional.ofNullable(size.expected()));
@@ -153,10 +155,8 @@ class BatchTest {
         BatchResult first = batch(s, Scenario.AUTHOR, batchId, ops);
 
         assertThat(batch(s, Scenario.AUTHOR, batchId, ops)).isEqualTo(first);
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ? AND operation = 'BATCH'",
-                batchId)).isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key IN (?, ?)",
-                batchKey.derive(0).toString(), batchKey.derive(1).toString())).isEqualTo(2);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ? AND operation = 'BATCH'").param(batchId).query(Long.class).single()).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE operation_key IN (?, ?)").param(batchKey.derive(0).toString()).param(batchKey.derive(1).toString()).query(Long.class).single()).isEqualTo(2);
 
         for (int i = 0; i < 2; i++) {
             String title = i == 0 ? "zero" : "one";
@@ -191,7 +191,7 @@ class BatchTest {
                 TrustCode.SESSION_NOT_GRANTED);
         assertThat(error.details()).containsEntry("op_index", List.of("2"))
                 .containsEntry("scope", List.of("spec_update"));
-        assertThat(s.count("SELECT COUNT(*) FROM spec WHERE id = ?", specId)).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM spec WHERE id = ?").param(specId).query(Long.class).single()).isZero();
         assertThat(batch(s, creator, Scenario.uuid(), List.of(create)).count()).isEqualTo(1);
     }
 
@@ -224,7 +224,7 @@ class BatchTest {
         LedgerException gateErr = Expect.failure(() -> batch(s, delivOnly, Scenario.uuid(), gatedOps.apply(delivOnly)),
                 TrustCode.SESSION_NOT_GRANTED);
         assertThat(gateErr.details()).containsEntry("op_index", List.of("2")).containsEntry("scope", List.of("issue_update"));
-        assertThat(s.count("SELECT COUNT(*) FROM deliverable WHERE target_entity = 'ISSUE' AND target_id = ?", i.id()))
+        assertThat(s.issueDeliverableCount(i.id()))
                 .isZero();
         String enough = s.actorWith("deliverable", "issue");
         assertThat(batch(s, enough, Scenario.uuid(), gatedOps.apply(enough)).count()).isEqualTo(3);

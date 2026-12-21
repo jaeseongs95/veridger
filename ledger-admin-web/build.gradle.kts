@@ -130,6 +130,7 @@ springBoot {
     }
 }
 val generateVersionProperties = tasks.register<WriteProperties>("generateVersionProperties") {
+    description = "Writes the current project version to the generated application.properties resource."
     destinationFile.set(layout.buildDirectory.file("generated/version/application.properties"))
     property("ledger.admin.update.current-version", veridgerVersion)
 }

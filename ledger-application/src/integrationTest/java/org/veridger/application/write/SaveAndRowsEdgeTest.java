@@ -18,6 +18,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.MilestoneService;
@@ -112,7 +113,7 @@ class SaveAndRowsEdgeTest {
         }
 
         @Override
-        public Spec specForWrite(SpecId id, Long expectedVersion) {
+        public Spec specForWrite(SpecId id, @Nullable Long expectedVersion) {
             return delegate.specForWrite(id, expectedVersion);
         }
 
@@ -278,19 +279,19 @@ class SaveAndRowsEdgeTest {
                     .save(Spec.create(SpecId.of(s.specId(3)), plantedSpecFields, s.ctx().clock().instant()));
             return null;
         }));
-        long history = s.count("SELECT COUNT(*) FROM history");
-        long issues = s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId());
-        long specs = s.count("SELECT COUNT(*) FROM spec WHERE project_id = ?", s.projectId());
+        long history = s.historyCount();
+        long issues = s.issueCountInProject();
+        long specs = s.specCountInProject();
         LedgerException issueBehind = Expect.failure(() -> s.newIssue("behind-2"), InfrastructureCode.INTEGRITY_VIOLATION);
         assertThat(issueBehind.args().getFirst()).contains("issue " + s.issueId(2), s.code());
         LedgerException specBehind = Expect.failure(() -> s.newSpec("behind-3"), InfrastructureCode.INTEGRITY_VIOLATION);
         assertThat(specBehind.args().getFirst()).contains("spec " + s.specId(3), s.code());
-        assertThat(s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId())).isEqualTo(issues);
-        assertThat(s.count("SELECT COUNT(*) FROM spec WHERE project_id = ?", s.projectId())).isEqualTo(specs);
-        assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
+        assertThat(s.issueCountInProject()).isEqualTo(issues);
+        assertThat(s.specCountInProject()).isEqualTo(specs);
+        assertThat(s.historyCount()).isEqualTo(history);
         assertThat(s.issue(s.issueId(2)).title()).isEqualTo("planted");
-        assertThat(s.count("SELECT next_issue_no FROM project WHERE id = ?", s.projectId())).as("rolled back").isEqualTo(1);
-        assertThat(s.count("SELECT next_spec_no FROM project WHERE id = ?", s.projectId())).as("rolled back").isEqualTo(2);
+        assertThat(s.ctx().jdbc().sql("SELECT next_issue_no FROM project WHERE id = ?").param(s.projectId()).query(Long.class).single()).as("rolled back").isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT next_spec_no FROM project WHERE id = ?").param(s.projectId()).query(Long.class).single()).as("rolled back").isEqualTo(2);
         // the operator moves the counters past the planted rows; the next issued ids follow them
         s.ctx().jdbc().sql("UPDATE project SET next_issue_no = 2, next_spec_no = 3 WHERE id = ?").param(s.projectId())
                 .update();

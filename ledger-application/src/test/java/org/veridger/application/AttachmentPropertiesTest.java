@@ -22,7 +22,6 @@ import org.veridger.application.support.AttachmentSettings;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
-import org.springframework.core.convert.ConversionService;
 import org.springframework.util.unit.DataSize;
 
 /**
@@ -48,7 +47,7 @@ class AttachmentPropertiesTest {
         // a converter of this Binder alone (an editor initializer makes one): the shared one of Boot fills its editors
         // lazily without a lock, test classes run concurrently, and a lost race leaves "no converter" (for example
         // String -> Path) cached for the whole JVM
-        return new Binder(List.of(new MapConfigurationPropertySource(values)), null, (ConversionService) null, editors -> { })
+        return new Binder(List.of(new MapConfigurationPropertySource(values)), null, null, _ -> { })
                 .bind("ledger.attachments", Bindable.of(AttachmentProperties.class)).get();
     }
 

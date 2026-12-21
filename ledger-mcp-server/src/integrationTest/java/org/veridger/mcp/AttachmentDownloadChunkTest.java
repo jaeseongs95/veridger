@@ -14,6 +14,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -92,8 +93,9 @@ class AttachmentDownloadChunkTest {
                 AttachmentOutputs.Download.class).downloadTicket();
     }
 
-    private static Map<String, Object> call(String ticket, Object offsetBytes, Object maxBytes) {
-        Map<String, Object> arguments = new LinkedHashMap<>();
+    private static Map<String, @Nullable Object> call(@Nullable String ticket, @Nullable Object offsetBytes,
+            @Nullable Object maxBytes) {
+        Map<String, @Nullable Object> arguments = new LinkedHashMap<>();
         arguments.put("downloadTicket", ticket);
         arguments.put("offsetBytes", offsetBytes);
         if (maxBytes != null) {
@@ -103,7 +105,7 @@ class AttachmentDownloadChunkTest {
     }
 
     private static AttachmentOutputs.DownloadChunk page(McpSession session, String ticket, Object offsetBytes,
-            Object maxBytes) {
+            @Nullable Object maxBytes) {
         return session.ok(TOOL, call(ticket, offsetBytes, maxBytes), AttachmentOutputs.DownloadChunk.class);
     }
 
@@ -111,7 +113,7 @@ class AttachmentDownloadChunkTest {
      * The call has to fail with the code, and nothing of the file or of the ticket may be in the result: the structured
      * result has no data member and the text of the result holds neither the base64 of the start of the file nor the ticket.
      */
-    private static ToolError refused(McpSession session, Stored stored, Map<String, Object> arguments, String code) {
+    private static ToolError refused(McpSession session, Stored stored, Map<String, @Nullable Object> arguments, String code) {
         CallToolResult result = session.callUnsigned(TOOL, arguments);
         assertThat(result.isError()).as("%s must be refused with %s", arguments, code).isTrue();
         ToolError error = session.error(result);
@@ -127,7 +129,7 @@ class AttachmentDownloadChunkTest {
     }
 
     /** The call is refused as VALIDATION_FAILED with exactly one issue, at {@code path}. */
-    private static void invalidAt(McpSession session, Stored stored, Map<String, Object> arguments, String path) {
+    private static void invalidAt(McpSession session, Stored stored, Map<String, @Nullable Object> arguments, String path) {
         assertThat(refused(session, stored, arguments, "VALIDATION_FAILED").issues()).extracting(ToolError.Issue::path)
                 .containsExactly(path);
     }
@@ -294,7 +296,7 @@ class AttachmentDownloadChunkTest {
         assertThat(one.size()).isOne();
         assertThat(Base64.getDecoder().decode(one.data())).isEqualTo(Arrays.copyOf(stored.body(), 1));
         assertThat(one.totalBytes()).isEqualTo(LENGTH);
-        for (Object limit : new Object[] {CHUNK, null}) {
+        for (Object limit : new @Nullable Object[] {CHUNK, null}) {
             AttachmentOutputs.DownloadChunk full = page(session, ticket, 0, limit);
             assertThat(full.size()).isEqualTo(CHUNK);
             assertThat(full.offsetBytes()).isZero();
@@ -359,7 +361,7 @@ class AttachmentDownloadChunkTest {
     @DisplayName("ATA-058 an argument the tool does not declare is VALIDATION_FAILED at that argument, with no data")
     void anUndeclaredArgumentIsRefused(McpSession session, Scenario scenario) {
         Stored stored = upload(session, scenario, "dl-unknown", 300);
-        Map<String, Object> arguments = call(ticketOf(session, stored), 0, 16);
+        Map<String, @Nullable Object> arguments = call(ticketOf(session, stored), 0, 16);
         arguments.put("path", "/etc/passwd");
 
         invalidAt(session, stored, arguments, "path");

@@ -9,6 +9,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.OwnerAuditWriter;
@@ -43,8 +44,8 @@ public class OAuthTokenPolicyService {
     private static final Pattern DURATION_PATTERN = Pattern.compile("^([0-9]+)([smhd])$");
 
     /** Raw database row mapped to Java types; null durations mean "use local.yaml / built-in defaults". */
-    public record StoredTokenPolicy(Duration accessTokenTtl, Duration refreshTokenTtl, String updatedBy,
-            Instant updatedAt) {
+    public record StoredTokenPolicy(@Nullable Duration accessTokenTtl, @Nullable Duration refreshTokenTtl,
+            @Nullable String updatedBy, Instant updatedAt) {
 
         public boolean overridden() {
             return accessTokenTtl != null && refreshTokenTtl != null;
@@ -53,7 +54,7 @@ public class OAuthTokenPolicyService {
 
     /** Effective policy resolved from the database override with fallback to {@code local.yaml} / built-in defaults. */
     public record EffectiveTokenPolicy(Duration accessTokenTtl, Duration refreshTokenTtl, boolean overridden,
-            String updatedBy, Instant updatedAt) {
+            @Nullable String updatedBy, Instant updatedAt) {
     }
 
     private final OAuthTokenPolicyRepository repository;
@@ -76,9 +77,10 @@ public class OAuthTokenPolicyService {
         Objects.requireNonNull(fallbackAccessTtl, "fallbackAccessTtl must not be null");
         Objects.requireNonNull(fallbackRefreshTtl, "fallbackRefreshTtl must not be null");
         StoredTokenPolicy stored = toStored(repository.readPolicy());
-        if (stored.overridden()) {
-            return new EffectiveTokenPolicy(stored.accessTokenTtl(), stored.refreshTokenTtl(), true,
-                    stored.updatedBy(), stored.updatedAt());
+        Duration access = stored.accessTokenTtl();
+        Duration refresh = stored.refreshTokenTtl();
+        if (access != null && refresh != null) {
+            return new EffectiveTokenPolicy(access, refresh, true, stored.updatedBy(), stored.updatedAt());
         }
         return new EffectiveTokenPolicy(fallbackAccessTtl, fallbackRefreshTtl, false,
                 stored.updatedBy(), stored.updatedAt());
@@ -88,7 +90,7 @@ public class OAuthTokenPolicyService {
      * Validates and saves new OAuth access and refresh token lifetimes, recording the previous and new values in
      * {@code owner_audit} ({@link OwnerAction#OAUTH_TTL_SET}).
      */
-    public StoredTokenPolicy updatePolicy(String accessTtlText, String refreshTtlText, OwnerIdentity actor) {
+    public StoredTokenPolicy updatePolicy(@Nullable String accessTtlText, @Nullable String refreshTtlText, OwnerIdentity actor) {
         Objects.requireNonNull(actor, "actor must not be null");
         Duration accessTtl = parseDuration("accessTokenTtl", accessTtlText);
         Duration refreshTtl = parseDuration("refreshTokenTtl", refreshTtlText);
@@ -134,7 +136,7 @@ public class OAuthTokenPolicyService {
     }
 
     /** Parses a positive compact duration string such as {@code 60s}, {@code 15m}, {@code 6h}, or {@code 30d}. */
-    public static Duration parseDuration(String field, String raw) {
+    public static Duration parseDuration(String field, @Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             throw ValidationException.invalid(field, ValidationReason.REQUIRED);
         }

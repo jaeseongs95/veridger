@@ -3,7 +3,10 @@
 package org.veridger.mcp.tool;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.write.TestResultsCommand;
 import org.veridger.domain.rule.TestOutcome;
 
@@ -16,10 +19,16 @@ public record TestResultInput(@JsonProperty("case_id") String caseId, @JsonPrope
         @JsonProperty("attempts") Integer attempts, @JsonProperty("duration_ms") Long durationMs,
         @JsonProperty("message") String message) {
 
-    public static List<TestResultsCommand.ResultInput> inputs(List<TestResultInput> results) {
-        return results == null ? null : results.stream()
-                .map(r -> r == null ? null : new TestResultsCommand.ResultInput(r.caseId(), r.testRef(), r.outcome(),
-                        r.flaky(), r.attempts(), r.durationMs(), r.message()))
-                .toList();
+    public static @Nullable List<TestResultsCommand.@Nullable ResultInput> inputs(
+            @Nullable List<@Nullable TestResultInput> results) {
+        if (results == null) {
+            return null;
+        }
+        List<TestResultsCommand.@Nullable ResultInput> out = new ArrayList<>(results.size());
+        for (@Nullable TestResultInput r : results) {
+            out.add(r == null ? null : new TestResultsCommand.ResultInput(r.caseId(), r.testRef(), r.outcome(),
+                    r.flaky(), r.attempts(), r.durationMs(), r.message()));
+        }
+        return Collections.unmodifiableList(out);
     }
 }

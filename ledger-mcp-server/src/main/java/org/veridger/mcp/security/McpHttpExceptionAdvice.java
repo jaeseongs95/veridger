@@ -25,7 +25,6 @@ import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.TrustCode;
 import org.veridger.mcp.oauth.OAuthErrorBody;
-import org.veridger.mcp.oauth.OAuthErrorCode;
 import org.veridger.mcp.oauth.OAuthProtocolException;
 import org.veridger.mcp.upload.ClientVersionRefusal;
 
@@ -137,7 +136,7 @@ public class McpHttpExceptionAdvice extends ResponseEntityExceptionHandler {
 
     /** The body is larger than the limit: 413 with {@code application/problem+json} and code {@code PAYLOAD_TOO_LARGE}. */
     @ExceptionHandler(RequestTooLargeException.class)
-    ResponseEntity<Object> tooLarge(RequestTooLargeException failure) {
+    ResponseEntity<Object> tooLarge() {
         HttpStatus status = HttpStatus.CONTENT_TOO_LARGE;
         return ResponseEntity.status(status).contentType(MediaType.APPLICATION_PROBLEM_JSON)
                 .body(problem(status, McpHttpCode.PAYLOAD_TOO_LARGE));

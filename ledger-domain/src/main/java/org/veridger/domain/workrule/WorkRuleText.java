@@ -3,6 +3,7 @@
 package org.veridger.domain.workrule;
 
 import java.text.Normalizer;
+import org.jspecify.annotations.Nullable;
 import org.veridger.attestation.ProductVersion;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
@@ -36,7 +37,7 @@ public final class WorkRuleText {
     }
 
     /** Normalizes line endings (CRLF and CR to LF) and applies Unicode NFC. */
-    public static String normalize(String raw) {
+    public static @Nullable String normalize(@Nullable String raw) {
         if (raw == null) {
             return null;
         }
@@ -44,19 +45,19 @@ public final class WorkRuleText {
         return Normalizer.normalize(lf, Normalizer.Form.NFC);
     }
 
-    public static String requiredTitle(String raw) {
+    public static String requiredTitle(@Nullable String raw) {
         return required("title", VisibleText.text("title", raw, false, true, MAX_TITLE));
     }
 
-    public static String requiredBody(String raw) {
+    public static String requiredBody(@Nullable String raw) {
         return required("body", VisibleText.text("body", raw, true, false, MAX_BODY));
     }
 
-    public static String optionalSourceQuote(String raw) {
+    public static @Nullable String optionalSourceQuote(@Nullable String raw) {
         return VisibleText.text("source_quote", raw, true, false, MAX_SOURCE_QUOTE);
     }
 
-    public static String optionalAdrRef(String raw) {
+    public static @Nullable String optionalAdrRef(@Nullable String raw) {
         String value = VisibleText.text("adr_ref", raw, false, true, MAX_ADR_REF);
         if (value == null) {
             return null;
@@ -67,24 +68,24 @@ public final class WorkRuleText {
         return value;
     }
 
-    public static String requiredSetName(String raw) {
+    public static String requiredSetName(@Nullable String raw) {
         return required("name", VisibleText.text("name", raw, false, true, MAX_SET_NAME));
     }
 
     /** Validates a required reason given as {@code field}: the rule of {@link Reason#validated(String, String)}. */
-    public static String requiredReason(String field, String raw) {
+    public static String requiredReason(String field, @Nullable String raw) {
         return Reason.validated(field, raw);
     }
 
     /** Validates an optional rules waiver reason (when it has a visible glyph, must be 10..1000 characters). */
-    public static String optionalWaivedReason(String raw) {
+    public static @Nullable String optionalWaivedReason(@Nullable String raw) {
         if (VisibleText.text("rules_waived_reason", raw, true, true) == null) {
             return null;
         }
         return requiredReason("rules_waived_reason", raw);
     }
 
-    private static String required(String field, String value) {
+    private static String required(String field, @Nullable String value) {
         if (value == null) {
             throw ValidationException.invalid(field, ValidationReason.REQUIRED);
         }

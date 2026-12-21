@@ -11,7 +11,9 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -26,7 +28,6 @@ import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.database.CliActor;
 import org.veridger.cli.database.LedgerRefusals;
-import org.veridger.cli.driver.PendingDriverAudit;
 import org.veridger.cli.support.RecordingOutput;
 import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.SchemaMigrator;
@@ -44,25 +45,25 @@ import org.veridger.domain.error.ValidationReason;
  */
 class SchemaMigrationRepairRefusalTest {
 
-    private static <T> ObjectProvider<T> provider(T bean) {
+    private static <T> ObjectProvider<T> provider(@Nullable T bean) {
         return new ObjectProvider<>() {
             @Override
-            public T getObject(Object... args) {
-                return bean;
+            public T getObject(@Nullable Object... args) {
+                return Objects.requireNonNull(bean);
             }
 
             @Override
             public T getObject() {
+                return Objects.requireNonNull(bean);
+            }
+
+            @Override
+            public @Nullable T getIfAvailable() {
                 return bean;
             }
 
             @Override
-            public T getIfAvailable() {
-                return bean;
-            }
-
-            @Override
-            public T getIfUnique() {
+            public @Nullable T getIfUnique() {
                 return bean;
             }
         };
@@ -92,7 +93,7 @@ class SchemaMigrationRepairRefusalTest {
         MilestoneOrderBackfill backfill = mock(MilestoneOrderBackfill.class);
         TestCaseV17Backfill testCasesV17 = mock(TestCaseV17Backfill.class);
         SchemaMigration migration = new SchemaMigration(provider(migrator), provider(mock(GrantApplier.class)),
-                provider((PendingDriverAudit) null), provider(repair), provider(backfill), provider(testCasesV17),
+                provider(null), provider(repair), provider(backfill), provider(testCasesV17),
                 mock(CliActor.class), new LedgerRefusals(), new RecordingOutput(), mock(CliMessages.class));
 
         FailureException failed = catchThrowableOfType(FailureException.class, migration::migrate);
@@ -114,7 +115,7 @@ class SchemaMigrationRepairRefusalTest {
         doThrow(failure).when(backfill).backfill(any());
         TestCaseV17Backfill testCasesV17 = mock(TestCaseV17Backfill.class);
         SchemaMigration migration = new SchemaMigration(provider(migrator), provider(mock(GrantApplier.class)),
-                provider((PendingDriverAudit) null), provider(mock(MilestoneNameRepairService.class)),
+                provider(null), provider(mock(MilestoneNameRepairService.class)),
                 provider(backfill), provider(testCasesV17), mock(CliActor.class), new LedgerRefusals(),
                 new RecordingOutput(), mock(CliMessages.class));
 
@@ -126,8 +127,8 @@ class SchemaMigrationRepairRefusalTest {
         verifyNoInteractions(testCasesV17);
 
         SchemaMigration without = new SchemaMigration(provider(migrator), provider(mock(GrantApplier.class)),
-                provider((PendingDriverAudit) null), provider((MilestoneNameRepairService) null),
-                provider((MilestoneOrderBackfill) null), provider((TestCaseV17Backfill) null),
+                provider(null), provider(null),
+                provider(null), provider(null),
                 mock(CliActor.class), new LedgerRefusals(), new RecordingOutput(), mock(CliMessages.class));
         without.migrate();
     }
@@ -142,7 +143,7 @@ class SchemaMigrationRepairRefusalTest {
         TestCaseV17Backfill testCasesV17 = mock(TestCaseV17Backfill.class);
         when(testCasesV17.backfill(org.mockito.ArgumentMatchers.any())).thenThrow(failure);
         SchemaMigration migration = new SchemaMigration(provider(migrator), provider(mock(GrantApplier.class)),
-                provider((PendingDriverAudit) null), provider(mock(MilestoneNameRepairService.class)),
+                provider(null), provider(mock(MilestoneNameRepairService.class)),
                 provider(mock(MilestoneOrderBackfill.class)), provider(testCasesV17), mock(CliActor.class),
                 new LedgerRefusals(), new RecordingOutput(), mock(CliMessages.class));
 

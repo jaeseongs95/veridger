@@ -17,8 +17,10 @@ import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -259,12 +261,13 @@ class DriverRegisterTest {
                             "--class=" + DRIVER);
 
             assertThat(result.exitCode()).isZero();
-            List<Map<String, Object>> audit = database.rows("SELECT actor, operation, subject, detail FROM owner_audit");
+            List<Map<String, @Nullable Object>> audit = database.jdbc()
+                    .sql("SELECT actor, operation, subject, detail FROM owner_audit").query().listOfRows();
             assertThat(audit).hasSize(1);
             assertThat(audit.getFirst().get("actor")).isEqualTo("cli:alice");
             assertThat(audit.getFirst().get("operation")).isEqualTo("DRIVER_REGISTERED");
             assertThat(audit.getFirst().get("subject")).isEqualTo(DRIVER);
-            assertThat(audit.getFirst().get("detail").toString()).contains(jar.toString()).contains(sha256(jar));
+            assertThat(Objects.requireNonNull(audit.getFirst().get("detail")).toString()).contains(jar.toString()).contains(sha256(jar));
             assertThat(registered()).isPresent();
         }
     }
@@ -292,7 +295,8 @@ class DriverRegisterTest {
             assertThat(second.code()).contains(ErrorCode.DATABASE_FAILED);
             assertThat(Files.readAllBytes(file)).as("the file of the first registration").isEqualTo(written);
             assertThat(temporaryFiles()).isEmpty();
-            assertThat(database.rows("SELECT operation FROM owner_audit")).as("the row of the failed run was rolled back")
+            assertThat(database.jdbc().sql("SELECT operation FROM owner_audit").query().listOfRows())
+                    .as("the row of the failed run was rolled back")
                     .hasSize(1);
         }
     }
@@ -312,7 +316,8 @@ class DriverRegisterTest {
             assertThat(Files.isDirectory(file)).isTrue();
             assertThat(Files.readString(file.resolve("keep.txt"))).isEqualTo("kept");
             assertThat(temporaryFiles()).isEmpty();
-            List<Map<String, Object>> audit = database.rows("SELECT actor, operation, subject FROM owner_audit");
+            List<Map<String, @Nullable Object>> audit = database.jdbc()
+                    .sql("SELECT actor, operation, subject FROM owner_audit").query().listOfRows();
             assertThat(audit).as("the committed row records the attempt").hasSize(1);
             assertThat(audit.getFirst().get("operation")).isEqualTo("DRIVER_REGISTERED");
             assertThat(audit.getFirst().get("subject")).isEqualTo(DRIVER);

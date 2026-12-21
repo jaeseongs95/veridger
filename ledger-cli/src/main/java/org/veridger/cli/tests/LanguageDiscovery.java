@@ -19,6 +19,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.veridger.application.tests.ingest.IngestFormatException;
@@ -110,7 +111,7 @@ final class LanguageDiscovery {
     }
 
     /** The cases of {@code files} (absolute paths below or beside {@code root}), with the kind map of {@code root}. */
-    List<CaseLine> discover(SourceScanLanguage language, List<Path> files, Path root, String framework) {
+    List<CaseLine> discover(SourceScanLanguage language, List<Path> files, Path root, @Nullable String framework) {
         Tool tool = Tool.of(language);
         Path work;
         try {
@@ -294,7 +295,7 @@ final class LanguageDiscovery {
         return cases;
     }
 
-    private static FailureException failure(Tool tool, Exception cause, String reason) {
+    private static FailureException failure(Tool tool, @Nullable Exception cause, String reason) {
         return cause == null
                 ? new FailureException(ErrorCode.TESTS_DISCOVERY_FAILED, tool.language.token(), reason)
                 : new FailureException(ErrorCode.TESTS_DISCOVERY_FAILED, cause, tool.language.token(), reason);

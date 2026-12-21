@@ -6,6 +6,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -24,7 +25,7 @@ public class TestCompletionWaiverRepository {
      * when the scope had no milestone to count against), the reason and who gave it.
      */
     public record Waiver(long historyId, String projectId, DeliverableTarget targetEntity, String targetId, String toState,
-            String milestoneId, int members, int notRun, int failed, int errored, int skipped,
+            @Nullable String milestoneId, int members, int notRun, int failed, int errored, int skipped,
             int unstable, String reason, String waivedBy, Instant waivedAt) {
 
         /** How many cases of the scope were not met. */

@@ -4,6 +4,7 @@ package org.veridger.domain.model;
 
 import java.time.Instant;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Pending OAuth 2.1 consent binding ({@code oauth_pending_consent}): ties a rendered consent form to its exact
@@ -11,8 +12,8 @@ import java.util.Objects;
  * without consuming another consent.
  */
 public record OAuthPendingConsent(String consentId, String clientId, String ownerIdentity, String redirectUri,
-        String clientState, String codeChallenge, String resourceUri, String grantedScopes, Instant createdAt,
-        Instant expiresAt, Instant consumedAt) {
+        @Nullable String clientState, String codeChallenge, String resourceUri, String grantedScopes, Instant createdAt,
+        Instant expiresAt, @Nullable Instant consumedAt) {
 
     public OAuthPendingConsent {
         Objects.requireNonNull(consentId, "consentId");

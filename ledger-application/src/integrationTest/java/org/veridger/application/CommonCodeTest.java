@@ -9,11 +9,12 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -115,7 +116,7 @@ class CommonCodeTest {
                 ValidationCode.CODE_INVALID);
         assertThat(s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", issue.id(), 1,
                 Map.of("title", "kept"))).version()).isEqualTo(2);
-        assertThat(s.issue(issue.id()).category().value()).isEqualTo(category);
+        assertThat(Objects.requireNonNull(s.issue(issue.id()).category()).value()).isEqualTo(category);
     }
 
     @Test
@@ -133,14 +134,14 @@ class CommonCodeTest {
                 .noneMatch(n -> n.contains("delete") || n.contains("remove") || n.contains("rename"));
     }
 
-    record Limit(String name, CodeCommand command, ErrorCode expected) {
+    record Limit(String name, CodeCommand command, @Nullable ErrorCode expected) {
         @Override
         public String toString() {
             return name;
         }
     }
 
-    private static CodeCommand named(String code, String ko, String en, String descriptionKo) {
+    private static CodeCommand named(String code, String ko, String en, @Nullable String descriptionKo) {
         return new CodeCommand("RELATION_KIND", code, ko, en, descriptionKo, null, 40, null);
     }
 
@@ -233,7 +234,7 @@ class CommonCodeTest {
     }
 
     private static long codeRows(Scenario s, String name) {
-        return s.count("SELECT COUNT(*) FROM common_code WHERE code = ?", name);
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM common_code WHERE code = ?").param(name).query(Long.class).single();
     }
 
     @Test
@@ -321,7 +322,7 @@ class CommonCodeTest {
                 TestOwners.OWNER);
 
         // CodeScreens.page() exposes batched affected project counts and operational slot metadata
-        Map<String, Object> page = screens.page().attributes();
+        Map<String, @Nullable Object> page = screens.page().attributes();
         assertThat(page.get("codeAffectedProjects")).isInstanceOfSatisfying(Map.class,
                 map -> assertThat(map.get(subject)).isEqualTo(2L));
         assertThat(page.get("operationalGroups")).isInstanceOfSatisfying(java.util.Collection.class,

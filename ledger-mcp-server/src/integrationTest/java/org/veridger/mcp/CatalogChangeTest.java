@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.modelcontextprotocol.spec.McpSchema.Tool;
 import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -158,7 +159,7 @@ class CatalogChangeTest {
     /** The kind of ledger_test_case_save, of a case of ledger_test_sync, of the filter of ledger_tests and of a batch test_case_save. */
     private static List<SchemaView> testCaseKinds(McpSession session) {
         SchemaView sync = SchemaView.of(session.mapper(), session.tool("ledger_test_sync").inputSchema());
-        SchemaView syncCase = sync.properties().get("cases").items();
+        SchemaView syncCase = Objects.requireNonNull(sync.properties().get("cases").items());
         if (syncCase.ref() != null) {
             syncCase = sync.defs().get(syncCase.ref().substring("#/$defs/".length()));
         }

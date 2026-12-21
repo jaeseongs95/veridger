@@ -58,10 +58,7 @@ class OAuthClientCleanupLockTest {
         ClientRow row = new ClientRow("oc_l" + UUID.randomUUID().toString().replace("-", ""), null, "Lock Order Test",
                 JsonDocument.of("[\"http://127.0.0.1:9/cb\"]"), OAuthRegistrationKind.DCR, OAuthClientAuthMethod.NONE,
                 OLD, "dcr:anonymous", null, null);
-        ctx.tx(() -> {
-            clients.insert(row);
-            return null;
-        });
+        ctx.txVoid(() -> clients.insert(row));
         return row;
     }
 
@@ -74,7 +71,7 @@ class OAuthClientCleanupLockTest {
         CountDownLatch held = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         AtomicInteger holderPid = new AtomicInteger();
-        Future<Void> holder = Parallel.start(() -> tx.execute(status -> {
+        Future<Void> holder = Parallel.start(() -> tx.execute(_ -> {
             work.run();
             holderPid.set(LockWaits.backendPid(jdbc));
             held.countDown();
@@ -86,7 +83,7 @@ class OAuthClientCleanupLockTest {
             return null;
         }));
         assertThat(held.await(30, TimeUnit.SECONDS)).isTrue();
-        Future<Integer> cleanup = Parallel.start(() -> tx.execute(status -> clients.deleteUnusedDynamic(CUTOFF, 1000)));
+        Future<Integer> cleanup = Parallel.start(() -> tx.execute(_ -> clients.deleteUnusedDynamic(CUTOFF, 1000)));
         LockWaits.awaitWaitingFor(jdbc, holderPid.get());
         release.countDown();
         holder.get(30, TimeUnit.SECONDS);

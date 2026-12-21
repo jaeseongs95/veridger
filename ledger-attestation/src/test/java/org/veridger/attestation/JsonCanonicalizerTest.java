@@ -13,7 +13,9 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -24,10 +26,10 @@ import org.veridger.adapter.junit5.VeridgerCase;
 /** The canonical JSON text of RFC 8785 (JCS) that the arguments digest is taken over: ATT-030 .. ATT-032, ATT-054. */
 class JsonCanonicalizerTest {
 
-    static Map<String, Object> object(Object... pairs) {
-        Map<String, Object> result = new LinkedHashMap<>();
+    static Map<String, @Nullable Object> object(@Nullable Object... pairs) {
+        Map<String, @Nullable Object> result = new LinkedHashMap<>();
         for (int i = 0; i < pairs.length; i += 2) {
-            result.put((String) pairs[i], pairs[i + 1]);
+            result.put(Objects.requireNonNull((String) pairs[i], "key"), pairs[i + 1]);
         }
         return result;
     }
@@ -36,7 +38,7 @@ class JsonCanonicalizerTest {
     @VeridgerCase(testRef = "org.veridger.attestation.ArgumentsDigestTest.rfcSample()")
     @DisplayName("ATT-030 the sample of RFC 8785 section 3.2.2 gives exactly the output of the RFC")
     void theSampleOfTheRfc() {
-        Map<String, Object> input = object(
+        Map<String, @Nullable Object> input = object(
                 "numbers", List.of(333333333.33333329, 1E30, 4.50, 2e-3, 0.000000000000000000000000001),
                 "string", "€$\u000f\nA'B\"\\\\\"/",
                 "literals", Arrays.asList(null, true, false));

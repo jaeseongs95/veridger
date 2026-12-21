@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 import org.veridger.application.gate.Lookup;
@@ -156,7 +157,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
         }
         if (c.ingestId() != null) {
             String ingestId = c.ingestId().strip();
-            return new Prepared<>(payload.text("ingest_id", ingestId), ctx -> publishIngest(ctx, project, c, ingestId));
+            return new Prepared<>(payload.text("ingest_id", ingestId), ctx -> publishIngest(ctx, project, ingestId));
         }
         List<Reported> entries = entries(c.results());
         String params = TestResultRows.runDigest(entries, environment);
@@ -165,7 +166,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
     }
 
     private TestResultsResult execute(WriteContext ctx, ProjectId project, TestResultsCommand c, List<Reported> entries,
-            String givenKey, String environment, String params) {
+            @Nullable String givenKey, @Nullable String environment, String params) {
         ctx.pinProject(rows, project);
         Project row = rows.project(project);
         authorizeUpload(ctx, project);
@@ -232,13 +233,13 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
     }
 
     private static TestResultsResult result(WriteContext ctx, ProjectId project, TestMilestones.Milestone milestone,
-            TestRunRepository.Run run, boolean replayed, TestTally tally, Long historyId) {
+            TestRunRepository.Run run, boolean replayed, TestTally tally, @Nullable Long historyId) {
         return result(ctx, project, milestone, run, replayed, tally, historyId, null);
     }
 
     private static TestResultsResult result(WriteContext ctx, ProjectId project, TestMilestones.Milestone milestone,
-            TestRunRepository.Run run, boolean replayed, TestTally tally, Long historyId,
-            TestResultsResult.Upload upload) {
+            TestRunRepository.Run run, boolean replayed, TestTally tally, @Nullable Long historyId,
+            TestResultsResult.@Nullable Upload upload) {
         return new TestResultsResult(WriteStatus.COMMITTED, project.value(), milestone.id(), run.id(), run.runKey(),
                 replayed, run.pass(), run.fail(), run.error(), run.skip(), run.flaky(), tally.members(),
                 tally.met() + tally.waived(), tally.unmet(), historyId, ctx.author().value(), ctx.login(),
@@ -246,7 +247,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
     }
 
     private TestResultsResult begin(WriteContext ctx, ProjectId project, TestResultsCommand c, Upload upload,
-            String givenKey, String environment, String params) {
+            @Nullable String givenKey, @Nullable String environment, String params) {
         ctx.pinProject(rows, project);
         Project row = rows.project(project);
         authorizeUpload(ctx, project);
@@ -323,7 +324,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
         return result(ctx, project, milestone, open, false, tally, null, room.answer(file));
     }
 
-    private TestResultsResult publishIngest(WriteContext ctx, ProjectId project, TestResultsCommand c, String ingestId) {
+    private TestResultsResult publishIngest(WriteContext ctx, ProjectId project, String ingestId) {
         ctx.pinProject(rows, project);
         authorizeUpload(ctx, project);
         milestones.requireEnabled(project.value());
@@ -335,7 +336,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
         if (ctx.ci() != null) {
             ctx.ci().requireMilestone(milestone.id());
         }
-        TestRunRepository.Run run = runs.run(file.runId()).orElseThrow();
+        TestRunRepository.Run run = runs.run(Objects.requireNonNull(file.runId())).orElseThrow();
         if (run.state() == TestRunState.PUBLISHED) {
             TestTally tally = TestTally.of(standings.of(project.value(), milestone.id()).values());
             return result(ctx, project, milestone, run, true, tally, null, room.answer(file));
@@ -401,7 +402,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
     }
 
     /** The digest of a file of results and the environment, so the same upload sent again is recognized. */
-    static String uploadDigest(Upload upload, String environment) {
+    static String uploadDigest(Upload upload, @Nullable String environment) {
         StringBuilder text = new StringBuilder();
         TestResultRows.appendField(text, "upload");
         TestResultRows.appendField(text, upload.format().name());
@@ -438,7 +439,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
         return author.value().startsWith(AuthorId.OAUTH_PREFIX) ? TestRunSource.OAUTH : TestRunSource.LOCAL;
     }
 
-    private static List<Reported> entries(List<TestResultsCommand.ResultInput> input) {
+    private static List<Reported> entries(@Nullable List<TestResultsCommand.@Nullable ResultInput> input) {
         if (input == null || input.isEmpty() || input.size() > MAX_RESULTS) {
             throw ValidationException.invalid("results", ValidationReason.MUST_HOLD_ITEMS, "1",
                     Integer.toString(MAX_RESULTS));
@@ -460,7 +461,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
                         ValidationReason.MUST_BE_EXACTLY_ONE_OF, "case_id", "test_ref");
             }
             if (hasCaseId) {
-                caseId = TestCaseId.of(r.caseId().strip()).value();
+                caseId = TestCaseId.of(Objects.requireNonNull(r.caseId()).strip()).value();
             } else {
                 ref = TestCaseKey.of(r.testRef(), path + ".test_ref");
             }

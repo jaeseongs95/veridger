@@ -6,6 +6,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.tests.ingest.JUnitXmlReader.XmlCase;
 import org.veridger.application.tests.ingest.TestRecord.ResultLine;
 import org.veridger.domain.rule.TestOutcome;
@@ -56,10 +58,10 @@ public final class XmlCaseMerger {
         private int attempts;
         private boolean passed;
         private boolean failed;
-        private TestOutcome worst;
-        private String worstMessage;
-        private String failMessage;
-        private Long durationMs;
+        private @Nullable TestOutcome worst;
+        private @Nullable String worstMessage;
+        private @Nullable String failMessage;
+        private @Nullable Long durationMs;
 
         Folded(XmlCase first) {
             this.first = first;
@@ -85,7 +87,8 @@ public final class XmlCaseMerger {
                 }
             }
             if (found.durationMs() != null) {
-                durationMs = durationMs == null ? found.durationMs() : saturated(durationMs, found.durationMs());
+                Long added = found.durationMs();
+                durationMs = durationMs == null ? added : saturated(durationMs, added);
             }
         }
 
@@ -96,7 +99,8 @@ public final class XmlCaseMerger {
                 return new ResultLine(first.key(), null, TestOutcome.PASS, flaky, flaky ? Math.max(2, tries) : tries,
                         durationMs, flaky ? failMessage : null, first.line());
             }
-            return new ResultLine(first.key(), null, worst, false, tries, durationMs, worstMessage, first.line());
+            return new ResultLine(first.key(), null, Objects.requireNonNull(worst), false, tries, durationMs,
+                    worstMessage, first.line());
         }
 
         private static long saturated(long a, long b) {

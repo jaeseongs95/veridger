@@ -11,6 +11,8 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -80,13 +82,14 @@ class WorkRulesCommandsTest {
         RecordingOutput dryImportOut = new RecordingOutput();
         assertThat(run(cli, dryImportOut, "rules-import", "--set=P1", "--from=" + sourceMd, "--dry-run").exitCode())
                 .isZero();
-        assertThat(database.rows("SELECT rule_id FROM work_rule_draft WHERE set_code = 'P1'")).isEmpty();
+        assertThat(database.jdbc().sql("SELECT rule_id FROM work_rule_draft WHERE set_code = 'P1'")
+                .query().listOfRows()).isEmpty();
 
         RecordingOutput importOut = new RecordingOutput();
         assertThat(run(cli, importOut, "rules-import", "--set=P1", "--from=" + sourceMd).exitCode()).isZero();
-        List<Map<String, Object>> drafts = database.rows(
+        List<Map<String, @Nullable Object>> drafts = database.jdbc().sql(
                 "SELECT rule_id, set_code, action, level, origin_author, origin_proposal_id FROM work_rule_draft "
-                        + "WHERE set_code = 'P1' ORDER BY sort_order");
+                        + "WHERE set_code = 'P1' ORDER BY sort_order").query().listOfRows();
         assertThat(drafts).hasSize(2);
         assertThat(drafts).allSatisfy(row -> {
             assertThat(row.get("set_code")).isEqualTo("P1");
@@ -94,10 +97,10 @@ class WorkRulesCommandsTest {
             assertThat(row.get("origin_author")).isNull();
             assertThat(row.get("origin_proposal_id")).isNull();
         });
-        assertThat(((Number) database.rows("SELECT draft_rev FROM work_rule_set WHERE set_code = 'P1'")
-                .getFirst().get("draft_rev")).longValue()).isEqualTo(1L);
-        assertThat(((Number) database.rows("SELECT rev_no FROM project_rules_head WHERE project_id = 'p1'")
-                .getFirst().get("rev_no")).longValue()).isZero();
+        assertThat(database.jdbc().sql("SELECT draft_rev FROM work_rule_set WHERE set_code = 'P1'")
+                .query(Long.class).single()).isEqualTo(1L);
+        assertThat(database.jdbc().sql("SELECT rev_no FROM project_rules_head WHERE project_id = 'p1'")
+                .query(Long.class).single()).isZero();
 
         // AC4: >256 KiB and invalid UTF-8 rejected
         Path tooLarge = tmp.resolve("large.md");
@@ -116,15 +119,16 @@ class WorkRulesCommandsTest {
 
         // AC7: rules-publish --dry-run commits nothing; real publish commits rev 1 with delegated=0 and owner actor (AC8)
         assertThat(run(cli, "rules-publish", "--set=P1", "--dry-run").exitCode()).isZero();
-        assertThat(database.rows("SELECT rev_no FROM work_rule_rev WHERE set_code = 'P1'")).isEmpty();
+        assertThat(database.jdbc().sql("SELECT rev_no FROM work_rule_rev WHERE set_code = 'P1'")
+                .query().listOfRows()).isEmpty();
 
         Outcome pub1 = run(cli, "rules-publish", "--set=P1", "--reason=Initial publish from CLI");
         assertThat(pub1.exitCode()).isZero();
-        Map<String, Object> rev1 = database.rows(
-                "SELECT rev_no, published_by, delegated FROM work_rule_rev WHERE set_code = 'P1'").getFirst();
-        assertThat(((Number) rev1.get("rev_no")).longValue()).isEqualTo(1L);
+        Map<String, @Nullable Object> rev1 = database.jdbc().sql(
+                "SELECT rev_no, published_by, delegated FROM work_rule_rev WHERE set_code = 'P1'").query().singleRow();
+        assertThat(((Number) Objects.requireNonNull(rev1.get("rev_no"))).longValue()).isEqualTo(1L);
         assertThat(rev1.get("published_by")).isEqualTo("cli:" + USER);
-        assertThat(((Number) rev1.get("delegated")).intValue()).isZero();
+        assertThat(((Number) Objects.requireNonNull(rev1.get("delegated"))).intValue()).isZero();
 
         // AC1/AC2: rules-export produces identical bytes on repeat and matches WorkRuleMarkdown renderer byte-for-byte
         Path exportedEn = tmp.resolve("RULES_EN.md");
@@ -132,21 +136,30 @@ class WorkRulesCommandsTest {
         assertThat(exp1.exitCode()).isZero();
         byte[] bytes1 = Files.readAllBytes(exportedEn);
         assertThat(WorkRuleMarkdown.hasHeader(bytes1)).isTrue();
-        Map<String, Object> head1 = database.rows(
-                "SELECT rev_no, sha256 FROM project_rules_head WHERE project_id = 'p1'").getFirst();
-        List<Map<String, Object>> verRows = database.rows(
+        Map<String, @Nullable Object> head1 = database.jdbc().sql(
+                "SELECT rev_no, sha256 FROM project_rules_head WHERE project_id = 'p1'").query().singleRow();
+        List<Map<String, @Nullable Object>> verRows = database.jdbc().sql(
                 "SELECT v.rule_id, r.set_code, v.ver_no, v.level, v.role, v.kind_code, v.sort_order, v.title, v.body "
-                        + "FROM work_rule_ver v JOIN work_rule r ON r.rule_id = v.rule_id ORDER BY v.sort_order, v.rule_id");
+                        + "FROM work_rule_ver v JOIN work_rule r ON r.rule_id = v.rule_id ORDER BY v.sort_order, v.rule_id")
+                .query().listOfRows();
         List<WorkRuleMarkdown.RuleRow> mdRows = verRows.stream()
-                .map(vr -> new WorkRuleMarkdown.RuleRow((String) vr.get("rule_id"), (String) vr.get("set_code"),
-                        ((Number) vr.get("ver_no")).longValue(), WorkRuleLevel.valueOf((String) vr.get("level")),
-                        List.of(WorkRulePhase.GENERAL), WorkRuleRole.valueOf((String) vr.get("role")),
-                        (String) vr.get("kind_code"), ((Number) vr.get("sort_order")).intValue(),
-                        (String) vr.get("title"), (String) vr.get("body"), null, null, null))
+                .map(vr -> new WorkRuleMarkdown.RuleRow(
+                        Objects.requireNonNull((String) vr.get("rule_id")),
+                        Objects.requireNonNull((String) vr.get("set_code")),
+                        ((Number) Objects.requireNonNull(vr.get("ver_no"))).longValue(),
+                        WorkRuleLevel.valueOf(Objects.requireNonNull((String) vr.get("level"))),
+                        List.of(WorkRulePhase.GENERAL),
+                        WorkRuleRole.valueOf(Objects.requireNonNull((String) vr.get("role"))),
+                        Objects.requireNonNull((String) vr.get("kind_code")),
+                        ((Number) Objects.requireNonNull(vr.get("sort_order"))).intValue(),
+                        Objects.requireNonNull((String) vr.get("title")),
+                        Objects.requireNonNull((String) vr.get("body")),
+                        null, null, null))
                 .toList();
+        String headSha = Objects.requireNonNull((String) head1.get("sha256"));
         byte[] directBytes = WorkRuleMarkdown.renderBytes(new WorkRuleMarkdown.Snapshot("p1",
-                ((Number) head1.get("rev_no")).longValue(), (String) head1.get("sha256"),
-                List.of(new WorkRuleCanonical.SetEntry("P1", 1L, (String) head1.get("sha256"))), mdRows),
+                ((Number) Objects.requireNonNull(head1.get("rev_no"))).longValue(), headSha,
+                List.of(new WorkRuleCanonical.SetEntry("P1", 1L, headSha)), mdRows),
                 WorkRuleMarkdown.LANG_EN);
         assertThat(bytes1).isEqualTo(directBytes);
 
@@ -198,22 +211,22 @@ class WorkRulesCommandsTest {
         assertThat(importLink.code()).contains(ErrorCode.RULES_FILE_INVALID);
 
         // AC8 & AC1: retire then revive rule via CHANGE draft -> new ver_no, and previous export now fails --check (exit 3)
-        String firstRuleId = (String) drafts.getFirst().get("rule_id");
-        database.update("INSERT INTO work_rule_draft (rule_id, set_code, ref_rule_id, action, level, role, kind_code, "
+        String firstRuleId = Objects.requireNonNull((String) drafts.getFirst().get("rule_id"));
+        database.jdbc().sql("INSERT INTO work_rule_draft (rule_id, set_code, ref_rule_id, action, level, role, kind_code, "
                 + "sort_order, title, body, phases, version) VALUES (?, 'P1', ?, 'RETIRE', 'MUST', 'ALL', 'SECURITY', "
-                + "10, 't', 'b', 'GENERAL', 0)", firstRuleId, firstRuleId);
-        database.update("UPDATE work_rule_set SET draft_rev = draft_rev + 1 WHERE set_code = 'P1'");
+                + "10, 't', 'b', 'GENERAL', 0)").params(firstRuleId, firstRuleId).update();
+        database.jdbc().sql("UPDATE work_rule_set SET draft_rev = draft_rev + 1 WHERE set_code = 'P1'").update();
         assertThat(run(cli, "rules-publish", "--set=P1", "--reason=Retire first rule").exitCode()).isZero();
 
-        database.update("INSERT INTO work_rule_draft (rule_id, set_code, ref_rule_id, action, level, role, kind_code, "
+        database.jdbc().sql("INSERT INTO work_rule_draft (rule_id, set_code, ref_rule_id, action, level, role, kind_code, "
                 + "sort_order, title, body, phases, version) VALUES (?, 'P1', ?, 'CHANGE', 'MUST', 'ALL', 'SECURITY', "
-                + "10, 'Revived rule', 'Revived body', 'GENERAL', 0)", firstRuleId, firstRuleId);
-        database.update("UPDATE work_rule_set SET draft_rev = draft_rev + 1 WHERE set_code = 'P1'");
+                + "10, 'Revived rule', 'Revived body', 'GENERAL', 0)").params(firstRuleId, firstRuleId).update();
+        database.jdbc().sql("UPDATE work_rule_set SET draft_rev = draft_rev + 1 WHERE set_code = 'P1'").update();
         assertThat(run(cli, "rules-publish", "--set=P1", "--reason=Revive retired rule").exitCode()).isZero();
 
-        Map<String, Object> revived = database.rows(
-                "SELECT ver_no, state FROM work_rule WHERE rule_id = '" + firstRuleId + "'").getFirst();
-        assertThat(((Number) revived.get("ver_no")).longValue()).isEqualTo(2L);
+        Map<String, @Nullable Object> revived = database.jdbc().sql(
+                "SELECT ver_no, state FROM work_rule WHERE rule_id = ?").param(firstRuleId).query().singleRow();
+        assertThat(((Number) Objects.requireNonNull(revived.get("ver_no"))).longValue()).isEqualTo(2L);
         assertThat(revived.get("state")).isEqualTo("ACTIVE");
 
         Outcome staleKo = run(cli, "rules-export", "--project=p1", "--out=" + exportedKo, "--check");
@@ -261,13 +274,15 @@ class WorkRulesCommandsTest {
                 .isZero();
 
         // Both p1 and p2 advanced to rules_rev=1
-        List<Map<String, Object>> heads = database.rows("SELECT project_id, rev_no FROM project_rules_head ORDER BY project_id");
+        List<Map<String, @Nullable Object>> heads = database.jdbc()
+                .sql("SELECT project_id, rev_no FROM project_rules_head ORDER BY project_id").query().listOfRows();
         assertThat(heads).hasSize(2);
-        assertThat(heads).allSatisfy(h -> assertThat(((Number) h.get("rev_no")).longValue()).isEqualTo(1L));
+        assertThat(heads).allSatisfy(h -> assertThat(((Number) Objects.requireNonNull(h.get("rev_no"))).longValue()).isEqualTo(1L));
 
         // owner_audit recorded the operations under cli:alice
-        List<Map<String, Object>> audits = database.rows(
-                "SELECT actor, operation, subject FROM owner_audit WHERE subject = 'CORP' OR subject LIKE '%CORP%' ORDER BY id");
+        List<Map<String, @Nullable Object>> audits = database.jdbc().sql(
+                "SELECT actor, operation, subject FROM owner_audit WHERE subject = 'CORP' OR subject LIKE '%CORP%' ORDER BY id")
+                .query().listOfRows();
         assertThat(audits).extracting(r -> r.get("operation"))
                 .contains("RULE_SET_EDIT", "RULE_SET_LINK", "RULE_PUBLISH");
         assertThat(audits).allSatisfy(r -> assertThat(r.get("actor")).isEqualTo("cli:" + USER));

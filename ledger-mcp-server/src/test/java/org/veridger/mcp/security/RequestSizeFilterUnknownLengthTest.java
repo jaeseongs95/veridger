@@ -12,6 +12,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.attachment.AttachmentUploadPolicy;
@@ -34,7 +35,7 @@ class RequestSizeFilterUnknownLengthTest {
     void unknownLengthWithoutTransferEncodingRefused() throws Exception {
         LedgerMcpProperties props = TestMcpProperties.of("0123456789abcdef", List.of("127.0.0.1"), List.of(),
                 DataSize.ofBytes(16), Duration.ofSeconds(5));
-        AtomicReference<Exception> resolved = new AtomicReference<>();
+        AtomicReference<@Nullable Exception> resolved = new AtomicReference<>();
         HandlerExceptionResolver resolver = (req, res, handler, ex) -> {
             resolved.set(ex);
             res.setStatus(413);
@@ -61,7 +62,7 @@ class RequestSizeFilterUnknownLengthTest {
     void scalesDefaultLimitForLargeManifestPolicy() throws Exception {
         LedgerMcpProperties props = TestMcpProperties.of("0123456789abcdef", List.of("127.0.0.1"), List.of(),
                 DataSize.ofMegabytes(1), Duration.ofSeconds(5));
-        AtomicReference<Exception> resolved = new AtomicReference<>();
+        AtomicReference<@Nullable Exception> resolved = new AtomicReference<>();
         HandlerExceptionResolver resolver = (req, res, handler, ex) -> {
             resolved.set(ex);
             res.setStatus(413);

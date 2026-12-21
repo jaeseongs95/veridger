@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -46,8 +47,8 @@ import tools.jackson.databind.json.JsonMapper;
 @LedgerServiceTest
 class CaseTest {
 
-    private static RecordCaseCommand observe(String issue, String observation) {
-        return new RecordCaseCommand(Scenario.uuid(), issue, observation, Scenario.REASON, null, null, null);
+    private static RecordCaseCommand observeSeen(String issue) {
+        return new RecordCaseCommand(Scenario.uuid(), issue, "seen", Scenario.REASON, null, null, null);
     }
 
     private RecordCaseResult record(Scenario s, String actor, RecordCaseCommand command) {
@@ -82,7 +83,7 @@ class CaseTest {
     @DisplayName("SVC-CAS-02: one CREATE history row of the case without before_data")
     void cas02_history(Scenario s) {
         SaveResult i = s.newIssue("i");
-        RecordCaseResult result = record(s, Scenario.AUTHOR, observe(i.id(), "seen"));
+        RecordCaseResult result = record(s, Scenario.AUTHOR, observeSeen(i.id()));
         List<HistoryEntry> rows = s.history(HistoryEntity.ISSUE_CASE, result.id());
         assertThat(rows).hasSize(1);
         assertThat(rows.getFirst().op()).isEqualTo(HistoryOp.CREATE);
@@ -95,8 +96,8 @@ class CaseTest {
     @DisplayName("SVC-CAS-04/05: missing grant and unknown issue")
     void cas04_05_authAndNotFound(Scenario s) {
         SaveResult i = s.newIssue("i");
-        Expect.fails(() -> record(s, Scenario.NOGRANT, observe(i.id(), "seen")), TrustCode.SESSION_NOT_GRANTED);
-        Expect.fails(() -> record(s, Scenario.AUTHOR, observe(s.issueId(9), "seen")), LookupCode.NOT_FOUND);
+        Expect.fails(() -> record(s, Scenario.NOGRANT, observeSeen(i.id())), TrustCode.SESSION_NOT_GRANTED);
+        Expect.fails(() -> record(s, Scenario.AUTHOR, observeSeen(s.issueId(9))), LookupCode.NOT_FOUND);
     }
 
     @Test
@@ -119,7 +120,7 @@ class CaseTest {
         SaveResult source = s.newIssue("source");
         SaveResult target = s.newIssue("target");
         MergeFixture.merge(s, source.id(), 1, target.id());
-        LedgerException e = Expect.failure(() -> record(s, Scenario.AUTHOR, observe(source.id(), "seen")),
+        LedgerException e = Expect.failure(() -> record(s, Scenario.AUTHOR, observeSeen(source.id())),
                 TransitionCode.MERGED_ISSUE);
         assertThat(Expect.message(e)).startsWith(source.id() + " was merged into " + target.id());
         assertThat(cases(s, source.id())).isEmpty();
@@ -140,15 +141,15 @@ class CaseTest {
                 .containsEntry("op", List.of("record_case"));
         assertThat(cases(s, live.id())).isEmpty();
 
-        RecordCaseResult added = record(s, Scenario.AUTHOR, observe(live.id(), "seen"));
+        RecordCaseResult added = record(s, Scenario.AUTHOR, observeSeen(live.id()));
         var corrected = s.bean(CorrectService.class).correct(Scenario.AUTHOR, new CorrectCommand(Scenario.uuid(),
                 added.historyId(), Scenario.REASON));
         assertThat(corrected.corrects()).isEqualTo(added.historyId());
         assertThat(s.historyRow(corrected.historyId()).entityId()).isEqualTo(added.id());
     }
 
-    record Limit(String name, String observation, String evidence, String quote, String observedAt,
-            ErrorCode expected) {
+    record Limit(String name, String observation, @Nullable String evidence, @Nullable String quote,
+            @Nullable String observedAt, @Nullable ErrorCode expected) {
         @Override
         public String toString() {
             return name;

@@ -20,8 +20,10 @@ import org.veridger.application.tests.ingest.TestNdjsonReader;
 /** A stale output of an earlier run never survives a clearing as a file the server would take. */
 class SafeFileWriterClearTest {
 
-    private static final String STALE = "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"stale\"}\n"
-            + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"a.b()\",\"outcome\":\"PASS\"}\n";
+    private static final String STALE = """
+            {"format_version":2,"kind":"header","tool":"stale"}
+            {"format_version":2,"kind":"result","test_ref":"a.b()","outcome":"PASS"}
+            """;
 
     @TempDir
     Path tmp;
@@ -46,7 +48,7 @@ class SafeFileWriterClearTest {
         });
 
         assertThat(stale).isEmptyFile();
-        assertThatThrownBy(() -> TestNdjsonReader.read(new ByteArrayInputStream(Files.readAllBytes(stale)), record -> { }))
+        assertThatThrownBy(() -> TestNdjsonReader.read(new ByteArrayInputStream(Files.readAllBytes(stale)), _ -> { }))
                 .isInstanceOf(IngestFormatException.class);
     }
 

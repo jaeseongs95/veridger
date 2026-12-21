@@ -21,7 +21,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.hook.Client;
-import org.veridger.hook.install.HookAutostart.AutostartEntry;
 import org.veridger.hook.install.HookAutostart.SchedulerKind;
 import org.veridger.hook.install.HookInstallEnvironment.CommandStyle;
 import org.veridger.hook.install.HookInstallEnvironment.PosixShell;
@@ -145,12 +144,13 @@ class HookInstallWorkflowTest {
         Path configDir = temp.resolve("config");
         Path cliBin = temp.resolve("bin");
         Path javaExe = temp.resolve("java");
+        Path oldHookJar = Path.of("/old/hook.jar");
 
         Path unit = HookAutostartFiles.writeSystemdUnit(
-                configDir, javaExe, HookInstallWorkflow.JVM_FLAGS, Path.of("/old/hook.jar"));
+                configDir, javaExe, HookInstallWorkflow.JVM_FLAGS, oldHookJar);
         Path plist = HookAutostartFiles.writeLaunchdPlist(
                 homeDir, HookAutostartFiles.AUTOSTART_LABEL, javaExe,
-                HookInstallWorkflow.JVM_FLAGS, Path.of("/old/hook.jar"));
+                HookInstallWorkflow.JVM_FLAGS, oldHookJar);
         FakeAutostart removing = new FakeAutostart(SchedulerKind.SYSTEMD_USER);
         removing.registeredNames.add(HookAutostartFiles.AUTOSTART_NAME);
 

@@ -26,7 +26,6 @@ import org.veridger.domain.error.TrustCode;
 import org.veridger.domain.error.TrustException;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
-import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 
 /**
@@ -67,7 +66,7 @@ class LedgerRefusalsTest {
                 ErrorCode.LEDGER_REFUSED, "INTERNAL_ERROR");
         assertRefusedAs(ValidationException.invalid("title", ValidationReason.REQUIRED), Context.GENERIC,
                 ErrorCode.LEDGER_REFUSED, "VALIDATION_FAILED: title REQUIRED");
-        assertRefusedAs(new ValidationException(ValidationCode.CODE_REQUIRED, List.of(), List.<ValidationIssue>of(), Map.of()),
+        assertRefusedAs(new ValidationException(ValidationCode.CODE_REQUIRED, List.of(), List.of(), Map.of()),
                 Context.GENERIC, ErrorCode.LEDGER_REFUSED, "CODE_REQUIRED");
     }
 

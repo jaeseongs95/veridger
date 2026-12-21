@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.Callable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -139,7 +140,8 @@ class BeforeDataTest {
         Snapshot.IssueRow open = Snapshot.IssueRow.of(s.issue(i.id()));
         RecordDeliverableResult deliverable = s.deliver(Scenario.AUTHOR, i.id(), Scenario.ref('a'));
         assertThat(row(s, deliverable.historyId()).beforeData()).isNull();
-        assertThat(s.before(deliverable.transitionHistoryId(), Snapshot.IssueRow.class)).isEqualTo(open);
+        assertThat(s.before(Objects.requireNonNull(deliverable.transitionHistoryId()), Snapshot.IssueRow.class))
+                .isEqualTo(open);
     }
 
     @Test
@@ -148,8 +150,9 @@ class BeforeDataTest {
         SaveResult i = s.resolvedIssue("i");
         Snapshot.IssueRow resolved = Snapshot.IssueRow.of(s.issue(i.id()));
         RecordDeliverableResult second = s.deliver(Scenario.REVIEWER, i.id(), Scenario.ref('b'));
-        assertThat(row(s, second.transitionHistoryId()).op()).isEqualTo(HistoryOp.EDIT);
-        assertThat(s.before(second.transitionHistoryId(), Snapshot.IssueRow.class)).isEqualTo(resolved);
+        long transitionId = Objects.requireNonNull(second.transitionHistoryId());
+        assertThat(row(s, transitionId).op()).isEqualTo(HistoryOp.EDIT);
+        assertThat(s.before(transitionId, Snapshot.IssueRow.class)).isEqualTo(resolved);
     }
 
     @Test
@@ -178,7 +181,8 @@ class BeforeDataTest {
         RecordDeliverableResult deliverable = s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
                 s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", i.id(), "code_change", Scenario.ref('a'),
                         Scenario.REASON, "repo/e2e", "Deliverable summary", null, null, null, false)));
-        assertThat(s.before(deliverable.transitionHistoryId(), Snapshot.IssueRow.class)).isEqualTo(open);
+        assertThat(s.before(Objects.requireNonNull(deliverable.transitionHistoryId()), Snapshot.IssueRow.class))
+                .isEqualTo(open);
     }
 
     @Test
@@ -218,18 +222,18 @@ class BeforeDataTest {
     @DisplayName("SVC-BEF-08: a write that fails after the row update leaves no history, no receipt, no change")
     void bef08_rollback(Scenario s) {
         SaveResult i = s.newIssue("i");
-        long history = s.count("SELECT COUNT(*) FROM history");
-        long receipts = s.count("SELECT COUNT(*) FROM request_receipt");
-        long counter = s.count("SELECT issued_no FROM id_counter WHERE name = 'HISTORY'");
+        long history = s.historyCount();
+        long receipts = s.requestReceiptCount();
+        long counter = s.historyIssuedNo();
         String operationKey = Scenario.uuid();
         assertThatThrownBy(() -> s.ctx().tx(() -> {
             s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(operationKey, "issue", i.id(), 1L,
                     Fields.of("title", "rolled back"), Scenario.REASON));
             throw new IllegalStateException("after the row update");
         })).isInstanceOf(IllegalStateException.class);
-        assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt")).isEqualTo(receipts);
-        assertThat(s.count("SELECT issued_no FROM id_counter WHERE name = 'HISTORY'")).isEqualTo(counter);
+        assertThat(s.historyCount()).isEqualTo(history);
+        assertThat(s.requestReceiptCount()).isEqualTo(receipts);
+        assertThat(s.historyIssuedNo()).isEqualTo(counter);
         assertThat(s.issue(i.id()).title()).isEqualTo("i");
         assertThat(s.issue(i.id()).version()).isEqualTo(1);
     }
@@ -246,8 +250,9 @@ class BeforeDataTest {
         List<Outcome<SaveResult>> outcomes = Parallel.all(calls);
         Outcome<SaveResult> winner = outcomes.stream().filter(Outcome::succeeded).findFirst().orElseThrow();
         assertThat(outcomes.stream().filter(o -> !o.succeeded())).hasSize(1).allSatisfy(o -> assertThat(
-                ((LedgerException) o.failure()).code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
-        assertThat(s.before(winner.value().historyId(), Snapshot.IssueRow.class).version()).isEqualTo(1);
+                ((LedgerException) Objects.requireNonNull(o.failure())).code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
+        assertThat(s.before(Objects.requireNonNull(winner.value()).historyId(), Snapshot.IssueRow.class).version())
+                .isEqualTo(1);
         assertThat(s.history(HistoryEntity.ISSUE, i.id()).stream().filter(h -> h.op() == HistoryOp.EDIT)).hasSize(1);
         assertThat(s.issue(i.id()).version()).isEqualTo(2);
     }

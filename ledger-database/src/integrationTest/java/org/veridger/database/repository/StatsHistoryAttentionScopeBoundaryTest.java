@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -21,7 +22,6 @@ import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
-import org.veridger.domain.model.Criterion;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.model.IssueRuleLink;
@@ -79,11 +79,11 @@ class StatsHistoryAttentionScopeBoundaryTest {
         return allowed;
     }
 
-    private HistoryEntry insertHistory(HistoryEntity entity, String entityId, String projectId, Instant at) {
+    private void insertIssueHistory(String entityId, @Nullable String projectId, Instant at) {
         IdAllocator ids = ctx.bean(IdAllocator.class);
-        return ctx.tx(() -> ctx.bean(HistoryRepository.class).insert(new HistoryEntry(
+        ctx.tx(() -> ctx.bean(HistoryRepository.class).insert(new HistoryEntry(
                 ids.next(Counter.HISTORY), at, Seed.ALICE, Channel.AUTHOR.login(), ActorAssurance.DECLARED,
-                entity, entityId, HistoryOp.CREATE, null, null, JsonDocument.EMPTY_OBJECT, null,
+                HistoryEntity.ISSUE, entityId, HistoryOp.CREATE, null, null, JsonDocument.EMPTY_OBJECT, null,
                 "scope boundary test", null, null, null, new OperationKey(UUID.randomUUID().toString()),
                 null, null, null, projectId)));
     }
@@ -104,11 +104,10 @@ class StatsHistoryAttentionScopeBoundaryTest {
 
         MilestoneRepository milestones = ctx.bean(MilestoneRepository.class);
         String m1Id = milestones.find(p1.id().value(), "m1").orElseThrow().id();
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             milestones.linkItem(p1.id().value(), HistoryEntity.ISSUE, i1.id().value(), m1Id);
             milestones.linkItem(p1.id().value(), HistoryEntity.SPEC, s1.id().value(), m1Id);
             milestones.linkItem(p1.id().value(), HistoryEntity.TASK, t1.id().value(), m1Id);
-            return null;
         });
 
         StatsQueryRepository stats = ctx.bean(StatsQueryRepository.class);
@@ -165,9 +164,9 @@ class StatsHistoryAttentionScopeBoundaryTest {
         Issue i2 = seed.issue(p2, 1, "hist issue 2", T0.plusSeconds(10));
         Issue i3 = seed.issue(p2, 2, "hist issue 3", T0.plusSeconds(20));
 
-        insertHistory(HistoryEntity.ISSUE, i1.id().value(), p1.id().value(), T0);
-        insertHistory(HistoryEntity.ISSUE, i2.id().value(), p2.id().value(), T0.plusSeconds(10));
-        insertHistory(HistoryEntity.ISSUE, i3.id().value(), p2.id().value(), T0.plusSeconds(20));
+        insertIssueHistory(i1.id().value(), p1.id().value(), T0);
+        insertIssueHistory(i2.id().value(), p2.id().value(), T0.plusSeconds(10));
+        insertIssueHistory(i3.id().value(), p2.id().value(), T0.plusSeconds(20));
 
         HistoryQueryRepository history = ctx.bean(HistoryQueryRepository.class);
 
@@ -211,7 +210,7 @@ class StatsHistoryAttentionScopeBoundaryTest {
         assertThat(descPage.rows().getFirst().at()).isEqualTo(T0.plusSeconds(20));
 
         // Insert one unkeyed history row (project_id = null) so hasUnkeyedProjectRows() == true and inProjectsFor() runs
-        insertHistory(HistoryEntity.ISSUE, i1.id().value(), null, T0.plusSeconds(30));
+        insertIssueHistory(i1.id().value(), null, T0.plusSeconds(30));
         assertThat(history.count(multiFilter, DateQuery.NONE, null)).isEqualTo(4L);
 
         // authorsOfEntities deduplicates the same author across multiple InLists chunks (>500 entity IDs)
@@ -337,11 +336,10 @@ class StatsHistoryAttentionScopeBoundaryTest {
         WorkRuleMutationRepository workRuleMut = ctx.bean(WorkRuleMutationRepository.class);
         LinkRepository links = ctx.bean(LinkRepository.class);
         WorkRuleId ruleId = WorkRuleId.of("CORE-R-0001");
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             workRuleMut.insertNamespace("CORE", org.veridger.domain.workrule.WorkRuleSetKind.SHARED);
             workRuleMut.insertSet("CORE", org.veridger.domain.workrule.WorkRuleSetKind.SHARED, null, "Core Rules", false);
             workRuleMut.insertRule(ruleId.value(), "CORE", 1L, org.veridger.domain.workrule.WorkRuleSetState.ACTIVE);
-            return null;
         });
         IssueRuleLink link = new IssueRuleLink(issue.id(), ruleId, Seed.ALICE);
         assertThat(ctx.tx(() -> links.add(link))).isTrue();

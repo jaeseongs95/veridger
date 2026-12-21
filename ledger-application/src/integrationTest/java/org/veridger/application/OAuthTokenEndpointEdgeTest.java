@@ -12,11 +12,13 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -74,15 +76,16 @@ class OAuthTokenEndpointEdgeTest {
         return "Basic " + Base64.getEncoder().encodeToString(pair.getBytes(StandardCharsets.UTF_8));
     }
 
-    private static TokenRequest codeRequest(String code, String verifier, String redirect, String resource,
-            String scope, ClientCredentials credentials, TokenPolicy policy) {
+    private static TokenRequest codeRequest(@Nullable String code, @Nullable String verifier, @Nullable String redirect,
+            @Nullable String resource, @Nullable String scope, @Nullable ClientCredentials credentials,
+            @Nullable TokenPolicy policy) {
         return new TokenRequest("authorization_code", code, redirect, verifier, null, resource, scope, credentials,
                 policy);
     }
 
-    private static TokenRequest refreshRequest(String refreshToken, String resource, String scope,
-            ClientCredentials credentials, TokenPolicy policy) {
-        return new TokenRequest("refresh_token", null, null, null, refreshToken, resource, scope, credentials, policy);
+    private static TokenRequest refreshRequest(@Nullable String refreshToken, @Nullable String resource,
+            @Nullable String scope, @Nullable ClientCredentials credentials) {
+        return new TokenRequest("refresh_token", null, null, null, refreshToken, resource, scope, credentials, POLICY);
     }
 
     private static ClientCredentials publicCredentials(String clientId) {
@@ -123,8 +126,8 @@ class OAuthTokenEndpointEdgeTest {
                 codeRequest("c", "too-short", REDIRECT, null, null, client, POLICY),
                 codeRequest("c", OAuthFlows.VERIFIER, null, null, null, client, POLICY),
                 codeRequest("c", OAuthFlows.VERIFIER, " ", null, null, client, POLICY),
-                refreshRequest(null, null, null, client, POLICY),
-                refreshRequest(" ", null, null, client, POLICY))
+                refreshRequest(null, null, null, client),
+                refreshRequest(" ", null, null, client))
                 .map(service::exchange))
                 .allSatisfy(result -> assertThat(result)
                         .isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_REQUEST)));
@@ -134,7 +137,7 @@ class OAuthTokenEndpointEdgeTest {
                 .isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_CLIENT));
         assertThat(service.exchange(codeRequest("unknown-code", OAuthFlows.VERIFIER, REDIRECT, null, null, client,
                 POLICY))).isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT));
-        assertThat(service.exchange(refreshRequest("unknown-refresh", null, null, client, POLICY)))
+        assertThat(service.exchange(refreshRequest("unknown-refresh", null, null, client)))
                 .isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT));
 
         assertThat(Stream.of(null, new RevokeRequest("t", null, client, null), new RevokeRequest(null, null, client,
@@ -154,30 +157,32 @@ class OAuthTokenEndpointEdgeTest {
         String basicId = basicClient.client().clientId();
         String postId = postClient.client().clientId();
         OAuthTokenService service = tokens(s);
-        String header = basic(basicId, basicClient.clientSecret());
+        String basicSecret = Objects.requireNonNull(basicClient.clientSecret());
+        String postSecret = Objects.requireNonNull(postClient.clientSecret());
+        String header = basic(basicId, basicSecret);
 
         assertThat(service.exchange(refreshRequest("unknown", null, null,
-                new ClientCredentials(header, null, null), POLICY)))
+                new ClientCredentials(header, null, null))))
                 .as("authenticated by Basic, then the unknown refresh token is the refusal")
                 .isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT));
         assertThat(service.exchange(refreshRequest("unknown", null, null,
-                new ClientCredentials(header, " " + basicId + " ", null), POLICY)))
+                new ClientCredentials(header, " " + basicId + " ", null))))
                 .as("the same id in the form beside Basic")
                 .isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT));
         assertThat(service.exchange(refreshRequest("unknown", null, null,
-                new ClientCredentials(null, postId, postClient.clientSecret()), POLICY)))
+                new ClientCredentials(null, postId, postSecret))))
                 .as("authenticated by the form secret")
                 .isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT));
 
         assertThat(service.exchange(refreshRequest("unknown", null, null,
-                new ClientCredentials(header, " ", " "), POLICY)))
+                new ClientCredentials(header, " ", " "))))
                 .as("a blank form id and secret beside Basic are not a second method")
                 .isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT));
         assertThat(service.exchange(refreshRequest("unknown", null, null,
-                new ClientCredentials(header, null, basicClient.clientSecret()), POLICY)))
+                new ClientCredentials(header, null, basicSecret))))
                 .as("two methods").isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_REQUEST));
         assertThat(service.exchange(refreshRequest("unknown", null, null,
-                new ClientCredentials(header, "oc_other", null), POLICY)))
+                new ClientCredentials(header, "oc_other", null))))
                 .as("another id in the form").isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_REQUEST));
 
         String invalidUtf8 = "Basic " + Base64.getEncoder().encodeToString(new byte[] {(byte) 0xC3, 0x28, ':', 'x'});
@@ -188,25 +193,25 @@ class OAuthTokenEndpointEdgeTest {
                 "Basic " + Base64.getEncoder().encodeToString("%zz:secret".getBytes(StandardCharsets.UTF_8)),
                 "Basic " + Base64.getEncoder().encodeToString("id:%zz".getBytes(StandardCharsets.UTF_8)),
                 basic(basicId, "wrong-secret"),
-                basic(postId, postClient.clientSecret()))
+                basic(postId, postSecret))
                 .map(value -> service.exchange(refreshRequest("unknown", null, null,
-                        new ClientCredentials(value, null, null), POLICY))))
+                        new ClientCredentials(value, null, null)))))
                 .allSatisfy(result -> assertThat(result)
                         .isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_CLIENT)));
         assertThat(service.exchange(refreshRequest("unknown", null, null,
-                new ClientCredentials(" ", postId, postClient.clientSecret()), POLICY)))
+                new ClientCredentials(" ", postId, postClient.clientSecret()))))
                 .as("a blank Basic header is no Basic authentication")
                 .isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT));
         assertThat(Stream.of(new ClientCredentials(null, null, null), new ClientCredentials(null, " ", "secret"),
                 new ClientCredentials(null, postId, " "),
                 new ClientCredentials(null, basicId, null), new ClientCredentials(null, "oc_unknown", "secret"))
-                .map(credentials -> service.exchange(refreshRequest("unknown", null, null, credentials, POLICY))))
+                .map(credentials -> service.exchange(refreshRequest("unknown", null, null, credentials))))
                 .allSatisfy(result -> assertThat(result)
                         .isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_CLIENT)));
 
         s.bean(OAuthAdminService.class).revokeClient(basicId, OAuthFlows.OWNER);
         assertThat(service.exchange(refreshRequest("unknown", null, null,
-                new ClientCredentials(header, null, null), POLICY)))
+                new ClientCredentials(header, null, null))))
                 .as("a revoked client").isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_CLIENT));
     }
 
@@ -236,15 +241,16 @@ class OAuthTokenEndpointEdgeTest {
         TokenOutcome.Issued issued = (TokenOutcome.Issued) service.exchange(codeRequest(code, OAuthFlows.VERIFIER,
                 REDIRECT, " ", null, client, POLICY));
         assertThat(issued.refreshToken()).isNotNull();
+        String refreshToken = Objects.requireNonNull(issued.refreshToken());
         String familyId = familyOf(s, issued.accessToken());
 
-        assertThat(service.exchange(refreshRequest(issued.refreshToken(), "https://other.example.test/mcp", null,
-                client, POLICY))).isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_TARGET));
-        assertThat(service.exchange(refreshRequest(issued.refreshToken(), null, "mcp:admin", client, POLICY)))
+        assertThat(service.exchange(refreshRequest(refreshToken, "https://other.example.test/mcp", null,
+                client))).isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_TARGET));
+        assertThat(service.exchange(refreshRequest(refreshToken, null, "mcp:admin", client)))
                 .isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_SCOPE));
         String otherClient = OAuthFlows.publicClient(s, REDIRECT);
-        assertThat(service.exchange(refreshRequest(issued.refreshToken(), null, null, publicCredentials(otherClient),
-                POLICY))).isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT));
+        assertThat(service.exchange(refreshRequest(refreshToken, null, null, publicCredentials(otherClient))))
+                .isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT));
 
         TestClock clock = s.bean(TestClock.class);
         String late = OAuthFlows.approvedCode(s, OAuthFlows.query(clientId, REDIRECT, null));
@@ -252,7 +258,7 @@ class OAuthTokenEndpointEdgeTest {
         assertThat(service.exchange(codeRequest(late, OAuthFlows.VERIFIER, REDIRECT, null, null, client, POLICY)))
                 .as("an expired code").isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT));
         clock.set(clock.instant().plus(POLICY.refreshTokenTtl()).plusSeconds(1));
-        assertThat(service.exchange(refreshRequest(issued.refreshToken(), null, null, client, POLICY)))
+        assertThat(service.exchange(refreshRequest(refreshToken, null, null, client)))
                 .as("the family expired").isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT));
         assertThat(family(s, familyId).revokedAt()).isNull();
     }
@@ -364,15 +370,16 @@ class OAuthTokenEndpointEdgeTest {
     void refreshTokenUsedTwiceAtOnce(Scenario s, @TempDir Path keys) throws Exception {
         OAuthFlows.installKey(s, keys);
         TokenOutcome.Issued issued = OAuthFlows.issued(s, REDIRECT, null);
+        String refreshToken = Objects.requireNonNull(issued.refreshToken());
         String clientId = tokens(s).authenticateAccessToken(issued.accessToken(), POLICY).orElseThrow().clientId();
         String familyId = familyOf(s, issued.accessToken());
         HeldTransaction<Integer> tokenRow = HeldTransaction.start(s.ctx(), () -> s.ctx().jdbc()
                 .sql("SELECT token_hash FROM oauth_refresh_token WHERE token_hash = :hash FOR UPDATE")
-                .param("hash", Sha256.ofText(issued.refreshToken()).hex()).query(String.class).list().size());
+                .param("hash", Sha256.ofText(refreshToken).hex()).query(String.class).list().size());
         int holder = tokenRow.awaitHeld();
-        Future<TokenOutcome> first = Parallel.start(() -> OAuthFlows.refresh(s, clientId, issued.refreshToken(),
+        Future<TokenOutcome> first = Parallel.start(() -> OAuthFlows.refresh(s, clientId, refreshToken,
                 null));
-        Future<TokenOutcome> second = Parallel.start(() -> OAuthFlows.refresh(s, clientId, issued.refreshToken(),
+        Future<TokenOutcome> second = Parallel.start(() -> OAuthFlows.refresh(s, clientId, refreshToken,
                 null));
         // both refreshes wait on the held row: one for the holder, the other for the holder or behind the first
         await().atMost(Duration.ofSeconds(30)).pollInterval(Duration.ofMillis(10))
@@ -394,13 +401,14 @@ class OAuthTokenEndpointEdgeTest {
     void familyRevokedDuringRefresh(Scenario s, @TempDir Path keys) throws Exception {
         OAuthFlows.installKey(s, keys);
         TokenOutcome.Issued issued = OAuthFlows.issued(s, REDIRECT, null);
+        String refreshToken = Objects.requireNonNull(issued.refreshToken());
         String clientId = tokens(s).authenticateAccessToken(issued.accessToken(), POLICY).orElseThrow().clientId();
         String familyId = familyOf(s, issued.accessToken());
         Instant now = s.bean(TestClock.class).instant();
         HeldTransaction<Boolean> revoking = HeldTransaction.start(s.ctx(), () -> s.bean(OAuthTokenRepository.class)
                 .revokeFamily(familyId, now, "test", OAuthRevocationReason.CLIENT_REVOKED));
         int holder = revoking.awaitHeld();
-        Future<TokenOutcome> refresh = Parallel.start(() -> OAuthFlows.refresh(s, clientId, issued.refreshToken(),
+        Future<TokenOutcome> refresh = Parallel.start(() -> OAuthFlows.refresh(s, clientId, refreshToken,
                 null));
         waiterForHolder(s, holder);
         revoking.release();

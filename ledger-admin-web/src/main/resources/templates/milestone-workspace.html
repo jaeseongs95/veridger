@@ -19,7 +19,7 @@
 <head th:replace="~{fragments :: head(${workspace.milestone().name()})}"><title>Ledger admin</title></head>
 <body>
 <th:block th:replace="~{fragments :: header('milestones')}"></th:block>
-<main id="main" class="record-page" th:with="milestone=${workspace.milestone()},kindName=#{${'entity.' + kind}}">
+<main id="main" class="record-page" th:with="milestone=${workspace.milestone()},kindName=${@labels.entity(kind)}">
   <nav class="breadcrumb" th:attr="aria-label=#{milestones.title}">
     <a th:href="@{/milestones(project=${project})}" th:text="#{milestones.title} + ' · ' + ${projectName}">Milestones</a>
   </nav>
@@ -27,9 +27,9 @@
     <div class="page-header-text">
       <h1 th:text="${milestone.name()}">Milestone</h1>
       <div class="form-actions">
-        <span th:class="'badge badge-' + ${milestone.status().name()}" th:text="#{${'milestones.status.' + milestone.status().name()}}">Active</span>
+        <span th:class="'badge badge-' + ${milestone.status().name()}" th:text="${@labels.milestoneStatus(milestone.status().name())}">Active</span>
         <span th:if="${readiness != null}" th:class="'badge badge-' + ${readiness.readinessState().name()}"
-              th:text="#{${'milestones.readiness.' + readiness.readinessState().name()}}">Ready</span>
+              th:text="${@labels.milestoneReadiness(readiness.readinessState().name())}">Ready</span>
         <form th:if="${milestone.status().name() == 'ACTIVE'}" method="post" th:action="@{/milestones/workspace/status}"
               data-milestone-single-form
               th:attr="data-target-status='CLOSED',data-milestone-id=${milestone.id()},data-milestone-name=${milestone.name()},
@@ -129,7 +129,7 @@
       <li th:each="r : ${beforeReleaseRules}">
         <div>
           <code th:text="${r.ruleId()}">R-1</code>
-          <span class="badge" th:text="#{${'rules.level.' + r.level().name()}}">MUST</span>
+          <span class="badge" th:text="${@labels.ruleLevel(r.level().name())}">MUST</span>
           <strong th:text="${r.title()}">Rule</strong>
           <div class="md-prose" th:utext="${markdown.render(r.body())}">Body</div>
         </div>
@@ -141,12 +141,12 @@
     <a th:each="k : ${kinds}" class="button secondary"
        th:href="@{/milestones/workspace(milestoneId=${milestone.id()},project=${project},kind=${k.token()})}"
        th:attr="aria-current=${k.token() == kind} ? 'page'"
-       th:text="#{${'entity.' + k.token()}}">Item type</a>
+       th:text="${@labels.entity(k.token())}">Item type</a>
   </nav>
 
   <section class="card" aria-labelledby="milestone-items-title">
     <div class="card-header">
-      <h2 id="milestone-items-title" th:text="#{${'entity.' + kind}}">Items</h2>
+      <h2 id="milestone-items-title" th:text="${@labels.entity(kind)}">Items</h2>
     </div>
     <p th:if="${workspace.items().isEmpty()}" class="hint" th:text="#{milestones.itemsEmpty}">No linked items.</p>
     <ul th:unless="${workspace.items().isEmpty()}" class="version-links">

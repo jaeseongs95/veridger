@@ -4,6 +4,7 @@ package org.veridger.domain.model;
 
 import java.time.Instant;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.rule.AdrStatus;
@@ -17,9 +18,10 @@ import org.veridger.domain.value.TextRule;
  * that is superseded names the record that replaced it ({@code supersededBy}); the records it replaced are read from the
  * rows that name it, so the link of both ends is stored once.
  */
-public record Adr(AdrId id, ProjectId projectId, String title, AdrStatus status, String context, String decision,
-        String alternatives, String consequences, Instant decidedAt, AdrId supersededBy, String ownerActorId,
-        String originRef, long version, Instant createdAt, Instant updatedAt, String createdBy) {
+public record Adr(AdrId id, ProjectId projectId, String title, AdrStatus status, @Nullable String context,
+        @Nullable String decision, @Nullable String alternatives, @Nullable String consequences,
+        @Nullable Instant decidedAt, @Nullable AdrId supersededBy, @Nullable String ownerActorId,
+        @Nullable String originRef, long version, Instant createdAt, Instant updatedAt, String createdBy) {
 
     public Adr {
         context = TextRule.emptyToNull(context);
@@ -38,21 +40,22 @@ public record Adr(AdrId id, ProjectId projectId, String title, AdrStatus status,
     }
 
     /** The record with its status changed; a decision (accepted or rejected) records {@code now} as the decision time. */
-    public Adr moved(AdrStatus to, AdrId by, Instant now) {
+    public Adr moved(AdrStatus to, @Nullable AdrId by, Instant now) {
         Instant decided = status == AdrStatus.PROPOSED ? now : decidedAt;
         return new Adr(id, projectId, title, to, context, decision, alternatives, consequences, decided, by,
                 ownerActorId, originRef, version, createdAt, now, createdBy);
     }
 
     /** The record with new text (the caller has checked that it is still editable). */
-    public Adr edited(String newTitle, String newContext, String newDecision, String newAlternatives,
-            String newConsequences, String newOwner, String newOriginRef, Instant now) {
+    public Adr edited(String newTitle, @Nullable String newContext, @Nullable String newDecision,
+            @Nullable String newAlternatives, @Nullable String newConsequences, @Nullable String newOwner,
+            @Nullable String newOriginRef, Instant now) {
         return new Adr(id, projectId, newTitle, status, newContext, newDecision, newAlternatives, newConsequences,
                 decidedAt, supersededBy, newOwner, newOriginRef, version, createdAt, now, createdBy);
     }
 
     /** The id of the record that superseded this one as text, or null when none did. */
-    public String supersededByText() {
+    public @Nullable String supersededByText() {
         return supersededBy == null ? null : supersededBy.value();
     }
 

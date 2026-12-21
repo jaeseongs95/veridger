@@ -9,6 +9,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.attachment.AttachmentFlow;
@@ -73,7 +74,7 @@ class AttachmentToolInputsTest {
         String uploadId = begun.files().getFirst().uploadId();
         String attachmentId = begun.attachmentId();
 
-        for (String[] ids : new String[][] {{null, null}, {uploadId, attachmentId}, {"", attachmentId},
+        for (@Nullable String[] ids : new @Nullable String[][] {{null, null}, {uploadId, attachmentId}, {"", attachmentId},
                 {uploadId, ""}, {null, ""}, {"", null}}) {
             LedgerException refused = Expect.failure(() -> flow.status(actor, ids[0], ids[1]),
                     ValidationCode.VALIDATION_FAILED);

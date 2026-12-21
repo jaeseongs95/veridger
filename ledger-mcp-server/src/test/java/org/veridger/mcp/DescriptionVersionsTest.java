@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.PropertyResourceBundle;
 import java.util.ResourceBundle;
 import org.junit.jupiter.api.DisplayName;
@@ -35,7 +36,7 @@ class DescriptionVersionsTest {
 
     private static ResourceBundle bundle(String path) throws IOException {
         try (InputStream stream = DescriptionVersionsTest.class.getResourceAsStream(path)) {
-            return new PropertyResourceBundle(stream);
+            return new PropertyResourceBundle(Objects.requireNonNull(stream));
         }
     }
 

@@ -13,6 +13,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -191,7 +192,8 @@ class AdminSessionPruneTest {
         return ids;
     }
 
-    private static String family(Scenario scenario, String name, Instant created, Instant expires, Instant revoked,
+    private static String family(Scenario scenario, String name, Instant created, Instant expires,
+            @Nullable Instant revoked,
             int tokens) {
         AdminSessionRepository repository = scenario.bean(AdminSessionRepository.class);
         String id = Scenario.uuid();

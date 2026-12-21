@@ -5,6 +5,7 @@ package org.veridger.application;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
+import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -54,7 +55,8 @@ class OAuthCodeReplayTest {
         assertThat(untouched.revokedAt()).isNull();
         assertThat(tokenService.authenticateAccessToken(issued.accessToken(), OAuthFlows.ISSUER,
                 OAuthFlows.RESOURCE_URI)).isPresent();
-        assertThat(OAuthFlows.refresh(s, owner, issued.refreshToken(), null)).isInstanceOf(TokenOutcome.Issued.class);
+        assertThat(OAuthFlows.refresh(s, owner, Objects.requireNonNull(issued.refreshToken()), null))
+                .isInstanceOf(TokenOutcome.Issued.class);
 
         assertThat(OAuthFlows.exchange(s, owner, code, REDIRECT, OAuthFlows.VERIFIER, null))
                 .as("the client's own replay with its verifier").isEqualTo(refused);

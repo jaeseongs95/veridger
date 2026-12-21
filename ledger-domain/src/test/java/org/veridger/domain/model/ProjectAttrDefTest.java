@@ -9,6 +9,7 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import java.time.Instant;
 import java.util.List;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -140,8 +141,9 @@ class ProjectAttrDefTest {
         assertThat(base.sameForm(diffMax)).isFalse();
     }
 
-    private static ProjectAttrDef def(String name, AttributeFormat type, CodeGroup group, boolean multi, boolean main, boolean required,
-            boolean system, int maxCount, String showWhen, CodeState state) {
+    private static ProjectAttrDef def(String name, AttributeFormat type, @Nullable CodeGroup group, boolean multi,
+            boolean main, boolean required, boolean system, int maxCount, @Nullable String showWhen,
+            @Nullable CodeState state) {
         return ProjectAttrDef.of(name, "이름", null, type, group, multi, main, required, system, maxCount, null, showWhen, 1, state, 1, AUTHOR,
                 NOW);
     }

@@ -6,6 +6,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import org.veridger.application.tests.ingest.IngestFormatException;
@@ -85,6 +86,13 @@ public class TestsSyncCommand implements Command {
 
     /** Reads the whole manifest as the server will, so a manifest the server would refuse is refused here first. */
     private Plan plan(Path file) {
+        int cases = countManifestCases(file, messages);
+        PreparedFile.Measure measure = PreparedFile.measure(file);
+        return new Plan(file.toString(), measure.size(), measure.sha256(), cases);
+    }
+
+    /** Reads the whole manifest as the server will, so a manifest the server would refuse is refused here first. */
+    static int countManifestCases(Path file, CliMessages messages) {
         int[] cases = {0};
         try {
             TestFileSet.readPlain(file, opened -> {
@@ -101,24 +109,20 @@ public class TestsSyncCommand implements Command {
                 });
             });
         } catch (IngestFormatException refused) {
-            throw refused(file, refused.problem(), refused.line(), refused);
+            throw refused(file, messages, refused.problem(), refused.line(), refused);
         } catch (IOException unreadable) {
-            throw refused(file, IngestProblem.UNREADABLE, 0, unreadable);
+            throw refused(file, messages, IngestProblem.UNREADABLE, 0, unreadable);
         }
         if (cases[0] == 0) {
-            throw refused(file, IngestProblem.NO_CASES, 0);
+            throw refused(file, messages, IngestProblem.NO_CASES, 0, null);
         }
-        PreparedFile.Measure measure = PreparedFile.measure(file);
-        return new Plan(file.toString(), measure.size(), measure.sha256(), cases[0]);
+        return cases[0];
     }
 
-    private FailureException refused(Path file, IngestProblem problem, long line) {
-        return refused(file, problem, line, null);
-    }
-
-    private FailureException refused(Path file, IngestProblem problem, long line, Throwable cause) {
+    private static FailureException refused(Path file, CliMessages messages, IngestProblem problem, long line,
+            @Nullable Throwable cause) {
         return new FailureException(ErrorCode.TESTS_FILE_INVALID, cause, file.toString(),
-                messages.get("tests.problem." + problem.name()), Long.toString(line));
+                messages.get(TestsConvertCommand.problemKey(problem)), Long.toString(line));
     }
 
     /** What {@code plan} prints: the file to send, the two values of the {@code upload} argument, and its cases. */

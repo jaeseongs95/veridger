@@ -16,8 +16,11 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
@@ -35,7 +38,6 @@ import org.veridger.application.ci.CiPruneService.PruneCounts;
 import org.veridger.application.write.TestIngestService;
 import org.veridger.application.write.TestManifestService;
 import org.veridger.application.write.TestSyncService;
-import org.veridger.application.write.WriteResult;
 import org.veridger.application.write.WriteResult.TestResultsResult;
 import org.veridger.application.write.WriteResult.TestResultsResult.Upload;
 import org.veridger.application.write.WriteResult.TestSyncResult;
@@ -73,7 +75,7 @@ class CiControllersBoundaryTest {
     private static final CiCaller CALLER = new CiCaller(AuthorId.of("ci-oidc:tp_1"), "cx_1", "DEMO", null, true,
             "repo:acme/app", "refs/heads/main", "abc", true);
 
-    private static <T> ObjectProvider<T> providerOf(T value) {
+    private static <T> ObjectProvider<T> providerOf(@Nullable T value) {
         ObjectProvider<T> provider = mock();
         when(provider.getIfAvailable()).thenReturn(value);
         return provider;
@@ -102,8 +104,9 @@ class CiControllersBoundaryTest {
         assertThat(fromHeader.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(fromHeader.getHeaders().getFirst(HttpHeaders.CACHE_CONTROL)).isEqualTo("no-store");
         assertThat(fromHeader.getHeaders().getFirst(HttpHeaders.PRAGMA)).isEqualTo("no-cache");
-        assertThat(fromHeader.getBody().accessToken()).isEqualTo("vdc_tok");
-        assertThat(fromHeader.getBody().tokenType()).isEqualTo("Bearer");
+        ExchangeResponse fromHeaderBody = Objects.requireNonNull(fromHeader.getBody());
+        assertThat(fromHeaderBody.accessToken()).isEqualTo("vdc_tok");
+        assertThat(fromHeaderBody.tokenType()).isEqualTo("Bearer");
 
         when(exchangeService.exchange("DEMO", "body-jwt", null)).thenReturn(result);
         assertThat(controller.exchange(null, new ExchangeRequest("DEMO", "body-jwt", null)).getStatusCode())
@@ -160,9 +163,10 @@ class CiControllersBoundaryTest {
                 new IngestRequest("   ", "ms_1", null, null, null, null, "manifest", null, null, "TEST_NDJSON", 1024L,
                         "a".repeat(64), "op-0", "  "));
         assertThat(manifestResp.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(manifestResp.getBody().uploadTicket()).isNotBlank();
-        assertThat(manifestResp.getBody().transferUrl()).isEqualTo("https://mcp.example");
-        assertThat(manifestResp.getBody().chunkBytes()).isEqualTo(AttachmentProperties.CHUNK_BYTES);
+        IngestResponse manifestBody = Objects.requireNonNull(manifestResp.getBody());
+        assertThat(manifestBody.uploadTicket()).isNotBlank();
+        assertThat(manifestBody.transferUrl()).isEqualTo("https://mcp.example");
+        assertThat(manifestBody.chunkBytes()).isEqualTo(AttachmentProperties.CHUNK_BYTES);
 
         // Ingest results with transferProps=null (open ticket, null transferUrl), plus closed/expired/no-issuer variants
         CiTestsController openNoTransfer = new CiTestsController(ciAuth, syncService, providerOf(ingestService),
@@ -170,9 +174,9 @@ class CiControllersBoundaryTest {
         TestResultsResult resStaged = new TestResultsResult(WriteStatus.COMMITTED, "DEMO", "ms_1", "run_1", "rk",
                 false, 1, 0, 0, 0, 0, 1, 1, 0, 1L, CALLER.authorId().value(), null, "STAGED", openUpload);
         when(syncService.resultsAsCi(eq(CALLER), any())).thenReturn(resStaged);
-        assertThat(openNoTransfer.ingest("Bearer vdc_ok",
+        assertThat(Objects.requireNonNull(openNoTransfer.ingest("Bearer vdc_ok",
                 new IngestRequest("DEMO", "ms_1", null, null, null, null, "results", "rk", "linux", "TEST_NDJSON", 1024L,
-                        "a".repeat(64), "op-1", "custom reason")).getBody().transferUrl()).isNull();
+                        "a".repeat(64), "op-1", "custom reason")).getBody()).transferUrl()).isNull();
 
         // Already parsed / expired / null-stagedUntil / missing ticket issuer -> ticket fields null
         for (Upload closedUpload : List.of(
@@ -182,20 +186,20 @@ class CiControllersBoundaryTest {
             when(syncService.resultsAsCi(eq(CALLER), any())).thenReturn(new TestResultsResult(WriteStatus.COMMITTED,
                     "DEMO", "ms_1", "run_1", "rk", false, 1, 0, 0, 0, 0, 1, 1, 0, 1L,
                     CALLER.authorId().value(), null, "STAGED", closedUpload));
-            assertThat(full.ingest("Bearer vdc_ok",
+            assertThat(Objects.requireNonNull(full.ingest("Bearer vdc_ok",
                     new IngestRequest(null, "ms_1", null, null, null, null, null, "rk", null, "TEST_NDJSON", 10L,
-                            "a".repeat(64), "op-closed", null)).getBody().uploadTicket()).isNull();
+                            "a".repeat(64), "op-closed", null)).getBody()).uploadTicket()).isNull();
         }
-        assertThat(noIngest.ingest("Bearer vdc_ok",
+        assertThat(Objects.requireNonNull(noIngest.ingest("Bearer vdc_ok",
                 new IngestRequest("DEMO", "ms_1", null, null, null, null, null, "rk", null, "TEST_NDJSON", 10L,
-                        "a".repeat(64), "op-no-ingest", null)).getBody().uploadTicket()).isNull();
+                        "a".repeat(64), "op-no-ingest", null)).getBody()).uploadTicket()).isNull();
 
         // results: inline items without ingestId -> syncService.resultsAsCi; with ingestId when ingestService disabled -> TEST_INGEST_OFF
         ResultsRequest inlineResults = new ResultsRequest("DEMO", "ms_1", null, "rk", "linux", "  ",
                 List.of(new ResultItem("c1", "suite::k1", "PASS", false, 1, 12L, "ok")), "op-2", "r");
         ResponseEntity<ResultsResponse> inlineRes = full.results("Bearer vdc_ok", inlineResults);
         assertThat(inlineRes.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(inlineRes.getBody().pass()).isEqualTo(1);
+        assertThat(Objects.requireNonNull(inlineRes.getBody()).pass()).isEqualTo(1);
 
         ResultsRequest stagedResults = new ResultsRequest("DEMO", "ms_1", null, "rk", "linux", "ing_1", null, "op-3", "r");
         when(ingestService.publishAsCi(eq(CALLER), any())).thenReturn(resStaged);
@@ -215,7 +219,7 @@ class CiControllersBoundaryTest {
                 List.of(new RenameItem("old::k", "k1")), "op-4", "r");
         ResponseEntity<SyncResponse> inlineSyncResp = full.sync("Bearer vdc_ok", inlineSync);
         assertThat(inlineSyncResp.getStatusCode()).isEqualTo(HttpStatus.OK);
-        SyncResponse sb = inlineSyncResp.getBody();
+        SyncResponse sb = Objects.requireNonNull(inlineSyncResp.getBody());
         assertThat(sb.projectId()).isEqualTo("DEMO");
         assertThat(sb.milestoneIds()).containsExactly("ms_1", "ms_2");
         assertThat(sb.totalCases()).isEqualTo(1);
@@ -233,22 +237,24 @@ class CiControllersBoundaryTest {
         assertThat(captured.unlinkMissing()).isFalse();
         assertThat(captured.sourceRef()).isEqualTo("refs/heads/main");
         assertThat(captured.cases()).singleElement().satisfies(ci -> {
-            assertThat(ci.kind()).isEqualTo("SEC");
-            assertThat(ci.testRef()).isEqualTo("k1");
-            assertThat(ci.title()).isEqualTo("Title k1");
-            assertThat(ci.purpose()).isEqualTo("Purpose k1");
-            assertThat(ci.preconditions()).isEqualTo("Pre k1");
-            assertThat(ci.steps()).isEqualTo("Steps k1");
-            assertThat(ci.expectedResult()).isEqualTo("Exp k1");
-            assertThat(ci.priority()).isEqualTo("P1");
-            assertThat(ci.framework()).isEqualTo("junit");
-            assertThat(ci.path()).isEqualTo("T.java");
-            assertThat(ci.tags()).containsExactly("fast", "sec");
-            assertThat(ci.disabled()).isTrue();
+            var item = Objects.requireNonNull(ci);
+            assertThat(item.kind()).isEqualTo("SEC");
+            assertThat(item.testRef()).isEqualTo("k1");
+            assertThat(item.title()).isEqualTo("Title k1");
+            assertThat(item.purpose()).isEqualTo("Purpose k1");
+            assertThat(item.preconditions()).isEqualTo("Pre k1");
+            assertThat(item.steps()).isEqualTo("Steps k1");
+            assertThat(item.expectedResult()).isEqualTo("Exp k1");
+            assertThat(item.priority()).isEqualTo("P1");
+            assertThat(item.framework()).isEqualTo("junit");
+            assertThat(item.path()).isEqualTo("T.java");
+            assertThat(item.tags()).containsExactly("fast", "sec");
+            assertThat(item.disabled()).isTrue();
         });
         assertThat(captured.renames()).singleElement().satisfies(ri -> {
-            assertThat(ri.from()).isEqualTo("old::k");
-            assertThat(ri.to()).isEqualTo("k1");
+            var item = Objects.requireNonNull(ri);
+            assertThat(item.from()).isEqualTo("old::k");
+            assertThat(item.to()).isEqualTo("k1");
         });
 
         SyncRequest stagedSync = new SyncRequest("DEMO", "ms_1", null, null, null, null, "ing_1", "refs/heads/main",
@@ -258,7 +264,7 @@ class CiControllersBoundaryTest {
         assertThatThrownBy(() -> noIngest.sync("Bearer vdc_ok", stagedSync)).isInstanceOf(ValidationException.class);
 
         // The operation key is the caller's: missing, blank or too long is refused on operation_key before any write
-        for (String key : new String[] {null, "", "  ", "k".repeat(129)}) {
+        for (String key : new @Nullable String[] {null, "", "  ", "k".repeat(129)}) {
             ValidationReason reason = key == null ? ValidationReason.REQUIRED : ValidationReason.MUST_BE_CHARS_RANGE;
             assertValidation400("operation_key", reason,
                     () -> full.results("Bearer vdc_ok", new ResultsRequest("DEMO", "ms_1", null, "rk", "linux", null,
@@ -292,7 +298,7 @@ class CiControllersBoundaryTest {
         // Null elements in results -> ValidationException (results[0] / results[1]), HTTP 400 VALIDATION_FAILED
         assertValidation400("results[0]", ValidationReason.REQUIRED,
                 () -> controller.results("Bearer vdc_ok", new ResultsRequest("DEMO", "ms_1", null, "rk", "linux", null,
-                        Arrays.asList((ResultItem) null), "op-1", "r")));
+                        Collections.singletonList(null), "op-1", "r")));
         assertValidation400("results[1]", ValidationReason.REQUIRED,
                 () -> controller.results("Bearer vdc_ok", new ResultsRequest("DEMO", "ms_1", null, "rk", "linux", null,
                         Arrays.asList(validResult, null), "op-2", "r")));
@@ -300,7 +306,7 @@ class CiControllersBoundaryTest {
         // Null elements in cases -> ValidationException (cases[0] / cases[1]), HTTP 400 VALIDATION_FAILED
         assertValidation400("cases[0]", ValidationReason.REQUIRED,
                 () -> controller.sync("Bearer vdc_ok", new SyncRequest("DEMO", "ms_1", null, null, null, null, null,
-                        null, Arrays.asList((CaseItem) null), null, "op-3", "r")));
+                        null, Collections.singletonList(null), null, "op-3", "r")));
         assertValidation400("cases[1]", ValidationReason.REQUIRED,
                 () -> controller.sync("Bearer vdc_ok", new SyncRequest("DEMO", "ms_1", null, null, null, null, null,
                         null, Arrays.asList(validCase, null), null, "op-4", "r")));
@@ -308,7 +314,7 @@ class CiControllersBoundaryTest {
         // Null elements in renames -> ValidationException (renames[0] / renames[1]), HTTP 400 VALIDATION_FAILED
         assertValidation400("renames[0]", ValidationReason.REQUIRED,
                 () -> controller.sync("Bearer vdc_ok", new SyncRequest("DEMO", "ms_1", null, null, null, null, null,
-                        null, List.of(validCase), Arrays.asList((RenameItem) null), "op-5", "r")));
+                        null, List.of(validCase), Collections.singletonList(null), "op-5", "r")));
         assertValidation400("renames[1]", ValidationReason.REQUIRED,
                 () -> controller.sync("Bearer vdc_ok", new SyncRequest("DEMO", "ms_1", null, null, null, null, null,
                         null, List.of(validCase), Arrays.asList(validRename, null), "op-6", "r")));
@@ -373,9 +379,9 @@ class CiControllersBoundaryTest {
                 "DEMO", List.of("ms_1", "ms_2", "ms_3", "ms_4"), 0, 0, 0, 0, 0, 0, 0, null, CALLER.authorId().value(),
                 null, upload));
 
-        IngestResponse answer = controller.ingest("Bearer vdc_ok", new IngestRequest("DEMO", "ms_1", "v1",
+        IngestResponse answer = Objects.requireNonNull(controller.ingest("Bearer vdc_ok", new IngestRequest("DEMO", "ms_1", "v1",
                 List.of("ms_3"), List.of("v4"), Boolean.TRUE, "manifest", null, null, "MANIFEST_NDJSON", 10L,
-                "a".repeat(64), "op-many", "r")).getBody();
+                "a".repeat(64), "op-many", "r")).getBody());
 
         org.veridger.application.write.TestSyncCommand command = staged.getValue();
         assertThat(command.milestoneId()).isEqualTo("ms_1");
@@ -383,7 +389,7 @@ class CiControllersBoundaryTest {
         assertThat(command.milestoneIds()).containsExactly("ms_3");
         assertThat(command.milestones()).containsExactly("v4");
         assertThat(command.unlinkMissing()).isTrue();
-        assertThat(command.upload().size()).isEqualTo(10L);
+        assertThat(Objects.requireNonNull(command.upload()).size()).isEqualTo(10L);
         assertThat(answer.milestoneId()).isEqualTo("ms_1");
         assertThat(answer.milestoneIds()).containsExactly("ms_1", "ms_2", "ms_3", "ms_4");
 

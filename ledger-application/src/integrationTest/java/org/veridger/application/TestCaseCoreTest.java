@@ -6,8 +6,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.IntStream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.ProjectAttributeService;
@@ -77,7 +79,7 @@ class TestCaseCoreTest {
                 MILESTONE, null, null, unlinkMissing, cases, List.of(renames), "commit abc", Scenario.REASON));
     }
 
-    private static TestResultsResult run(Scenario s, String runKey, ResultInput... results) {
+    private static TestResultsResult run(Scenario s, @Nullable String runKey, ResultInput... results) {
         return tests(s).results(Scenario.AUTHOR, new TestResultsCommand(UUID.randomUUID().toString(), s.projectId(), null,
                 MILESTONE, runKey, "linux", List.of(results), Scenario.REASON));
     }
@@ -86,8 +88,8 @@ class TestCaseCoreTest {
         return new ResultInput(null, key, "PASS", null, null, 12L, null);
     }
 
-    private static ResultInput flaky(String key) {
-        return new ResultInput(null, key, "PASS", true, null, null, null);
+    private static ResultInput flaky() {
+        return new ResultInput(null, "b::two", "PASS", true, null, null, null);
     }
 
     private static ResultInput fail(String key) {
@@ -110,10 +112,9 @@ class TestCaseCoreTest {
         assertThat(first.disabled()).isEqualTo(1);
         assertThat(first.milestoneIds()).hasSize(1);
         assertThat(first.historyId()).isNotNull();
-        assertThat(s.count("SELECT COUNT(*) FROM test_case WHERE project_id = ?", s.projectId())).isEqualTo(3);
-        assertThat(s.count("SELECT COUNT(*) FROM test_case WHERE project_id = ? AND id = ?", s.projectId(),
-                s.code() + "-TC-UNIT-0001")).isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM test_case_milestone WHERE project_id = ?", s.projectId()))
+        assertThat(s.testCaseCountInProject()).isEqualTo(3);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_case WHERE project_id = ? AND id = ?").param(s.projectId()).param(s.code() + "-TC-UNIT-0001").query(Long.class).single()).isEqualTo(1);
+        assertThat(s.testCaseMilestoneCountInProject())
                 .isEqualTo(3);
 
         // the same cases in another order create no new cases or links
@@ -125,8 +126,8 @@ class TestCaseCoreTest {
         assertThat(again.unlinked()).isZero();
         // c::three was disabled by the first sync already: this sync disables no link
         assertThat(again.disabled()).isZero();
-        assertThat(s.count("SELECT COUNT(*) FROM test_case WHERE project_id = ?", s.projectId())).isEqualTo(3);
-        assertThat(s.count("SELECT COUNT(*) FROM test_case_milestone WHERE project_id = ?", s.projectId()))
+        assertThat(s.testCaseCountInProject()).isEqualTo(3);
+        assertThat(s.testCaseMilestoneCountInProject())
                 .isEqualTo(3);
     }
 
@@ -163,7 +164,7 @@ class TestCaseCoreTest {
         assertThat(r.unlinked()).isEqualTo(2);
         assertThat(r.renamed()).isEqualTo(1);
         assertThat(r.disabled()).isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM test_case_alias WHERE project_id = ?", s.projectId())).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_case_alias WHERE project_id = ?").param(s.projectId()).query(Long.class).single()).isEqualTo(1);
 
         var twice = Expect.failure(() -> sync(s, List.of(tc("x::1"), tc("x::1"))), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(twice).reason()).isEqualTo(ValidationReason.TEST_KEY_TWICE);
@@ -185,15 +186,15 @@ class TestCaseCoreTest {
         cut.set(0, off("suite::case1"));
         var blocked = Expect.failure(() -> sync(s, true, cut), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(blocked).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
-        assertThat(s.count("SELECT COUNT(*) FROM test_case_milestone WHERE project_id = ?", s.projectId()))
+        assertThat(s.testCaseMilestoneCountInProject())
                 .isEqualTo(20);
 
         // Passing all 20 cases lets 2 met cases be unlinked with unlinkMissing=true
-        run(s, null, keys(20).stream().map(c -> pass(c.testRef())).toArray(ResultInput[]::new));
+        run(s, null, keys(20).stream().map(c -> pass(Objects.requireNonNull(c.testRef()))).toArray(ResultInput[]::new));
         TestSyncResult small = sync(s, true, keys(18));
         assertThat(small.unlinked()).isEqualTo(2);
         assertThat(small.linked()).isZero();
-        assertThat(s.count("SELECT COUNT(*) FROM test_case_milestone WHERE project_id = ?", s.projectId()))
+        assertThat(s.testCaseMilestoneCountInProject())
                 .isEqualTo(18);
 
         // Syncing all 20 cases again re-links the 2 existing cases (newCases=0) with a fresh linked_seq (NOT_RUN)
@@ -201,8 +202,8 @@ class TestCaseCoreTest {
         assertThat(back.linked()).isEqualTo(2);
         assertThat(back.newCases()).isZero();
         assertThat(back.totalCases()).isEqualTo(20);
-        assertThat(s.count("SELECT COUNT(*) FROM test_ms_summary WHERE project_id = ? AND pass_count = 18 "
-                + "AND not_run_count = 2", s.projectId())).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_ms_summary WHERE project_id = ? AND pass_count = 18 "
+                + "AND not_run_count = 2").param(s.projectId()).query(Long.class).single()).isEqualTo(1);
     }
 
     @Test
@@ -220,8 +221,8 @@ class TestCaseCoreTest {
         assertThat(r.members()).isEqualTo(3);
         assertThat(r.met()).isEqualTo(1);
         assertThat(r.unmet()).isEqualTo(2);
-        assertThat(s.count("SELECT COUNT(*) FROM test_ms_summary WHERE project_id = ? AND pass_count = 1 AND fail_count = 1 "
-                + "AND not_run_count = 1", s.projectId())).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_ms_summary WHERE project_id = ? AND pass_count = 1 AND fail_count = 1 "
+                + "AND not_run_count = 1").param(s.projectId()).query(Long.class).single()).isEqualTo(1);
 
         // the later run wins for the cases it holds
         TestResultsResult later = run(s, null, pass("b::two"), pass("c::three"));
@@ -230,8 +231,8 @@ class TestCaseCoreTest {
 
         // linking a 4th case preserves passes on existing cases while the newly linked case starts not run
         sync(s, List.of(tc("a::one"), tc("b::two"), tc("c::three"), tc("d::four")));
-        assertThat(s.count("SELECT COUNT(*) FROM test_ms_summary WHERE project_id = ? AND member_count = 4 "
-                + "AND pass_count = 3 AND not_run_count = 1", s.projectId())).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_ms_summary WHERE project_id = ? AND member_count = 4 "
+                + "AND pass_count = 3 AND not_run_count = 1").param(s.projectId()).query(Long.class).single()).isEqualTo(1);
         TestResultsResult after = run(s, null, pass("d::four"));
         assertThat(after.members()).isEqualTo(4);
         assertThat(after.met()).isEqualTo(4);
@@ -258,11 +259,11 @@ class TestCaseCoreTest {
         var flakyFail = Expect.failure(() -> run(s, null, new ResultInput(null, "a::one", "FAIL", true, null, null, null)),
                 ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(flakyFail).reason()).isEqualTo(ValidationReason.EXISTS_ONLY_FOR);
-        assertThat(s.count("SELECT COUNT(*) FROM test_run WHERE project_id = ?", s.projectId())).isEqualTo(1);
+        assertThat(s.testRunCountInProject()).isEqualTo(1);
 
-        assertThat(run(s, null, flaky("b::two")).met()).isEqualTo(2);
-        assertThat(run(s, null, flaky("b::two")).met()).isEqualTo(2);
-        TestResultsResult third = run(s, null, flaky("b::two"));
+        assertThat(run(s, null, flaky()).met()).isEqualTo(2);
+        assertThat(run(s, null, flaky()).met()).isEqualTo(2);
+        TestResultsResult third = run(s, null, flaky());
         assertThat(third.met()).isEqualTo(1);
         assertThat(third.unmet()).isEqualTo(1);
         // a clean pass ends it
@@ -283,7 +284,7 @@ class TestCaseCoreTest {
                 UUID.randomUUID().toString(), s.projectId(), null, MILESTONE, null, null, null, null,
                 UUID.randomUUID().toString(), Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(ingest).reason()).isEqualTo(ValidationReason.TEST_INGEST_OFF);
-        assertThat(s.count("SELECT COUNT(*) FROM test_run WHERE project_id = ?", s.projectId())).isZero();
+        assertThat(s.testRunCountInProject()).isZero();
     }
 
     @Test

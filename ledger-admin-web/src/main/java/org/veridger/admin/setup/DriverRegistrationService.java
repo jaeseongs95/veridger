@@ -102,7 +102,8 @@ public class DriverRegistrationService {
             file.register(registration, () -> { });
             return registration;
         }
-        file.register(registration, () -> writer.recordRegistered(actor, registration.className(), detail));
+        String registeredClass = Objects.requireNonNull(registration.className(), "className");
+        file.register(registration, () -> writer.recordRegistered(actor, registeredClass, detail));
         return registration;
     }
 

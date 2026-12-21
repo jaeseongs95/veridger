@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
@@ -140,7 +141,7 @@ class SearchQueryRepositoryJdbcTest {
         // Page 2 (size 3): remaining 2 timestamped (P1-S-1, P1-T-1) + first criterion (P1-C-2)
         Hit last1 = p1.rows().getLast();
         KeysetPage<Hit> p2 = search.page(allKinds, new MaxRows(3),
-                new Position(last1.createdAt(), last1.kind(), last1.id()));
+                new Position(Objects.requireNonNull(last1.createdAt(), "last1.createdAt"), last1.kind(), last1.id()));
         assertThat(p2.truncated()).isTrue();
         assertThat(p2.rows()).extracting(Hit::id).containsExactly("P1-S-1", "P1-T-1", "P1-C-2");
         assertThat(p2.rows().getLast().createdAt()).isNull();

@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.read.AttentionService;
 import org.veridger.application.read.CatalogService;
 import org.veridger.application.read.DetailService;
@@ -37,60 +38,74 @@ public final class ReadOutputs {
     /** One page of a list. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Items<T>(@JsonProperty("items") List<T> items, @JsonProperty("truncated") boolean truncated,
-            @JsonProperty("next_cursor") String nextCursor) {
+            @JsonProperty("next_cursor") @Nullable String nextCursor) {
 
-        public Items {
-            items = items == null ? List.of() : List.copyOf(items);
+        public Items(@Nullable List<T> items, boolean truncated, @Nullable String nextCursor) {
+            this.items = items == null ? List.of() : List.copyOf(items);
+            this.truncated = truncated;
+            this.nextCursor = nextCursor;
         }
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record GotItem(@JsonProperty("entity") String entity, @JsonProperty("id") String id,
             @JsonProperty("state") String state, @JsonProperty("version") long version,
-            @JsonProperty("project_id") String projectId, @JsonProperty("merged_into") String mergedInto) {
+            @JsonProperty("project_id") String projectId, @JsonProperty("merged_into") @Nullable String mergedInto) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Got(@JsonProperty("items") List<GotItem> items,
             @JsonProperty("not_found") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> notFound,
-            @JsonProperty("issue_details") List<Issue> issueDetails,
-            @JsonProperty("spec_details") List<Spec> specDetails,
-            @JsonProperty("task_details") List<Task> taskDetails,
-            @JsonProperty("criterion_details") List<Criterion> criterionDetails,
-            @JsonProperty("adr_details") @JsonInclude(JsonInclude.Include.NON_EMPTY) List<AdrOutputs.Adr> adrDetails) {
+            @JsonProperty("issue_details") @Nullable List<Issue> issueDetails,
+            @JsonProperty("spec_details") @Nullable List<Spec> specDetails,
+            @JsonProperty("task_details") @Nullable List<Task> taskDetails,
+            @JsonProperty("criterion_details") @Nullable List<Criterion> criterionDetails,
+            @JsonProperty("adr_details") @JsonInclude(JsonInclude.Include.NON_EMPTY)
+            @Nullable List<AdrOutputs.Adr> adrDetails) {
 
-        public Got {
-            items = items == null ? List.of() : List.copyOf(items);
-            notFound = notFound == null ? List.of() : List.copyOf(notFound);
+        public Got(@Nullable List<GotItem> items, @Nullable List<String> notFound,
+                @Nullable List<Issue> issueDetails, @Nullable List<Spec> specDetails,
+                @Nullable List<Task> taskDetails, @Nullable List<Criterion> criterionDetails,
+                @Nullable List<AdrOutputs.Adr> adrDetails) {
+            this.items = items == null ? List.of() : List.copyOf(items);
+            this.notFound = notFound == null ? List.of() : List.copyOf(notFound);
+            this.issueDetails = issueDetails;
+            this.specDetails = specDetails;
+            this.taskDetails = taskDetails;
+            this.criterionDetails = criterionDetails;
+            this.adrDetails = adrDetails;
         }
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record LastChange(@JsonProperty("at") Instant at, @JsonProperty("author") String author,
-            @JsonProperty("login") String login, @JsonProperty("assurance") String assurance,
+            @JsonProperty("login") @Nullable String login, @JsonProperty("assurance") String assurance,
             @JsonProperty("op") String op, @JsonProperty("reason") String reason) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Deliverable(@JsonProperty("id") long id, @JsonProperty("kind") String kind,
-            @JsonProperty("deliverable_ref") String deliverableRef, @JsonProperty("location") String location,
-            @JsonProperty("summary") String summary, @JsonProperty("check_ref") String checkRef,
-            @JsonProperty("check_result") String checkResult, @JsonProperty("checked_at") Instant checkedAt,
-            @JsonProperty("attachment_id") String attachmentId, @JsonProperty("by") String by,
+            @JsonProperty("deliverable_ref") String deliverableRef,
+            @JsonProperty("location") @Nullable String location,
+            @JsonProperty("summary") @Nullable String summary, @JsonProperty("check_ref") @Nullable String checkRef,
+            @JsonProperty("check_result") @Nullable String checkResult,
+            @JsonProperty("checked_at") @Nullable Instant checkedAt,
+            @JsonProperty("attachment_id") @Nullable String attachmentId, @JsonProperty("by") String by,
             @JsonProperty("at") Instant at) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record TaskRef(@JsonProperty("task") String task, @JsonProperty("state") String state,
-            @JsonProperty("owner") String owner) {
+            @JsonProperty("owner") @Nullable String owner) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Case(@JsonProperty("source") String source, @JsonProperty("issue") String issue,
-            @JsonProperty("case_id") Long caseId, @JsonProperty("observation") String observation,
-            @JsonProperty("evidence") String evidence, @JsonProperty("source_quote") String sourceQuote,
-            @JsonProperty("observed_at") Instant observedAt, @JsonProperty("by") String by,
-            @JsonProperty("at") Instant at, @JsonProperty("attachment_id") String attachmentId) {
+            @JsonProperty("case_id") @Nullable Long caseId, @JsonProperty("observation") String observation,
+            @JsonProperty("evidence") @Nullable String evidence,
+            @JsonProperty("source_quote") @Nullable String sourceQuote,
+            @JsonProperty("observed_at") @Nullable Instant observedAt, @JsonProperty("by") @Nullable String by,
+            @JsonProperty("at") Instant at, @JsonProperty("attachment_id") @Nullable String attachmentId) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -108,59 +123,63 @@ public final class ReadOutputs {
     public record Issue(@JsonProperty("id") String id, @JsonProperty("project_id") String projectId,
             @JsonProperty("title") String title, @JsonProperty("category") String category,
             @JsonProperty("severity") String severity, @JsonProperty("status") String status,
-            @JsonProperty("merged_into") String mergedInto, @JsonProperty("symptom") String symptom,
-            @JsonProperty("root_cause") String rootCause, @JsonProperty("owner_actor_id") String ownerActorId,
+            @JsonProperty("merged_into") @Nullable String mergedInto, @JsonProperty("symptom") String symptom,
+            @JsonProperty("root_cause") String rootCause,
+            @JsonProperty("owner_actor_id") @Nullable String ownerActorId,
             @JsonProperty("version") long version, @JsonProperty("updated_at") Instant updatedAt,
-            @JsonProperty("created_by") String createdBy, @JsonProperty("resolved_by") String resolvedBy,
-            @JsonProperty("resolved_at") Instant resolvedAt, @JsonProperty("last_change") LastChange lastChange,
+            @JsonProperty("created_by") String createdBy, @JsonProperty("resolved_by") @Nullable String resolvedBy,
+            @JsonProperty("resolved_at") @Nullable Instant resolvedAt,
+            @JsonProperty("last_change") @Nullable LastChange lastChange,
             @JsonProperty("deliverables") List<Deliverable> deliverables, @JsonProperty("tasks") List<TaskRef> tasks,
             @JsonProperty("specs") List<String> specs, @JsonProperty("criteria") List<String> criteria,
             @JsonProperty("cases") List<Case> cases, @JsonProperty("relations") List<Relation> relations,
             @JsonProperty("recent_changes") List<ChangeSummary> recentChanges,
             @JsonProperty("milestones") List<MilestoneRef> milestones,
-            @JsonProperty("verification") VerificationOutputs.State verification) {
+            @JsonProperty("verification") VerificationOutputs.@Nullable State verification) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Spec(@JsonProperty("id") String id, @JsonProperty("project_id") String projectId,
-            @JsonProperty("parent_id") String parentId, @JsonProperty("title") String title,
+            @JsonProperty("parent_id") @Nullable String parentId, @JsonProperty("title") String title,
             @JsonProperty("summary") String summary, @JsonProperty("acceptance_criteria") String acceptanceCriteria,
-            @JsonProperty("priority") String priority, @JsonProperty("status") String status,
-            @JsonProperty("owner_actor_id") String ownerActorId, @JsonProperty("origin_ref") String originRef,
-            @JsonProperty("origin_quote") String originQuote, @JsonProperty("version") long version,
+            @JsonProperty("priority") @Nullable String priority, @JsonProperty("status") String status,
+            @JsonProperty("owner_actor_id") @Nullable String ownerActorId,
+            @JsonProperty("origin_ref") @Nullable String originRef,
+            @JsonProperty("origin_quote") @Nullable String originQuote, @JsonProperty("version") long version,
             @JsonProperty("created_at") Instant createdAt, @JsonProperty("updated_at") Instant updatedAt,
-            @JsonProperty("created_by") String createdBy, @JsonProperty("completed_by") String completedBy,
-            @JsonProperty("last_change") LastChange lastChange,
+            @JsonProperty("created_by") String createdBy, @JsonProperty("completed_by") @Nullable String completedBy,
+            @JsonProperty("last_change") @Nullable LastChange lastChange,
             @JsonProperty("deliverables") List<Deliverable> deliverables,
             @JsonProperty("child_specs") List<String> childSpecs, @JsonProperty("tasks") List<String> tasks,
             @JsonProperty("issues") List<String> issues, @JsonProperty("criteria") List<String> criteria,
             @JsonProperty("recent_changes") List<ChangeSummary> recentChanges,
             @JsonProperty("milestones") List<MilestoneRef> milestones,
-            @JsonProperty("verification") VerificationOutputs.State verification) {
+            @JsonProperty("verification") VerificationOutputs.@Nullable State verification) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Task(@JsonProperty("id") String id, @JsonProperty("project_id") String projectId,
             @JsonProperty("title") String title, @JsonProperty("purpose") String purpose,
             @JsonProperty("success_condition") String successCondition,
-            @JsonProperty("origin_ref") String originRef, @JsonProperty("origin_quote") String originQuote,
-            @JsonProperty("state") String state, @JsonProperty("owner_actor_id") String ownerActorId,
+            @JsonProperty("origin_ref") @Nullable String originRef,
+            @JsonProperty("origin_quote") @Nullable String originQuote,
+            @JsonProperty("state") String state, @JsonProperty("owner_actor_id") @Nullable String ownerActorId,
             @JsonProperty("version") long version, @JsonProperty("created_at") Instant createdAt,
             @JsonProperty("updated_at") Instant updatedAt, @JsonProperty("created_by") String createdBy,
-            @JsonProperty("completed_by") String completedBy,
+            @JsonProperty("completed_by") @Nullable String completedBy,
             @JsonProperty("deliverables") List<Deliverable> deliverables, @JsonProperty("issues") List<String> issues,
             @JsonProperty("specs") List<String> specs, @JsonProperty("criteria") List<String> criteria,
             @JsonProperty("milestones") List<MilestoneRef> milestones,
-            @JsonProperty("verification") VerificationOutputs.State verification) {
+            @JsonProperty("verification") VerificationOutputs.@Nullable State verification) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Criterion(@JsonProperty("id") String id, @JsonProperty("project_id") String projectId,
-            @JsonProperty("milestone") String milestone, @JsonProperty("milestone_id") String milestoneId,
-            @JsonProperty("goal_label") String goalLabel,
-            @JsonProperty("code") String code, @JsonProperty("criterion_text") String criterionText,
+            @JsonProperty("milestone") @Nullable String milestone, @JsonProperty("milestone_id") String milestoneId,
+            @JsonProperty("goal_label") @Nullable String goalLabel,
+            @JsonProperty("code") @Nullable String code, @JsonProperty("criterion_text") String criterionText,
             @JsonProperty("state") String state, @JsonProperty("version") long version,
-            @JsonProperty("created_by") String createdBy, @JsonProperty("last_change") LastChange lastChange,
+            @JsonProperty("created_by") String createdBy, @JsonProperty("last_change") @Nullable LastChange lastChange,
             @JsonProperty("issues") List<String> issues, @JsonProperty("specs") List<String> specs,
             @JsonProperty("tasks") List<String> tasks,
             @JsonProperty("recent_changes") List<ChangeSummary> recentChanges,
@@ -174,8 +193,8 @@ public final class ReadOutputs {
      * and when. The criterion has no place in that milestone.
      */
     public record ArchivedVersionLink(@JsonProperty("version_name") String versionName,
-            @JsonProperty("version_id") String versionId, @JsonProperty("milestone_id") String milestoneId,
-            @JsonProperty("milestone") String milestone, @JsonProperty("source") String source,
+            @JsonProperty("version_id") @Nullable String versionId, @JsonProperty("milestone_id") String milestoneId,
+            @JsonProperty("milestone") @Nullable String milestone, @JsonProperty("source") String source,
             @JsonProperty("restored_at") Instant restoredAt) {
     }
 
@@ -186,37 +205,40 @@ public final class ReadOutputs {
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record History(@JsonProperty("id") long id, @JsonProperty("at") Instant at,
-            @JsonProperty("author_id") String authorId, @JsonProperty("vendor") String vendor,
+            @JsonProperty("author_id") String authorId, @JsonProperty("vendor") @Nullable String vendor,
             @JsonProperty("login") String login, @JsonProperty("actor_assurance") String actorAssurance,
             @JsonProperty("entity") String entity, @JsonProperty("entity_id") String entityId,
-            @JsonProperty("op") String op, @JsonProperty("from_state") String fromState,
-            @JsonProperty("to_state") String toState, @JsonRawValue @JsonProperty("changes") Object changes,
-            @JsonRawValue @JsonProperty("before_data") Object beforeData,
+            @JsonProperty("op") String op, @JsonProperty("from_state") @Nullable String fromState,
+            @JsonProperty("to_state") @Nullable String toState, @JsonRawValue @JsonProperty("changes") Object changes,
+            @JsonRawValue @JsonProperty("before_data") @Nullable Object beforeData,
             @JsonProperty("reason") String reason,
-            @JsonProperty("evidence_uri") String evidenceUri, @JsonProperty("corrects_id") Long correctsId,
-            @JsonProperty("operation_key") String operationKey, @JsonProperty("source_ref") String sourceRef,
-            @JsonProperty("attachment_id") String attachmentId) {
+            @JsonProperty("evidence_uri") @Nullable String evidenceUri,
+            @JsonProperty("corrects_id") @Nullable Long correctsId,
+            @JsonProperty("operation_key") String operationKey,
+            @JsonProperty("source_ref") @Nullable String sourceRef,
+            @JsonProperty("attachment_id") @Nullable String attachmentId) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Hit(@JsonProperty("kind") String kind, @JsonProperty("id") String id,
             @JsonProperty("project_id") String projectId, @JsonProperty("title") String title,
-            @JsonProperty("state") String state, @JsonProperty("created_at") Instant createdAt) {
+            @JsonProperty("state") String state, @JsonProperty("created_at") @Nullable Instant createdAt) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record IssueRow(@JsonProperty("id") String id, @JsonProperty("title") String title,
             @JsonProperty("category") String category, @JsonProperty("severity") String severity,
-            @JsonProperty("status") String status, @JsonProperty("merged_into") String mergedInto,
-            @JsonProperty("owner") String owner, @JsonProperty("version") long version,
+            @JsonProperty("status") String status, @JsonProperty("merged_into") @Nullable String mergedInto,
+            @JsonProperty("owner") @Nullable String owner, @JsonProperty("version") long version,
             @JsonProperty("created_at") Instant createdAt, @JsonProperty("updated_at") Instant updatedAt,
             @JsonProperty("milestones") List<String> milestones) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record SpecRow(@JsonProperty("id") String id, @JsonProperty("parent_id") String parentId,
+    public record SpecRow(@JsonProperty("id") String id, @JsonProperty("parent_id") @Nullable String parentId,
             @JsonProperty("title") String title, @JsonProperty("status") String status,
-            @JsonProperty("priority") String priority, @JsonProperty("owner_actor_id") String ownerActorId,
+            @JsonProperty("priority") @Nullable String priority,
+            @JsonProperty("owner_actor_id") @Nullable String ownerActorId,
             @JsonProperty("version") long version, @JsonProperty("created_at") Instant createdAt,
             @JsonProperty("updated_at") Instant updatedAt,
             @JsonProperty("milestones") List<String> milestones) {
@@ -224,15 +246,16 @@ public final class ReadOutputs {
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record TaskRow(@JsonProperty("id") String id, @JsonProperty("title") String title,
-            @JsonProperty("state") String state, @JsonProperty("owner_actor_id") String ownerActorId,
+            @JsonProperty("state") String state, @JsonProperty("owner_actor_id") @Nullable String ownerActorId,
             @JsonProperty("version") long version, @JsonProperty("created_at") Instant createdAt,
             @JsonProperty("updated_at") Instant updatedAt,
             @JsonProperty("milestones") List<String> milestones) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    public record CriterionRow(@JsonProperty("id") String id, @JsonProperty("milestone") String milestone,
-            @JsonProperty("milestone_id") String milestoneId, @JsonProperty("goal_label") String goalLabel, @JsonProperty("code") String code,
+    public record CriterionRow(@JsonProperty("id") String id, @JsonProperty("milestone") @Nullable String milestone,
+            @JsonProperty("milestone_id") String milestoneId, @JsonProperty("goal_label") @Nullable String goalLabel,
+            @JsonProperty("code") @Nullable String code,
             @JsonProperty("criterion_text") String criterionText, @JsonProperty("state") String state,
             @JsonProperty("version") long version) {
     }
@@ -240,9 +263,9 @@ public final class ReadOutputs {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record AttentionRow(@JsonProperty("kind") String kind, @JsonProperty("entity") String entity,
             @JsonProperty("id") String id, @JsonProperty("project_id") String projectId,
-            @JsonProperty("title") String title,
-            @JsonProperty("owner") String owner,
-            @JsonProperty("updated_at") Instant updatedAt) {
+            @JsonProperty("title") @Nullable String title,
+            @JsonProperty("owner") @Nullable String owner,
+            @JsonProperty("updated_at") @Nullable Instant updatedAt) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -252,7 +275,7 @@ public final class ReadOutputs {
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ReadinessSummary(@JsonProperty("milestone_id") String milestoneId, @JsonProperty("name") String name,
-            @JsonProperty("description") String description,
+            @JsonProperty("description") @Nullable String description,
             @JsonProperty("status") String status, @JsonProperty("open_issues") long openIssues,
             @JsonProperty("total_issues") long totalIssues, @JsonProperty("open_specs") long openSpecs,
             @JsonProperty("total_specs") long totalSpecs, @JsonProperty("open_tasks") long openTasks,
@@ -270,31 +293,35 @@ public final class ReadOutputs {
             @JsonProperty("issues") long issues, @JsonProperty("specs") long specs,
             @JsonProperty("tasks") long tasks, @JsonProperty("criteria") long criteria,
             @JsonProperty("created_per_day") List<DayCount> createdPerDay,
-            @JsonProperty("readiness") ReadinessSummary readiness,
-            @JsonProperty("projects_by_kind") Map<String, Long> projectsByKind) {
+            @JsonProperty("readiness") @Nullable ReadinessSummary readiness,
+            @JsonProperty("projects_by_kind") @Nullable Map<String, Long> projectsByKind) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ProjectRow(@JsonProperty("id") String id, @JsonProperty("code") String code,
             @JsonProperty("display_name") String displayName,
-            @JsonProperty("title") String title,
+            @JsonProperty("title") @Nullable String title,
             @JsonProperty("verification_required") boolean verificationRequired,
             @JsonProperty("attributes") @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, List<String>> attributes,
             @JsonProperty("tests_enabled") boolean testsEnabled, @JsonProperty("test_gate") boolean testGate,
             @JsonProperty("rules_rev") long rulesRev,
-            @JsonProperty("rules_sha256") String rulesSha256,
+            @JsonProperty("rules_sha256") @Nullable String rulesSha256,
             @JsonProperty("rules_enforce") String rulesEnforce,
-            @JsonProperty("milestones") List<MilestoneSummary> milestones) {
+            @JsonProperty("milestones") @Nullable List<MilestoneSummary> milestones) {
     }
 
     /** One page of projects, with the definitions of the project attributes when they were asked for. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ProjectItems(@JsonProperty("items") List<ProjectRow> items, @JsonProperty("truncated") boolean truncated,
-            @JsonProperty("next_cursor") String nextCursor,
-            @JsonProperty("attribute_defs") List<AttributeDef> attributeDefs) {
+            @JsonProperty("next_cursor") @Nullable String nextCursor,
+            @JsonProperty("attribute_defs") @Nullable List<AttributeDef> attributeDefs) {
 
-        public ProjectItems {
-            items = items == null ? List.of() : List.copyOf(items);
+        public ProjectItems(@Nullable List<ProjectRow> items, boolean truncated, @Nullable String nextCursor,
+                @Nullable List<AttributeDef> attributeDefs) {
+            this.items = items == null ? List.of() : List.copyOf(items);
+            this.truncated = truncated;
+            this.nextCursor = nextCursor;
+            this.attributeDefs = attributeDefs;
         }
     }
 
@@ -302,10 +329,10 @@ public final class ReadOutputs {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record AttributeDef(@JsonProperty("name") String name, @JsonProperty("name_ko") String nameKo,
             @JsonProperty("name_en") String nameEn, @JsonProperty("type") String type,
-            @JsonProperty("code_group") String codeGroup, @JsonProperty("multi") boolean multi,
+            @JsonProperty("code_group") @Nullable String codeGroup, @JsonProperty("multi") boolean multi,
             @JsonProperty("main") boolean main, @JsonProperty("required") boolean required,
             @JsonProperty("system") boolean system, @JsonProperty("max_count") int maxCount,
-            @JsonProperty("default") String defaultValue, @JsonProperty("show_when") String showWhen,
+            @JsonProperty("default") @Nullable String defaultValue, @JsonProperty("show_when") @Nullable String showWhen,
             @JsonProperty("state") String state) {
     }
 
@@ -319,7 +346,7 @@ public final class ReadOutputs {
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record MilestoneSummary(@JsonProperty("milestone_id") String milestoneId, @JsonProperty("name") String name,
-            @JsonProperty("sort_order") long sortOrder, @JsonProperty("description") String description,
+            @JsonProperty("sort_order") long sortOrder, @JsonProperty("description") @Nullable String description,
             @JsonProperty("status") String status, @JsonProperty("open_issues") long openIssues,
             @JsonProperty("total_issues") long totalIssues, @JsonProperty("open_specs") long openSpecs,
             @JsonProperty("total_specs") long totalSpecs, @JsonProperty("open_tasks") long openTasks,
@@ -331,8 +358,8 @@ public final class ReadOutputs {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record CodeRow(@JsonProperty("group") String group, @JsonProperty("code") String code,
             @JsonProperty("name_ko") String nameKo, @JsonProperty("name_en") String nameEn,
-            @JsonProperty("description_ko") String descriptionKo,
-            @JsonProperty("description_en") String descriptionEn, @JsonProperty("sort_order") int sortOrder,
+            @JsonProperty("description_ko") @Nullable String descriptionKo,
+            @JsonProperty("description_en") @Nullable String descriptionEn, @JsonProperty("sort_order") int sortOrder,
             @JsonProperty("state") String state, @JsonProperty("direction") String direction,
             @JsonProperty("attributes") @JsonInclude(JsonInclude.Include.NON_EMPTY) Map<String, String> attributes,
             @JsonProperty("attribute_labels") @JsonInclude(JsonInclude.Include.NON_EMPTY)
@@ -350,17 +377,17 @@ public final class ReadOutputs {
                 detailed.adrs().stream().map(AdrOutputs::adr).toList());
     }
 
-    public static Got got(GetService.Result result, DetailService.Details details) {
+    public static Got got(GetService.Result result, DetailService.@Nullable Details details) {
         return new Got(result.items().stream().map(i -> new GotItem(i.entity(), i.id(), i.state(), i.version(),
                 i.projectId(), i.mergedInto())).toList(), result.notFound(),
                 details == null ? null : details.issues().stream().map(ReadOutputs::issue).toList(),
-                details == null || details.specs() == null ? null : details.specs().stream().map(ReadOutputs::spec).toList(),
-                details == null || details.tasks() == null ? null : details.tasks().stream().map(ReadOutputs::task).toList(),
-                details == null || details.criteria() == null ? null
+                details == null ? null : details.specs().stream().map(ReadOutputs::spec).toList(),
+                details == null ? null : details.tasks().stream().map(ReadOutputs::task).toList(),
+                details == null ? null
                         : details.criteria().stream().map(ReadOutputs::criterion).toList(), null);
     }
 
-    private static LastChange lastChange(DetailService.LastChange last) {
+    private static @Nullable LastChange lastChange(DetailService.@Nullable LastChange last) {
         return last == null ? null : new LastChange(last.at(), last.author(), last.login(), last.assurance(),
                 last.op(), last.reason());
     }
@@ -379,7 +406,7 @@ public final class ReadOutputs {
     }
 
     /** The issue with its verification state ({@code ledger_issue}); {@code ledger_get} details carry none. */
-    public static Issue issue(DetailService.IssueDetail d, VerificationOutputs.State verification) {
+    public static Issue issue(DetailService.IssueDetail d, VerificationOutputs.@Nullable State verification) {
         return new Issue(d.id(), d.projectId(), d.title(), d.category(), d.severity(), d.status(), d.mergedInto(),
                 d.symptom(), d.rootCause(), d.ownerActorId(), d.version(), d.updatedAt(), d.createdBy(),
                 d.resolvedBy(), d.resolvedAt(), lastChange(d.lastChange()), deliverables(d.deliverables()),
@@ -396,7 +423,7 @@ public final class ReadOutputs {
     }
 
     /** The specification with its verification state ({@code ledger_spec}). */
-    public static Spec spec(DetailService.SpecDetail s, VerificationOutputs.State verification) {
+    public static Spec spec(DetailService.SpecDetail s, VerificationOutputs.@Nullable State verification) {
         return new Spec(s.id(), s.projectId(), s.parentId(), s.title(), s.summary(), s.acceptanceCriteria(),
                 s.priority(), s.status(), s.ownerActorId(), s.originRef(), s.originQuote(), s.version(),
                 s.createdAt(), s.updatedAt(), s.createdBy(), s.completedBy(), lastChange(s.lastChange()),
@@ -409,7 +436,7 @@ public final class ReadOutputs {
     }
 
     /** The task with its verification state ({@code ledger_task}). */
-    public static Task task(DetailService.TaskDetail t, VerificationOutputs.State verification) {
+    public static Task task(DetailService.TaskDetail t, VerificationOutputs.@Nullable State verification) {
         return new Task(t.id(), t.projectId(), t.title(), t.purpose(), t.successCondition(), t.originRef(),
                 t.originQuote(), t.state(), t.ownerActorId(), t.version(), t.createdAt(), t.updatedAt(),
                 t.createdBy(), t.completedBy(), deliverables(t.deliverables()), t.issues(), t.specs(), t.criteria(),
@@ -445,12 +472,12 @@ public final class ReadOutputs {
     }
 
     /** The view of a history row for a call that asked, or did not ask ({@code null} is not), for {@code before_data}. */
-    public static Function<HistoryService.HistoryView, History> historyView(Boolean includeBefore) {
+    public static Function<HistoryService.HistoryView, History> historyView(@Nullable Boolean includeBefore) {
         boolean withBefore = Boolean.TRUE.equals(includeBefore);
         return row -> history(row, withBefore);
     }
 
-    private static String beforeData(HistoryService.HistoryView h, boolean includeBefore) {
+    private static @Nullable String beforeData(HistoryService.HistoryView h, boolean includeBefore) {
         if (!includeBefore) {
             return null;
         }
@@ -492,13 +519,14 @@ public final class ReadOutputs {
                 readiness(s.readiness()), s.projectsByKind());
     }
 
-    private static ReadinessSummary readiness(StatsService.ReadinessSummary r) {
+    private static @Nullable ReadinessSummary readiness(StatsService.@Nullable ReadinessSummary r) {
         return r == null ? null : new ReadinessSummary(r.milestoneId(), r.name(), r.description(), r.status(),
                 r.openIssues(), r.totalIssues(), r.openSpecs(), r.totalSpecs(), r.openTasks(), r.totalTasks(),
                 r.criteriaTotal(), r.criteriaMet(), r.criteriaNotMet(), r.criteriaAwaitingVerification());
     }
 
-    public static ProjectRow projectRow(CatalogService.ProjectView p, List<CatalogService.MilestoneView> milestones) {
+    public static ProjectRow projectRow(CatalogService.ProjectView p,
+            @Nullable List<CatalogService.MilestoneView> milestones) {
         String distinctTitle = Objects.equals(p.title(), p.displayName()) ? null : p.title();
         return new ProjectRow(p.id(), p.code(), p.displayName(), distinctTitle, p.verificationRequired(),
                 p.attributes(), p.testsEnabled(), p.testGate(), p.rulesRev(), p.rulesSha256(), p.rulesEnforce(),
@@ -530,7 +558,7 @@ public final class ReadOutputs {
     }
 
     public static ProjectItems projects(Page<CatalogService.ProjectListing> page,
-            List<org.veridger.domain.model.ProjectAttrDef> definitions) {
+            @Nullable List<org.veridger.domain.model.ProjectAttrDef> definitions) {
         return new ProjectItems(page.items().stream().map(ReadOutputs::projectRow).toList(), page.truncated(),
                 page.nextCursor(), definitions == null ? null : definitions.stream()
                         .map(d -> new AttributeDef(d.name(), d.nameKo(), d.nameEn(), d.type().name(),

@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.entry;
 
 import java.time.Instant;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -49,7 +50,7 @@ class ProjectAttributesTest {
         assertThat(bothEnabled.testCiGate()).isTrue();
     }
 
-    private static ProjectAttrDef flag(String name, String defaultValue) {
+    private static ProjectAttrDef flag(String name, @Nullable String defaultValue) {
         return ProjectAttrDef.of(name, "깃발", "Flag", AttributeFormat.FLAG, null, false, false, false, true, 1, defaultValue, null, 1,
                 CodeState.ACTIVE, 1, AUTHOR, NOW);
     }

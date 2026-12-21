@@ -2,6 +2,8 @@
 
 package org.veridger.cli.tests;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * Lexical primitives of the static Java source test scanner ({@link JavaSourceTestScanner}). JS/TS and Python sources are
  * read by the parsers of their own languages ({@link LanguageDiscovery}).
@@ -89,7 +91,7 @@ final class SourceScanLex {
      * Extracts plain prose from a Javadoc block comment body (without opening {@code /**} and closing
      * {@code *\/}), stopping at block tags such as {@code @param}/{@code @return}.
      */
-    static String cleanDocComment(String rawBody) {
+    static @Nullable String cleanDocComment(@Nullable String rawBody) {
         if (rawBody == null || rawBody.isBlank()) {
             return null;
         }

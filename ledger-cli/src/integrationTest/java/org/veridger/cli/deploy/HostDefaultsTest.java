@@ -125,7 +125,7 @@ class HostDefaultsTest {
                         "--jdbc-url=jdbc:postgresql://127.0.0.1:5432/veridger",
                         "--non-interactive"),
                 InstallOptions.DefaultsSource.packaged(),
-                new InstallPrompts(new RecordingOutput(), () -> java.io.InputStream.nullInputStream(), () -> false),
+                new InstallPrompts(new RecordingOutput(), java.io.InputStream::nullInputStream, () -> false),
                 tempDir);
 
         assertThat(plan.layout().etc()).isEqualTo(DeployLayout.windows(INSTANCE).etc());

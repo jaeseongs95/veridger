@@ -2,6 +2,7 @@
 
 package org.veridger.domain.model;
 
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Patch;
@@ -26,7 +27,7 @@ public record SpecFields(Patch<ProjectId> projectId, Patch<SpecId> parentId, Pat
                 originRef.map(TextRule.ORIGIN_REF::optional), originQuote.map(TextRule.ORIGIN_QUOTE::optional));
     }
 
-    private static SpecId specId(String raw) {
+    private static @Nullable SpecId specId(@Nullable String raw) {
         return raw == null || raw.isBlank() ? null : SpecId.of(raw);
     }
 

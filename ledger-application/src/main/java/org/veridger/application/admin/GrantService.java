@@ -15,6 +15,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.gate.ProjectPinner;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.GrantStateRepository;
@@ -57,15 +58,17 @@ import org.springframework.transaction.annotation.Transactional;
 public class GrantService {
 
     /** Who may do what: author, project, scopes (tokens), optional expiry (ISO-8601 with Z or an offset), note. */
-    public record GrantCommand(String author, String project, List<String> scopes, String expiresAt, String note) {
+    public record GrantCommand(@Nullable String author, @Nullable String project, @Nullable List<String> scopes,
+            @Nullable String expiresAt, @Nullable String note) {
     }
 
     /** What to revoke: all live grants of an author, narrowed by project and, with a project, by scope. */
-    public record RevokeCommand(String author, String project, String scope) {
+    public record RevokeCommand(@Nullable String author, @Nullable String project, @Nullable String scope) {
     }
 
     /** Desired scopes for one author on one project; scopes not listed are revoked and newly listed ones are issued. */
-    public record SyncCommand(String author, String project, List<String> scopes, String expiresAt, String note) {
+    public record SyncCommand(@Nullable String author, @Nullable String project, @Nullable List<String> scopes,
+            @Nullable String expiresAt, @Nullable String note) {
     }
 
     /** How many scopes were added and revoked during one {@link #syncProjectScopes} call. */
@@ -73,7 +76,7 @@ public class GrantService {
     }
 
     /** One page of the listed sessions and the place the page after it starts after (absent on the last page). */
-    public record SessionPage(List<ListedSession> sessions, SessionListKey next) {
+    public record SessionPage(List<ListedSession> sessions, @Nullable SessionListKey next) {
     }
 
     private final GrantStateRepository state;
@@ -108,7 +111,8 @@ public class GrantService {
     }
 
     /** What a grant call asks for, checked: the author, the project, the scopes in the order given, the expiry and the time. */
-    private record Plan(AuthorId author, ProjectId project, List<Scope> scopes, Instant expiresAt, String note, Instant now) {
+    private record Plan(AuthorId author, ProjectId project, List<Scope> scopes, @Nullable Instant expiresAt,
+            @Nullable String note, Instant now) {
     }
 
     private Plan plan(GrantCommand command) {
@@ -161,7 +165,7 @@ public class GrantService {
                         + issued.stream().map(String::valueOf).collect(Collectors.joining(",")));
     }
 
-    private long activeSession(AuthorId author, LedgerSession latest) {
+    private long activeSession(AuthorId author, @Nullable LedgerSession latest) {
         if (latest != null && latest.enabled()) {
             return latest.number();
         }
@@ -175,8 +179,8 @@ public class GrantService {
         return number;
     }
 
-    private long insertGrant(AuthorId author, ProjectId project, Scope scope, Instant now, Instant expiresAt,
-            String note, long sessionNo) {
+    private long insertGrant(AuthorId author, ProjectId project, Scope scope, Instant now, @Nullable Instant expiresAt,
+            @Nullable String note, long sessionNo) {
         long id = ids.next(Counter.SESSION_GRANT);
         try {
             grants.insert(SessionGrant.issue(id, author, project, scope, AuthorId.OWNER, now, expiresAt, note, sessionNo));
@@ -224,8 +228,9 @@ public class GrantService {
         return syncProjectScopes(author, project, desired, expiresAt, command.note(), now, actor, session);
     }
 
-    private SyncResult syncProjectScopes(AuthorId author, ProjectId project, Set<Scope> desired, Instant expiresAt,
-            String note, Instant now, OwnerIdentity actor, LedgerSession session) {
+    private SyncResult syncProjectScopes(AuthorId author, ProjectId project, Set<Scope> desired,
+            @Nullable Instant expiresAt, @Nullable String note, Instant now, OwnerIdentity actor,
+            @Nullable LedgerSession session) {
         Map<Scope, SessionGrant> current = new LinkedHashMap<>();
         for (SessionGrant liveGrant : state.findLive(author, project, now)) {
             current.put(liveGrant.scope(), liveGrant);
@@ -285,7 +290,8 @@ public class GrantService {
         return new SyncResult(issuedIds.size(), revokedCount);
     }
 
-    private static boolean outlives(SessionGrant bundle, SessionGrant individual, List<SessionGrant> toRevoke) {
+    private static boolean outlives(@Nullable SessionGrant bundle, @Nullable SessionGrant individual,
+            List<SessionGrant> toRevoke) {
         if (bundle == null || individual == null || !toRevoke.contains(bundle) || individual.expiresAt() == null) {
             return false;
         }
@@ -313,7 +319,7 @@ public class GrantService {
                 "scope=all revoked=" + revoked + " session_no=" + sessionNo + " deleted=true");
     }
 
-    private void closeIfNoGrants(AuthorId author, Instant now, LedgerSession session) {
+    private void closeIfNoGrants(AuthorId author, Instant now, @Nullable LedgerSession session) {
         if (session != null && session.enabled() && state.findLive(author, now).isEmpty()) {
             sessions.end(session, false);
         }
@@ -329,14 +335,15 @@ public class GrantService {
         ProjectId project = hasProject ? ProjectId.of(command.project()) : null;
         Scope scope = hasScope ? Tokens.parse("scope", command.scope(), Scope.values()) : null;
         Instant now = clock.instant();
-        boolean maySplit = scope != null && scope.bundledScope() != null && projects.existsById(project);
+        Scope bundled = scope == null ? null : scope.bundledScope();
+        boolean maySplit = bundled != null && projects.existsById(project);
         if (maySplit) {
             projectPinner.pin(project);
         }
         LedgerSession session = sessions.lockLatest(author);
         if (maySplit) {
             List<SessionGrant> live = state.findLive(author, project, now);
-            if (live.stream().anyMatch(grant -> grant.scope() == scope.bundledScope())) {
+            if (live.stream().anyMatch(grant -> grant.scope() == bundled)) {
                 Set<Scope> desired = new LinkedHashSet<>();
                 live.forEach(grant -> desired.addAll(grant.scope().effectiveScopes()));
                 desired.remove(scope);
@@ -376,7 +383,8 @@ public class GrantService {
      * {@code sort}, after the place {@code after} ({@code null}: from the first), narrowed by {@code filter}.
      */
     @Transactional(readOnly = true)
-    public SessionPage sessionPage(SessionListFilter filter, SessionListSort sort, SessionListKey after, int limit) {
+    public SessionPage sessionPage(SessionListFilter filter, SessionListSort sort, @Nullable SessionListKey after,
+            int limit) {
         SessionSort order = SessionListing.sort(sort);
         List<LedgerSessionRepository.ListedSession> fetched = sessions.listedPage(SessionListing.filter(filter),
                 clock.instant(), order, SessionListing.key(after), limit + 1);

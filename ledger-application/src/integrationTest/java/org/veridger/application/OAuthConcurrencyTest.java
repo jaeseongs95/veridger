@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
@@ -16,6 +17,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthConsentService;
 import org.veridger.application.oauth.OAuthConsentService.ApproveCommand;
@@ -196,10 +198,9 @@ class OAuthConcurrencyTest {
         Instant longAgo = Instant.parse("2000-06-01T00:00:00Z");
         Instant cutoff = longAgo.plus(Duration.ofDays(10));
         String tokenHash = Sha256.ofText("refresh-retention-" + familyId).hex();
-        s.ctx().tx(() -> {
+        s.bean(TransactionTemplate.class).executeWithoutResult(_ -> {
             families.insertFamily(expiredFamily(familyId, clientId, longAgo));
             families.insertRefreshToken(new OAuthRefreshToken(tokenHash, familyId, longAgo.minus(Duration.ofDays(1)), null));
-            return null;
         });
 
         try {
@@ -220,10 +221,9 @@ class OAuthConcurrencyTest {
                     .isPresent();
         } finally {
             // Remove the historical-timestamp test fixture so later tests in the shared schema see no pre-2001 rows.
-            s.ctx().tx(() -> {
+            s.bean(TransactionTemplate.class).executeWithoutResult(_ -> {
                 s.ctx().jdbc().sql("DELETE FROM oauth_refresh_token WHERE family_id = :id").param("id", familyId).update();
                 s.ctx().jdbc().sql("DELETE FROM oauth_token_family WHERE family_id = :id").param("id", familyId).update();
-                return null;
             });
         }
     }
@@ -275,15 +275,15 @@ class OAuthConcurrencyTest {
         TokenOutcome.Issued issued = (TokenOutcome.Issued) OAuthFlows.exchange(s, clientId, code, REDIRECT,
                 OAuthFlows.VERIFIER, null);
         String familyId = liveFamiliesOf(s, clientId).getFirst().familyId();
-        String tokenHash = Sha256.ofText(issued.refreshToken()).hex();
+        String tokenHash = Sha256.ofText(Objects.requireNonNull(issued.refreshToken())).hex();
         OAuthTokenRepository families = s.bean(OAuthTokenRepository.class);
         Instant futureCutoff = s.bean(TestClock.class).instant().plus(Duration.ofDays(60));
 
         // Hold the family row while a refresh starts; refresh must wait on the family without holding the refresh token.
-        HeldTransaction<OAuthTokenRepository.PruneResult> pruning = HeldTransaction.start(s.ctx(), () -> {
+        HeldTransaction<Boolean> pruning = HeldTransaction.start(s.ctx(), () -> {
             s.ctx().jdbc().sql("SELECT family_id FROM oauth_token_family WHERE family_id = :id FOR UPDATE")
                     .param("id", familyId).query(String.class).list();
-            return null;
+            return Boolean.TRUE;
         });
         int holder = pruning.awaitHeld();
         Future<TokenOutcome> refresh = Parallel.start(() -> OAuthFlows.refresh(s, clientId, issued.refreshToken(), null));

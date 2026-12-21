@@ -4,7 +4,6 @@ package org.veridger.database;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.time.Instant;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -86,7 +85,7 @@ class CaseSequenceTest {
         CountDownLatch locked = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         AtomicInteger holderPid = new AtomicInteger();
-        Future<Boolean> recorder = Parallel.start(() -> tx.execute(status -> {
+        Future<Boolean> recorder = Parallel.start(() -> tx.execute(_ -> {
             boolean ok = issues.nextCaseSeq(source.id());
             holderPid.set(LockWaits.backendPid(txJdbc));
             locked.countDown();
@@ -99,7 +98,7 @@ class CaseSequenceTest {
         }));
         assertThat(locked.await(10, TimeUnit.SECONDS)).isTrue();
         Future<Issue> merger = Parallel.start(() -> ScopedValue.where(org.veridger.domain.context.ActorScope.CURRENT,
-                Seed.ALICE).call(() -> tx.execute(status -> issues.save(source.transitioned(IssueStatus.MERGED,
+                Seed.ALICE).call(() -> tx.execute(_ -> issues.save(source.transitioned(IssueStatus.MERGED,
                         target.id(), LedgerTestContext.START.plusSeconds(1))))));
         LockWaits.awaitWaitingFor(txJdbc, holderPid.get());
         release.countDown();

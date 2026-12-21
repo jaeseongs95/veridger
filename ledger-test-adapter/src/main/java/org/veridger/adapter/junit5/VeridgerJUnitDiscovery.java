@@ -12,7 +12,9 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.junit.platform.engine.DiscoverySelector;
 import org.junit.platform.engine.discovery.DiscoverySelectors;
 import org.junit.platform.engine.support.descriptor.MethodSource;
@@ -128,13 +130,15 @@ public final class VeridgerJUnitDiscovery {
      * one of {@link TestKindMap} at {@code projectRoot}, which is required.
      */
     public static List<ManifestFormat.CaseEntry> discover(LauncherDiscoveryRequest request, Path projectRoot,
-            String framework, List<String> sourceRoots) {
+            @Nullable String framework, @Nullable List<String> sourceRoots) {
         TestKindMap kinds = TestKindMap.load(projectRoot);
         Launcher launcher = LauncherFactory.create();
         TestPlan plan = launcher.discover(request);
         JUnitKeyBuilder keyBuilder = new JUnitKeyBuilder(projectRoot, sourceRoots, kinds);
-        String safeFramework = ManifestFormat.sanitizeFramework(
-                framework == null || framework.isBlank() ? VeridgerTestExecutionListener.DEFAULT_FRAMEWORK : framework);
+        String safeFramework = Objects.requireNonNullElse(
+                ManifestFormat.sanitizeFramework(
+                        framework == null || framework.isBlank() ? VeridgerTestExecutionListener.DEFAULT_FRAMEWORK : framework),
+                VeridgerTestExecutionListener.DEFAULT_FRAMEWORK);
 
         Map<String, ManifestFormat.CaseEntry> byRef = new LinkedHashMap<>();
         for (TestIdentifier root : plan.getRoots()) {
@@ -213,7 +217,7 @@ public final class VeridgerJUnitDiscovery {
         return dirs;
     }
 
-    static void addSplitTags(String raw, List<String> target) {
+    static void addSplitTags(@Nullable String raw, List<String> target) {
         if (raw == null || raw.isBlank()) {
             return;
         }

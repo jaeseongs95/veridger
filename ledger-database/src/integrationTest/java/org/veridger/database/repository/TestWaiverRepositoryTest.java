@@ -44,7 +44,7 @@ class TestWaiverRepositoryTest {
         code = created.code().value();
         milestone = milestone("1.0", 1);
         later = milestone("2.0", 2);
-        cases = cases(3);
+        cases = cases();
     }
 
     private String milestone(String name, long sortOrder) {
@@ -54,9 +54,9 @@ class TestWaiverRepositoryTest {
         return id;
     }
 
-    private List<String> cases(int count) {
+    private List<String> cases() {
         List<String> ids = new ArrayList<>();
-        for (int n = 1; n <= count; n++) {
+        for (int n = 1; n <= 3; n++) {
             String id = code + "-TC-UNIT-" + String.format(Locale.ROOT, "%04d", n);
             jdbc.sql("INSERT INTO test_case (id, project_id, kind_code, kind_seq, case_no, title, purpose, test_ref_key, state, version, "
                     + "created_by, created_at, updated_by, updated_at) VALUES (:id, :project, 'UNIT', :n, :n, 'a case', 'a purpose', "

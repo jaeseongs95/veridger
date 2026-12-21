@@ -16,6 +16,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 import org.veridger.cli.ErrorCode;
@@ -57,23 +58,27 @@ public class CiUploadClient {
      * run ({@link #operationKey(String)}): the same key sent again (a retry after a failure) is answered by the server with
      * what it answered the first time.
      */
-    public record Request(Path file, String format, String projectId, String milestone, String milestoneId,
-            String runKey, String environment, boolean sync, boolean oidc, Path oidcTokenFile, String urlOption,
-            String operationKey) {
+    public record Request(Path file, String format, String projectId, @Nullable String milestone,
+            @Nullable String milestoneId, @Nullable String runKey, @Nullable String environment, boolean sync,
+            boolean oidc, @Nullable Path oidcTokenFile, @Nullable String urlOption, String operationKey) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    private record ExchangeAnswer(@JsonProperty("access_token") String accessToken) {
+    private record ExchangeAnswer(@JsonProperty("access_token") @Nullable String accessToken) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     private record IngestAnswer(
-            @JsonProperty("ingest_id") String ingestId,
+            @JsonProperty("ingest_id") @Nullable String ingestId,
             @JsonProperty("state") String state,
             @JsonProperty("size") long size,
             @JsonProperty("sha256") String sha256,
-            @JsonProperty("upload_ticket") String uploadTicket,
+            @JsonProperty("upload_ticket") @Nullable String uploadTicket,
             @JsonProperty("transfer_url") String transferUrl) {
+    }
+
+    private record Staged(String ingestId, String state, long size, String sha256,
+            @Nullable String uploadTicket, String transferUrl) {
     }
 
     private final TransferEndpoint endpoint;
@@ -108,7 +113,7 @@ public class CiUploadClient {
      * Validates the transport URL policy ({@code https://}, or plain {@code http://} for loopback hosts only, without
      * userinfo, query, or fragment) so invalid addresses are refused before reading local files or credentials.
      */
-    public URI validateUrl(String urlOption) {
+    public URI validateUrl(@Nullable String urlOption) {
         return endpoint.resolve(urlOption);
     }
 
@@ -127,7 +132,7 @@ public class CiUploadClient {
 
         try (HttpClient client = TransferHttp.client()) {
             String bearer = resolveBearer(client, base, request);
-            IngestAnswer staged = stageFile(client, base, bearer, request, local, stageKey);
+            Staged staged = stageFile(client, base, bearer, request, local, stageKey);
             if ("STAGED".equals(staged.state()) && staged.uploadTicket() != null && !staged.uploadTicket().isBlank()) {
                 TestUploadClient.Staging staging = new TestUploadClient.Staging(
                         staged.ingestId(), staged.size(), staged.sha256(), staged.uploadTicket(), staged.transferUrl());
@@ -168,7 +173,7 @@ public class CiUploadClient {
         return answer.accessToken().strip();
     }
 
-    private IngestAnswer stageFile(HttpClient client, URI base, String bearer, Request request,
+    private Staged stageFile(HttpClient client, URI base, String bearer, Request request,
             PreparedFile.Measure local, String operationKey) {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("project_id", request.projectId());
@@ -189,10 +194,12 @@ public class CiUploadClient {
                 .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body), StandardCharsets.UTF_8))
                 .build();
         IngestAnswer staged = transfer.answer(base, transfer.send(client, httpReq, base).body(), IngestAnswer.class);
-        if (staged.ingestId() == null || staged.ingestId().isBlank()) {
+        String ingestId = staged.ingestId();
+        if (ingestId == null || ingestId.isBlank()) {
             throw TransferHttp.failed(base, "MissingIngestId");
         }
-        return staged;
+        return new Staged(ingestId, staged.state(), staged.size(), staged.sha256(),
+                staged.uploadTicket(), staged.transferUrl());
     }
 
     private String finalizeIngest(HttpClient client, URI base, String bearer, Request request, String ingestId,
@@ -218,7 +225,7 @@ public class CiUploadClient {
         return transfer.text(base, transfer.send(client, httpReq, base).body());
     }
 
-    private String readTokenFile(Path file) {
+    private @Nullable String readTokenFile(Path file) {
         Path normalized = file.toAbsolutePath().normalize();
         if (!Files.isRegularFile(normalized, LinkOption.NOFOLLOW_LINKS)) {
             throw new UsageException(ErrorCode.UNEXPECTED_FILE_TYPE, normalized.toString());
@@ -236,13 +243,13 @@ public class CiUploadClient {
         }
     }
 
-    private static void putIfPresent(Map<String, Object> map, String key, String value) {
+    private static void putIfPresent(Map<String, Object> map, String key, @Nullable String value) {
         if (value != null && !value.isBlank()) {
             map.put(key, value.strip());
         }
     }
 
-    private static String firstNonBlank(String primary, String fallback) {
+    private static @Nullable String firstNonBlank(@Nullable String primary, @Nullable String fallback) {
         if (primary != null && !primary.isBlank()) {
             return primary.strip();
         }

@@ -16,8 +16,10 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.ResourceBundle;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.attachment.AttachmentLinks;
 import org.veridger.application.attachment.AttachmentProperties;
@@ -372,7 +374,7 @@ class AttachmentServiceTest {
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         byte[] body = Uploads.body(300, 61);
         String operationKey = "op-" + Scenario.uuid();
-        long receipts = s.count("SELECT COUNT(*) FROM request_receipt");
+        long receipts = s.requestReceiptCount();
 
         Begun first = flow.begin(actor, Uploads.begin(operationKey, body));
         ctx.clock().set(TestClock.START.plusSeconds(30));
@@ -387,11 +389,11 @@ class AttachmentServiceTest {
         Expect.fails(() -> flow.begin(actor, new Begin(operationKey,
                 List.of(new BeginFile(Uploads.NAME, Uploads.MEDIA_TYPE, body.length, Uploads.sha(Uploads.body(300, 63)))), null)),
                 ConflictCode.ARTIFACT_OPERATION_CONFLICT);
-        assertThat(s.count("SELECT COUNT(*) FROM upload_staging WHERE owner = ? AND operation_key = ?", actor, operationKey))
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM upload_staging WHERE owner = ? AND operation_key = ?").param(actor).param(operationKey).query(Long.class).single())
                 .isEqualTo(1);
         assertThat(flow.begin(other, Uploads.begin(operationKey, body)).attachmentId()).as("the key belongs to its author")
                 .isNotEqualTo(first.attachmentId());
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt")).as("no second decision point").isEqualTo(receipts);
+        assertThat(s.requestReceiptCount()).as("no second decision point").isEqualTo(receipts);
     }
 
     @Test
@@ -401,7 +403,7 @@ class AttachmentServiceTest {
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         byte[] body = Uploads.body(10, 64);
 
-        for (String bad : new String[] {null, "", "   ", "x".repeat(129)}) {
+        for (@Nullable String bad : new @Nullable String[] {null, "", "   ", "x".repeat(129)}) {
             LedgerException failure = Expect.failure(() -> flow.begin(actor, Uploads.begin(bad, body)),
                     ValidationCode.VALIDATION_FAILED);
             assertThat(Expect.firstIssue(failure).path()).isEqualTo("operationKey");
@@ -421,7 +423,7 @@ class AttachmentServiceTest {
                 .isNotBlank();
         assertThat(flow.begin(actor, new Begin("op-" + Scenario.uuid(), List.of(Uploads.beginFile(body)), "evidence"))
                 .attachmentId()).isNotBlank();
-        long rows = s.count("SELECT COUNT(*) FROM upload_staging WHERE owner = ?", actor);
+        long rows = s.uploadStagingCountForOwner(actor);
         assertThat(rows).isEqualTo(2);
 
         for (String purpose : new String[] {"upload", "staged", "x"}) {
@@ -433,10 +435,10 @@ class AttachmentServiceTest {
             assertThat(Expect.message(failure)).as("a message in English").contains(purpose).contains("evidence");
             assertThat(ResourceBundle.getBundle("messages/ledger-errors", Locale.KOREAN).getString(failure.code().messageKey()))
                     .as("and one in Korean").contains("evidence").isNotEqualTo(Expect.message(failure));
-            assertThat(s.count("SELECT COUNT(*) FROM upload_staging WHERE owner = ? AND operation_key = ?", actor, operationKey))
+            assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM upload_staging WHERE owner = ? AND operation_key = ?").param(actor).param(operationKey).query(Long.class).single())
                     .as("no row for the refused purpose").isZero();
         }
-        assertThat(s.count("SELECT COUNT(*) FROM upload_staging WHERE owner = ?", actor)).isEqualTo(rows);
+        assertThat(s.uploadStagingCountForOwner(actor)).isEqualTo(rows);
     }
 
     // ------------------------------------------------------------------------------------------------ ATA-029
@@ -480,7 +482,6 @@ class AttachmentServiceTest {
     @Test
     @DisplayName("ATA-012: the check of a record that points to an attachment: an attachment of the writing author passes, one that does not exist or is another author's is ARTIFACT_NOT_FOUND, no id passes")
     void ata012_theAttachmentCheckOfARecord(Scenario s) {
-        LedgerAppContext ctx = s.ctx();
         String actor = s.actorWith("issue");
         String other = s.actorWith("issue");
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
@@ -488,28 +489,23 @@ class AttachmentServiceTest {
         String mine = Uploads.upload(flow, actor, Uploads.body(100, 91)).attachmentId();
         String theirs = Uploads.upload(flow, other, Uploads.body(100, 92)).attachmentId();
 
-        ctx.tx(() -> {
+        s.bean(TransactionTemplate.class).executeWithoutResult(_ -> {
             links.requireOwnedBy(mine, AuthorId.of(actor));
             links.requireOwnedBy(null, AuthorId.of(actor));
-            return null;
         });
-        Expect.fails(() -> ctx.tx(() -> {
-            links.requireOwnedBy(theirs, AuthorId.of(actor));
-            return null;
-        }), LookupCode.ARTIFACT_NOT_FOUND);
-        Expect.fails(() -> ctx.tx(() -> {
-            links.requireOwnedBy(Scenario.uuid(), AuthorId.of(actor));
-            return null;
-        }), LookupCode.ARTIFACT_NOT_FOUND);
-        LedgerException notUuid = Expect.failure(() -> ctx.tx(() -> {
-            links.requireOwnedBy("not-a-uuid", AuthorId.of(actor));
-            return null;
-        }), ValidationCode.VALIDATION_FAILED);
+        Expect.fails(() -> s.bean(TransactionTemplate.class).executeWithoutResult(_ ->
+            links.requireOwnedBy(theirs, AuthorId.of(actor))
+        ), LookupCode.ARTIFACT_NOT_FOUND);
+        Expect.fails(() -> s.bean(TransactionTemplate.class).executeWithoutResult(_ ->
+            links.requireOwnedBy(Scenario.uuid(), AuthorId.of(actor))
+        ), LookupCode.ARTIFACT_NOT_FOUND);
+        LedgerException notUuid = Expect.failure(() -> s.bean(TransactionTemplate.class).executeWithoutResult(_ ->
+            links.requireOwnedBy("not-a-uuid", AuthorId.of(actor))
+        ), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(notUuid).path()).isEqualTo("attachment_id");
-        assertThat(Expect.failure(() -> ctx.tx(() -> {
-            links.requireOwnedBy(theirs, AuthorId.of(actor));
-            return null;
-        }), LookupCode.ARTIFACT_NOT_FOUND).args()).as("the answer is the one of a missing attachment").containsExactly(theirs);
+        assertThat(Expect.failure(() -> s.bean(TransactionTemplate.class).executeWithoutResult(_ ->
+            links.requireOwnedBy(theirs, AuthorId.of(actor))
+        ), LookupCode.ARTIFACT_NOT_FOUND).args()).as("the answer is the one of a missing attachment").containsExactly(theirs);
     }
 
     // ------------------------------------------------------------------------------------------------ the expiry
@@ -560,9 +556,9 @@ class AttachmentServiceTest {
 
         // Finishing while file 1 is incomplete leaves zero rows in attachment/attachment_file/attachment_storage
         Expect.fails(() -> flow.finish(actor, begun.attachmentId()), ConflictCode.ARTIFACT_INCOMPLETE);
-        assertThat(s.count("SELECT COUNT(*) FROM attachment WHERE id = ?", begun.attachmentId())).isZero();
-        assertThat(s.count("SELECT COUNT(*) FROM attachment_file WHERE attachment_id = ?", begun.attachmentId())).isZero();
-        assertThat(s.count("SELECT COUNT(*) FROM attachment_storage WHERE attachment_id = ?", begun.attachmentId())).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM attachment WHERE id = ?").param(begun.attachmentId()).query(Long.class).single()).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM attachment_file WHERE attachment_id = ?").param(begun.attachmentId()).query(Long.class).single()).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM attachment_storage WHERE attachment_id = ?").param(begun.attachmentId()).query(Long.class).single()).isZero();
 
         // Send remaining file via null-actor uploadId capability (editions 9/12), then finish
         assertThat(flow.uploadStatus(null, f1.uploadId()).received()).isZero();

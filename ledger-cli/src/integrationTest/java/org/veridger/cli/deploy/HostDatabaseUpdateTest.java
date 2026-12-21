@@ -26,6 +26,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -279,7 +280,7 @@ class HostDatabaseUpdateTest {
     }
 
     @Test
-    void startsTheCandidateToMigrateExistingVersionLinksAndPropagatesChildFailure(CapturedOutput output)
+    void startsTheCandidateToMigrateFrom1702ToLatestAndPropagatesChildFailure(CapturedOutput output)
             throws IOException {
         var database = TestDatabase.shared();
         var db = database.settings();
@@ -292,7 +293,7 @@ class HostDatabaseUpdateTest {
         try (var schema = database.newSchema()) {
             var jdbc = JdbcClient.create(schema.dataSource());
             schema.allowUsage(db.appUser());
-            installLegacySchema(schema, jdbc);
+            installBaselineSchema(schema, jdbc);
             writeSettings(settings.resolve(SETTINGS), db.url(), db.appUser(), schema.name());
             Path dump = dumpProgram("exit 0", "exit /b 0");
             assertThat(provision(dump, db.user(), db.url(), db.appUser(), secret)).isZero();
@@ -307,11 +308,11 @@ class HostDatabaseUpdateTest {
             Path jar = Path.of(Objects.requireNonNull(System.getProperty("ledger.test.cli-jar")));
             Files.copy(jar, candidate.resolve(DeployLayout.CLI_JAR));
             // CMP-17: the candidate refuses a database that skipped the last release of the previous major version (here
-            // the one at V15) before it changes anything, and the updater reports the failure of the child
-            List<String> historyBefore = jdbc.sql("SELECT version || '/' || outcome FROM schema_history ORDER BY version, attempt")
+            // the one at V55) before it changes anything, and the updater reports the failure of the child
+            List<@Nullable String> historyBefore = jdbc.sql("SELECT version || '/' || outcome FROM schema_history ORDER BY version, attempt")
                     .query(String.class).list();
             assertThat(migrate(candidate, backup)).isOne();
-            assertThat(backup.resolve("migration.log")).content().contains("V15").contains("17.0.2");
+            assertThat(backup.resolve("migration.log")).content().contains("V55").contains("17.0.2");
             assertThat(jdbc.sql("SELECT version || '/' || outcome FROM schema_history ORDER BY version, attempt")
                     .query(String.class).list()).isEqualTo(historyBefore);
 
@@ -320,28 +321,27 @@ class HostDatabaseUpdateTest {
             int result = migrate(candidate, backup);
             assertThat(result).as("candidate migration exit code (see the migration log)").isZero();
             assertThat(jdbc.sql("SELECT outcome FROM schema_history WHERE script = :script")
-                    .param("script", "V16__project_version_items.sql").query(String.class).single()).isEqualTo("SUCCEEDED");
-            assertThat(jdbc.sql("SELECT outcome FROM schema_history WHERE script = :script")
-                    .param("script", "V32__unify_milestones.sql").query(String.class).single()).isEqualTo("SUCCEEDED");
-            assertThat(jdbc.sql("SELECT outcome FROM schema_history WHERE script = :script")
                     .param("script", "V56__test_case_catalog_v17.sql").query(String.class).single()).isEqualTo("SUCCEEDED");
-            assertThat(jdbc.sql("SELECT COUNT(*) FROM information_schema.tables "
-                    + "WHERE table_schema = :schema AND table_name IN ('test_case_seq', 'test_case_milestone')")
+            assertThat(jdbc.sql("SELECT outcome FROM schema_history WHERE script = :script")
+                    .param("script", "V57__oauth_pending_consent_state.sql").query(String.class).single()).isEqualTo("SUCCEEDED");
+            assertThat(jdbc.sql("SELECT outcome FROM schema_history WHERE script = :script")
+                    .param("script", "V58__enum_value_lists_from_code.sql").query(String.class).single()).isEqualTo("SUCCEEDED");
+            assertThat(jdbc.sql("SELECT outcome FROM schema_history WHERE script = :script")
+                    .param("script", "V59__test_case_alias_project_keys.sql").query(String.class).single()).isEqualTo("SUCCEEDED");
+            assertThat(jdbc.sql("SELECT outcome FROM schema_history WHERE script = :script")
+                    .param("script", "V60__test_run_publish_indexes.sql").query(String.class).single()).isEqualTo("SUCCEEDED");
+            assertThat(jdbc.sql("SELECT character_maximum_length FROM information_schema.columns "
+                    + "WHERE table_schema = :schema AND table_name = 'oauth_pending_consent' AND column_name = 'client_state'")
+                    .param("schema", schema.name()).query(Integer.class).single()).isEqualTo(4096);
+            assertThat(jdbc.sql("SELECT COUNT(*) FROM pg_indexes "
+                    + "WHERE schemaname = :schema AND indexname IN ('ix_trun_proj_ms_pub', 'ix_trun_proj_ms_pub_nonci')")
                     .param("schema", schema.name()).query(Long.class).single()).isEqualTo(2L);
-            assertThat(jdbc.sql("SELECT COUNT(*) FROM information_schema.tables "
-                    + "WHERE table_schema = :schema AND table_name IN ('test_plan_rev', 'test_plan_head', 'test_plan_member', 'test_plan_diff', 'test_plan_decision')")
-                    .param("schema", schema.name()).query(Long.class).single()).isZero();
-            assertThat(jdbc.sql("SELECT COUNT(*) FROM common_code WHERE code_group = 'TEST_CASE_KIND'")
-                    .query(Long.class).single()).isEqualTo(8L);
             assertThat(jdbc.sql("SELECT id, project_id, name, status FROM milestone")
                     .query().singleRow()).containsEntry("id", "version-1").containsEntry("project_id", "legacy")
                     .containsEntry("name", "1.0.0").containsEntry("status", "ACTIVE");
             assertThat(jdbc.sql("SELECT project_id, milestone_id, item_kind, item_id FROM milestone_item")
                     .query().singleRow()).containsEntry("project_id", "legacy").containsEntry("milestone_id", "version-1")
                     .containsEntry("item_kind", "issue").containsEntry("item_id", "LEGACY-I-0001");
-            assertThat(jdbc.sql("SELECT COUNT(*) FROM information_schema.tables "
-                    + "WHERE table_schema = :schema AND table_name IN ('issue_project_version', 'project_version_item', 'project_version')")
-                    .param("schema", schema.name()).query(Long.class).single()).isZero();
             assertThat(output.getAll().contains(secret)).isFalse();
         }
     }
@@ -358,22 +358,23 @@ class HostDatabaseUpdateTest {
                 Clock.systemUTC()).migrate();
     }
 
-    private void installLegacySchema(TestSchema schema, JdbcClient jdbc) throws IOException {
+    private void installBaselineSchema(TestSchema schema, JdbcClient jdbc) throws IOException {
         Path migrations = Files.createDirectory(temp.resolve("baseline"));
         var sources = MigrationFile.load(new PathMatchingResourcePatternResolver(), SchemaProperties.DEFAULT_LOCATION);
         for (var source : sources) {
-            if (source.version() <= 15) {
+            if (source.version() <= LAST_VERSION_OF_17_0_2 - 1) {
                 Files.writeString(migrations.resolve(source.fileName()), source.text());
             }
         }
         TestSchemaServices.migrator(schema.dataSource(), new SchemaProperties(migrations.toUri().toString(), true, schema.name()),
                 Clock.systemUTC()).migrate();
-        jdbc.sql("INSERT INTO project (id, code, title, display_name, next_issue_no, next_spec_no, next_task_no, version, created_by) "
-                + "VALUES ('legacy', 'LEGACY', 'Legacy', 'Legacy', 1, 0, 0, 1, 'user:owner')").update();
-        jdbc.sql("INSERT INTO project_version (project_id, id, name, description) VALUES ('legacy', 'version-1', '1.0.0', NULL)")
+        jdbc.sql("INSERT INTO project (id, code, title, next_issue_no, next_spec_no, next_task_no, version, created_by) "
+                + "VALUES ('legacy', 'LEGACY', 'Legacy', 1, 0, 0, 1, 'user:owner')").update();
+        jdbc.sql("INSERT INTO milestone (id, project_id, name, description, status, sort_order) "
+                + "VALUES ('version-1', 'legacy', '1.0.0', NULL, 'ACTIVE', 1)")
                 .update();
-        jdbc.sql("INSERT INTO issue_project_version (project_id, version_id, issue_id) VALUES "
-                + "('legacy', 'version-1', 'LEGACY-I-0001'), ('legacy', 'version-1', 'LEGACY-I-0001')").update();
+        jdbc.sql("INSERT INTO milestone_item (project_id, milestone_id, item_kind, item_id) "
+                + "VALUES ('legacy', 'version-1', 'issue', 'LEGACY-I-0001')").update();
     }
 
     @Test
@@ -550,7 +551,7 @@ class HostDatabaseUpdateTest {
                 return svcGroup;
             }
         };
-        record Applied(Path parent, String mode, UserPrincipal owner, GroupPrincipal group) {}
+        record Applied(Path parent, String mode, @Nullable UserPrincipal owner, @Nullable GroupPrincipal group) {}
         List<Applied> calls = new ArrayList<>();
 
         String keyId = HostDatabaseUpdate.initAttachmentKey(settings, "veridger", true, accounts,

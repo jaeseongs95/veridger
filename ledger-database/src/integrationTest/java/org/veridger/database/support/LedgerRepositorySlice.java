@@ -3,6 +3,7 @@
 package org.veridger.database.support;
 
 import java.time.Clock;
+import java.util.Objects;
 import javax.sql.DataSource;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.context.annotation.Bean;
@@ -28,7 +29,8 @@ public class LedgerRepositorySlice {
 
     @Bean
     RecordingDataSource dataSource(ClonedDatabase ledgerTestDatabase) {
-        return new RecordingDataSource(new SchemaDataSource(ledgerTestDatabase.owner(), ledgerTestDatabase.schema()));
+        return new RecordingDataSource(new SchemaDataSource(ledgerTestDatabase.owner(),
+                Objects.requireNonNull(ledgerTestDatabase.schema(), "ledger test database schema")));
     }
 
     @Bean

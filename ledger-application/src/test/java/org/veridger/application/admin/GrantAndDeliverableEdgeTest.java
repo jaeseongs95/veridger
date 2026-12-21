@@ -19,6 +19,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.GrantService.RevokeCommand;
@@ -82,7 +83,7 @@ class GrantAndDeliverableEdgeTest {
                 mock(GrantPresetService.class));
         when(aliases.sessionsFor(List.of(AUTHOR.value()))).thenReturn(List.of());
 
-        for (String author : new String[] {AUTHOR.value(), null}) {
+        for (@Nullable String author : new @Nullable String[] {AUTHOR.value(), null}) {
             String typed = author == null ? "anything" : null;
             assertThatThrownBy(() -> screens.deleteSession(author, 1L, typed, GrantScreens.Narrowing.NONE, OWNER, UNREAD))
                     .as(String.valueOf(author))

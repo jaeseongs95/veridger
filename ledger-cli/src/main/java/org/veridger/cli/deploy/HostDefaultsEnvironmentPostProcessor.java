@@ -5,7 +5,6 @@ package org.veridger.cli.deploy;
 import java.nio.file.FileSystems;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import org.jspecify.annotations.NonNull;
 import org.springframework.boot.EnvironmentPostProcessor;
 import org.springframework.boot.SpringApplication;
 import org.springframework.core.Ordered;
@@ -40,7 +39,7 @@ public class HostDefaultsEnvironmentPostProcessor implements EnvironmentPostProc
     }
 
     @Override
-    public void postProcessEnvironment(@NonNull ConfigurableEnvironment environment, @NonNull SpringApplication application) {
+    public void postProcessEnvironment(ConfigurableEnvironment environment, SpringApplication application) {
         String programData = environment.getProperty("ProgramData");
         Map<String, Object> defaults = new LinkedHashMap<>(HostDefaults.settingsPlaceholders(FileSystems.getDefault(), programData));
         defaults.put(HostDefaults.INSTANCE, SeedBundle.packaged().installDefault(InstallDefaults.INSTANCE_NAME));

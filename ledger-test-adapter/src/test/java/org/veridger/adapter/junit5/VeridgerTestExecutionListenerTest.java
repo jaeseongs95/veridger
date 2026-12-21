@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
@@ -30,6 +31,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
@@ -335,7 +337,7 @@ class VeridgerTestExecutionListenerTest {
         Map<String, ResultLine> resultsByRef = parsedResults.stream()
                 .filter(ResultLine.class::isInstance)
                 .map(ResultLine.class::cast)
-                .collect(Collectors.toMap(r -> r.testRef().value(), Function.identity()));
+                .collect(Collectors.toMap(r -> Objects.requireNonNull(r.testRef()).value(), Function.identity()));
 
         assertThat(resultsByRef.get(samplePrefix + "addsItem()")).satisfies(r -> {
             assertThat(r.outcome()).isEqualTo(TestOutcome.PASS);
@@ -419,7 +421,7 @@ class VeridgerTestExecutionListenerTest {
                 listener);
         List<TestRecord> second = parseWithVeridger(out2);
         assertThat(second).hasSize(2);
-        assertThat(((ResultLine) second.get(1)).testRef().value())
+        assertThat(Objects.requireNonNull(((ResultLine) second.get(1)).testRef()).value())
                 .isEqualTo(NullMessageErrorSuite.class.getName() + ".throwsWithoutMessage()");
 
         settings.remove(VeridgerTestExecutionListener.PROP_RESULTS_OUT);
@@ -462,7 +464,8 @@ class VeridgerTestExecutionListenerTest {
                 .toList();
         assertThat(results).hasSize(1);
         assertThat(results.getFirst()).satisfies(r -> {
-            assertThat(r.testRef().value()).isEqualTo(FlakySuite.class.getName() + ".stabilizesOnSecondAttempt()");
+            assertThat(Objects.requireNonNull(r.testRef()).value())
+                    .isEqualTo(FlakySuite.class.getName() + ".stabilizesOnSecondAttempt()");
             assertThat(r.outcome()).isEqualTo(TestOutcome.PASS);
             assertThat(r.flaky()).isTrue();
             assertThat(r.attempts()).isEqualTo(2);
@@ -485,7 +488,7 @@ class VeridgerTestExecutionListenerTest {
         List<ResultLine> results = parseWithVeridger(resultsOut).stream().filter(ResultLine.class::isInstance)
                 .map(ResultLine.class::cast).toList();
         assertThat(results).singleElement().satisfies(r -> {
-            assertThat(r.testRef().value()).isEqualTo("shared.ref");
+            assertThat(Objects.requireNonNull(r.testRef()).value()).isEqualTo("shared.ref");
             assertThat(r.outcome()).isEqualTo(TestOutcome.ERROR);
             assertThat(r.flaky()).isFalse();
             assertThat(r.attempts()).isEqualTo(2);
@@ -533,26 +536,27 @@ class VeridgerTestExecutionListenerTest {
 
         parallelListener.testPlanExecutionStarted(plan);
         CountDownLatch gate = new CountDownLatch(1);
-        ExecutorService pool = Executors.newFixedThreadPool(4);
-        try {
-            List<Future<?>> futures = new ArrayList<>();
-            for (TestIdentifier id : tests) {
-                futures.add(pool.submit(() -> {
-                    try {
-                        gate.await();
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                    }
-                    parallelListener.executionStarted(id);
-                    parallelListener.executionFinished(id, TestExecutionResult.successful());
-                }));
+        try (ExecutorService pool = Executors.newFixedThreadPool(4)) {
+            try {
+                List<Future<?>> futures = new ArrayList<>();
+                for (TestIdentifier id : tests) {
+                    futures.add(pool.submit(() -> {
+                        try {
+                            gate.await();
+                        } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                        }
+                        parallelListener.executionStarted(id);
+                        parallelListener.executionFinished(id, TestExecutionResult.successful());
+                    }));
+                }
+                gate.countDown();
+                for (Future<?> f : futures) {
+                    f.get();
+                }
+            } finally {
+                pool.shutdownNow();
             }
-            gate.countDown();
-            for (Future<?> f : futures) {
-                f.get();
-            }
-        } finally {
-            pool.shutdownNow();
         }
         parallelListener.testPlanExecutionFinished(plan);
 
@@ -593,7 +597,7 @@ class VeridgerTestExecutionListenerTest {
     private static final class SyntheticDescriptor extends AbstractTestDescriptor {
         private final Type type;
 
-        SyntheticDescriptor(UniqueId id, String displayName, Type type, TestSource source) {
+        SyntheticDescriptor(UniqueId id, String displayName, Type type, @Nullable TestSource source) {
             super(id, displayName, source);
             this.type = type;
         }
@@ -743,7 +747,7 @@ class VeridgerTestExecutionListenerTest {
         assertThat(discCases).extracting(c -> c.testRef().value()).containsExactly(expectedRef);
         assertThat(runResults).hasSize(1);
         assertThat(runResults.getFirst()).satisfies(r -> {
-            assertThat(r.testRef().value()).isEqualTo(expectedRef);
+            assertThat(Objects.requireNonNull(r.testRef()).value()).isEqualTo(expectedRef);
             assertThat(r.outcome()).isEqualTo(TestOutcome.FAIL);
             assertThat(r.flaky()).isFalse();
             assertThat(r.attempts()).isEqualTo(2);
@@ -796,7 +800,7 @@ class VeridgerTestExecutionListenerTest {
                 LauncherDiscoveryRequestBuilder.request().configurationParameter(PARALLEL_ENABLED, "false")
                         .selectors(DiscoverySelectors.selectClass(FlakySuite.class))
                         .build(),
-                new VeridgerTestExecutionListener((property, variable) -> badRootSettings.get(property), () -> 0L,
+                new VeridgerTestExecutionListener((property, _) -> badRootSettings.get(property), () -> 0L,
                         ManifestFormat.MAX_CASES));
         assertThat(m2).doesNotExist();
         assertThat(r2).doesNotExist();

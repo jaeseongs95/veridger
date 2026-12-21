@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
@@ -137,7 +138,7 @@ class SaveTest {
                 TestOwners.OWNER);
         assertThat(s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", i.id(), 1,
                 Map.of("title", "new title"))).version()).isEqualTo(2);
-        assertThat(s.issue(i.id()).category().value()).isEqualTo(category);
+        assertThat(Objects.requireNonNull(s.issue(i.id()).category()).value()).isEqualTo(category);
     }
 
     @Test
@@ -147,7 +148,7 @@ class SaveTest {
         s.ctx().clock().set(Instant.parse("2026-11-05T12:00:00Z"));
         var fields = new LinkedHashMap<String, String>();
         fields.put("title", "new title");
-        fields.put("symptom", s.issue(i.id()).symptom());
+        fields.put("symptom", Objects.requireNonNull(s.issue(i.id()).symptom()));
         SaveResult edited = s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", i.id(), 1, fields));
         assertThat(edited.version()).isEqualTo(2);
         assertThat(s.issue(i.id()).updatedAt()).isEqualTo(Instant.parse("2026-11-05T12:00:00Z"));
@@ -192,10 +193,10 @@ class SaveTest {
     @DisplayName("SVC-SAV-08: an edit with identical values changes nothing and writes no history")
     void sav08_nothingChanges(Scenario s) {
         SaveResult i = s.newIssue("i");
-        long history = s.count("SELECT COUNT(*) FROM history");
+        long history = s.historyCount();
         Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", i.id(), 1,
                 Map.of("title", "i"))), TransitionCode.NOTHING_CHANGES);
-        assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
+        assertThat(s.historyCount()).isEqualTo(history);
         assertThat(s.issue(i.id()).version()).isEqualTo(1);
     }
 
@@ -221,7 +222,7 @@ class SaveTest {
         ValidationException e = (ValidationException) Expect.failure(
                 () -> s.bean(SaveService.class).save(Scenario.AUTHOR, command), ValidationCode.VALIDATION_FAILED);
         assertThat(e.issues().getFirst().path()).isEqualTo("fields." + key);
-        assertThat(s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId())).isZero();
+        assertThat(s.issueCountInProject()).isZero();
     }
 
     @Test
@@ -234,7 +235,7 @@ class SaveTest {
                 ValidationCode.VALIDATION_FAILED);
         assertThat(e.issues().getFirst().path()).isEqualTo("fields.purpose");
         assertThat(e.details()).containsEntry("op_index", List.of("1")).containsEntry("op", List.of("save"));
-        assertThat(s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId())).isZero();
+        assertThat(s.issueCountInProject()).isZero();
     }
 
     @Test
@@ -244,7 +245,7 @@ class SaveTest {
                 with(s.issueFields("i"), "owner_actor_id", "someone"))), TrustCode.AUTHOR_ID_FORMAT);
         SaveResult ok = s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("issue", null,
                 with(s.issueFields("i"), "owner_actor_id", "codex:owner1")));
-        assertThat(s.issue(ok.id()).ownerActorId().value()).isEqualTo("codex:owner1");
+        assertThat(Objects.requireNonNull(s.issue(ok.id()).ownerActorId()).value()).isEqualTo("codex:owner1");
     }
 
     @Test
@@ -255,7 +256,7 @@ class SaveTest {
         assertThat(s.task(t.id()).state()).isEqualTo(TaskState.PLANNED);
         assertThat(s.task(t.id()).version()).isEqualTo(1);
         assertThat(s.task(t.id()).originRef()).isEqualTo("ref-1");
-        assertThat(s.task(t.id()).ownerActorId().value()).isEqualTo("codex:owner1");
+        assertThat(Objects.requireNonNull(s.task(t.id()).ownerActorId()).value()).isEqualTo("codex:owner1");
         s.ctx().clock().set(Instant.parse("2026-11-05T13:00:00Z"));
         s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("task", t.id(), 1, Map.of("title", "t2")));
         assertThat(s.task(t.id()).updatedAt()).isEqualTo(Instant.parse("2026-11-05T13:00:00Z"));
@@ -296,7 +297,7 @@ class SaveTest {
         String id = Scenario.uuid();
         Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(id, "issue", null, 0L,
                 Fields.of(s.issueFields("i")), "r".repeat(length))), ValidationCode.REASON_INVALID);
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ?", id)).isZero();
+        assertThat(s.requestReceiptCountForKey(id)).isZero();
     }
 
     record TooLong(String name, Consumer<Scenario> create) {
@@ -362,7 +363,7 @@ class SaveTest {
         SaveResult i = s.newIssue("i");
         SaveResult edited = s.bean(SaveService.class).save(Scenario.ISSUE_ONLY, s.edit("issue", i.id(), 1,
                 Map.of("title", "by someone else")));
-        assertThat(s.issue(i.id()).createdBy().value()).isEqualTo(Scenario.AUTHOR);
+        assertThat(Objects.requireNonNull(s.issue(i.id()).createdBy()).value()).isEqualTo(Scenario.AUTHOR);
         assertThat(s.historyRow(edited.historyId()).authorId().value()).isEqualTo(Scenario.ISSUE_ONLY);
     }
 }

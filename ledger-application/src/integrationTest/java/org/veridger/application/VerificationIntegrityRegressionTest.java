@@ -207,7 +207,7 @@ class VerificationIntegrityRegressionTest {
                 verifications.insertRetraction(new Retraction(verId, retractHid, "retracted verification record",
                         Scenario.AUTHOR, at.plusMillis(1)));
             }
-            return null;
+            return Boolean.TRUE;
         });
 
         ForTarget state = s.bean(VerificationReadService.class).forTarget(HistoryEntity.TASK, taskId, s.projectId(), 5);

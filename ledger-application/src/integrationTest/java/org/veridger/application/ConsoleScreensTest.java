@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.ChoiceLists;
@@ -75,7 +76,7 @@ class ConsoleScreensTest {
     /** The console's side of {@link FailurePage}: it keeps what the service registered. */
     private static final class Registered<T> implements FailurePage<T> {
 
-        private Supplier<T> page;
+        private @Nullable Supplier<T> page;
         private int shown;
 
         @Override
@@ -89,7 +90,7 @@ class ConsoleScreensTest {
         }
 
         T read() {
-            return page.get();
+            return Objects.requireNonNull(page, "no failure page registered").get();
         }
     }
 
@@ -148,7 +149,8 @@ class ConsoleScreensTest {
     }
 
     private static List<String> codesOf(PageModel page) {
-        return ((List<?>) page.attributes().get("codes")).stream().map(code -> ((CodeView) code).code()).toList();
+        return ((List<?>) Objects.requireNonNull(page.attributes().get("codes"))).stream()
+                .map(code -> ((CodeView) code).code()).toList();
     }
 
     @Test
@@ -278,7 +280,8 @@ class ConsoleScreensTest {
                 .filter(m -> "2.0.0".equals(m.name())).findFirst().orElseThrow().id();
         screens.update(s.projectId(), renamedId, "2.0.1", "renamed", form, added);
         assertThat(added.read().attributes()).containsEntry("editForm", form);
-        assertThat(screens.page(s.projectId()).attributes().get("milestones").toString()).contains("2.0.1");
+        assertThat(Objects.requireNonNull(screens.page(s.projectId()).attributes().get("milestones")).toString())
+                .contains("2.0.1");
         PageModel specs = screens.workspace(s.projectId(), milestoneId, HistoryEntity.SPEC, null);
         assertThat(specs.attributes()).containsEntry("kind", "spec").containsEntry("kinds", MilestoneScreens.KINDS)
                 .containsEntry("project", s.projectId()).containsKeys("projectName", "workspace", "operationKey")
@@ -292,10 +295,12 @@ class ConsoleScreensTest {
         assertThat(refusedLink.read().attributes()).containsEntry("itemId", "NO-SUCH-1").containsKey("workspace");
         screens.changeItemLink(s.projectId(), milestoneId, HistoryEntity.SPEC, spec.id(), false, added);
         assertThat(added.read().attributes()).containsEntry("itemId", spec.id());
-        assertThat(screens.workspace(s.projectId(), milestoneId, HistoryEntity.SPEC, null).attributes().get("workspace")
+        assertThat(Objects.requireNonNull(
+                screens.workspace(s.projectId(), milestoneId, HistoryEntity.SPEC, null).attributes().get("workspace"))
                 .toString()).contains(spec.id());
         screens.changeItemLink(s.projectId(), milestoneId, HistoryEntity.SPEC, spec.id(), true, added);
-        assertThat(screens.workspace(s.projectId(), milestoneId, HistoryEntity.SPEC, null).attributes().get("workspace")
+        assertThat(Objects.requireNonNull(
+                screens.workspace(s.projectId(), milestoneId, HistoryEntity.SPEC, null).attributes().get("workspace"))
                 .toString()).doesNotContain(spec.id());
     }
 
@@ -322,23 +327,23 @@ class ConsoleScreensTest {
                 NO_DATES);
 
         assertThat(issues.choice().selected()).isEqualTo(s.projectId());
-        assertThat(issues.page().items()).extracting(IssueItem::id).contains(issue.id());
+        assertThat(Objects.requireNonNull(issues.page()).items()).extracting(IssueItem::id).contains(issue.id());
         assertThat(issues.data()).containsKeys("severities", "categories", "milestoneOptions", "milestoneListed")
                 .containsEntry("milestoneOptions", List.of("1.0.0", "M1")).doesNotContainKey("itemMilestones");
         assertThat(issues.sessions()).isNotNull();
-        assertThat(specs.page().items()).extracting(SpecItem::id).contains(spec.id());
+        assertThat(Objects.requireNonNull(specs.page()).items()).extracting(SpecItem::id).contains(spec.id());
         assertThat(specs.data()).containsKeys("milestoneOptions", "milestoneListed").doesNotContainKey("itemMilestones");
         assertThat(specs.sessions()).isNotNull();
-        assertThat(tasks.page().items()).extracting(TaskItem::id).contains(task.id());
+        assertThat(Objects.requireNonNull(tasks.page()).items()).extracting(TaskItem::id).contains(task.id());
         assertThat(tasks.data()).containsKeys("milestoneOptions", "milestoneListed").doesNotContainKey("itemMilestones");
         assertThat(tasks.sessions()).isNotNull();
-        assertThat(known.page().items()).extracting(CriterionItem::id).contains(criterion.id());
+        assertThat(Objects.requireNonNull(known.page()).items()).extracting(CriterionItem::id).contains(criterion.id());
         assertThat(known.data()).containsKeys("rollups", "linkCounts", "milestoneOptions", "milestoneListed")
                 .containsEntry("customMilestone", false);
-        Map<?, ?> linkCounts = (Map<?, ?>) known.data().get("linkCounts");
+        Map<?, ?> linkCounts = (Map<?, ?>) Objects.requireNonNull(known.data().get("linkCounts"));
         assertThat(new ArrayList<Object>(linkCounts.keySet())).containsExactly(criterion.id());
         assertThat(custom.data()).containsEntry("customMilestone", true);
-        assertThat(history.page().items()).isNotEmpty();
+        assertThat(Objects.requireNonNull(history.page()).items()).isNotEmpty();
         assertThat(history.choice().selected()).isEqualTo(history.choice().projects().getFirst().id());
         assertThat(history.data()).containsKeys("milestoneOptions", "milestoneListed", "itemMilestones");
         assertThat(history.sessions()).isNotNull();
@@ -367,9 +372,9 @@ class ConsoleScreensTest {
 
         assertThat(specReads).as("reads of the milestones of the spec rows").isEqualTo(1L);
         assertThat(taskReads).as("reads of the milestones of the task rows").isEqualTo(1L);
-        assertThat(specs.page().items()).filteredOn(item -> Objects.equals(item.id(), spec.id())).singleElement()
+        assertThat(Objects.requireNonNull(specs.page()).items()).filteredOn(item -> Objects.equals(item.id(), spec.id())).singleElement()
                 .satisfies(item -> assertThat(item.milestones()).containsExactly("1.0.0"));
-        assertThat(tasks.page().items()).filteredOn(item -> Objects.equals(item.id(), task.id())).singleElement()
+        assertThat(Objects.requireNonNull(tasks.page()).items()).filteredOn(item -> Objects.equals(item.id(), task.id())).singleElement()
                 .satisfies(item -> assertThat(item.milestones()).containsExactly("1.0.0"));
     }
 
@@ -391,7 +396,7 @@ class ConsoleScreensTest {
         var archived = screens.criteria(new CriterionRequest(s.projectId(), null, "OLD", 50, null, false), NO_DATES);
         var unnamed = screens.criteria(new CriterionRequest(s.projectId(), null, null, 50, null, false), NO_DATES);
 
-        assertThat(archived.page().items()).extracting(CriterionItem::id).containsExactly(criterion.id());
+        assertThat(Objects.requireNonNull(archived.page()).items()).extracting(CriterionItem::id).containsExactly(criterion.id());
         assertThat((List<?>) archived.data().get("rollups")).singleElement()
                 .isInstanceOfSatisfying(MilestoneRollup.class, rollup -> {
                     assertThat(rollup.milestone()).isEqualTo("OLD");
@@ -406,7 +411,7 @@ class ConsoleScreensTest {
     void noProject() {
         ChoiceLists none = new ChoiceLists(null, null) {
             @Override
-            public ProjectChoice project(String requested) {
+            public ProjectChoice project(@Nullable String requested) {
                 return new ProjectChoice(List.of(), null);
             }
 
@@ -456,13 +461,17 @@ class ConsoleScreensTest {
         screens.changeIssueMilestone(issue.id(), "3.0.0", false, linked);
         assertThat(linked.shown()).isEqualTo(1);
         assertThat(linked.read().attributes()).containsKeys("issue", "linkedMilestones", "statusChoices");
-        assertThat(screens.issue(issue.id()).attributes().get("linkedMilestones").toString()).contains("3.0.0");
+        assertThat(Objects.requireNonNull(screens.issue(issue.id()).attributes().get("linkedMilestones")).toString())
+                .contains("3.0.0");
         screens.changeIssueMilestone(issue.id(), "3.0.0", true, linked);
-        assertThat(screens.issue(issue.id()).attributes().get("availableMilestones").toString()).contains("3.0.0");
+        assertThat(Objects.requireNonNull(screens.issue(issue.id()).attributes().get("availableMilestones")).toString())
+                .contains("3.0.0");
         screens.changeSpecMilestone(spec.id(), "3.0.0", false, linked);
-        assertThat(screens.spec(spec.id()).attributes().get("linkedMilestones").toString()).contains("3.0.0");
+        assertThat(Objects.requireNonNull(screens.spec(spec.id()).attributes().get("linkedMilestones")).toString())
+                .contains("3.0.0");
         screens.changeTaskMilestone(task.id(), "3.0.0", false, linked);
-        assertThat(screens.task(task.id()).attributes().get("linkedMilestones").toString()).contains("3.0.0");
+        assertThat(Objects.requireNonNull(screens.task(task.id()).attributes().get("linkedMilestones")).toString())
+                .contains("3.0.0");
         ItemStatusService.Choices choices = s.bean(ItemStatusService.class).choices("task", task.id());
         StatusForm stale = new StatusForm(HistoryEntity.TASK, task.id(), choices.version() + 100,
                 choices.targets().getFirst(),
@@ -557,7 +566,7 @@ class ConsoleScreensTest {
         assertThat(screens.page(mine).matchingCount()).isZero();
     }
 
-    private static Narrowing narrowing(String q, String host, String project) {
+    private static Narrowing narrowing(@Nullable String q, @Nullable String host, @Nullable String project) {
         return new Narrowing(q, host, project, null, null, null, 10, null, null);
     }
 }

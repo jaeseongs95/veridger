@@ -16,11 +16,12 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
-import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.extension.AfterAllCallback;
 import org.junit.jupiter.api.extension.ExtensionContext;
 
@@ -102,8 +103,8 @@ public final class ShellBatch implements AfterAllCallback {
             }
             """;
 
-    private Path folder;
-    private Session session;
+    private @Nullable Path folder;
+    private @Nullable Session session;
     private long calls;
 
     private ShellBatch() {
@@ -135,35 +136,40 @@ public final class ShellBatch implements AfterAllCallback {
      * Runs {@code script} with {@code args}; {@code environment} is set for this script only (a {@code null} value removes the
      * variable). The script starts in a folder of the batch.
      */
-    public Result run(Path script, Map<String, String> environment, List<String> args) {
+    public Result run(Path script, Map<String, @Nullable String> environment, List<String> args) {
         return run(script, environment, args, null, DEFAULT_TIMEOUT);
     }
 
     /** {@link #run(Path, Map, List)} in {@code directory} (the folder of the batch when {@code null}), with a time limit of its own. */
-    public synchronized Result run(Path script, Map<String, String> environment, List<String> args, Path directory,
+    public synchronized Result run(Path script, Map<String, @Nullable String> environment, List<String> args, @Nullable Path directory,
             Duration timeout) {
-        if (session == null) {
+        Session active = session;
+        Path workDir = folder;
+        if (active == null) {
             Path exe = HostShells.findPowerShellExe()
                     .orElseThrow(() -> new IllegalStateException("no Windows PowerShell on this host"));
-            try {
-                if (folder == null) {
-                    folder = Files.createTempDirectory("shell-batch-");
+            if (workDir == null) {
+                try {
+                    workDir = Files.createTempDirectory("shell-batch-");
+                } catch (IOException e) {
+                    throw new UncheckedIOException("cannot make the folder of the batch", e);
                 }
-            } catch (IOException e) {
-                throw new UncheckedIOException("cannot make the folder of the batch", e);
+                folder = workDir;
             }
-            session = Session.start(exe, folder);
+            active = Session.start(exe, workDir);
+            session = active;
         }
+        Path batchFolder = Objects.requireNonNull(workDir, "folder");
         boolean answered = false;
         try {
-            Path output = folder.resolve("output-" + ++calls + ".txt");
-            Result result = session.call(script, environment, args, directory == null ? folder : directory, output, timeout);
+            Path output = batchFolder.resolve("output-" + ++calls + ".txt");
+            Result result = active.call(script, environment, args, directory == null ? batchFolder : directory, output, timeout);
             answered = true;
             return result;
         } finally {
             if (!answered) {
                 // a script that hangs or a session that broke is not asked to end: the next call starts a new session
-                session.kill();
+                active.kill();
                 session = null;
             }
         }
@@ -171,7 +177,7 @@ public final class ShellBatch implements AfterAllCallback {
 
     /** Ends the session, when there is one, and removes the folder of the batch. */
     @Override
-    public synchronized void afterAll(@NonNull ExtensionContext context) throws IOException {
+    public synchronized void afterAll(ExtensionContext context) throws IOException {
         if (session != null) {
             session.end();
             session = null;
@@ -221,9 +227,9 @@ public final class ShellBatch implements AfterAllCallback {
             }
         }
 
-        Result call(Path script, Map<String, String> environment, List<String> args, Path directory, Path output,
+        Result call(Path script, Map<String, @Nullable String> environment, List<String> args, Path directory, Path output,
                 Duration timeout) {
-            Map<String, String> env = new LinkedHashMap<>(environment);
+            Map<String, @Nullable String> env = new LinkedHashMap<>(environment);
             String request = "{\"script\":" + json(script.toString()) + ",\"dir\":" + json(directory.toString()) + ",\"args\":["
                     + String.join(",", args.stream().map(Session::json).toList()) + "],\"env\":{"
                     + String.join(",", env.entrySet().stream().map(e -> json(e.getKey()) + ":" + json(e.getValue())).toList())
@@ -294,7 +300,7 @@ public final class ShellBatch implements AfterAllCallback {
             process.destroyForcibly();
         }
 
-        private static String json(String value) {
+        private static String json(@Nullable String value) {
             if (value == null) {
                 return "null";
             }

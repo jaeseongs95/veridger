@@ -14,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.application.admin.OwnerAuditWriter;
@@ -48,7 +49,7 @@ class AttachmentLocationsTest {
         Path regularFile = Files.createFile(root.resolve("regular-file"));
         var service = locations(directory, keyDirectory, List.of(insideStorage, insideKeys, missing, regularFile));
 
-        for (String invalid : new String[] {null, "", "x".repeat(1001), "bad\u0000path", "relative",
+        for (@Nullable String invalid : new @Nullable String[] {null, "", "x".repeat(1001), "bad\u0000path", "relative",
                 root.resolve("not-allowed").toString()}) {
             assertThat(service.select(invalid, OWNER)).isEqualTo(Change.NOT_ALLOWED);
         }

@@ -7,9 +7,11 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashSet;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.CliOptions;
 import org.veridger.cli.CliOutput;
@@ -94,7 +96,7 @@ public class AttachmentsUploadCommand implements Command {
         try {
             raw = Files.readString(list);
         } catch (IOException failure) {
-            throw invalid(list, "could not read the UTF-8 file list", failure);
+            throw unreadableFileList(list, failure);
         }
         if (raw.startsWith("\uFEFF")) {
             raw = raw.substring(1);
@@ -110,38 +112,41 @@ public class AttachmentsUploadCommand implements Command {
     }
 
     private Staging readStaging(Path file, int expected) {
-        Staging staging;
+        RawStaging staging;
         try {
             String body = Files.readString(file);
-            staging = json.readValue(body.startsWith("\uFEFF") ? body.substring(1) : body, Staging.class);
+            staging = json.readValue(body.startsWith("\uFEFF") ? body.substring(1) : body, RawStaging.class);
         } catch (IOException | JacksonException failure) {
             throw invalid(file, "expected the artifact_begin data object");
         }
-        if (staging == null || !validId(staging.attachmentId()) || staging.files() == null
+        if (staging == null || invalidId(staging.attachmentId()) || staging.files() == null
                 || staging.files().size() != expected) {
             throw invalid(file, "staged attachment does not match the file list");
         }
         Set<String> ids = new HashSet<>();
+        List<StagedFile> validated = new ArrayList<>(expected);
         for (int index = 0; index < expected; index++) {
-            StagedFile entry = staging.files().get(index);
-            if (entry == null || entry.seq() == null || entry.seq() != index || !validId(entry.uploadId())
+            RawStagedFile entry = staging.files().get(index);
+            if (entry == null || entry.seq() == null || entry.seq() != index || invalidId(entry.uploadId())
                     || !TransferHttp.validTicket(entry.uploadTicket()) || !ids.add(entry.uploadId())) {
                 throw invalid(file, "staging entries must have unique upload IDs in file sequence order");
             }
+            validated.add(new StagedFile(entry.seq(), entry.uploadId(), entry.uploadTicket()));
         }
-        return staging;
+        return new Staging(staging.attachmentId(), List.copyOf(validated), staging.transferUrl());
     }
 
-    private static boolean validId(String id) {
-        return id != null && ID.matcher(id).matches();
+    private static boolean invalidId(@Nullable String id) {
+        return id == null || !ID.matcher(id).matches();
     }
 
     private static UsageException invalid(Path path, String reason) {
         return new UsageException(ErrorCode.ATTACHMENTS_FILE_INVALID, path.toString(), reason);
     }
 
-    private static UsageException invalid(Path path, String reason, Throwable cause) {
-        return new UsageException(ErrorCode.ATTACHMENTS_FILE_INVALID, cause, path.toString(), reason);
+    private static UsageException unreadableFileList(Path path, Throwable cause) {
+        return new UsageException(ErrorCode.ATTACHMENTS_FILE_INVALID, cause, path.toString(),
+                "could not read the UTF-8 file list");
     }
 
     private static void rejectOptions(ApplicationArguments args, String... incompatible) {
@@ -157,11 +162,19 @@ public class AttachmentsUploadCommand implements Command {
 
     /** The data object of {@code artifact_begin}; {@code transferUrl} is the address the server gave for the transfer, or null. */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    record Staging(String attachmentId, List<StagedFile> files, String transferUrl) {
+    private record RawStaging(@Nullable String attachmentId, @Nullable List<@Nullable RawStagedFile> files,
+            @Nullable String transferUrl) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    record StagedFile(Integer seq, String uploadId, String uploadTicket) {
+    private record RawStagedFile(@Nullable Integer seq, @Nullable String uploadId, @Nullable String uploadTicket) {
+    }
+
+    /** The data object of {@code artifact_begin}; {@code transferUrl} is the address the server gave for the transfer, or null. */
+    record Staging(String attachmentId, List<StagedFile> files, @Nullable String transferUrl) {
+    }
+
+    record StagedFile(int seq, String uploadId, String uploadTicket) {
     }
 
     record BundleSent(String attachmentId, List<FileSent> files) {

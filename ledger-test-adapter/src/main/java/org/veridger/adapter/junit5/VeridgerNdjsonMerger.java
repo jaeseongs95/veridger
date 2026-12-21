@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Pure-JDK merger for multiple Veridger test manifest v2 NDJSON files produced across forked JVM workers or build
@@ -147,8 +148,8 @@ public final class VeridgerNdjsonMerger {
     }
 
     private static void readFile(Path input, boolean manifestMode,
-            Map<String, ManifestFormat.CaseEntry> cases,
-            Map<String, ManifestFormat.ResultFold> folds, String fileBucket) throws IOException {
+            @Nullable Map<String, ManifestFormat.CaseEntry> cases,
+            @Nullable Map<String, ManifestFormat.ResultFold> folds, @Nullable String fileBucket) throws IOException {
         if (!Files.isRegularFile(input, LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("input is not a regular file: " + input);
         }
@@ -169,15 +170,15 @@ public final class VeridgerNdjsonMerger {
     /** What one input file has shown so far. */
     private static final class FileState {
         final boolean manifestMode;
-        final Map<String, ManifestFormat.CaseEntry> cases;
-        final Map<String, ManifestFormat.ResultFold> folds;
-        final String fileBucket;
+        final @Nullable Map<String, ManifestFormat.CaseEntry> cases;
+        final @Nullable Map<String, ManifestFormat.ResultFold> folds;
+        final @Nullable String fileBucket;
         final Set<String> refs = new HashSet<>();
         boolean sawHeader;
         int records;
 
-        FileState(boolean manifestMode, Map<String, ManifestFormat.CaseEntry> cases,
-                Map<String, ManifestFormat.ResultFold> folds, String fileBucket) {
+        FileState(boolean manifestMode, @Nullable Map<String, ManifestFormat.CaseEntry> cases,
+                @Nullable Map<String, ManifestFormat.ResultFold> folds, @Nullable String fileBucket) {
             this.manifestMode = manifestMode;
             this.cases = cases;
             this.folds = folds;
@@ -186,7 +187,7 @@ public final class VeridgerNdjsonMerger {
     }
 
     private static void processRecordLine(String line, long lineNo, FileState state) {
-        Map<String, Object> obj = parseJsonObject(line, lineNo);
+        Map<String, @Nullable Object> obj = parseJsonObject(line, lineNo);
         Object version = obj.get("format_version");
         if (!(version instanceof Long number) || number != ManifestFormat.FORMAT_VERSION) {
             throw new IllegalArgumentException("missing or unsupported format_version at line " + lineNo);
@@ -223,19 +224,20 @@ public final class VeridgerNdjsonMerger {
         }
     }
 
-    private static void checkHeaderText(Map<String, Object> obj, String field, long lineNo) {
+    private static void checkHeaderText(Map<String, @Nullable Object> obj, String field, long lineNo) {
         String value = optionalString(obj, field, lineNo);
         if (value == null || value.isBlank()) {
             return;
         }
-        String masked = ManifestFormat.maskLedgerIds(value.strip());
+        String masked = ManifestFormat.maskLedgerIdsNonNull(value.strip());
         if (masked.codePointCount(0, masked.length()) > ManifestFormat.MAX_TOOL_CHARS) {
             throw new IllegalArgumentException("field '" + field + "' is longer than " + ManifestFormat.MAX_TOOL_CHARS
                     + " characters at line " + lineNo);
         }
     }
 
-    private static void mergeCase(FileState state, Map<String, Object> obj, long lineNo) {
+    private static void mergeCase(FileState state, Map<String, @Nullable Object> obj, long lineNo) {
+        Map<String, ManifestFormat.CaseEntry> cases = Objects.requireNonNull(state.cases, "cases");
         String rawKind = requireString(obj, "case_kind", lineNo);
         String caseKind = refusing(lineNo, () -> ManifestFormat.normalizeCaseKind(rawKind));
         String rawRef = requireString(obj, "test_ref", lineNo);
@@ -264,15 +266,15 @@ public final class VeridgerNdjsonMerger {
         List<String> tags = tagsOf(obj, lineNo);
         boolean disabled = optionalBoolean(obj, "disabled", lineNo);
 
-        ManifestFormat.CaseEntry existing = state.cases.get(testRef);
+        ManifestFormat.CaseEntry existing = cases.get(testRef);
         if (existing == null) {
-            state.cases.put(testRef, refusing(lineNo, () -> new ManifestFormat.CaseEntry(
+            cases.put(testRef, refusing(lineNo, () -> new ManifestFormat.CaseEntry(
                     caseKind, testRef, title, purpose, preconditions, steps, expectedResult, priority,
                     framework, path, tags, disabled)));
         } else {
             List<String> mergedTags = new ArrayList<>(existing.tags());
             mergedTags.addAll(tags);
-            state.cases.put(testRef, refusing(lineNo, () -> new ManifestFormat.CaseEntry(
+            cases.put(testRef, refusing(lineNo, () -> new ManifestFormat.CaseEntry(
                     existing.caseKind(),
                     testRef,
                     existing.title(),
@@ -288,7 +290,8 @@ public final class VeridgerNdjsonMerger {
         }
     }
 
-    private static void mergeResult(FileState state, Map<String, Object> obj, long lineNo) {
+    private static void mergeResult(FileState state, Map<String, @Nullable Object> obj, long lineNo) {
+        Map<String, ManifestFormat.ResultFold> folds = Objects.requireNonNull(state.folds, "folds");
         String caseId = optionalString(obj, "case_id", lineNo);
         if (caseId != null && !caseId.isBlank()) {
             throw new IllegalArgumentException("a result named by case_id cannot be merged by test_ref at line " + lineNo);
@@ -315,10 +318,10 @@ public final class VeridgerNdjsonMerger {
         }
         String message = optionalString(obj, "message", lineNo);
 
-        ManifestFormat.ResultFold fold = state.folds.get(testRef);
+        ManifestFormat.ResultFold fold = folds.get(testRef);
         if (fold == null) {
             fold = new ManifestFormat.ResultFold(testRef);
-            state.folds.put(testRef, fold);
+            folds.put(testRef, fold);
         }
         fold.addAggregatedInvocation(state.fileBucket, outcome, flaky, attempts, durationMs, message);
     }
@@ -336,7 +339,7 @@ public final class VeridgerNdjsonMerger {
      * A single-line QA text as it is, or null when blank; refused when the adapter would have to change it to write it
      * (a line break, a tab or a control character, more than {@code max} code points), as the server refuses it.
      */
-    private static String singleLine(String raw, String field, int max, long lineNo) {
+    private static @Nullable String singleLine(@Nullable String raw, String field, int max, long lineNo) {
         if (raw == null) {
             return null;
         }
@@ -353,7 +356,7 @@ public final class VeridgerNdjsonMerger {
     }
 
     /** A multi-line QA text as it is (line ends as LF), or null when blank; refused as {@link #singleLine} is. */
-    private static String multiLine(String raw, String field, int max, long lineNo) {
+    private static @Nullable String multiLine(@Nullable String raw, String field, int max, long lineNo) {
         if (raw == null) {
             return null;
         }
@@ -369,11 +372,11 @@ public final class VeridgerNdjsonMerger {
         return written;
     }
 
-    private static void checkPath(String path, long lineNo) {
+    private static void checkPath(@Nullable String path, long lineNo) {
         if (path == null || path.isBlank()) {
             return;
         }
-        String masked = ManifestFormat.maskLedgerIds(path.strip());
+        String masked = ManifestFormat.maskLedgerIdsNonNull(path.strip());
         if (masked.codePointCount(0, masked.length()) > ManifestFormat.MAX_PATH_CHARS) {
             throw new IllegalArgumentException("field 'path' is longer than " + ManifestFormat.MAX_PATH_CHARS
                     + " characters at line " + lineNo);
@@ -390,7 +393,7 @@ public final class VeridgerNdjsonMerger {
     }
 
     /** A required short token: a string, not blank, at most {@value #MAX_TOKEN} chars. */
-    private static String requireToken(Map<String, Object> obj, String field, long lineNo) {
+    private static String requireToken(Map<String, @Nullable Object> obj, String field, long lineNo) {
         String value = requireString(obj, field, lineNo);
         if (value.isBlank() || value.length() > MAX_TOKEN) {
             throw new IllegalArgumentException("invalid token field '" + field + "' at line " + lineNo);
@@ -398,7 +401,7 @@ public final class VeridgerNdjsonMerger {
         return value;
     }
 
-    private static String requireString(Map<String, Object> obj, String field, long lineNo) {
+    private static String requireString(Map<String, @Nullable Object> obj, String field, long lineNo) {
         Object val = obj.get(field);
         if (val instanceof String text) {
             return text;
@@ -406,7 +409,7 @@ public final class VeridgerNdjsonMerger {
         throw new IllegalArgumentException("missing or invalid string field '" + field + "' at line " + lineNo);
     }
 
-    private static String optionalString(Map<String, Object> obj, String field, long lineNo) {
+    private static @Nullable String optionalString(Map<String, @Nullable Object> obj, String field, long lineNo) {
         Object val = obj.get(field);
         if (val == null) {
             return null;
@@ -417,7 +420,7 @@ public final class VeridgerNdjsonMerger {
         throw new IllegalArgumentException("invalid string field '" + field + "' at line " + lineNo);
     }
 
-    private static boolean optionalBoolean(Map<String, Object> obj, String field, long lineNo) {
+    private static boolean optionalBoolean(Map<String, @Nullable Object> obj, String field, long lineNo) {
         Object val = obj.get(field);
         if (val == null) {
             return false;
@@ -428,7 +431,7 @@ public final class VeridgerNdjsonMerger {
         throw new IllegalArgumentException("invalid boolean field '" + field + "' at line " + lineNo);
     }
 
-    private static Long optionalLong(Map<String, Object> obj, String field, long lineNo) {
+    private static @Nullable Long optionalLong(Map<String, @Nullable Object> obj, String field, long lineNo) {
         Object val = obj.get(field);
         if (val == null) {
             return null;
@@ -440,7 +443,7 @@ public final class VeridgerNdjsonMerger {
     }
 
     /** The {@code tags} of a case line: none when the field is absent; at most the server's count, only non-blank strings. */
-    private static List<String> tagsOf(Map<String, Object> obj, long lineNo) {
+    private static List<String> tagsOf(Map<String, @Nullable Object> obj, long lineNo) {
         String field = "tags";
         Object val = obj.get(field);
         if (val == null) {
@@ -463,10 +466,10 @@ public final class VeridgerNdjsonMerger {
     }
 
     /** Strict RFC 8259 JSON object parser for one manifest line, within the bounds of the server reader. */
-    static Map<String, Object> parseJsonObject(String text, long lineNo) {
+    static Map<String, @Nullable Object> parseJsonObject(String text, long lineNo) {
         JsonCursor cursor = new JsonCursor(text, lineNo);
         cursor.skipWhitespace();
-        Map<String, Object> obj = cursor.readObject(1);
+        Map<String, @Nullable Object> obj = cursor.readObject(1);
         cursor.skipWhitespace();
         if (!cursor.eof()) {
             throw new IllegalArgumentException("trailing content after JSON object at line " + lineNo);
@@ -491,7 +494,7 @@ public final class VeridgerNdjsonMerger {
             return number;
         }
 
-        String next() throws IOException {
+        @Nullable String next() throws IOException {
             if (eof) {
                 return null;
             }
@@ -556,12 +559,12 @@ public final class VeridgerNdjsonMerger {
         }
 
         /** An object at nesting {@code depth} (the line object is 1); its project fields are refused at the top only. */
-        Map<String, Object> readObject(int depth) {
+        Map<String, @Nullable Object> readObject(int depth) {
             if (depth > MAX_JSON_DEPTH) {
                 throw new IllegalArgumentException("JSON nesting too deep at line " + lineNo);
             }
             expect('{');
-            Map<String, Object> map = new HashMap<>();
+            Map<String, @Nullable Object> map = new HashMap<>();
             skipWhitespace();
             if (peek('}')) {
                 pos++;
@@ -593,7 +596,7 @@ public final class VeridgerNdjsonMerger {
         }
 
         /** A value inside a container at nesting {@code depth}. */
-        private Object readValue(int depth) {
+        private @Nullable Object readValue(int depth) {
             skipWhitespace();
             if (eof()) {
                 throw new IllegalArgumentException("unexpected end of JSON at line " + lineNo);
@@ -626,12 +629,12 @@ public final class VeridgerNdjsonMerger {
             throw new IllegalArgumentException("unexpected JSON token at line " + lineNo);
         }
 
-        private List<Object> readArray(int depth) {
+        private List<@Nullable Object> readArray(int depth) {
             if (depth > MAX_JSON_DEPTH) {
                 throw new IllegalArgumentException("JSON nesting too deep at line " + lineNo);
             }
             expect('[');
-            List<Object> list = new ArrayList<>();
+            List<@Nullable Object> list = new ArrayList<>();
             skipWhitespace();
             if (peek(']')) {
                 pos++;

@@ -77,7 +77,6 @@ import org.veridger.domain.model.Adr;
 import org.veridger.domain.rule.AdrStatus;
 import org.veridger.domain.value.AdrId;
 import org.veridger.database.schema.UtcSessionCheck;
-import org.veridger.database.support.Databases;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.RecordingDataSource.Binding;
@@ -117,7 +116,6 @@ import org.veridger.domain.rule.CheckOutcome;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.VerificationVerdict;
 import org.veridger.domain.rule.CheckResult;
-import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.OwnerAction;
@@ -157,7 +155,7 @@ class TimeZoneTest {
 
     private LocalDateTime rawWall(LedgerTestContext ctx, String sql, Object... values) {
         return JdbcClient.create(ctx.pool()).sql(sql).params(values)
-                .query((rs, row) -> rs.getObject(1, LocalDateTime.class)).single();
+                .query((rs, _) -> rs.getObject(1, LocalDateTime.class)).single();
     }
 
     private record Stored(Instant instant, LocalDateTime wall) {
@@ -166,7 +164,7 @@ class TimeZoneTest {
     @DisplayName("REPO-029: the stored value is utc and reads back equal in other session zones")
     @ParameterizedTest
     @ValueSource(strings = {"Asia/Seoul", "America/New_York"})
-    void repo029_svcTz02_theStoredValueIsUtcAndReadsBackEqualInOtherSessionZones(String zone, Databases databases) {
+    void repo029_svcTz02_theStoredValueIsUtcAndReadsBackEqualInOtherSessionZones(String zone) {
         List<Instant> instants = List.of(I, Instant.parse("2026-03-08T07:30:00Z"),
                 Instant.parse("2026-11-01T06:30:00Z"));
         try (LedgerTestContext ctx = LedgerTestContext.create(zone)) {
@@ -185,7 +183,7 @@ class TimeZoneTest {
 
     @DisplayName("SVC-TZ-01 / REPO-030: a session that is not utc stops the application with SESSION_ZONE_NOT_UTC and no connection string, and utc starts it")
     @Test
-    void svcTz01_aSessionThatIsNotUtcStopsTheApplicationAndUtcStartsIt(Databases databases) {
+    void svcTz01_aSessionThatIsNotUtcStopsTheApplicationAndUtcStartsIt() {
         try (LedgerTestContext seoul = LedgerTestContext.create("Asia/Seoul")) {
             UtcSessionCheck check = org.veridger.testing.database.TestSchemaServices.utcCheck(seoul.pool(),
                     Clock.systemUTC());
@@ -217,7 +215,7 @@ class TimeZoneTest {
 
     @DisplayName("SCH-019: every timestamp column is written through the single utc conversion")
     @Test
-    void sch019_everyTimestampColumnIsWrittenThroughTheSingleUtcConversion(Databases databases) {
+    void sch019_everyTimestampColumnIsWrittenThroughTheSingleUtcConversion() {
         String zone = "Asia/Seoul";
         try (LedgerTestContext ctx = LedgerTestContext.create(zone)) {
             writeAllTimestampColumns(ctx);
@@ -361,7 +359,7 @@ class TimeZoneTest {
         String run = code + "-TR-0001";
         TestCaseRepository cases = ctx.bean(TestCaseRepository.class);
         TestRunRepository runs = ctx.bean(TestRunRepository.class);
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             cases.insertCases(List.of(
                     new TestCaseRepository.Case(caseId, p, "UNIT", 1, 1, "Case 1", "Verify case 1", null, null, null,
                             null, "k", "b".repeat(64), "b".repeat(64), null, null, null, null, TestCaseState.ACTIVE, 0,
@@ -403,7 +401,6 @@ class TimeZoneTest {
                     + "created_at) VALUES ('00000000-0000-0000-0000-000000000002', 1, :key, 'k1', 1, :sha, :at)")
                     .param("key", "e".repeat(32)).param("sha", "f".repeat(64))
                     .param("at", UtcTime.toDb(I.plusSeconds(44))).update();
-            return null;
         });
     }
 
@@ -435,10 +432,7 @@ class TimeZoneTest {
         ctx.tx(() -> ctx.bean(IssueCaseRepository.class).insert(IssueCase.observe(ids.next(Counter.ISSUE_CASE),
                 issue.id(), "seen", null, null, I.plusSeconds(2), Seed.ALICE, I)));
         LedgerSessionRepository sessions = ctx.bean(LedgerSessionRepository.class);
-        ctx.tx(() -> {
-            sessions.insert(Seed.ALICE, 1, "Alias", true, I);
-            return null;
-        });
+        ctx.txVoid(() -> sessions.insert(Seed.ALICE, 1, "Alias", true, I));
         assertThat(sessions.findByAuthors(List.of(Seed.ALICE.value())))
                 .singleElement().satisfies(session -> assertThat(session.openedAt()).isEqualTo(I));
         SessionGrant grant = ctx.tx(() -> ctx.bean(SessionGrantRepository.class).insert(SessionGrant.issue(
@@ -459,10 +453,9 @@ class TimeZoneTest {
                 ids.next(Counter.SESSION_TOKEN), Seed.ALICE, "d".repeat(64), "pgtk_tz", AuthorId.OWNER, I,
                 I.plusSeconds(3600), null)));
         SessionTokenStateRepository tokenStates = ctx.bean(SessionTokenStateRepository.class);
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             tokenStates.touchLastUsed(token.id(), I.plusSeconds(4));
             tokenStates.revoke(token.id(), I.plusSeconds(7));
-            return null;
         });
         ctx.tx(() -> ctx.bean(OwnerAuditRepository.class).insert(new OwnerAuditEntry(
                 ids.next(Counter.OWNER_AUDIT), I, "owner", OwnerAction.GRANT_ISSUED, "claude:a|p", null)));
@@ -474,7 +467,7 @@ class TimeZoneTest {
                 null, null)));
         VerificationRepository verifications = ctx.bean(VerificationRepository.class);
         String verification = project.code().value() + "-VER-0001";
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             verifications.insert(new VerificationRepository.Stored(verification, project.id().value(), 1,
                     VerificationVerdict.PASS,
                     "read it", null, I.plusSeconds(25), I.plusSeconds(26), Seed.ALICE.value()),
@@ -488,28 +481,24 @@ class TimeZoneTest {
             ctx.bean(TestCompletionWaiverRepository.class).insert(new TestCompletionWaiverRepository.Waiver(historyId,
                     project.id().value(), DeliverableTarget.ISSUE, issue.id().value(), "RESOLVED", null, 0, 0, 0, 0,
                     0, 0, "no runner", Seed.ALICE.value(), I.plusSeconds(45)));
-            return null;
         });
         // the archive of a 12.x criterion link to another version, restored by the owner tool
         Criterion criterion = seed.criterion(project, project.code().value() + "-C-1", "1.0", "G1");
-        ctx.tx(() -> {
-            ctx.bean(CriterionVersionArchiveRepository.class).insert(new CriterionVersionArchiveRepository.Archived(
-                    project.id().value(), criterion.id().value(), "0.9", "v-0.9", criterion.milestoneId(),
-                    CriterionVersionArchiveRepository.SourceKind.BACKUP, null, I.plusSeconds(29), "cli:alice"));
-            return null;
-        });
+        ctx.txVoid(() -> ctx.bean(CriterionVersionArchiveRepository.class).insert(
+                new CriterionVersionArchiveRepository.Archived(
+                        project.id().value(), criterion.id().value(), "0.9", "v-0.9", criterion.milestoneId(),
+                        CriterionVersionArchiveRepository.SourceKind.BACKUP, null, I.plusSeconds(29), "cli:alice")));
         writeTestTimestamps(ctx, project, criterion.milestoneId());
         writeWorkRuleTimestamps(ctx, project, issue, historyId);
         ctx.tx(() -> ctx.bean(ReceiptRepository.class).insert(Receipt.reserve(
                 new OperationKey(UUID.randomUUID().toString()), ReceiptOperation.SAVE, Sha256.of("a".repeat(64)),
                 Seed.ALICE, Channel.AUTHOR, I)));
         PasskeyRepository passkeys = ctx.bean(PasskeyRepository.class);
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             passkeys.insert(new OwnerPasskey("credential-1", "owner", "public-key", 0, 1, 0, 0, null, "attestation",
                     "laptop", "AAAA-BBBB-CCCC-DDDD", "owner", I));
             passkeys.advanceSignatureCount("credential-1", 1L, I.plusSeconds(12));
             passkeys.revoke("credential-1", "owner", I.plusSeconds(9));
-            return null;
         });
         PasskeyCodeRepository codes = ctx.bean(PasskeyCodeRepository.class);
         ctx.tx(() -> {
@@ -521,7 +510,7 @@ class TimeZoneTest {
         StorageKey uploadKey = StorageKey.of("a".repeat(32));
         StorageKey fileKey = StorageKey.of("b".repeat(32));
         Sha256 sha = Sha256.of("c".repeat(64));
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             ctx.bean(UploadStagingRepository.class).insert(new UploadStaging(uploadId, attachmentId, 0, Seed.ALICE,
                     "op-tz", "f.txt", "text/plain", 1, sha, 0, 0, 0, null, uploadKey, "k1", UploadState.STAGING,
                     I.plusSeconds(600), I, I.plusSeconds(10)));
@@ -530,12 +519,11 @@ class TimeZoneTest {
                     1, sha));
             ctx.bean(AttachmentStorageRepository.class).insert(new AttachmentStorage(attachmentId, 0, 0, fileKey, "k1",
                     I.plusSeconds(11)));
-            return null;
         });
         AdminSessionRepository adminSessions = ctx.bean(AdminSessionRepository.class);
         String familyId = UUID.randomUUID().toString();
         String tokenHash = "e".repeat(64);
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             adminSessions.updatePolicy(1440, "passkey:owner", I.plusSeconds(14));
             adminSessions.insertFamily(new AdminSessionRepository.FamilyRow(familyId, "passkey:owner", "owner",
                     AdminSignInMethod.PASSKEY, null, "Chrome / Windows", "f".repeat(64), I, I, I.plusSeconds(86400),
@@ -545,28 +533,25 @@ class TimeZoneTest {
             adminSessions.markTokenRotated(tokenHash, I.plusSeconds(17));
             adminSessions.revokeFamily(familyId, I.plusSeconds(16), "passkey:owner",
                     AdminSessionRevocationReason.REVOKED);
-            return null;
         });
         writeOAuthTimestampColumns(ctx, ids);
         writeCiTimestampColumns(ctx, project.id().value(), criterion.milestoneId());
         var grantPresets = ctx.bean(org.veridger.database.repository.GrantPresetRepository.class);
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             grantPresets.insert(new org.veridger.domain.model.GrantPreset("gp_tz_1", "TZ Preset", null,
                     List.of(Scope.READ), 30, 1L, I.plusSeconds(59), I.plusSeconds(59)), "tz preset");
             assertThat(grantPresets.update("gp_tz_1", "TZ Preset", "tz preset", "updated", 30,
                     List.of(Scope.READ, Scope.ISSUE_CREATE), 1L, I.plusSeconds(60))).isTrue();
-            return null;
         });
         org.veridger.database.repository.ProjectAttrRepository attrs =
                 ctx.bean(org.veridger.database.repository.ProjectAttrRepository.class);
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             attrs.insertDefinition(org.veridger.domain.model.ProjectAttrDef.of("release_note", "릴리스 노트", null,
                     org.veridger.domain.rule.AttributeFormat.TEXT, null, false, false, false, false, 1, null, null, 50,
                     null, 0L, org.veridger.domain.value.AuthorId.OWNER, I.plusSeconds(30)));
             attrs.replace(project.id().value(), "release_note",
                     List.of(org.veridger.domain.model.ProjectAttrValue.ofText("release_note", "yes")),
                     org.veridger.domain.value.AuthorId.OWNER, I.plusSeconds(31));
-            return null;
         });
         assertThat(JdbcClient.create(ctx.pool()).sql("SELECT COUNT(*) FROM issue").query(Integer.class).single())
                 .isEqualTo(1);
@@ -586,7 +571,7 @@ class TimeZoneTest {
         String refreshHash = "3".repeat(64);
         String family = UUID.randomUUID().toString();
         AuthorId author = AuthorId.of("oauth:tz");
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             signingKeys.insert(new OAuthSigningKey(keyId, "MCowBQYDK2VwAyEA" + "C".repeat(43), OAuthKeyState.ACTIVE, I,
                     null));
             assertThat(signingKeys.transitionState(keyId, OAuthKeyState.ACTIVE, OAuthKeyState.RETIRED,
@@ -622,7 +607,6 @@ class TimeZoneTest {
                     "passkey:owner", "http://127.0.0.1/cb", "st", "challenge", "https://mcp.example.test/mcp",
                     "mcp:tools", I.plusSeconds(49), I.plusSeconds(349), null));
             assertThat(pendingConsents.consume("pc_tz_1", "passkey:owner", I.plusSeconds(50))).isTrue();
-            return null;
         });
     }
 
@@ -631,7 +615,7 @@ class TimeZoneTest {
         var oidcTrusts = ctx.bean(org.veridger.database.repository.OidcTrustRepository.class);
         var oidcJtis = ctx.bean(org.veridger.database.repository.OidcJtiRepository.class);
         var ciExchanges = ctx.bean(org.veridger.database.repository.CiExchangeTokenRepository.class);
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             ciTokens.insert(new org.veridger.domain.model.CiToken("ct_tz_1", projectId, milestoneId, "ci token",
                     "vdu_12345678", "4".repeat(64), org.veridger.domain.model.CiToken.UPLOAD_SCOPE, "passkey:owner",
                     I.plusSeconds(51), I.plusSeconds(86451), null, null, null));
@@ -648,7 +632,6 @@ class TimeZoneTest {
                     "6".repeat(64), org.veridger.domain.model.CiExchangeToken.UPLOAD_ONLY, "sub:1", null, null,
                     I.plusSeconds(57), I.plusSeconds(957), null));
             assertThat(ciExchanges.revokeByTrustId("tp_tz_1", I.plusSeconds(58))).isEqualTo(1);
-            return null;
         });
     }
 
@@ -660,7 +643,7 @@ class TimeZoneTest {
         String ruleId = code + "-R-0001";
         String propId = code + "-P-0001";
         String sha = "a".repeat(64);
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             mut.insertNamespace(code, WorkRuleSetKind.PROJECT);
             mut.insertSet(code, WorkRuleSetKind.PROJECT, project.id().value(), code, false);
             mut.insertHead(project.id().value(), 0, null);
@@ -680,7 +663,6 @@ class TimeZoneTest {
             ack.insertAckIfAbsent(project.id().value(), Seed.ALICE.value(), 1, sha, I.plusSeconds(51));
             ack.insertWaiver(historyId, project.id().value(), DeliverableTarget.ISSUE, issue.id().value(),
                     "RESOLVED", 1, ruleId + "@v1", "waived reason", Seed.ALICE.value(), I.plusSeconds(52));
-            return null;
         });
     }
 }

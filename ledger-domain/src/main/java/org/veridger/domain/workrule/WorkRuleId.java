@@ -4,6 +4,7 @@ package org.veridger.domain.workrule;
 
 import java.util.Optional;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.IssueId;
@@ -20,17 +21,18 @@ public record WorkRuleId(String value) {
 
     public static final Pattern FORMAT = Pattern.compile("([A-Z][A-Z0-9_]{0,31})-R-([0-9]{4," + MAX_DIGITS + "})");
 
-    public WorkRuleId {
+    public WorkRuleId(@Nullable String value) {
         if (value == null || !FORMAT.matcher(value).matches()) {
             throw malformed("rule_id");
         }
+        this.value = value;
     }
 
-    public static WorkRuleId of(String value) {
+    public static WorkRuleId of(@Nullable String value) {
         return new WorkRuleId(value);
     }
 
-    public static WorkRuleId of(String field, String value) {
+    public static WorkRuleId of(String field, @Nullable String value) {
         if (value == null || !FORMAT.matcher(value).matches()) {
             throw malformed(field);
         }
@@ -41,7 +43,7 @@ public record WorkRuleId(String value) {
         return new WorkRuleId(setCode.value() + SEPARATOR + IssueId.zeroPadded(number));
     }
 
-    public static Optional<WorkRuleId> parse(String value) {
+    public static Optional<WorkRuleId> parse(@Nullable String value) {
         return value != null && FORMAT.matcher(value).matches() ? Optional.of(new WorkRuleId(value)) : Optional.empty();
     }
 

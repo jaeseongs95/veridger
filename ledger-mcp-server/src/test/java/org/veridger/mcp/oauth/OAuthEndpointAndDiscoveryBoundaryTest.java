@@ -15,6 +15,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
@@ -66,7 +67,7 @@ class OAuthEndpointAndDiscoveryBoundaryTest {
         }
     }
 
-    private static <T> ObjectProvider<T> providerOf(T value) {
+    private static <T> ObjectProvider<T> providerOf(@Nullable T value) {
         ObjectProvider<T> provider = mock();
         when(provider.getIfAvailable()).thenReturn(value);
         return provider;

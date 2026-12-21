@@ -24,7 +24,6 @@ import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.TreeSet;
-import org.jspecify.annotations.NonNull;
 import org.veridger.application.tests.ingest.TestFileInput;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
@@ -137,13 +136,13 @@ public final class TestFileSet {
         try {
             Files.walkFileTree(root, EnumSet.noneOf(FileVisitOption.class), depth, new SimpleFileVisitor<>() {
                 @Override
-                public @NonNull FileVisitResult preVisitDirectory(@NonNull Path dir, @NonNull BasicFileAttributes attributes) {
+                public FileVisitResult preVisitDirectory(Path dir, BasicFileAttributes attributes) {
                     return attributes.isSymbolicLink() || attributes.isOther() ? FileVisitResult.SKIP_SUBTREE
                             : FileVisitResult.CONTINUE;
                 }
 
                 @Override
-                public @NonNull FileVisitResult visitFile(@NonNull Path file, @NonNull BasicFileAttributes attributes) {
+                public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
                     if (attributes.isRegularFile() && !attributes.isOther() && matcher.matches(root.relativize(file))) {
                         found.add(file);
                     }

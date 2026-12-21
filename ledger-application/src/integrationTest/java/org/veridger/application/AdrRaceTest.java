@@ -46,13 +46,15 @@ class AdrRaceTest {
                 "ACCEPTED", List.of(old), null, null, Scenario.REASON);
     }
 
-    private static AdrSaveCommand supersedeExisting(String id, long version, String old) {
-        return new AdrSaveCommand(Scenario.uuid(), id, version, null, null, null, null, null, null, null, null, null,
+    private static final long ACCEPTED_VERSION = 2L;
+
+    private static AdrSaveCommand supersedeExisting(String id, String old) {
+        return new AdrSaveCommand(Scenario.uuid(), id, ACCEPTED_VERSION, null, null, null, null, null, null, null, null, null,
                 List.of(old), null, null, Scenario.REASON);
     }
 
-    private static AdrSaveCommand supersededBy(String id, long version, String successor) {
-        return new AdrSaveCommand(Scenario.uuid(), id, version, null, null, null, null, null, null, null, null,
+    private static AdrSaveCommand supersededBy(String id, String successor) {
+        return new AdrSaveCommand(Scenario.uuid(), id, ACCEPTED_VERSION, null, null, null, null, null, null, null, null,
                 "SUPERSEDED", null, successor, null, Scenario.REASON);
     }
 
@@ -90,9 +92,9 @@ class AdrRaceTest {
         AdrService adrs = s.bean(AdrService.class);
 
         HeldTransaction<AdrResult> first = HeldTransaction.start(s.ctx(),
-                () -> adrs.save(Scenario.AUTHOR, supersedeExisting(b.id(), 2, a.id())));
+                () -> adrs.save(Scenario.AUTHOR, supersedeExisting(b.id(), a.id())));
         Optional<ErrorCode> second = contend(s, first, () -> adrs.save(Scenario.AUTHOR,
-                supersedeExisting(a.id(), 2, b.id())));
+                supersedeExisting(a.id(), b.id())));
 
         assertThat(second).contains(ConflictCode.VERSION_CONFLICT);
         assertThat(row(s, a.id()).supersededBy()).isEqualTo(AdrId.of(b.id()));
@@ -108,10 +110,10 @@ class AdrRaceTest {
         AdrService adrs = s.bean(AdrService.class);
 
         HeldTransaction<AdrResult> first = HeldTransaction.start(s.ctx(),
-                () -> adrs.save(Scenario.AUTHOR, supersededBy(a.id(), 2, b.id())));
+                () -> adrs.save(Scenario.AUTHOR, supersededBy(a.id(), b.id())));
         // another session, so the two writes share no grant row that would make the second wait anyway
         String other = s.actorWith("adr_update");
-        Optional<ErrorCode> second = contend(s, first, () -> adrs.save(other, supersededBy(b.id(), 2, a.id())));
+        Optional<ErrorCode> second = contend(s, first, () -> adrs.save(other, supersededBy(b.id(), a.id())));
 
         assertThat(second).contains(TransitionCode.ADR_NOT_ACCEPTED);
         assertThat(row(s, a.id()).status()).isEqualTo(AdrStatus.SUPERSEDED);

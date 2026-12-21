@@ -4,6 +4,7 @@ package org.veridger.domain.model;
 
 import java.time.Instant;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.AuthorId;
 
 /**
@@ -11,7 +12,8 @@ import org.veridger.domain.value.AuthorId;
  * Plaintext tokens start with {@code vdc_}; only the SHA-256 hash is stored.
  */
 public record CiExchangeToken(String id, String trustId, String projectId, String tokenHash, String allowedScopes,
-        String ciSubject, String ciRef, String ciCommit, Instant createdAt, Instant expiresAt, Instant revokedAt) {
+        String ciSubject, @Nullable String ciRef, @Nullable String ciCommit, Instant createdAt, Instant expiresAt,
+        @Nullable Instant revokedAt) {
 
     public static final String PREFIX = "vdc_";
     public static final String UPLOAD_ONLY = "TEST_UPLOAD";

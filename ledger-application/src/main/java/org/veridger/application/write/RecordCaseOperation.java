@@ -5,6 +5,8 @@ package org.veridger.application.write;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentLinks;
 import org.veridger.application.gate.Lookup;
 import org.veridger.application.gate.Target;
@@ -84,8 +86,8 @@ public class RecordCaseOperation extends WriteOperation<RecordCaseCommand, Recor
                 c.attachmentId()));
     }
 
-    private RecordCaseResult execute(WriteContext ctx, IssueId issueId, String observation, String evidence,
-            String quote, Instant observedAt, String attachment) {
+    private RecordCaseResult execute(WriteContext ctx, IssueId issueId, String observation, @Nullable String evidence,
+            @Nullable String quote, @Nullable Instant observedAt, @Nullable String attachment) {
         attachments.requireOwnedBy(attachment, ctx.author());
         ctx.requirePinnedIssue(issueId);
         if (!issues.nextCaseSeq(issueId)) {
@@ -104,7 +106,7 @@ public class RecordCaseOperation extends WriteOperation<RecordCaseCommand, Recor
         ChangeSet changes = ChangeSet.empty().with("observation", null, observation).with("evidence", null, evidence)
                 .with("source_quote", null, quote).with("observed_at", null, ChangeSet.text(observedAt));
         if (ctx.isBatched()) {
-            BatchBuffer.DeferredCase deferred = ctx.batch().deferCase(ctx, issueId, observation, evidence, quote,
+            BatchBuffer.DeferredCase deferred = Objects.requireNonNull(ctx.batch()).deferCase(ctx, issueId, observation, evidence, quote,
                     observedAt, attachment, changes, clock.instant(), projectId.value());
             return new RecordCaseResult(WriteStatus.COMMITTED, HistoryEntity.ISSUE_CASE.token(),
                     HistoryKey.caseEntityId(issueId.value(), deferred.caseSlot()), deferred.caseSlot(), issueId.value(),

@@ -8,7 +8,9 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.mcp.support.Calls;
@@ -25,19 +27,23 @@ class HistoryBeforeDataTest {
 
     /** The issue row before the edit, read with its snake_case keys: a key that is not on the wire stays null. */
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    record BeforeIssue(String id, String projectId, String title, String category, String severity, String status,
-            String mergedInto, String symptom, String rootCause, String ownerActorId, Long caseSeq, Long version,
-            Instant createdAt, Instant updatedAt, String createdBy) {
+    record BeforeIssue(@Nullable String id, @Nullable String projectId, @Nullable String title,
+            @Nullable String category, @Nullable String severity, @Nullable String status,
+            @Nullable String mergedInto, @Nullable String symptom, @Nullable String rootCause,
+            @Nullable String ownerActorId, @Nullable Long caseSeq, @Nullable Long version,
+            @Nullable Instant createdAt, @Nullable Instant updatedAt, @Nullable String createdBy) {
     }
 
     /** The part of a history row this case looks at. */
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
-    record Row(long id, String op, BeforeIssue beforeData) {
+    record Row(long id, String op, @Nullable BeforeIssue beforeData) {
     }
 
     /** The same row read with the camelCase keys: they must not be on the wire. */
-    record CamelBefore(@JsonProperty("projectId") String projectId, @JsonProperty("rootCause") String rootCause,
-            @JsonProperty("caseSeq") Long caseSeq, @JsonProperty("createdBy") String createdBy) {
+    record CamelBefore(@JsonProperty("projectId") @Nullable String projectId,
+            @JsonProperty("rootCause") @Nullable String rootCause,
+            @JsonProperty("caseSeq") @Nullable Long caseSeq,
+            @JsonProperty("createdBy") @Nullable String createdBy) {
     }
 
     /** A history row of which only the camelCase keys of before_data are read. */
@@ -65,8 +71,9 @@ class HistoryBeforeDataTest {
         assertThat(rows.getFirst().beforeData()).isNull();
         assertThat(rows.getLast().beforeData()).usingRecursiveComparison()
                 .ignoringFields("createdAt", "updatedAt").isEqualTo(expected);
-        assertThat(rows.getLast().beforeData().createdAt()).isNotNull();
-        assertThat(rows.getLast().beforeData().updatedAt()).isNotNull();
+        BeforeIssue lastBefore = Objects.requireNonNull(rows.getLast().beforeData());
+        assertThat(lastBefore.createdAt()).isNotNull();
+        assertThat(lastBefore.updatedAt()).isNotNull();
         assertThat(camel.getLast().beforeData()).isEqualTo(new CamelBefore(null, null, null, null));
     }
 

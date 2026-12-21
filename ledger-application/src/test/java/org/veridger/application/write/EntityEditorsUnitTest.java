@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -128,7 +129,7 @@ class EntityEditorsUnitTest {
         issueRaw.put("root_cause", "Cause");
         issueRaw.put("owner_actor_id", "");
         IssueFields issueFields = (IssueFields) editors.parse(HistoryEntity.ISSUE, Fields.of(issueRaw));
-        Map<String, String> issueMentioned = editors.mentioned(issueFields);
+        Map<String, @Nullable String> issueMentioned = editors.mentioned(issueFields);
         assertThat(issueMentioned).containsEntry("project_id", "p1")
                 .containsEntry("title", "Issue title")
                 .containsEntry("category", "ARC")
@@ -148,7 +149,7 @@ class EntityEditorsUnitTest {
         specRaw.put("origin_ref", "ref-1");
         specRaw.put("origin_quote", "");
         SpecFields specFields = (SpecFields) editors.parse(HistoryEntity.SPEC, Fields.of(specRaw));
-        Map<String, String> specMentioned = editors.mentioned(specFields);
+        Map<String, @Nullable String> specMentioned = editors.mentioned(specFields);
         assertThat(specMentioned).containsEntry("project_id", "p1")
                 .containsEntry("parent_id", null)
                 .containsEntry("title", "Spec title")
@@ -163,7 +164,7 @@ class EntityEditorsUnitTest {
         taskRaw.put("title", "Task title");
         taskRaw.put("owner_actor_id", "");
         TaskFields taskFields = (TaskFields) editors.parse(HistoryEntity.TASK, Fields.of(taskRaw));
-        Map<String, String> taskMentioned = editors.mentioned(taskFields);
+        Map<String, @Nullable String> taskMentioned = editors.mentioned(taskFields);
         assertThat(taskMentioned).containsOnlyKeys("title", "owner_actor_id")
                 .containsEntry("title", "Task title")
                 .containsEntry("owner_actor_id", null);
@@ -175,7 +176,7 @@ class EntityEditorsUnitTest {
         critRaw.put("code", "C1");
         critRaw.put("criterion_text", "Must pass");
         CriterionFields critFields = (CriterionFields) editors.parse(HistoryEntity.CRITERION, Fields.of(critRaw));
-        Map<String, String> critMentioned = editors.mentioned(critFields);
+        Map<String, @Nullable String> critMentioned = editors.mentioned(critFields);
         assertThat(critMentioned).containsEntry("project_id", "p1")
                 .containsEntry("milestone", "M1")
                 .containsEntry("goal_label", null)

@@ -2,6 +2,7 @@
 
 package org.veridger.domain.rule;
 
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.Token;
 
 /** Entity kinds that can own a recorded deliverable. */
@@ -30,7 +31,7 @@ public enum DeliverableTarget implements Token {
     }
 
     /** Maps a {@link HistoryEntity} to its target kind, refusing entities outside {@code ISSUE}, {@code SPEC} and {@code TASK}. */
-    public static DeliverableTarget of(HistoryEntity entity) {
+    public static DeliverableTarget of(@Nullable HistoryEntity entity) {
         if (entity == null) {
             throw new IllegalArgumentException("not a target entity: null");
         }

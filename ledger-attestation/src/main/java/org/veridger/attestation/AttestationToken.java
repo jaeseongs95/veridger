@@ -12,6 +12,7 @@ import java.security.PublicKey;
 import java.util.Optional;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The value of {@code _hostAttestation}: the claims and the Ed25519 signature over them (RFC 8032, through the JDK
@@ -68,7 +69,7 @@ public final class AttestationToken {
      *
      * @throws AttestationException with reason {@code MALFORMED} when the text is not a token of this format
      */
-    public static AttestationToken parse(String text) {
+    public static AttestationToken parse(@Nullable String text) {
         if (text == null || text.length() > MAX_LENGTH) {
             throw new AttestationException(AttestationException.Reason.MALFORMED);
         }
@@ -105,7 +106,7 @@ public final class AttestationToken {
      * there). Empty for a text of this generation, for a text that is no token of any generation, and for a later generation
      * whose second part is no version (that text is malformed). Nothing of the text but the version is read.
      */
-    public static Optional<String> otherGenerationClient(String text) {
+    public static Optional<String> otherGenerationClient(@Nullable String text) {
         if (text == null || text.length() > MAX_LENGTH) {
             return Optional.empty();
         }

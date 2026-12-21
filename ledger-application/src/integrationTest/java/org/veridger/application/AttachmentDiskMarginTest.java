@@ -11,6 +11,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -66,13 +67,13 @@ class AttachmentDiskMarginTest {
         // 600 plaintext bytes + 32-byte file header + 32-byte chunk overhead = 664 encrypted bytes upper bound
         assertThat(full.details().get("requestedBytes")).containsExactly("664");
         assertThat(Long.parseLong(full.details().get("marginBytes").getFirst())).isEqualTo(DataSize.ofGigabytes(1_000_000).toBytes());
-        assertThat(s.count("SELECT COUNT(*) FROM upload_staging WHERE owner = ?", actor)).as("no row").isZero();
+        assertThat(s.uploadStagingCountForOwner(actor)).as("no row").isZero();
         Expect.fails(() -> flow.begin(null, Uploads.begin(Uploads.body(600, 52))), TrustCode.HOST_ATTESTATION_REQUIRED);
     }
 
     @Test
     @DisplayName("on a full disk, an idempotent begin replay succeeds without touching disk, and invalid or over-limit requests fail VALIDATION_FAILED/ARTIFACT_LIMIT without creating the attachment directory")
-    void lowDiskIdempotentReplayAndInvalidOrOverLimitBegin(Scenario s) throws Exception {
+    void lowDiskIdempotentReplayAndInvalidOrOverLimitBegin(Scenario s) {
         String actor = s.actorWith("issue");
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         AttachmentProperties properties = s.bean(AttachmentProperties.class);
@@ -94,17 +95,18 @@ class AttachmentDiskMarginTest {
         String opKey = "margin-replay-" + Scenario.uuid();
         byte[] body = Uploads.body(512, 55);
         Begin replayCmd = Uploads.begin(opKey, body);
-        BeginFile declared = replayCmd.files().getFirst();
+        BeginFile declared = Objects.requireNonNull(Objects.requireNonNull(replayCmd.files()).getFirst());
         String attachmentId = UUID.randomUUID().toString();
         String uploadId = UUID.randomUUID().toString();
         Instant now = s.bean(Clock.class).instant().truncatedTo(ChronoUnit.MILLIS);
         Instant expiresAt = now.plus(properties.uploadTtl());
         s.ctx().tx(() -> {
             s.bean(UploadStagingRepository.class).insert(new UploadStaging(
-                    uploadId, attachmentId, 0, AuthorId.of(actor), opKey, declared.fileName(), declared.mediaType(),
+                    uploadId, attachmentId, 0, AuthorId.of(actor), opKey,
+                    Objects.requireNonNull(declared.fileName()), Objects.requireNonNull(declared.mediaType()),
                     declared.size(), Sha256.of(declared.sha256()), 0L, 0L, 0L, null, s.bean(StorageKeys.class).next(),
-                    properties.activeKeyId(), UploadState.STAGING, expiresAt, now, now));
-            return null;
+                    Objects.requireNonNull(properties.activeKeyId()), UploadState.STAGING, expiresAt, now, now));
+            return Boolean.TRUE;
         });
 
         Begun replayed = flow.begin(actor, replayCmd);
@@ -128,7 +130,7 @@ class AttachmentDiskMarginTest {
         try {
             AttachmentProperties current = fixture.properties();
             AttachmentProperties full = new AttachmentProperties(current.directory(), current.keyDirectory(),
-                    current.activeKeyId(), current.maxFileBytes(), current.stagingBudgetBytes(), current.attachmentBudgetBytes(),
+                    Objects.requireNonNull(current.activeKeyId()), current.maxFileBytes(), current.stagingBudgetBytes(), current.attachmentBudgetBytes(),
                     current.maxOpenPerOwner(), DataSize.ofGigabytes(1_000_000), current.uploadTtl(), current.orphanGrace(),
                     current.reaperInterval());
             AttachmentStore refusing = new AttachmentStore(full, fixture.files(), fixture.keys(), fixture.cipher());

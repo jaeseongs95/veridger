@@ -2,12 +2,14 @@
 
 package org.veridger.cli.deploy;
 
+import java.util.Objects;
+
 /**
  * The WinSW configuration of a service (the Windows way to run it). Spring Boot's documentation for Windows services
- * ("Microsoft Windows Services" in https://docs.spring.io/spring-boot/how-to/deployment/installing.html) points to WinSW
- * (https://github.com/winsw/winsw): the executable of WinSW, renamed to the id of the service, and a file of the same name
+ * ("Microsoft Windows Services" in <a href="https://docs.spring.io/spring-boot/how-to/deployment/installing.html">Spring Boot installing</a>) points to WinSW
+ * (<a href="https://github.com/winsw/winsw">WinSW</a>): the executable of WinSW, renamed to the id of the service, and a file of the same name
  * with the extension {@code .xml} next to it. The elements used here are those of the XML configuration file of WinSW
- * (https://github.com/winsw/winsw/blob/v2.12.0/docs/xml-config-file.md): {@code id}, {@code name}, {@code description},
+ * (<a href="https://github.com/winsw/winsw/blob/v2.12.0/docs/xml-config-file.md">WinSW XML config</a>): {@code id}, {@code name}, {@code description},
  * {@code executable}, {@code arguments}, {@code logpath}, {@code log}, {@code onfailure}, {@code resetfailure},
  * {@code startmode}. Restarting after a failure is WinSW's {@code onfailure}; the account the service runs as is not set
  * here but by {@code sc.exe config} in {@code deploy/install.cmd}, because it is the one account of the installation
@@ -32,7 +34,7 @@ final class WinswServices {
         Text.line(xml, "  <executable>" + escaped(backslashes(p.java())) + "</executable>");
         Text.line(xml, "  <arguments>" + escaped(service.arguments(p.layout())) + "</arguments>");
         Text.line(xml, "  <startmode>Automatic</startmode>");
-        Text.line(xml, "  <logpath>" + escaped(backslashes(p.layout().logs())) + "</logpath>");
+        Text.line(xml, "  <logpath>" + escaped(backslashes(Objects.requireNonNull(p.layout().logs(), "Windows layout requires logs directory"))) + "</logpath>");
         Text.line(xml, "  <log mode=\"roll-by-size\">");
         Text.line(xml, "    <sizeThreshold>10240</sizeThreshold>");
         Text.line(xml, "    <keepFiles>8</keepFiles>");

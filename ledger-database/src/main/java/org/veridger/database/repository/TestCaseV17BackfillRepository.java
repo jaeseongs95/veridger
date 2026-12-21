@@ -10,6 +10,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.database.repository.TestCaseRepository.Case;
 import org.veridger.database.time.UtcTime;
+import org.veridger.domain.rule.TestCasePriority;
 
 /**
  * Owner-DDL Stage 2 migration repository used exclusively by {@code ledger-cli migrate} after {@code V56} to renumber
@@ -44,7 +45,7 @@ public class TestCaseV17BackfillRepository {
     public List<ProjectRef> projectsNeedingBackfill() {
         return jdbc.sql("SELECT DISTINCT p.id, p.code FROM test_case tc JOIN project p ON p.id = tc.project_id "
                 + "WHERE tc.prior_id IS NOT NULL AND tc.id = tc.prior_id ORDER BY p.id")
-                .query((rs, n) -> new ProjectRef(rs.getString(1), rs.getString(2))).list();
+                .query((rs, _) -> new ProjectRef(rs.getString(1), rs.getString(2))).list();
     }
 
     /** Pre-v17 rows of a project still carrying their 6-digit id, in original {@code case_no} order. */
@@ -60,7 +61,7 @@ public class TestCaseV17BackfillRepository {
         jdbc.sql("SELECT kind_code, MAX(kind_seq) FROM test_case WHERE project_id = :project "
                 + "AND (prior_id IS NULL OR id <> prior_id) GROUP BY kind_code")
                 .param("project", projectId)
-                .query((rs, n) -> Map.entry(rs.getString(1), rs.getLong(2))).list()
+                .query((rs, _) -> Map.entry(rs.getString(1), rs.getLong(2))).list()
                 .forEach(e -> out.put(e.getKey(), e.getValue()));
         return out;
     }
@@ -86,6 +87,7 @@ public class TestCaseV17BackfillRepository {
                 .update();
 
         // 2. Insert the canonical v17 row holding the original case_no, test_ref_key, and prior_id = oldId.
+        TestCasePriority priority = oldRow.priority();
         jdbc.sql("INSERT INTO test_case (" + TestCaseRepository.CASE_COLUMNS + ") VALUES ("
                 + ":id, :project, :kind, :kindSeq, :caseNo, :title, :purpose, :preconditions, :steps, :expectedResult, "
                 + ":priority, :testRef, :testRefHash, :testRefKey, :framework, :sourcePath, :tags, :priorId, :state, "
@@ -100,7 +102,7 @@ public class TestCaseV17BackfillRepository {
                 .param("preconditions", oldRow.preconditions(), Types.VARCHAR)
                 .param("steps", oldRow.steps(), Types.VARCHAR)
                 .param("expectedResult", oldRow.expectedResult(), Types.VARCHAR)
-                .param("priority", oldRow.priority() == null ? null : oldRow.priority().token(), Types.VARCHAR)
+                .param("priority", priority == null ? null : priority.token(), Types.VARCHAR)
                 .param("testRef", oldRow.testRef(), Types.VARCHAR)
                 .param("testRefHash", oldRow.testRefHash(), Types.VARCHAR)
                 .param("testRefKey", oldRow.testRefKey())

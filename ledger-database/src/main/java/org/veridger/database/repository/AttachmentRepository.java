@@ -3,6 +3,7 @@
 package org.veridger.database.repository;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.Attachment;
@@ -18,7 +19,7 @@ public class AttachmentRepository {
     private static final RowMapper<Attachment> MAPPER = (rs, rowNum) -> new Attachment(
             rs.getString("id"),
             AuthorId.of(rs.getString("created_by")),
-            UtcTime.read(rs, "created_at"));
+            Objects.requireNonNull(UtcTime.read(rs, "created_at")));
 
     private final JdbcClient jdbc;
     private final SqlBuilder sql;
@@ -56,6 +57,6 @@ public class AttachmentRepository {
                 + "SELECT 1 FROM history h WHERE h.attachment_id = a.id) "
                 + "AND NOT EXISTS (SELECT 1 FROM verification_evidence ve WHERE ve.attachment_id = a.id) "
                 + "ORDER BY a.created_at, a.id")
-                .query(String.class).list();
+                .query((rs, n) -> rs.getString(1)).list();
     }
 }

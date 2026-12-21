@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.TestPatternKind;
@@ -105,7 +106,7 @@ public class TestScopeRepository {
     public Set<String> members(Owner owner) {
         return new LinkedHashSet<>(jdbc.sql("SELECT case_id FROM test_scope_member WHERE owner_entity = :entity "
                 + "AND owner_id = :id ORDER BY case_id")
-                .param("entity", owner.entity()).param("id", owner.id()).query(String.class).list());
+                .param("entity", owner.entity()).param("id", owner.id()).query((rs, _) -> rs.getString(1)).list());
     }
 
     /** How many cases are in the scope of an owner. */
@@ -119,7 +120,7 @@ public class TestScopeRepository {
         return jdbc.sql(sqlBuilder.applyLimit("SELECT case_id FROM test_scope_member WHERE owner_entity = :entity "
                 + "AND owner_id = :id AND case_id > :after ORDER BY case_id", ":row_count"))
                 .param("entity", owner.entity()).param("id", owner.id()).param("after", afterCaseId)
-                .param("row_count", limit).query(String.class).list();
+                .param("row_count", limit).query((rs, _) -> rs.getString(1)).list();
     }
 
     /** Issues and tasks whose current test scope includes {@code caseId}, ordered by entity and id. */
@@ -197,6 +198,6 @@ public class TestScopeRepository {
         return new Selector(rs.getString("project_id"), rs.getString("owner_entity"), rs.getString("owner_id"),
                 rs.getInt("selector_no"), rs.getString("milestone_id"), TestSelectorMode.valueOf(rs.getString("sel_mode")),
                 TestPatternKind.valueOf(rs.getString("pattern_kind")), rs.getString("pattern"), rs.getString("created_by"),
-                UtcTime.read(rs, "created_at"));
+                Objects.requireNonNull(UtcTime.read(rs, "created_at")));
     }
 }

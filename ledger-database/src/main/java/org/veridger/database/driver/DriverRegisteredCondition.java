@@ -27,7 +27,7 @@ import org.springframework.core.type.AnnotatedTypeMetadata;
  * filled from {@code spring.config.import} when conditions are evaluated; Boot's own conditions
  * ({@code @ConditionalOnProperty}, {@code @ConditionalOnBean}) cannot ask whether the registered jar still matches its
  * digest. {@link Condition} is the Spring Framework contract for exactly this decision
- * (https://docs.spring.io/spring-framework/reference/core/beans/java/composing-configuration-classes.html). A condition is
+ * (<a href="https://docs.spring.io/spring-framework/reference/core/beans/java/composing-configuration-classes.html">https://docs.spring.io/spring-framework/reference/core/beans/java/composing-configuration-classes.html</a>). A condition is
  * made by Spring with {@code new} before any bean exists, so the {@link DriverLoader} is made here with {@code new} as
  * well, and not injected.
  *

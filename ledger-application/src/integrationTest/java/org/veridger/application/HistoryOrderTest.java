@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.read.HistoryService;
@@ -28,8 +29,9 @@ class HistoryOrderTest {
     private static final String FROM = "2000-01-01T00:00:00Z";
     private static final String TO = "2100-01-01T00:00:00Z";
 
-    private static HistoryQuery query(String entity, String entityId, String project, String op, String author,
-            String atFrom, String atTo, Integer limit, String cursor) {
+    private static HistoryQuery query(@Nullable String entity, @Nullable String entityId, @Nullable String project,
+            @Nullable String op, @Nullable String author, @Nullable String atFrom, @Nullable String atTo,
+            @Nullable Integer limit, @Nullable String cursor) {
         return new HistoryQuery(null, null, null, entity, entityId, project, op, author, atFrom, atTo, null, limit,
                 cursor);
     }

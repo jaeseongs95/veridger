@@ -86,7 +86,7 @@
         <p th:if="${choices.verificationGap() != null}" id="status-verification-note" class="alert alert-warning status-verification-note"
            aria-live="polite" th:attr="data-completion-state=${choices.completion()}"
            th:hidden="${statusForm == null or statusForm.to() != choices.completion()}"
-           th:text="#{${'status.verification.' + choices.verificationGap()}}">No passing verification.</p>
+           th:text="${@labels.statusVerification(choices.verificationGap())}">No passing verification.</p>
         <p th:if="${choices.testsBlocked()}" id="status-tests-note" class="alert alert-warning status-verification-note"
            aria-live="polite" th:attr="data-completion-state=${choices.completion()}"
            th:hidden="${statusForm == null or statusForm.to() != choices.completion()}"

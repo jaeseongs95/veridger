@@ -2,6 +2,7 @@
 
 package org.veridger.cli.mcp;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
@@ -14,7 +15,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param token the bearer token of the agents, or absent
  */
 @ConfigurationProperties("ledger.mcp")
-public record McpCheckProperties(String token) {
+public record McpCheckProperties(@Nullable String token) {
 
     /** The token is a secret: it never appears in a log line or a failure text made from this record. */
     @Override

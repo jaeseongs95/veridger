@@ -12,6 +12,7 @@ import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.write.TestResultsOperation;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.rule.TestOutcome;
@@ -34,8 +35,8 @@ import org.veridger.domain.value.TestCaseKey;
 public final class JUnitXmlReader {
 
     /** One element {@code testcase} as read: the result of a case, which is all that JUnit XML can say reliably. */
-    public record XmlCase(TestCaseKey key, TestOutcome outcome, int failedAttempts, Long durationMs, String message,
-            long line) {
+    public record XmlCase(TestCaseKey key, TestOutcome outcome, int failedAttempts, @Nullable Long durationMs,
+            @Nullable String message, long line) {
     }
 
     private static final String TESTCASE = "testcase";
@@ -52,7 +53,7 @@ public final class JUnitXmlReader {
         try {
             xml = factory().createXMLStreamReader(content);
         } catch (XMLStreamException unreadable) {
-            throw refusal(unreadable, IngestProblem.MALFORMED_XML, 0);
+            throw refusal(unreadable, 0);
         }
         Walk walk = new Walk(sink);
         try {
@@ -62,7 +63,7 @@ public final class JUnitXmlReader {
             xml.close();
         } catch (XMLStreamException broken) {
             long line = broken.getLocation() == null ? walk.line : broken.getLocation().getLineNumber();
-            throw refusal(broken, IngestProblem.MALFORMED_XML, line);
+            throw refusal(broken, line);
         }
         if (!walk.rooted) {
             throw new IngestFormatException(IngestProblem.NOT_JUNIT, 0);
@@ -82,7 +83,7 @@ public final class JUnitXmlReader {
     }
 
     /** A limit or a refusal of a lower layer passes as it is; anything else is the problem given, with no text of the cause. */
-    private static IngestFormatException refusal(Throwable thrown, IngestProblem problem, long line) {
+    private static IngestFormatException refusal(Throwable thrown, long line) {
         for (Throwable t = thrown; t != null; t = t.getCause()) {
             if (t instanceof IngestFormatException own) {
                 return own;
@@ -91,7 +92,7 @@ public final class JUnitXmlReader {
                 return new IngestFormatException(IngestProblem.BAD_ENCODING, line);
             }
         }
-        return new IngestFormatException(problem, line);
+        return new IngestFormatException(IngestProblem.MALFORMED_XML, line);
     }
 
     /** The state of the pass. */
@@ -102,7 +103,7 @@ public final class JUnitXmlReader {
         private boolean rooted;
         private int cases;
         private long line;
-        private Open open;
+        private @Nullable Open open;
 
         Walk(Consumer<XmlCase> sink) {
             this.sink = sink;
@@ -171,7 +172,7 @@ public final class JUnitXmlReader {
             }
         }
 
-        private static String attribute(XMLStreamReader xml, String name) {
+        private static @Nullable String attribute(XMLStreamReader xml, String name) {
             for (int i = 0; i < xml.getAttributeCount(); i++) {
                 if (Objects.equals(name, xml.getAttributeLocalName(i))) {
                     return xml.getAttributeValue(i);
@@ -186,18 +187,18 @@ public final class JUnitXmlReader {
 
         private final int depth;
         private final long line;
-        private final String classname;
-        private final String name;
-        private final String time;
+        private final @Nullable String classname;
+        private final @Nullable String name;
+        private final @Nullable String time;
         private TestOutcome outcome = TestOutcome.PASS;
         private int failedAttempts;
-        private String message;
-        private String retryMessage;
+        private @Nullable String message;
+        private @Nullable String retryMessage;
         private int textDepth = -1;
         private boolean textForFinal;
-        private StringBuilder text;
+        private @Nullable StringBuilder text;
 
-        Open(int depth, long line, String classname, String name, String time) {
+        Open(int depth, long line, @Nullable String classname, @Nullable String name, @Nullable String time) {
             this.depth = depth;
             this.line = line;
             this.classname = classname;
@@ -205,7 +206,7 @@ public final class JUnitXmlReader {
             this.time = time;
         }
 
-        void child(String element, String messageAttribute, int at) {
+        void child(String element, @Nullable String messageAttribute, int at) {
             boolean last;
             if ("failure".equals(element)) {
                 last = outcome(TestOutcome.FAIL);
@@ -237,14 +238,15 @@ public final class JUnitXmlReader {
         }
 
         void append(char[] chars, int start, int length) {
-            int room = IngestLimits.MAX_TEXT_CHARS - text.length();
+            StringBuilder buffer = Objects.requireNonNull(text);
+            int room = IngestLimits.MAX_TEXT_CHARS - buffer.length();
             if (room > 0) {
-                text.append(chars, start, Math.min(room, length));
+                buffer.append(chars, start, Math.min(room, length));
             }
         }
 
         void closeText() {
-            String said = firstLine(text.toString());
+            String said = firstLine(Objects.requireNonNull(text).toString());
             if (said != null) {
                 remember(textForFinal, said);
             }
@@ -290,7 +292,7 @@ public final class JUnitXmlReader {
     }
 
     /** The first line of a text that is not blank, or null. */
-    static String firstLine(String text) {
+    static @Nullable String firstLine(@Nullable String text) {
         if (text == null) {
             return null;
         }
@@ -303,7 +305,7 @@ public final class JUnitXmlReader {
     }
 
     /** At most {@code max} code points of a text. */
-    static String clipped(String text, int max) {
+    static @Nullable String clipped(@Nullable String text, int max) {
         if (text == null || text.isBlank()) {
             return null;
         }
@@ -313,7 +315,7 @@ public final class JUnitXmlReader {
     }
 
     /** The time of a case in seconds, as JUnit XML writes it (a decimal, sometimes with group commas), in milliseconds. */
-    static Long millis(String seconds) {
+    static @Nullable Long millis(@Nullable String seconds) {
         if (seconds == null || seconds.isBlank() || seconds.length() > 40) {
             return null;
         }

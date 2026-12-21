@@ -18,6 +18,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -127,7 +128,7 @@ class GrantPresetServiceTest {
                 + "AND revoked_at IS NULL").query(Integer.class).single()).isEqualTo(2);
 
         // Audit trail recorded all 3 actions
-        List<String> ops = jdbc.sql("SELECT operation FROM owner_audit WHERE subject = :id ORDER BY id")
+        List<@Nullable String> ops = jdbc.sql("SELECT operation FROM owner_audit WHERE subject = :id ORDER BY id")
                 .param("id", created.id()).query(String.class).list();
         assertThat(ops).containsExactly(
                 OwnerAction.GRANT_PRESET_ADD.name(),

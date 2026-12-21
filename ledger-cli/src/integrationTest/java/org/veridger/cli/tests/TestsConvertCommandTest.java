@@ -192,7 +192,7 @@ class TestsConvertCommandTest {
 
     @Test
     @DisplayName("TestsConvertCommand and TestFileSet preserve underlying causes when wrapping I/O, path, and glob errors")
-    void preservesExceptionCausesAcrossConvertAndFileSet() throws Exception {
+    void preservesExceptionCausesAcrossConvertAndFileSet() {
         StaticMessageSource source = new StaticMessageSource();
         source.addMessage("tests.problem.UNREADABLE", Locale.ENGLISH, "unreadable");
         CliMessages messages = new CliMessages(source);

@@ -6,7 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -119,7 +119,7 @@ class ResultOptionsTest {
                             assertThat(issue.reasonArgs()).containsExactly("1", "16");
                         }));
 
-        assertThatThrownBy(() -> ResultOptions.parse(Map.of("fields", Arrays.asList((Object) null)), schema))
+        assertThatThrownBy(() -> ResultOptions.parse(Map.of("fields", Collections.singletonList(null)), schema))
                 .isInstanceOfSatisfying(ValidationException.class, ex -> assertThat(ex.issues()).singleElement()
                         .satisfies(issue -> {
                             assertThat(issue.path()).isEqualTo("fields");

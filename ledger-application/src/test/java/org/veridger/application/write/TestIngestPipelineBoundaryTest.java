@@ -23,7 +23,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.veridger.application.attachment.AttachmentKeys;
@@ -75,23 +75,22 @@ class TestIngestPipelineBoundaryTest {
     private static final CiCaller CI_CALLER = new CiCaller(CI_AUTHOR, "cred-1", "P1", "M1", true, "sub", "ref", "sha", true);
     private static final String HEADER = "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"t\"}\n";
 
-    private static TestIngestRepository.Ingest ingest(String id, String runId, TestIngestFormat fmt, TestIngestState state,
-            long size, String sha, String createdBy, Instant purgeAfter) {
+    private static TestIngestRepository.Ingest ingest(String id, @Nullable String runId, TestIngestFormat fmt,
+            TestIngestState state, long size, String sha, String createdBy, Instant purgeAfter) {
         return new TestIngestRepository.Ingest(id, "P1", "M1", runId, sha, size, fmt, "2", state, null, null,
                 createdBy, NOW, purgeAfter);
     }
 
-    private static TestRunRepository.Run run(String id, TestRunState state, int expectedShards) {
-        return new TestRunRepository.Run(id, "P1", "M1", 1, "rk", "sha", "env",
-                TestRunSource.LOCAL, null, null, null, expectedShards, state, null, 0, 0, 0, 0, 0,
+    private static TestRunRepository.Run run(TestRunState state) {
+        return new TestRunRepository.Run("ACME-TR-0001", "P1", "M1", 1, "rk", "sha", "env",
+                TestRunSource.LOCAL, null, null, null, 1, state, null, 0, 0, 0, 0, 0,
                 AUTHOR.value(), NOW, null, 0L);
     }
 
-    private static void assertNotFound(org.assertj.core.api.ThrowableAssert.ThrowingCallable call, String entity,
-            String id) {
+    private static void assertNotFound(org.assertj.core.api.ThrowableAssert.ThrowingCallable call, String id) {
         assertThatThrownBy(call).isInstanceOfSatisfying(LookupException.class, e -> {
             assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND);
-            assertThat(e.args()).containsExactly(entity, id);
+            assertThat(e.args()).containsExactly("test_ingest", id);
         });
     }
 
@@ -111,8 +110,8 @@ class TestIngestPipelineBoundaryTest {
                 TestIngestState.STAGED, 100, sha, AUTHOR.value(), NOW.plusSeconds(60));
         TestIngestRepository.Ingest parsed = ingest("ing-parsed", "ACME-TR-0001", TestIngestFormat.TEST_NDJSON,
                 TestIngestState.PARSED, 100, sha, AUTHOR.value(), NOW.plusSeconds(60));
-        TestRunRepository.Run openRun = run("ACME-TR-0001", TestRunState.OPEN, 1);
-        TestRunRepository.Run sealedRun = run("ACME-TR-0001", TestRunState.SEALED, 1);
+        TestRunRepository.Run openRun = run(TestRunState.OPEN);
+        TestRunRepository.Run sealedRun = run(TestRunState.SEALED);
 
         // 2-arg progress (non-STAGED reports byteSize), 5-arg plan, 6-arg record.
         when(ingests.find("ing-parsed")).thenReturn(Optional.of(parsed));
@@ -162,8 +161,8 @@ class TestIngestPipelineBoundaryTest {
         String sha = Sha256.ofText("chunk").hex();
         TestIngestRepository.Ingest staged = ingest("ing-1", "ACME-TR-0001", TestIngestFormat.TEST_NDJSON,
                 TestIngestState.STAGED, 100, sha, AUTHOR.value(), NOW.plusSeconds(60));
-        TestRunRepository.Run sealedRun = run("ACME-TR-0001", TestRunState.SEALED, 1);
-        TestRunRepository.Run abandonedRun = run("ACME-TR-0001", TestRunState.ABANDONED, 1);
+        TestRunRepository.Run sealedRun = run(TestRunState.SEALED);
+        TestRunRepository.Run abandonedRun = run(TestRunState.ABANDONED);
         when(ingests.find("ing-1")).thenReturn(Optional.of(staged));
         when(runs.run("ACME-TR-0001")).thenReturn(Optional.of(sealedRun));
 
@@ -174,7 +173,7 @@ class TestIngestPipelineBoundaryTest {
         assertThatThrownBy(() -> steps.start("tok", "op", ProjectId.of("P1"), "ing-1"))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_INGEST_STATE));
-        assertNotFound(() -> steps.start("tok", "op", ProjectId.of("P2"), "ing-1"), "test_ingest", "ing-1");
+        assertNotFound(() -> steps.start("tok", "op", ProjectId.of("P2"), "ing-1"), "ing-1");
 
         // startManifestAsCi: incomplete bytes -> ARTIFACT_INCOMPLETE; complete bytes -> ManifestStart; wrong author -> NOT_FOUND.
         TestIngestRepository.Ingest ciManifest = ingest("ing-m", null, TestIngestFormat.MANIFEST_NDJSON,
@@ -187,7 +186,7 @@ class TestIngestPipelineBoundaryTest {
         when(ingests.received("ing-m")).thenReturn(new TestIngestRepository.Received(50, 1, sha));
         ManifestStart mStart = steps.startManifestAsCi(CI_CALLER, ProjectId.of("P1"), "ing-m");
         assertThat(mStart.file().id()).isEqualTo("ing-m");
-        assertNotFound(() -> steps.startManifest("tok", "op", ProjectId.of("P1"), "ing-m"), "test_ingest", "ing-m");
+        assertNotFound(() -> steps.startManifest("tok", "op", ProjectId.of("P1"), "ing-m"), "ing-m");
 
         // failManifest when already PARSED does nothing.
         TestIngestRepository.Ingest parsedManifest = ingest("ing-mp", null, TestIngestFormat.MANIFEST_NDJSON,
@@ -207,7 +206,7 @@ class TestIngestPipelineBoundaryTest {
         TestCaseRepository cases = mock(TestCaseRepository.class);
         TestIngestSteps steps = new TestIngestSteps(gate, ciAuth, rows, ingests, runs, new TestResultRows(cases),
                 TestIngestProperties.defaults(), CLOCK);
-        TestRunRepository.Run openRun = run("ACME-TR-0001", TestRunState.OPEN, 1);
+        TestRunRepository.Run openRun = run(TestRunState.OPEN);
 
         // resolve: case exists in catalog but not linked to milestone -> NOT_IN_PLAN; caseId in another project -> NOT_IN_PLAN.
         TestCaseKey key = TestCaseKey.of("pkg.A.t1()", "test_ref");
@@ -246,9 +245,9 @@ class TestIngestPipelineBoundaryTest {
         String otherSha = Sha256.ofText("other").hex();
         TestIngestRepository.Ingest staged = ingest("ing-1", "ACME-TR-0001", TestIngestFormat.TEST_NDJSON,
                 TestIngestState.STAGED, 100, sha, AUTHOR.value(), NOW.plusSeconds(60));
-        TestRunRepository.Run openRun = run("ACME-TR-0001", TestRunState.OPEN, 1);
-        TestRunRepository.Run sealedRun = run("ACME-TR-0001", TestRunState.SEALED, 1);
-        TestRunRepository.Run abandonedRun = run("ACME-TR-0001", TestRunState.ABANDONED, 1);
+        TestRunRepository.Run openRun = run(TestRunState.OPEN);
+        TestRunRepository.Run sealedRun = run(TestRunState.SEALED);
+        TestRunRepository.Run abandonedRun = run(TestRunState.ABANDONED);
         when(ingests.find("ing-1")).thenReturn(Optional.of(staged));
 
         // shardsFit, writeShard, seal, writableRun, end edge cases.
@@ -315,7 +314,7 @@ class TestIngestPipelineBoundaryTest {
     }
 
     @Test
-    void testManifestServiceRejectsInvalidCommandsAndFormatsWithExactReasons() throws Exception {
+    void testManifestServiceRejectsInvalidCommandsAndFormatsWithExactReasons() {
         TestIngestSteps steps = mock(TestIngestSteps.class);
         TestIngestStore store = mock(TestIngestStore.class);
         TestSyncService publisher = mock(TestSyncService.class);
@@ -351,7 +350,7 @@ class TestIngestPipelineBoundaryTest {
         when(steps.chunks("ing-m")).thenReturn(List.of(
                 new TestIngestRepository.Chunk(0, "0".repeat(32), "k1", validManifest.length,
                         Sha256.ofBytes(validManifest).hex())));
-        when(store.open(any())).thenAnswer(inv -> new ByteArrayInputStream(validManifest));
+        when(store.open(any())).thenAnswer(_ -> new ByteArrayInputStream(validManifest));
         TestSyncResult expectedSync = mock(TestSyncResult.class);
         when(publisher.syncAsCi(eq(CI_CALLER), any())).thenReturn(expectedSync);
         TestSyncCommand ciSyncCmd = new TestSyncCommand("op", "P1", "M1", null, null, null, null, null, null, null, "ing-m", null, "r");
@@ -365,7 +364,7 @@ class TestIngestPipelineBoundaryTest {
         ManifestStart xmlStart = new ManifestStart(CI_AUTHOR, badXmlIngest);
         when(steps.startManifestAsCi(CI_CALLER, ProjectId.of("P1"), "ing-xml")).thenReturn(xmlStart);
         when(steps.chunks("ing-xml")).thenReturn(List.of());
-        when(store.open(any())).thenAnswer(inv -> new ByteArrayInputStream(xmlBytes));
+        when(store.open(any())).thenAnswer(_ -> new ByteArrayInputStream(xmlBytes));
         assertThatThrownBy(() -> manifestSvc.syncAsCi(CI_CALLER,
                 new TestSyncCommand("op", "P1", "M1", null, null, null, null, null, null, null, "ing-xml", null, "r")))
                 .isInstanceOfSatisfying(ValidationException.class, e -> {
@@ -382,7 +381,7 @@ class TestIngestPipelineBoundaryTest {
         ManifestStart emptyStart = new ManifestStart(CI_AUTHOR, emptyIng);
         when(steps.startManifestAsCi(CI_CALLER, ProjectId.of("P1"), "ing-empty")).thenReturn(emptyStart);
         when(steps.chunks("ing-empty")).thenReturn(List.of());
-        when(store.open(any())).thenAnswer(inv -> new ByteArrayInputStream(emptyManifest));
+        when(store.open(any())).thenAnswer(_ -> new ByteArrayInputStream(emptyManifest));
         assertThatThrownBy(() -> manifestSvc.syncAsCi(CI_CALLER,
                 new TestSyncCommand("op", "P1", "M1", null, null, null, null, null, null, null, "ing-empty", null, "r")))
                 .isInstanceOfSatisfying(ValidationException.class, e -> {
@@ -393,7 +392,7 @@ class TestIngestPipelineBoundaryTest {
     }
 
     @Test
-    void testIngestServiceRejectsInvalidResultFormatsWithExactReasonsAndProblems() throws Exception {
+    void testIngestServiceRejectsInvalidResultFormatsWithExactReasonsAndProblems() {
         TestIngestSteps steps = mock(TestIngestSteps.class);
         TestIngestStore store = mock(TestIngestStore.class);
         TestSyncService publisher = mock(TestSyncService.class);
@@ -419,7 +418,7 @@ class TestIngestPipelineBoundaryTest {
 
         // publishAsCi when start.read() == true skips read/write and calls publisher.resultsAsCi directly.
         byte[] emptyManifest = HEADER.getBytes(StandardCharsets.UTF_8);
-        TestRunRepository.Run sealedRun = run("ACME-TR-0001", TestRunState.SEALED, 1);
+        TestRunRepository.Run sealedRun = run(TestRunState.SEALED);
         TestIngestRepository.Ingest resIng = ingest("ing-r", "ACME-TR-0001", TestIngestFormat.TEST_NDJSON,
                 TestIngestState.STAGED, emptyManifest.length, Sha256.ofBytes(emptyManifest).hex(), CI_AUTHOR.value(),
                 NOW.plusSeconds(60));
@@ -430,14 +429,14 @@ class TestIngestPipelineBoundaryTest {
                 new TestResultsCommand("op", "P1", "M1", null, null, null, null, null, "ing-r", "r"))).isSameAs(expectedRes);
 
         // parse errors in TestIngestService: each rejected shape asserts exact TEST_FILE_INVALID + IngestProblem code.
-        TestRunRepository.Run openRun = run("ACME-TR-0001", TestRunState.OPEN, 1);
+        TestRunRepository.Run openRun = run(TestRunState.OPEN);
         TestIngestRepository.Ingest xmlDeclared = ingest("ing-x", "ACME-TR-0001", TestIngestFormat.JUNIT_XML,
                 TestIngestState.STAGED, emptyManifest.length, Sha256.ofBytes(emptyManifest).hex(), AUTHOR.value(),
                 NOW.plusSeconds(60));
         Start xmlStart = new Start(AUTHOR, xmlDeclared, openRun, false);
         when(steps.start("actor", "op", ProjectId.of("P1"), "ing-x")).thenReturn(xmlStart);
         when(steps.chunks("ing-x")).thenReturn(List.of());
-        when(store.open(any())).thenAnswer(inv -> new ByteArrayInputStream(emptyManifest));
+        when(store.open(any())).thenAnswer(_ -> new ByteArrayInputStream(emptyManifest));
         assertThatThrownBy(() -> ingestSvc.publish("actor",
                 new TestResultsCommand("op", "P1", "M1", null, null, null, null, null, "ing-x", "r")))
                 .isInstanceOfSatisfying(ValidationException.class, e -> {
@@ -462,7 +461,7 @@ class TestIngestPipelineBoundaryTest {
             Start st = new Start(AUTHOR, ndjsonDeclared, openRun, false);
             when(steps.start("actor", "op", ProjectId.of("P1"), bad.id())).thenReturn(st);
             when(steps.chunks(bad.id())).thenReturn(List.of());
-            when(store.open(any())).thenAnswer(inv -> new ByteArrayInputStream(bad.bytes()));
+            when(store.open(any())).thenAnswer(_ -> new ByteArrayInputStream(bad.bytes()));
             assertThatThrownBy(() -> ingestSvc.publish("actor",
                     new TestResultsCommand("op", "P1", "M1", null, null, null, null, null, bad.id(), "r")))
                     .isInstanceOfSatisfying(ValidationException.class, e -> {
@@ -604,7 +603,7 @@ class TestIngestPipelineBoundaryTest {
             TestSyncService publisher = mock(TestSyncService.class);
             when(steps.startManifest("actor", "op", ProjectId.of("P1"), "ing-mf")).thenReturn(start);
             when(steps.chunks("ing-mf")).thenReturn(List.of());
-            when(store.open(any())).thenAnswer(inv -> new ByteArrayInputStream(manifestBytes));
+            when(store.open(any())).thenAnswer(_ -> new ByteArrayInputStream(manifestBytes));
             when(publisher.sync(eq("actor"), any())).thenThrow(ex);
             TestManifestService svc = new TestManifestService(steps, store, publisher);
             assertThatThrownBy(() -> svc.sync("actor", cmd)).isSameAs(ex);
@@ -618,7 +617,7 @@ class TestIngestPipelineBoundaryTest {
             TestSyncService publisher = mock(TestSyncService.class);
             when(steps.startManifest("actor", "op", ProjectId.of("P1"), "ing-mf")).thenReturn(start);
             when(steps.chunks("ing-mf")).thenReturn(List.of());
-            when(store.open(any())).thenAnswer(inv -> new ByteArrayInputStream(manifestBytes));
+            when(store.open(any())).thenAnswer(_ -> new ByteArrayInputStream(manifestBytes));
             ValidationException callerErr = ValidationException.invalid("milestone_id", ValidationReason.REQUIRED);
             when(publisher.sync(eq("actor"), any())).thenThrow(callerErr);
             TestManifestService svc = new TestManifestService(steps, store, publisher);
@@ -633,7 +632,7 @@ class TestIngestPipelineBoundaryTest {
             TestSyncService publisher = mock(TestSyncService.class);
             when(steps.startManifest("actor", "op", ProjectId.of("P1"), "ing-mf")).thenReturn(start);
             when(steps.chunks("ing-mf")).thenReturn(List.of());
-            when(store.open(any())).thenAnswer(inv -> new ByteArrayInputStream(manifestBytes));
+            when(store.open(any())).thenAnswer(_ -> new ByteArrayInputStream(manifestBytes));
             ConflictException dup = new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("a.b"));
             when(publisher.sync(eq("actor"), any())).thenThrow(dup);
             TestManifestService svc = new TestManifestService(steps, store, publisher);
@@ -646,7 +645,7 @@ class TestIngestPipelineBoundaryTest {
             TestSyncService publisher = mock(TestSyncService.class);
             when(steps.startManifest("actor", "op", ProjectId.of("P1"), "ing-mf")).thenReturn(start);
             when(steps.chunks("ing-mf")).thenReturn(List.of());
-            when(store.open(any())).thenAnswer(inv -> new ByteArrayInputStream(manifestBytes));
+            when(store.open(any())).thenAnswer(_ -> new ByteArrayInputStream(manifestBytes));
             ConflictException opConflict = new ConflictException(ConflictCode.OPERATION_CONFLICT, List.of("op"));
             when(publisher.sync(eq("actor"), any())).thenThrow(opConflict);
             TestManifestService svc = new TestManifestService(steps, store, publisher);
@@ -661,7 +660,7 @@ class TestIngestPipelineBoundaryTest {
             TestSyncService publisher = mock(TestSyncService.class);
             when(steps.startManifestAsCi(CI_CALLER, ProjectId.of("P1"), "ing-mf")).thenReturn(ciStart);
             when(steps.chunks("ing-mf")).thenReturn(List.of());
-            when(store.open(any())).thenAnswer(inv -> new ByteArrayInputStream(manifestBytes));
+            when(store.open(any())).thenAnswer(_ -> new ByteArrayInputStream(manifestBytes));
             ValidationException kindMismatch = ValidationException.invalid("cases[0].kind",
                     ValidationReason.NOT_AN_EDITABLE_FIELD_OF, "test_case");
             when(publisher.syncAsCi(eq(CI_CALLER), any())).thenThrow(kindMismatch);

@@ -3,6 +3,7 @@
 package org.veridger.domain.model;
 
 import java.time.Instant;
+import org.jspecify.annotations.Nullable;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.relational.core.mapping.Table;
 import org.veridger.domain.rule.Channel;
@@ -20,7 +21,7 @@ import org.veridger.domain.value.Sha256;
  */
 @Table("request_receipt")
 public record Receipt(@Id OperationKey operationKey, ReceiptOperation operation, Sha256 payloadSha256, ActorId authorId,
-        String login, JsonDocument response, Instant createdAt) {
+        String login, @Nullable JsonDocument response, Instant createdAt) {
 
     /** A reservation made by this ledger; {@code response} is not known yet. */
     public static Receipt reserve(OperationKey id, ReceiptOperation operation, Sha256 payload, ActorId author,

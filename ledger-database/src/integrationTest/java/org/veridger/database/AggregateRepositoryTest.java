@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -234,7 +235,7 @@ class AggregateRepositoryTest {
                 JsonDocument.of("{\"title\":[\"a\",\"b\"]}"), JsonDocument.of("{\"version\":1}"),
                 "a reason of enough length", "https://evidence", Sha256.of("c".repeat(64)), null, request, null,
                 null));
-        assertThat(history.findById(entry.id())).hasValue(entry);
+        assertThat(history.findById(Objects.requireNonNull(entry.id(), "entry.id"))).hasValue(entry);
         assertThat(history.findByEntityAndEntityIdOrderById(HistoryEntity.ISSUE, issue.id().value()))
                 .containsExactly(entry);
 

@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.database.repository.Counter;
@@ -35,7 +36,7 @@ class OAuthClientCleanupRepositoryTest {
     private static final Instant OLD = Instant.parse("1999-01-01T00:00:00Z");
     private static final Instant CUTOFF = Instant.parse("1999-03-01T00:00:00Z");
 
-    private static ClientRow client(OAuthRegistrationKind kind, Instant createdAt, Instant revokedAt) {
+    private static ClientRow client(OAuthRegistrationKind kind, Instant createdAt, @Nullable Instant revokedAt) {
         return new ClientRow("oc_t" + UUID.randomUUID().toString().replace("-", ""), null, "Cleanup Test",
                 JsonDocument.of("[\"http://127.0.0.1:9/cb\"]"), kind, OAuthClientAuthMethod.NONE, createdAt,
                 "dcr:anonymous", revokedAt, revokedAt == null ? null : "passkey:owner");
@@ -59,7 +60,7 @@ class OAuthClientCleanupRepositoryTest {
         String familyId = UUID.randomUUID().toString();
 
         long liveBefore = clients.countLiveDynamic();
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             for (ClientRow row : new ClientRow[] {unused, revokedUnused, withCode, withFamily, manual, recent}) {
                 clients.insert(row);
             }
@@ -71,7 +72,6 @@ class OAuthClientCleanupRepositoryTest {
             tokens.insertFamily(new OAuthTokenFamily(familyId, withFamily.clientId(), author,
                     "https://mcp.example.test/mcp", "mcp:tools", "passkey:owner", OLD, OLD, OLD.plusSeconds(3600),
                     null, null, null));
-            return null;
         });
         // unused, withCode, withFamily and recent are live dynamic clients; the revoked and the manual one are not
         assertThat(clients.countLiveDynamic()).isEqualTo(liveBefore + 4);
@@ -89,10 +89,9 @@ class OAuthClientCleanupRepositoryTest {
         assertThat(clients.countLiveDynamic()).isEqualTo(liveBefore + 3);
 
         // once their code and family are cleaned up, the two used clients are unused as well; the manual one stays
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             codes.pruneExpired(OLD.plusSeconds(121), 10);
             tokens.pruneExpiredAndRevoked(OLD.plusSeconds(3601), 10);
-            return null;
         });
         assertThat(tokens.findFamily(familyId)).isEmpty();
         assertThat(ctx.tx(() -> clients.deleteUnusedDynamic(CUTOFF, 10))).isEqualTo(2);

@@ -68,7 +68,7 @@
         <label for="attachment" th:text="#{deliverables.attachment.filter}">Attachment</label>
         <select id="attachment" name="attachment">
           <option value="" th:text="#{common.any}">Any</option>
-          <option th:each="a : ${attachmentChoices}" th:value="${a}" th:text="#{${'deliverables.attachment.' + a}}"
+          <option th:each="a : ${attachmentChoices}" th:value="${a}" th:text="${@labels.deliverableAttachment(a)}"
                   th:selected="${a == filter.attachment()}">With attachment</option>
         </select>
       </div>

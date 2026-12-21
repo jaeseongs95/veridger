@@ -9,6 +9,7 @@ import java.nio.file.attribute.GroupPrincipal;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.ArrayList;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 import org.veridger.cli.deploy.DeployLayout.Platform;
@@ -50,12 +51,12 @@ final class LinuxPlatform implements ServicePlatform {
 
     /** A Linux path starts with {@code /}; below a root the slash is dropped, so {@code /etc/x} is {@code <root>/etc/x}. */
     @Override
-    public Path hostPath(Path root, String path) {
+    public Path hostPath(@Nullable Path root, String path) {
         return root == null ? files.ownPath(path) : root.resolve(path.replaceFirst("^/", ""));
     }
 
     @Override
-    public DeployLayout layout(String name, String home) {
+    public DeployLayout layout(String name, @Nullable String home) {
         if (home != null) {
             // the home is the one directory of a Windows installation; a Linux one follows the name
             throw new UsageException(ErrorCode.INVALID_DEPLOY_VALUE, DeployOptions.HOME);
@@ -86,7 +87,7 @@ final class LinuxPlatform implements ServicePlatform {
     }
 
     @Override
-    public void prepare(DeployLayout layout, Path root, Path jars, Path driver, List<Path> wrappers) throws IOException {
+    public void prepare(DeployLayout layout, @Nullable Path root, Path jars, Path driver, List<Path> wrappers) throws IOException {
         Path lib = hostPath(root, layout.lib());
         Path etc = hostPath(root, layout.etc());
         FileSystem fileSystem = lib.getFileSystem();

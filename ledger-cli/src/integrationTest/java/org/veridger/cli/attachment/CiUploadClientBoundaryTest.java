@@ -130,17 +130,11 @@ class CiUploadClientBoundaryTest {
         AtomicReference<Reply> ingestReply = new AtomicReference<>(Reply.json(200, "{\"ingest_id\":\"ing-1\",\"state\":\"RECEIVED\"}"));
         AtomicReference<Reply> resultsReply = new AtomicReference<>(Reply.json(200, "{\"state\":\"PUBLISHED\"}"));
 
-        try (TransferTestServer server = TransferTestServer.start(req -> {
-            if ("/api/ci/oidc/exchange".equals(req.path())) {
-                return exchangeReply.get();
-            }
-            if ("/api/ci/tests/ingest".equals(req.path())) {
-                return ingestReply.get();
-            }
-            if ("/api/ci/tests/results".equals(req.path())) {
-                return resultsReply.get();
-            }
-            return Reply.json(404, "{}");
+        try (TransferTestServer server = TransferTestServer.start(req -> switch (req.path()) {
+            case "/api/ci/oidc/exchange" -> exchangeReply.get();
+            case "/api/ci/tests/ingest" -> ingestReply.get();
+            case "/api/ci/tests/results" -> resultsReply.get();
+            default -> Reply.json(404, "{}");
         })) {
             CiUploadClient.Request request = new CiUploadClient.Request(payload, "TEST_NDJSON", "DEMO", null, null, null,
                     null, false, true, null, server.url(), OPERATION_KEY);

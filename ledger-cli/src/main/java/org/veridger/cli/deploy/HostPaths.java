@@ -3,6 +3,7 @@
 package org.veridger.cli.deploy;
 
 import java.nio.file.Path;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Where a path, as a platform writes it into the files it renders ({@code /etc/x} for systemd, {@code C:/ProgramData/x}
@@ -19,5 +20,5 @@ public interface HostPaths {
      * @throws org.veridger.cli.UsageException INVALID_DEPLOY_VALUE naming {@code platform} when there is no root and the path
      *         is not an absolute path of this host (it is a path of the other platform)
      */
-    Path hostPath(Path root, String path);
+    Path hostPath(@Nullable Path root, String path);
 }

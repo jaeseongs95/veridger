@@ -8,6 +8,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.read.DetailService.DeliverableView;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.DeliverableQueryRepository;
@@ -63,8 +64,9 @@ public class DeliverableService {
      * @param check a token of a check result, or {@value #NO_CHECK}
      * @param attachment {@value #WITH_ATTACHMENT} or {@value #WITHOUT_ATTACHMENT}
      */
-    public record DeliverablesQuery(String project, String milestone, String target, String kind, String check,
-            String attachment, String targetId, Number maxRows, String cursor) {
+    public record DeliverablesQuery(@Nullable String project, @Nullable String milestone, @Nullable String target,
+            @Nullable String kind, @Nullable String check, @Nullable String attachment, @Nullable String targetId,
+            @Nullable Number maxRows, @Nullable String cursor) {
 
         public DeliverablesQuery {
             project = Texts.nullIfBlank(project);
@@ -83,13 +85,14 @@ public class DeliverableService {
      * absent when the target does not exist), its kind, summary, the token of its check result and its attachment id (each may be
      * absent), and who recorded it when.
      */
-    public record DeliverableItem(long id, String target, String targetId, String projectId, String targetTitle, String kind,
-            String summary, String checkResult, String attachmentId, String by, Instant at) {
+    public record DeliverableItem(long id, String target, String targetId, @Nullable String projectId,
+            @Nullable String targetTitle, String kind, @Nullable String summary, @Nullable String checkResult,
+            @Nullable String attachmentId, String by, Instant at) {
     }
 
     /** One deliverable with its target, as its page shows it. */
-    public record DeliverableDetail(String target, String targetId, String projectId, String targetTitle,
-            DeliverableView deliverable) {
+    public record DeliverableDetail(String target, String targetId, @Nullable String projectId,
+            @Nullable String targetTitle, DeliverableView deliverable) {
     }
 
     private final DeliverableQueryRepository queries;
@@ -139,7 +142,7 @@ public class DeliverableService {
                 .orElseGet(() -> queries.page(matching, maxRows, null));
         long count = after.isEmpty() && !rows.truncated() ? rows.rows().size() : queries.count(matching);
         Page<DeliverableItem> page = cursors.page(rows, PageCursor.Kind.DELIVERABLES, criteria, DeliverableService::item,
-                row -> null, row -> Long.toString(row.id()));
+                _ -> null, row -> Long.toString(row.id()));
         return page.withMatchingCount(count);
     }
 
@@ -149,7 +152,7 @@ public class DeliverableService {
      * @throws ValidationException NOT_AN_INTEGER when the text is not a number of at most 18 digits
      * @throws LookupException NOT_FOUND when no deliverable has the id
      */
-    public DeliverableDetail deliverable(String id) {
+    public DeliverableDetail deliverable(@Nullable String id) {
         if (id == null || !NUMBER.matcher(id).matches()) {
             throw ValidationException.invalid("id", ValidationReason.NOT_AN_INTEGER);
         }
@@ -167,11 +170,11 @@ public class DeliverableService {
                 row.recordedAt());
     }
 
-    private static String token(CheckResult result) {
+    private static @Nullable String token(@Nullable CheckResult result) {
         return result == null ? null : result.token();
     }
 
-    private static DeliverableTarget target(String raw) {
+    private static @Nullable DeliverableTarget target(@Nullable String raw) {
         return raw == null ? null : Tokens.parse("target", raw, DeliverableTarget.values());
     }
 
@@ -179,7 +182,7 @@ public class DeliverableService {
      * The deliverable kind of the filter: a code of {@code DELIVERABLE_KIND}, a retired one too (old rows keep it). A text that is
      * no code is MUST_MATCH; a code that the group does not hold is UNKNOWN_VALUE naming the codes of the group.
      */
-    private CodeValue kind(String raw) {
+    private @Nullable CodeValue kind(@Nullable String raw) {
         if (raw == null) {
             return null;
         }
@@ -195,7 +198,7 @@ public class DeliverableService {
         return kind;
     }
 
-    private static CheckFilter check(String raw) {
+    private static @Nullable CheckFilter check(@Nullable String raw) {
         if (raw == null) {
             return null;
         }
@@ -211,7 +214,7 @@ public class DeliverableService {
         return Stream.concat(Tokens.allowed(CheckResult.values()).stream(), Stream.of(NO_CHECK)).toList();
     }
 
-    private static Boolean attached(String raw) {
+    private static @Nullable Boolean attached(@Nullable String raw) {
         if (raw == null) {
             return null;
         }
@@ -225,7 +228,7 @@ public class DeliverableService {
                 List.of(WITH_ATTACHMENT, WITHOUT_ATTACHMENT), raw);
     }
 
-    private static String targetId(String raw) {
+    private static @Nullable String targetId(@Nullable String raw) {
         if (raw != null && raw.length() > MAX_TARGET_ID) {
             throw ValidationException.invalid("targetId", ValidationReason.MUST_BE_AT_MOST_CHARS,
                     Integer.toString(MAX_TARGET_ID));

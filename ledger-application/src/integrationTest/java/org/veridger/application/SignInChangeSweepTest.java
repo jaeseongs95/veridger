@@ -8,8 +8,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -63,11 +65,17 @@ class SignInChangeSweepTest {
         return s.bean(AdminSessionRepository.class).findFamily(familyId).orElseThrow();
     }
 
-    /** The audit rows {@code operation} written after {@code afterId}, as {@code actor|subject|detail}. */
-    private static List<String> auditAfter(Scenario s, long afterId, String operation) {
-        return s.ctx().jdbc().sql("SELECT actor || '|' || subject || '|' || COALESCE(detail, '') FROM owner_audit "
+    /** The {@code SIGN_IN_CHANGED} audit rows written after {@code afterId}, as {@code actor|subject|detail}. */
+    private static List<String> auditAfter(Scenario s, long afterId) {
+        List<@Nullable String> rows = s.ctx().jdbc()
+                .sql("SELECT actor || '|' || subject || '|' || COALESCE(detail, '') FROM owner_audit "
                 + "WHERE id > :after AND operation = :operation ORDER BY id").param("after", afterId)
-                .param("operation", operation).query(String.class).list();
+                .param("operation", "SIGN_IN_CHANGED").query(String.class).list();
+        List<String> out = new ArrayList<>(rows.size());
+        for (String row : rows) {
+            out.add(Objects.requireNonNull(row));
+        }
+        return out;
     }
 
     private static long lastAuditId(Scenario s) {
@@ -111,7 +119,7 @@ class SignInChangeSweepTest {
         assertThat(row(s, alreadyRevoked).revocationReason()).isEqualTo(AdminSessionRevocationReason.LOGOUT);
         assertThat(service.overview(null).activeSessions()).extracting(ActiveSessionView::familyId)
                 .containsExactly(current);
-        assertThat(auditAfter(s, before, "SIGN_IN_CHANGED")).containsExactly("system|admin-session|revoked=4");
+        assertThat(auditAfter(s, before)).containsExactly("system|admin-session|revoked=4");
         assertThat(lastAuditId(s)).as("no other audit row").isEqualTo(before + 1);
 
         long afterFirst = lastAuditId(s);
@@ -133,7 +141,7 @@ class SignInChangeSweepTest {
         int holder = counter.awaitHeld();
         Future<Integer> running = Parallel.start(() -> sessions(s).revokeFamiliesOfOtherSignIns(CURRENT_TOKEN));
         LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
-        List<String> free = s.ctx().tx(() -> s.ctx().jdbc()
+        List<@Nullable String> free = s.ctx().tx(() -> s.ctx().jdbc()
                 .sql("SELECT family_id FROM admin_session_family WHERE family_id IN (:ids) FOR UPDATE SKIP LOCKED")
                 .param("ids", families).query(String.class).list());
         counter.release();
@@ -163,7 +171,7 @@ class SignInChangeSweepTest {
         assertThat(sweep.get(60, TimeUnit.SECONDS)).isEqualTo(1);
         assertThat(row(s, signedOut).revocationReason()).isEqualTo(AdminSessionRevocationReason.LOGOUT);
         assertThat(row(s, other).revocationReason()).isEqualTo(AdminSessionRevocationReason.SIGN_IN_CHANGED);
-        assertThat(auditAfter(s, before, "SIGN_IN_CHANGED")).containsExactly("system|admin-session|revoked=1");
+        assertThat(auditAfter(s, before)).containsExactly("system|admin-session|revoked=1");
 
         IssuedSession earlier = family(s, OwnerIdentity.of("token:owner"), EARLIER_TOKEN);
         long beforeRestore = lastAuditId(s);
@@ -193,7 +201,7 @@ class SignInChangeSweepTest {
 
         assertThat(row(s, earlier.familyId()).revocationReason())
                 .isEqualTo(AdminSessionRevocationReason.SIGN_IN_CHANGED);
-        assertThat(auditAfter(s, before, "SIGN_IN_CHANGED")).containsExactly(
+        assertThat(auditAfter(s, before)).containsExactly(
                 "system|" + earlier.familyId().substring(0, 8) + "|familyId=" + earlier.familyId());
         long afterFirst = lastAuditId(s);
         assertThat(service.restoreAndRotate(earlier.rawToken(), CLIENT, CURRENT_TOKEN).status())

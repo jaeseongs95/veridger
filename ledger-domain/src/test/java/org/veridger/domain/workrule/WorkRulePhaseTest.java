@@ -16,10 +16,10 @@ import org.veridger.domain.error.ValidationReason;
 /** The phases of a work rule. */
 class WorkRulePhaseTest {
 
-    private static void assertSingleReason(ValidationException e, String field, ValidationReason reason) {
+    private static void assertPhasesRequired(ValidationException e) {
         assertThat(e.issues()).hasSize(1);
-        assertThat(e.issues().getFirst().path()).isEqualTo(field);
-        assertThat(e.issues().getFirst().reason()).isEqualTo(reason);
+        assertThat(e.issues().getFirst().path()).isEqualTo("phases");
+        assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.REQUIRED);
     }
 
     @Test
@@ -27,21 +27,21 @@ class WorkRulePhaseTest {
     @DisplayName("WorkRulePhase rejects null/empty/blank inputs and normalizes blank CSV slots in decode")
     void phaseValidationAndDecodeBoundaries() {
         assertThatThrownBy(() -> WorkRulePhase.canonicalRequired(null))
-                .isInstanceOfSatisfying(ValidationException.class, e -> assertSingleReason(e, "phases", ValidationReason.REQUIRED));
+                .isInstanceOfSatisfying(ValidationException.class, WorkRulePhaseTest::assertPhasesRequired);
         assertThatThrownBy(() -> WorkRulePhase.canonicalRequired(List.of()))
-                .isInstanceOfSatisfying(ValidationException.class, e -> assertSingleReason(e, "phases", ValidationReason.REQUIRED));
+                .isInstanceOfSatisfying(ValidationException.class, WorkRulePhaseTest::assertPhasesRequired);
         assertThatThrownBy(() -> WorkRulePhase.canonicalRequired(Arrays.asList(WorkRulePhase.GENERAL, null)))
-                .isInstanceOfSatisfying(ValidationException.class, e -> assertSingleReason(e, "phases", ValidationReason.REQUIRED));
+                .isInstanceOfSatisfying(ValidationException.class, WorkRulePhaseTest::assertPhasesRequired);
 
         assertThatThrownBy(() -> WorkRulePhase.parseRequired(null))
-                .isInstanceOfSatisfying(ValidationException.class, e -> assertSingleReason(e, "phases", ValidationReason.REQUIRED));
+                .isInstanceOfSatisfying(ValidationException.class, WorkRulePhaseTest::assertPhasesRequired);
         assertThatThrownBy(() -> WorkRulePhase.parseRequired(List.of()))
-                .isInstanceOfSatisfying(ValidationException.class, e -> assertSingleReason(e, "phases", ValidationReason.REQUIRED));
+                .isInstanceOfSatisfying(ValidationException.class, WorkRulePhaseTest::assertPhasesRequired);
 
         assertThatThrownBy(() -> WorkRulePhase.decode(null))
-                .isInstanceOfSatisfying(ValidationException.class, e -> assertSingleReason(e, "phases", ValidationReason.REQUIRED));
+                .isInstanceOfSatisfying(ValidationException.class, WorkRulePhaseTest::assertPhasesRequired);
         assertThatThrownBy(() -> WorkRulePhase.decode("   "))
-                .isInstanceOfSatisfying(ValidationException.class, e -> assertSingleReason(e, "phases", ValidationReason.REQUIRED));
+                .isInstanceOfSatisfying(ValidationException.class, WorkRulePhaseTest::assertPhasesRequired);
         assertThat(WorkRulePhase.decode("BEFORE_RELEASE, , GENERAL,"))
                 .containsExactly(WorkRulePhase.GENERAL, WorkRulePhase.BEFORE_RELEASE);
     }

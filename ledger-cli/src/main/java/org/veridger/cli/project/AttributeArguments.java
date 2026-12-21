@@ -5,6 +5,7 @@ package org.veridger.cli.project;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 import org.veridger.domain.model.ProjectAttrInput;
@@ -19,7 +20,7 @@ final class AttributeArguments {
     private AttributeArguments() {
     }
 
-    static List<ProjectAttrInput> parse(List<String> texts) {
+    static List<ProjectAttrInput> parse(@Nullable List<@Nullable String> texts) {
         List<ProjectAttrInput> inputs = new ArrayList<>();
         if (texts == null) {
             return inputs;

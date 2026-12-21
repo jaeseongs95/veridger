@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.OwnerAuditWriter;
@@ -62,7 +63,7 @@ public class OAuthKeyAdminService {
     }
 
     /** The retired key, what the call did and when the key was retired. */
-    public record Retired(String keyId, RetireOutcome outcome, Instant retiredAt) {
+    public record Retired(String keyId, RetireOutcome outcome, @Nullable Instant retiredAt) {
     }
 
     private final OAuthSigningKeyRepository signingKeys;
@@ -90,7 +91,7 @@ public class OAuthKeyAdminService {
      *                           retirement of the same key that finished first); the transaction, with its audit number,
      *                           is rolled back
      */
-    public Retired retire(String keyId, OwnerIdentity actor) {
+    public Retired retire(@Nullable String keyId, OwnerIdentity actor) {
         if (keyId == null || keyId.isBlank()) {
             throw ValidationException.invalid("key_id", ValidationReason.REQUIRED);
         }
@@ -122,7 +123,7 @@ public class OAuthKeyAdminService {
      * private key material in the admin web or CLI process. Rate-limited so at most one unfulfilled request can exist
      * and requests are spaced by {@link #ROTATION_COOLDOWN}.
      */
-    public OAuthKeyRequest requestRotation(String note, OwnerIdentity actor) {
+    public OAuthKeyRequest requestRotation(@Nullable String note, OwnerIdentity actor) {
         String trimmedNote = note == null || note.isBlank() ? null : note.strip();
         if (trimmedNote != null && trimmedNote.length() > NOTE_MAX) {
             throw ValidationException.invalid("note", ValidationReason.MUST_BE_AT_MOST_CHARS,

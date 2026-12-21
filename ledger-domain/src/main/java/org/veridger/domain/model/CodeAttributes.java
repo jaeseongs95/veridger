@@ -8,6 +8,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.CodeAttributeSlot;
@@ -15,32 +16,32 @@ import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.value.TextRule;
 
 /**
- * The ten attribute values of a common code ({@code atrb01} .. {@code atrb10}): values that describe the code itself. A slot
+ * The ten attribute values of a common code ({@code atrb01}–{@code atrb10}): values that describe the code itself. A slot
  * without a value is {@code null}; a blank value is stored as {@code null}, a value is at most 200 characters.
  */
-public record CodeAttributes(List<String> values) {
+public record CodeAttributes(List<@Nullable String> values) {
 
     /** A code without attributes. */
     public static final CodeAttributes NONE = new CodeAttributes(Collections.nCopies(CodeAttributeSlot.SLOTS, null));
 
-    public CodeAttributes {
+    public CodeAttributes(@Nullable List<@Nullable String> values) {
         if (values == null || values.size() != CodeAttributeSlot.SLOTS) {
             throw new IllegalArgumentException("a code has " + CodeAttributeSlot.SLOTS + " attribute slots");
         }
-        List<String> normalized = new ArrayList<>(CodeAttributeSlot.SLOTS);
+        List<@Nullable String> normalized = new ArrayList<>(CodeAttributeSlot.SLOTS);
         for (int i = 0; i < CodeAttributeSlot.SLOTS; i++) {
             normalized.add(normalize(i + 1, values.get(i)));
         }
-        values = Collections.unmodifiableList(normalized);
+        this.values = Collections.unmodifiableList(normalized);
     }
 
     /** Attributes from the values of the slots in order; fewer than ten leave the rest empty. */
-    public static CodeAttributes of(String... values) {
-        String[] all = Arrays.copyOf(values, CodeAttributeSlot.SLOTS);
+    public static CodeAttributes of(@Nullable String... values) {
+        @Nullable String[] all = Arrays.copyOf(values, CodeAttributeSlot.SLOTS);
         return new CodeAttributes(Arrays.asList(all));
     }
 
-    private static String normalize(int slot, String value) {
+    private static @Nullable String normalize(int slot, @Nullable String value) {
         try {
             return TextRule.CODE_ATTRIBUTE.optional(value);
         } catch (ValidationException tooLong) {
@@ -50,13 +51,13 @@ public record CodeAttributes(List<String> values) {
     }
 
     /** The value of a slot (1 to 10), or {@code null}. */
-    public String get(int slot) {
+    public @Nullable String get(int slot) {
         return values.get(slot - 1);
     }
 
     /** These attributes with one slot set to {@code value} ({@code null} or blank clears it). */
-    public CodeAttributes with(int slot, String value) {
-        List<String> next = new ArrayList<>(values);
+    public CodeAttributes with(int slot, @Nullable String value) {
+        List<@Nullable String> next = new ArrayList<>(values);
         next.set(slot - 1, value);
         return new CodeAttributes(next);
     }
@@ -65,8 +66,9 @@ public record CodeAttributes(List<String> values) {
     public Map<String, String> present() {
         Map<String, String> present = new LinkedHashMap<>();
         for (int i = 0; i < CodeAttributeSlot.SLOTS; i++) {
-            if (values.get(i) != null) {
-                present.put(CodeAttributeSlot.column(i + 1), values.get(i));
+            String value = values.get(i);
+            if (value != null) {
+                present.put(CodeAttributeSlot.column(i + 1), value);
             }
         }
         return Collections.unmodifiableMap(present);
@@ -77,10 +79,10 @@ public record CodeAttributes(List<String> values) {
      * leading zeros); a slot that the group does not declare is kept as given.
      *
      * @throws ValidationException VALIDATION_FAILED on {@code atrbNN} when a declared value has the wrong format, or a required
-     *         declared slot has none
+     *         slot has none
      */
     public CodeAttributes checkedFor(CodeGroup group) {
-        List<String> checked = new ArrayList<>(values);
+        List<@Nullable String> checked = new ArrayList<>(values);
         for (CodeAttributeSlot slot : group.attributeSlots()) {
             String value = values.get(slot.slot() - 1);
             if (value == null) {

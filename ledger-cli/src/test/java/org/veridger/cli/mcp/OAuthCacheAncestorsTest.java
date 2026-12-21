@@ -15,6 +15,7 @@ import java.nio.file.attribute.UserPrincipal;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.files.ServicePrincipalAcl;
@@ -51,9 +52,9 @@ class OAuthCacheAncestorsTest {
     @Test
     @DisplayName("CLI-OAUTH-02 the usual ACL of a home (full control for the system, the administrators and the account, all inherited) lets nobody else change it")
     void usualHomeAcl() throws IOException {
-        List<AclEntry> acl = List.of(allow(SYSTEM, EnumSet.allOf(AclEntryPermission.class), true),
-                allow(ADMINISTRATORS, EnumSet.allOf(AclEntryPermission.class), true),
-                allow(CURRENT, EnumSet.allOf(AclEntryPermission.class), true));
+        List<AclEntry> acl = List.of(allow(SYSTEM, EnumSet.allOf(AclEntryPermission.class)),
+                allow(ADMINISTRATORS, EnumSet.allOf(AclEntryPermission.class)),
+                allow(CURRENT, EnumSet.allOf(AclEntryPermission.class)));
 
         assertThat(OAuthCacheAncestors.controllingPrincipal(acl, CURRENT, ACCOUNTS)).isEmpty();
     }
@@ -61,8 +62,8 @@ class OAuthCacheAncestorsTest {
     @Test
     @DisplayName("CLI-OAUTH-02 another account that may only read (list, traverse, read attributes) does not control an ancestor, whatever else the ACL holds")
     void readersAreHarmless() throws IOException {
-        List<AclEntry> acl = List.of(allow(SYSTEM, EnumSet.allOf(AclEntryPermission.class), true),
-                allow(OTHER, ServicePrincipalAcl.READ_FOLDER, true), allow(USERS, ServicePrincipalAcl.READ_FILE, true));
+        List<AclEntry> acl = List.of(allow(SYSTEM, EnumSet.allOf(AclEntryPermission.class)),
+                allow(OTHER, ServicePrincipalAcl.READ_FOLDER), allow(USERS, ServicePrincipalAcl.READ_FILE));
 
         assertThat(OAuthCacheAncestors.controllingPrincipal(acl, CURRENT, ACCOUNTS)).isEmpty();
     }
@@ -71,8 +72,8 @@ class OAuthCacheAncestorsTest {
     @DisplayName("CLI-OAUTH-02 another account that may add files or folders, append, delete, delete a child, change the ACL or take ownership controls an ancestor")
     void everyControlRightIsRefused() throws IOException {
         for (AclEntryPermission right : OAuthCacheAncestors.CONTROL) {
-            List<AclEntry> acl = List.of(allow(CURRENT, EnumSet.allOf(AclEntryPermission.class), true),
-                    allow(OTHER, EnumSet.of(AclEntryPermission.READ_DATA, right), true));
+            List<AclEntry> acl = List.of(allow(CURRENT, EnumSet.allOf(AclEntryPermission.class)),
+                    allow(OTHER, EnumSet.of(AclEntryPermission.READ_DATA, right)));
 
             assertThat(OAuthCacheAncestors.controllingPrincipal(acl, CURRENT, ACCOUNTS)).as("%s", right)
                     .contains(OTHER);
@@ -103,13 +104,11 @@ class OAuthCacheAncestorsTest {
         assertThat(OAuthCacheAncestors.plainDirectory(attributes(false, false, false))).isFalse();
     }
 
-    private static AclEntry allow(UserPrincipal who, Set<AclEntryPermission> permissions, boolean inherited) {
-        AclEntry.Builder builder = AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(who)
-                .setPermissions(permissions);
-        if (inherited) {
-            builder.setFlags(AclEntryFlag.FILE_INHERIT, AclEntryFlag.DIRECTORY_INHERIT);
-        }
-        return builder.build();
+    private static AclEntry allow(UserPrincipal who, Set<AclEntryPermission> permissions) {
+        return AclEntry.newBuilder().setType(AclEntryType.ALLOW).setPrincipal(who)
+                .setPermissions(permissions)
+                .setFlags(AclEntryFlag.FILE_INHERIT, AclEntryFlag.DIRECTORY_INHERIT)
+                .build();
     }
 
     private static UserPrincipal principal(String name) {
@@ -179,7 +178,7 @@ class OAuthCacheAncestorsTest {
             }
 
             @Override
-            public Object fileKey() {
+            public @Nullable Object fileKey() {
                 return null;
             }
         };

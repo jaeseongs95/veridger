@@ -78,9 +78,8 @@ class MilestoneRepositoryTest {
     @DisplayName("a milestone is found by its id in its project only, and its current name by its id")
     void aMilestoneIsFoundById() {
         String first = milestone("1.0");
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             milestones.update(pid, first, "1.0-final", null);
-            return null;
         });
 
         assertThat(milestones.findById(pid, first)).contains(new MilestoneRepository.Stored(first, "1.0-final", null,

@@ -29,6 +29,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.mcp.annotation.McpToolParam;
@@ -217,7 +218,7 @@ class ToolDescriptionsTest {
         assertThat(en("param.transition_to")).contains("VERIFIED, MET and NOT_MET", "ledger_review");
     }
 
-    private static Set<String> names(LifecycleState[] states, LifecycleState skipped) {
+    private static Set<String> names(LifecycleState[] states, @Nullable LifecycleState skipped) {
         return Arrays.stream(states).filter(state -> !state.verification() && state != skipped)
                 .map(LifecycleState::name).collect(Collectors.toCollection(TreeSet::new));
     }

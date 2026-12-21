@@ -72,7 +72,7 @@ class HostKeyRevokeRaceTest {
     }
 
     private static long issues(Scenario s) {
-        return s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId());
+        return s.issueCountInProject();
     }
 
     private static String newKey() {
@@ -106,7 +106,7 @@ class HostKeyRevokeRaceTest {
         Expect.fails(() -> save(s, host.token(author, lateKey, s.ctx().clock().instant()), lateKey, "late"),
                 TrustCode.ATTESTATION_SIGNATURE_INVALID);
         assertThat(issues(s)).isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ?", lateKey)).isZero();
+        assertThat(s.requestReceiptCountForKey(lateKey)).isZero();
     }
 
     @Test
@@ -121,7 +121,7 @@ class HostKeyRevokeRaceTest {
 
         Expect.fails(() -> save(s, token, key, "after the close"), TrustCode.ATTESTATION_SIGNATURE_INVALID);
         assertThat(issues(s)).isZero();
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ?", key)).isZero();
+        assertThat(s.requestReceiptCountForKey(key)).isZero();
     }
 
     @Test
@@ -142,11 +142,11 @@ class HostKeyRevokeRaceTest {
             Outcome<Object> write = outcomes.get(0);
             if (write.succeeded()) {
                 written++;
-                assertThat(s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ?", key)).isEqualTo(1);
+                assertThat(s.requestReceiptCountForKey(key)).isEqualTo(1);
             } else {
                 assertThat(write.failure()).isInstanceOf(LedgerException.class);
                 assertThat(((LedgerException) write.failure()).code()).isEqualTo(TrustCode.ATTESTATION_SIGNATURE_INVALID);
-                assertThat(s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ?", key)).isZero();
+                assertThat(s.requestReceiptCountForKey(key)).isZero();
             }
             assertThat(outcomes.get(1).succeeded()).as("the close commits in every round").isTrue();
             assertThat(issues(s)).isEqualTo(written);

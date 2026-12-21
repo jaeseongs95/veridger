@@ -5,12 +5,15 @@ package org.veridger.database;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.mockito.Mockito.mock;
 
 import java.nio.file.Path;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -18,6 +21,7 @@ import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.PermissionDeniedDataAccessException;
 import org.springframework.jdbc.CannotGetJdbcConnectionException;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.schema.GrantTemplate;
 import org.veridger.database.schema.SchemaProperties;
@@ -36,17 +40,17 @@ class SchemaGrantProbeTest {
     private static final class History extends SchemaHistoryRepository {
 
         private final boolean tablesPresent;
-        private final RuntimeException read;
-        private final String refusedTable;
+        private final @Nullable RuntimeException read;
+        private final @Nullable String refusedTable;
         private final List<String> probed = new ArrayList<>();
 
-        History(boolean tablesPresent, RuntimeException read) {
+        History(boolean tablesPresent, @Nullable RuntimeException read) {
             this(tablesPresent, read, null);
         }
 
         /** {@code refusedTable} null refuses every read with {@code read}; otherwise only the read of that table. */
-        History(boolean tablesPresent, RuntimeException read, String refusedTable) {
-            super(null, null);
+        History(boolean tablesPresent, @Nullable RuntimeException read, @Nullable String refusedTable) {
+            super(mock(JdbcClient.class), mock(DataSource.class));
             this.tablesPresent = tablesPresent;
             this.read = read;
             this.refusedTable = refusedTable;
@@ -131,7 +135,8 @@ class SchemaGrantProbeTest {
         assertThat(absent.probed).containsExactly("schema_history");
 
         for (String unknown : List.of("Milestone Criterion", "no_such_table")) {
-            assertThatThrownBy(() -> new SchemaHistoryRepository(null, null).probeRead(unknown)).as(unknown)
+            assertThatThrownBy(() -> new SchemaHistoryRepository(mock(JdbcClient.class), mock(DataSource.class))
+                    .probeRead(unknown)).as(unknown)
                     .isInstanceOf(IllegalArgumentException.class);
         }
     }

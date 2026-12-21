@@ -3,6 +3,7 @@
 package org.veridger.domain.workrule;
 
 import java.util.Locale;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.Token;
 import org.veridger.domain.value.Tokens;
 
@@ -17,7 +18,7 @@ public enum RuleProposalDecision implements Token {
     }
 
     /** Parses a case-insensitive decision token, rejecting null, blank, or unknown values. */
-    public static RuleProposalDecision parse(String field, String raw) {
+    public static RuleProposalDecision parse(String field, @Nullable String raw) {
         String normalized = raw == null ? null : raw.strip().toUpperCase(Locale.ROOT);
         return Tokens.parse(field, normalized, values());
     }

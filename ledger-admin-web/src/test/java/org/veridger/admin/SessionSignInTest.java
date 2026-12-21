@@ -13,6 +13,7 @@ import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
@@ -109,7 +110,8 @@ class SessionSignInTest {
     @Test
     @DisplayName("ASB-KDF-01: the token digest names its algorithm and is PBKDF2-HMAC-SHA-256 of the admin token with at least 600000 iterations over the label and the salt of the installation, which it carries; another salt (another installation) gives another digest, no salt gives none")
     void tokenDigestIsASlowDerivationSaltedPerInstallation() throws Exception {
-        String digest = SessionSignIn.bindingOf(SignInMethod.TOKEN, TOKEN, null, null, SALT).credential();
+        String digest = Objects.requireNonNull(
+                SessionSignIn.bindingOf(SignInMethod.TOKEN, TOKEN, null, null, SALT).credential());
         Matcher parts = Pattern.compile("pbkdf2-sha256\\$(\\d+)\\$([0-9a-f]{32})\\$([0-9a-f]{64})").matcher(digest);
         assertThat(parts.matches()).as("the form of %s", digest).isTrue();
         int iterations = Integer.parseInt(parts.group(1));
@@ -125,8 +127,8 @@ class SessionSignInTest {
                 .generateSecret(new PBEKeySpec(TOKEN.toCharArray(), kdfSalt, iterations, 256)).getEncoded();
         assertThat(parts.group(3)).isEqualTo(HexFormat.of().formatHex(expected));
 
-        String otherInstallation = SessionSignIn.bindingOf(SignInMethod.TOKEN, TOKEN, null, null, "ab".repeat(16))
-                .credential();
+        String otherInstallation = Objects.requireNonNull(
+                SessionSignIn.bindingOf(SignInMethod.TOKEN, TOKEN, null, null, "ab".repeat(16)).credential());
         assertThat(otherInstallation).startsWith("pbkdf2-sha256$" + iterations + "$" + "ab".repeat(16) + "$");
         assertThat(otherInstallation.substring(otherInstallation.lastIndexOf('$')))
                 .isNotEqualTo(digest.substring(digest.lastIndexOf('$')));

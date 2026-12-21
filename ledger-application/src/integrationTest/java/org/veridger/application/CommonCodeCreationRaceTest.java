@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.Callable;
 import org.junit.jupiter.api.DisplayName;
@@ -45,15 +46,15 @@ class CommonCodeCreationRaceTest {
     }
 
     private static long codeRows(Scenario s, String name) {
-        return s.count("SELECT COUNT(*) FROM common_code WHERE code = ?", name);
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM common_code WHERE code = ?").param(name).query(Long.class).single();
     }
 
     private static long auditRows(Scenario s, String subject) {
-        return s.count("SELECT COUNT(*) FROM owner_audit WHERE subject = ?", subject);
+        return s.ownerAuditCountForSubject(subject);
     }
 
     private static long addedAuditRows(Scenario s, String subject) {
-        return s.count("SELECT COUNT(*) FROM owner_audit WHERE subject = ? AND detail LIKE 'added%'", subject);
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE subject = ? AND detail LIKE 'added%'").param(subject).query(Long.class).single();
     }
 
     /** Every outcome is a value or a business failure of one of the allowed codes, never a raw exception. */
@@ -82,9 +83,11 @@ class CommonCodeCreationRaceTest {
         List<Outcome<Optional<CommonCodeService.CodeResult>>> outcomes = Parallel.all(tasks);
 
         requireOnlyBusinessFailures(outcomes, ConflictCode.DUPLICATE_KEY);
-        long added = outcomes.stream().filter(Outcome::succeeded).filter(o -> o.value().isPresent()).count();
+        long added = outcomes.stream().filter(Outcome::succeeded)
+                .filter(o -> Objects.requireNonNull(o.value()).isPresent()).count();
         assertThat(added).as("exactly one call adds the code").isEqualTo(1);
-        assertThat(outcomes.stream().filter(Outcome::succeeded).filter(o -> o.value().isEmpty()).count()
+        assertThat(outcomes.stream().filter(Outcome::succeeded)
+                .filter(o -> Objects.requireNonNull(o.value()).isEmpty()).count()
                 + outcomes.stream().filter(o -> !o.succeeded()).count()).isEqualTo(THREADS - 1);
         assertThat(codeRows(s, name)).isEqualTo(1);
         assertThat(addedAuditRows(s, subject)).isEqualTo(1);

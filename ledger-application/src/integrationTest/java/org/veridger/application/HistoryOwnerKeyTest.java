@@ -7,6 +7,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.MilestoneService;
@@ -42,7 +44,8 @@ import org.veridger.domain.rule.HistoryEntity;
 @LedgerServiceTest
 class HistoryOwnerKeyTest {
 
-    private static String save(Scenario s, String entity, String id, Map<String, String> fields, String project) {
+    private static String save(Scenario s, String entity, @Nullable String id, Map<String, String> fields,
+            String project) {
         fields.put("project_id", project);
         if ("criterion".equals(entity)) {
             String ms = fields.get("milestone");
@@ -65,9 +68,10 @@ class HistoryOwnerKeyTest {
                 .link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), kind, a, b, Scenario.REASON, null)).historyId();
     }
 
-    private static long unlink(Scenario s, String kind, String a, String b) {
+    private static long unlinkSpecTask(Scenario s, String a, String b) {
         return s.bean(LinkService.class)
-                .link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), kind, a, b, Scenario.REASON, true)).historyId();
+                .link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), "spec_task", a, b, Scenario.REASON, true))
+                .historyId();
     }
 
     private static long recordCase(Scenario s, String issue) {
@@ -87,7 +91,7 @@ class HistoryOwnerKeyTest {
                         "repo/e2e", "Deliverable for " + id, "ci/1", "passed", null, Boolean.FALSE))).historyId();
     }
 
-    private static String ownerOf(Scenario s, long historyId) {
+    private static @Nullable String ownerOf(Scenario s, long historyId) {
         return s.historyRow(historyId).ownerKey();
     }
 
@@ -111,7 +115,7 @@ class HistoryOwnerKeyTest {
         assertThat(ownerOf(s, link(s, "criterion_issue", criterion, issue))).as("criterion_issue: the criterion")
                 .isEqualTo(criterion);
         assertThat(ownerOf(s, link(s, "spec_task", spec, second))).isEqualTo(spec);
-        assertThat(ownerOf(s, unlink(s, "spec_task", spec, second))).as("the unlink row of a link").isEqualTo(spec);
+        assertThat(ownerOf(s, unlinkSpecTask(s, spec, second))).as("the unlink row of a link").isEqualTo(spec);
         assertThat(ownerOf(s, deliver(s, "issue", issue, Scenario.ref('i')))).as("a deliverable of an issue")
                 .isEqualTo(issue);
         assertThat(ownerOf(s, deliver(s, "spec", spec, Scenario.ref('s')))).as("a deliverable of a spec")
@@ -167,7 +171,7 @@ class HistoryOwnerKeyTest {
         }
     }
 
-    private static List<Long> historyIds(Scenario s, String project, String version) {
+    private static List<Long> historyIds(Scenario s, String project, @Nullable String version) {
         return s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, null, null, project, null, null,
                 null, null, null, 1000, null), DateRange.NONE, false, version).items().stream().map(HistoryView::id)
                 .toList();
@@ -193,10 +197,15 @@ class HistoryOwnerKeyTest {
      * spec or criterion, or a deliverable of a spec or task.
      */
     private static List<Long> freeTextRowsWithoutOwner(Scenario s, List<Long> ids) {
-        return s.ctx().jdbc().sql("SELECT id FROM history WHERE id IN (:ids) AND owner_key IS NULL AND (entity IN "
+        List<@Nullable Long> rows = s.ctx().jdbc().sql("SELECT id FROM history WHERE id IN (:ids) AND owner_key IS NULL AND (entity IN "
                 + "('SPEC_TASK', 'CRITERION_LINK') OR (entity = 'DELIVERABLE' AND (SUBSTRING(entity_id FROM 1 FOR 5) = "
                 + "'spec:' OR SUBSTRING(entity_id FROM 1 FOR 5) = 'task:'))) ORDER BY id")
                 .param("ids", ids).query(Long.class).list();
+        List<Long> nonNull = new ArrayList<>(rows.size());
+        for (Long row : rows) {
+            nonNull.add(Objects.requireNonNull(row));
+        }
+        return nonNull;
     }
 
     /**
@@ -213,7 +222,8 @@ class HistoryOwnerKeyTest {
         return out;
     }
 
-    private static BatchOpInput.MilestoneItems items(List<String> issue, List<String> spec, List<String> task) {
+    private static BatchOpInput.MilestoneItems items(@Nullable List<@Nullable String> issue,
+            @Nullable List<@Nullable String> spec, @Nullable List<@Nullable String> task) {
         return new BatchOpInput.MilestoneItems(issue, spec, task);
     }
 
@@ -273,15 +283,15 @@ class HistoryOwnerKeyTest {
         assertThat(stored.get(4)).as("the page list names the version of A for the rows of the filter")
                 .containsExactlyInAnyOrderElementsOf(stored.get(2));
         assertThat(stored.get(5)).containsExactlyInAnyOrderElementsOf(stored.get(3));
-        assertThat(s.count("SELECT COUNT(*) FROM history WHERE owner_key IS NOT NULL")).isPositive();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE owner_key IS NOT NULL").query(Long.class).single()).isPositive();
 
         List<Long> rows = new ArrayList<>(rowsA);
         rows.addAll(rowsB);
         s.ctx().jdbc().sql("UPDATE history SET owner_key = NULL WHERE MOD(id, 2) = 0").update();
         List<Long> halfWithoutOwner = freeTextRowsWithoutOwner(s, rows);
         assertThat(halfWithoutOwner).as("some of the free-text rows of the filter no longer store it").isNotEmpty();
-        assertThat(s.count("SELECT COUNT(*) FROM history WHERE owner_key IS NOT NULL AND entity IN ('SPEC_TASK', "
-                + "'CRITERION_LINK', 'DELIVERABLE')")).as("and some still do").isPositive();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE owner_key IS NOT NULL AND entity IN ('SPEC_TASK', "
+                + "'CRITERION_LINK', 'DELIVERABLE')").query(Long.class).single()).as("and some still do").isPositive();
         List<List<Long>> half = readAll(s, s.projectId(), other, "6.0.0", "7.0.0");
         assertThat(half).as("half of the rows store the owner: the rows that store none leave the milestones only")
                 .isEqualTo(withoutMilestones(stored, halfWithoutOwner));
@@ -289,7 +299,7 @@ class HistoryOwnerKeyTest {
                 .containsAll(rowsA.stream().filter(id -> !halfWithoutOwner.contains(id)).toList());
 
         s.ctx().jdbc().sql("UPDATE history SET owner_key = NULL").update();
-        assertThat(s.count("SELECT COUNT(*) FROM history WHERE owner_key IS NOT NULL")).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE owner_key IS NOT NULL").query(Long.class).single()).isZero();
         List<Long> noneWithOwner = freeTextRowsWithoutOwner(s, rows);
         assertThat(readAll(s, s.projectId(), other, "6.0.0", "7.0.0"))
                 .as("no row stores the owner: the rows of an issue are read by the key, the free-text rows by nothing")
@@ -322,10 +332,10 @@ class HistoryOwnerKeyTest {
         String longRef = "x".repeat(140);
 
         List<Long> projectARows = new ArrayList<>();
-        projectARows.add(s.history(HistoryEntity.ISSUE, issue1).getFirst().id());
-        projectARows.add(s.history(HistoryEntity.SPEC, spec).getFirst().id());
-        projectARows.add(s.history(HistoryEntity.TASK, task).getFirst().id());
-        projectARows.add(s.history(HistoryEntity.CRITERION, criterion).getFirst().id());
+        projectARows.add(Objects.requireNonNull(s.history(HistoryEntity.ISSUE, issue1).getFirst().id()));
+        projectARows.add(Objects.requireNonNull(s.history(HistoryEntity.SPEC, spec).getFirst().id()));
+        projectARows.add(Objects.requireNonNull(s.history(HistoryEntity.TASK, task).getFirst().id()));
+        projectARows.add(Objects.requireNonNull(s.history(HistoryEntity.CRITERION, criterion).getFirst().id()));
         projectARows.add(recordCase(s, issue1));
         projectARows.add(link(s, "issue_task", issue1, task));
         projectARows.add(link(s, "issue_spec", issue1, spec));

@@ -6,6 +6,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
@@ -35,7 +36,7 @@ public class AttachmentDownloadTickets {
                 Instant.ofEpochSecond(expiry));
     }
 
-    public Optional<Claims> verify(String ticket) {
+    public Optional<Claims> verify(@Nullable String ticket) {
         return signed.open(ticket, Claims.class, Claims::expiry).filter(claims -> PURPOSE.equals(claims.purpose()));
     }
 

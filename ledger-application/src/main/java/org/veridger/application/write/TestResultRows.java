@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestRunRepository;
@@ -34,12 +35,12 @@ class TestResultRows {
     }
 
     /** One reported result, as checked by its caller: the case named by id or by {@code test_ref}. */
-    record Reported(String caseId, TestCaseKey testRef, TestOutcome outcome, boolean flaky, int attempts, Long durationMs,
-            String message) {
+    record Reported(@Nullable String caseId, @Nullable TestCaseKey testRef, TestOutcome outcome, boolean flaky,
+            int attempts, @Nullable Long durationMs, @Nullable String message) {
 
         /** The case as the result names it: its id, or else its {@code test_ref}. */
         String ref() {
-            return caseId != null ? caseId : testRef.value();
+            return caseId != null ? caseId : Objects.requireNonNull(testRef).value();
         }
     }
 
@@ -69,7 +70,8 @@ class TestResultRows {
      */
     Resolution resolve(String project, String milestoneId, List<Reported> reported) {
         Map<String, TestCaseRepository.Case> byRef = new HashMap<>();
-        List<String> hashes = reported.stream().filter(r -> r.caseId() == null).map(r -> r.testRef().hash()).toList();
+        List<String> hashes = reported.stream().filter(r -> r.caseId() == null)
+                .map(r -> Objects.requireNonNull(r.testRef()).hash()).toList();
         caseRepo.casesByRefHash(project, hashes).values().forEach(c -> {
             if (c.testRef() != null) {
                 byRef.put(c.testRef(), c);
@@ -77,15 +79,19 @@ class TestResultRows {
         });
         List<String> directIds = reported.stream().map(Reported::caseId).filter(Objects::nonNull).toList();
         Map<String, TestCaseRepository.Case> byId = directIds.isEmpty() ? Map.of() : caseRepo.cases(directIds);
-        List<String> resolvedIds = new ArrayList<>(reported.size());
+        List<@Nullable String> resolvedIds = new ArrayList<>(reported.size());
         for (Reported r : reported) {
-            TestCaseRepository.Case found = r.caseId() != null ? byId.get(r.caseId()) : byRef.get(r.testRef().value());
-            boolean ours = found != null && (r.caseId() != null ? Objects.equals(found.projectId(), project)
-                    : Objects.equals(found.testRef(), r.testRef().value()));
+            String directId = r.caseId();
+            String ref = directId != null ? null : Objects.requireNonNull(r.testRef()).value();
+            TestCaseRepository.Case found = directId != null ? byId.get(directId) : byRef.get(ref);
+            boolean ours = found != null && (directId != null ? Objects.equals(found.projectId(), project)
+                    : Objects.equals(found.testRef(), ref));
             resolvedIds.add(ours && found.state() == TestCaseState.ACTIVE ? found.id() : null);
         }
+        List<String> nonNullResolvedIds = resolvedIds.stream().filter(Objects::nonNull)
+                .map(Objects::requireNonNull).distinct().toList();
         Map<String, TestCaseRepository.MilestoneLink> links = caseRepo.milestoneLinksAmong(project, milestoneId,
-                resolvedIds.stream().filter(Objects::nonNull).distinct().toList());
+                nonNullResolvedIds);
         List<TestRunRepository.Result> rows = new ArrayList<>(reported.size());
         Set<String> seen = new HashSet<>();
         for (int i = 0; i < reported.size(); i++) {
@@ -108,7 +114,7 @@ class TestResultRows {
      * same run sent again is recognized ({@code params_sha256} of an inline run). It is taken before the cases are resolved: it is
      * part of the request that the receipt of the operation key stores.
      */
-    static String runDigest(List<Reported> reported, String environment) {
+    static String runDigest(List<Reported> reported, @Nullable String environment) {
         StringBuilder text = new StringBuilder();
         appendField(text, "environment");
         appendField(text, environment);
@@ -130,7 +136,7 @@ class TestResultRows {
     }
 
     /** Appends one field with its length prefix so separators inside values cannot collide across field boundaries. */
-    static void appendField(StringBuilder text, String value) {
+    static void appendField(StringBuilder text, @Nullable String value) {
         if (value == null) {
             text.append("null;");
         } else {
@@ -139,8 +145,8 @@ class TestResultRows {
     }
 
     /** One result in the text of a digest, with each field encoded by its length. */
-    private static void row(StringBuilder text, String ref, TestOutcome outcome, boolean flaky, int attempts, Long durationMs,
-            String message) {
+    private static void row(StringBuilder text, String ref, TestOutcome outcome, boolean flaky, int attempts,
+            @Nullable Long durationMs, @Nullable String message) {
         appendField(text, ref);
         appendField(text, outcome.name());
         appendField(text, flaky ? "1" : "0");

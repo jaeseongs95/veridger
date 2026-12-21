@@ -54,7 +54,7 @@ class SchemaReadinessAccessTest {
             String account = database.appAccount();
             TestSchemaServices.grants(database.dataSource()).apply(account);
             // GrantApplier grants schema usage too; revoke it to test the operator-step refusal path.
-            database.update("REVOKE USAGE ON SCHEMA " + database.schemaName() + " FROM " + account);
+            database.revokeUsage(account);
             DataSource app = database.applicationDataSource(false);
 
             Throwable refused = catchThrowable(readiness(app, database.schemaName())::require);

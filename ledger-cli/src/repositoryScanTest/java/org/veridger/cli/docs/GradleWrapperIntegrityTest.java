@@ -37,7 +37,7 @@ class GradleWrapperIntegrityTest {
     private static final List<String> WORKFLOWS = List.of(".github/workflows/repository-checks.yml",
             ".github/workflows/release-candidate-verification.yml", ".github/workflows/release-publish.yml");
     private static final String VALIDATION = "uses: gradle/actions/wrapper-validation@";
-    private static final Pattern JOB = Pattern.compile("(?m)^  ([a-z][a-z0-9-]*):\\n");
+    private static final Pattern JOB = Pattern.compile("(?m)^ {2}([a-z][a-z0-9-]*):\\n");
 
     private static Properties wrapperProperties() {
         Properties properties = new Properties();

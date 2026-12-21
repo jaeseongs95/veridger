@@ -12,7 +12,6 @@ import java.security.KeyPair;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
-import java.util.function.Supplier;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
@@ -52,9 +51,9 @@ class OperationKeyBindingRowsTest {
         return s.ctx().clock().instant();
     }
 
-    private static <T> T asTool(Supplier<T> call) {
-        return ScopedValue.where(ToolScope.TOOL_NAME, SAVE_TOOL).where(ToolScope.ARGUMENTS_DIGEST,
-                TestKeyRing.DIRECT_DIGEST).call(call::get);
+    private static void asTool(Runnable call) {
+        ScopedValue.where(ToolScope.TOOL_NAME, SAVE_TOOL).where(ToolScope.ARGUMENTS_DIGEST,
+                TestKeyRing.DIRECT_DIGEST).run(call);
     }
 
     private static SaveCommand create(Scenario s, String operationKey) {
@@ -66,11 +65,11 @@ class OperationKeyBindingRowsTest {
     }
 
     private static long issues(Scenario s) {
-        return s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId());
+        return s.issueCountInProject();
     }
 
     private static long receipts(Scenario s, String operationKey) {
-        return s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ?", operationKey);
+        return s.requestReceiptCountForKey(operationKey);
     }
 
     private static void assertMismatchAtOperationKey(Scenario s, String token, String operationKey) {

@@ -9,6 +9,7 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.UploadCommands.Begin;
 import org.veridger.application.attachment.UploadCommands.Begun;
 import org.veridger.application.attachment.UploadCommands.Chunk;
@@ -56,7 +57,7 @@ public class AttachmentFlow {
         this.locations = locations;
     }
 
-    public Begun begin(String actor, Begin command) {
+    public Begun begin(@Nullable String actor, @Nullable Begin command) {
         return switch (service.planBegin(actor, command)) {
             case BeginPlan.Replay replay -> replay.begun();
             case BeginPlan.Create create -> {
@@ -76,7 +77,7 @@ public class AttachmentFlow {
      * Uploads one chunk. {@code actor} may be null when a standalone upload client presents {@code uploadId} as a
      * capability without a host session; when {@code actor} is present, ownership of the upload is enforced.
      */
-    public Received chunk(String actor, Chunk command) {
+    public Received chunk(@Nullable String actor, @Nullable Chunk command) {
         if (command == null) {
             throw ValidationException.invalid("chunk", ValidationReason.REQUIRED);
         }
@@ -87,7 +88,8 @@ public class AttachmentFlow {
      * Uploads one chunk from the fields of a tool call: {@code sequence} is required (a missing one is REQUIRED on
      * {@code sequence}, before anything else is looked at), the rest is as in {@link #chunk(String, Chunk)}.
      */
-    public Received chunk(String actor, String uploadId, Long sequence, String data, String chunkSha256) {
+    public Received chunk(@Nullable String actor, @Nullable String uploadId, @Nullable Long sequence,
+            @Nullable String data, @Nullable String chunkSha256) {
         if (sequence == null) {
             throw ValidationException.invalid("sequence", ValidationReason.REQUIRED);
         }
@@ -95,11 +97,12 @@ public class AttachmentFlow {
     }
 
     /** Receives one decoded chunk for the MCP adapter; {@code actor} may be null (the upload id is the capability). */
-    public Received chunkBytes(String actor, String uploadId, long sequence, byte[] plain, String chunkSha256) {
+    public Received chunkBytes(@Nullable String actor, @Nullable String uploadId, long sequence, byte @Nullable [] plain,
+            @Nullable String chunkSha256) {
         return receive(sequence, plain, chunkSha256, new ChunkAuthority() {
             @Override
             public ChunkPlan plan(long next, int length, Sha256 sha) {
-                return service.planChunk(actor, uploadId, next, length, sha);
+                return service.planChunk(actor, Objects.requireNonNullElse(uploadId, ""), next, length, sha);
             }
 
             @Override
@@ -136,7 +139,8 @@ public class AttachmentFlow {
         Received record(UploadStaging row, long storedBytes, int chunkBytes, Sha256 chunkSha256);
     }
 
-    private Received receive(long sequence, byte[] plain, String chunkSha256, ChunkAuthority authority) {
+    private Received receive(long sequence, byte @Nullable [] plain, @Nullable String chunkSha256,
+            ChunkAuthority authority) {
         if (plain == null || plain.length < 1 || plain.length > AttachmentProperties.CHUNK_BYTES) {
             throw ValidationException.invalid("data", ValidationReason.OUT_OF_RANGE, "1",
                     Integer.toString(AttachmentProperties.CHUNK_BYTES));
@@ -181,17 +185,17 @@ public class AttachmentFlow {
     }
 
     /** Upload status by {@code uploadId} ({@code actor} may be null when called via uploadId capability). */
-    public Status uploadStatus(String actor, String uploadId) {
+    public Status uploadStatus(@Nullable String actor, String uploadId) {
         return service.uploadStatus(actor, uploadId);
     }
 
     /** Attachment bundle status by {@code attachmentId} (requires a session actor). */
-    public Status attachmentStatus(String actor, String attachmentId) {
+    public Status attachmentStatus(@Nullable String actor, String attachmentId) {
         return service.attachmentStatus(actor, attachmentId);
     }
 
     /** Dispatches {@code artifact-status} on {@code uploadId} XOR {@code attachmentId}. */
-    public Status status(String actor, String uploadId, String attachmentId) {
+    public Status status(@Nullable String actor, @Nullable String uploadId, @Nullable String attachmentId) {
         if ((uploadId == null) == (attachmentId == null)) {
             throw ValidationException.invalid("uploadId", ValidationReason.MUST_BE_EXACTLY_ONE_OF, "uploadId",
                     "attachmentId");
@@ -214,7 +218,7 @@ public class AttachmentFlow {
     }
 
     /** As {@link #downloadMetadata(String, String, int)} for a tool call: a missing {@code seq} is the first file (0). */
-    public DownloadMetadata requestDownload(String actor, String attachmentId, Integer seq) {
+    public DownloadMetadata requestDownload(String actor, String attachmentId, @Nullable Integer seq) {
         return downloadMetadata(actor, attachmentId, seq == null ? 0 : seq);
     }
 
@@ -259,7 +263,7 @@ public class AttachmentFlow {
      *
      * @param ticket verifies the ticket and answers its claims, or throws the failure of a ticket that is not valid
      */
-    public Page readWithTicket(Long offsetBytes, Integer maxBytes, Supplier<TicketedRead> ticket) {
+    public Page readWithTicket(@Nullable Long offsetBytes, @Nullable Integer maxBytes, Supplier<TicketedRead> ticket) {
         if (offsetBytes == null) {
             throw ValidationException.invalid("offsetBytes", ValidationReason.REQUIRED);
         }
@@ -292,7 +296,7 @@ public class AttachmentFlow {
                 view.file().fileName());
     }
 
-    private static byte[] decodeChunk(String data) {
+    private static byte[] decodeChunk(@Nullable String data) {
         if (data == null || data.length() > MAX_BASE64_CHARS) {
             throw ValidationException.invalid("data", ValidationReason.MUST_BE_AT_MOST_CHARS,
                     Integer.toString(MAX_BASE64_CHARS));
@@ -306,7 +310,7 @@ public class AttachmentFlow {
         return decoded;
     }
 
-    private static Sha256 parseChunkSha(String text) {
+    private static Sha256 parseChunkSha(@Nullable String text) {
         try {
             return Sha256.of(text);
         } catch (ValidationException invalid) {

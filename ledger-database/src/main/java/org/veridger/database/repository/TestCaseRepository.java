@@ -11,7 +11,9 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -30,10 +32,11 @@ public class TestCaseRepository {
 
     /** One test case of a project's catalog. */
     public record Case(String id, String projectId, String kindCode, long kindSeq, long caseNo, String title,
-            String purpose, String preconditions, String steps, String expectedResult, TestCasePriority priority,
-            String testRef, String testRefHash, String testRefKey, String framework, String sourcePath, String tags,
-            String priorId, TestCaseState state, long version, String createdBy, Instant createdAt, String updatedBy,
-            Instant updatedAt) {
+            String purpose, @Nullable String preconditions, @Nullable String steps, @Nullable String expectedResult,
+            @Nullable TestCasePriority priority, @Nullable String testRef, @Nullable String testRefHash,
+            String testRefKey, @Nullable String framework, @Nullable String sourcePath, @Nullable String tags,
+            @Nullable String priorId, TestCaseState state, long version, String createdBy, Instant createdAt,
+            String updatedBy, Instant updatedAt) {
     }
 
     /** A case's membership in a milestone. */
@@ -58,8 +61,8 @@ public class TestCaseRepository {
      * A candidate unmet case of a milestone: active, enabled, not waived, and either not run since {@code linked_seq},
      * having a non-PASS latest outcome, or a flaky PASS checked against the unstable window.
      */
-    public record UnmetCandidate(String caseId, String kindCode, String title, String testRef, TestOutcome outcome,
-            boolean flaky) {
+    public record UnmetCandidate(String caseId, String kindCode, String title, @Nullable String testRef,
+            @Nullable TestOutcome outcome, boolean flaky) {
     }
 
     static final String CASE_COLUMNS = "id, project_id, kind_code, kind_seq, case_no, title, purpose, preconditions, "
@@ -98,8 +101,9 @@ public class TestCaseRepository {
             jdbc.sql("SELECT " + CASE_COLUMNS + " FROM test_case WHERE project_id = :project AND test_ref_hash IN (:hashes)")
                     .param("project", project).param("hashes", chunk).query(TestCaseRepository::caseRow).list()
                     .forEach(c -> {
-                        if (c.testRefHash() != null) {
-                            out.put(c.testRefHash(), c);
+                        String refHash = c.testRefHash();
+                        if (refHash != null) {
+                            out.put(refHash, c);
                         }
                     });
         }
@@ -107,7 +111,7 @@ public class TestCaseRepository {
     }
 
     /** One case of a project by {@code test_ref_hash}. */
-    public Optional<Case> findByRefHash(String project, String refHash) {
+    public Optional<Case> findByRefHash(String project, @Nullable String refHash) {
         if (refHash == null) {
             return Optional.empty();
         }
@@ -148,8 +152,9 @@ public class TestCaseRepository {
      * to a milestone, {@code kindCode}, {@code state}, {@code priority}, {@code framework}, or substring {@code contains}
      * (matching id, title, purpose, or test_ref case-insensitively).
      */
-    public List<Case> casePage(String project, String milestoneId, String kindCode, TestCaseState state,
-            TestCasePriority priority, String framework, String contains, long afterNo, int limit) {
+    public List<Case> casePage(String project, @Nullable String milestoneId, @Nullable String kindCode,
+            @Nullable TestCaseState state, @Nullable TestCasePriority priority, @Nullable String framework,
+            @Nullable String contains, long afterNo, int limit) {
         StringBuilder sql = new StringBuilder("SELECT " + TC_CASE_COLUMNS + " FROM test_case tc");
         if (milestoneId != null) {
             sql.append(" JOIN test_case_milestone tcm ON tcm.project_id = tc.project_id AND tcm.case_id = tc.id"
@@ -209,7 +214,8 @@ public class TestCaseRepository {
     /** Distinct non-null framework names present in a project's catalog, in alphabetical order. */
     public List<String> frameworks(String project) {
         return jdbc.sql("SELECT DISTINCT framework FROM test_case WHERE project_id = :project "
-                + "AND framework IS NOT NULL ORDER BY framework").param("project", project).query(String.class).list();
+                + "AND framework IS NOT NULL ORDER BY framework").param("project", project)
+                .query((rs, _) -> rs.getString(1)).list();
     }
 
     // ---- catalog writes
@@ -232,7 +238,8 @@ public class TestCaseRepository {
             ps.setString(8, c.preconditions());
             ps.setString(9, c.steps());
             ps.setString(10, c.expectedResult());
-            ps.setString(11, c.priority() == null ? null : c.priority().token());
+            TestCasePriority priority = c.priority();
+            ps.setString(11, priority == null ? null : priority.token());
             ps.setString(12, c.testRef());
             ps.setString(13, c.testRefHash());
             ps.setString(14, c.testRefKey());
@@ -252,6 +259,7 @@ public class TestCaseRepository {
 
     /** Optimistically updates mutable fields of a test case; returns false on version conflict. */
     public boolean updateCase(Case updated, long expectedVersion) {
+        TestCasePriority priority = updated.priority();
         return jdbc.sql("UPDATE test_case SET title = :title, purpose = :purpose, preconditions = :preconditions, "
                 + "steps = :steps, expected_result = :expectedResult, priority = :priority, test_ref = :testRef, "
                 + "test_ref_hash = :testRefHash, test_ref_key = :testRefKey, framework = :framework, "
@@ -263,7 +271,7 @@ public class TestCaseRepository {
                 .param("preconditions", updated.preconditions(), java.sql.Types.VARCHAR)
                 .param("steps", updated.steps(), java.sql.Types.VARCHAR)
                 .param("expectedResult", updated.expectedResult(), java.sql.Types.VARCHAR)
-                .param("priority", updated.priority() == null ? null : updated.priority().token(), java.sql.Types.VARCHAR)
+                .param("priority", priority == null ? null : priority.token(), java.sql.Types.VARCHAR)
                 .param("testRef", updated.testRef(), java.sql.Types.VARCHAR)
                 .param("testRefHash", updated.testRefHash(), java.sql.Types.VARCHAR)
                 .param("testRefKey", updated.testRefKey())
@@ -323,7 +331,7 @@ public class TestCaseRepository {
     public List<Case> enabledCasesOfMilestone(String project, String milestoneId) {
         List<String> linkedIds = jdbc.sql("SELECT case_id FROM test_case_milestone "
                 + "WHERE project_id = :project AND milestone_id = :milestone AND disabled_flag = 0 ORDER BY case_id")
-                .param("project", project).param("milestone", milestoneId).query(String.class).list();
+                .param("project", project).param("milestone", milestoneId).query((rs, _) -> rs.getString(1)).list();
         if (linkedIds.isEmpty()) {
             return List.of();
         }
@@ -340,7 +348,7 @@ public class TestCaseRepository {
                 + "FROM test_case_milestone WHERE project_id = :project AND case_id = :case ORDER BY milestone_id")
                 .param("project", project).param("case", caseId)
                 .query((rs, _) -> new CaseMilestone(rs.getString(1), rs.getInt(2) == 1, rs.getLong(3),
-                        rs.getString(4), UtcTime.read(rs, "linked_at")))
+                        rs.getString(4), Objects.requireNonNull(UtcTime.read(rs, "linked_at"))))
                 .list();
     }
 
@@ -353,7 +361,7 @@ public class TestCaseRepository {
                     + "ORDER BY case_id, milestone_id")
                     .param("project", project).param("ids", chunk)
                     .query((rs, _) -> Map.entry(rs.getString(1), new CaseMilestone(rs.getString(2), rs.getInt(3) == 1,
-                            rs.getLong(4), rs.getString(5), UtcTime.read(rs, "linked_at"))))
+                            rs.getLong(4), rs.getString(5), Objects.requireNonNull(UtcTime.read(rs, "linked_at")))))
                     .list().forEach(e -> out.computeIfAbsent(e.getKey(), _ -> new ArrayList<>()).add(e.getValue()));
         }
         return out;
@@ -439,7 +447,7 @@ public class TestCaseRepository {
                 + "ORDER BY recorded_at, old_case_id")
                 .param("project", project).param("case", caseId)
                 .query((rs, _) -> new CaseAlias(rs.getString(1), rs.getString(2), rs.getString(3),
-                        UtcTime.read(rs, "recorded_at")))
+                        Objects.requireNonNull(UtcTime.read(rs, "recorded_at"))))
                 .list();
     }
 
@@ -503,14 +511,14 @@ public class TestCaseRepository {
                 rs.getString("test_ref"), rs.getString("test_ref_hash"), rs.getString("test_ref_key"),
                 rs.getString("framework"), rs.getString("source_path"), rs.getString("case_tags"),
                 rs.getString("prior_id"), TestCaseState.valueOf(rs.getString("state")), rs.getLong("version"),
-                rs.getString("created_by"), UtcTime.read(rs, "created_at"), rs.getString("updated_by"),
-                UtcTime.read(rs, "updated_at"));
+                rs.getString("created_by"), Objects.requireNonNull(UtcTime.read(rs, "created_at")),
+                rs.getString("updated_by"), Objects.requireNonNull(UtcTime.read(rs, "updated_at")));
     }
 
     private static MilestoneLink linkRow(ResultSet rs, int n) throws SQLException {
         return new MilestoneLink(rs.getString("project_id"), rs.getString("case_id"), rs.getString("milestone_id"),
                 rs.getInt("disabled_flag") == 1, rs.getLong("linked_seq"), rs.getString("linked_by"),
-                UtcTime.read(rs, "linked_at"));
+                Objects.requireNonNull(UtcTime.read(rs, "linked_at")));
     }
 
     /** The ids of a collection of cases, in iteration order. */

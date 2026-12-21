@@ -52,7 +52,7 @@ class TestCaseBulkPlanTest {
         TestCaseRepository cases = ctx.bean(TestCaseRepository.class);
         JdbcClient jdbc = ctx.bean(JdbcClient.class);
 
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             ctx.bean(MilestoneRepository.class).insert(pid, msId, "1.0", "first");
             List<TestCaseRepository.Case> added = new ArrayList<>(CASES);
             List<TestCaseRepository.MilestoneLink> links = new ArrayList<>(CASES);
@@ -88,11 +88,10 @@ class TestCaseBulkPlanTest {
             for (int i = 0; i < params.size(); i++) {
                 explain = explain.param(i + 1, params.get(i));
             }
-            List<String> plan = explain.query(String.class).list();
+            List<String> plan = explain.query((rs, _) -> rs.getString(1)).list();
             LOG.info("EXPLAIN (ANALYZE, BUFFERS) of one chunk of {} ids:\n{}", ids, String.join("\n", plan));
             assertThat(rootBuffers(plan)).as("a chunk of %d ids reads about its own rows, not the %d rows of the project",
                     ids, CASES).isLessThan(ids * 10L);
-            return null;
         });
     }
 

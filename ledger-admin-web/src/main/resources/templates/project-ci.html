@@ -276,7 +276,7 @@
             <td class="col-p1" role="cell">
               <span class="cell-label" th:text="#{oauth.clients.status}">Status</span>
               <span class="badge" th:classappend="${p.state().name() == 'ACTIVE'} ? ' badge-ACTIVE' : ''"
-                    th:text="#{${'ci.oidc.state.' + p.state().name()}}">ACTIVE</span>
+                    th:text="${@labels.ciOidcState(p.state().name())}">ACTIVE</span>
             </td>
             <td class="col-p2" role="cell">
               <span class="cell-label" th:text="#{ci.oidc.permissions}">Permissions</span>

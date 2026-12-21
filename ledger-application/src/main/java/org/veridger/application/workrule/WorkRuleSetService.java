@@ -13,6 +13,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import org.jspecify.annotations.Nullable;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -59,9 +60,16 @@ public class WorkRuleSetService {
             boolean limitExceeded, int maxObservedBytes, List<String> exceededProjects,
             List<ProjectLimitStatus> projects) {
 
-        public TogglePreview {
-            exceededProjects = exceededProjects == null ? List.of() : List.copyOf(exceededProjects);
-            projects = projects == null ? List.of() : List.copyOf(projects);
+        public TogglePreview(String setCode, boolean targetAllProjects, int affectedProjectCount,
+                boolean limitExceeded, int maxObservedBytes, @Nullable List<String> exceededProjects,
+                @Nullable List<ProjectLimitStatus> projects) {
+            this.setCode = setCode;
+            this.targetAllProjects = targetAllProjects;
+            this.affectedProjectCount = affectedProjectCount;
+            this.limitExceeded = limitExceeded;
+            this.maxObservedBytes = maxObservedBytes;
+            this.exceededProjects = exceededProjects == null ? List.of() : List.copyOf(exceededProjects);
+            this.projects = projects == null ? List.of() : List.copyOf(projects);
         }
     }
 
@@ -167,8 +175,8 @@ public class WorkRuleSetService {
      * Links an active, non-global {@code SHARED} set to {@code projectId}. Advances the project head by +1 only when
      * the shared set already has a published revision.
      */
-    public Optional<AffectedProjectRev> linkSharedSet(String rawProjectId, String rawSetCode, Integer sortOrder,
-            OwnerIdentity actor) {
+    public Optional<AffectedProjectRev> linkSharedSet(String rawProjectId, String rawSetCode,
+            @Nullable Integer sortOrder, OwnerIdentity actor) {
         ProjectId projectId = ProjectId.of(rawProjectId);
         WorkRuleSetCode code = WorkRuleSetCode.of(rawSetCode);
         if (!projects.existsById(projectId)) {
@@ -241,7 +249,7 @@ public class WorkRuleSetService {
      * Reorders the linked shared sets of {@code projectId}. Advances the project head by +1 whenever the effective
      * published composition changes.
      */
-    public Optional<AffectedProjectRev> reorderLinkedSets(String rawProjectId, List<String> orderedSetCodes,
+    public Optional<AffectedProjectRev> reorderLinkedSets(String rawProjectId, @Nullable List<String> orderedSetCodes,
             OwnerIdentity actor) {
         ProjectId projectId = ProjectId.of(rawProjectId);
         if (!projects.existsById(projectId)) {
@@ -304,7 +312,7 @@ public class WorkRuleSetService {
             throw ValidationException.invalid("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, code.value());
         }
         List<String> allProjects = read.allProjectIds();
-        Map<String, SetSnapshot> cache = new HashMap<>();
+        Map<String, @Nullable SetSnapshot> cache = new HashMap<>();
         Set<String> addGlobal = targetAllProjects ? Set.of(code.value()) : Set.of();
         Set<String> removeGlobal = targetAllProjects ? Set.of() : Set.of(code.value());
 
@@ -336,7 +344,7 @@ public class WorkRuleSetService {
      * that set (so it enters each composition once), checks canonical byte limits across all projects and the
      * global-only set even when 0 projects exist, and bumps every affected project head when the set is published.
      */
-    public List<AffectedProjectRev> setAllProjects(String rawSetCode, boolean allProjects, String rawReason,
+    public List<AffectedProjectRev> setAllProjects(String rawSetCode, boolean allProjects, @Nullable String rawReason,
             OwnerIdentity actor) {
         WorkRuleSetCode code = WorkRuleSetCode.of(rawSetCode);
         String reason = WorkRuleText.requiredReason("reason", rawReason);
@@ -353,7 +361,7 @@ public class WorkRuleSetService {
         }
         boolean published = read.latestSetRev(code.value()).isPresent();
         List<String> projectIds = read.allProjectIds();
-        Map<String, SetSnapshot> cache = new HashMap<>();
+        Map<String, @Nullable SetSnapshot> cache = new HashMap<>();
 
         if (allProjects) {
             int globalBytes = planner.computeGlobalOnlyBytes(cache, Set.of(code.value()), Set.of());

@@ -5,8 +5,8 @@ package org.veridger.domain.value;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.time.Instant;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -25,22 +25,20 @@ import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.rule.DeliverableTarget;
 
-/** DOM-029, DOM-033: the limits and the normalisation of the free texts. */
+/** DOM-029, DOM-033: the limits and the normalization of the free texts. */
 class TextRuleTest {
 
     private static ValidationIssue onlyIssue(Throwable failure) {
         assertThat(failure).isInstanceOf(ValidationException.class);
         List<ValidationIssue> issues = ((ValidationException) failure).issues();
         assertThat(issues).hasSize(1);
-        return issues.get(0);
+        return issues.getFirst();
     }
 
-    private static IssueCase observed(String observation, String evidence) {
+    private static IssueCase observed(@Nullable String observation, @Nullable String evidence) {
         return IssueCase.observe(1L, IssueId.of("E2E-I-0001"), observation, evidence, null, DomainFixtures.NOW,
                 AuthorId.OWNER, DomainFixtures.NOW);
     }
-
-    private static final Instant NOW = Instant.parse("2026-11-12T00:00:00Z");
 
     @DisplayName("DOM-029: in-range text passes and out-of-range text fails VALIDATION_FAILED; Korean text counts characters")
     @Test
@@ -52,7 +50,7 @@ class TextRuleTest {
                 TextRule.GRANT_NOTE}) {
             assertThat(rule.optional("x".repeat(rule.max()))).hasSize(rule.max());
             assertThat(rule.optional("가".repeat(rule.max()))).hasSize(rule.max());
-            Expect.invalid(() -> rule.optional("x".repeat(rule.max() + 1)));
+            Expect.assertInvalid(() -> rule.optional("x".repeat(rule.max() + 1)));
         }
         assertThat(TextRule.TITLE.max()).isEqualTo(300);
         assertThat(TextRule.SYMPTOM.max()).isEqualTo(4000);
@@ -61,16 +59,16 @@ class TextRuleTest {
         assertThat(TextRule.ORIGIN_QUOTE.max()).isEqualTo(2000);
         assertThat(TextRule.EVIDENCE.max()).isEqualTo(2000);
         assertThat(TextRule.GRANT_NOTE.max()).isEqualTo(500);
-        Expect.invalid(() -> TextRule.TITLE.required(""));
+        Expect.assertInvalid(() -> TextRule.TITLE.required(""));
         assertThat(TextRule.CHECK_REF.optional("   ")).isNull();
         assertThat(TextRule.CHECK_REF.optional(" run-1 ")).isEqualTo("run-1");
         assertThat(Sha256.of("b".repeat(64)).hex()).hasSize(64);
         for (String bad : List.of("b".repeat(63), "b".repeat(65), "B".repeat(64))) {
-            Expect.invalid(() -> Sha256.of(bad));
+            Expect.assertInvalid(() -> Sha256.of(bad));
         }
-        Expect.invalid(() -> Evidence.of("https://x", "b".repeat(63)));
+        Expect.assertInvalid(() -> Evidence.of("https://x", "b".repeat(63)));
         // check_result requires check_ref
-        Expect.invalid(() -> Deliverable.record(1L, DeliverableTarget.ISSUE, "E2E-I-0001", CodeValue.of("CODE_PATCH"),
+        Expect.assertInvalid(() -> Deliverable.record(1L, DeliverableTarget.ISSUE, "E2E-I-0001", CodeValue.of("CODE_PATCH"),
                 "ref-1", null, "summary", "  ", CheckResult.PASSED, null, null, AuthorId.OWNER, DomainFixtures.NOW));
     }
 
@@ -94,15 +92,15 @@ class TextRuleTest {
         String emoji = new String(Character.toChars(0x1F600));
         assertThat(TextRule.TITLE.required(emoji.repeat(300)).codePointCount(0, emoji.repeat(300).length()))
                 .isEqualTo(300);
-        Expect.invalid(() -> TextRule.TITLE.required("가".repeat(301)));
-        Expect.invalid(() -> TextRule.TITLE.required(emoji.repeat(301)));
+        Expect.assertInvalid(() -> TextRule.TITLE.required("가".repeat(301)));
+        Expect.assertInvalid(() -> TextRule.TITLE.required(emoji.repeat(301)));
 
         assertThat(observed("x", null).observation()).isEqualTo("x");
         assertThat(observed("x".repeat(4000), null).observation()).hasSize(4000);
         ValidationIssue observationTooLong = onlyIssue(Expect.invalid(() -> observed("x".repeat(4001), null)));
         assertThat(observationTooLong.path()).isEqualTo("observation");
         assertThat(observationTooLong.reasonArgs()).containsExactly("4000");
-        for (String empty : new String[] {"", "   ", null}) {
+        for (String empty : new @Nullable String[] {"", "   ", null}) {
             ValidationIssue blank = onlyIssue(Expect.invalid(() -> observed(empty, null)));
             assertThat(blank.path()).isEqualTo("observation");
             assertThat(blank.reason()).isEqualTo(ValidationReason.REQUIRED);
@@ -132,9 +130,9 @@ class TextRuleTest {
     @Test
     @VeridgerCase(testRef = "org.veridger.domain.ValuesTest.dom033_textNormalisation()")
     void dom033_textNormalisation() {
-        for (String blank : new String[] {"", "   ", null}) {
+        for (String blank : new @Nullable String[] {"", "   ", null}) {
             assertThat(TextRule.SOURCE_QUOTE.optional(blank)).isNull();
-            Expect.invalid(() -> TextRule.TITLE.required(blank));
+            Expect.assertInvalid(() -> TextRule.TITLE.required(blank));
         }
         assertThat(TextRule.TITLE.optional(" x ")).isEqualTo(" x ");
         assertThat(TextRule.EVIDENCE.optional(" x ")).isEqualTo("x");
@@ -166,7 +164,7 @@ class TextRuleTest {
         assertThat(TextRule.ORIGIN_REF.max()).isEqualTo(20000);
         assertThat(TextRule.ORIGIN_REF.optional("o".repeat(9408))).hasSize(9408);
         assertThat(TextRule.ORIGIN_REF.optional("o".repeat(20000))).hasSize(20000);
-        Expect.invalid(() -> TextRule.ORIGIN_REF.optional("o".repeat(20001)));
+        Expect.assertInvalid(() -> TextRule.ORIGIN_REF.optional("o".repeat(20001)));
     }
 
     @Test
@@ -176,8 +174,8 @@ class TextRuleTest {
         assertThat(TextRule.CHECK_REF.max()).isEqualTo(2000);
         assertThat(TextRule.CRITERION_CODE.required("c".repeat(200))).hasSize(200);
         assertThat(TextRule.CHECK_REF.optional("r".repeat(2000))).hasSize(2000);
-        Expect.invalid(() -> TextRule.CRITERION_CODE.required("c".repeat(201)));
-        Expect.invalid(() -> TextRule.CHECK_REF.optional("r".repeat(2001)));
+        Expect.assertInvalid(() -> TextRule.CRITERION_CODE.required("c".repeat(201)));
+        Expect.assertInvalid(() -> TextRule.CHECK_REF.optional("r".repeat(2001)));
         ValidationException refused = (ValidationException) Expect.invalid(
                 () -> TextRule.CHECK_REF.optional("r".repeat(2001)));
         assertThat(refused.issues().getFirst().reasonArgs()).containsExactly("2000");
@@ -191,7 +189,7 @@ class TextRuleTest {
             assertThat(TextRule.MILESTONE_NAME.isNormalized(name)).as(name).isTrue();
             assertThat(TextRule.MILESTONE_NAME.required(name)).isEqualTo(name);
         }
-        for (String name : new String[] {null, "", "   ", " 1.0", "1.0 ", "1.0\u3000", "\t1.0", "m".repeat(101)}) {
+        for (String name : new @Nullable String[] {null, "", "   ", " 1.0", "1.0 ", "1.0\u3000", "\t1.0", "m".repeat(101)}) {
             assertThat(TextRule.MILESTONE_NAME.isNormalized(name)).as(String.valueOf(name)).isFalse();
         }
         assertThat(TextRule.CRITERION_TEXT.isNormalized(" kept as typed ")).as("a rule that does not trim").isTrue();
@@ -201,13 +199,13 @@ class TextRuleTest {
     @VeridgerCase(testRef = "org.veridger.domain.TextRuleNormalizedTest.normalizedIsTheNormalizationOfOptional()")
     @DisplayName("normalized strips Unicode white space of a trimmed field as optional does, keeps an untrimmed field and checks no length")
     void normalizedIsTheNormalizationOfOptional() {
-        String padded = "　  v1.0 \u3164　";
+        String padded = "　  v1.0 " + Character.toString(0x3164) + "　";
         assertThat(TextRule.MILESTONE_NAME.normalized(padded)).isEqualTo("v1.0")
                 .isEqualTo(TextRule.MILESTONE_NAME.optional(padded));
         assertThat(TextRule.MILESTONE_NAME.normalized(null)).isNull();
         assertThat(TextRule.MILESTONE_NAME.normalized("　  ")).isNull();
         assertThat(TextRule.TITLE.normalized(" a ")).isEqualTo(" a ");
-        assertThat(TextRule.MILESTONE_NAME.normalized("Cafe\u0301")).isEqualTo("Caf\u00E9")
+        assertThat(TextRule.MILESTONE_NAME.normalized("Cafe\u0301")).isEqualTo("Café")
                 .isEqualTo(TextRule.MILESTONE_NAME.optional("Cafe\u0301"));
 
         String tooLong = "m".repeat(TextRule.MILESTONE_NAME.max() + 1);
@@ -220,7 +218,9 @@ class TextRuleTest {
     @Test
     void theFreeTextsFollowTheVisibleTextPolicy() {
         // a value without a visible glyph is blank: optional gives null, required is refused as REQUIRED
-        for (String invisible : List.of("\u3164", "\u00a0\u2007", "\u115f\u1160", "\u2800", "\u0301")) {
+        String hangulFiller = Character.toString(0x3164);
+        for (String invisible : List.of(hangulFiller, "\u00a0\u2007",
+                Character.toString(0x115F) + Character.toString(0x1160), Character.toString(0x2800), "\u0301")) {
             assertThat(TextRule.SYMPTOM.optional(invisible)).isNull();
             assertThat(onlyIssue(Expect.invalid(() -> TextRule.TITLE.required(invisible))).reason())
                     .isEqualTo(ValidationReason.REQUIRED);
@@ -245,13 +245,13 @@ class TextRuleTest {
         assertThat(TextRule.SYMPTOM.lines()).isEqualTo(TextRule.Lines.MANY);
         assertThat(TextRule.SYMPTOM.required("a\r\nb\rc\n\td")).isEqualTo("a\nb\nc\n\td");
         // a trimmed field strips the invisible edges too (Hangul filler, ideographic space)
-        assertThat(TextRule.MILESTONE_NAME.required("\u3164 1.0 \u3000")).isEqualTo("1.0");
+        assertThat(TextRule.MILESTONE_NAME.required(hangulFiller + " 1.0 \u3000")).isEqualTo("1.0");
         assertThat(TextRule.MILESTONE_NAME.isNormalized("1.0")).isTrue();
-        assertThat(TextRule.MILESTONE_NAME.isNormalized("\u31641.0")).isFalse();
+        assertThat(TextRule.MILESTONE_NAME.isNormalized(hangulFiller + "1.0")).isFalse();
         assertThat(TextRule.TITLE.isNormalized("a\u202Eb")).isFalse();
         // Korean and emoji stay as they are; combining text is stored in Unicode NFC
         assertThat(TextRule.TITLE.required("가나 e\u0301 " + new String(Character.toChars(0x1F600))))
-                .isEqualTo("가나 \u00E9 " + new String(Character.toChars(0x1F600)));
+                .isEqualTo("가나 é " + new String(Character.toChars(0x1F600)));
         assertThat(TextRule.MILESTONE_NAME.isNormalized("Cafe\u0301")).isFalse();
     }
 

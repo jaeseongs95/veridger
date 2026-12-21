@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.veridger.attestation.ArgumentsDigest;
 import org.veridger.domain.rule.ToolContract;
 import org.veridger.domain.value.AuthorId;
@@ -41,10 +42,10 @@ public final class Attester {
             ToolContract.ATTACHMENT, ToolContract.READ).flatMap(List::stream).collect(Collectors.toUnmodifiableSet());
     private static final Set<String> READ_TOOLS = Set.copyOf(ToolContract.READ);
 
-    private final KeyRing keys;
-    private final JsonMapper mapper;
+    private final @Nullable KeyRing keys;
+    private final @Nullable JsonMapper mapper;
 
-    private Attester(KeyRing keys, JsonMapper mapper) {
+    private Attester(@Nullable KeyRing keys, @Nullable JsonMapper mapper) {
         this.keys = keys;
         this.mapper = mapper;
     }
@@ -60,13 +61,13 @@ public final class Attester {
     }
 
     /** The key ring of the host of the context, or null for an attester that changes nothing. */
-    public KeyRing keys() {
+    public @Nullable KeyRing keys() {
         return keys;
     }
 
     /** The arguments as the hook would send them; the object itself when there is nothing to sign. */
     public Object stamp(String tool, Object arguments) {
-        if (keys == null || !ATTESTED_TOOLS.contains(tool)) {
+        if (keys == null || mapper == null || !ATTESTED_TOOLS.contains(tool)) {
             return arguments;
         }
         Map<String, Object> call = mapper.convertValue(arguments, new TypeReference<LinkedHashMap<String, Object>>() {

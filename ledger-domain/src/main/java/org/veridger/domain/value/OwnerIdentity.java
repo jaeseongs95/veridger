@@ -2,6 +2,8 @@
 
 package org.veridger.domain.value;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * Who, among the people and tools that act as the owner, made an owner operation (grant, revoke, key registration, code
  * change): the identity the owner signed in with at the admin web, or the identity of the command line tool. It is
@@ -21,15 +23,16 @@ public record OwnerIdentity(String value) {
      *         characters (code points) or holds a character it may not hold (the caller builds it from a trusted sign-in, so
      *         this is a programming error)
      */
-    public OwnerIdentity {
-        if (!VisibleText.hasVisibleGlyph(value) || value.codePointCount(0, value.length()) > MAX_LENGTH
+    public OwnerIdentity(@Nullable String value) {
+        if (value == null || !VisibleText.hasVisibleGlyph(value) || value.codePointCount(0, value.length()) > MAX_LENGTH
                 || VisibleText.firstDisallowed(value, false) >= 0) {
             throw new IllegalArgumentException("an owner identity is 1 to " + MAX_LENGTH
                     + " characters with a visible glyph and without control or format characters");
         }
+        this.value = value;
     }
 
-    public static OwnerIdentity of(String value) {
+    public static OwnerIdentity of(@Nullable String value) {
         return new OwnerIdentity(value);
     }
 }

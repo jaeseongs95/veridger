@@ -15,6 +15,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -142,7 +143,7 @@ class SchemaCatalogTest {
                 .doesNotContain("history.at", "owner_audit.at", "session_grant.scope");
     }
 
-    private record Column(String table, String name, int type, boolean nullable, String defaultValue) {
+    private record Column(String table, String name, int type, boolean nullable, @Nullable String defaultValue) {
         String key() {
             return table + "." + name;
         }
@@ -267,11 +268,11 @@ class SchemaCatalogTest {
     void sch012_run010_schemaHistoryHasExactlyTheColumnsOfTheCommonForm() {
         assertThat(columns().stream().filter(c -> "schema_history".equals(c.table())).map(Column::name))
                 .containsExactlyInAnyOrder("version", "attempt", "script", "digest", "applied_at", "outcome");
-        record Shape(String name, String type, Integer length, String nullable) {
+        record Shape(String name, String type, @Nullable Integer length, String nullable) {
         }
         assertThat(jdbc.sql("SELECT column_name, data_type, character_maximum_length, is_nullable FROM "
                 + "information_schema.columns WHERE table_schema = CURRENT_SCHEMA AND table_name = 'schema_history' "
-                + "ORDER BY column_name").query((rs, n) -> new Shape(rs.getString(1), rs.getString(2),
+                + "ORDER BY column_name").query((rs, _) -> new Shape(rs.getString(1), rs.getString(2),
                         (Integer) rs.getObject(3), rs.getString(4))).list()).containsExactly(
                 new Shape("applied_at", "timestamp without time zone", null, "NO"),
                 new Shape("attempt", "integer", null, "NO"), new Shape("digest", "character", 64, "NO"),
@@ -292,7 +293,7 @@ class SchemaCatalogTest {
     void opk013_operationKeyIsAVarchar128NotNullAndRequestIdIsGone(String table) {
         assertThat(jdbc.sql("SELECT data_type, character_maximum_length, is_nullable FROM information_schema.columns "
                 + "WHERE table_schema = CURRENT_SCHEMA AND table_name = :table AND column_name = 'operation_key'")
-                .param("table", table).query((rs, n) -> rs.getString(1) + "/" + rs.getInt(2) + "/"
+                .param("table", table).query((rs, _) -> rs.getString(1) + "/" + rs.getInt(2) + "/"
                         + rs.getString(3)).list()).containsExactly("character varying/128/NO");
         assertThat(columns().stream().filter(c -> table.equals(c.table())).map(Column::name))
                 .contains("operation_key").doesNotContain("request_id");

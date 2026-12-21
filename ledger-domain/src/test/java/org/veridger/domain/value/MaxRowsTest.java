@@ -23,7 +23,7 @@ class MaxRowsTest {
         assertThat(failure).isInstanceOf(ValidationException.class);
         List<ValidationIssue> issues = ((ValidationException) failure).issues();
         assertThat(issues).hasSize(1);
-        return issues.get(0);
+        return issues.getFirst();
     }
 
     @DisplayName("DOM-032: max rows")
@@ -52,8 +52,8 @@ class MaxRowsTest {
             assertThat(issue.path()).isEqualTo("max_rows");
             assertThat(issue.reason()).as("out of range: %s", outOfRange).isEqualTo(ValidationReason.OUT_OF_RANGE);
         }
-        Expect.invalid(() -> new MaxRows(0));
-        Expect.invalid(() -> new MaxRows(1001));
+        Expect.assertInvalid(() -> new MaxRows(0));
+        Expect.assertInvalid(() -> new MaxRows(1001));
         for (Number nonIntegral : new Number[] {
             50.5, 50.25f, Double.NaN, Float.NaN,
             Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY,

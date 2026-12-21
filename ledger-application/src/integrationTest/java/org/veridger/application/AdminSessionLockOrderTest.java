@@ -11,11 +11,13 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -93,8 +95,14 @@ class AdminSessionLockOrderTest {
     }
 
     private static List<String> audit(Scenario s, String operation) {
-        return s.ctx().jdbc().sql("SELECT COALESCE(detail, '') FROM owner_audit WHERE operation = :operation ORDER BY id")
+        List<@Nullable String> rows = s.ctx().jdbc()
+                .sql("SELECT COALESCE(detail, '') FROM owner_audit WHERE operation = :operation ORDER BY id")
                 .param("operation", operation).query(String.class).list();
+        List<String> out = new ArrayList<>(rows.size());
+        for (String row : rows) {
+            out.add(Objects.requireNonNull(row));
+        }
+        return out;
     }
 
     /**
@@ -107,13 +115,13 @@ class AdminSessionLockOrderTest {
         HeldTransaction<Integer> counter = HeldTransaction.start(s.ctx(), () -> s.ctx().jdbc()
                 .sql("UPDATE id_counter SET issued_no = issued_no WHERE name = 'OWNER_AUDIT'").update());
         int holder = counter.awaitHeld();
-        Future<?> running = Parallel.start(() -> {
+        Future<Boolean> running = Parallel.start(() -> {
             operation.run();
-            return null;
+            return Boolean.TRUE;
         });
         LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
         List<String> held = s.ctx().tx(() -> {
-            List<String> free = s.ctx().jdbc()
+            List<@Nullable String> free = s.ctx().jdbc()
                     .sql("SELECT family_id FROM admin_session_family WHERE family_id IN (:ids) FOR UPDATE SKIP LOCKED")
                     .param("ids", families).query(String.class).list();
             List<String> locked = new ArrayList<>(families.stream().filter(id -> !free.contains(id)).toList());
@@ -173,22 +181,23 @@ class AdminSessionLockOrderTest {
      * would leave a new version at its commit: both waiters would let the old version go and race for the new one, and
      * either could win.
      */
-    private static List<Throwable> queuedOnTheAuditCounter(Scenario s, Runnable first, Runnable second) throws Exception {
+    private static List<@Nullable Throwable> queuedOnTheAuditCounter(Scenario s, Runnable first, Runnable second)
+            throws Exception {
         HeldTransaction<Integer> counter = HeldTransaction.start(s.ctx(), () -> s.ctx().jdbc()
                 .sql("SELECT name FROM id_counter WHERE name = 'OWNER_AUDIT' FOR UPDATE").query(String.class).list().size());
         int holder = counter.awaitHeld();
-        Future<?> one = Parallel.start(() -> {
+        Future<Boolean> one = Parallel.start(() -> {
             first.run();
-            return null;
+            return Boolean.TRUE;
         });
         int firstWaiter = waiterFor(s, holder);
-        Future<?> two = Parallel.start(() -> {
+        Future<Boolean> two = Parallel.start(() -> {
             second.run();
-            return null;
+            return Boolean.TRUE;
         });
         LockWaits.awaitWaitingFor(s.ctx().jdbc(), firstWaiter);
         counter.release();
-        List<Throwable> ended = new ArrayList<>();
+        List<@Nullable Throwable> ended = new ArrayList<>();
         for (Future<?> call : List.of(one, two)) {
             try {
                 call.get(60, TimeUnit.SECONDS);
@@ -251,14 +260,14 @@ class AdminSessionLockOrderTest {
         String family = familiesCreated20MinutesAgo(s, PASSKEY, 1).getFirst();
         int revokedRows = audit(s, "SESSION_REVOKED").size();
 
-        HeldTransaction<Void> logout = HeldTransaction.start(s.ctx(), () -> {
+        HeldTransaction<Boolean> logout = HeldTransaction.start(s.ctx(), () -> {
             sessions.revokeOnLogout(family, null);
-            return null;
+            return Boolean.TRUE;
         });
         int holder = logout.awaitHeld();
-        Future<?> revoke = Parallel.start(() -> {
+        Future<Boolean> revoke = Parallel.start(() -> {
             sessions.revokeFamily(family, OWNER);
-            return null;
+            return Boolean.TRUE;
         });
         LockWaits.awaitWaitingFor(s.ctx().jdbc(), holder);
         logout.release();
@@ -281,9 +290,9 @@ class AdminSessionLockOrderTest {
         AdminSessionRepository repository = s.bean(AdminSessionRepository.class);
         int policyRows = audit(s, "SESSION_POLICY_SET").size();
 
-        HeldTransaction<Void> elsewhere = HeldTransaction.start(s.ctx(), () -> {
+        HeldTransaction<Boolean> elsewhere = HeldTransaction.start(s.ctx(), () -> {
             repository.updatePolicy(60, "cli:owner", s.bean(TestClock.class).instant());
-            return null;
+            return Boolean.TRUE;
         });
         int holder = elsewhere.awaitHeld();
         Future<?> change = Parallel.start(() -> sessions.updatePolicy(15, "minutes", OWNER));
@@ -311,7 +320,7 @@ class AdminSessionLockOrderTest {
                     longAgo.minus(Duration.ofDays(1)), longAgo.minus(Duration.ofDays(1)), longAgo, null, null, null));
             repository.insertToken(new AdminSessionRepository.TokenRow(tokenHash, familyId,
                     longAgo.minus(Duration.ofDays(1)), null));
-            return null;
+            return Boolean.TRUE;
         });
 
         try {
@@ -336,7 +345,7 @@ class AdminSessionLockOrderTest {
             s.ctx().tx(() -> {
                 s.ctx().jdbc().sql("DELETE FROM admin_session_token WHERE family_id = :id").param("id", familyId).update();
                 s.ctx().jdbc().sql("DELETE FROM admin_session_family WHERE family_id = :id").param("id", familyId).update();
-                return null;
+                return Boolean.TRUE;
             });
         }
     }
@@ -410,7 +419,7 @@ class AdminSessionLockOrderTest {
                     null, CLIENT, org.veridger.domain.value.Sha256.ofText(CLIENT).hex(),
                     base.minus(Duration.ofHours(4)), base.minus(Duration.ofMinutes(3)), base.plusSeconds(120),
                     null, null, null));
-            return null;
+            return Boolean.TRUE;
         });
 
         HeldTransaction<Integer> middleRow = HeldTransaction.start(s.ctx(), () -> s.ctx().jdbc()

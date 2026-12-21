@@ -11,6 +11,7 @@ import java.security.NoSuchAlgorithmException;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -94,13 +95,13 @@ class HostKeyCommandsTest {
 
         assertThat(result.exitCode()).isZero();
         assertThat(result.failure()).isNull();
-        List<Map<String, Object>> live = database.rows(LIVE_KEYS);
+        List<Map<String, @Nullable Object>> live = database.jdbc().sql(LIVE_KEYS).query().listOfRows();
         assertThat(live).hasSize(1);
         assertThat(live.getFirst().get("label")).isEqualTo(LABEL);
         assertThat(live.getFirst().get("fingerprint")).isEqualTo(fingerprint(pair));
         assertThat(live.getFirst().get("public_key")).isEqualTo(PublicKeys.encode(pair.getPublic()));
         assertThat(live.getFirst().get("registered_by")).isEqualTo("cli:" + USER);
-        assertThat(database.rows(CLOSED_KEYS)).isEmpty();
+        assertThat(database.jdbc().sql(CLOSED_KEYS).query().listOfRows()).isEmpty();
         assertThat(output.info()).contains(LABEL).contains(fingerprint(pair));
     }
 
@@ -111,7 +112,7 @@ class HostKeyCommandsTest {
 
         assertThat(register(cli, new RecordingOutput(), LABEL, pair).exitCode()).isZero();
 
-        List<Map<String, Object>> audit = database.rows(AUDIT);
+        List<Map<String, @Nullable Object>> audit = database.jdbc().sql(AUDIT).query().listOfRows();
         assertThat(audit).hasSize(1);
         assertThat(audit.getFirst().get("actor")).isEqualTo("cli:" + USER);
         assertThat(audit.getFirst().get("operation")).isEqualTo("HOST_KEY_REGISTERED");
@@ -128,7 +129,7 @@ class HostKeyCommandsTest {
         Outcome result = run(cli, output, "host-key-register", LABEL, block("test.ledger", pair), fingerprint(pair));
 
         assertThat(result.exitCode()).isZero();
-        assertThat(database.rows(LIVE_KEYS)).hasSize(1);
+        assertThat(database.jdbc().sql(LIVE_KEYS).query().listOfRows()).hasSize(1);
         assertThat(output.info()).contains("test.ledger").contains(fingerprint(pair));
     }
 
@@ -144,13 +145,13 @@ class HostKeyCommandsTest {
         assertThat(wrong.code()).contains(ErrorCode.FINGERPRINT_MISMATCH);
         assertThat(wrong.refusal().orElseThrow().arguments()).containsExactly(fingerprint(pair));
         assertThat(captured.getAll()).contains(fingerprint(pair));
-        assertThat(database.rows(LIVE_KEYS)).isEmpty();
-        assertThat(database.rows(AUDIT)).isEmpty();
+        assertThat(database.jdbc().sql(LIVE_KEYS).query().listOfRows()).isEmpty();
+        assertThat(database.jdbc().sql(AUDIT).query().listOfRows()).isEmpty();
 
         Outcome upper = run(cli, new RecordingOutput(), "host-key-register", LABEL, PublicKeys.encode(pair.getPublic()),
                 "  " + fingerprint(pair).toUpperCase(Locale.ROOT) + " ");
         assertThat(upper.exitCode()).isZero();
-        assertThat(database.rows(LIVE_KEYS)).hasSize(1);
+        assertThat(database.jdbc().sql(LIVE_KEYS).query().listOfRows()).hasSize(1);
     }
 
     @Test
@@ -174,8 +175,8 @@ class HostKeyCommandsTest {
         for (Outcome refused : List.of(notAKey, badBlockKey, missingLine, oldBlock)) {
             assertThat(refused.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
         }
-        assertThat(database.rows(LIVE_KEYS)).isEmpty();
-        assertThat(database.rows(AUDIT)).isEmpty();
+        assertThat(database.jdbc().sql(LIVE_KEYS).query().listOfRows()).isEmpty();
+        assertThat(database.jdbc().sql(AUDIT).query().listOfRows()).isEmpty();
     }
 
     @Test
@@ -188,9 +189,9 @@ class HostKeyCommandsTest {
         Outcome again = register(cli, output, LABEL, pair);
 
         assertThat(again.exitCode()).isZero();
-        assertThat(database.rows(LIVE_KEYS)).hasSize(1);
-        assertThat(database.rows(CLOSED_KEYS)).isEmpty();
-        assertThat(database.rows(AUDIT)).hasSize(1);
+        assertThat(database.jdbc().sql(LIVE_KEYS).query().listOfRows()).hasSize(1);
+        assertThat(database.jdbc().sql(CLOSED_KEYS).query().listOfRows()).isEmpty();
+        assertThat(database.jdbc().sql(AUDIT).query().listOfRows()).hasSize(1);
         assertThat(output.info()).contains("nothing was changed");
     }
 
@@ -207,8 +208,8 @@ class HostKeyCommandsTest {
             assertThat(refused.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
             assertThat(refused.code()).contains(ErrorCode.HOST_KEY_IN_USE);
         }
-        assertThat(database.rows(LIVE_KEYS)).hasSize(1);
-        assertThat(database.rows(AUDIT)).hasSize(1);
+        assertThat(database.jdbc().sql(LIVE_KEYS).query().listOfRows()).hasSize(1);
+        assertThat(database.jdbc().sql(AUDIT).query().listOfRows()).hasSize(1);
     }
 
     @Test
@@ -221,8 +222,8 @@ class HostKeyCommandsTest {
             assertThat(result.exitCode()).as(label).isEqualTo(ExitStatus.FAILURE.code());
             assertThat(result.code()).as(label).contains(ErrorCode.INVALID_HOST_LABEL);
         }
-        assertThat(database.rows(LIVE_KEYS)).isEmpty();
-        assertThat(database.rows(AUDIT)).isEmpty();
+        assertThat(database.jdbc().sql(LIVE_KEYS).query().listOfRows()).isEmpty();
+        assertThat(database.jdbc().sql(AUDIT).query().listOfRows()).isEmpty();
     }
 
     @Test
@@ -237,7 +238,7 @@ class HostKeyCommandsTest {
         assertThat(many.code()).contains(ErrorCode.TOO_MANY_ARGUMENTS);
         assertThat(few.exitCode()).isEqualTo(ExitStatus.USAGE.code());
         assertThat(many.exitCode()).isEqualTo(ExitStatus.USAGE.code());
-        assertThat(database.rows(LIVE_KEYS)).isEmpty();
+        assertThat(database.jdbc().sql(LIVE_KEYS).query().listOfRows()).isEmpty();
     }
 
     @Test
@@ -254,9 +255,9 @@ class HostKeyCommandsTest {
 
         assertThat(one.exitCode()).isZero();
         assertThat(two.exitCode()).isZero();
-        assertThat(database.rows(LIVE_KEYS)).isEmpty();
-        assertThat(database.rows(CLOSED_KEYS)).hasSize(2);
-        List<Map<String, Object>> audit = database.rows(AUDIT);
+        assertThat(database.jdbc().sql(LIVE_KEYS).query().listOfRows()).isEmpty();
+        assertThat(database.jdbc().sql(CLOSED_KEYS).query().listOfRows()).hasSize(2);
+        List<Map<String, @Nullable Object>> audit = database.jdbc().sql(AUDIT).query().listOfRows();
         assertThat(audit).hasSize(4);
         assertThat(audit.get(2).get("actor")).isEqualTo("cli:" + USER);
         assertThat(audit.get(2).get("operation")).isEqualTo("HOST_KEY_REVOKED");
@@ -281,7 +282,7 @@ class HostKeyCommandsTest {
         assertThat(two.code()).contains(ErrorCode.TOO_MANY_ARGUMENTS);
         assertThat(unknown.code()).contains(ErrorCode.NO_LIVE_HOST_KEY);
         assertThat(unknown.exitCode()).isEqualTo(ExitStatus.FAILURE.code());
-        assertThat(database.rows(AUDIT)).isEmpty();
+        assertThat(database.jdbc().sql(AUDIT).query().listOfRows()).isEmpty();
     }
 
     @Test

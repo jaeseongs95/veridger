@@ -6,6 +6,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 
 /** Supported OAuth 2.1 authorization response types ({@code response_type} / {@code response_types_supported}). */
 public enum OAuthResponseType {
@@ -30,7 +31,7 @@ public enum OAuthResponseType {
     }
 
     /** Resolves a {@code response_type} wire value without string switch bytecode. */
-    public static Optional<OAuthResponseType> fromWireValue(String value) {
+    public static Optional<OAuthResponseType> fromWireValue(@Nullable String value) {
         if (value == null) {
             return Optional.empty();
         }

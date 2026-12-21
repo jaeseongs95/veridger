@@ -16,6 +16,7 @@ import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Optional;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Shared {@link LinkOption#NOFOLLOW_LINKS} checks so symbolic links and reparse points (including Windows directory
@@ -55,7 +56,7 @@ public final class PathGuards {
      * or an alternate data stream (a colon anywhere but in the drive of the first segment, {@code file.txt:stream}) in any
      * segment. Links are not looked at here: see {@link #requirePlainDirectories}.
      */
-    public static Path userPath(String raw) {
+    public static Path userPath(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             throw new InvalidPathException(String.valueOf(raw), "blank path");
         }

@@ -60,9 +60,12 @@ class HistoryOwnerKeyFillTest {
     @DisplayName("fill: only the guarded statements of the file that ends in __history_owner_key.sql are the fill; no such file, "
             + "or one without a guarded statement, is a defect of the build and never an empty fill")
     void theFillIsOnlyTheGuardedStatementsOfThatFile() {
-        String text = "-- a; comment\nALTER TABLE history ADD COLUMN owner_key VARCHAR(300);\n"
-                + "UPDATE history SET owner_key = 'a;b' WHERE owner_key IS NULL;\n"
-                + "UPDATE history SET owner_key = 'c' WHERE entity = 'X' AND owner_key IS NULL;\nCREATE INDEX ix ON history (id);";
+        String text = """
+                -- a; comment
+                ALTER TABLE history ADD COLUMN owner_key VARCHAR(300);
+                UPDATE history SET owner_key = 'a;b' WHERE owner_key IS NULL;
+                UPDATE history SET owner_key = 'c' WHERE entity = 'X' AND owner_key IS NULL;
+                CREATE INDEX ix ON history (id);""";
         MigrationFile fill = new MigrationFile(28, "V28__history_owner_key.sql", text, Sha256.ofText(text));
         MigrationFile other = new MigrationFile(29, "V29__other.sql", text, Sha256.ofText(text));
         MigrationFile unguarded = new MigrationFile(30, "V30__history_owner_key.sql", "UPDATE history SET owner_key = 'x';",

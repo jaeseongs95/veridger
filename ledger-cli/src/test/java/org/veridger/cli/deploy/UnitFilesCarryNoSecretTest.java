@@ -84,8 +84,10 @@ class UnitFilesCarryNoSecretTest {
     @DisplayName("ARC-035: the scan sees a secret option and an environment assignment when a file has one (negative control)")
     void theScanSeesASecretWhenThereIsOne() {
         List<RenderedFile> bad = List.of(new RenderedFile("/etc/systemd/system/bad.service",
-                "ExecStart=/usr/bin/java -jar x.jar --ledger.jdbc.password=hunter2 --ledger.secrets.directory=/etc/x\n"
-                        + "Environment=LEDGER_ADMIN_TOKEN=abc\n"));
+                """
+                        ExecStart=/usr/bin/java -jar x.jar --ledger.jdbc.password=hunter2 --ledger.secrets.directory=/etc/x
+                        Environment=LEDGER_ADMIN_TOKEN=abc
+                        """));
 
         assertThat(secretsOnTheCommandLines(bad)).containsExactly("/etc/systemd/system/bad.service: --ledger.jdbc.password",
                 "/etc/systemd/system/bad.service: Environment=LEDGER_ADMIN_TOKEN=abc");

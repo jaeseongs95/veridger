@@ -8,6 +8,7 @@ import java.security.KeyPair;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -59,7 +60,7 @@ class HostKeyServiceTest {
     }
 
     private static long audits(Scenario s, String operation, String subject) {
-        return s.count("SELECT COUNT(*) FROM owner_audit WHERE operation = ? AND subject = ?", operation, subject);
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = ? AND subject = ?").param(operation).param(subject).query(Long.class).single();
     }
 
     @Test
@@ -79,8 +80,8 @@ class HostKeyServiceTest {
         assertThat(row.revokedAt()).isNull();
         assertThat(row.note()).isEqualTo("my laptop");
         assertThat(audits(s, "HOST_KEY_REGISTERED", label)).isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM owner_audit WHERE operation = 'HOST_KEY_REGISTERED' AND subject = ? "
-                + "AND detail = ?", label, "key=" + fingerprint(pair))).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'HOST_KEY_REGISTERED' AND subject = ? "
+                + "AND detail = ?").param(label).param("key=" + fingerprint(pair)).query(Long.class).single()).isEqualTo(1);
     }
 
     @Test
@@ -135,16 +136,16 @@ class HostKeyServiceTest {
         assertThat(keys.liveKeys().stream().map(HostKey::label)).doesNotContain(firstLabel, secondLabel);
         assertThat(audits(s, "HOST_KEY_REVOKED", firstLabel)).isEqualTo(1);
         assertThat(audits(s, "HOST_KEY_REVOKED", secondLabel)).isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM host_key WHERE label IN (?, ?)", firstLabel, secondLabel)).isEqualTo(2);
-        assertThat(s.count("SELECT COUNT(*) FROM host_key WHERE label = ? AND revoked_at IS NOT NULL AND label_key = "
-                + "'revoked:' || CAST(id AS VARCHAR(20))", firstLabel)).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM host_key WHERE label IN (?, ?)").param(firstLabel).param(secondLabel).query(Long.class).single()).isEqualTo(2);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM host_key WHERE label = ? AND revoked_at IS NOT NULL AND label_key = "
+                + "'revoked:' || CAST(id AS VARCHAR(20))").param(firstLabel).query(Long.class).single()).isEqualTo(1);
 
         // the label and the key are free again
         Registered label2 = keys.register(command(firstLabel, pair()), CLI);
         Registered key2 = keys.register(command(label(), byFingerprint), CLI);
         assertThat(label2.created()).isTrue();
         assertThat(key2.created()).isTrue();
-        assertThat(s.count("SELECT COUNT(*) FROM host_key WHERE label = ?", firstLabel)).isEqualTo(2);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM host_key WHERE label = ?").param(firstLabel).query(Long.class).single()).isEqualTo(2);
     }
 
     @Test
@@ -159,7 +160,7 @@ class HostKeyServiceTest {
             LedgerException failure = Expect.failure(() -> keys.revoke(reference, CLI), LookupCode.NOT_FOUND);
             assertThat(failure.args()).containsExactly("host key", reference);
         }
-        for (String blank : new String[] {null, "", "  "}) {
+        for (@Nullable String blank : new @Nullable String[] {null, "", "  "}) {
             LedgerException failure = Expect.failure(() -> keys.revoke(blank, CLI), ValidationCode.VALIDATION_FAILED);
             assertThat(Expect.firstIssue(failure).path()).isEqualTo("host_key");
             assertThat(Expect.firstIssue(failure).reason()).isEqualTo(ValidationReason.REQUIRED);
@@ -187,7 +188,7 @@ class HostKeyServiceTest {
                 null), CLI), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(noLabel).reason()).isEqualTo(ValidationReason.REQUIRED);
         Expect.fails(() -> keys.register(command(fingerprint(pair), pair), CLI), ValidationCode.VALIDATION_FAILED);
-        for (String bad : new String[] {null, "", "not a key", "AAAA", "MCowBQYDK2VwAyEA"}) {
+        for (@Nullable String bad : new @Nullable String[] {null, "", "not a key", "AAAA", "MCowBQYDK2VwAyEA"}) {
             LedgerException failure = Expect.failure(() -> keys.register(new HostKeyService.RegisterCommand(label(), bad,
                     null), CLI), ValidationCode.VALIDATION_FAILED);
             assertThat(Expect.firstIssue(failure).path()).isEqualTo("public_key");
@@ -238,9 +239,7 @@ class HostKeyServiceTest {
         HostKeyService keys = s.bean(HostKeyService.class);
         String label = label();
         keys.register(command(label, pair()), TestOwners.OWNER);
-        assertThat(s.count("SELECT COUNT(*) FROM host_key WHERE label = ? AND registered_by = ?", label,
-                TestOwners.OWNER.value())).isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM owner_audit WHERE subject = ? AND actor = ?", label,
-                TestOwners.OWNER.value())).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM host_key WHERE label = ? AND registered_by = ?").param(label).param(TestOwners.OWNER.value()).query(Long.class).single()).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE subject = ? AND actor = ?").param(label).param(TestOwners.OWNER.value()).query(Long.class).single()).isEqualTo(1);
     }
 }

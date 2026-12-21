@@ -21,7 +21,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.veridger.mcp.error.ToolError;
 import org.veridger.mcp.support.Calls;
 import org.veridger.mcp.support.Ledger;
 import org.veridger.mcp.support.McpServerTest;

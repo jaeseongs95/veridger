@@ -29,6 +29,7 @@ import java.util.Objects;
 import java.util.Properties;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.springframework.boot.env.YamlPropertySourceLoader;
 import org.springframework.core.env.EnumerablePropertySource;
 import org.springframework.core.env.PropertySource;
@@ -277,7 +278,7 @@ public final class HostDatabaseUpdate {
 
     @FunctionalInterface
     interface PosixModeApplier {
-        void apply(Path path, String mode, UserPrincipal owner, GroupPrincipal group) throws IOException;
+        void apply(Path path, String mode, @Nullable UserPrincipal owner, @Nullable GroupPrincipal group) throws IOException;
     }
 
     /**
@@ -287,13 +288,13 @@ public final class HostDatabaseUpdate {
      * with service-group read access (mode {@code 0640}). Idempotent: does nothing when an active key id is already set or
      * when attachments are not configured.
      */
-    static String initAttachmentKey(Path etc, String serviceAccount, boolean isPosix, HostAccounts accounts,
-            PosixModeApplier posix) throws IOException {
+    static @Nullable String initAttachmentKey(Path etc, String serviceAccount, boolean isPosix, @Nullable HostAccounts accounts,
+            @Nullable PosixModeApplier posix) throws IOException {
         return initAttachmentKey(etc, serviceAccount, isPosix, accounts, posix, HostDatabaseUpdate::randomKeyId);
     }
 
-    static String initAttachmentKey(Path etc, String serviceAccount, boolean isPosix, HostAccounts accounts,
-            PosixModeApplier posix, Supplier<String> keyIdGenerator) throws IOException {
+    static @Nullable String initAttachmentKey(Path etc, String serviceAccount, boolean isPosix, @Nullable HostAccounts accounts,
+            @Nullable PosixModeApplier posix, Supplier<String> keyIdGenerator) throws IOException {
         if (serviceAccount.isBlank()) {
             throw new IllegalArgumentException("Service account name is required");
         }
@@ -317,8 +318,8 @@ public final class HostDatabaseUpdate {
             throw new IOException("Attachment key directory must not be inside the attachment directory");
         }
 
-        UserPrincipal serviceUser = isPosix ? accounts.user(etc.getFileSystem(), serviceAccount) : null;
-        GroupPrincipal serviceGroup = isPosix ? accounts.group(etc.getFileSystem(), serviceAccount) : null;
+        UserPrincipal serviceUser = isPosix ? Objects.requireNonNull(accounts).user(etc.getFileSystem(), serviceAccount) : null;
+        GroupPrincipal serviceGroup = isPosix ? Objects.requireNonNull(accounts).group(etc.getFileSystem(), serviceAccount) : null;
 
         String keyId = keyIdGenerator.get();
         Path keyTarget = keyDir.resolve(keyId);
@@ -366,15 +367,15 @@ public final class HostDatabaseUpdate {
         }
     }
 
-    private static void writeAttachmentKeyFile(Path keyDir, Path target, boolean isPosix, UserPrincipal serviceUser,
-            GroupPrincipal serviceGroup, PosixModeApplier posix) throws IOException {
+    private static void writeAttachmentKeyFile(Path keyDir, Path target, boolean isPosix, @Nullable UserPrincipal serviceUser,
+            @Nullable GroupPrincipal serviceGroup, @Nullable PosixModeApplier posix) throws IOException {
         byte[] keyBytes = new byte[ATTACHMENT_KEY_BYTES];
         KEY_RANDOM.nextBytes(keyBytes);
         try (TemporaryFile temp = new TemporaryFile(PrivateTemp.file(keyDir, ".key-", ".tmp"))) {
             Path temporary = temp.path();
             temp.writeDurably(keyBytes);
             if (isPosix) {
-                posix.apply(temporary, "rw-------", serviceUser, serviceGroup);
+                Objects.requireNonNull(posix).apply(temporary, "rw-------", serviceUser, serviceGroup);
             }
             Files.move(temporary, target, StandardCopyOption.ATOMIC_MOVE);
             temp.moved();
@@ -383,8 +384,8 @@ public final class HostDatabaseUpdate {
         }
     }
 
-    private static void writeLocalYamlActiveKey(Path etc, String keyId, boolean isPosix, GroupPrincipal serviceGroup,
-            PosixModeApplier posix) throws IOException {
+    private static void writeLocalYamlActiveKey(Path etc, String keyId, boolean isPosix, @Nullable GroupPrincipal serviceGroup,
+            @Nullable PosixModeApplier posix) throws IOException {
         Path localFile = etc.resolve(LOCAL_YAML);
         String existingContent = isRegularSettingsFile(localFile)
                 ? StandardCharsets.UTF_8.decode(ByteBuffer.wrap(readSettings(localFile, "Refused unsafe database settings file")))
@@ -395,7 +396,7 @@ public final class HostDatabaseUpdate {
             Path temporary = temp.path();
             temp.writeDurably(content.getBytes(StandardCharsets.UTF_8));
             if (isPosix) {
-                posix.apply(temporary, "rw-r-----", null, serviceGroup);
+                Objects.requireNonNull(posix).apply(temporary, "rw-r-----", null, serviceGroup);
             }
             Files.move(temporary, localFile, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
             temp.moved();
@@ -518,7 +519,7 @@ public final class HostDatabaseUpdate {
         }
     }
 
-    private static URI endpoint(String jdbcUrl) {
+    private static URI endpoint(@Nullable String jdbcUrl) {
         if (jdbcUrl == null || !jdbcUrl.startsWith("jdbc:postgresql://")) {
             throw new IllegalArgumentException(INVALID_ENDPOINT);
         }

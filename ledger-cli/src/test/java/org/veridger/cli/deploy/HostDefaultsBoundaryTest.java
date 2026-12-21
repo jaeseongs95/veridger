@@ -29,6 +29,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -123,21 +124,15 @@ class HostDefaultsBoundaryTest {
         public Path getPath(String first, String... more) {
             String full = more.length == 0 ? first : first + "/" + String.join("/", more);
             return (Path) Proxy.newProxyInstance(Path.class.getClassLoader(), new Class<?>[] {Path.class},
-                    (proxy, method, args) -> {
+                    (_, method, args) -> {
                         String name = method.getName();
-                        if ("getFileSystem".equals(name)) {
-                            return this;
-                        }
-                        if ("toString".equals(name)) {
-                            return full;
-                        }
-                        if ("equals".equals(name)) {
-                            return args[0] != null && full.equals(args[0].toString());
-                        }
-                        if ("hashCode".equals(name)) {
-                            return full.hashCode();
-                        }
-                        throw new UnsupportedOperationException(name);
+                        return switch (name) {
+                            case "getFileSystem" -> this;
+                            case "toString" -> full;
+                            case "equals" -> args[0] != null && full.equals(args[0].toString());
+                            case "hashCode" -> full.hashCode();
+                            default -> throw new UnsupportedOperationException(name);
+                        };
                     });
         }
 
@@ -232,7 +227,7 @@ class HostDefaultsBoundaryTest {
             }
 
             @Override
-            public <V extends FileAttributeView> V getFileAttributeView(Path path, Class<V> type,
+            public <V extends FileAttributeView> @Nullable V getFileAttributeView(Path path, Class<V> type,
                     LinkOption... options) {
                 return null;
             }

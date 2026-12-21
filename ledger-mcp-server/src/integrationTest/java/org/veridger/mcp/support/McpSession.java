@@ -15,6 +15,7 @@ import io.modelcontextprotocol.spec.McpSchema.TextContent;
 import io.modelcontextprotocol.spec.McpSchema.Tool;
 import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -22,6 +23,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 import org.awaitility.Awaitility;
+import org.jspecify.annotations.Nullable;
 import org.veridger.mcp.config.BoundedStreamableServerTransportProvider;
 import org.veridger.mcp.error.ApiResult;
 import org.veridger.mcp.error.ToolError;
@@ -44,10 +46,10 @@ public final class McpSession implements AutoCloseable {
     private final McpJsonMapper wire;
     private final BlockingQueue<List<Tool>> listChanges = new LinkedBlockingQueue<>();
     private final Attester attester;
-    private final AtomicReference<String> sessionId = new AtomicReference<>();
+    private final AtomicReference<@Nullable String> sessionId = new AtomicReference<>();
 
     private McpSession(int port, String bearer, JsonMapper mapper, Attester attester, Duration listeningDelay,
-            Predicate<String> listening) {
+            @Nullable Predicate<String> listening) {
         this.mapper = mapper;
         this.attester = attester;
         this.wire = new JacksonMcpJsonMapper(mapper);
@@ -80,7 +82,10 @@ public final class McpSession implements AutoCloseable {
      */
     private void awaitListening(Predicate<String> listening) {
         Awaitility.await("the listening stream of the session").atMost(TIMEOUT).pollInterval(Duration.ofMillis(10))
-                .until(() -> sessionId.get() != null && listening.test(sessionId.get()));
+                .until(() -> {
+                    String id = sessionId.get();
+                    return id != null && listening.test(id);
+                });
     }
 
     /** Opens a session on the server at the port, presenting the bearer token without any client hook. */
@@ -154,7 +159,7 @@ public final class McpSession implements AutoCloseable {
         assertThat(envelope.schemaVersion()).isEqualTo(ApiResult.SCHEMA_VERSION);
         assertThat(envelope.ok()).isTrue();
         assertThat(envelope.error()).isNull();
-        return envelope.data();
+        return Objects.requireNonNull(envelope.data());
     }
 
     /** Reads a paginated {@code Items<T>} payload from {@code data} of {@code ApiResult.v1}. */
@@ -165,7 +170,7 @@ public final class McpSession implements AutoCloseable {
         assertThat(envelope.schemaVersion()).isEqualTo(ApiResult.SCHEMA_VERSION);
         assertThat(envelope.ok()).isTrue();
         assertThat(envelope.error()).isNull();
-        return envelope.data();
+        return Objects.requireNonNull(envelope.data());
     }
 
     /** First text content block of a result. */
@@ -181,10 +186,10 @@ public final class McpSession implements AutoCloseable {
         assertThat(envelope.ok()).isFalse();
         assertThat(envelope.data()).isNull();
         assertThat(envelope.error()).isNotNull();
-        return envelope.error();
+        return Objects.requireNonNull(envelope.error());
     }
 
-    public List<Tool> nextListChange(Duration within) throws InterruptedException {
+    public @Nullable List<Tool> nextListChange(Duration within) throws InterruptedException {
         return listChanges.poll(within.toNanos(), TimeUnit.NANOSECONDS);
     }
 

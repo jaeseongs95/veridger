@@ -15,10 +15,11 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Objects;
 import java.util.regex.Pattern;
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
-import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import org.veridger.domain.error.InfrastructureCode;
@@ -39,7 +40,7 @@ public class AttachmentKeys {
     public record Key(String id, SecretKey secret) {
 
         @Override
-        public @NonNull String toString() {
+        public String toString() {
             return "Key[" + id + ", hidden]";
         }
     }
@@ -72,25 +73,26 @@ public class AttachmentKeys {
      *         the length of a key; ARTIFACT_STORAGE_UNSAFE when the path is not a regular file (a link is followed) or the key
      *         folder is not a directory. Who else may reach the file or its folder is not looked at.
      */
-    public Key byId(String keyId) {
+    public Key byId(@Nullable String keyId) {
         Path file = fileOf(keyId);
+        String validKeyId = Objects.requireNonNull(keyId);
         if (!Files.exists(file)) {
-            throw new InfrastructureException(InfrastructureCode.ARTIFACT_KEY_MISSING, List.of(keyId));
+            throw new InfrastructureException(InfrastructureCode.ARTIFACT_KEY_MISSING, List.of(validKeyId));
         }
         files.requireDirectory(properties.keyDirectory());
         byte[] bytes = new byte[KEY_BYTES];
         try (FileChannel channel = files.openKeyFile(file)) {
             // no usable key (edition 11 of the design): an empty file or a file that has not the length of a key is a missing key
             if (channel.size() != KEY_BYTES) {
-                throw new InfrastructureException(InfrastructureCode.ARTIFACT_KEY_MISSING, List.of(keyId));
+                throw new InfrastructureException(InfrastructureCode.ARTIFACT_KEY_MISSING, List.of(validKeyId));
             }
             ByteBuffer buffer = ByteBuffer.wrap(bytes);
             while (buffer.hasRemaining()) {
                 if (channel.read(buffer) < 0) {
-                    throw new InfrastructureException(InfrastructureCode.ARTIFACT_KEY_MISSING, List.of(keyId));
+                    throw new InfrastructureException(InfrastructureCode.ARTIFACT_KEY_MISSING, List.of(validKeyId));
                 }
             }
-            return new Key(keyId, new SecretKeySpec(bytes, "AES"));
+            return new Key(validKeyId, new SecretKeySpec(bytes, "AES"));
         } catch (IOException failure) {
             throw new InfrastructureException(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR,
                     List.of(failure.getClass().getSimpleName()), failure);
@@ -166,7 +168,7 @@ public class AttachmentKeys {
         return bytes;
     }
 
-    private Path fileOf(String keyId) {
+    private Path fileOf(@Nullable String keyId) {
         if (keyId == null || !KEY_ID.matcher(keyId).matches()) {
             throw new InfrastructureException(InfrastructureCode.ARTIFACT_KEY_MISSING, List.of("(not a key id)"));
         }

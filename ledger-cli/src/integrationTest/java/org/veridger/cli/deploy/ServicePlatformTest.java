@@ -4,9 +4,9 @@ package org.veridger.cli.deploy;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.cli.deploy.DeployLayout.Platform;
@@ -24,12 +24,12 @@ class ServicePlatformTest {
     private record Extra(Platform platform) implements ServicePlatform {
 
         @Override
-        public Path hostPath(Path root, String path) {
+        public Path hostPath(@Nullable Path root, String path) {
             return root == null ? Path.of(path) : root.resolve(path);
         }
 
         @Override
-        public DeployLayout layout(String name, String home) {
+        public DeployLayout layout(String name, @Nullable String home) {
             return DeployLayout.linux(name);
         }
 
@@ -44,12 +44,12 @@ class ServicePlatformTest {
         }
 
         @Override
-        public void prepare(DeployLayout layout, Path root, Path jars, Path driver, List<Path> wrappers) throws IOException {
+        public void prepare(DeployLayout layout, @Nullable Path root, Path jars, Path driver, List<Path> wrappers) {
         }
     }
 
     private static ApplicationContextRunner runner() {
-        return new ApplicationContextRunner().withBean(ProcessUser.class, () -> fileSystem -> () -> "tester")
+        return new ApplicationContextRunner().withBean(ProcessUser.class, () -> _ -> () -> "tester")
                 .withUserConfiguration(ServicePlatforms.class, DeployRenderer.class, DeployFiles.class, HostFiles.class,
                         WindowsAccess.class, SystemHostAccounts.class);
     }

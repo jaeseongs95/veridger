@@ -6,9 +6,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.GrantService.GrantCommand;
@@ -48,7 +50,7 @@ class WorkRuleScreensBoundaryTest {
     private static final String PUBLISH_REASON = "publish rules for screens boundary test";
 
     private static final class CapturingFailure implements FailurePage<PageModel> {
-        private final AtomicReference<Supplier<PageModel>> registered = new AtomicReference<>();
+        private final AtomicReference<@Nullable Supplier<PageModel>> registered = new AtomicReference<>();
 
         @Override
         public void show(Supplier<PageModel> page) {
@@ -155,7 +157,8 @@ class WorkRuleScreensBoundaryTest {
 
             // Overridden IDs and availableSharedSets verified
             PageModel fullPage = screens.projectRulesPage(s.projectId(), "rules", RuleFilter.EMPTY, null, null);
-            assertThat(((Set<?>) fullPage.attributes().get("overriddenIds")).contains(sharedA1.ruleId())).isTrue();
+            assertThat(((Set<?>) Objects.requireNonNull(fullPage.attributes().get("overriddenIds")))
+                    .contains(sharedA1.ruleId())).isTrue();
 
             // RuleFilter dimensions individually and combined (level, phase, role, kind + invalid token + group omission when filtered out)
             assertThat(new RuleFilter("  ", "  ", "  ", "  ").hasAny()).isFalse();

@@ -116,12 +116,27 @@ class RuntimeToolTest {
             + "serving, a later change is still announced")
     void aPollWithoutDatabaseIsSurvived(McpSession session, ApplicationContext context, CapturedOutput output) {
         JdbcClient database = JdbcClient.create(context.getBean(DataSource.class));
+        long revision = database.sql("SELECT revision FROM code_revision WHERE id = 1").query(Long.class).single();
 
-        database.sql("ALTER TABLE code_revision RENAME TO code_revision_away").update();
-        Awaitility.await().atMost(Duration.ofSeconds(10))
-                .untilAsserted(() -> assertThat(output.getAll()).contains("a scheduled task failed"));
-        Whoami during = session.ok("ledger_whoami", Calls.Whoami.as("claude:nobody"), Whoami.class);
-        database.sql("ALTER TABLE code_revision_away RENAME TO code_revision").update();
+        database.sql("DROP TABLE code_revision").update();
+        Whoami during;
+        try {
+            Awaitility.await().atMost(Duration.ofSeconds(10))
+                    .untilAsserted(() -> assertThat(output.getAll()).contains("a scheduled task failed"));
+            during = session.ok("ledger_whoami", Calls.Whoami.as("claude:nobody"), Whoami.class);
+        } finally {
+            database.sql("""
+                    CREATE TABLE IF NOT EXISTS code_revision (
+                      id INTEGER NOT NULL,
+                      revision BIGINT NOT NULL,
+                      CONSTRAINT pk_code_revision PRIMARY KEY (id),
+                      CONSTRAINT ck_code_revision_id CHECK (id = 1)
+                    )
+                    """).update();
+            database.sql("INSERT INTO code_revision (id, revision) VALUES (1, :revision) ON CONFLICT (id) DO NOTHING")
+                    .param("revision", revision)
+                    .update();
+        }
         context.getBean(CommonCodeService.class).set(CodeChanges.active(CodeChanges.CATEGORY, "AFTER_OUTAGE"), TestOwners.OWNER);
         List<Tool> announced = session.awaitListChange(NOTIFICATION);
 

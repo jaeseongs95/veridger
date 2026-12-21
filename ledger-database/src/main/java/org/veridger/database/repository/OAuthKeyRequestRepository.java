@@ -7,6 +7,7 @@ import java.sql.SQLException;
 import java.sql.Types;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -41,7 +42,7 @@ public class OAuthKeyRequestRepository {
 
     public List<OAuthKeyRequest> findPending() {
         return jdbc.sql("SELECT " + COLUMNS + " FROM oauth_key_request WHERE fulfilled_at IS NULL "
-                + "ORDER BY requested_at ASC, id ASC")
+                + "ORDER BY requested_at, id")
                 .query(OAuthKeyRequestRepository::readRow)
                 .list();
     }
@@ -55,12 +56,11 @@ public class OAuthKeyRequestRepository {
     }
 
     public Optional<Instant> latestRequestedAt() {
-        List<Instant> rows = jdbc.sql(sql.applyLimit("SELECT requested_at FROM oauth_key_request "
+        return jdbc.sql(sql.applyLimit("SELECT requested_at FROM oauth_key_request "
                 + "ORDER BY requested_at DESC, id ASC", ":row_count"))
                 .param("row_count", 1)
-                .query((rs, n) -> UtcTime.read(rs, "requested_at"))
-                .list();
-        return rows.isEmpty() ? Optional.empty() : Optional.ofNullable(rows.getFirst());
+                .query((rs, _) -> Objects.requireNonNull(UtcTime.read(rs, "requested_at")))
+                .optional();
     }
 
     public int fulfillAllPending(Instant fulfilledAt, String newKeyId) {
@@ -75,7 +75,7 @@ public class OAuthKeyRequestRepository {
         return new OAuthKeyRequest(
                 rs.getString("id"),
                 rs.getString("requested_by"),
-                UtcTime.read(rs, "requested_at"),
+                Objects.requireNonNull(UtcTime.read(rs, "requested_at")),
                 UtcTime.read(rs, "fulfilled_at"),
                 rs.getString("new_key_id"),
                 rs.getString("note"));

@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The canonical text of a JSON value, the JSON Canonicalization Scheme (JCS) of RFC 8785
@@ -72,7 +73,7 @@ public final class JsonCanonicalizer {
      *
      * @throws IllegalArgumentException if the value is not JSON as described in the class comment
      */
-    public static String canonicalize(Object value) {
+    public static String canonicalize(@Nullable Object value) {
         StringBuilder out = new StringBuilder();
         write(out, value, 0, false);
         return out.toString();
@@ -88,7 +89,7 @@ public final class JsonCanonicalizer {
         return out.toString();
     }
 
-    private static void write(StringBuilder out, Object value, int depth, boolean omitNullMembers) {
+    private static void write(StringBuilder out, @Nullable Object value, int depth, boolean omitNullMembers) {
         if (depth > MAX_DEPTH) {
             throw new IllegalArgumentException("JSON value nested deeper than " + MAX_DEPTH);
         }
@@ -104,7 +105,7 @@ public final class JsonCanonicalizer {
     }
 
     private static void object(StringBuilder out, Map<?, ?> map, int depth, boolean omitNullMembers,
-            String excludedTopLevelKey) {
+            @Nullable String excludedTopLevelKey) {
         List<String> names = new ArrayList<>(map.size());
         for (Map.Entry<?, ?> entry : map.entrySet()) {
             Object key = entry.getKey();

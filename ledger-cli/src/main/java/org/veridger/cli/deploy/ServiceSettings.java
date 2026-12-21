@@ -2,6 +2,8 @@
 
 package org.veridger.cli.deploy;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * The settings files, Spring Boot properties in YAML, the same on every platform: {@code application.yaml} (what the two
  * services and the owner commands share: the JDBC URL, the account of the application, the schema), and one file per
@@ -48,7 +50,7 @@ final class ServiceSettings {
      * operator's reverse proxy over https, which is what that name is (the proxy brings the certificate). Nothing is written without a name:
      * the server then gives no address and the client uses its own {@code --url} or the local server.
      */
-    private static void transferUrl(StringBuilder yaml, String mcpHost) {
+    private static void transferUrl(StringBuilder yaml, @Nullable String mcpHost) {
         if (mcpHost == null) {
             return;
         }
@@ -78,7 +80,7 @@ final class ServiceSettings {
      * address of the operator's reverse proxy. Nothing is written without a name: the admin web then derives {@code localhost}
      * and {@code http://localhost:<port>}.
      */
-    private static void passkey(StringBuilder yaml, String adminHost) {
+    private static void passkey(StringBuilder yaml, @Nullable String adminHost) {
         if (adminHost == null) {
             return;
         }
@@ -99,7 +101,7 @@ final class ServiceSettings {
     }
 
     /** The loopback names (the health check and a local call), always, and the one host name of the operator's proxy when there is one. */
-    private static void hosts(StringBuilder yaml, String publicHost) {
+    private static void hosts(StringBuilder yaml, @Nullable String publicHost) {
         Text.line(yaml, "    allowed-hosts:");
         Text.line(yaml, "      - '127.0.0.1'");
         Text.line(yaml, "      - 'localhost'");

@@ -21,6 +21,7 @@ import io.modelcontextprotocol.spec.McpSchema.TextResourceContents;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.context.support.MessageSourceAccessor;
@@ -114,7 +115,8 @@ public class WorkRuleMcpFeatures implements SmartInitializingSingleton {
         }));
     }
 
-    private String renderOrMcpError(McpSyncServerExchange exchange, String projectId, String resourceUri) {
+    private String renderOrMcpError(@Nullable McpSyncServerExchange exchange, String projectId,
+            @Nullable String resourceUri) {
         McpTransportContext transportContext = exchange == null ? null : exchange.transportContext();
         Object boundAuthor = transportContext == null ? null
                 : transportContext.get(OAuthCallerAuthentication.TRANSPORT_AUTHOR_KEY);
@@ -124,7 +126,7 @@ public class WorkRuleMcpFeatures implements SmartInitializingSingleton {
         return renderAuthorized(projectId, resourceUri);
     }
 
-    private String renderAuthorized(String projectId, String resourceUri) {
+    private String renderAuthorized(String projectId, @Nullable String resourceUri) {
         try {
             return reads.renderRulesMarkdown(null, projectId, WorkRuleMarkdown.LANG_EN);
         } catch (TrustException e) {
@@ -147,7 +149,7 @@ public class WorkRuleMcpFeatures implements SmartInitializingSingleton {
         }
     }
 
-    static String extractProjectId(String uri) {
+    static String extractProjectId(@Nullable String uri) {
         if (uri == null || !uri.startsWith(RESOURCE_URI_PREFIX) || !uri.endsWith(RESOURCE_URI_SUFFIX)) {
             throw McpError.builder(ErrorCodes.INVALID_PARAMS)
                     .message("Resource URI must match " + RESOURCE_URI_TEMPLATE)

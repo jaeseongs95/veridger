@@ -5,14 +5,14 @@ package org.veridger.testplatform.database;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.zaxxer.hikari.HikariDataSource;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.Duration;
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
-import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.IntStream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -25,7 +25,7 @@ import org.veridger.database.schema.SchemaProperties;
 class TestDatabasesTest {
 
     private static final TestDatabases DATABASES = TestDatabases.shared();
-    private static com.zaxxer.hikari.HikariDataSource base;
+    private static @Nullable HikariDataSource base;
 
     @BeforeAll
     static void openBase() {
@@ -36,11 +36,13 @@ class TestDatabasesTest {
 
     @AfterAll
     static void closeBase() {
-        base.close();
+        if (base != null) {
+            base.close();
+        }
     }
 
     private static JdbcClient onBase() {
-        return JdbcClient.create(base);
+        return JdbcClient.create(Objects.requireNonNull(base, "base"));
     }
 
     private static boolean exists(String database) {
@@ -54,7 +56,7 @@ class TestDatabasesTest {
                 .mapToInt(MigrationFile::version).max().orElseThrow();
 
         try (ClonedDatabase database = DATABASES.newDatabase()) {
-            JdbcClient owner = JdbcClient.create(new SchemaDataSource(database.owner(), database.schema()));
+            JdbcClient owner = JdbcClient.create(new SchemaDataSource(database.owner(), Objects.requireNonNull(database.schema(), "schema")));
 
             assertThat(database.schema()).isEqualTo(TestDatabases.SCHEMA);
             assertThat(owner.sql("SELECT max(version) FROM schema_history WHERE outcome = 'SUCCEEDED'").query(Integer.class).single())
@@ -64,17 +66,25 @@ class TestDatabasesTest {
     }
 
     @Test
-    @DisplayName("two databases are independent: a table that one test creates and fills is not in the other one")
+    @DisplayName("two databases are independent: a table and row written in one are absent in the other")
     void databasesAreIndependent() {
         try (ClonedDatabase first = DATABASES.newDatabase(); ClonedDatabase second = DATABASES.newDatabase()) {
-            JdbcClient one = JdbcClient.create(new SchemaDataSource(first.owner(), first.schema()));
-            JdbcClient two = JdbcClient.create(new SchemaDataSource(second.owner(), second.schema()));
+            JdbcClient one = JdbcClient.create(new SchemaDataSource(first.owner(), Objects.requireNonNull(first.schema(), "schema")));
+            JdbcClient two = JdbcClient.create(new SchemaDataSource(second.owner(), Objects.requireNonNull(second.schema(), "schema")));
             one.sql("CREATE TABLE probe_only_here (n integer)").update();
-            one.sql("INSERT INTO probe_only_here VALUES (1)").update();
+            one.sql("""
+                    INSERT INTO project (id, code, title, next_issue_no, next_spec_no, next_task_no, version, created_by)
+                    VALUES ('probe-1', 'PROBE', 'Probe', 0, 0, 0, 1, 'test:isolation')
+                    """).update();
 
             assertThat(first.name()).isNotEqualTo(second.name());
-            assertThat(one.sql("SELECT count(*) FROM probe_only_here").query(Integer.class).single()).isEqualTo(1);
-            assertThat(two.sql("SELECT count(*) FROM information_schema.tables WHERE table_name = 'probe_only_here'")
+            assertThat(one.sql("SELECT COUNT(*) FROM project").query(Integer.class).single()).isEqualTo(1);
+            assertThat(two.sql("SELECT COUNT(*) FROM project").query(Integer.class).single()).isZero();
+            assertThat(one.sql("SELECT COUNT(*) FROM information_schema.tables "
+                    + "WHERE table_schema = current_schema() AND table_name = 'probe_only_here'")
+                    .query(Integer.class).single()).isEqualTo(1);
+            assertThat(two.sql("SELECT COUNT(*) FROM information_schema.tables "
+                    + "WHERE table_schema = current_schema() AND table_name = 'probe_only_here'")
                     .query(Integer.class).single()).isZero();
         }
     }
@@ -146,39 +156,15 @@ class TestDatabasesTest {
     @DisplayName("the sweep drops a copy of an earlier run and the template of other schema files, and keeps a young copy and the current template")
     void theSweepDropsLeftovers() {
         // Use an isolated database prefix so a concurrent test JVM sweeping the shared prefix cannot remove the fixtures.
-        DatabaseSettings shared = DATABASES.settings();
-        String baseName = shared.baseDatabase() + "_swp_"
-                + java.util.UUID.randomUUID().toString().substring(0, 8);
-        DatabaseSettings isolatedSettings = new DatabaseSettings(shared.urlOf(baseName), shared.user(),
-                shared.appUser(), shared.ownerPasswordFile(), shared.appPasswordFile());
-        TestDatabases isolated = new TestDatabases(isolatedSettings);
-        String stamp = LocalDateTime.now(ZoneOffset.UTC).minusHours(3).format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
-        String youngStamp = LocalDateTime.now(ZoneOffset.UTC).format(DateTimeFormatter.ofPattern("yyyyMMddHHmmss"));
-        String old = baseName + "_c" + stamp + "_0badc0de";
-        String young = baseName + "_c" + youngStamp + "_12345678";
-        String otherTemplate = baseName + "_tpl_000000000000";
-        String currentTemplate = baseName + "_tpl_" + TestDatabases.schemaDigest();
-        DATABASES.execute("CREATE DATABASE " + baseName);
-        // Open the isolated admin pool before seeding leftovers so its first-use sweep does not drop them early.
-        isolated.execute("SELECT 1");
-        DATABASES.execute("CREATE DATABASE " + old);
-        DATABASES.execute("CREATE DATABASE " + young);
-        DATABASES.execute("CREATE DATABASE " + otherTemplate);
-        DATABASES.execute("CREATE DATABASE " + currentTemplate);
-        try {
-            List<String> dropped = isolated.sweep(Duration.ofHours(2));
+        try (TestDatabases.SweepFixture fixture = DATABASES.createSweepFixture(Duration.ofHours(3))) {
+            List<String> dropped = fixture.isolated().sweep(Duration.ofHours(2));
 
-            assertThat(dropped).contains(old, otherTemplate).doesNotContain(young, currentTemplate);
-            assertThat(exists(old)).isFalse();
-            assertThat(exists(otherTemplate)).isFalse();
-            assertThat(exists(young)).isTrue();
-            assertThat(exists(currentTemplate)).isTrue();
-        } finally {
-            DATABASES.execute("DROP DATABASE IF EXISTS " + old);
-            DATABASES.execute("DROP DATABASE IF EXISTS " + young);
-            DATABASES.execute("DROP DATABASE IF EXISTS " + otherTemplate);
-            DATABASES.execute("DROP DATABASE IF EXISTS " + currentTemplate);
-            DATABASES.execute("DROP DATABASE IF EXISTS " + baseName + " WITH (FORCE)");
+            assertThat(dropped).contains(fixture.oldCopy(), fixture.otherTemplate())
+                    .doesNotContain(fixture.youngCopy(), fixture.currentTemplate());
+            assertThat(exists(fixture.oldCopy())).isFalse();
+            assertThat(exists(fixture.otherTemplate())).isFalse();
+            assertThat(exists(fixture.youngCopy())).isTrue();
+            assertThat(exists(fixture.currentTemplate())).isTrue();
         }
     }
 
@@ -213,7 +199,7 @@ class TestDatabasesTest {
         int last = newest - 1;
 
         try (ClonedDatabase database = DATABASES.newDatabaseAt(last)) {
-            JdbcClient owner = JdbcClient.create(new SchemaDataSource(database.owner(), database.schema()));
+            JdbcClient owner = JdbcClient.create(new SchemaDataSource(database.owner(), Objects.requireNonNull(database.schema(), "schema")));
 
             assertThat(owner.sql("SELECT version FROM schema_history WHERE outcome = 'SUCCEEDED' ORDER BY version").query(Integer.class)
                     .list()).containsExactlyElementsOf(IntStream.rangeClosed(1, last).boxed().toList());
@@ -231,8 +217,7 @@ class TestDatabasesTest {
         int last = TestDatabases.newestVersion() - 1;
         DATABASES.newDatabaseAt(last).close();
         String current = DATABASES.settings().baseDatabase() + "_tpv" + last + "_" + TestDatabases.schemaDigest(last);
-        String stale = DATABASES.settings().baseDatabase() + "_tpv" + last + "_000000000000";
-        onBase().sql("CREATE DATABASE " + stale).update();
+        String stale = DATABASES.createStaleVersionTemplate(last);
 
         List<String> dropped = DATABASES.sweep(TestDatabases.LEFTOVER_AGE);
 

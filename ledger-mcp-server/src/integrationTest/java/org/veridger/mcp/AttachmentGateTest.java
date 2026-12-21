@@ -19,6 +19,7 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -54,7 +55,7 @@ class AttachmentGateTest {
     private static final byte[] BODY = "a body that is never stored".getBytes(StandardCharsets.UTF_8);
 
     /** The call of each tool, as a function of the attestation of the call (null leaves it out). */
-    private static final Map<String, Function<String, Object>> CALLS = Map.of(
+    private static final Map<String, Function<@Nullable String, Object>> CALLS = Map.of(
             "artifact_begin", author -> Begin.of("gate-key", "a.txt", "text/plain", BODY, author),
             "artifact_chunk", author -> Chunk.of(ID, 0, BODY, author),
             "artifact_finish", author -> new Finish(ID, author),
@@ -82,7 +83,7 @@ class AttachmentGateTest {
 
     /** Runs the call, which the gate has to refuse with the code, and checks that it left no row and no file. */
     private static void refused(McpSession session, DataSource dataSource, Environment environment, String tool,
-            String attestation, boolean signed, String code) {
+            @Nullable String attestation, boolean signed, String code) {
         long rowsBefore = rows(dataSource);
         List<Path> filesBefore = files(environment);
         Object call = CALLS.get(tool).apply(attestation);
@@ -147,7 +148,7 @@ class AttachmentGateTest {
         return begun.attachmentId();
     }
 
-    private static Map<String, Object> pageOf(String ticket, String attestation) {
+    private static Map<String, Object> pageOf(String ticket, @Nullable String attestation) {
         Map<String, Object> call = new LinkedHashMap<>();
         call.put("downloadTicket", ticket);
         call.put("offsetBytes", 0);

@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
@@ -333,7 +334,7 @@ class AdminSessionServiceTest {
                     () -> service.restoreAndRotate(raced.rawToken(), CHROME_WIN, OIDC),
                     () -> service.revokeAll(OWNER)));
             assertThat(outcomes).allSatisfy(o -> assertThat(o.failure()).isNull());
-            RestoreResult raceResult = (RestoreResult) outcomes.getFirst().value();
+            RestoreResult raceResult = (RestoreResult) Objects.requireNonNull(outcomes.getFirst().value());
             assertThat(service.verifyAndTouch(raced.familyId(), CHROME_WIN).status())
                     .isEqualTo(VerifyStatus.EXPIRED_OR_REVOKED);
             if (raceResult.status() == RestoreStatus.RESTORED) {

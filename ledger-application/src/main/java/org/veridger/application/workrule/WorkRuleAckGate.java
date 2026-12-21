@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeSet;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.workrule.WorkRuleHeadCache.HeadSnapshot;
 import org.veridger.database.repository.WorkRuleReadRepository;
@@ -51,7 +52,7 @@ public class WorkRuleAckGate {
      * where {@code rules_enforce} is {@code ACK} or {@code CHECK} and at least one active rule exists.
      */
     public void requireAcknowledged(AuthorId author, Channel channel, boolean console,
-            Collection<ProjectId> projects, WorkRuleHeadCache cache) {
+            @Nullable Collection<ProjectId> projects, @Nullable WorkRuleHeadCache cache) {
         if (console || channel == Channel.ADMIN || projects == null || projects.isEmpty()) {
             return;
         }
@@ -67,7 +68,8 @@ public class WorkRuleAckGate {
      * Checks acknowledgement against an already-locked {@code project_rules_head} revision (used by
      * {@code RulesPublishOperation} immediately after locking head so concurrent publishes cannot bypass ACK).
      */
-    public void requireAcknowledgedForLockedHead(AuthorId author, ProjectId projectId, long revNo, String sha256) {
+    public void requireAcknowledgedForLockedHead(AuthorId author, ProjectId projectId, long revNo,
+            @Nullable String sha256) {
         RulesEnforce enforce = policy.currentForGate(projectId.value());
         int activeCount = revNo <= 0 ? 0 : read.countActiveRulesInProjectRev(projectId.value(), revNo);
         verifySnapshot(author, new HeadSnapshot(projectId.value(), revNo, sha256, enforce, activeCount));

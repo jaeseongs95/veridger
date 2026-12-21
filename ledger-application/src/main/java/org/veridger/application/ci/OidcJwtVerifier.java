@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.domain.error.InfrastructureException;
@@ -67,7 +68,7 @@ public class OidcJwtVerifier {
             return jcaName;
         }
 
-        static Optional<OidcJwsAlgorithm> parse(String raw) {
+        static Optional<OidcJwsAlgorithm> parse(@Nullable String raw) {
             for (OidcJwsAlgorithm candidate : values()) {
                 if (Objects.equals(candidate.wireName, raw)) {
                     return Optional.of(candidate);
@@ -77,16 +78,18 @@ public class OidcJwtVerifier {
         }
     }
 
-    private record JwtHeader(String alg, String kid, String typ) {
+    private record JwtHeader(@Nullable String alg, @Nullable String kid, @Nullable String typ) {
     }
 
     /** Verified OIDC JWT facts needed to record jti replay protection and mint a short-lived CI credential. */
-    public record VerifiedToken(String subject, String ciRef, String ciCommit, String jtiHash, Instant expiresAt) {
+    public record VerifiedToken(String subject, @Nullable String ciRef, @Nullable String ciCommit, String jtiHash,
+            Instant expiresAt) {
     }
 
     /** Minimal unverified header + payload parsed before policy lookup (signature is NEVER trusted until verify()). */
-    record ParsedJwt(OidcJwsAlgorithm alg, String kid, String signingInput, String signatureBase64, Map<?, ?> claims) {
-        String issuer() {
+    record ParsedJwt(OidcJwsAlgorithm alg, @Nullable String kid, String signingInput, String signatureBase64,
+            Map<?, ?> claims) {
+        @Nullable String issuer() {
             return stringClaim(claims, "iss");
         }
 
@@ -109,7 +112,7 @@ public class OidcJwtVerifier {
      * Parses structure, algorithm allowlist ({@code RS256}/{@code ES256} only), and JSON payloads without trusting
      * claims. Returns empty for malformed or unsupported-algorithm tokens.
      */
-    Optional<ParsedJwt> parseStructure(String rawJwt) {
+    Optional<ParsedJwt> parseStructure(@Nullable String rawJwt) {
         if (rawJwt == null || rawJwt.isBlank() || rawJwt.length() > MAX_TOKEN_BYTES) {
             return Optional.empty();
         }
@@ -156,7 +159,7 @@ public class OidcJwtVerifier {
      * trailing bits so equivalent non-canonical encodings cannot bypass {@code jti}-less replay hashing.
      */
     private static Optional<byte[]> decodeCanonicalBase64Url(String part) {
-        if (part == null || part.isEmpty() || part.indexOf('=') >= 0) {
+        if (part.isEmpty() || part.indexOf('=') >= 0) {
             return Optional.empty();
         }
         try {
@@ -174,7 +177,7 @@ public class OidcJwtVerifier {
      * Verifies cryptographic signature, time bounds, issuer, audience, subject pattern, and every generic claim rule
      * of {@code policy}. Returns empty if any condition fails.
      */
-    Optional<VerifiedToken> verifyAgainst(ParsedJwt parsed, OidcTrustPolicy policy) {
+    Optional<VerifiedToken> verifyAgainst(@Nullable ParsedJwt parsed, @Nullable OidcTrustPolicy policy) {
         if (parsed == null || policy == null || !policy.isActive()) {
             return Optional.empty();
         }
@@ -238,7 +241,7 @@ public class OidcJwtVerifier {
         return Optional.of(new VerifiedToken(sub, ciRef, ciCommit, jtiHash, exp));
     }
 
-    private static boolean verifySignature(ParsedJwt parsed, List<OidcKeySource.VerificationKey> keys) {
+    private static boolean verifySignature(ParsedJwt parsed, @Nullable List<OidcKeySource.VerificationKey> keys) {
         if (keys == null || keys.isEmpty()) {
             return false;
         }
@@ -316,7 +319,7 @@ public class OidcJwtVerifier {
                 : GlobMatcher.matches(rule.expected(), actual);
     }
 
-    private static String extractMappedClaim(Map<?, ?> claims, String claimName, int maxLength) {
+    private static @Nullable String extractMappedClaim(Map<?, ?> claims, @Nullable String claimName, int maxLength) {
         if (claimName == null || claimName.isBlank()) {
             return null;
         }
@@ -328,12 +331,12 @@ public class OidcJwtVerifier {
         return trimmed.length() <= maxLength ? trimmed : trimmed.substring(0, maxLength);
     }
 
-    private static String stringClaim(Map<?, ?> claims, String name) {
+    private static @Nullable String stringClaim(Map<?, ?> claims, String name) {
         Object value = claims.get(name);
         return value instanceof String text ? text : null;
     }
 
-    private static String scalarClaim(Object value) {
+    private static @Nullable String scalarClaim(@Nullable Object value) {
         if (value instanceof String text) {
             return text;
         }
@@ -343,7 +346,7 @@ public class OidcJwtVerifier {
         return null;
     }
 
-    private static Long longClaim(Map<?, ?> claims, String name) {
+    private static @Nullable Long longClaim(Map<?, ?> claims, String name) {
         Object value = claims.get(name);
         if (value instanceof Integer || value instanceof Long) {
             return ((Number) value).longValue();

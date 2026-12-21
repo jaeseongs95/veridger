@@ -134,9 +134,19 @@ class MilestoneLockRaceTest {
                 entity, null, 0L, Fields.of(fields), Scenario.REASON, MILESTONE)));
 
         assertThat(outcome).contains(TransitionCode.MILESTONE_NOT_ACTIVE);
-        assertThat(s.count("SELECT COUNT(*) FROM milestone_item WHERE milestone_id = ?", milestoneId(s)))
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM milestone_item WHERE milestone_id = ?")
+                .param(milestoneId(s)).query(Long.class).single())
                 .as("a record was added to a closed milestone").isZero();
-        assertThat(s.count("SELECT COUNT(*) FROM " + entity + " WHERE project_id = ? AND title = ?", s.projectId(), title))
+        long stored = switch (entity) {
+            case "issue" -> s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue WHERE project_id = ? AND title = ?")
+                    .param(s.projectId()).param(title).query(Long.class).single();
+            case "spec" -> s.ctx().jdbc().sql("SELECT COUNT(*) FROM spec WHERE project_id = ? AND title = ?")
+                    .param(s.projectId()).param(title).query(Long.class).single();
+            case "task" -> s.ctx().jdbc().sql("SELECT COUNT(*) FROM task WHERE project_id = ? AND title = ?")
+                    .param(s.projectId()).param(title).query(Long.class).single();
+            default -> throw new IllegalArgumentException("Unexpected entity: " + entity);
+        };
+        assertThat(stored)
                 .as("the refused create stored its record").isZero();
     }
 
@@ -150,7 +160,8 @@ class MilestoneLockRaceTest {
                 s.criterionId("race-new"), s.criterionFields(MILESTONE, "G-NEW"))));
 
         assertThat(outcome).contains(TransitionCode.MILESTONE_NOT_ACTIVE);
-        assertThat(s.count("SELECT COUNT(*) FROM milestone_criterion WHERE milestone_id = ?", milestoneId(s)))
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM milestone_criterion WHERE milestone_id = ?")
+                .param(milestoneId(s)).query(Long.class).single())
                 .as("a criterion was added to a closed milestone").isZero();
     }
 
@@ -369,12 +380,14 @@ class MilestoneLockRaceTest {
     }
 
     private static long criterionLinks(Scenario s, String criterion) {
-        return s.count("SELECT COUNT(*) FROM criterion_link WHERE criterion_id = ?", criterion);
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM criterion_link WHERE criterion_id = ?")
+                .param(criterion).query(Long.class).single();
     }
 
     /** The milestone links of the task that are kept in a project other than the one the task is in. */
     private static long linksOutside(Scenario s, String task, String project) {
-        return s.count("SELECT COUNT(*) FROM milestone_item WHERE item_kind = 'task' AND item_id = ? AND project_id <> ?",
-                task, project);
+        return s.ctx().jdbc().sql(
+                "SELECT COUNT(*) FROM milestone_item WHERE item_kind = 'task' AND item_id = ? AND project_id <> ?")
+                .param(task).param(project).query(Long.class).single();
     }
 }

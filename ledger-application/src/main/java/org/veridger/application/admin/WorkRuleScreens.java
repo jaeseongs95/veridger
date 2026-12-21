@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.read.CatalogService.ProjectView;
@@ -65,7 +66,8 @@ public class WorkRuleScreens {
     public static final List<String> SHARED_TABS = List.of("rules", "publish", "revisions", "proposals");
 
     /** Filter values carried on the Rules tab query string. */
-    public record RuleFilter(String level, String phase, String role, String kind) {
+    public record RuleFilter(@Nullable String level, @Nullable String phase, @Nullable String role,
+            @Nullable String kind) {
 
         public static final RuleFilter EMPTY = new RuleFilter(null, null, null, null);
 
@@ -80,9 +82,10 @@ public class WorkRuleScreens {
     }
 
     /** Draft form fields submitted from the admin web. */
-    public record DraftForm(String ruleId, String action, String level, List<String> phases, String role,
-            String kindCode, String adrRef, String sourceQuote, String overridesRuleId, Integer sortOrder,
-            String title, String body) {
+    public record DraftForm(@Nullable String ruleId, String action, @Nullable String level,
+            @Nullable List<String> phases, @Nullable String role, @Nullable String kindCode, @Nullable String adrRef,
+            @Nullable String sourceQuote, @Nullable String overridesRuleId, @Nullable Integer sortOrder,
+            @Nullable String title, @Nullable String body) {
 
         public DraftInput toInput() {
             WorkRuleDraftAction parsedAction = Tokens.parse("action", action, WorkRuleDraftAction.values());
@@ -114,7 +117,8 @@ public class WorkRuleScreens {
     }
 
     @Transactional(readOnly = true)
-    public PageModel projectRulesPage(String projectId, String tab, RuleFilter filter, Long fromRev, Long toRev) {
+    public PageModel projectRulesPage(String projectId, @Nullable String tab, @Nullable RuleFilter filter,
+            @Nullable Long fromRev, @Nullable Long toRev) {
         return buildProjectPage(projectId, tab, filter == null ? RuleFilter.EMPTY : filter, fromRev, toRev, null, null);
     }
 
@@ -124,7 +128,8 @@ public class WorkRuleScreens {
     }
 
     @Transactional(readOnly = true)
-    public PageModel sharedSetDetailPage(String setCode, String tab, RuleFilter filter, Long fromRev, Long toRev) {
+    public PageModel sharedSetDetailPage(String setCode, @Nullable String tab, @Nullable RuleFilter filter,
+            @Nullable Long fromRev, @Nullable Long toRev) {
         return buildSharedSetDetailPage(setCode, tab, filter == null ? RuleFilter.EMPTY : filter, fromRev, toRev, null,
                 null);
     }
@@ -148,8 +153,8 @@ public class WorkRuleScreens {
         drafts.deleteDraftAsOwner(projectSet.setCode(), ruleId, actor);
     }
 
-    public PublishResult publishProjectSet(String projectId, Long expectedDraftRev, String reason, OwnerIdentity actor,
-            FailurePage<PageModel> failure) {
+    public PublishResult publishProjectSet(String projectId, @Nullable Long expectedDraftRev, @Nullable String reason,
+            OwnerIdentity actor, FailurePage<PageModel> failure) {
         failure.show(() -> buildProjectPage(projectId, "publish", RuleFilter.EMPTY, null, null, "publishReason",
                 reason));
         RuleSetView projectSet = read.findProjectSet(projectId);
@@ -163,14 +168,14 @@ public class WorkRuleScreens {
         return drafts.revertDraftsToRevAsOwner(projectSet.setCode(), revNo, actor);
     }
 
-    public long decideProjectProposal(String projectId, String proposalId, String decision, String reason,
-            long expectedVersion, OwnerIdentity actor, FailurePage<PageModel> failure) {
+    public long decideProjectProposal(String projectId, String proposalId, @Nullable String decision,
+            @Nullable String reason, long expectedVersion, OwnerIdentity actor, FailurePage<PageModel> failure) {
         failure.show(() -> buildProjectPage(projectId, "proposals", RuleFilter.EMPTY, null, null, null, null));
         boolean accept = parseDecision(decision);
         return drafts.decideProposalAsOwner(proposalId, accept, reason, expectedVersion, actor);
     }
 
-    public void linkSetToProject(String projectId, String setCode, Integer sortOrder, OwnerIdentity actor,
+    public void linkSetToProject(String projectId, String setCode, @Nullable Integer sortOrder, OwnerIdentity actor,
             FailurePage<PageModel> failure) {
         failure.show(() -> buildProjectPage(projectId, "rules", RuleFilter.EMPTY, null, null, null, null));
         sets.linkSharedSet(projectId, setCode, sortOrder, actor);
@@ -182,7 +187,7 @@ public class WorkRuleScreens {
         sets.unlinkSharedSet(projectId, setCode, actor);
     }
 
-    public void reorderProjectSets(String projectId, String orderedCsv, OwnerIdentity actor,
+    public void reorderProjectSets(String projectId, @Nullable String orderedCsv, OwnerIdentity actor,
             FailurePage<PageModel> failure) {
         failure.show(() -> buildProjectPage(projectId, "rules", RuleFilter.EMPTY, null, null, null, null));
         List<String> codes = orderedCsv == null ? List.of()
@@ -205,7 +210,7 @@ public class WorkRuleScreens {
         sets.retireSharedSet(setCode, actor);
     }
 
-    public List<AffectedProjectRev> toggleAllProjects(String setCode, boolean allProjects, String reason,
+    public List<AffectedProjectRev> toggleAllProjects(String setCode, boolean allProjects, @Nullable String reason,
             OwnerIdentity actor, FailurePage<PageModel> failure) {
         failure.show(() -> buildSharedSetDetailPage(setCode, "rules", RuleFilter.EMPTY, null, null, null, null));
         return sets.setAllProjects(setCode, allProjects, reason, actor);
@@ -223,8 +228,8 @@ public class WorkRuleScreens {
         drafts.deleteDraftAsOwner(setCode, ruleId, actor);
     }
 
-    public PublishResult publishSharedSet(String setCode, Long expectedDraftRev, String reason, OwnerIdentity actor,
-            FailurePage<PageModel> failure) {
+    public PublishResult publishSharedSet(String setCode, @Nullable Long expectedDraftRev, @Nullable String reason,
+            OwnerIdentity actor, FailurePage<PageModel> failure) {
         failure.show(() -> buildSharedSetDetailPage(setCode, "publish", RuleFilter.EMPTY, null, null, "publishReason",
                 reason));
         requireSharedSet(setCode);
@@ -235,8 +240,8 @@ public class WorkRuleScreens {
      * Publishes a shared rule set and invokes {@code requireGlobalReauth} under the work-rule lock when the locked set
      * currently has {@code all_projects} enabled.
      */
-    public PublishResult publishSharedSet(String setCode, Long expectedDraftRev, String reason, OwnerIdentity actor,
-            FailurePage<PageModel> failure, Runnable requireGlobalReauth) {
+    public PublishResult publishSharedSet(String setCode, @Nullable Long expectedDraftRev, @Nullable String reason,
+            OwnerIdentity actor, FailurePage<PageModel> failure, Runnable requireGlobalReauth) {
         failure.show(() -> buildSharedSetDetailPage(setCode, "publish", RuleFilter.EMPTY, null, null, "publishReason",
                 reason));
         requireSharedSet(setCode);
@@ -250,16 +255,16 @@ public class WorkRuleScreens {
         return drafts.revertDraftsToRevAsOwner(setCode, revNo, actor);
     }
 
-    public long decideSharedProposal(String setCode, String proposalId, String decision, String reason,
-            long expectedVersion, OwnerIdentity actor, FailurePage<PageModel> failure) {
+    public long decideSharedProposal(String setCode, String proposalId, @Nullable String decision,
+            @Nullable String reason, long expectedVersion, OwnerIdentity actor, FailurePage<PageModel> failure) {
         failure.show(() -> buildSharedSetDetailPage(setCode, "proposals", RuleFilter.EMPTY, null, null, null, null));
         requireSharedSet(setCode);
         boolean accept = parseDecision(decision);
         return drafts.decideProposalAsOwner(proposalId, accept, reason, expectedVersion, actor);
     }
 
-    private PageModel buildProjectPage(String projectId, String rawTab, RuleFilter filter, Long fromRev, Long toRev,
-            String extraKey, Object extraValue) {
+    private PageModel buildProjectPage(String projectId, @Nullable String rawTab, RuleFilter filter,
+            @Nullable Long fromRev, @Nullable Long toRev, @Nullable String extraKey, @Nullable Object extraValue) {
         List<ProjectView> allProjects = choices.projects();
         ProjectView project = findProject(allProjects, projectId);
         RuleSetView projectSet = read.findProjectSet(project.id());
@@ -299,7 +304,7 @@ public class WorkRuleScreens {
 
         RevDiffSelection diffSelection = computeRevDiff(projectSet.setCode(), revisions, fromRev, toRev);
 
-        Map<String, Object> model = new LinkedHashMap<>();
+        Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("project", project);
         model.put("projectSet", projectSet);
         model.put("snapshot", snapshot);
@@ -337,7 +342,7 @@ public class WorkRuleScreens {
         return new PageModel(model, sessions);
     }
 
-    private PageModel buildSharedSetsPage(CreateSetForm createForm) {
+    private PageModel buildSharedSetsPage(@Nullable CreateSetForm createForm) {
         List<RuleSetView> sharedSets = read.listSharedSets();
         Map<String, TogglePreview> previews = new LinkedHashMap<>();
         for (RuleSetView set : sharedSets) {
@@ -345,7 +350,7 @@ public class WorkRuleScreens {
                 previews.put(set.setCode(), sets.previewAllProjectsToggle(set.setCode(), !set.allProjects()));
             }
         }
-        Map<String, Object> model = new LinkedHashMap<>();
+        Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("sharedSets", sharedSets);
         model.put("togglePreviews", previews);
         if (createForm != null) {
@@ -354,8 +359,8 @@ public class WorkRuleScreens {
         return PageModel.of(model);
     }
 
-    private PageModel buildSharedSetDetailPage(String setCode, String rawTab, RuleFilter filter, Long fromRev,
-            Long toRev, String extraKey, Object extraValue) {
+    private PageModel buildSharedSetDetailPage(String setCode, @Nullable String rawTab, RuleFilter filter,
+            @Nullable Long fromRev, @Nullable Long toRev, @Nullable String extraKey, @Nullable Object extraValue) {
         RuleSetView ruleSet = requireSharedSet(setCode);
         String activeTab = normalizeTab(rawTab, SHARED_TABS);
 
@@ -375,7 +380,7 @@ public class WorkRuleScreens {
                 .filter(p -> p.state() != WorkRuleProposalState.PENDING).toList();
         RevDiffSelection diffSelection = computeRevDiff(ruleSet.setCode(), revisions, fromRev, toRev);
 
-        Map<String, Object> model = new LinkedHashMap<>();
+        Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("ruleSet", ruleSet);
         model.put("activeTab", activeTab);
         model.put("filter", filter);
@@ -409,7 +414,7 @@ public class WorkRuleScreens {
         return new PageModel(model, sessions);
     }
 
-    private void putRuleFormChoices(Map<String, Object> model, Map<String, String> projectNames) {
+    private void putRuleFormChoices(Map<String, @Nullable Object> model, Map<String, String> projectNames) {
         model.put("levels", List.of(WorkRuleLevel.values()));
         model.put("phases", List.of(WorkRulePhase.values()));
         model.put("roles", List.of(WorkRuleRole.values()));
@@ -432,10 +437,11 @@ public class WorkRuleScreens {
         return set;
     }
 
-    private record RevDiffSelection(Long fromRev, Long toRev, RuleChanges diff) {
+    private record RevDiffSelection(@Nullable Long fromRev, @Nullable Long toRev, @Nullable RuleChanges diff) {
     }
 
-    private RevDiffSelection computeRevDiff(String setCode, List<SetRevView> revisions, Long fromRev, Long toRev) {
+    private RevDiffSelection computeRevDiff(String setCode, List<SetRevView> revisions, @Nullable Long fromRev,
+            @Nullable Long toRev) {
         if (revisions.isEmpty()) {
             return new RevDiffSelection(null, null, null);
         }
@@ -446,7 +452,7 @@ public class WorkRuleScreens {
         return new RevDiffSelection(resolvedFrom, resolvedTo, read.diffSetRevs(setCode, resolvedFrom, resolvedTo));
     }
 
-    private static List<RuleItemView> filterRules(List<RuleItemView> rules, RuleFilter filter) {
+    private static List<RuleItemView> filterRules(List<RuleItemView> rules, @Nullable RuleFilter filter) {
         if (filter == null || !filter.hasAny()) {
             return rules;
         }
@@ -511,7 +517,7 @@ public class WorkRuleScreens {
         return Set.copyOf(overridden);
     }
 
-    private static String normalizeTab(String raw, List<String> allowed) {
+    private static String normalizeTab(@Nullable String raw, List<String> allowed) {
         if (raw == null || raw.isBlank()) {
             return allowed.getFirst();
         }
@@ -519,14 +525,14 @@ public class WorkRuleScreens {
         return allowed.contains(candidate) ? candidate : allowed.getFirst();
     }
 
-    private static boolean parseDecision(String raw) {
+    private static boolean parseDecision(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             throw ValidationException.invalid("decision", ValidationReason.REQUIRED);
         }
         return RuleProposalDecision.parse("decision", raw) == RuleProposalDecision.ACCEPT;
     }
 
-    private static boolean hasText(String value) {
+    private static boolean hasText(@Nullable String value) {
         return value != null && !value.isBlank();
     }
 }

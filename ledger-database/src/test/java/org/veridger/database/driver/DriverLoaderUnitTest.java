@@ -42,21 +42,21 @@ class DriverLoaderUnitTest {
     @DisplayName("DRV-LD-01 load and describe reject unconfigured, incomplete, unsafe-path, bad-archive, and bad-class jars")
     void rejectsInvalidDriverRegistrationsAndArchives(@TempDir Path dir) throws Exception {
         // Unconfigured
-        assertThatThrownBy(() -> loader.load(new DriverRegistration(null, null, null, null)))
+        assertThatThrownBy(() -> loader.load(new DriverRegistration(null, null, null, null)).close())
                 .isInstanceOf(InfrastructureException.class)
                 .extracting(e -> ((InfrastructureException) e).code())
                 .isEqualTo(InfrastructureCode.DRIVER_NOT_CONFIGURED);
 
         // Partially configured
-        assertThatThrownBy(() -> loader.load(new DriverRegistration(dir.resolve("a.jar"), "", null, null)))
+        assertThatThrownBy(() -> loader.load(new DriverRegistration(dir.resolve("a.jar"), "", null, null)).close())
                 .isInstanceOf(InfrastructureException.class)
                 .extracting(e -> ((InfrastructureException) e).code())
                 .isEqualTo(InfrastructureCode.DRIVER_INVALID);
-        assertThatThrownBy(() -> loader.load(new DriverRegistration(null, "com.example.Driver", null, null)))
+        assertThatThrownBy(() -> loader.load(new DriverRegistration(null, "com.example.Driver", null, null)).close())
                 .isInstanceOf(InfrastructureException.class)
                 .extracting(e -> ((InfrastructureException) e).code())
                 .isEqualTo(InfrastructureCode.DRIVER_INVALID);
-        assertThatThrownBy(() -> loader.load(new DriverRegistration(dir.resolve("a.jar"), "com.example.Driver", null, null)))
+        assertThatThrownBy(() -> loader.load(new DriverRegistration(dir.resolve("a.jar"), "com.example.Driver", null, null)).close())
                 .isInstanceOf(InfrastructureException.class)
                 .extracting(e -> ((InfrastructureException) e).code())
                 .isEqualTo(InfrastructureCode.DRIVER_INVALID);
@@ -76,12 +76,12 @@ class DriverLoaderUnitTest {
         // Digest mismatch
         Path nonZip = Files.writeString(dir.resolve("not-zip.jar"), "plain text", StandardCharsets.UTF_8);
         assertThatThrownBy(() -> loader.load(new DriverRegistration(nonZip, "com.example.Driver",
-                "0000000000000000000000000000000000000000000000000000000000000000", Instant.now())))
+                "0000000000000000000000000000000000000000000000000000000000000000", Instant.now())).close())
                 .isInstanceOf(InfrastructureException.class);
 
         // Not a zip archive
         String nonZipSha = Sha256.ofBytes(Files.readAllBytes(nonZip)).hex();
-        assertThatThrownBy(() -> loader.load(new DriverRegistration(nonZip, "com.example.Driver", nonZipSha, Instant.now())))
+        assertThatThrownBy(() -> loader.load(new DriverRegistration(nonZip, "com.example.Driver", nonZipSha, Instant.now())).close())
                 .isInstanceOf(InfrastructureException.class);
 
         // Empty zip archive

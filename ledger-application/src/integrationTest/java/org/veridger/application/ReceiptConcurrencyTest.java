@@ -41,15 +41,15 @@ class ReceiptConcurrencyTest {
     void rcp09_sameRequestSamePayload(Scenario s) {
         String id = Scenario.uuid();
         List<Callable<SaveResult>> calls = IntStream.range(0, 16)
-                .<Callable<SaveResult>>mapToObj(i -> () -> s.bean(SaveService.class).save(Scenario.AUTHOR,
+                .<Callable<SaveResult>>mapToObj(_ -> () -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                         create(s, id, "same")))
                 .toList();
         List<Outcome<SaveResult>> outcomes = Parallel.all(calls);
         assertThat(outcomes).allSatisfy(o -> assertThat(code(o)).isEmpty());
         assertThat(outcomes.stream().filter(Outcome::succeeded).map(Outcome::value).distinct()).hasSize(1);
-        assertThat(s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId())).isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM history WHERE operation_key = ?", id)).isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ?", id)).isEqualTo(1);
+        assertThat(s.issueCountInProject()).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE operation_key = ?").param(id).query(Long.class).single()).isEqualTo(1);
+        assertThat(s.requestReceiptCountForKey(id)).isEqualTo(1);
     }
 
     @Test
@@ -62,9 +62,10 @@ class ReceiptConcurrencyTest {
             calls.add(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, create(s, id, title)));
         }
         List<Outcome<SaveResult>> outcomes = Parallel.all(calls);
-        SaveResult winner = outcomes.stream().filter(Outcome::succeeded).findFirst().orElseThrow().value();
+        SaveResult winner = Objects.requireNonNull(outcomes.stream().filter(Outcome::succeeded).findFirst()
+                .orElseThrow().value());
         String winningTitle = s.issue(winner.id()).title();
-        assertThat(s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId())).isEqualTo(1);
+        assertThat(s.issueCountInProject()).isEqualTo(1);
         for (int i = 0; i < titles.size(); i++) {
             Optional<ErrorCode> code = code(outcomes.get(i));
             if (Objects.equals(titles.get(i), winningTitle)) {
@@ -83,7 +84,7 @@ class ReceiptConcurrencyTest {
         assertThat(outcomes).allSatisfy(o -> assertThat(o.failure()).satisfiesAnyOf(
                 failure -> assertThat(failure).isNull(),
                 failure -> assertThat(failure).isInstanceOf(LedgerException.class)));
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt WHERE response IS NULL")).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE response IS NULL").query(Long.class).single()).isZero();
     }
 
     /** Eight saves that share one operation key (four different bodies), then 200 saves of issues and tasks, each its own. */

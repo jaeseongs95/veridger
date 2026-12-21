@@ -2,6 +2,7 @@
 
 package org.veridger.application.write;
 
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
@@ -9,11 +10,12 @@ import org.veridger.domain.error.ValidationReason;
  * Points at a wrong history row with a CORRECT row. {@code attachmentId} is the optional id of an attachment of the
  * author that the CORRECT row points to (checked in the transaction of the write).
  */
-public record CorrectCommand(String operationKey, Long historyId, String reason, String attachmentId)
+public record CorrectCommand(String operationKey, @Nullable Long historyId, @Nullable String reason,
+        @Nullable String attachmentId)
         implements WriteCommand {
 
     /** A correction without an attachment. */
-    public CorrectCommand(String operationKey, Long historyId, String reason) {
+    public CorrectCommand(String operationKey, @Nullable Long historyId, @Nullable String reason) {
         this(operationKey, historyId, reason, null);
     }
 

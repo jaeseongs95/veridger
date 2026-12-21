@@ -113,7 +113,7 @@
             <li th:each="r : ${issue.relations()}">
               <span class="badge" th:attr="title=${r.kind()}" th:text="${@labels.codeName('RELATION_KIND', r.kind())}">kind</span>
               <a class="code" th:href="@{/issues/{id}(id=${r.other()})}" th:text="${r.other()}">ID</a>
-              <small class="hint" th:text="#{'issue.relationEnd.' + ${r.end().token()}}">this issue is a</small>
+              <small class="hint" th:text="${@labels.issueRelationEnd(r.end().token())}">this issue is a</small>
             </li>
           </ul>
         </div>

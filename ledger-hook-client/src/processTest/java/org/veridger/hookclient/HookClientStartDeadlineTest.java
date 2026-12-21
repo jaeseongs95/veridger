@@ -99,7 +99,7 @@ class HookClientStartDeadlineTest {
     /** A program that gets ready (writes its address file) {@link #STUB_READY_AFTER_MILLIS} after its JVM is up, then stays. */
     public static final class LateResidentStub {
 
-        public static void main(String[] args) throws IOException, InterruptedException {
+        static void main(String[] args) throws IOException, InterruptedException {
             Path stateDir = Path.of(args[1]);
             nameStub(stateDir);
             Thread.sleep(STUB_READY_AFTER_MILLIS);

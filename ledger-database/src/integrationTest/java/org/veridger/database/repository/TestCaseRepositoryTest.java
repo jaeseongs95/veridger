@@ -10,7 +10,9 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -47,15 +49,14 @@ class TestCaseRepositoryTest {
         code = created.code().value();
         milestone = project + "|1.0";
         later = project + "|2.0";
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             MilestoneRepository milestones = ctx.bean(MilestoneRepository.class);
             milestones.insert(project, milestone, "1.0", null);
             milestones.insert(project, later, "2.0", null);
-            return null;
         });
     }
 
-    private Case testCase(int n, String framework, TestCaseState state, String priorId) {
+    private Case testCase(int n, @Nullable String framework, TestCaseState state, @Nullable String priorId) {
         String ref = "pkg.Suite.case" + n + "()";
         String hash = Sha256.ofText(code + ref).hex();
         return new Case(code + "-TC-UNIT-" + String.format(Locale.ROOT, "%04d", n), project, "UNIT", n, n, "case " + n, "purpose " + n,
@@ -64,19 +65,13 @@ class TestCaseRepositoryTest {
     }
 
     private List<Case> insert(Case... cases) {
-        ctx.tx(() -> {
-            catalog.insertCases(List.of(cases));
-            return null;
-        });
+        ctx.txVoid(() -> catalog.insertCases(List.of(cases)));
         return List.of(cases);
     }
 
     private void link(String milestoneId, boolean disabled, Case... cases) {
-        ctx.tx(() -> {
-            catalog.linkCases(Arrays.stream(cases).map(c -> new MilestoneLink(project, c.id(), milestoneId, disabled, 0,
-                    Seed.ALICE.value(), T0)).toList());
-            return null;
-        });
+        ctx.txVoid(() -> catalog.linkCases(Arrays.stream(cases).map(c -> new MilestoneLink(project, c.id(), milestoneId,
+                disabled, 0, Seed.ALICE.value(), T0)).toList()));
     }
 
     @Test
@@ -96,8 +91,9 @@ class TestCaseRepositoryTest {
         assertThat(catalog.findByPriorId(prior)).contains(first);
         assertThat(catalog.findByPriorId("TC-none-" + UUID.randomUUID())).isEmpty();
         assertThat(catalog.cases(List.of(first.id(), stored.get(1).id(), "none"))).containsOnlyKeys(first.id(), stored.get(1).id());
-        assertThat(catalog.casesByRefHash(project, List.of(first.testRefHash(), "0".repeat(64))))
-                .containsExactly(Map.entry(first.testRefHash(), first));
+        String firstRefHash = Objects.requireNonNull(first.testRefHash(), "first testRefHash");
+        assertThat(catalog.casesByRefHash(project, List.of(firstRefHash, "0".repeat(64))))
+                .containsExactly(Map.entry(firstRefHash, first));
     }
 
     @Test

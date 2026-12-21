@@ -12,6 +12,7 @@ import java.util.Optional;
 import java.util.function.ToLongFunction;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import org.jspecify.annotations.Nullable;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -46,7 +47,7 @@ final class SignedTickets {
     }
 
     /** The claims of a ticket this instance signed that has not expired; empty for anything else. */
-    <T> Optional<T> open(String ticket, Class<T> type, ToLongFunction<T> expiry) {
+    <T> Optional<T> open(@Nullable String ticket, Class<T> type, ToLongFunction<T> expiry) {
         if (ticket == null || ticket.length() > MAX_TOKEN_LENGTH) {
             return Optional.empty();
         }

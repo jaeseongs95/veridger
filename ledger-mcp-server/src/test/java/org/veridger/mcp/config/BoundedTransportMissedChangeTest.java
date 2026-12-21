@@ -31,6 +31,7 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -72,7 +73,7 @@ class BoundedTransportMissedChangeTest {
     private final ServerResponse.Context sseContext = () -> List.of(new JacksonJsonHttpMessageConverter(rawMapper));
 
     private BoundedStreamableServerTransportProvider transport;
-    private String lastIssuedSessionId;
+    private @Nullable String lastIssuedSessionId;
 
     @AfterEach
     void tearDown() {
@@ -214,7 +215,7 @@ class BoundedTransportMissedChangeTest {
         initialize(1);
         openListening(session);
         AtomicInteger sends = new AtomicInteger();
-        FutureTask<Void> reopen = new FutureTask<>(() -> {
+        FutureTask<@Nullable Void> reopen = new FutureTask<>(() -> {
             openListening(session);
             return null;
         });
@@ -241,7 +242,7 @@ class BoundedTransportMissedChangeTest {
         McpStreamableServerSession session = session("s-race-open", listening);
         start(session);
         initialize(1);
-        FutureTask<Void> change = new FutureTask<>(() -> transport.notifyClients(TOOLS_CHANGED, null).block());
+        FutureTask<@Nullable Void> change = new FutureTask<>(() -> transport.notifyClients(TOOLS_CHANGED, null).block());
         when(session.listeningStream(any())).thenAnswer(invocation -> {
             awaitParked(Thread.ofPlatform().start(change));
             listening.set(true);

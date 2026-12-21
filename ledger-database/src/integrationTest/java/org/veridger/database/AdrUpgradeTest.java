@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -136,8 +137,8 @@ class AdrUpgradeTest {
         return data;
     }
 
-    private static int insertAdr(JdbcClient jdbc, String id, String project, long no, String status, Instant decided,
-            String supersededBy) {
+    private static int insertAdr(JdbcClient jdbc, String id, String project, long no, String status,
+            @Nullable Instant decided, @Nullable String supersededBy) {
         return jdbc.sql("INSERT INTO adr (id, project_id, adr_no, title, status, decided_at, superseded_by, version, "
                 + "created_at, updated_at, created_by) VALUES (:id, :project, :no, 'A decision', :status, :decided, "
                 + ":by, 1, :ts, :ts, 'claude:a')")
@@ -245,16 +246,16 @@ class AdrUpgradeTest {
                     + "VALUES (:key, :adr, :issue, :spec, :task, 'claude:a')";
             assertThat(jdbc.sql(insert).param("key", "k1").param("adr", "ALPHA-ADR-0001").param("issue", "ALPHA-I-0001")
                     .param("spec", null).param("task", null).update()).isEqualTo(1);
-            Map<String, String[]> refused = new LinkedHashMap<>();
-            refused.put("no target", new String[] {"ALPHA-ADR-0001", null, null, null});
-            refused.put("two targets", new String[] {"ALPHA-ADR-0001", "ALPHA-I-0001", null, "ALPHA-T-0001"});
-            refused.put("unknown issue", new String[] {"ALPHA-ADR-0001", "ALPHA-I-0404", null, null});
-            refused.put("unknown spec", new String[] {"ALPHA-ADR-0001", null, "ALPHA-S-0404", null});
-            refused.put("unknown task", new String[] {"ALPHA-ADR-0001", null, null, "ALPHA-T-0404"});
-            refused.put("unknown record", new String[] {"ALPHA-ADR-0404", "ALPHA-I-0001", null, null});
+            Map<String, @Nullable String[]> refused = new LinkedHashMap<>();
+            refused.put("no target", new @Nullable String[] {"ALPHA-ADR-0001", null, null, null});
+            refused.put("two targets", new @Nullable String[] {"ALPHA-ADR-0001", "ALPHA-I-0001", null, "ALPHA-T-0001"});
+            refused.put("unknown issue", new @Nullable String[] {"ALPHA-ADR-0001", "ALPHA-I-0404", null, null});
+            refused.put("unknown spec", new @Nullable String[] {"ALPHA-ADR-0001", null, "ALPHA-S-0404", null});
+            refused.put("unknown task", new @Nullable String[] {"ALPHA-ADR-0001", null, null, "ALPHA-T-0404"});
+            refused.put("unknown record", new @Nullable String[] {"ALPHA-ADR-0404", "ALPHA-I-0001", null, null});
             int n = 2;
-            for (Map.Entry<String, String[]> entry : refused.entrySet()) {
-                String[] row = entry.getValue();
+            for (Map.Entry<String, @Nullable String[]> entry : refused.entrySet()) {
+                @Nullable String[] row = entry.getValue();
                 String key = "k" + n++;
                 assertThatThrownBy(() -> jdbc.sql(insert).param("key", key).param("adr", row[0])
                         .param("issue", row[1]).param("spec", row[2]).param("task", row[3]).update())

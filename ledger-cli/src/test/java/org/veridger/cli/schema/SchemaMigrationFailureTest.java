@@ -11,8 +11,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.util.List;
-import java.util.Locale;
+import java.util.Objects;
 import java.util.function.Consumer;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -20,7 +21,6 @@ import org.mockito.InOrder;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.support.ResourceBundleMessageSource;
 import org.springframework.dao.DataAccessResourceFailureException;
-import org.veridger.application.admin.MilestoneNameRepairService;
 import org.veridger.application.admin.MilestoneOrderBackfill;
 import org.veridger.application.admin.TestCaseV17Backfill;
 import org.veridger.cli.CliMessages;
@@ -42,40 +42,40 @@ import org.veridger.database.schema.SchemaMigrator;
 @ExtendWith(EnglishMessages.class)
 class SchemaMigrationFailureTest {
 
-    private static <T> ObjectProvider<T> provider(T bean) {
+    private static <T> ObjectProvider<T> provider(@Nullable T bean) {
         return new ObjectProvider<>() {
             @Override
-            public T getObject(Object... args) {
-                return bean;
+            public T getObject(@Nullable Object... args) {
+                return Objects.requireNonNull(bean);
             }
 
             @Override
             public T getObject() {
+                return Objects.requireNonNull(bean);
+            }
+
+            @Override
+            public @Nullable T getIfAvailable() {
                 return bean;
             }
 
             @Override
-            public T getIfAvailable() {
-                return bean;
-            }
-
-            @Override
-            public T getIfUnique() {
+            public @Nullable T getIfUnique() {
                 return bean;
             }
         };
     }
 
-    private static SchemaMigration migration(SchemaMigrator migrator, PendingDriverAudit pending,
-            MilestoneNameRepairService repair, RecordingOutput output) {
-        return migration(migrator, pending, repair, null, null, output, realMessages());
+    private static SchemaMigration migration(SchemaMigrator migrator, @Nullable PendingDriverAudit pending,
+            RecordingOutput output) {
+        return migration(migrator, pending, null, null, output, realMessages());
     }
 
-    private static SchemaMigration migration(SchemaMigrator migrator, PendingDriverAudit pending,
-            MilestoneNameRepairService repair, MilestoneOrderBackfill milestoneOrder,
-            TestCaseV17Backfill testCasesV17, RecordingOutput output, CliMessages messages) {
+    private static SchemaMigration migration(SchemaMigrator migrator, @Nullable PendingDriverAudit pending,
+            @Nullable MilestoneOrderBackfill milestoneOrder,
+            @Nullable TestCaseV17Backfill testCasesV17, RecordingOutput output, CliMessages messages) {
         return new SchemaMigration(provider(migrator), provider(mock(GrantApplier.class)), provider(pending),
-                provider(repair), provider(milestoneOrder), provider(testCasesV17), mock(CliActor.class),
+                provider(null), provider(milestoneOrder), provider(testCasesV17), mock(CliActor.class),
                 new LedgerRefusals(), output, messages);
     }
 
@@ -88,7 +88,7 @@ class SchemaMigrationFailureTest {
         RecordingOutput output = new RecordingOutput();
 
         FailureException failed = catchThrowableOfType(FailureException.class,
-                () -> migration(migrator, null, null, output).migrate());
+                () -> migration(migrator, null, output).migrate());
 
         assertThat(failed.code()).isEqualTo(ErrorCode.DATABASE_FAILED);
         assertThat(failed.getCause()).isSameAs(failure);
@@ -105,7 +105,7 @@ class SchemaMigrationFailureTest {
         when(pending.recordIfMissing()).thenThrow(failure);
 
         FailureException failed = catchThrowableOfType(FailureException.class,
-                () -> migration(migrator, pending, null, new RecordingOutput()).migrate());
+                () -> migration(migrator, pending, new RecordingOutput()).migrate());
 
         assertThat(failed.code()).isEqualTo(ErrorCode.DATABASE_FAILED);
         assertThat(failed.getCause()).isSameAs(failure);
@@ -118,7 +118,7 @@ class SchemaMigrationFailureTest {
         when(migrator.migrate()).thenReturn(List.of(32));
         RecordingOutput output = new RecordingOutput();
 
-        migration(migrator, null, null, output).migrate();
+        migration(migrator, null, output).migrate();
 
         verify(migrator).migrate();
         assertThat(output.info()).contains("Applied 1 schema version(s): V32.");
@@ -149,7 +149,7 @@ class SchemaMigrationFailureTest {
         CliMessages messages = realMessages();
         RecordingOutput output = new RecordingOutput();
 
-        migration(migrator, null, null, milestoneOrder, testCasesV17, output, messages).migrate();
+        migration(migrator, null, milestoneOrder, testCasesV17, output, messages).migrate();
 
         InOrder order = inOrder(migrator, milestoneOrder, testCasesV17);
         order.verify(migrator).migrate();
@@ -169,7 +169,7 @@ class SchemaMigrationFailureTest {
         });
         RecordingOutput partialOut = new RecordingOutput();
         FailureException failed = catchThrowableOfType(FailureException.class,
-                () -> migration(migrator, null, null, milestoneOrder, failingBackfill, partialOut, messages).migrate());
+                () -> migration(migrator, null, milestoneOrder, failingBackfill, partialOut, messages).migrate());
         assertThat(failed.code()).isEqualTo(ErrorCode.DATABASE_FAILED);
         assertThat(failed.getCause()).isSameAs(boom);
         assertThat(partialOut.info()).contains("Renumbered 2 pre-v17 test case(s) of project P_OK (POK)");

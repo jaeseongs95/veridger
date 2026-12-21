@@ -469,7 +469,7 @@ public final class ReleaseDownloader implements AutoCloseable {
         }
     }
 
-    private static Set<String> normalizeHosts(Set<String> hosts) {
+    private static Set<String> normalizeHosts(Set<? extends @Nullable String> hosts) {
         Objects.requireNonNull(hosts, "allowedHosts");
         if (hosts.isEmpty()) {
             throw new IllegalArgumentException("allowedHosts must not be empty");

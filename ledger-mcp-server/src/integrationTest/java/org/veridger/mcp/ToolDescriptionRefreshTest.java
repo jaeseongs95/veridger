@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.support.MessageSourceAccessor;
@@ -43,7 +44,7 @@ class ToolDescriptionRefreshTest {
     /** A marker that the test can move for one tool while the server runs; the other tools keep the version of the server. */
     static final class Declared extends DescriptionVersions {
 
-        private volatile String version;
+        private volatile @Nullable String version;
 
         Declared(McpServerProperties server, MessageSourceAccessor modelMessages) {
             super(server, modelMessages);

@@ -18,6 +18,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.OwnerAuditWriter;
@@ -91,8 +92,8 @@ class OAuthServicesBoundaryTest {
         return new OwnerAuditWriter(auditRepo, ids, FIXED_CLOCK);
     }
 
-    private static AuthorizeQuery sampleQuery(String state, String challenge, String resource, String scope) {
-        return new AuthorizeQuery("oc_1", REDIRECT, "code", state, challenge, "S256", resource, scope, RESOURCE);
+    private static AuthorizeQuery sampleQuery() {
+        return new AuthorizeQuery("oc_1", REDIRECT, "code", "st1", CHALLENGE, "S256", RESOURCE, "mcp:tools", RESOURCE);
     }
 
     @Test
@@ -128,14 +129,14 @@ class OAuthServicesBoundaryTest {
                 sessionGrants, grantState, ids, JSON, audit, FIXED_CLOCK, pending, settings);
         when(settings.read()).thenReturn(new SettingRow(OAuthOperationalState.ON, null, null, null,
                 JsonDocument.of("null"), null, null));
-        assertThat(service.validateAuthorizeRequest(sampleQuery("st1", CHALLENGE, RESOURCE, "mcp:tools")).client()
+        assertThat(service.validateAuthorizeRequest(sampleQuery()).client()
                 .clientId()).isEqualTo("oc_1");
         when(settings.read()).thenReturn(new SettingRow(OAuthOperationalState.ON, null, null, null,
                 null, null, null));
-        assertThat(service.validateAuthorizeRequest(sampleQuery("st1", CHALLENGE, RESOURCE, "mcp:tools")).client()
+        assertThat(service.validateAuthorizeRequest(sampleQuery()).client()
                 .clientId()).isEqualTo("oc_1");
 
-        AuthorizeQuery query = sampleQuery("st1", CHALLENGE, RESOURCE, "mcp:tools");
+        AuthorizeQuery query = sampleQuery();
 
         // the operational state is always read: OFF hides the flow, PAUSED refuses it
         when(settings.read()).thenReturn(new SettingRow(OAuthOperationalState.OFF, null, null, null, null, null, null));
@@ -298,7 +299,7 @@ class OAuthServicesBoundaryTest {
 
         // settings with null and "null" hostsJson
         OAuthAdminService full = new OAuthAdminService(clients, tokens, JSON, audit, FIXED_CLOCK, settings, auditQuery);
-        for (JsonDocument hostsDoc : new JsonDocument[] { null, JsonDocument.of("null") }) {
+        for (JsonDocument hostsDoc : new @Nullable JsonDocument[] { null, JsonDocument.of("null") }) {
             when(settings.read()).thenReturn(new SettingRow(OAuthOperationalState.ON, 1, 10, null, hostsDoc, null, null));
             assertThat(full.registerDynamicClient(loopbackReq, 10)).isInstanceOf(OAuthAdminService.DcrOutcome.Registered.class);
         }
@@ -306,7 +307,7 @@ class OAuthServicesBoundaryTest {
         // revokeSelectedFamilies validation: null, empty, only blanks, >200, partial revoke where one returns false
         assertThatThrownBy(() -> full.revokeSelectedFamilies(null, ACTOR)).isInstanceOf(ValidationException.class);
         assertThatThrownBy(() -> full.revokeSelectedFamilies(List.of(), ACTOR)).isInstanceOf(ValidationException.class);
-        List<String> onlyBlanks = new ArrayList<>();
+        List<@Nullable String> onlyBlanks = new ArrayList<>();
         onlyBlanks.add(null);
         onlyBlanks.add("   ");
         assertThatThrownBy(() -> full.revokeSelectedFamilies(onlyBlanks, ACTOR)).isInstanceOf(ValidationException.class);
@@ -374,25 +375,24 @@ class OAuthServicesBoundaryTest {
         verify(keyRequests).fulfillAllPending(NOW, "k_v");
 
         // Forced rotation where forcedActiveKeyId is already ACTIVE or not on disk or RETIRED
-        OAuthKeyBootstrapService withReqBootstrap = bootstrap;
         when(keyRequests.findPending()).thenReturn(List.of());
-        assertThat(withReqBootstrap.hasPendingRotationRequest()).isFalse();
+        assertThat(bootstrap.hasPendingRotationRequest()).isFalse();
         when(keyRequests.findPending()).thenReturn(List.of(new OAuthKeyRequest("kr_1", ACTOR.value(), NOW, null, null, null)));
-        assertThat(withReqBootstrap.hasPendingRotationRequest()).isTrue();
+        assertThat(bootstrap.hasPendingRotationRequest()).isTrue();
 
         when(signingKeys.findAllOrdered()).thenReturn(List.of(activeOld));
-        OAuthSigningKey keptForced = withReqBootstrap.reconcileDatabase(List.of(new LoadedKey("k_old", "pub1")), "k_old");
+        OAuthSigningKey keptForced = bootstrap.reconcileDatabase(List.of(new LoadedKey("k_old", "pub1")), "k_old");
         assertThat(keptForced.keyId()).isEqualTo("k_old");
         verify(keyRequests).fulfillAllPending(NOW, "k_old");
 
         // forcedActiveKeyId not on disk -> forcingRotation=false, keeps existing active
-        OAuthSigningKey ignoredForced = withReqBootstrap.reconcileDatabase(List.of(new LoadedKey("k_old", "pub1")), "k_missing");
+        OAuthSigningKey ignoredForced = bootstrap.reconcileDatabase(List.of(new LoadedKey("k_old", "pub1")), "k_missing");
         assertThat(ignoredForced.keyId()).isEqualTo("k_old");
 
         // forcedActiveKeyId is RETIRED -> never revived, throws InfrastructureException
         OAuthSigningKey retired = new OAuthSigningKey("k_ret", "pub3", OAuthKeyState.RETIRED, NOW.minusSeconds(500), NOW.minusSeconds(10));
         when(signingKeys.findAllOrdered()).thenReturn(List.of(retired));
-        assertThatThrownBy(() -> withReqBootstrap.reconcileDatabase(List.of(new LoadedKey("k_ret", "pub3")), "k_ret"))
+        assertThatThrownBy(() -> bootstrap.reconcileDatabase(List.of(new LoadedKey("k_ret", "pub3")), "k_ret"))
                 .isInstanceOf(InfrastructureException.class);
 
         // OAuthKeyAdminService requires the request queue; requestRotation note bounds

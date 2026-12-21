@@ -6,6 +6,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.gate.Lookup;
 import org.veridger.application.gate.Target;
@@ -117,7 +118,7 @@ public class RuleProposeOperation extends WriteOperation<RuleProposeCommand, Rul
     }
 
     private RuleProposeResult execute(WriteContext ctx, ProjectId projectId, WorkRuleSetCode setCode,
-            WorkRuleDraftAction action, String targetRuleId, RuleProposeCommand c, String reason) {
+            WorkRuleDraftAction action, @Nullable String targetRuleId, RuleProposeCommand c, String reason) {
         ctx.pinProject(rows, projectId);
         if (!mut.lockSet(setCode.value())) {
             throw new LookupException(LookupCode.NOT_FOUND, List.of("work_rule_set", setCode.value()));
@@ -157,16 +158,17 @@ public class RuleProposeOperation extends WriteOperation<RuleProposeCommand, Rul
             title = WorkRuleText.requiredTitle(c.title());
             body = WorkRuleText.requiredBody(c.body());
         } else {
-            RuleRow rule = read.findRule(targetRuleId)
+            String existingRuleId = Objects.requireNonNull(targetRuleId);
+            RuleRow rule = read.findRule(existingRuleId)
                     .orElseThrow(() -> ValidationException.invalid("target_rule_id",
-                            ValidationReason.WORK_RULE_WRONG_SET, targetRuleId));
+                            ValidationReason.WORK_RULE_WRONG_SET, existingRuleId));
             if (!Objects.equals(rule.setCode(), setCode.value())) {
                 throw ValidationException.invalid("target_rule_id", ValidationReason.WORK_RULE_WRONG_SET,
-                        targetRuleId);
+                        existingRuleId);
             }
             baseVerNo = rule.verNo();
             if (action == WorkRuleDraftAction.CHANGE) {
-                RuleVerRow latest = read.findRuleVer(targetRuleId, rule.verNo()).orElseThrow();
+                RuleVerRow latest = read.findRuleVer(existingRuleId, rule.verNo()).orElseThrow();
                 level = c.level() == null ? latest.level() : Tokens.parse("level", c.level(), WorkRuleLevel.values());
                 role = c.role() == null ? latest.role() : Tokens.parse("role", c.role(), WorkRuleRole.values());
                 phases = c.phases() == null ? latest.phases() : WorkRulePhase.parseRequired(c.phases());

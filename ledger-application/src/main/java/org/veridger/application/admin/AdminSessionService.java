@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.database.repository.AdminSessionRepository;
@@ -87,7 +88,7 @@ public class AdminSessionService {
     /** The server itself as the actor of the audit row of such a revocation (the same name as the revoker of the family). */
     static final OwnerIdentity SERVER = OwnerIdentity.of(SIGN_IN_REVOKER);
 
-    public record SessionPolicy(int ttlMinutes, String updatedBy, Instant updatedAt) {
+    public record SessionPolicy(int ttlMinutes, @Nullable String updatedBy, @Nullable Instant updatedAt) {
     }
 
     /**
@@ -106,7 +107,7 @@ public class AdminSessionService {
      * owner's address for OpenID Connect), never the credential itself. A passkey sign-in has no digest: closing or resetting
      * a passkey revokes the passkey families instead.
      */
-    public record SignInBinding(AdminSignInMethod method, String credential) {
+    public record SignInBinding(AdminSignInMethod method, @Nullable String credential) {
 
         public SignInBinding {
             Objects.requireNonNull(method, "method");
@@ -124,7 +125,7 @@ public class AdminSessionService {
          * family without a digest (written before digests were stored) is never admitted for a token or OpenID Connect
          * sign-in.
          */
-        boolean admits(AdminSignInMethod familyMethod, String familyCredential) {
+        boolean admits(AdminSignInMethod familyMethod, @Nullable String familyCredential) {
             if (method != familyMethod) {
                 return false;
             }
@@ -141,7 +142,8 @@ public class AdminSessionService {
     }
 
     public record ActiveSessionView(String familyId, String shortId, AdminSignInMethod signInMethod,
-            String clientFamily, Instant createdAt, Instant lastSeenAt, Instant effectiveExpiresAt, boolean current) {
+            @Nullable String clientFamily, Instant createdAt, Instant lastSeenAt, Instant effectiveExpiresAt,
+            boolean current) {
     }
 
     public record SessionsOverview(SessionPolicy policy, List<ActiveSessionView> activeSessions) {
@@ -153,7 +155,7 @@ public class AdminSessionService {
         COMPROMISED
     }
 
-    public record VerifyResult(VerifyStatus status, Instant effectiveExpiresAt) {
+    public record VerifyResult(VerifyStatus status, @Nullable Instant effectiveExpiresAt) {
     }
 
     public enum RestoreStatus {
@@ -163,8 +165,9 @@ public class AdminSessionService {
         COMPROMISED
     }
 
-    public record RestoreResult(RestoreStatus status, String familyId, OwnerIdentity ownerIdentity,
-            String principalName, AdminSignInMethod signInMethod, String newRawToken, long maxAgeSeconds) {
+    public record RestoreResult(RestoreStatus status, @Nullable String familyId, @Nullable OwnerIdentity ownerIdentity,
+            @Nullable String principalName, @Nullable AdminSignInMethod signInMethod, @Nullable String newRawToken,
+            long maxAgeSeconds) {
     }
 
     private final AdminSessionRepository repository;
@@ -183,14 +186,14 @@ public class AdminSessionService {
         return toPolicy(repository.readPolicy());
     }
 
-    public SessionPolicy updatePolicy(int value, String unit, OwnerIdentity actor) {
+    public SessionPolicy updatePolicy(int value, @Nullable String unit, OwnerIdentity actor) {
         int multiplier = unitMultiplier(unit);
         if (value < 1) {
-            throw invalidRange("ttlValue");
+            throw invalidRange();
         }
         long computed = (long) value * multiplier;
         if (computed < MIN_TTL_MINUTES || computed > MAX_TTL_MINUTES) {
-            throw invalidRange("ttlValue");
+            throw invalidRange();
         }
         int totalMinutes = Math.toIntExact(computed);
         // the first write: the audit counter, before the policy row and the family rows (the order of the locks above);
@@ -250,7 +253,7 @@ public class AdminSessionService {
      * credential it signed in with (see {@link #restoreAndRotate}).
      */
     public IssuedSession createSession(OwnerIdentity owner, String principalName, SignInBinding signIn,
-            String clientFamily) {
+            @Nullable String clientFamily) {
         Instant now = clock.instant();
         int ttlMinutes = repository.readPolicy().ttlMinutes();
         Duration ttl = Duration.ofMinutes(ttlMinutes);
@@ -271,7 +274,7 @@ public class AdminSessionService {
      * only: nothing is touched or revoked. A blank id (a session without a family) and an unknown one have not ended here; the session filter refuses
      * an unknown family on the next request anyway.
      */
-    public boolean hasEnded(String familyId) {
+    public boolean hasEnded(@Nullable String familyId) {
         if (familyId == null || familyId.isBlank()) {
             return false;
         }
@@ -282,7 +285,7 @@ public class AdminSessionService {
                 .orElse(false);
     }
 
-    public VerifyResult verifyAndTouch(String familyId, String clientFamily) {
+    public VerifyResult verifyAndTouch(@Nullable String familyId, @Nullable String clientFamily) {
         if (familyId == null || familyId.isBlank()) {
             return new VerifyResult(VerifyStatus.EXPIRED_OR_REVOKED, null);
         }
@@ -312,7 +315,8 @@ public class AdminSessionService {
      * sign-in that is configured now ({@code configured}) and, for a token or OpenID Connect sign-in, with the credential
      * that is configured now; a family that fails the last two is revoked ({@code SIGN_IN_CHANGED}) and refused.
      */
-    public RestoreResult restoreAndRotate(String rawToken, String clientFamily, SignInBinding configured) {
+    public RestoreResult restoreAndRotate(@Nullable String rawToken, @Nullable String clientFamily,
+            SignInBinding configured) {
         if (!isWellFormedToken(rawToken)) {
             return rejected();
         }
@@ -370,7 +374,7 @@ public class AdminSessionService {
                 family.principalName(), family.signInMethod(), nextToken, maxAgeSeconds);
     }
 
-    public void revokeOnLogout(String familyId, String rawToken) {
+    public void revokeOnLogout(@Nullable String familyId, @Nullable String rawToken) {
         Instant now = clock.instant();
         if (familyId != null && !familyId.isBlank()) {
             repository.revokeFamily(familyId, now, "self", AdminSessionRevocationReason.LOGOUT);
@@ -384,7 +388,7 @@ public class AdminSessionService {
                         AdminSessionRevocationReason.LOGOUT));
     }
 
-    public void revokeFamily(String familyId, OwnerIdentity actor) {
+    public void revokeFamily(@Nullable String familyId, OwnerIdentity actor) {
         if (familyId == null || familyId.isBlank()) {
             throw ValidationException.invalid("familyId", ValidationReason.REQUIRED);
         }
@@ -450,7 +454,7 @@ public class AdminSessionService {
     }
 
     @Transactional(readOnly = true)
-    public SessionsOverview overview(String currentFamilyId) {
+    public SessionsOverview overview(@Nullable String currentFamilyId) {
         PolicyRow policyRow = repository.readPolicy();
         Instant now = clock.instant();
         List<ActiveSessionView> active = repository.findLiveFamilies(now).stream()
@@ -471,7 +475,7 @@ public class AdminSessionService {
      * @param cutoff the instant before which an expiry or a revocation makes a family prunable ({@code now - retention})
      * @param batchSize the most families this transaction deletes (at least 1)
      */
-    public PrunedBatch pruneBatch(Instant cutoff, int batchSize) {
+    public PrunedBatch pruneBatch(@Nullable Instant cutoff, int batchSize) {
         if (cutoff == null) {
             throw new IllegalArgumentException("cutoff is required");
         }
@@ -512,7 +516,8 @@ public class AdminSessionService {
         return family.expiresAt().isBefore(policyCap) ? family.expiresAt() : policyCap;
     }
 
-    private static ActiveSessionView toActiveView(FamilyRow row, Instant effectiveExpires, String currentFamilyId) {
+    private static ActiveSessionView toActiveView(FamilyRow row, Instant effectiveExpires,
+            @Nullable String currentFamilyId) {
         return new ActiveSessionView(row.familyId(), shortId(row.familyId()), row.signInMethod(), row.clientFamily(),
                 row.createdAt(), row.lastSeenAt(), effectiveExpires, Objects.equals(row.familyId(), currentFamilyId));
     }
@@ -521,25 +526,25 @@ public class AdminSessionService {
         return new SessionPolicy(row.ttlMinutes(), row.updatedBy(), row.updatedAt());
     }
 
-    private static boolean clientMatches(FamilyRow family, String clientFamily) {
-        byte[] expected = HexFormat.of().parseHex(family.clientHash());
+    private static boolean clientMatches(FamilyRow family, @Nullable String clientFamily) {
+        byte[] expected = HexFormat.of().parseHex(Objects.requireNonNull(family.clientHash(), "clientHash"));
         byte[] presented = HexFormat.of().parseHex(hashText(normalizeClientFamily(clientFamily)));
         return MessageDigest.isEqual(expected, presented);
     }
 
-    private static int unitMultiplier(String unit) {
+    private static int unitMultiplier(@Nullable String unit) {
         return AdminSessionTtlUnit.fromWireValue(unit)
                 .orElseThrow(() -> ValidationException.invalid("ttlUnit", ValidationReason.UNKNOWN_VALUE,
                         AdminSessionTtlUnit.wireValues(), String.valueOf(unit)))
                 .minutes();
     }
 
-    private static ValidationException invalidRange(String path) {
-        return ValidationException.invalid(path, ValidationReason.OUT_OF_RANGE, String.valueOf(MIN_TTL_MINUTES),
+    private static ValidationException invalidRange() {
+        return ValidationException.invalid("ttlValue", ValidationReason.OUT_OF_RANGE, String.valueOf(MIN_TTL_MINUTES),
                 String.valueOf(MAX_TTL_MINUTES));
     }
 
-    private static String normalizeClientFamily(String clientFamily) {
+    private static String normalizeClientFamily(@Nullable String clientFamily) {
         return clientFamily == null || clientFamily.isBlank() ? "Other / Other" : clientFamily.strip();
     }
 
@@ -565,7 +570,7 @@ public class AdminSessionService {
         return Sha256.ofText(text).hex();
     }
 
-    static boolean isWellFormedToken(String token) {
+    static boolean isWellFormedToken(@Nullable String token) {
         if (token == null || token.length() != TOKEN_TEXT_LENGTH) {
             return false;
         }

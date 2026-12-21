@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
@@ -165,8 +166,8 @@ class ReadDetailTest {
         assertThat(s.bean(DetailService.class).issue(other.id()).relations())
                 .extracting(DetailService.RelationView::end).containsExactly(RelationEnd.A);
         assertThat(detail.cases()).extracting(CaseView::observation).containsExactly("seen");
-        assertThat(detail.lastChange().op()).isEqualTo("TRANSITION");
-        assertThat(detail.lastChange().login()).isEqualTo("ledger_author");
+        assertThat(Objects.requireNonNull(detail.lastChange()).op()).isEqualTo("TRANSITION");
+        assertThat(Objects.requireNonNull(detail.lastChange()).login()).isEqualTo("ledger_author");
         assertThat(detail.recentChanges()).hasSizeLessThanOrEqualTo(DetailService.RECENT_CHANGES).isNotEmpty();
         assertThat(detail.version()).isEqualTo(2);
     }
@@ -272,7 +273,7 @@ class ReadDetailTest {
                 JsonDocument.EMPTY_OBJECT, null, "imported by a migration", null, null, null,
                 new OperationKey(Scenario.uuid()), "import-1")));
         IssueDetail detail = s.bean(DetailService.class).issue(i.id());
-        assertThat(detail.lastChange().op()).isEqualTo("CREATE");
+        assertThat(Objects.requireNonNull(detail.lastChange()).op()).isEqualTo("CREATE");
         assertThat(detail.recentChanges()).extracting(DetailService.ChangeSummary::op).contains("IMPORT");
     }
 
@@ -292,7 +293,7 @@ class ReadDetailTest {
         String verifier = s.actorWith("verify");
         s.bean(ReviewService.class).review(verifier, s.withEvidence(verifier, s.move("issue", i.id(), 3, "VERIFIED", Scenario.EVIDENCE)));
         IssueDetail verified = s.bean(DetailService.class).issue(i.id());
-        assertThat(verified.lastChange().author()).isEqualTo(verifier);
+        assertThat(Objects.requireNonNull(verified.lastChange()).author()).isEqualTo(verifier);
         assertThat(verified.createdBy()).isEqualTo(Scenario.AUTHOR);
         assertThat(verified.ownerActorId()).isEqualTo(Scenario.REVIEWER);
     }

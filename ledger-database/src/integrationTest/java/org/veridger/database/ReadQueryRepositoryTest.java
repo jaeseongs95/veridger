@@ -10,8 +10,10 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.veridger.database.repository.AttentionQueryRepository;
@@ -80,8 +82,8 @@ class ReadQueryRepositoryTest {
     }
 
     /** A history row that stores {@code ownerKey} as its owner (null: none), as the write of a case, link or deliverable does. */
-    private HistoryEntry history(HistoryEntity entity, String entityId, String ownerKey, HistoryOp op, String author,
-            Instant at) {
+    private HistoryEntry history(HistoryEntity entity, String entityId, @Nullable String ownerKey, HistoryOp op,
+            String author, Instant at) {
         IdAllocator ids = ctx.bean(IdAllocator.class);
         return ctx.tx(() -> ctx.bean(HistoryRepository.class).insert(new HistoryEntry(ids.next(Counter.HISTORY), at,
                 org.veridger.domain.value.AuthorId.of(author), "ledger_author", ActorAssurance.DECLARED, entity,
@@ -272,7 +274,8 @@ class ReadQueryRepositoryTest {
                     new MaxRows(3), after);
             page.rows().forEach(h -> seen.add(h.kind() + h.id()));
             var last = page.rows().getLast();
-            after = new SearchQueryRepository.Position(last.createdAt(), last.kind(), last.id());
+            after = new SearchQueryRepository.Position(Objects.requireNonNull(last.createdAt(), "last.createdAt"),
+                    last.kind(), last.id());
         } while (page.truncated());
         assertThat(seen).hasSize(8).doesNotHaveDuplicates();
     }
@@ -304,8 +307,9 @@ class ReadQueryRepositoryTest {
         assertThat(queries.page(withProject(none, project), 0, MaxRows.DEFAULT).rows())
                 .containsExactly(h1.id(), h2.id(), h3.id(), h5.id());
         assertThat(queries.page(withProject(none, other), 0, MaxRows.DEFAULT).rows()).containsExactly(h4.id());
-        var byIds = new HistoryQueryRepository.Filter(List.of(h5.id(), h1.id()), null, null, null, null, null, null,
-                null, null, null);
+        var byIds = new HistoryQueryRepository.Filter(
+                List.of(Objects.requireNonNull(h5.id(), "h5.id"), Objects.requireNonNull(h1.id(), "h1.id")), null,
+                null, null, null, null, null, null, null, null);
         assertThat(queries.page(byIds, 0, MaxRows.DEFAULT).rows()).containsExactly(h1.id(), h5.id());
         var range = new HistoryQueryRepository.Filter(List.of(), h2.id(), h4.id(), null, null, null, null, null, null,
                 null);

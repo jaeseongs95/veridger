@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
@@ -28,8 +29,8 @@ public final class WorkRuleMarkdown {
 
     /** One rule rendered in effective set order then {@code (sort_order, rule_id)} order. */
     public record RuleRow(String ruleId, String setCode, long verNo, WorkRuleLevel level, List<WorkRulePhase> phases,
-            WorkRuleRole role, String kindCode, int sortOrder, String title, String body, String adrRef,
-            String sourceQuote, String overridesRuleId) {
+            WorkRuleRole role, String kindCode, int sortOrder, String title, String body, @Nullable String adrRef,
+            @Nullable String sourceQuote, @Nullable String overridesRuleId) {
 
         public RuleRow {
             phases = List.copyOf(phases);
@@ -37,7 +38,7 @@ public final class WorkRuleMarkdown {
     }
 
     /** Complete snapshot of a project's effective published rules for deterministic export. */
-    public record Snapshot(String projectId, long rulesRev, String rulesSha256,
+    public record Snapshot(String projectId, long rulesRev, @Nullable String rulesSha256,
             List<WorkRuleCanonical.SetEntry> composition, List<RuleRow> rules) {
 
         public Snapshot {
@@ -50,7 +51,7 @@ public final class WorkRuleMarkdown {
     }
 
     /** Validates and normalizes the export language ({@code en} default, or {@code ko}). */
-    public static String parseLang(String raw) {
+    public static String parseLang(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             return LANG_EN;
         }
@@ -69,7 +70,11 @@ public final class WorkRuleMarkdown {
 
     /** A title on one line: a title stored before titles had to be one line keeps its line breaks out of the heading. */
     private static String oneLine(String title) {
-        return WorkRuleText.normalize(title).replace('\n', ' ');
+        return normalizeNonNull(title).replace('\n', ' ');
+    }
+
+    private static String normalizeNonNull(String raw) {
+        return Objects.requireNonNull(WorkRuleText.normalize(raw));
     }
 
     /**
@@ -88,7 +93,7 @@ public final class WorkRuleMarkdown {
     }
 
     /** Renders the effective rules snapshot to deterministic Markdown text (LF, single trailing newline). */
-    public static String render(Snapshot snapshot, String lang) {
+    public static String render(Snapshot snapshot, @Nullable String lang) {
         String resolvedLang = parseLang(lang);
         boolean ko = LANG_KO.equals(resolvedLang);
         String sha = snapshot.rulesSha256() == null ? "-" : snapshot.rulesSha256();
@@ -138,11 +143,11 @@ public final class WorkRuleMarkdown {
                         .append(rule.overridesRuleId()).append("`\n");
             }
             out.append('\n');
-            out.append(withoutStructureHeadings(WorkRuleText.normalize(rule.body()))).append('\n');
+            out.append(withoutStructureHeadings(normalizeNonNull(rule.body()))).append('\n');
             if (rule.sourceQuote() != null) {
                 out.append('\n');
                 out.append(ko ? "#### 출처 인용\n\n" : "#### Source Quote\n\n");
-                for (String line : WorkRuleText.normalize(rule.sourceQuote()).split("\n", -1)) {
+                for (String line : normalizeNonNull(rule.sourceQuote()).split("\n", -1)) {
                     out.append("> ").append(line).append('\n');
                 }
             }
@@ -151,18 +156,18 @@ public final class WorkRuleMarkdown {
     }
 
     /** Renders the deterministic UTF-8 byte sequence (no BOM). */
-    public static byte[] renderBytes(Snapshot snapshot, String lang) {
+    public static byte[] renderBytes(Snapshot snapshot, @Nullable String lang) {
         return render(snapshot, lang).getBytes(StandardCharsets.UTF_8);
     }
 
     /** Whether the bytes begin with a Veridger work-rules export header comment. */
-    public static boolean hasHeader(byte[] bytes) {
+    public static boolean hasHeader(byte @Nullable [] bytes) {
         return firstLine(bytes).map(line -> line.startsWith(HEADER_PREFIX) && line.endsWith(HEADER_SUFFIX))
                 .orElse(false);
     }
 
     /** Extracts the {@code lang} token from an exported file's header comment, if present and valid. */
-    public static Optional<String> headerLang(byte[] bytes) {
+    public static Optional<String> headerLang(byte @Nullable [] bytes) {
         Optional<String> line = firstLine(bytes);
         if (line.isEmpty()) {
             return Optional.empty();
@@ -201,7 +206,7 @@ public final class WorkRuleMarkdown {
         return line;
     }
 
-    private static Optional<String> firstLine(byte[] bytes) {
+    private static Optional<String> firstLine(byte @Nullable [] bytes) {
         if (bytes == null || bytes.length == 0) {
             return Optional.empty();
         }

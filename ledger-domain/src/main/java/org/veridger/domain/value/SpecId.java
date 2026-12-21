@@ -6,6 +6,7 @@ import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 
 /**
@@ -23,7 +24,7 @@ public record SpecId(String value) {
     }
 
     /** The id of a text, or empty when the text is not a valid id; nothing is thrown. */
-    public static Optional<SpecId> parse(String value) {
+    public static Optional<SpecId> parse(@Nullable String value) {
         return EntityId.isValid(value) ? Optional.of(new SpecId(value)) : Optional.empty();
     }
 

@@ -72,7 +72,7 @@ class DeployGoldenTest {
      * everything else is as it was; what they hold is the test AttachmentDeployTest.
      */
     private static String withoutAttachments(String content) {
-        return content.replaceAll("(?m)^  attachments:\\n(?:    .*\\n)*", "")
+        return content.replaceAll("(?m)^ {2}attachments:\\n(?: {4}.*\\n)*", "")
                 .replaceAll("(?m)^ReadWritePaths=/var/lib/[^\\n]*/attachments\\n", "");
     }
 
@@ -85,7 +85,7 @@ class DeployGoldenTest {
      */
     private static String withRemovedLongTextLine(String content) {
         String removedKey = "long-text" + "-type";
-        return content.replaceAll("(?m)^(  schema:\\n    name: .*\\n)", "$1    " + removedKey + ": 'TEXT'\n");
+        return content.replaceAll("(?m)^( {2}schema:\\n {4}name: .*\\n)", "$1    " + removedKey + ": 'TEXT'\n");
     }
 
     /**
@@ -122,8 +122,8 @@ class DeployGoldenTest {
      * else in the rendered files changed while the dedicated assertion below checks that the setting is present.
      */
     private static String withoutUpdateDirectory(String content) {
-        return content.replaceAll("(?m)^    update:\\n      directory: '[^\\n]*/update'\\n"
-                + "      schema-migration-marker: '[^\\n]*/\\.schema-updates'\\n", "");
+        return content.replaceAll("(?m)^ {4}update:\\n {6}directory: '[^\\n]*/update'\\n"
+                + " {6}schema-migration-marker: '[^\\n]*/\\.schema-updates'\\n", "");
     }
 
     /**
@@ -151,7 +151,7 @@ class DeployGoldenTest {
     }
 
     private static String withoutDefaultSchema(String content) {
-        return content.replaceAll("(?m)^  schema:\\n    name: 'ledger'\\n", "");
+        return content.replaceAll("(?m)^ {2}schema:\\n {4}name: 'ledger'\\n", "");
     }
 
     /** The SHA-256 of path and content of every rendered file, in the order the renderer gives them. */
@@ -197,25 +197,29 @@ class DeployGoldenTest {
             RenderedFile appYaml = rendered.stream()
                     .filter(f -> f.path().endsWith("/application.yaml")).findFirst().orElseThrow();
             assertThat(appYaml.content()).as("default schema in %s", name).contains("  schema:\n    name: 'ledger'\n");
-            RenderedFile adminYaml = rendered.stream()
-                    .filter(f -> f.path().endsWith("/admin.yaml")).findFirst().orElseThrow();
-            assertThat(adminYaml.content()).as("update.directory and driver-state in %s", name)
-                    .contains("    driver-file: '").contains("/driver-state/jdbc-driver.yaml'\n")
-                    .contains("    update:\n      directory: '").contains("/update'\n");
-            List<RenderedFile> serviceUnits = rendered.stream()
-                    .filter(f -> f.path().endsWith(".service") || f.path().endsWith(".xml")).toList();
-            assertThat(serviceUnits).as("service definitions in %s", name).isNotEmpty()
-                    .allSatisfy(unit -> assertThat(unit.content()).as("ExitOnOutOfMemoryError and driver-state import in %s", unit.path())
-                            .contains("-XX:+ExitOnOutOfMemoryError", "-XX:TieredStopAtLevel=1")
-                            .contains("/driver-state/jdbc-driver.yaml"));
+            assertAdminAndUnits(name, rendered);
         });
+    }
+
+    private static void assertAdminAndUnits(String name, List<RenderedFile> rendered) {
+        RenderedFile adminYaml = rendered.stream()
+                .filter(f -> f.path().endsWith("/admin.yaml")).findFirst().orElseThrow();
+        assertThat(adminYaml.content()).as("update.directory and driver-state in %s", name)
+                .contains("    driver-file: '").contains("/driver-state/jdbc-driver.yaml'\n")
+                .contains("    update:\n      directory: '").contains("/update'\n");
+        List<RenderedFile> serviceUnits = rendered.stream()
+                .filter(f -> f.path().endsWith(".service") || f.path().endsWith(".xml")).toList();
+        assertThat(serviceUnits).as("service definitions in %s", name).isNotEmpty()
+                .allSatisfy(unit -> assertThat(unit.content()).as("ExitOnOutOfMemoryError and driver-state import in %s", unit.path())
+                        .contains("-XX:+ExitOnOutOfMemoryError", "-XX:TieredStopAtLevel=1")
+                        .contains("/driver-state/jdbc-driver.yaml"));
     }
 
     @Test
     @DisplayName("the production wiring (the components found by an ApplicationContextRunner: ServicePlatforms, both platforms, the reader and the renderer, no hand assembly) renders the files of SET-008 byte for byte")
     void w7sp01_theProductionWiringRendersTheSameFiles() {
         try (ValidatorFactory validation = Validation.buildDefaultValidatorFactory()) {
-            new ApplicationContextRunner().withBean(ProcessUser.class, () -> fileSystem -> () -> "tester")
+            new ApplicationContextRunner().withBean(ProcessUser.class, () -> _ -> () -> "tester")
                     .withBean(Validator.class, validation::getValidator)
                     .withUserConfiguration(ServicePlatforms.class, LinuxPlatform.class, WindowsPlatform.class, DeployRenderer.class,
                             DeployInputReader.class, DeployFiles.class, HostFiles.class, WindowsAccess.class,
@@ -227,20 +231,10 @@ class DeployGoldenTest {
                                 .render(context.getBean(DeployInputReader.class).parameters(values)))));
 
                         assertThat(actual).isEqualTo(BEFORE_SETUP);
-            targets().forEach((name, values) -> {
-                List<RenderedFile> rendered = DeployTestBeans.render(values);
-                RenderedFile adminYaml = rendered.stream()
-                        .filter(f -> f.path().endsWith("/admin.yaml")).findFirst().orElseThrow();
-                assertThat(adminYaml.content()).as("update.directory and driver-state in %s", name)
-                        .contains("    driver-file: '").contains("/driver-state/jdbc-driver.yaml'\n")
-                        .contains("    update:\n      directory: '").contains("/update'\n");
-                List<RenderedFile> serviceUnits = rendered.stream()
-                        .filter(f -> f.path().endsWith(".service") || f.path().endsWith(".xml")).toList();
-                assertThat(serviceUnits).as("service definitions in %s", name).isNotEmpty()
-                        .allSatisfy(unit -> assertThat(unit.content()).as("ExitOnOutOfMemoryError and driver-state import in %s", unit.path())
-                                .contains("-XX:+ExitOnOutOfMemoryError", "-XX:TieredStopAtLevel=1")
-                                .contains("/driver-state/jdbc-driver.yaml"));
-            });
+                        targets().forEach((name, values) -> {
+                            List<RenderedFile> rendered = DeployTestBeans.render(values);
+                            assertAdminAndUnits(name, rendered);
+                        });
                     });
         }
     }

@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Base64;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -73,7 +74,7 @@ class ListCursorTest {
         assertThat(cursor).startsWith("c1.").doesNotContain("oc_1");
         assertThat(CreatedCursor.decode(cursor)).contains(key);
         assertThat(CreatedCursor.encode(null)).isNull();
-        for (String other : new String[] {null, "", "oc_1", "c1.", "c1.!!!", cursorOf("no time\noc_1"),
+        for (@Nullable String other : new @Nullable String[] {null, "", "oc_1", "c1.", "c1.!!!", cursorOf("no time\noc_1"),
             cursorOf(AT.toString()), cursorOf(AT + "\n"), "c2." + cursor.substring(3)}) {
             assertThat(CreatedCursor.decode(other)).as(String.valueOf(other)).isEmpty();
         }

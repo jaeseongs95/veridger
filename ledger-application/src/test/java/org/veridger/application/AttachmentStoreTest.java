@@ -232,7 +232,7 @@ class AttachmentStoreTest {
         byte[] raw = StoredFiles.readAll(fixture.fileOf(written.key()));
         List<byte[]> segments = StoredFiles.segments(raw);
         assertThat(segments).extracting(segment -> segment.length).containsExactly(4 + 12 + 10 + 16, 4 + 12 + 300 + 16,
-                4 + 12 + 7 + 16, 4 + 12 + 0 + 16);
+                4 + 12 + 7 + 16, 4 + 12 + 16);
         for (byte[] segment : segments) {
             assertThat(ByteBuffer.wrap(segment).getInt()).as("the prefix is big endian and counts what follows it")
                     .isEqualTo(segment.length - 4);

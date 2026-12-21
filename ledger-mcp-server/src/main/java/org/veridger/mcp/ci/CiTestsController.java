@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -49,59 +50,59 @@ public class CiTestsController {
     static final String OPERATION_KEY = "operation_key";
 
     public record IngestRequest(
-            @JsonProperty("project_id") String projectId,
-            @JsonProperty("milestone_id") String milestoneId,
-            @JsonProperty("milestone") String milestone,
-            @JsonProperty("milestone_ids") List<String> milestoneIds,
-            @JsonProperty("milestones") List<String> milestones,
-            @JsonProperty("unlink_missing") Boolean unlinkMissing,
-            @JsonProperty("kind") String kind,
-            @JsonProperty("run_key") String runKey,
-            @JsonProperty("environment") String environment,
-            @JsonProperty("format") String format,
-            @JsonProperty("size") Long size,
-            @JsonProperty("sha256") String sha256,
-            @JsonProperty("operation_key") String operationKey,
-            @JsonProperty("reason") String reason) {
+            @JsonProperty("project_id") @Nullable String projectId,
+            @JsonProperty("milestone_id") @Nullable String milestoneId,
+            @JsonProperty("milestone") @Nullable String milestone,
+            @JsonProperty("milestone_ids") @Nullable List<String> milestoneIds,
+            @JsonProperty("milestones") @Nullable List<String> milestones,
+            @JsonProperty("unlink_missing") @Nullable Boolean unlinkMissing,
+            @JsonProperty("kind") @Nullable String kind,
+            @JsonProperty("run_key") @Nullable String runKey,
+            @JsonProperty("environment") @Nullable String environment,
+            @JsonProperty("format") @Nullable String format,
+            @JsonProperty("size") @Nullable Long size,
+            @JsonProperty("sha256") @Nullable String sha256,
+            @JsonProperty("operation_key") @Nullable String operationKey,
+            @JsonProperty("reason") @Nullable String reason) {
     }
 
     public record IngestResponse(
             @JsonProperty("ingest_id") String ingestId,
-            @JsonProperty("run_id") String runId,
+            @JsonProperty("run_id") @Nullable String runId,
             @JsonProperty("project_id") String projectId,
-            @JsonProperty("milestone_id") String milestoneId,
+            @JsonProperty("milestone_id") @Nullable String milestoneId,
             @JsonProperty("milestone_ids") List<String> milestoneIds,
             @JsonProperty("state") String state,
             @JsonProperty("size") long size,
             @JsonProperty("received_bytes") long receivedBytes,
             @JsonProperty("sha256") String sha256,
             @JsonProperty("format") String format,
-            @JsonProperty("upload_ticket") String uploadTicket,
-            @JsonProperty("expires_at") Instant expiresAt,
-            @JsonProperty("transfer_url") String transferUrl,
-            @JsonProperty("chunk_bytes") Integer chunkBytes) {
+            @JsonProperty("upload_ticket") @Nullable String uploadTicket,
+            @JsonProperty("expires_at") @Nullable Instant expiresAt,
+            @JsonProperty("transfer_url") @Nullable String transferUrl,
+            @JsonProperty("chunk_bytes") @Nullable Integer chunkBytes) {
     }
 
     public record ResultItem(
-            @JsonProperty("case_id") String caseId,
-            @JsonProperty("test_ref") String testRef,
-            @JsonProperty("outcome") String outcome,
-            @JsonProperty("flaky") Boolean flaky,
-            @JsonProperty("attempts") Integer attempts,
-            @JsonProperty("duration_ms") Long durationMs,
-            @JsonProperty("message") String message) {
+            @JsonProperty("case_id") @Nullable String caseId,
+            @JsonProperty("test_ref") @Nullable String testRef,
+            @JsonProperty("outcome") @Nullable String outcome,
+            @JsonProperty("flaky") @Nullable Boolean flaky,
+            @JsonProperty("attempts") @Nullable Integer attempts,
+            @JsonProperty("duration_ms") @Nullable Long durationMs,
+            @JsonProperty("message") @Nullable String message) {
     }
 
     public record ResultsRequest(
-            @JsonProperty("project_id") String projectId,
-            @JsonProperty("milestone_id") String milestoneId,
-            @JsonProperty("milestone") String milestone,
-            @JsonProperty("run_key") String runKey,
-            @JsonProperty("environment") String environment,
-            @JsonProperty("ingest_id") String ingestId,
-            @JsonProperty("results") List<ResultItem> results,
-            @JsonProperty("operation_key") String operationKey,
-            @JsonProperty("reason") String reason) {
+            @JsonProperty("project_id") @Nullable String projectId,
+            @JsonProperty("milestone_id") @Nullable String milestoneId,
+            @JsonProperty("milestone") @Nullable String milestone,
+            @JsonProperty("run_key") @Nullable String runKey,
+            @JsonProperty("environment") @Nullable String environment,
+            @JsonProperty("ingest_id") @Nullable String ingestId,
+            @JsonProperty("results") @Nullable List<@Nullable ResultItem> results,
+            @JsonProperty("operation_key") @Nullable String operationKey,
+            @JsonProperty("reason") @Nullable String reason) {
     }
 
     public record ResultsResponse(
@@ -120,38 +121,38 @@ public class CiTestsController {
     }
 
     public record CaseItem(
-            @JsonProperty("kind") String kind,
-            @JsonProperty("test_ref") String testRef,
-            @JsonProperty("title") String title,
-            @JsonProperty("purpose") String purpose,
-            @JsonProperty("preconditions") String preconditions,
-            @JsonProperty("steps") String steps,
-            @JsonProperty("expected_result") String expectedResult,
-            @JsonProperty("priority") String priority,
-            @JsonProperty("framework") String framework,
-            @JsonProperty("path") String path,
-            @JsonProperty("tags") List<String> tags,
-            @JsonProperty("disabled") Boolean disabled) {
+            @JsonProperty("kind") @Nullable String kind,
+            @JsonProperty("test_ref") @Nullable String testRef,
+            @JsonProperty("title") @Nullable String title,
+            @JsonProperty("purpose") @Nullable String purpose,
+            @JsonProperty("preconditions") @Nullable String preconditions,
+            @JsonProperty("steps") @Nullable String steps,
+            @JsonProperty("expected_result") @Nullable String expectedResult,
+            @JsonProperty("priority") @Nullable String priority,
+            @JsonProperty("framework") @Nullable String framework,
+            @JsonProperty("path") @Nullable String path,
+            @JsonProperty("tags") @Nullable List<String> tags,
+            @JsonProperty("disabled") @Nullable Boolean disabled) {
     }
 
     public record RenameItem(
-            @JsonProperty("from") String from,
-            @JsonProperty("to") String to) {
+            @JsonProperty("from") @Nullable String from,
+            @JsonProperty("to") @Nullable String to) {
     }
 
     public record SyncRequest(
-            @JsonProperty("project_id") String projectId,
-            @JsonProperty("milestone_id") String milestoneId,
-            @JsonProperty("milestone") String milestone,
-            @JsonProperty("milestone_ids") List<String> milestoneIds,
-            @JsonProperty("milestones") List<String> milestones,
-            @JsonProperty("unlink_missing") Boolean unlinkMissing,
-            @JsonProperty("ingest_id") String ingestId,
-            @JsonProperty("source_ref") String sourceRef,
-            @JsonProperty("cases") List<CaseItem> cases,
-            @JsonProperty("renames") List<RenameItem> renames,
-            @JsonProperty("operation_key") String operationKey,
-            @JsonProperty("reason") String reason) {
+            @JsonProperty("project_id") @Nullable String projectId,
+            @JsonProperty("milestone_id") @Nullable String milestoneId,
+            @JsonProperty("milestone") @Nullable String milestone,
+            @JsonProperty("milestone_ids") @Nullable List<String> milestoneIds,
+            @JsonProperty("milestones") @Nullable List<String> milestones,
+            @JsonProperty("unlink_missing") @Nullable Boolean unlinkMissing,
+            @JsonProperty("ingest_id") @Nullable String ingestId,
+            @JsonProperty("source_ref") @Nullable String sourceRef,
+            @JsonProperty("cases") @Nullable List<@Nullable CaseItem> cases,
+            @JsonProperty("renames") @Nullable List<@Nullable RenameItem> renames,
+            @JsonProperty("operation_key") @Nullable String operationKey,
+            @JsonProperty("reason") @Nullable String reason) {
     }
 
     public record SyncResponse(
@@ -192,7 +193,7 @@ public class CiTestsController {
             consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<IngestResponse> ingest(
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
-            @RequestBody IngestRequest req) {
+            @RequestBody @Nullable IngestRequest req) {
         CiCaller caller = requireCaller(authorization);
         if (req == null) {
             throw ValidationException.invalid("ingest", ValidationReason.REQUIRED);
@@ -218,8 +219,10 @@ public class CiTestsController {
             }
             case RESULTS -> {
                 // a run belongs to one milestone: the keys of a manifest name no run
-                refuseForResults("milestone_ids", req.milestoneIds() != null && !req.milestoneIds().isEmpty());
-                refuseForResults("milestones", req.milestones() != null && !req.milestones().isEmpty());
+                List<String> reqMilestoneIds = req.milestoneIds();
+                List<String> reqMilestones = req.milestones();
+                refuseForResults("milestone_ids", reqMilestoneIds != null && !reqMilestoneIds.isEmpty());
+                refuseForResults("milestones", reqMilestones != null && !reqMilestones.isEmpty());
                 refuseForResults("unlink_missing", req.unlinkMissing() != null);
                 TestResultsCommand cmd = new TestResultsCommand(opKey, projectId, req.milestoneId(), req.milestone(),
                         req.runKey(), req.environment(), null, upload, null, reason);
@@ -227,7 +230,7 @@ public class CiTestsController {
                 yield ResponseEntity.ok()
                         .header(HttpHeaders.CACHE_CONTROL, "no-store")
                         .body(toIngestResponse(caller, staged.projectId(), staged.milestoneId(),
-                                staged.milestoneId() == null ? List.of() : List.of(staged.milestoneId()),
+                                List.of(staged.milestoneId()),
                                 staged.runId(), staged.upload()));
             }
         };
@@ -244,7 +247,7 @@ public class CiTestsController {
             consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ResultsResponse> results(
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
-            @RequestBody ResultsRequest req) {
+            @RequestBody @Nullable ResultsRequest req) {
         CiCaller caller = requireCaller(authorization);
         if (req == null) {
             throw ValidationException.invalid("results", ValidationReason.REQUIRED);
@@ -276,7 +279,7 @@ public class CiTestsController {
             consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<SyncResponse> sync(
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
-            @RequestBody SyncRequest req) {
+            @RequestBody @Nullable SyncRequest req) {
         CiCaller caller = requireCaller(authorization);
         if (req == null) {
             throw ValidationException.invalid("sync", ValidationReason.REQUIRED);
@@ -305,13 +308,13 @@ public class CiTestsController {
                         res.updatedCases(), res.linked(), res.unlinked(), res.renamed(), res.disabled(), res.author()));
     }
 
-    private CiCaller requireCaller(String authorization) {
+    private CiCaller requireCaller(@Nullable String authorization) {
         String bearer = CiOidcExchangeController.extractBearer(authorization);
         return ciAuth.authenticateBearer(bearer)
                 .orElseThrow(() -> new TrustException(TrustCode.CI_CREDENTIAL_INVALID, List.of()));
     }
 
-    private static String effectiveProject(CiCaller caller, String requestedProject) {
+    private static String effectiveProject(CiCaller caller, @Nullable String requestedProject) {
         if (requestedProject == null || requestedProject.isBlank()) {
             return caller.projectId();
         }
@@ -324,7 +327,7 @@ public class CiTestsController {
      * makes a key up: a missing or blank key is VALIDATION_FAILED on {@code operation_key}, a key longer than
      * {@link OperationKey#MAX_LENGTH} characters as well, before anything is read or written.
      */
-    private static String requireOperationKey(String given) {
+    private static String requireOperationKey(@Nullable String given) {
         if (given == null) {
             throw ValidationException.invalid(OPERATION_KEY, ValidationReason.REQUIRED);
         }
@@ -333,11 +336,11 @@ public class CiTestsController {
                 Integer.toString(OperationKey.MAX_LENGTH)));
     }
 
-    private static String defaultReason(String given) {
+    private static String defaultReason(@Nullable String given) {
         return given == null || given.isBlank() ? DEFAULT_CI_REASON : given.strip();
     }
 
-    private static List<TestResultsCommand.ResultInput> mapResults(List<ResultItem> raw) {
+    private static @Nullable List<TestResultsCommand.ResultInput> mapResults(@Nullable List<@Nullable ResultItem> raw) {
         if (raw == null) {
             return null;
         }
@@ -353,7 +356,7 @@ public class CiTestsController {
         return List.copyOf(out);
     }
 
-    private static List<TestSyncCommand.CaseInput> mapCases(List<CaseItem> raw) {
+    private static @Nullable List<TestSyncCommand.CaseInput> mapCases(@Nullable List<@Nullable CaseItem> raw) {
         if (raw == null) {
             return null;
         }
@@ -369,7 +372,7 @@ public class CiTestsController {
         return List.copyOf(out);
     }
 
-    private static List<TestSyncCommand.RenameInput> mapRenames(List<RenameItem> raw) {
+    private static @Nullable List<TestSyncCommand.RenameInput> mapRenames(@Nullable List<@Nullable RenameItem> raw) {
         if (raw == null) {
             return null;
         }
@@ -384,8 +387,8 @@ public class CiTestsController {
         return List.copyOf(out);
     }
 
-    private IngestResponse toIngestResponse(CiCaller caller, String projectId, String milestoneId,
-            List<String> milestoneIds, String runId, WriteResult.TestResultsResult.Upload staged) {
+    private IngestResponse toIngestResponse(CiCaller caller, String projectId, @Nullable String milestoneId,
+            List<String> milestoneIds, @Nullable String runId, WriteResult.TestResultsResult.@Nullable Upload staged) {
         // a command with an upload always answers its file (a new staged file, or the one of the same upload sent again)
         WriteResult.TestResultsResult.Upload file = Objects.requireNonNull(staged, "the staged upload");
         TestIngestTickets issuer = tickets.getIfAvailable();

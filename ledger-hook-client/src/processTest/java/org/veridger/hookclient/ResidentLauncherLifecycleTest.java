@@ -448,7 +448,7 @@ class ResidentLauncherLifecycleTest {
                     .hasCauseInstanceOf(InterruptedException.class);
             assertThat(Thread.currentThread().isInterrupted()).isTrue();
         } finally {
-            Thread.interrupted();
+            boolean _ = Thread.interrupted();
         }
     }
 
@@ -512,7 +512,7 @@ class ResidentLauncherLifecycleTest {
     /** Minimal sleeping target process for retirement and liveness tests. */
     public static final class SleepingTarget {
 
-        public static void main(String[] args) throws InterruptedException {
+        static void main(String[] args) throws InterruptedException {
             long millis = args.length > 0 ? Long.parseLong(args[0]) : 30_000L;
             Waits.hang(Duration.ofMillis(millis));
         }
@@ -521,7 +521,7 @@ class ResidentLauncherLifecycleTest {
     /** Minimal executable JAR main class that writes a valid resident address file and stays alive. */
     public static final class ReadyResidentStub {
 
-        public static void main(String[] args) throws IOException, InterruptedException {
+        static void main(String[] args) throws IOException, InterruptedException {
             Path stateDir = Path.of(args[1]);
             String build = args[2];
             long pid = ProcessHandle.current().pid();
@@ -542,7 +542,7 @@ class ResidentLauncherLifecycleTest {
     /** Minimal executable JAR main class that stays alive without writing an address file. */
     public static final class SlowResidentStub {
 
-        public static void main(String[] args) throws IOException, InterruptedException {
+        static void main(String[] args) throws IOException, InterruptedException {
             Path stateDir = Path.of(args[1]);
             long pid = ProcessHandle.current().pid();
             Path tmp = stateDir.resolve("slow.pid.tmp-" + pid);

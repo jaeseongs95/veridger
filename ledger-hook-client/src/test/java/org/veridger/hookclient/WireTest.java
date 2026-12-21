@@ -50,7 +50,7 @@ class WireTest {
         out.writeInt(arguments);
         for (int i = 0; i < Math.min(arguments, 1); i++) {
             out.writeInt(firstArgumentLength);
-            out.write(new byte[Math.max(0, Math.min(firstArgumentLength, 100))]);
+            out.write(new byte[Math.clamp(firstArgumentLength, 0, 100)]);
         }
         out.writeInt(stdinLength);
         out.write(new byte[actualStdin]);

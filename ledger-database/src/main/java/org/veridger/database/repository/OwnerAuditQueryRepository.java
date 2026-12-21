@@ -5,6 +5,8 @@ package org.veridger.database.repository;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.database.time.UtcTime;
@@ -27,7 +29,7 @@ public class OwnerAuditQueryRepository {
      * Keyset page of {@code owner_audit} entries matching {@code actions}, newest first ({@code id DESC}).
      * {@code afterId} is exclusive ({@code id < afterId}); pass null for the first page.
      */
-    public List<OwnerAuditEntry> pageByActions(List<OwnerAction> actions, Long afterId, int limit) {
+    public List<OwnerAuditEntry> pageByActions(@Nullable List<OwnerAction> actions, @Nullable Long afterId, int limit) {
         if (actions == null || actions.isEmpty() || limit <= 0) {
             return List.of();
         }
@@ -50,7 +52,7 @@ public class OwnerAuditQueryRepository {
     private static OwnerAuditEntry readRow(ResultSet rs, int rowNum) throws SQLException {
         return new OwnerAuditEntry(
                 rs.getLong("id"),
-                UtcTime.read(rs, "occurred_at"),
+                Objects.requireNonNull(UtcTime.read(rs, "occurred_at")),
                 rs.getString("actor"),
                 OwnerAction.valueOf(rs.getString("operation")),
                 rs.getString("subject"),

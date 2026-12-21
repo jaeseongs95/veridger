@@ -12,17 +12,20 @@ import java.nio.file.attribute.AclEntryFlag;
 import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.AclEntryType;
 import java.nio.file.attribute.AclFileAttributeView;
+import java.nio.file.attribute.FileAttributeView;
 import java.nio.file.attribute.PosixFileAttributeView;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import org.jspecify.annotations.NullUnmarked;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Files and directories that only their owner may use, for the tests that hand a driver jar to the product. The product no
- * longer looks at who may write a jar or its directory (the personal edition trusts the whole PC), so these are a
- * convenience of the tests and not a condition of the product: they make the state that a prepared host has, and the tests of
- * the opposite state use {@code BroadAccess}. On Windows a new file inherits the entries of its parent, and the parent of a
+ * longer checks who may write a jar or its directory (the personal edition trusts the whole PC). These helpers are therefore
+ * a test convenience, not a product condition: they create the state of a prepared host, while tests of the opposite state
+ * use {@code BroadAccess}. On Windows a new file inherits the entries of its parent, and the parent of a
  * test directory on a data volume (or the profile's temporary folder) has entries for other accounts, so a test that needs
  * the owner-only state sets it itself. The file system decides how: POSIX permissions
  * ({@code rwx------} for a directory, {@code rw-------} for a file) or an ACL with one entry that grants the owner
@@ -38,12 +41,12 @@ public final class OwnerOnlyFiles {
     public static Path restrict(Path path) {
         try {
             boolean directory = Files.isDirectory(path);
-            PosixFileAttributeView posix = Files.getFileAttributeView(path, PosixFileAttributeView.class);
+            PosixFileAttributeView posix = attributeView(path, PosixFileAttributeView.class);
             if (posix != null) {
                 Files.setPosixFilePermissions(path, PosixFilePermissions.fromString(directory ? "rwx------" : "rw-------"));
                 return path;
             }
-            AclFileAttributeView acl = Files.getFileAttributeView(path, AclFileAttributeView.class);
+            AclFileAttributeView acl = attributeView(path, AclFileAttributeView.class);
             if (acl != null) {
                 Set<AclEntryFlag> flags = directory
                         ? EnumSet.of(AclEntryFlag.FILE_INHERIT, AclEntryFlag.DIRECTORY_INHERIT)
@@ -55,6 +58,12 @@ public final class OwnerOnlyFiles {
         } catch (IOException e) {
             throw new UncheckedIOException("cannot restrict " + path, e);
         }
+    }
+
+    // Files.getFileAttributeView returns null when the file system lacks the requested view (e.g. POSIX on Windows).
+    @NullUnmarked
+    private static <V extends FileAttributeView> @Nullable V attributeView(Path path, Class<V> type) {
+        return Files.getFileAttributeView(path, type);
     }
 
     /** Copies the file to the target (which must not exist) and makes the copy usable by its owner alone. */

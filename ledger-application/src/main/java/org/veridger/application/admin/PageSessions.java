@@ -3,7 +3,9 @@
 package org.veridger.application.admin;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.value.AuthorId;
 import org.springframework.stereotype.Component;
@@ -19,7 +21,7 @@ public class PageSessions {
     }
 
     /** The generations of the sessions among {@code authors} (an author that is no session ID, or is absent, has none). */
-    public List<LedgerSession> of(Stream<String> authors) {
-        return aliases.sessionsFor(authors.filter(AuthorId::isSessionId).distinct().toList());
+    public List<LedgerSession> of(Stream<@Nullable String> authors) {
+        return aliases.sessionsFor(authors.filter(Objects::nonNull).filter(AuthorId::isSessionId).distinct().toList());
     }
 }

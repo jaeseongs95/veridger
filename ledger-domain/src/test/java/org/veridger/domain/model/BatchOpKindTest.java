@@ -65,8 +65,8 @@ class BatchOpKindTest {
         assertThat(BatchOpKind.SAVE.allowedKeys()).doesNotContain("attachment_id");
         assertThat(BatchOpKind.LINK.allowedKeys()).doesNotContain("attachment_id");
         // review is not a batch operation; nothing and null are not either
-        Expect.invalid(() -> Tokens.parse("op", "review", BatchOpKind.values()));
-        Expect.invalid(() -> Tokens.parse("op", null, BatchOpKind.values()));
+        Expect.assertInvalid(() -> Tokens.parse("op", "review", BatchOpKind.values()));
+        Expect.assertInvalid(() -> Tokens.parse("op", null, BatchOpKind.values()));
     }
 
     @DisplayName("DOM-025: a batch holds at most two hundred operations")

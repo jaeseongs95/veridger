@@ -2,6 +2,8 @@
 
 package org.veridger.domain.rule;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * Closed set of completion verification statuses reported for a target: {@link #PASSED} when no gap exists, or the
  * corresponding {@link VerificationGap}.
@@ -13,7 +15,7 @@ public enum VerificationTargetStatus {
     STALE_AFTER_RETURN;
 
     /** Maps a nullable {@link VerificationGap} to its target status ({@code null} means {@link #PASSED}). */
-    public static VerificationTargetStatus fromGap(VerificationGap gap) {
+    public static VerificationTargetStatus fromGap(@Nullable VerificationGap gap) {
         if (gap == null) {
             return PASSED;
         }

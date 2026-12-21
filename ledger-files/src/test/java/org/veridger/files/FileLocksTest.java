@@ -56,8 +56,11 @@ class FileLocksTest {
         Path file = Files.createFile(dir.resolve("b.lck"));
         FileLocks.Held held = FileLocks.lock(file, Duration.ofSeconds(5));
         long started = System.nanoTime();
-        assertThatThrownBy(() -> FileLocks.lock(file, Duration.ofMillis(200))).isInstanceOf(FileLocks.Busy.class)
-                .hasMessageContaining("200 ms");
+        assertThatThrownBy(() -> {
+            try (FileLocks.Held unexpected = FileLocks.lock(file, Duration.ofMillis(200))) {
+                throw new AssertionError("expected lock to fail: " + unexpected.lock());
+            }
+        }).isInstanceOf(FileLocks.Busy.class).hasMessageContaining("200 ms");
         assertThat(Duration.ofNanos(System.nanoTime() - started)).isGreaterThanOrEqualTo(Duration.ofMillis(150));
         held.close();
         held.close();
@@ -71,7 +74,11 @@ class FileLocksTest {
     @DisplayName("the lock file is the caller's to make: a missing one is not created, and the turn of a failed lock is given back")
     void aMissingLockFileIsNotMade() throws Exception {
         Path file = dir.resolve("missing.lck");
-        assertThatThrownBy(() -> FileLocks.lock(file, Duration.ofSeconds(5))).isInstanceOf(NoSuchFileException.class);
+        assertThatThrownBy(() -> {
+            try (FileLocks.Held unexpected = FileLocks.lock(file, Duration.ofSeconds(5))) {
+                throw new AssertionError("expected lock to fail: " + unexpected.lock());
+            }
+        }).isInstanceOf(NoSuchFileException.class);
         assertThat(file).doesNotExist();
         Files.createFile(file);
         try (FileLocks.Held mine = FileLocks.lock(file, Duration.ofMillis(200))) {
@@ -85,7 +92,11 @@ class FileLocksTest {
         Path file = Files.createFile(dir.resolve("turn.lck"));
         try (FileLocks.Held held = FileLocks.lock(file, Duration.ofSeconds(5))) {
             assertThat(held.lock().isValid() && FileLocks.hasTurn(file)).isTrue();
-            assertThatThrownBy(() -> FileLocks.lock(file, Duration.ZERO)).isInstanceOf(FileLocks.Busy.class);
+            assertThatThrownBy(() -> {
+                try (FileLocks.Held unexpected = FileLocks.lock(file, Duration.ZERO)) {
+                    throw new AssertionError("expected lock to fail: " + unexpected.lock());
+                }
+            }).isInstanceOf(FileLocks.Busy.class);
             assertThat(FileLocks.hasTurn(file)).as("the holder still has it after the waiter gave up").isTrue();
         }
         assertThat(FileLocks.hasTurn(file)).as("the last user took the turn out of the table").isFalse();
@@ -102,7 +113,11 @@ class FileLocksTest {
         for (Duration longest : new Duration[] {Duration.ofMillis(Long.MAX_VALUE), Duration.ofSeconds(Long.MAX_VALUE)}) {
             try (FileLocks.Held held = FileLocks.lock(file, longest)) {
                 assertThat(held.lock().isValid()).isTrue();
-                assertThatThrownBy(() -> FileLocks.lock(file, Duration.ofMillis(-1))).isInstanceOf(FileLocks.Busy.class);
+                assertThatThrownBy(() -> {
+                    try (FileLocks.Held unexpected = FileLocks.lock(file, Duration.ofMillis(-1))) {
+                        throw new AssertionError("expected lock to fail: " + unexpected.lock());
+                    }
+                }).isInstanceOf(FileLocks.Busy.class);
             }
         }
         assertThat(FileLocks.hasTurn(file)).isFalse();
@@ -118,7 +133,11 @@ class FileLocksTest {
         Path file = files.wrap(real);
         try (FileChannel other = FileChannel.open(real, StandardOpenOption.WRITE); FileLock outside = other.lock()) {
             assertThat(outside.isValid()).isTrue();
-            assertThatThrownBy(() -> FileLocks.lock(file, Duration.ofSeconds(5))).isInstanceOf(OverlappingFileLockException.class);
+            assertThatThrownBy(() -> {
+                try (FileLocks.Held unexpected = FileLocks.lock(file, Duration.ofSeconds(5))) {
+                    throw new AssertionError("expected lock to fail: " + unexpected.lock());
+                }
+            }).isInstanceOf(OverlappingFileLockException.class);
         }
         assertThat(files.asynchronousChannels()).hasSize(1).noneMatch(AsynchronousFileChannel::isOpen);
         assertThat(FileLocks.hasTurn(file)).isFalse();

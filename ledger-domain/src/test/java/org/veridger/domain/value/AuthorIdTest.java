@@ -30,9 +30,9 @@ class AuthorIdTest {
     void dom002_invalidAuthorIdsAreRejectedAndAbsentIsADifferentFailure() {
         for (String bad : List.of("claude", "user:someone", "Claude:x", ":x", "a:", "a".repeat(33) + ":x",
                 "claude:" + "s".repeat(129), "claude:a b", "claude:a:b", "claude:한글", "user:owner ", "")) {
-            Expect.failsWith(TrustCode.AUTHOR_ID_FORMAT, () -> AuthorId.of(bad));
+            Expect.assertFailsWith(TrustCode.AUTHOR_ID_FORMAT, () -> AuthorId.of(bad));
         }
-        Expect.failsWith(TrustCode.HOST_ATTESTATION_REQUIRED, () -> AuthorId.of(null));
+        Expect.assertFailsWith(TrustCode.HOST_ATTESTATION_REQUIRED, () -> AuthorId.of(null));
     }
 
     @Test

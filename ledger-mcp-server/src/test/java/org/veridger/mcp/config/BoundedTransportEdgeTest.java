@@ -28,6 +28,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.ServletOutputStream;
 import jakarta.servlet.WriteListener;
 import java.io.IOException;
+import java.io.Serial;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
@@ -37,12 +38,14 @@ import java.time.ZoneOffset;
 import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Queue;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -265,7 +268,7 @@ class BoundedTransportEdgeTest {
         ServerResponse pendingResponse = dispatch(transport, pendingPing);
         assertThat(pendingResponse.statusCode()).isEqualTo(HttpStatus.OK);
         MockHttpServletResponse sseOut = new MockHttpServletResponse();
-        AtomicReference<Throwable> sseFailure = new AtomicReference<>();
+        AtomicReference<@Nullable Throwable> sseFailure = new AtomicReference<>();
         Thread sseWorker = new Thread(() -> {
             try {
                 pendingResponse.writeTo(pendingPing, sseOut, sseContext);
@@ -374,7 +377,7 @@ class BoundedTransportEdgeTest {
         transport = fixture.create("/mcp", false, null, Duration.ofSeconds(30), 2L, clock);
 
         AtomicInteger replayCalls = new AtomicInteger();
-        AtomicReference<McpStreamableServerTransport> capturedTransport = new AtomicReference<>();
+        AtomicReference<@Nullable McpStreamableServerTransport> capturedTransport = new AtomicReference<>();
         McpSchema.JSONRPCNotification replayedMessage = new McpSchema.JSONRPCNotification(
                 McpSchema.JSONRPC_VERSION, "notifications/replayed", Map.of("seq", 1));
 
@@ -417,7 +420,7 @@ class BoundedTransportEdgeTest {
         MockHttpServletRequest errorReq = getSseRequest("s-sse", null);
         dispatch(transport, errorReq).writeTo(errorReq, new MockHttpServletResponse(), sseContext);
         assertThat(session.hasListeningStream()).isTrue();
-        McpStreamableServerTransport closedTransport = capturedTransport.get();
+        McpStreamableServerTransport closedTransport = Objects.requireNonNull(capturedTransport.get());
         invokeAsyncError(errorReq, new IOException("peer reset"));
         assertThat(session.hasListeningStream()).isFalse();
         assertThatThrownBy(() -> closedTransport.sendMessage(replayedMessage).block())
@@ -461,10 +464,10 @@ class BoundedTransportEdgeTest {
         assertThat(errResp2.getContentAsString()).contains("event:message", "\"id\":22", "Internal error");
 
         // 4. Exercise messageId, unmarshalFrom, closeGracefully, closed-stream sendError catch, and double close.
-        AtomicReference<Map<String, String>> unmarshalled = new AtomicReference<>();
+        AtomicReference<@Nullable Map<String, String>> unmarshalled = new AtomicReference<>();
         doAnswer(inv -> {
             McpStreamableServerTransport sseTransport = inv.getArgument(0);
-            unmarshalled.set(sseTransport.unmarshalFrom(Map.of("key", "val"), new TypeRef<Map<String, String>>() {
+            unmarshalled.set(sseTransport.unmarshalFrom(Map.of("key", "val"), new TypeRef<>() {
             }));
             McpSchema.JSONRPCNotification withId = new McpSchema.JSONRPCNotification(
                     McpSchema.JSONRPC_VERSION, "notifications/progress", Map.of("step", 1));
@@ -524,7 +527,7 @@ class BoundedTransportEdgeTest {
         CountDownLatch released = new CountDownLatch(1);
         McpStreamableServerSession listening = stubMockSession("s-listening");
         when(listening.hasListeningStream()).thenReturn(true);
-        when(listening.sendRequest(eq("ping"), isNull(), ArgumentMatchers.<TypeRef<Object>>any()))
+        when(listening.sendRequest(eq("ping"), isNull(), ArgumentMatchers.any()))
                 .thenReturn(Mono.error(new IllegalStateException("dead SSE pipe")));
         doAnswer(inv -> {
             released.countDown();
@@ -541,7 +544,7 @@ class BoundedTransportEdgeTest {
         assertThat(released.await(3, TimeUnit.SECONDS))
                 .as("keep-alive scheduler must invoke releaseListeningStream on failed ping")
                 .isTrue();
-        verify(postOnly, never()).sendRequest(anyString(), any(), ArgumentMatchers.<TypeRef<Object>>any());
+        verify(postOnly, never()).sendRequest(anyString(), any(), ArgumentMatchers.any());
     }
 
     private static ServerResponse dispatch(BoundedStreamableServerTransportProvider provider,
@@ -584,7 +587,7 @@ class BoundedTransportEdgeTest {
         return postRequest(body, null);
     }
 
-    private static MockHttpServletRequest postRequest(String body, String sessionId) {
+    private static MockHttpServletRequest postRequest(String body, @Nullable String sessionId) {
         MockHttpServletRequest req = new MockHttpServletRequest(HttpMethod.POST.name(), "/mcp");
         req.addHeader("Accept", MediaType.APPLICATION_JSON_VALUE + ", " + MediaType.TEXT_EVENT_STREAM_VALUE);
         req.setContentType(MediaType.APPLICATION_JSON_VALUE);
@@ -595,7 +598,7 @@ class BoundedTransportEdgeTest {
         return req;
     }
 
-    private static MockHttpServletRequest getSseRequest(String sessionId, String lastEventId) {
+    private static MockHttpServletRequest getSseRequest(String sessionId, @Nullable String lastEventId) {
         MockHttpServletRequest req = new MockHttpServletRequest(HttpMethod.GET.name(), "/mcp");
         req.addHeader("Accept", MediaType.TEXT_EVENT_STREAM_VALUE);
         req.addHeader(HttpHeaders.MCP_SESSION_ID, sessionId);
@@ -759,12 +762,12 @@ class BoundedTransportEdgeTest {
         // The scheduler keeps ticking: a listening session that answers its pings is pinged again and again
         McpStreamableServerSession listening = stubMockSession("s-pinged");
         when(listening.hasListeningStream()).thenReturn(true);
-        when(listening.sendRequest(eq("ping"), isNull(), ArgumentMatchers.<TypeRef<Object>>any()))
+        when(listening.sendRequest(eq("ping"), isNull(), ArgumentMatchers.any()))
                 .thenReturn(Mono.empty());
         installSequenceFactory(transport, listening);
         assertThat(dispatch(transport, initRequest(1)).statusCode()).isEqualTo(HttpStatus.OK);
         verify(listening, timeout(10_000).atLeast(3))
-                .sendRequest(eq("ping"), isNull(), ArgumentMatchers.<TypeRef<Object>>any());
+                .sendRequest(eq("ping"), isNull(), ArgumentMatchers.any());
         verify(listening, never()).releaseListeningStream();
 
         // Disallowed DELETE returns 405 Method Not Allowed
@@ -803,6 +806,7 @@ class BoundedTransportEdgeTest {
 
     private static final class NullJsonRpcMcpError extends McpError {
 
+        @Serial
         private static final long serialVersionUID = 1L;
 
         NullJsonRpcMcpError() {
@@ -810,7 +814,7 @@ class BoundedTransportEdgeTest {
         }
 
         @Override
-        public McpSchema.JSONRPCResponse.JSONRPCError getJsonRpcError() {
+        public McpSchema.JSONRPCResponse.@Nullable JSONRPCError getJsonRpcError() {
             return null;
         }
     }

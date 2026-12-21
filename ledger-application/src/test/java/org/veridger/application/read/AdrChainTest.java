@@ -13,6 +13,7 @@ import static org.mockito.Mockito.when;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.read.AdrReadService.AdrDetail;
@@ -39,7 +40,7 @@ class AdrChainTest {
         return AdrId.of(String.format("P-ADR-%04d", number));
     }
 
-    private static Adr adr(int number, AdrStatus status, Integer successor) {
+    private static Adr adr(int number, AdrStatus status, @Nullable Integer successor) {
         return new Adr(id(number), PROJECT, "R" + number, status, null, null, null, null,
                 status == AdrStatus.PROPOSED ? null : T0, successor == null ? null : id(successor), null, null, 1, T0, T0,
                 "claude:a");

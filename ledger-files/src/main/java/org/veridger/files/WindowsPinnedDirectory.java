@@ -158,7 +158,7 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
         ensureOpen();
         verifyUnchanged();
         String target = childPath(name);
-        Pointer fileHandle = openChildOrThrowMissing(target, name, GENERIC_READ, FILE_SHARE_READ);
+        Pointer fileHandle = openChildOrThrowMissing(target, name);
         try {
             ByHandleFileInformation info = readInfo(kernel, fileHandle, target);
             if (isReparsePoint(info.dwFileAttributes)) {
@@ -342,7 +342,7 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
             throw new FileSystemException(path.toString(), null, "pinned directory is no longer a plain directory");
         }
         String heldFinalPath = readFinalPath(kernel, handle, finalPath);
-        if (!sameIdentity(held) || !Objects.equals(finalPath, heldFinalPath)) {
+        if (identityChanged(held) || !Objects.equals(finalPath, heldFinalPath)) {
             throw new FileSystemException(path.toString(), null, "pinned directory changed on disk");
         }
         Pointer probe = openHandle(kernel, path.toString(),
@@ -357,7 +357,7 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
                 throw new FileSystemException(path.toString(), null, "pinned directory replaced by link or file");
             }
             String probeFinalPath = readFinalPath(kernel, probe, path.toString());
-            if (!sameIdentity(probeInfo) || !Objects.equals(finalPath, probeFinalPath)) {
+            if (identityChanged(probeInfo) || !Objects.equals(finalPath, probeFinalPath)) {
                 throw new FileSystemException(path.toString(), null, "pinned directory changed on disk");
             }
         } finally {
@@ -372,10 +372,10 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
         }
     }
 
-    private boolean sameIdentity(ByHandleFileInformation info) {
-        return info.dwVolumeSerialNumber == volumeSerial
-                && info.nFileIndexHigh == fileIndexHigh
-                && info.nFileIndexLow == fileIndexLow;
+    private boolean identityChanged(ByHandleFileInformation info) {
+        return info.dwVolumeSerialNumber != volumeSerial
+                || info.nFileIndexHigh != fileIndexHigh
+                || info.nFileIndexLow != fileIndexLow;
     }
 
     private String childPath(String name) {
@@ -414,9 +414,9 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
         }
     }
 
-    private Pointer openChildOrThrowMissing(String target, String logicalName, int access, int share)
+    private Pointer openChildOrThrowMissing(String target, String logicalName)
             throws IOException {
-        Pointer childHandle = openChildOrNull(target, access, share);
+        Pointer childHandle = openChildOrNull(target, GENERIC_READ, FILE_SHARE_READ);
         if (childHandle == null) {
             throw new NoSuchFileException(logicalName);
         }

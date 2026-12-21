@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -62,20 +63,17 @@ class SessionListOrderTest {
         return "ord" + SEQUENCE.incrementAndGet();
     }
 
-    private void session(String author, String alias) {
-        ctx.tx(() -> {
-            sessions.insert(AuthorId.of(author), 1, alias, true, null);
-            return null;
-        });
+    private void session(String author, @Nullable String alias) {
+        ctx.txVoid(() -> sessions.insert(AuthorId.of(author), 1, alias, true, null));
     }
 
-    private SessionGrant grant(Project project, String author, Scope scope, Instant expiresAt) {
+    private SessionGrant grant(Project project, String author, Scope scope, @Nullable Instant expiresAt) {
         return ctx.tx(() -> store.insert(SessionGrant.issue(ids.next(Counter.SESSION_GRANT), AuthorId.of(author),
                 project.id(), scope, AuthorId.OWNER, GRANTED, expiresAt, null)));
     }
 
-    private void used(Project project, String author, Scope scope, Instant at) {
-        assertThat(ctx.tx(() -> state.markUsed(AuthorId.of(author), project.id(), scope, at))).isTrue();
+    private void used(Project project, String author, Instant at) {
+        assertThat(ctx.tx(() -> state.markUsed(AuthorId.of(author), project.id(), Scope.ISSUE, at))).isTrue();
     }
 
     /** Every session the filter lets through in {@code sort}, read {@code limit} at a time after the last one of each page. */
@@ -109,9 +107,9 @@ class SessionListOrderTest {
         }
         Instant early = NOW.minusSeconds(3600);
         Instant late = NOW.minusSeconds(60);
-        used(p, c, Scope.ISSUE, late);
-        used(p, a, Scope.ISSUE, early);
-        used(p, d, Scope.ISSUE, early);
+        used(p, c, late);
+        used(p, a, early);
+        used(p, d, early);
         SessionFilter byHost = new SessionFilter(null, host, null, null);
         List<String> expected = List.of(c, a, d, b, e);
 

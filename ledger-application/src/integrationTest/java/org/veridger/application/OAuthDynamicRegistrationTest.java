@@ -8,6 +8,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import org.junit.jupiter.api.DisplayName;
@@ -102,7 +103,7 @@ class OAuthDynamicRegistrationTest {
         admin.revokeClient(first, OWNER);
         String again = registered(admin.registerDynamicClient(request(name), limit));
 
-        List<String> audit = jdbc.sql("SELECT actor || '|' || operation || '|' || subject || '|' || detail "
+        List<@Nullable String> audit = jdbc.sql("SELECT actor || '|' || operation || '|' || subject || '|' || detail "
                 + "FROM owner_audit WHERE detail LIKE :detail")
                 .param("detail", "client_id=" + again + " %")
                 .query(String.class).list();

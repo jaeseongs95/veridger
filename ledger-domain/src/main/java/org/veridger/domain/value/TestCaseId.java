@@ -4,6 +4,7 @@ package org.veridger.domain.value;
 
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
@@ -22,10 +23,11 @@ public record TestCaseId(String value) {
     public static final Pattern PRE_V17_FORMAT = Pattern.compile(
             "([A-Z][A-Z0-9_]{0,31})-TC-([0-9]{6," + IssueId.MAX_DIGITS + "})");
 
-    public TestCaseId {
+    public TestCaseId(@Nullable String value) {
         if (value == null || !FORMAT.matcher(value).matches()) {
             throw malformed();
         }
+        this.value = value;
     }
 
     public static ValidationException malformed() {
@@ -33,7 +35,7 @@ public record TestCaseId(String value) {
                 "<PROJECT_CODE>-TC-<KIND_CODE>-<number>");
     }
 
-    public static TestCaseId of(String value) {
+    public static TestCaseId of(@Nullable String value) {
         return new TestCaseId(value);
     }
 
@@ -48,12 +50,12 @@ public record TestCaseId(String value) {
     }
 
     /** Whether {@code value} matches the canonical v17.0.0 test case id format. */
-    public static boolean isValid(String value) {
+    public static boolean isValid(@Nullable String value) {
         return value != null && FORMAT.matcher(value).matches();
     }
 
     /** Whether {@code value} matches the pre-v17.0.0 6-digit test case id format. */
-    public static boolean isPreV17Format(String value) {
+    public static boolean isPreV17Format(@Nullable String value) {
         return value != null && PRE_V17_FORMAT.matcher(value).matches();
     }
 

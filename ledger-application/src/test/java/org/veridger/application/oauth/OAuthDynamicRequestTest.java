@@ -22,6 +22,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.OwnerAuditWriter;
@@ -51,8 +52,9 @@ class OAuthDynamicRequestTest {
 
     private final OAuthAdminService service = new OAuthAdminService(clients, mock(OAuthTokenRepository.class), mock(LedgerJson.class), audit, Clock.systemUTC(), settingsOn(), mock(OwnerAuditQueryRepository.class));
 
-    private static DcrRequest request(String name, List<String> redirects, List<String> grants,
-            List<String> responses, String authMethod) {
+    private static DcrRequest request(@Nullable String name, @Nullable List<@Nullable String> redirects,
+            @Nullable List<@Nullable String> grants, @Nullable List<@Nullable String> responses,
+            @Nullable String authMethod) {
         return new DcrRequest(name, redirects, grants, responses, authMethod);
     }
 
@@ -60,7 +62,7 @@ class OAuthDynamicRequestTest {
         return request("Client", List.of(REDIRECT), null, null, null);
     }
 
-    private DcrOutcome.Rejected rejected(DcrRequest request) {
+    private DcrOutcome.Rejected rejected(@Nullable DcrRequest request) {
         DcrOutcome outcome = service.registerDynamicClient(request, LIMIT);
         assertThat(outcome).isInstanceOf(DcrOutcome.Rejected.class);
         return (DcrOutcome.Rejected) outcome;
@@ -70,7 +72,7 @@ class OAuthDynamicRequestTest {
     @DisplayName("OAS-20: a request with no, too many or an unusable redirect URI, an unsupported grant or response type, an unknown client authentication method or a client name over 200 characters is refused with its RFC 7591 error before any client is counted or audit number taken")
     void invalidRequestsAreRefusedBeforeAnyWork() {
         List<String> eleven = Collections.nCopies(11, REDIRECT);
-        List<String> withNull = new ArrayList<>(Arrays.asList(REDIRECT, null));
+        List<@Nullable String> withNull = new ArrayList<>(Arrays.asList(REDIRECT, null));
         for (DcrRequest redirectError : List.of(
                 request("Client", null, null, null, null),
                 request("Client", List.of(), null, null, null),
@@ -84,7 +86,7 @@ class OAuthDynamicRequestTest {
         }
         assertThat(rejected(null).error()).isEqualTo(OAuthProtocolError.INVALID_REDIRECT_URI);
 
-        List<String> grantWithNull = new ArrayList<>(Arrays.asList("authorization_code", null));
+        List<@Nullable String> grantWithNull = new ArrayList<>(Arrays.asList("authorization_code", null));
         for (DcrRequest metadataError : List.of(
                 request("Client", List.of(REDIRECT), List.of("refresh_token"), null, null),
                 request("Client", List.of(REDIRECT), List.of("authorization_code", "password"), null, null),

@@ -136,7 +136,7 @@ class AttachmentStoreEdgeUnitTest {
 
         // Tail mismatch cases: wrong length header, corrupted body (tag failure), tail > MAX_SEGMENT
         try (FileChannel ch = FileChannel.open(file, StandardOpenOption.WRITE)) {
-            ch.write(ByteBuffer.allocate(8).putInt(999).putInt(0).flip(), size1);
+            assertThat(ch.write(ByteBuffer.allocate(8).putInt(999).putInt(0).flip(), size1)).isEqualTo(8);
         }
         assertThatThrownBy(() -> store.append(key, fixture.keyId(), size1, 1L, chunk, chunkSha))
                 .isInstanceOfSatisfying(ConflictException.class,
@@ -146,7 +146,7 @@ class AttachmentStoreEdgeUnitTest {
             ch.truncate(size1);
             byte[] badTail = new byte[4 + SegmentCipher.IV_BYTES + SegmentCipher.TAG_BYTES + 4];
             ByteBuffer.wrap(badTail).putInt(badTail.length - 4);
-            ch.write(ByteBuffer.wrap(badTail), size1);
+            assertThat(ch.write(ByteBuffer.wrap(badTail), size1)).isEqualTo(badTail.length);
         }
         assertThatThrownBy(() -> store.append(key, fixture.keyId(), size1, 1L, chunk, chunkSha))
                 .isInstanceOfSatisfying(ConflictException.class,
@@ -154,7 +154,8 @@ class AttachmentStoreEdgeUnitTest {
 
         try (FileChannel ch = FileChannel.open(file, StandardOpenOption.WRITE)) {
             ch.truncate(size1);
-            ch.write(ByteBuffer.allocate(AttachmentProperties.CHUNK_BYTES + SegmentCipher.OVERHEAD + 5), size1);
+            int extra = AttachmentProperties.CHUNK_BYTES + SegmentCipher.OVERHEAD + 5;
+            assertThat(ch.write(ByteBuffer.allocate(extra), size1)).isEqualTo(extra);
         }
         assertThatThrownBy(() -> store.append(key, fixture.keyId(), size1, 1L, chunk, chunkSha))
                 .isInstanceOfSatisfying(ConflictException.class,
@@ -212,7 +213,7 @@ class AttachmentStoreEdgeUnitTest {
         try (FileChannel ch = FileChannel.open(file, StandardOpenOption.WRITE)) {
             byte[] wrongLenEnd = new byte[SegmentCipher.OVERHEAD];
             ByteBuffer.wrap(wrongLenEnd).putInt(1);
-            ch.write(ByteBuffer.wrap(wrongLenEnd), size1);
+            assertThat(ch.write(ByteBuffer.wrap(wrongLenEnd), size1)).isEqualTo(wrongLenEnd.length);
         }
         assertThatThrownBy(() -> store.finish(key, fixture.keyId(), size1, 1L, chunk.length, chunkSha))
                 .isInstanceOfSatisfying(ConflictException.class,
@@ -221,7 +222,7 @@ class AttachmentStoreEdgeUnitTest {
         try (FileChannel ch = FileChannel.open(file, StandardOpenOption.WRITE)) {
             byte[] wrongTagEnd = new byte[SegmentCipher.OVERHEAD];
             ByteBuffer.wrap(wrongTagEnd).putInt(SegmentCipher.IV_BYTES + SegmentCipher.TAG_BYTES);
-            ch.write(ByteBuffer.wrap(wrongTagEnd), size1);
+            assertThat(ch.write(ByteBuffer.wrap(wrongTagEnd), size1)).isEqualTo(wrongTagEnd.length);
         }
         assertThatThrownBy(() -> store.finish(key, fixture.keyId(), size1, 1L, chunk.length, chunkSha))
                 .isInstanceOfSatisfying(ConflictException.class,

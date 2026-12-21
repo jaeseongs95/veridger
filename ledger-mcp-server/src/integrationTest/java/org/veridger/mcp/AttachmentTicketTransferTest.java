@@ -16,6 +16,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -102,7 +103,7 @@ class AttachmentTicketTransferTest {
                 .downloadTicket();
     }
 
-    private static HttpResponse<String> post(URI endpoint, String ticket, String uploadId, long sequence,
+    private static HttpResponse<String> post(URI endpoint, @Nullable String ticket, String uploadId, long sequence,
             String sha256, byte[] chunk) throws IOException, InterruptedException {
         String boundary = UUID.randomUUID().toString();
         String form = field(boundary, "uploadId", uploadId) + field(boundary, "sequence", Long.toString(sequence))
@@ -124,7 +125,8 @@ class AttachmentTicketTransferTest {
         return "--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + name + "\"\r\n\r\n" + value + "\r\n";
     }
 
-    private static HttpResponse<byte[]> get(URI endpoint, String header, String ticket, String origin)
+    private static HttpResponse<byte[]> get(URI endpoint, String header, @Nullable String ticket,
+            @Nullable String origin)
             throws IOException, InterruptedException {
         var request = HttpRequest.newBuilder(endpoint).header("X-Veridger-Client-Version", ProductVersion.current().text()).timeout(Duration.ofSeconds(10)).GET();
         if (ticket != null) {
@@ -136,7 +138,7 @@ class AttachmentTicketTransferTest {
         return http.send(request.build(), HttpResponse.BodyHandlers.ofByteArray());
     }
 
-    private static HttpResponse<byte[]> download(Environment environment, String ticket)
+    private static HttpResponse<byte[]> download(Environment environment, @Nullable String ticket)
             throws IOException, InterruptedException {
         return get(uri(environment, "/attachments/download"), DOWNLOAD_HEADER, ticket, null);
     }

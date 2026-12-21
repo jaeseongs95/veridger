@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ProjectService.ActiveCommand;
 import org.veridger.application.admin.ProjectService.DefaultCommand;
 import org.veridger.application.admin.ProjectService.EditCommand;
@@ -55,7 +56,7 @@ public class ProjectScreens {
         }
 
         /** The values the form shows first: the typed ones after a refusal, else the default of the definition. */
-        public List<String> initial(Map<String, List<String>> typed) {
+        public List<String> initial(@Nullable Map<String, List<String>> typed) {
             if (typed != null && typed.containsKey(def.name())) {
                 return typed.get(def.name());
             }
@@ -180,10 +181,10 @@ public class ProjectScreens {
                 .map(ProjectView::title).findFirst().orElse("");
     }
 
-    private Map<String, Object> model(String formKey, Object form) {
+    private Map<String, @Nullable Object> model(@Nullable String formKey, @Nullable Object form) {
         var all = choices.projects();
         long activeCount = all.stream().filter(ProjectView::active).count();
-        Map<String, Object> model = new LinkedHashMap<>();
+        Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("projects", all);
         model.put("activeProjectCount", activeCount);
         model.put("inactiveProjectCount", all.size() - activeCount);

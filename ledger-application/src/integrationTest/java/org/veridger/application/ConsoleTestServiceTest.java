@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -167,8 +168,8 @@ class ConsoleTestServiceTest {
         assertThat(bulk.skippedCount()).isEqualTo(2);
         assertThat(caseRepo.findMilestoneLink(s.projectId(), catalogOnly.id(), milestoneId).orElseThrow().linkedSeq())
                 .isEqualTo(ms1Seq);
-        assertThat(history.findByEntityAndEntityIdOrderById(HistoryEntity.TEST_CASE, catalogOnly.id()).getLast()
-                .operationKey().value()).isEqualTo(bulkKey);
+        assertThat(Objects.requireNonNull(history.findByEntityAndEntityIdOrderById(HistoryEntity.TEST_CASE,
+                catalogOnly.id()).getLast().operationKey()).value()).isEqualTo(bulkKey);
 
         // Carry over active enabled cases from milestoneId to secondMilestoneId
         TestCaseSaveResult secondSeed = console.createCase(TestOwners.OWNER,
@@ -192,8 +193,8 @@ class ConsoleTestServiceTest {
             assertThat(caseRepo.findMilestoneLink(s.projectId(), carriedId, secondMilestoneId).orElseThrow().linkedSeq())
                     .isEqualTo(ms2Seq);
         }
-        assertThat(history.findByEntityAndEntityIdOrderById(HistoryEntity.TEST_CASE, catalogOnly.id()).getLast()
-                .operationKey().value()).isEqualTo(carryKey);
+        assertThat(Objects.requireNonNull(history.findByEntityAndEntityIdOrderById(HistoryEntity.TEST_CASE,
+                catalogOnly.id()).getLast().operationKey()).value()).isEqualTo(carryKey);
 
         // Closed milestone refuses new linked case creation
         s.bean(MilestoneService.class).changeStatus(s.projectId(), milestoneId, MilestoneStatus.CLOSED, true,

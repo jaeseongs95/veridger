@@ -3,6 +3,7 @@
 package org.veridger.domain.model;
 
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.springframework.data.annotation.CreatedBy;
 import org.springframework.data.relational.core.mapping.InsertOnlyProperty;
 import org.springframework.data.relational.core.mapping.Table;
@@ -14,8 +15,8 @@ import org.veridger.domain.workrule.WorkRuleId;
 
 /** Violation link between an issue and a work rule ({@code issue_rule_link}). */
 @Table("issue_rule_link")
-public record IssueRuleLink(IssueId issueId, WorkRuleId ruleId, @CreatedBy @InsertOnlyProperty ActorId createdBy)
-        implements Link {
+public record IssueRuleLink(IssueId issueId, WorkRuleId ruleId,
+        @CreatedBy @InsertOnlyProperty @Nullable ActorId createdBy) implements Link {
 
     public IssueRuleLink {
         Objects.requireNonNull(issueId);

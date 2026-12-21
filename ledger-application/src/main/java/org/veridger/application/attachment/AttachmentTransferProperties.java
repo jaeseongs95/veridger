@@ -5,6 +5,7 @@ package org.veridger.application.attachment;
 import java.net.URI;
 import java.util.Locale;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
@@ -23,7 +24,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  *                  {@code ARTIFACT_MCP_CHUNK_DISABLED} and stores nothing. Only the owner sets it, in the settings of the server
  */
 @ConfigurationProperties(prefix = "ledger.attachments.transfer")
-public record AttachmentTransferProperties(String url, @DefaultValue("false") boolean mcpChunks) {
+public record AttachmentTransferProperties(@Nullable String url, @DefaultValue("false") boolean mcpChunks) {
 
     private static final Set<String> LOCAL_HOSTS = Set.of("localhost", "127.0.0.1", "[::1]");
 
@@ -32,7 +33,7 @@ public record AttachmentTransferProperties(String url, @DefaultValue("false") bo
     }
 
     /** {@code scheme://authority} of the setting, or null when there is none. */
-    private static String normalized(String text) {
+    private static @Nullable String normalized(@Nullable String text) {
         if (text == null || text.isBlank()) {
             return null;
         }
@@ -58,7 +59,7 @@ public record AttachmentTransferProperties(String url, @DefaultValue("false") bo
         return invalid(null);
     }
 
-    private static IllegalArgumentException invalid(Throwable cause) {
+    private static IllegalArgumentException invalid(@Nullable Throwable cause) {
         return new IllegalArgumentException(
                 "ledger.attachments.transfer.url is not an https address of the server (or an http address of "
                         + "this machine) without user information, path, query or fragment",

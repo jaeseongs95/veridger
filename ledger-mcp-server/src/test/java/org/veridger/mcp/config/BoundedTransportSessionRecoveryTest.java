@@ -31,6 +31,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -40,6 +41,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -261,32 +263,34 @@ class BoundedTransportSessionRecoveryTest {
         });
 
         List<Thread> followerThreads = new CopyOnWriteArrayList<>();
-        ExecutorService pool = Executors.newFixedThreadPool(4);
-        try {
-            Future<Integer> first = pool.submit(
-                    () -> sendPost(afterRestart, issuedSessionId, NOTIFICATION, caller).statusCode().value());
-            assertThat(enteredStartSession.await(5, TimeUnit.SECONDS)).isTrue();
+        try (ExecutorService pool = Executors.newFixedThreadPool(4)) {
+            try {
+                Future<Integer> first = pool.submit(
+                        () -> sendPost(afterRestart, issuedSessionId, NOTIFICATION, caller).statusCode().value());
+                assertThat(enteredStartSession.await(5, TimeUnit.SECONDS)).isTrue();
 
-            Future<Integer> postFollower = pool.submit(() -> {
-                followerThreads.add(Thread.currentThread());
-                return sendPost(afterRestart, issuedSessionId, NOTIFICATION, caller).statusCode().value();
-            });
-            Future<Integer> getFollower = pool.submit(() -> {
-                followerThreads.add(Thread.currentThread());
-                return sendGet(afterRestart, issuedSessionId, caller).statusCode().value();
-            });
+                Future<Integer> postFollower = pool.submit(() -> {
+                    followerThreads.add(Thread.currentThread());
+                    return sendPost(afterRestart, issuedSessionId, NOTIFICATION, caller).statusCode().value();
+                });
+                Future<Integer> getFollower = pool.submit(() -> {
+                    followerThreads.add(Thread.currentThread());
+                    return sendGet(afterRestart, issuedSessionId, caller).statusCode().value();
+                });
 
-            assertThat(allCheckedFamily.await(5, TimeUnit.SECONDS)).isTrue();
-            awaitThreadsParked(followerThreads);
-            releaseStartSession.countDown();
+                assertThat(allCheckedFamily.await(5, TimeUnit.SECONDS)).isTrue();
+                awaitThreadsParked(followerThreads);
+                releaseStartSession.countDown();
 
-            assertThat(first.get(5, TimeUnit.SECONDS)).isEqualTo(202);
-            assertThat(postFollower.get(5, TimeUnit.SECONDS)).isEqualTo(202);
-            assertThat(getFollower.get(5, TimeUnit.SECONDS)).isEqualTo(200);
-            assertThat(startCalls.get()).isEqualTo(1);
-            assertThat(afterRestart.activeSessionCount()).isEqualTo(1);
-        } finally {
-            pool.shutdownNow();
+                assertThat(first.get(5, TimeUnit.SECONDS)).isEqualTo(202);
+                assertThat(postFollower.get(5, TimeUnit.SECONDS)).isEqualTo(202);
+                assertThat(getFollower.get(5, TimeUnit.SECONDS)).isEqualTo(200);
+                assertThat(startCalls.get()).isEqualTo(1);
+                assertThat(afterRestart.activeSessionCount()).isEqualTo(1);
+            } finally {
+                releaseStartSession.countDown();
+                pool.shutdownNow();
+            }
         }
     }
 
@@ -322,25 +326,27 @@ class BoundedTransportSessionRecoveryTest {
         });
 
         List<Thread> followerThreads = new CopyOnWriteArrayList<>();
-        ExecutorService pool = Executors.newFixedThreadPool(2);
-        try {
-            Future<Integer> leader = pool.submit(
-                    () -> sendPost(afterRestart, issuedSessionId, NOTIFICATION, caller).statusCode().value());
-            assertThat(enteredStartSession.await(5, TimeUnit.SECONDS)).isTrue();
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            try {
+                Future<Integer> leader = pool.submit(
+                        () -> sendPost(afterRestart, issuedSessionId, NOTIFICATION, caller).statusCode().value());
+                assertThat(enteredStartSession.await(5, TimeUnit.SECONDS)).isTrue();
 
-            Future<Integer> follower = pool.submit(() -> {
-                followerThreads.add(Thread.currentThread());
-                return sendPost(afterRestart, issuedSessionId, NOTIFICATION, caller).statusCode().value();
-            });
-            assertThat(bothCheckedFamily.await(5, TimeUnit.SECONDS)).isTrue();
-            awaitThreadsParked(followerThreads);
-            releaseFailure.countDown();
+                Future<Integer> follower = pool.submit(() -> {
+                    followerThreads.add(Thread.currentThread());
+                    return sendPost(afterRestart, issuedSessionId, NOTIFICATION, caller).statusCode().value();
+                });
+                assertThat(bothCheckedFamily.await(5, TimeUnit.SECONDS)).isTrue();
+                awaitThreadsParked(followerThreads);
+                releaseFailure.countDown();
 
-            assertThat(leader.get(5, TimeUnit.SECONDS)).isEqualTo(404);
-            assertThat(follower.get(5, TimeUnit.SECONDS)).isEqualTo(404);
-            assertThat(afterRestart.activeSessionCount()).isZero();
-        } finally {
-            pool.shutdownNow();
+                assertThat(leader.get(5, TimeUnit.SECONDS)).isEqualTo(404);
+                assertThat(follower.get(5, TimeUnit.SECONDS)).isEqualTo(404);
+                assertThat(afterRestart.activeSessionCount()).isZero();
+            } finally {
+                releaseFailure.countDown();
+                pool.shutdownNow();
+            }
         }
 
         // Because pendingAdmissions and pendingByPrincipal were released, a retry succeeds under maxSessions=1
@@ -692,7 +698,7 @@ class BoundedTransportSessionRecoveryTest {
         transports.add(transport);
 
         String rawInternalId = "secret-session-token-1234567890abcdef";
-        AtomicReference<McpStreamableServerTransport> capturedSseTransport = new AtomicReference<>();
+        AtomicReference<@Nullable McpStreamableServerTransport> capturedSseTransport = new AtomicReference<>();
         McpStreamableServerSession session = mockSession(rawInternalId);
         when(session.listeningStream(any())).thenAnswer(inv -> {
             capturedSseTransport.set(inv.getArgument(0));
@@ -718,12 +724,7 @@ class BoundedTransportSessionRecoveryTest {
             MockHttpServletRequest mockReq = new MockHttpServletRequest(HttpMethod.GET.name(), "/mcp");
             mockReq.setAsyncSupported(true);
             getResponse.writeTo(mockReq, new MockHttpServletResponse(),
-                    new ServerResponse.Context() {
-                        @Override
-                        public List<org.springframework.http.converter.HttpMessageConverter<?>> messageConverters() {
-                            return List.of(new StringHttpMessageConverter());
-                        }
-                    });
+                    () -> List.of(new StringHttpMessageConverter()));
 
             McpStreamableServerTransport sseTransport = capturedSseTransport.get();
             assertThat(sseTransport).isNotNull();
@@ -775,18 +776,20 @@ class BoundedTransportSessionRecoveryTest {
         concurrentInit.setSessionFactory(barrierFactory);
         fixture.liveFamilies(concurrentInit, ignored -> true);
 
-        ExecutorService pool = Executors.newFixedThreadPool(2);
         String issuedA1;
         String issuedA2;
-        try {
-            Future<String> f1 = pool.submit(() -> initializeSession(concurrentInit, callerA));
-            Future<String> f2 = pool.submit(() -> initializeSession(concurrentInit, callerA));
-            assertThat(bothEntered.await(5, TimeUnit.SECONDS)).isTrue();
-            releaseInits.countDown();
-            issuedA1 = f1.get(5, TimeUnit.SECONDS);
-            issuedA2 = f2.get(5, TimeUnit.SECONDS);
-        } finally {
-            pool.shutdownNow();
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            try {
+                Future<String> f1 = pool.submit(() -> initializeSession(concurrentInit, callerA));
+                Future<String> f2 = pool.submit(() -> initializeSession(concurrentInit, callerA));
+                assertThat(bothEntered.await(5, TimeUnit.SECONDS)).isTrue();
+                releaseInits.countDown();
+                issuedA1 = f1.get(5, TimeUnit.SECONDS);
+                issuedA2 = f2.get(5, TimeUnit.SECONDS);
+            } finally {
+                releaseInits.countDown();
+                pool.shutdownNow();
+            }
         }
         assertThat(issuedA1).isNotEqualTo(issuedA2);
         assertThat(concurrentInit.activeSessionCount()).isEqualTo(2);
@@ -840,19 +843,21 @@ class BoundedTransportSessionRecoveryTest {
             }
             return true;
         });
-        ExecutorService racePool = Executors.newSingleThreadExecutor();
-        try {
-            Future<Integer> delayed = racePool.submit(
-                    () -> sendPost(existingAfterLiveCheck, issuedA1, NOTIFICATION, callerA).statusCode().value());
-            assertThat(secondInLiveCheck.await(5, TimeUnit.SECONDS)).isTrue();
-            // First recovery completes while delayed thread is paused right after liveFamilies started
-            assertThat(sendPost(existingAfterLiveCheck, issuedA1, NOTIFICATION, callerA).statusCode().value())
-                    .isEqualTo(202);
-            allowSecondToLock.countDown();
-            assertThat(delayed.get(5, TimeUnit.SECONDS)).isEqualTo(202);
-            verify(singleFactory, times(1)).startSession(any());
-        } finally {
-            racePool.shutdownNow();
+        try (ExecutorService racePool = Executors.newSingleThreadExecutor()) {
+            try {
+                Future<Integer> delayed = racePool.submit(
+                        () -> sendPost(existingAfterLiveCheck, issuedA1, NOTIFICATION, callerA).statusCode().value());
+                assertThat(secondInLiveCheck.await(5, TimeUnit.SECONDS)).isTrue();
+                // First recovery completes while delayed thread is paused right after liveFamilies started
+                assertThat(sendPost(existingAfterLiveCheck, issuedA1, NOTIFICATION, callerA).statusCode().value())
+                        .isEqualTo(202);
+                allowSecondToLock.countDown();
+                assertThat(delayed.get(5, TimeUnit.SECONDS)).isEqualTo(202);
+                verify(singleFactory, times(1)).startSession(any());
+            } finally {
+                allowSecondToLock.countDown();
+                racePool.shutdownNow();
+            }
         }
     }
 
@@ -890,32 +895,32 @@ class BoundedTransportSessionRecoveryTest {
         };
     }
 
-    private static <T> ObjectProvider<T> providerOf(T value) {
+    private static <T> ObjectProvider<T> providerOf(@Nullable T value) {
         return new ObjectProvider<>() {
             @Override
-            public T getObject(Object... args) throws BeansException {
+            public T getObject(@Nullable Object... args) throws BeansException {
+                return Objects.requireNonNull(value);
+            }
+
+            @Override
+            public @Nullable T getIfAvailable() throws BeansException {
                 return value;
             }
 
             @Override
-            public T getIfAvailable() throws BeansException {
-                return value;
-            }
-
-            @Override
-            public T getIfUnique() throws BeansException {
+            public @Nullable T getIfUnique() throws BeansException {
                 return value;
             }
 
             @Override
             public T getObject() throws BeansException {
-                return value;
+                return Objects.requireNonNull(value);
             }
         };
     }
 
     /** A transport for {@code maxSessions} sessions, half of them (at most 16) per principal. */
-    private BoundedStreamableServerTransportProvider newTransport(long maxSessions, String secret) {
+    private BoundedStreamableServerTransportProvider newTransport(long maxSessions, @Nullable String secret) {
         BoundedStreamableServerTransportProvider instance = fixture.create("/mcp", false, null, Duration.ofMinutes(5),
                 maxSessions, secret, clock);
         transports.add(instance);
@@ -931,7 +936,7 @@ class BoundedTransportSessionRecoveryTest {
         return sessionId;
     }
 
-    private ServerResponse sendPost(BoundedStreamableServerTransportProvider target, String sessionId, String body,
+    private ServerResponse sendPost(BoundedStreamableServerTransportProvider target, @Nullable String sessionId, String body,
             OAuthCallerAuthentication auth) throws Exception {
         SecurityContextHolder.getContext().setAuthentication(auth);
         try {

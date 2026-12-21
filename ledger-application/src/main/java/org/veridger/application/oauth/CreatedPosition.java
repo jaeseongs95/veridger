@@ -3,6 +3,7 @@
 package org.veridger.application.oauth;
 
 import java.time.Instant;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.CreatedKey;
 
 /**
@@ -15,7 +16,7 @@ import org.veridger.database.repository.CreatedKey;
 public record CreatedPosition(Instant createdAt, String id) {
 
     /** The place as the repositories read it; {@code null} (the first page) stays {@code null}. */
-    static CreatedKey key(CreatedPosition position) {
+    static @Nullable CreatedKey key(@Nullable CreatedPosition position) {
         return position == null ? null : new CreatedKey(position.createdAt(), position.id());
     }
 }

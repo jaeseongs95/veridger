@@ -3,6 +3,7 @@
 package org.veridger.application.write;
 
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.write.ConsoleTestCaseOperation.BulkLinkResult;
@@ -30,12 +31,13 @@ public class ConsoleTestService {
     }
 
     /** Approves or rejects a requested test case waiver as the signed-in owner (reviewer channel). */
-    public TransitionResult decideWaiver(OwnerIdentity owner, String operationKey, String waiverId, String decision,
-            Long expectedVersion, String reason) {
+    public TransitionResult decideWaiver(OwnerIdentity owner, String operationKey, String waiverId,
+            @Nullable String decision, @Nullable Long expectedVersion, @Nullable String reason) {
         Objects.requireNonNull(owner);
         requireDecisionInputs(decision, reason);
         return review.runAsConsole(new TransitionCommand(operationKey, TestReviewOperation.WAIVER, waiverId, expectedVersion,
-                decision, reason, ConsoleTransitionService.EVIDENCE_PREFIX + owner.value(), null, null, null));
+                decision, Objects.requireNonNull(reason), ConsoleTransitionService.EVIDENCE_PREFIX + owner.value(),
+                null, null, null));
     }
 
     /** Creates a new test case in a project's catalog (and optionally links it to active milestones). */
@@ -49,8 +51,8 @@ public class ConsoleTestService {
     }
 
     /** Links or unlinks a test case and a milestone. */
-    public void changeCaseMilestone(OwnerIdentity owner, String caseId, String milestoneId, boolean remove,
-            String operationKey) {
+    public void changeCaseMilestone(OwnerIdentity owner, @Nullable String caseId, @Nullable String milestoneId,
+            boolean remove, String operationKey) {
         cases.changeMilestoneLink(owner, caseId, milestoneId, remove, operationKey);
     }
 
@@ -66,7 +68,7 @@ public class ConsoleTestService {
         return cases.carryOverCases(owner, projectId, fromMilestoneId, toMilestoneId, operationKey);
     }
 
-    private static void requireDecisionInputs(String decision, String reason) {
+    private static void requireDecisionInputs(@Nullable String decision, @Nullable String reason) {
         if (decision == null || decision.isBlank()) {
             throw ValidationException.invalid("to", ValidationReason.REQUIRED);
         }

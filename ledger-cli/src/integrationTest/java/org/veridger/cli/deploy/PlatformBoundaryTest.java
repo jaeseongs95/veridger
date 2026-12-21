@@ -6,11 +6,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
-import java.lang.reflect.Modifier;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.stream.Stream;
@@ -43,7 +41,7 @@ class PlatformBoundaryTest {
     private final DeployLayout windows = DeployLayout.windows("x", "C:/ProgramData/x");
 
     private static DeployParameters parameters(DeployLayout layout, String java) {
-        return new DeployParameters(layout, java, "jdbc:postgresql://db.example.org:5432/ledger", "ledger_app", null, 8765,
+        return new DeployParameters(layout, java, "jdbc:postgresql://db.example.org:5432/ledger", "ledger_app", "ledger", 8765,
                 8865, null, null);
     }
 
@@ -109,7 +107,7 @@ class PlatformBoundaryTest {
 
     @Test
     @DisplayName("DPL-07 (changed by PCS-037) the installer takes no privilege and changes no owner: no class of privileges, no native call in the module (the one boundary is in ledger-files), WindowsAccess is a component with no collaborator, and the sources of the module name none of them")
-    void dpl07_noPrivilegesAndNoChangeOfOwner() throws IOException, NoSuchMethodException {
+    void dpl07_noPrivilegesAndNoChangeOfOwner() throws IOException {
         assertThat(WindowsAccess.class).hasAnnotation(Component.class);
         assertThat(WindowsAccess.class.getDeclaredConstructors()).allSatisfy(constructor -> assertThat(constructor.getParameterCount()).isZero());
         new ApplicationContextRunner().withUserConfiguration(WindowsAccess.class)

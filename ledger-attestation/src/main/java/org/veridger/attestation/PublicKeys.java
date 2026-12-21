@@ -10,6 +10,7 @@ import java.security.spec.X509EncodedKeySpec;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The text forms of an Ed25519 public key: X.509 SubjectPublicKeyInfo (DER) in standard base64, which is what the
@@ -31,7 +32,7 @@ public final class PublicKeys {
      * @throws AttestationException with reason {@code KEY_INVALID} for anything else (another algorithm, a private key,
      *         trailing bytes, text that is not base64)
      */
-    public static PublicKey decode(String base64) {
+    public static PublicKey decode(@Nullable String base64) {
         if (base64 == null) {
             throw new AttestationException(AttestationException.Reason.KEY_INVALID);
         }
@@ -66,7 +67,7 @@ public final class PublicKeys {
     }
 
     /** Whether the text is a fingerprint in the form {@link #fingerprint} writes: 64 lower-case hex characters. */
-    public static boolean isFingerprint(String text) {
+    public static boolean isFingerprint(@Nullable String text) {
         return text != null && FINGERPRINT.matcher(text).matches();
     }
 

@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DuplicateKeyException;
@@ -55,11 +56,10 @@ class TestRepositoriesBoundaryTest {
         String code = project.code().value();
         String msId = "ms-" + UUID.randomUUID().toString().substring(0, 8);
         String msId2 = "ms2-" + UUID.randomUUID().toString().substring(0, 8);
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             MilestoneRepository milestones = ctx.bean(MilestoneRepository.class);
             milestones.insert(pid, msId, "1.0.0", "first");
             milestones.insert(pid, msId2, "2.0.0", "second");
-            return null;
         });
 
         TestCaseRepository cases = ctx.bean(TestCaseRepository.class);
@@ -75,7 +75,7 @@ class TestRepositoriesBoundaryTest {
         String c4 = code + "-TC-MANUAL-0001";
         String sha = Sha256.ofText("manifest").hex();
 
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             String h1 = Sha256.ofText("pkg.A.t1()").hex();
             String h2 = Sha256.ofText("pkg.A.t2()").hex();
             String h3 = Sha256.ofText("pkg.A.t3()").hex();
@@ -99,7 +99,6 @@ class TestRepositoriesBoundaryTest {
                     new TestCaseRepository.MilestoneLink(pid, c3, msId, true, s0.publishSeq(), Seed.ALICE.value(), T0),
                     new TestCaseRepository.MilestoneLink(pid, c4, msId, false, s0.publishSeq(), Seed.ALICE.value(), T0)));
             cases.insertAliases(pid, List.of(new TestCaseRepository.Alias(c1, c4)), Seed.ALICE.value(), T0);
-            return null;
         });
 
         // TestCaseRepository queries & branches:
@@ -121,14 +120,9 @@ class TestRepositoriesBoundaryTest {
         TestRunRepository.Summary staleSummary = new TestRunRepository.Summary(pid, msId, 0, 0, 0, 0, 0,
                 currentSummary.publishSeq(), currentSummary.version() + 99);
         assertThatThrownBy(() -> ctx.tx(() -> runs.nextPublishSeq(staleSummary))).isInstanceOf(IllegalStateException.class);
-        ctx.tx(() -> {
-            milestonePin.pin(pid, msId);
-            return null;
-        });
-        assertThatThrownBy(() -> ctx.tx(() -> {
-            milestonePin.pin(pid, "no-such-ms");
-            return null;
-        })).isInstanceOfSatisfying(org.veridger.domain.error.LookupException.class,
+        ctx.txVoid(() -> milestonePin.pin(pid, msId));
+        assertThatThrownBy(() -> ctx.txVoid(() -> milestonePin.pin(pid, "no-such-ms")))
+                .isInstanceOfSatisfying(org.veridger.domain.error.LookupException.class,
                 e -> assertThat(e.args()).containsExactly("milestone", "no-such-ms"));
 
         // TestRunRepository uncovered methods & branches + static SQL flakyInWindow:
@@ -136,7 +130,7 @@ class TestRepositoriesBoundaryTest {
         String runCi = code + "-TR-0002";
         String runFailed = code + "-TR-0003";
         String runOpen = code + "-TR-0004";
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             TestRunRepository.Run r1 = new TestRunRepository.Run(runLocal, pid, msId, 1, "rk-local", sha, "local",
                     TestRunSource.LOCAL, null, null, null, 1, TestRunState.OPEN, null, 0, 0, 0, 0, 0,
                     Seed.ALICE.value(), T0, null, 0);
@@ -175,7 +169,6 @@ class TestRepositoriesBoundaryTest {
                     Seed.ALICE.value(), T0.plusSeconds(40), null, 0);
             runs.insertRun(r4);
             runs.putSummary(new TestRunRepository.Summary(pid, msId, 3, 1, 1, 1, 0, seq2, 0));
-            return null;
         });
 
         assertThat(runs.runs(pid, msId, 10)).hasSize(4);
@@ -206,10 +199,8 @@ class TestRepositoriesBoundaryTest {
         TestRunRepository.Run staleOpen = new TestRunRepository.Run(runOpen, pid, msId, 4, "rk-open", sha, "env",
                 TestRunSource.LOCAL, null, null, null, 1, TestRunState.OPEN, null, 0, 0, 0, 0, 0,
                 Seed.ALICE.value(), T0.plusSeconds(40), null, 99);
-        assertThatThrownBy(() -> ctx.tx(() -> {
-            runs.publish(staleOpen, 999L, 0, 0, 0, 0, 0, T0);
-            return null;
-        })).isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> ctx.txVoid(() -> runs.publish(staleOpen, 999L, 0, 0, 0, 0, 0, T0)))
+                .isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(() -> runs.move(loadedOpen, TestRunState.PUBLISHED, 1))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThat(ctx.tx(() -> runs.move(staleOpen, TestRunState.ABANDONED, 1))).isFalse();
@@ -218,29 +209,22 @@ class TestRepositoriesBoundaryTest {
 
         // TestScopeRepository uncovered methods:
         TestScopeRepository.Owner owner = new TestScopeRepository.Owner("ISSUE", code + "-I-0001");
-        ctx.tx(() -> {
-            scopes.replaceMembers(owner, pid, msId, List.of(c1, c2));
-            return null;
-        });
+        ctx.txVoid(() -> scopes.replaceMembers(owner, pid, msId, List.of(c1, c2)));
         assertThat(scopes.memberCount(owner)).isEqualTo(2);
         assertThat(scopes.memberPage(owner, "", 1)).containsExactly(c1);
         assertThat(scopes.memberPage(owner, c1, 5)).containsExactly(c2);
         assertThat(ctx.tx(() -> scopes.deleteSelector(owner, 999))).isFalse();
-        ctx.tx(() -> {
-            scopes.replaceMembers(owner, pid, msId, List.of());
-            return null;
-        });
+        ctx.txVoid(() -> scopes.replaceMembers(owner, pid, msId, List.of()));
         assertThat(scopes.memberCount(owner)).isZero();
 
         // TestWaiverRepository uncovered methods:
         String w1 = UUID.randomUUID().toString();
         String w2 = UUID.randomUUID().toString();
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             waivers.insert(new TestWaiverRepository.Waiver(w1, pid, msId, c1, TestWaiverKind.FLAKY, "r1",
                     TestWaiverState.REQUESTED, Seed.ALICE.value(), T0, null, null, null, 0));
             waivers.insert(new TestWaiverRepository.Waiver(w2, pid, msId, c2, TestWaiverKind.FLAKY, "r2",
                     TestWaiverState.REQUESTED, Seed.ALICE.value(), T0.plusSeconds(10), null, null, null, 0));
-            return null;
         });
         assertThat(waivers.waiverPage(pid, msId, TestWaiverState.REQUESTED, T0.plusSeconds(10), w2, 10))
                 .extracting(TestWaiverRepository.Waiver::id).containsExactly(w1);
@@ -249,12 +233,11 @@ class TestRepositoriesBoundaryTest {
         // TestIngestRepository (including nullable milestone_id for project-only MANIFEST_NDJSON):
         String ingId = UUID.randomUUID().toString();
         TestIngestRepository.Chunk chunk = new TestIngestRepository.Chunk(0, "a".repeat(32), "k1", 10, sha);
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             ingests.insert(new TestIngestRepository.Ingest(ingId, pid, null, null, sha, 10,
                     TestIngestFormat.MANIFEST_NDJSON, "2", TestIngestState.STAGED, null, null,
                     Seed.ALICE.value(), T0, T0.plusSeconds(60)));
             assertThat(ingests.insertChunk(ingId, chunk, T0)).isTrue();
-            return null;
         });
         assertThat(ingests.stagedManifest(pid, null, Seed.ALICE.value(), sha, 10)).isPresent();
         TestIngestRepository.Chunk duplicateNo = new TestIngestRepository.Chunk(0, "b".repeat(32), "k1", 10, sha);
@@ -266,34 +249,25 @@ class TestRepositoriesBoundaryTest {
         TestIngestRepository.Chunk duplicateKey = new TestIngestRepository.Chunk(1, "a".repeat(32), "k1", 10, sha);
         assertThatThrownBy(() -> ctx.tx(() -> ingests.insertChunk(ingId, duplicateKey, T0)))
                 .isInstanceOf(DuplicateKeyException.class);
-        ctx.tx(() -> {
-            ingests.markParsed(ingId, "2", T0.plusSeconds(60));
-            return null;
-        });
-        assertThatThrownBy(() -> ctx.tx(() -> {
-            ingests.markParsed(ingId, "2", T0.plusSeconds(60));
-            return null;
-        })).isInstanceOf(IllegalStateException.class);
-        assertThatThrownBy(() -> ctx.tx(() -> {
-            ingests.markFailed(ingId, "2", T0.plusSeconds(60), 1L, "BAD");
-            return null;
-        })).isInstanceOf(IllegalStateException.class);
+        ctx.txVoid(() -> ingests.markParsed(ingId, "2", T0.plusSeconds(60)));
+        assertThatThrownBy(() -> ctx.txVoid(() -> ingests.markParsed(ingId, "2", T0.plusSeconds(60))))
+                .isInstanceOf(IllegalStateException.class);
+        assertThatThrownBy(() -> ctx.txVoid(() -> ingests.markFailed(ingId, "2", T0.plusSeconds(60), 1L, "BAD")))
+                .isInstanceOf(IllegalStateException.class);
 
         // V56 ck_test_case_text CHECK rejects empty title and purpose on INSERT and UPDATE, and domain rejects blank strings
         var jdbc = ctx.bean(org.springframework.jdbc.core.simple.JdbcClient.class);
-        assertThatThrownBy(() -> ctx.tx(() -> {
+        assertThatThrownBy(() -> ctx.txVoid(() -> {
             jdbc.sql("INSERT INTO test_case (id, project_id, kind_code, kind_seq, case_no, title, purpose, "
                     + "test_ref_key, state, version, created_by, created_at, updated_by, updated_at) "
                     + "VALUES (?, ?, 'UNIT', 99, 99, '', 'valid purpose', 'manual:chk1', 'ACTIVE', 0, ?, ?, ?, ?)")
                     .params(code + "-TC-UNIT-0099", pid, Seed.ALICE.value(), java.sql.Timestamp.from(T0),
                             Seed.ALICE.value(), java.sql.Timestamp.from(T0))
                     .update();
-            return null;
         })).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
-        assertThatThrownBy(() -> ctx.tx(() -> {
+        assertThatThrownBy(() -> ctx.txVoid(() -> {
             jdbc.sql("UPDATE test_case SET purpose = '' WHERE project_id = ? AND id = ?")
                     .params(pid, c1).update();
-            return null;
         })).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
         assertThatThrownBy(() -> org.veridger.domain.value.TestCaseText.requiredTitle("   ", "title"))
                 .isInstanceOf(org.veridger.domain.error.ValidationException.class);
@@ -310,26 +284,20 @@ class TestRepositoriesBoundaryTest {
         String attrName = "attr_" + UUID.randomUUID().toString().replace("-", "").substring(0, 8);
         ProjectAttrDef def = ProjectAttrDef.of(attrName, "속성", "Attr", AttributeFormat.CODE, CodeGroup.PROJECT_KIND,
                 true, true, false, false, 5, null, null, 99, CodeState.ACTIVE, 0L, AuthorId.OWNER, T0);
-        ctx.tx(() -> {
-            repo.insertDefinition(def);
-            return null;
-        });
+        ctx.txVoid(() -> repo.insertDefinition(def));
         assertThat(repo.inUse(attrName)).isFalse();
         assertThat(ctx.tx(() -> repo.updateDefinition(def, 99L))).isFalse();
 
-        ctx.tx(() -> {
-            repo.replace(p1.id().value(), attrName,
-                    List.of(ProjectAttrValue.ofCode(attrName, CodeGroup.PROJECT_KIND, CodeValue.of("software"), true)),
-                    AuthorId.OWNER, T0);
-            return null;
-        });
+        ctx.txVoid(() -> repo.replace(p1.id().value(), attrName,
+                List.of(ProjectAttrValue.ofCode(attrName, CodeGroup.PROJECT_KIND, CodeValue.of("software"), true)),
+                AuthorId.OWNER, T0));
         assertThat(repo.inUse(attrName)).isTrue();
 
-        Map<String, Long> emptyCounts = repo.countByMainCode(attrName, List.of());
+        Map<@Nullable String, Long> emptyCounts = repo.countByMainCode(attrName, List.of());
         assertThat(emptyCounts).hasSize(1);
         assertThat(emptyCounts.get(null)).isZero();
 
-        Map<String, Long> scopedCounts = repo.countByMainCode(attrName, List.of(p1.id(), p2.id()));
+        Map<@Nullable String, Long> scopedCounts = repo.countByMainCode(attrName, List.of(p1.id(), p2.id()));
         assertThat(scopedCounts.get("software")).isEqualTo(1L);
         assertThat(scopedCounts.get(null)).isEqualTo(1L);
     }
@@ -358,11 +326,10 @@ class TestRepositoriesBoundaryTest {
                     TestCaseState.ACTIVE, 0L, Seed.ALICE.value(), T0, Seed.ALICE.value(), T0));
             batchLinks.add(new TestCaseRepository.MilestoneLink(pid, cid, msId, i == total, 0L, Seed.ALICE.value(), T0));
         }
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             ctx.bean(MilestoneRepository.class).insert(pid, msId, "scale-1.0", "scale");
             cases.insertCases(batchCases);
             cases.linkCases(batchLinks);
-            return null;
         });
         List<TestCaseRepository.Case> enabled = cases.enabledCasesOfMilestone(pid, msId);
         assertThat(enabled).hasSize(total - 1);
@@ -381,7 +348,7 @@ class TestRepositoriesBoundaryTest {
         TestRunRepository.Run ciRun = new TestRunRepository.Run(rCi2, pid, msId, 2, "ci-2", sha, "linux",
                 TestRunSource.CI, "sub", "main", "abc", 1, TestRunState.OPEN, null, 0, 0, 0, 0, 0,
                 Seed.ALICE.value(), T0.plusSeconds(10), null, 0);
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             runs.insertRun(localRun);
             runs.insertShard(rLocal1, 1, sha, 3, Seed.ALICE.value(), T0);
             runs.insertResults(rLocal1, List.of(
@@ -398,7 +365,6 @@ class TestRepositoriesBoundaryTest {
                     new TestRunRepository.Result(c3, 1, TestOutcome.PASS, false, 1, 5L, null)));
             runs.publish(ciRun, 2L, 1, 1, 0, 0, 0, T0.plusSeconds(10));
             runs.applyRun(pid, msId, ciRun, 2L, T0.plusSeconds(10));
-            return null;
         });
 
         // CI-included sees seq=2 FAIL for c1; non-CI sees seq=1 PASS for c1 (O(|cases|) from test_case_state)
@@ -411,10 +377,9 @@ class TestRepositoriesBoundaryTest {
 
         // Strict publish_seq > linked_seq boundary: when linked_seq == publish_seq (2), neither CI nor non-CI counts,
         // and PASS row c3 must reappear as NOT_RUN (outcome null) so mutating > to >= fails.
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             cases.updateMilestoneLink(pid, c1, msId, false, 2L, Seed.ALICE.value(), T0.plusSeconds(20));
             cases.updateMilestoneLink(pid, c3, msId, false, 2L, Seed.ALICE.value(), T0.plusSeconds(20));
-            return null;
         });
         assertThat(runs.countedStates(pid, msId, true)).doesNotContainKey(c1);
         assertThat(runs.countedStates(pid, msId, false)).doesNotContainKey(c1);
@@ -424,10 +389,7 @@ class TestRepositoriesBoundaryTest {
                         org.assertj.core.groups.Tuple.tuple(c1, null),
                         org.assertj.core.groups.Tuple.tuple(c2, TestOutcome.FAIL),
                         org.assertj.core.groups.Tuple.tuple(c3, null));
-        ctx.tx(() -> {
-            cases.updateMilestoneLink(pid, c3, msId, false, 1L, Seed.ALICE.value(), T0.plusSeconds(21));
-            return null;
-        });
+        ctx.txVoid(() -> cases.updateMilestoneLink(pid, c3, msId, false, 1L, Seed.ALICE.value(), T0.plusSeconds(21)));
         assertThat(cases.unmetCandidatesPage(pid, msId, "", 10, false))
                 .extracting(TestCaseRepository.UnmetCandidate::caseId, TestCaseRepository.UnmetCandidate::outcome)
                 .contains(org.assertj.core.groups.Tuple.tuple(c3, null));
@@ -435,13 +397,12 @@ class TestRepositoriesBoundaryTest {
         // APPROVED waiver excludes c2 from unmetCandidatesPage while REQUESTED keeps c1
         String wApproved = UUID.randomUUID().toString();
         String wRequested = UUID.randomUUID().toString();
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             waivers.insert(new TestWaiverRepository.Waiver(wApproved, pid, msId, c2, TestWaiverKind.FAIL, "approved",
                     TestWaiverState.REQUESTED, Seed.ALICE.value(), T0, null, null, null, 0));
             assertThat(waivers.decide(wApproved, 0L, TestWaiverState.APPROVED, Seed.BOB.value(), T0, "ok")).isTrue();
             waivers.insert(new TestWaiverRepository.Waiver(wRequested, pid, msId, c1, TestWaiverKind.NOT_RUN, "pending",
                     TestWaiverState.REQUESTED, Seed.ALICE.value(), T0, null, null, null, 0));
-            return null;
         });
         List<String> unmetAfterWaiver = cases.unmetCandidatesPage(pid, msId, "", 10).stream()
                 .map(TestCaseRepository.UnmetCandidate::caseId).toList();

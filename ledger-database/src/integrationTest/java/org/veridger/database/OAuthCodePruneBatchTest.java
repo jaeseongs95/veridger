@@ -43,7 +43,7 @@ class OAuthCodePruneBatchTest {
                 OAuthClientAuthMethod.NONE, OLD, "passkey:owner", null, null);
         AuthorId author = AuthorId.of("oauth:prune-" + UUID.randomUUID().toString().substring(0, 8));
         List<String> handoffs = List.of("first-" + UUID.randomUUID(), "second-" + UUID.randomUUID());
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             clients.insert(client);
             for (int n = 0; n < handoffs.size(); n++) {
                 codes.insertHandoff(new OAuthAuthCode(ids.next(Counter.OAUTH_AUTH_CODE),
@@ -51,7 +51,6 @@ class OAuthCodePruneBatchTest {
                         "http://127.0.0.1:9/cb", null, "challenge", "https://mcp.example.test/mcp", "mcp:tools", OLD,
                         OLD.plusSeconds(60), null, OLD.plusSeconds(120 + n), null, null));
             }
-            return null;
         });
         Instant cutoff = OLD.plusSeconds(3600);
 

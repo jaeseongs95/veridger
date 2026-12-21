@@ -20,6 +20,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.NullUnmarked;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -46,7 +48,7 @@ class MavenWrapperProcessTest {
         private FakeMaven() {
         }
 
-        public static void main(String[] args) throws IOException {
+        static void main(String[] args) throws IOException {
             Files.writeString(Path.of(System.getenv("VERIDGER_FAKE_LOG")), String.join("\n", args), StandardCharsets.UTF_8);
             if ("1".equals(System.getenv("VERIDGER_FAKE_WRITE"))) {
                 for (String arg : args) {
@@ -182,11 +184,16 @@ class MavenWrapperProcessTest {
         }
         Path script = Files.writeString(tmp.resolve("fake-mvn"), "#!/bin/sh\nexec \"%s\" -cp \"%s\" '%s' \"$@\"\n"
                 .formatted(slashesOf(java), slashesOf(classes), FakeMaven.class.getName()), StandardCharsets.UTF_8);
-        PosixFileAttributeView posix = Files.getFileAttributeView(script, PosixFileAttributeView.class);
+        PosixFileAttributeView posix = posixView(script);
         if (posix != null) {
             posix.setPermissions(PosixFilePermissions.fromString("rwx------"));
         }
         return script;
+    }
+
+    @NullUnmarked
+    private static @Nullable PosixFileAttributeView posixView(Path path) {
+        return Files.getFileAttributeView(path, PosixFileAttributeView.class);
     }
 
     /** sh: /bin/sh, else the one on PATH, else the one of the Git installation that runs this build's repository. */

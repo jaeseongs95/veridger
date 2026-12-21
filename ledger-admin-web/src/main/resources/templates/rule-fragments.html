@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
 <!--/*@thymesVar id="formErrorCode" type="java.lang.Object"*/-->
+<!--/*@thymesVar id="markdown" type="org.veridger.admin.console.SafeMarkdown"*/-->
 <!--/*@thymesVar id="projectNames" type="java.util.Map<java.lang.String,java.lang.String>"*/-->
 <body>
 
@@ -59,7 +60,7 @@
       <select id="rf-level" name="level">
         <option value="" th:text="#{common.any}">Any</option>
         <option th:each="lv : ${levelOptions}" th:value="${lv.name()}" th:selected="${ruleFilter.level() == lv.name()}"
-                th:text="#{${'rules.level.' + lv.name()}}">MUST</option>
+                th:text="${@labels.ruleLevel(lv.name())}">MUST</option>
       </select>
     </div>
     <div class="filter-field">
@@ -67,7 +68,7 @@
       <select id="rf-phase" name="phase">
         <option value="" th:text="#{common.any}">Any</option>
         <option th:each="ph : ${phaseOptions}" th:value="${ph.name()}" th:selected="${ruleFilter.phase() == ph.name()}"
-                th:text="#{${'rules.phase.' + ph.name()}}">BEFORE_START</option>
+                th:text="${@labels.rulePhase(ph.name())}">BEFORE_START</option>
       </select>
     </div>
     <div class="filter-field">
@@ -75,7 +76,7 @@
       <select id="rf-role" name="role">
         <option value="" th:text="#{common.any}">Any</option>
         <option th:each="rl : ${roleOptions}" th:value="${rl.name()}" th:selected="${ruleFilter.role() == rl.name()}"
-                th:text="#{${'rules.role.' + rl.name()}}">ALL</option>
+                th:text="${@labels.ruleRole(rl.name())}">ALL</option>
       </select>
     </div>
     <div class="filter-field">
@@ -119,7 +120,7 @@
           <select id="new-rule-level" name="level" required>
             <option th:each="lv : ${levelOptions}" th:value="${lv.name()}"
                     th:selected="${draft != null ? draft.level() == lv.name() : lv.name() == 'MUST'}"
-                    th:text="#{${'rules.level.' + lv.name()}}">MUST</option>
+                    th:text="${@labels.ruleLevel(lv.name())}">MUST</option>
           </select>
         </div>
         <div class="form-field">
@@ -127,7 +128,7 @@
           <select id="new-rule-role" name="role" required>
             <option th:each="rl : ${roleOptions}" th:value="${rl.name()}"
                     th:selected="${draft != null ? draft.role() == rl.name() : rl.name() == 'ALL'}"
-                    th:text="#{${'rules.role.' + rl.name()}}">ALL</option>
+                    th:text="${@labels.ruleRole(rl.name())}">ALL</option>
           </select>
         </div>
         <div class="form-field">
@@ -149,7 +150,7 @@
             <label th:each="ph : ${phaseOptions}" class="checkbox-label">
               <input type="checkbox" name="phases" th:value="${ph.name()}"
                      th:checked="${draft != null and draft.phases() != null ? draft.phases().contains(ph.name()) : ph.name() == 'GENERAL'}">
-              <span th:text="#{${'rules.phase.' + ph.name()}}">GENERAL</span>
+              <span th:text="${@labels.rulePhase(ph.name())}">GENERAL</span>
             </label>
           </fieldset>
         </div>
@@ -214,7 +215,7 @@
               <div class="md-prose" th:utext="${markdown.render(d.body())}">Rule body</div>
             </div>
           </td>
-          <td class="col-p1" role="cell"><span class="cell-label" th:text="#{rules.draft.action}">Action</span><span class="badge" th:text="#{${'rules.action.' + d.action().name()}}">ADD</span></td>
+          <td class="col-p1" role="cell"><span class="cell-label" th:text="#{rules.draft.action}">Action</span><span class="badge" th:text="${@labels.ruleAction(d.action().name())}">ADD</span></td>
           <td class="cell-owner col-p2" role="cell">
             <span class="cell-label" th:text="#{rules.draft.origin}">Origin</span>
             <span th:if="${d.originAuthor() == null}" class="badge" th:text="#{rules.draft.originOwner}">Owner edit</span>
@@ -311,7 +312,7 @@
         <li th:each="r : ${preview.diff().added()}">
           <div>
             <code th:text="${r.ruleId()}">R-1</code>
-            <span class="badge" th:text="#{${'rules.level.' + r.level().name()}}">MUST</span>
+            <span class="badge" th:text="${@labels.ruleLevel(r.level().name())}">MUST</span>
             <strong th:text="${r.title()}">Title</strong>
             <div class="md-prose" th:utext="${markdown.renderBelow(r.body(), 4)}">Body</div>
           </div>
@@ -324,7 +325,7 @@
         <li th:each="r : ${preview.diff().changed()}">
           <div>
             <code th:text="${r.ruleId()}">R-1</code>
-            <span class="badge" th:text="#{${'rules.level.' + r.level().name()}}">MUST</span>
+            <span class="badge" th:text="${@labels.ruleLevel(r.level().name())}">MUST</span>
             <strong th:text="${r.title()}">Title</strong>
             <div class="md-prose" th:utext="${markdown.renderBelow(r.body(), 4)}">Body</div>
           </div>
@@ -497,7 +498,7 @@
         <div class="deliverable-card-badges">
           <code th:text="${p.proposalId()}">P-1</code>
           <span class="badge badge-WARNING" th:text="#{rules.proposal.agentAuthored}">Agent-authored proposal</span>
-          <span class="badge" th:text="#{${'rules.action.' + p.action().name()}}">ADD</span>
+          <span class="badge" th:text="${@labels.ruleAction(p.action().name())}">ADD</span>
           <span th:if="${p.ownerOnlyOverride()}" class="badge badge-FAIL" th:text="#{rules.proposal.ownerDecision}">Owner decision</span>
           <span th:if="${p.stale()}" class="badge badge-WARNING" th:text="#{rules.proposal.stale}">Stale proposal</span>
         </div>
@@ -563,7 +564,7 @@
       </thead>
       <tbody role="rowgroup">
         <tr th:each="p : ${decidedProposals}" role="row">
-          <td class="col-p1" role="cell"><span class="cell-label" th:text="#{common.status}">Status</span><span class="badge" th:text="#{${'rules.proposal.state.' + p.state().name()}}">ACCEPTED</span></td>
+          <td class="col-p1" role="cell"><span class="cell-label" th:text="#{common.status}">Status</span><span class="badge" th:text="${@labels.ruleProposalState(p.state().name())}">ACCEPTED</span></td>
           <td class="cell-reason col-p1" role="cell"><span class="cell-label" th:text="#{history.reason}">Decision reason</span><span class="prewrap" th:text="${p.decisionReason()}">reason</span></td>
           <td class="cell-owner col-p2" role="cell"><span class="cell-label" th:text="#{rules.proposal.proposer}">Proposed by</span><span th:text="${@sessionNames.label(p.proposedBy(), p.proposedAt())}">agent</span></td>
           <td class="cell-owner col-p3" role="cell"><span class="cell-label" th:text="#{rules.proposal.decider}">Decided by</span><span th:text="${p.decidedBy() != null ? @sessionNames.label(p.decidedBy(), p.decidedAt()) : '—'}">owner</span></td>
@@ -596,14 +597,14 @@
           <label for="edit-level" th:for="${'edit-level-' + r.ruleId()}" th:text="#{rules.field.level}">Level</label>
           <select id="edit-level" th:id="${'edit-level-' + r.ruleId()}" name="level" required>
             <option th:each="lv : ${levelOptions}" th:value="${lv.name()}" th:selected="${r.level() == lv}"
-                    th:text="#{${'rules.level.' + lv.name()}}">MUST</option>
+                    th:text="${@labels.ruleLevel(lv.name())}">MUST</option>
           </select>
         </div>
         <div class="form-field">
           <label for="edit-role" th:for="${'edit-role-' + r.ruleId()}" th:text="#{rules.field.role}">Role</label>
           <select id="edit-role" th:id="${'edit-role-' + r.ruleId()}" name="role" required>
             <option th:each="rl : ${roleOptions}" th:value="${rl.name()}" th:selected="${r.role() == rl}"
-                    th:text="#{${'rules.role.' + rl.name()}}">ALL</option>
+                    th:text="${@labels.ruleRole(rl.name())}">ALL</option>
           </select>
         </div>
         <div class="form-field">
@@ -622,7 +623,7 @@
             <legend th:text="#{rules.field.phases}">Phases</legend>
             <label th:each="ph : ${phaseOptions}" class="checkbox-label">
               <input type="checkbox" name="phases" th:value="${ph.name()}" th:checked="${r.phases().contains(ph)}">
-              <span th:text="#{${'rules.phase.' + ph.name()}}">GENERAL</span>
+              <span th:text="${@labels.rulePhase(ph.name())}">GENERAL</span>
             </label>
           </fieldset>
         </div>

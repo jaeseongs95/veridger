@@ -36,7 +36,7 @@ public class DatabaseEncodingRepository {
         return jdbc.sql(sqlBuilder.generateEncodingProbe())
                 .param(SqlBuilder.ENCODING_PROBE_TEXT)
                 .param(SqlBuilder.ENCODING_PROBE_TEXT)
-                .query((rs, row) -> new EncodingProbe(rs.getLong(1), rs.getString(2)))
+                .query((rs, _) -> new EncodingProbe(rs.getLong(1), rs.getString(2)))
                 .single();
     }
 }

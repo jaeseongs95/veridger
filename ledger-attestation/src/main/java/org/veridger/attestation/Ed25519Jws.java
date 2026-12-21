@@ -15,7 +15,7 @@ import java.security.spec.PKCS8EncodedKeySpec;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Objects;
-import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Pure JDK Ed25519 JSON Web Signature (RFC 8032 / RFC 8037 {@code EdDSA}) compact serialization primitive.
@@ -50,7 +50,7 @@ public final class Ed25519Jws {
     public interface KeyLookup {
 
         /** Returns the public key to verify against, or {@code null} when unknown, retired or the header is refused. */
-        PublicKey resolve(byte[] headerBytes);
+        @Nullable PublicKey resolve(byte[] headerBytes);
     }
 
     /** Verified compact JWS header and payload bytes after Ed25519 signature verification succeeded. */
@@ -84,7 +84,7 @@ public final class Ed25519Jws {
         }
 
         @Override
-        public @NonNull String toString() {
+        public String toString() {
             return "Verified[headerBytes=" + headerBytes.length + "B, payloadBytes=" + payloadBytes.length + "B]";
         }
     }
@@ -99,7 +99,7 @@ public final class Ed25519Jws {
     }
 
     /** Quick structural check whether a bearer token string has compact three-part JWS form ({@code a.b.c}). */
-    public static boolean looksLikeCompactJws(String token) {
+    public static boolean looksLikeCompactJws(@Nullable String token) {
         if (token == null || token.isEmpty() || token.length() > MAX_COMPACT_LENGTH) {
             return false;
         }
@@ -174,7 +174,7 @@ public final class Ed25519Jws {
     }
 
     /** Decodes a canonical PKCS#8 Ed25519 private key from standard base64. */
-    public static PrivateKey decodePrivateKey(String base64) {
+    public static PrivateKey decodePrivateKey(@Nullable String base64) {
         if (base64 == null) {
             throw new AttestationException(AttestationException.Reason.KEY_INVALID);
         }

@@ -4,6 +4,7 @@ package org.veridger.domain.value;
 
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
@@ -19,11 +20,11 @@ public record Reason(String text) {
     public static final int MIN = 10;
     public static final int MAX = 1000;
 
-    public Reason {
-        text = validated(text);
+    public Reason(@Nullable String text) {
+        this.text = validated(text);
     }
 
-    public static Reason of(String text) {
+    public static Reason of(@Nullable String text) {
         return new Reason(text);
     }
 
@@ -34,7 +35,7 @@ public record Reason(String text) {
      * @throws ValidationException REASON_INVALID when the text is missing, too short or too long, or holds a character a reason
      *         may not hold
      */
-    public static String validated(String text) {
+    public static String validated(@Nullable String text) {
         return validated("reason", text);
     }
 
@@ -42,7 +43,7 @@ public record Reason(String text) {
      * As {@link #validated(String)} for a reason given as {@code field}: the failure of the field {@code reason} is
      * REASON_INVALID, that of another field (a waiver reason) VALIDATION_FAILED.
      */
-    public static String validated(String field, String text) {
+    public static String validated(String field, @Nullable String text) {
         String value = text == null ? "" : VisibleText.normalize(text, true);
         int bad = VisibleText.firstDisallowed(value, true);
         if (bad >= 0) {

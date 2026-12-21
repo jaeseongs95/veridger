@@ -5,6 +5,7 @@ package org.veridger.application;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.stream.IntStream;
@@ -45,15 +46,15 @@ class CommonCodeSeedAndRaceTest {
     }
 
     private static long codeRows(Scenario s, String code) {
-        return s.count("SELECT COUNT(*) FROM common_code WHERE code = ?", code);
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM common_code WHERE code = ?").param(code).query(Long.class).single();
     }
 
     private static long addedRows(Scenario s, String subject) {
-        return s.count("SELECT COUNT(*) FROM owner_audit WHERE subject = ? AND detail LIKE 'added%'", subject);
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE subject = ? AND detail LIKE 'added%'").param(subject).query(Long.class).single();
     }
 
     private static long auditRows(Scenario s, String subject) {
-        return s.count("SELECT COUNT(*) FROM owner_audit WHERE subject = ?", subject);
+        return s.ownerAuditCountForSubject(subject);
     }
 
     private static long revision(Scenario s) {
@@ -77,7 +78,8 @@ class CommonCodeSeedAndRaceTest {
                 .satisfiesAnyOf(failure -> assertThat(failure).isNull(),
                         failure -> assertThat(failure).isInstanceOfSatisfying(LedgerException.class,
                                 refused -> assertThat(refused.code()).isEqualTo(ConflictCode.DUPLICATE_KEY))));
-        assertThat(outcomes.stream().filter(outcome -> outcome.succeeded() && outcome.value().isPresent()))
+        assertThat(outcomes.stream().filter(outcome -> outcome.succeeded()
+                && Objects.requireNonNull(outcome.value()).isPresent()))
                 .as("exactly one call adds the code").hasSize(1);
         assertThat(codeRows(s, name)).isEqualTo(1);
         assertThat(revision(s)).as("the code revision moved once").isEqualTo(before + 1);

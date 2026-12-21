@@ -17,6 +17,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -178,7 +179,7 @@ class BoundedTransportErrorBodyTest {
     }
 
     /** The answer of the transport: its status and its content type, and the body as the servlet writes it. */
-    private record Answer(HttpStatus status, MediaType contentType, String body) {
+    private record Answer(HttpStatus status, @Nullable MediaType contentType, String body) {
     }
 
     private Answer send(MockHttpServletRequest servletRequest) throws Exception {
@@ -191,18 +192,18 @@ class BoundedTransportErrorBodyTest {
                 written.getContentAsString(StandardCharsets.UTF_8));
     }
 
-    private void assertJsonRpcError(Answer answer, HttpStatus status, int code, String message) throws Exception {
+    private void assertJsonRpcError(Answer answer, HttpStatus status, int code, String message) {
         assertThat(answer.status()).isEqualTo(status);
         assertThat(answer.contentType()).isNotNull();
         assertThat(MediaType.APPLICATION_JSON.isCompatibleWith(answer.contentType())).isTrue();
-        Map<String, Object> body = rawMapper.readValue(answer.body(), new TypeReference<Map<String, Object>>() {
+        Map<String, Object> body = rawMapper.readValue(answer.body(), new TypeReference<>() {
         });
         // exactly the three members of a JSON-RPC error response; the id is present and null (the id is unknown)
         assertThat(body).containsOnlyKeys("jsonrpc", "id", "error");
         assertThat(body.get("jsonrpc")).isEqualTo("2.0");
         assertThat(body).containsEntry("id", null);
         Map<String, Object> error = rawMapper.convertValue(body.get("error"),
-                new TypeReference<Map<String, Object>>() {
+                new TypeReference<>() {
                 });
         assertThat(error).containsOnlyKeys("code", "message");
         assertThat(error.get("code")).isEqualTo(code);
@@ -212,7 +213,7 @@ class BoundedTransportErrorBodyTest {
                 "io.modelcontextprotocol", "org.veridger", "java.lang");
     }
 
-    private static MockHttpServletRequest postRequest(String body, String sessionId) {
+    private static MockHttpServletRequest postRequest(String body, @Nullable String sessionId) {
         MockHttpServletRequest req = new MockHttpServletRequest(HttpMethod.POST.name(), "/mcp");
         req.addHeader("Accept", MediaType.APPLICATION_JSON_VALUE + ", " + MediaType.TEXT_EVENT_STREAM_VALUE);
         req.setContentType(MediaType.APPLICATION_JSON_VALUE);

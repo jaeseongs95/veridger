@@ -4,6 +4,7 @@ package org.veridger.domain.rule;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -27,7 +28,7 @@ class VerificationRowsTest {
         for (VerificationRowKind kind : VerificationRowKind.values()) {
             assertThat(VerificationRowKind.fromWireValue(kind.wireValue())).contains(kind);
         }
-        for (String other : new String[] {null, "", "other", "WAIVER", " waiver"}) {
+        for (String other : new @Nullable String[] {null, "", "other", "WAIVER", " waiver"}) {
             assertThat(VerificationRowKind.fromWireValue(other)).as("%s", other).isEmpty();
         }
     }

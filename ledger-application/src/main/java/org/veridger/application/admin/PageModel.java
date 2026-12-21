@@ -4,6 +4,7 @@ package org.veridger.application.admin;
 
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.model.LedgerSession;
 
 /**
@@ -14,10 +15,10 @@ import org.veridger.domain.model.LedgerSession;
  * @param attributes the model of the template, by name
  * @param sessions the sessions of the authors of the rows, or null when the page loaded none
  */
-public record PageModel(Map<String, Object> attributes, List<LedgerSession> sessions) {
+public record PageModel(Map<String, @Nullable Object> attributes, @Nullable List<LedgerSession> sessions) {
 
     /** A page that names no session author. */
-    public static PageModel of(Map<String, Object> attributes) {
+    public static PageModel of(Map<String, @Nullable Object> attributes) {
         return new PageModel(attributes, null);
     }
 }

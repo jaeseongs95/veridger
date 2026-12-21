@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 
 import java.time.Instant;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -19,7 +20,7 @@ import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Evidence;
 import org.veridger.domain.value.IssueId;
 
-/** DOM-009 .. DOM-015, VRF-001, VRF-011: the transitions of an issue. */
+/** DOM-009–DOM-015, VRF-001, VRF-011: the transitions of an issue. */
 class IssueStatusTest {
 
     private static final Evidence EVIDENCE = Evidence.of("https://ci.example/run/1", null);
@@ -37,7 +38,7 @@ class IssueStatusTest {
     private static final DeliverableHistory OWN_DELIV = new DeliverableHistory(List.of(ME.sessionKey()), List.of());
 
     private static void issue(IssueStatus from, IssueStatus to, Evidence evidence, DeliverableHistory deliverables,
-            MergeTarget target) {
+            @Nullable MergeTarget target) {
         from.requireTransitionTo(to, evidence, deliverables, ME.sessionKey(), SELF, target);
     }
 
@@ -60,7 +61,7 @@ class IssueStatusTest {
                 }
             }
         }
-        Expect.failsWith(TransitionCode.TRANSITION_INVALID,
+        Expect.assertFailsWith(TransitionCode.TRANSITION_INVALID,
                 () -> issue(IssueStatus.OPEN, IssueStatus.OPEN, EVIDENCE, OTHER_DELIV, live));
     }
 
@@ -68,7 +69,7 @@ class IssueStatusTest {
     @Test
     @VeridgerCase(testRef = "org.veridger.domain.TransitionPolicyTest.dom010_resolvedNeedsADeliverable()")
     void dom010_resolvedNeedsADeliverable() {
-        Expect.failsWith(TransitionCode.DELIVERABLE_REQUIRED,
+        Expect.assertFailsWith(TransitionCode.DELIVERABLE_REQUIRED,
                 () -> issue(IssueStatus.OPEN, IssueStatus.RESOLVED, Evidence.NONE, DeliverableHistory.NONE, null));
         assertThatCode(() -> issue(IssueStatus.OPEN, IssueStatus.RESOLVED, Evidence.NONE, OWN_DELIV, null))
                 .doesNotThrowAnyException();
@@ -80,7 +81,7 @@ class IssueStatusTest {
     void dom011_verifiedOnlyFromResolved() {
         for (IssueStatus from : List.of(IssueStatus.OPEN, IssueStatus.NOT_AN_ISSUE, IssueStatus.DISPUTED,
                 IssueStatus.MERGED)) {
-            Expect.failsWith(TransitionCode.TRANSITION_INVALID,
+            Expect.assertFailsWith(TransitionCode.TRANSITION_INVALID,
                     () -> issue(from, IssueStatus.VERIFIED, Evidence.NONE, DeliverableHistory.NONE, null));
         }
     }
@@ -90,19 +91,19 @@ class IssueStatusTest {
     @VeridgerCase(testRef = "org.veridger.domain.TransitionPolicyTest.dom012_verifiedChecksEvidenceThenDeliverableThenSession()")
     void dom012_verifiedChecksEvidenceThenDeliverableThenSession() {
         IssueStatus resolved = IssueStatus.RESOLVED;
-        Expect.failsWith(TransitionCode.EVIDENCE_REQUIRED,
+        Expect.assertFailsWith(TransitionCode.EVIDENCE_REQUIRED,
                 () -> issue(resolved, IssueStatus.VERIFIED, Evidence.NONE, DeliverableHistory.NONE, null));
-        Expect.failsWith(TransitionCode.DELIVERABLE_REQUIRED,
+        Expect.assertFailsWith(TransitionCode.DELIVERABLE_REQUIRED,
                 () -> issue(resolved, IssueStatus.VERIFIED, EVIDENCE, DeliverableHistory.NONE, null));
-        Expect.failsWith(TransitionCode.SAME_SESSION,
+        Expect.assertFailsWith(TransitionCode.SAME_SESSION,
                 () -> issue(resolved, IssueStatus.VERIFIED, EVIDENCE, OWN_DELIV, null));
         assertThatCode(() -> issue(resolved, IssueStatus.VERIFIED, EVIDENCE, OTHER_DELIV, null))
                 .doesNotThrowAnyException();
         DeliverableHistory mixed = new DeliverableHistory(List.of(ME.sessionKey(), OTHER.sessionKey()), List.of());
-        Expect.failsWith(TransitionCode.SAME_SESSION,
+        Expect.assertFailsWith(TransitionCode.SAME_SESSION,
                 () -> issue(resolved, IssueStatus.VERIFIED, EVIDENCE, mixed, null));
         DeliverableHistory mixedReversed = new DeliverableHistory(List.of(OTHER.sessionKey(), ME.sessionKey()), List.of());
-        Expect.failsWith(TransitionCode.SAME_SESSION,
+        Expect.assertFailsWith(TransitionCode.SAME_SESSION,
                 () -> issue(resolved, IssueStatus.VERIFIED, EVIDENCE, mixedReversed, null));
     }
 
@@ -118,7 +119,7 @@ class IssueStatusTest {
         DeliverableHistory facts = new DeliverableHistory(List.of(contributor.sessionKey()),
                 List.of(registrar.sessionKey(), observer.sessionKey()));
         for (AuthorId participant : List.of(registrar, observer, contributor)) {
-            Expect.failsWith(TransitionCode.SAME_SESSION, () -> resolved.requireTransitionTo(IssueStatus.VERIFIED,
+            Expect.assertFailsWith(TransitionCode.SAME_SESSION, () -> resolved.requireTransitionTo(IssueStatus.VERIFIED,
                     EVIDENCE, facts, participant.sessionKey(), SELF, null));
         }
         assertThatCode(() -> resolved.requireTransitionTo(IssueStatus.VERIFIED, EVIDENCE, facts,
@@ -126,9 +127,9 @@ class IssueStatusTest {
         DeliverableHistory noReporter = new DeliverableHistory(List.of(contributor.sessionKey()), List.of());
         assertThatCode(() -> resolved.requireTransitionTo(IssueStatus.VERIFIED, EVIDENCE, noReporter,
                 registrar.sessionKey(), SELF, null)).doesNotThrowAnyException();
-        Expect.failsWith(TransitionCode.EVIDENCE_REQUIRED, () -> resolved.requireTransitionTo(IssueStatus.VERIFIED,
+        Expect.assertFailsWith(TransitionCode.EVIDENCE_REQUIRED, () -> resolved.requireTransitionTo(IssueStatus.VERIFIED,
                 Evidence.NONE, facts, registrar.sessionKey(), SELF, null));
-        Expect.failsWith(TransitionCode.DELIVERABLE_REQUIRED, () -> resolved.requireTransitionTo(IssueStatus.VERIFIED,
+        Expect.assertFailsWith(TransitionCode.DELIVERABLE_REQUIRED, () -> resolved.requireTransitionTo(IssueStatus.VERIFIED,
                 EVIDENCE, new DeliverableHistory(List.of(), List.of(registrar.sessionKey())),
                 registrar.sessionKey(), SELF, null));
         assertThat(DeliverableHistory.NONE.hasDeliverable()).isFalse();
@@ -164,11 +165,11 @@ class IssueStatusTest {
     @Test
     @VeridgerCase(testRef = "org.veridger.domain.TransitionPolicyTest.dom013_leavingVerifiedNeedsEvidenceAfterTheDeliverableCheck()")
     void dom013_leavingVerifiedNeedsEvidenceAfterTheDeliverableCheck() {
-        Expect.failsWith(TransitionCode.EVIDENCE_REQUIRED,
+        Expect.assertFailsWith(TransitionCode.EVIDENCE_REQUIRED,
                 () -> issue(IssueStatus.VERIFIED, IssueStatus.OPEN, Evidence.NONE, OTHER_DELIV, null));
         assertThatCode(() -> issue(IssueStatus.VERIFIED, IssueStatus.OPEN, EVIDENCE, OTHER_DELIV, null))
                 .doesNotThrowAnyException();
-        Expect.failsWith(TransitionCode.DELIVERABLE_REQUIRED,
+        Expect.assertFailsWith(TransitionCode.DELIVERABLE_REQUIRED,
                 () -> issue(IssueStatus.VERIFIED, IssueStatus.RESOLVED, Evidence.NONE, DeliverableHistory.NONE, null));
     }
 
@@ -177,7 +178,7 @@ class IssueStatusTest {
     @VeridgerCase(testRef = "org.veridger.domain.TransitionPolicyTest.dom014_notAnIssueAndDisputedNeedEvidence()")
     void dom014_notAnIssueAndDisputedNeedEvidence() {
         for (IssueStatus to : List.of(IssueStatus.NOT_AN_ISSUE, IssueStatus.DISPUTED)) {
-            Expect.failsWith(TransitionCode.EVIDENCE_REQUIRED,
+            Expect.assertFailsWith(TransitionCode.EVIDENCE_REQUIRED,
                     () -> issue(IssueStatus.OPEN, to, Evidence.NONE, DeliverableHistory.NONE, null));
         }
     }
@@ -186,9 +187,9 @@ class IssueStatusTest {
     @Test
     @VeridgerCase(testRef = "org.veridger.domain.TransitionPolicyTest.dom015_mergeNeedsALiveTargetAndMergedIntoFollowsTheStatus()")
     void dom015_mergeNeedsALiveTargetAndMergedIntoFollowsTheStatus() {
-        for (MergeTarget bad : new MergeTarget[] {null, new MergeTarget(SELF, IssueStatus.OPEN),
+        for (MergeTarget bad : new @Nullable MergeTarget[] {null, new MergeTarget(SELF, IssueStatus.OPEN),
                 new MergeTarget(LIVE, IssueStatus.MERGED)}) {
-            Expect.failsWith(TransitionCode.MERGE_TARGET_INVALID,
+            Expect.assertFailsWith(TransitionCode.MERGE_TARGET_INVALID,
                     () -> issue(IssueStatus.OPEN, IssueStatus.MERGED, Evidence.NONE, DeliverableHistory.NONE, bad));
         }
         assertThatCode(() -> issue(IssueStatus.OPEN, IssueStatus.MERGED, Evidence.NONE, DeliverableHistory.NONE,
@@ -199,7 +200,7 @@ class IssueStatusTest {
         Issue merged = open.transitioned(IssueStatus.MERGED, LIVE, now);
         assertThat(merged.mergedInto()).isEqualTo(LIVE);
         assertThat(merged.transitioned(IssueStatus.OPEN, null, now).mergedInto()).isNull();
-        Expect.invalid(() -> open.transitioned(IssueStatus.MERGED, null, now));
-        Expect.invalid(() -> merged.transitioned(IssueStatus.OPEN, LIVE, now));
+        Expect.assertInvalid(() -> open.transitioned(IssueStatus.MERGED, null, now));
+        Expect.assertInvalid(() -> merged.transitioned(IssueStatus.OPEN, LIVE, now));
     }
 }

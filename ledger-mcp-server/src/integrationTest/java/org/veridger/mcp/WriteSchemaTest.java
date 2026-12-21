@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import io.modelcontextprotocol.spec.McpSchema.Tool;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -115,7 +116,7 @@ class WriteSchemaTest {
             assertThat(items.propertyNames()).containsExactly("issue", "spec", "task");
             assertThat(items.properties().values()).allSatisfy(ids -> {
                 assertThat(ids.type()).isEqualTo("array");
-                assertThat(ids.items().type()).isEqualTo("string");
+                assertThat(Objects.requireNonNull(ids.items()).type()).isEqualTo("string");
             });
         }
     }
@@ -199,7 +200,7 @@ class WriteSchemaTest {
 
     /** The property of the batch operation {@code op}, wherever the schema keeps the variant (inline, $ref or allOf). */
     static SchemaView opProperty(SchemaView batch, String op, String property) {
-        SchemaView ops = deref(batch, deref(batch, batch.properties().get("ops")).items());
+        SchemaView ops = deref(batch, Objects.requireNonNull(deref(batch, batch.properties().get("ops")).items()));
         List<SchemaView> parts = ops.anyOf().stream()
                 .map(branch -> parts(batch, branch))
                 .filter(branchParts -> branchParts.stream().anyMatch(part -> part.properties().containsKey("op")

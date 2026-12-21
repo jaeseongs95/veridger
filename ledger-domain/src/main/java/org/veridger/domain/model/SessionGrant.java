@@ -3,6 +3,7 @@
 package org.veridger.domain.model;
 
 import java.time.Instant;
+import org.jspecify.annotations.Nullable;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.annotation.PersistenceCreator;
 import org.springframework.data.relational.core.mapping.Column;
@@ -20,9 +21,9 @@ import org.veridger.domain.value.TextRule;
  * once revoked, so a live grant exists at most once per key and any number of revoked ones may coexist.
  */
 @Table("session_grant")
-public record SessionGrant(@Id Long id, AuthorId authorId, ProjectId projectId, @Column("grant_scope") Scope scope, AuthorId grantedBy,
-        Instant grantedAt, Instant expiresAt, Instant revokedAt, Instant lastUsedAt, String note, String activeKey,
-        long sessionNo) {
+public record SessionGrant(@Id Long id, AuthorId authorId, ProjectId projectId, @Column("grant_scope") Scope scope,
+        AuthorId grantedBy, Instant grantedAt, @Nullable Instant expiresAt, @Nullable Instant revokedAt,
+        @Nullable Instant lastUsedAt, @Nullable String note, String activeKey, long sessionNo) {
 
     @PersistenceCreator
     public SessionGrant {
@@ -32,7 +33,8 @@ public record SessionGrant(@Id Long id, AuthorId authorId, ProjectId projectId, 
     }
 
     public SessionGrant(Long id, AuthorId authorId, ProjectId projectId, Scope scope, AuthorId grantedBy,
-            Instant grantedAt, Instant expiresAt, Instant revokedAt, Instant lastUsedAt, String note, String activeKey) {
+            Instant grantedAt, @Nullable Instant expiresAt, @Nullable Instant revokedAt, @Nullable Instant lastUsedAt,
+            @Nullable String note, String activeKey) {
         this(id, authorId, projectId, scope, grantedBy, grantedAt, expiresAt, revokedAt, lastUsedAt, note, activeKey, 1);
     }
 
@@ -46,12 +48,12 @@ public record SessionGrant(@Id Long id, AuthorId authorId, ProjectId projectId, 
 
     /** A new live grant. */
     public static SessionGrant issue(long id, AuthorId author, ProjectId project, Scope scope, AuthorId by,
-            Instant now, Instant expiresAt, String note) {
+            Instant now, @Nullable Instant expiresAt, @Nullable String note) {
         return issue(id, author, project, scope, by, now, expiresAt, note, 1);
     }
 
     public static SessionGrant issue(long id, AuthorId author, ProjectId project, Scope scope, AuthorId by,
-            Instant now, Instant expiresAt, String note, long sessionNo) {
+            Instant now, @Nullable Instant expiresAt, @Nullable String note, long sessionNo) {
         return new SessionGrant(id, author, project, scope, by, now, expiresAt, null, null,
                 TextRule.GRANT_NOTE.optional(note), liveKey(author, project, scope), sessionNo);
     }

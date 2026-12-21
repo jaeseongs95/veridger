@@ -18,6 +18,7 @@ import java.util.ResourceBundle;
 import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -91,7 +92,7 @@ class CatalogTextsTest {
         return Stream.concat(own, components);
     }
 
-    private static String keyOfComponent(RecordComponent component) {
+    private static @Nullable String keyOfComponent(RecordComponent component) {
         JsonPropertyDescription description = component.getAccessor().getAnnotation(JsonPropertyDescription.class);
         return description == null ? null : description.value();
     }

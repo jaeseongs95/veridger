@@ -79,9 +79,9 @@ class SourceTestScannersBoundaryTest {
                 "OuterDefaultPkg$Inner.inheritedFromOuter()",
                 "Unclosed.neverClosed(String)");
         assertThat(cases).allSatisfy(c -> assertThat(c.framework()).isEqualTo("testng"));
-        assertThat(cases.get(0).disabled()).isTrue();
-        assertThat(cases.get(0).tags()).containsExactly("outer", "t1");
-        assertThat(cases.get(0).title()).isEqualTo("enabledButOuterDisabled(String[], String[])");
+        assertThat(cases.getFirst().disabled()).isTrue();
+        assertThat(cases.getFirst().tags()).containsExactly("outer", "t1");
+        assertThat(cases.getFirst().title()).isEqualTo("enabledButOuterDisabled(String[], String[])");
         assertThat(cases.get(1).disabled()).isTrue();
         assertThat(cases.get(1).title()).isEqualTo("explicit display");
         assertThat(cases.get(1).purpose()).isEqualTo("explicit display");
@@ -135,7 +135,7 @@ class SourceTestScannersBoundaryTest {
         List<ScannedTestCase> docCases = JavaSourceTestScanner.scan(
                 "class C { /**/ @Test void emptyDoc() {} /** First line.\n * Second line.\n *\n * Second para.\n * @param x ignored\n */ @Test void withDoc() {} }",
                 "C.java");
-        assertThat(docCases.get(0).purpose()).isEqualTo("emptyDoc()");
+        assertThat(docCases.getFirst().purpose()).isEqualTo("emptyDoc()");
         assertThat(docCases.get(1).purpose()).isEqualTo("First line. Second line.\nSecond para.");
     }
 
@@ -157,8 +157,8 @@ class SourceTestScannersBoundaryTest {
                 }
                 """, "src/test/java/demo/AuthSuite.java");
         assertThat(javaInherited).hasSize(3);
-        assertThat(javaInherited.get(0).explicitKind()).isEqualTo("SEC");
-        assertThat(javaInherited.get(0).priority()).isEqualTo("P1");
+        assertThat(javaInherited.getFirst().explicitKind()).isEqualTo("SEC");
+        assertThat(javaInherited.getFirst().priority()).isEqualTo("P1");
         assertThat(javaInherited.get(1).explicitKind()).isEqualTo("E2E");
         assertThat(javaInherited.get(1).priority()).isEqualTo("P2");
         assertThat(javaInherited.get(2).explicitKind()).isEqualTo("SEC");
@@ -175,14 +175,20 @@ class SourceTestScannersBoundaryTest {
                 """;
         assertThat(JavaSourceTestScanner.scan(junitWithTestNgAssert, "MixedTest.java")).extracting(ScannedTestCase::framework)
                 .containsExactly("junit");
-        assertThat(JavaSourceTestScanner.scan("import static org.testng.Assert.assertEquals;\nimport org.junit.Test;\n"
-                + "class J4 { @Test void x() {} }", "J4.java")).extracting(ScannedTestCase::framework).containsExactly("junit");
+        assertThat(JavaSourceTestScanner.scan("""
+                import static org.testng.Assert.assertEquals;
+                import org.junit.Test;
+                class J4 { @Test void x() {} }\
+                """, "J4.java")).extracting(ScannedTestCase::framework).containsExactly("junit");
         assertThat(JavaSourceTestScanner.scan("import org.testng.annotations.*;\nclass N { @Test void x() {} }", "N.java"))
                 .extracting(ScannedTestCase::framework).containsExactly("testng");
         assertThat(JavaSourceTestScanner.scan("import org.testng.annotations.Test;\nclass T { @Test void x() {} }", "T.java"))
                 .extracting(ScannedTestCase::framework).containsExactly("testng");
-        assertThat(JavaSourceTestScanner.scan("import static org.testng.Assert.*;\nimport org.junit.jupiter.api.Test;\n"
-                + "class J5 { @Test void x() {} }", "J5.java")).extracting(ScannedTestCase::framework).containsExactly("junit");
+        assertThat(JavaSourceTestScanner.scan("""
+                import static org.testng.Assert.*;
+                import org.junit.jupiter.api.Test;
+                class J5 { @Test void x() {} }\
+                """, "J5.java")).extracting(ScannedTestCase::framework).containsExactly("junit");
         assertThat(JavaSourceTestScanner.scan("import org.testng.Assert;\nclass Q { @org.testng.annotations.Test void x() {} "
                 + "@org.junit.jupiter.api.Test void y() {} }", "Q.java"))
                 .extracting(ScannedTestCase::framework).containsExactly("testng", "junit");
@@ -300,8 +306,7 @@ class SourceTestScannersBoundaryTest {
                 }
                 """, StandardCharsets.UTF_8);
 
-        List<String> lines = new ArrayList<>();
-        CliOutput out = lines::add;
+        CliOutput out = _ -> {};
         TestsScanCommand cmd = new TestsScanCommand(
                 null, JsonMapper.builder().build(), out, new CliMessages(new StaticMessageSource()));
         Path manifest = tmp.resolve("walked-all.ndjson");

@@ -19,6 +19,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -26,6 +27,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -166,17 +168,19 @@ class BoundedTransportRecoveryEdgeBoundaryTest {
         };
         concurrent.setSessionFactory(gatedFactory);
 
-        ExecutorService pool = Executors.newFixedThreadPool(2);
-        try {
-            Future<String> f1 = pool.submit(() -> initializeSession(concurrent, caller));
-            Future<String> f2 = pool.submit(() -> initializeSession(concurrent, caller));
-            assertThat(twoEntered.await(5, TimeUnit.SECONDS)).isTrue();
-            release.countDown();
-            assertThat(f1.get(5, TimeUnit.SECONDS)).contains(".");
-            assertThat(f2.get(5, TimeUnit.SECONDS)).contains(".");
-            assertThat(concurrent.activeSessionCount()).isEqualTo(2);
-        } finally {
-            pool.shutdownNow();
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            try {
+                Future<String> f1 = pool.submit(() -> initializeSession(concurrent, caller));
+                Future<String> f2 = pool.submit(() -> initializeSession(concurrent, caller));
+                assertThat(twoEntered.await(5, TimeUnit.SECONDS)).isTrue();
+                release.countDown();
+                assertThat(f1.get(5, TimeUnit.SECONDS)).contains(".");
+                assertThat(f2.get(5, TimeUnit.SECONDS)).contains(".");
+                assertThat(concurrent.activeSessionCount()).isEqualTo(2);
+            } finally {
+                release.countDown();
+                pool.shutdownNow();
+            }
         }
     }
 
@@ -209,11 +213,11 @@ class BoundedTransportRecoveryEdgeBoundaryTest {
             throws Exception {
         ServerResponse response = sendPost(transport, null, INITIALIZE, auth);
         assertThat(response.statusCode().value()).isEqualTo(200);
-        return response.headers().getFirst(HttpHeaders.MCP_SESSION_ID);
+        return Objects.requireNonNull(response.headers().getFirst(HttpHeaders.MCP_SESSION_ID));
     }
 
-    private ServerResponse sendPost(BoundedStreamableServerTransportProvider transport, String sessionId, String body,
-            OAuthCallerAuthentication auth) throws Exception {
+    private ServerResponse sendPost(BoundedStreamableServerTransportProvider transport, @Nullable String sessionId,
+            String body, OAuthCallerAuthentication auth) throws Exception {
         SecurityContextHolder.getContext().setAuthentication(auth);
         try {
             MockHttpServletRequest servlet = new MockHttpServletRequest(HttpMethod.POST.name(), "/mcp");

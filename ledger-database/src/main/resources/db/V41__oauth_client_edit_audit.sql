@@ -1,7 +1,7 @@
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 
 -- Allow owner_audit to record edits to manually registered OAuth clients (OAUTH_CLIENT_EDITED).
--- The shared CHECK list below is written in full, with all values from earlier migrations.
+-- The shared CHECK constraint below is written in full with all values from earlier migrations.
 
 ALTER TABLE owner_audit DROP CONSTRAINT ck_owner_audit_operation;
 ALTER TABLE owner_audit ADD CONSTRAINT ck_owner_audit_operation CHECK (operation IN (

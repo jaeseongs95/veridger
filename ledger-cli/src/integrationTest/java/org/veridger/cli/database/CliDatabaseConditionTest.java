@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Instant;
+import java.util.Objects;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -73,7 +74,7 @@ class CliDatabaseConditionTest {
     }
 
     private ApplicationContextRunner registered(String command) {
-        return runner(command).withPropertyValues("ledger.jdbc.driver.jar=" + registration.jar().toString().replace('\\', '/'),
+        return runner(command).withPropertyValues("ledger.jdbc.driver.jar=" + Objects.requireNonNull(registration.jar()).toString().replace('\\', '/'),
                 "ledger.jdbc.driver.class-name=" + registration.className(), "ledger.jdbc.driver.sha256=" + registration.sha256(),
                 "ledger.jdbc.driver.registered-at=" + registration.registeredAt());
     }

@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -223,7 +224,7 @@ class AttachmentRaceTest {
     void ata033_theLoserOfTwoRekeysEndsWithDuplicateKey(Scenario s) throws Exception {
         LedgerAppContext ctx = s.ctx();
         AttachmentMaintenanceService maintenance = s.bean(AttachmentMaintenanceService.class);
-        String keyId = s.bean(AttachmentProperties.class).activeKeyId();
+        String keyId = Objects.requireNonNull(s.bean(AttachmentProperties.class).activeKeyId());
         for (int round = 0; round < 3; round++) {
             Rekeyed target = attachment(s, 700L + round);
             StorageKey winnerKey = s.bean(StorageKeys.class).next();
@@ -244,18 +245,17 @@ class AttachmentRaceTest {
             AttachmentStorage current = Uploads.currentStorage(ctx, target.attachmentId());
             assertThat(current.rev()).isEqualTo(1);
             assertThat(current.storageKey()).as("the current file is the winner's").isEqualTo(winnerKey);
-            assertThat(s.count("SELECT COUNT(*) FROM attachment_storage WHERE attachment_id = ?", target.attachmentId())).isEqualTo(2);
-            assertThat(s.count("SELECT COUNT(*) FROM owner_audit WHERE operation = 'ATTACHMENT_REKEY' AND subject = ?",
-                    target.attachmentId())).as("the failed rekey left no audit row").isEqualTo(1);
+            assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM attachment_storage WHERE attachment_id = ?").param(target.attachmentId()).query(Long.class).single()).isEqualTo(2);
+            assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'ATTACHMENT_REKEY' AND subject = ?").param(target.attachmentId()).query(Long.class).single()).as("the failed rekey left no audit row").isEqualTo(1);
         }
     }
 
     @Test
     @DisplayName("ATA-033: two rekeys of the same current file at one barrier, many rounds: exactly one adds the row; the other answers false or ends with DuplicateKeyException; never two rows of the same rev")
-    void ata033_atOneBarrier(Scenario s) throws Exception {
+    void ata033_atOneBarrier(Scenario s) {
         LedgerAppContext ctx = s.ctx();
         AttachmentMaintenanceService maintenance = s.bean(AttachmentMaintenanceService.class);
-        String keyId = s.bean(AttachmentProperties.class).activeKeyId();
+        String keyId = Objects.requireNonNull(s.bean(AttachmentProperties.class).activeKeyId());
         for (int round = 0; round < ROUNDS; round++) {
             Rekeyed target = attachment(s, 800L + round);
             StorageKey firstKey = s.bean(StorageKeys.class).next();
@@ -278,9 +278,8 @@ class AttachmentRaceTest {
             }
             StorageKey winner = Boolean.TRUE.equals(outcomes.getFirst().value()) ? firstKey : secondKey;
             assertThat(Uploads.currentStorage(ctx, target.attachmentId()).storageKey()).isEqualTo(winner);
-            assertThat(s.count("SELECT COUNT(*) FROM attachment_storage WHERE attachment_id = ?", target.attachmentId())).isEqualTo(2);
-            assertThat(s.count("SELECT COUNT(*) FROM owner_audit WHERE operation = 'ATTACHMENT_REKEY' AND subject = ?",
-                    target.attachmentId())).isEqualTo(1);
+            assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM attachment_storage WHERE attachment_id = ?").param(target.attachmentId()).query(Long.class).single()).isEqualTo(2);
+            assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'ATTACHMENT_REKEY' AND subject = ?").param(target.attachmentId()).query(Long.class).single()).isEqualTo(1);
         }
     }
 
@@ -301,13 +300,13 @@ class AttachmentRaceTest {
                     () -> flow.begin(actor, command),
                     () -> flow.begin(actor, command)), 4);
             assertThat(outcomes).allSatisfy(o -> assertThat(o.failure()).isNull());
-            Begun expected = outcomes.getFirst().value();
+            Begun expected = Objects.requireNonNull(outcomes.getFirst().value());
             assertThat(outcomes).allSatisfy(o -> {
-                assertThat(o.value().attachmentId()).isEqualTo(expected.attachmentId());
-                assertThat(o.value().files()).isEqualTo(expected.files());
+                Begun actual = Objects.requireNonNull(o.value());
+                assertThat(actual.attachmentId()).isEqualTo(expected.attachmentId());
+                assertThat(actual.files()).isEqualTo(expected.files());
             });
-            assertThat(s.count("SELECT COUNT(*) FROM upload_staging WHERE owner = ? AND operation_key = ?",
-                    actor, opKey)).isEqualTo(1);
+            assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM upload_staging WHERE owner = ? AND operation_key = ?").param(actor).param(opKey).query(Long.class).single()).isEqualTo(1);
         }
     }
 
@@ -327,8 +326,7 @@ class AttachmentRaceTest {
             Outcome<Begun> loser = outcomes.stream().filter(o -> !o.succeeded()).findFirst().orElseThrow();
             assertThat(loser.failure()).isInstanceOfSatisfying(ConflictException.class,
                     ex -> assertThat(ex.code()).isEqualTo(ConflictCode.ARTIFACT_OPERATION_CONFLICT));
-            assertThat(s.count("SELECT COUNT(*) FROM upload_staging WHERE owner = ? AND operation_key = ?",
-                    actor, opKey)).isEqualTo(1);
+            assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM upload_staging WHERE owner = ? AND operation_key = ?").param(actor).param(opKey).query(Long.class).single()).isEqualTo(1);
         }
     }
 
@@ -380,7 +378,7 @@ class AttachmentRaceTest {
             for (Outcome<Begun> outcome : budgetOutcomes) {
                 if (outcome.succeeded()) {
                     s.ctx().jdbc().sql("DELETE FROM upload_staging WHERE attachment_id = ?")
-                            .param(outcome.value().attachmentId()).update();
+                            .param(Objects.requireNonNull(outcome.value()).attachmentId()).update();
                 }
             }
         }

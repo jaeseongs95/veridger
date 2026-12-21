@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -18,10 +17,12 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.FailurePage;
@@ -146,7 +147,7 @@ class CiServicesAndScreensBoundaryTest {
                 .isEqualTo(Map.of("tp_1", "protected:ref=refs/heads/main\nenv~=prod-*"));
 
         // issueToken: null form, null fields, non-integer ttl, valid ttl, failure recovery invoked
-        AtomicReference<Supplier<PageModel>> lastRecovery = new AtomicReference<>();
+        AtomicReference<@Nullable Supplier<PageModel>> lastRecovery = new AtomicReference<>();
         FailurePage<PageModel> captureFailure = lastRecovery::set;
 
         CiToken storedToken = new CiToken("ct_1", "DEMO", "ms_1", "nightly", "vdu_12345678", "h",
@@ -155,7 +156,7 @@ class CiServicesAndScreensBoundaryTest {
 
         CreatedCiToken fromNullForm = screens.issueToken("DEMO", null, "https://mcp.example", ACTOR, captureFailure);
         assertThat(fromNullForm.rawToken()).isEqualTo("vdu_secret");
-        assertThat(lastRecovery.get().get().attributes()).containsKey("tokenForm");
+        assertThat(Objects.requireNonNull(lastRecovery.get()).get().attributes()).containsKey("tokenForm");
 
         screens.issueToken("DEMO", new IssueTokenInput(null, null, null), "https://mcp.example", ACTOR, captureFailure);
         screens.issueToken("DEMO", new IssueTokenInput("nightly", "ms_1", "  "), "https://mcp.example", ACTOR, captureFailure);
@@ -168,7 +169,7 @@ class CiServicesAndScreensBoundaryTest {
         when(tokenService.findById(null)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> screens.revokeToken("DEMO", null, "https://mcp.example", ACTOR, captureFailure))
                 .isInstanceOf(LookupException.class);
-        assertThat(lastRecovery.get().get().attributes()).containsKey("ciTokens");
+        assertThat(Objects.requireNonNull(lastRecovery.get()).get().attributes()).containsKey("ciTokens");
 
         CiToken otherProjToken = new CiToken("ct_other", "OTHER", null, "other", "vdu_00000000", "h2",
                 CiToken.UPLOAD_SCOPE, ACTOR.value(), NOW, NOW.plusSeconds(86400), null, null, null);
@@ -184,7 +185,7 @@ class CiServicesAndScreensBoundaryTest {
         assertThatThrownBy(() -> screens.saveTrustPolicy("DEMO", null, "https://mcp.example", ACTOR, UNVERIFIED, captureFailure))
                 .isInstanceOf(AdminException.class)
                 .extracting(ex -> ((AdminException) ex).code()).isEqualTo(AdminCode.REAUTH_REQUIRED);
-        assertThat(lastRecovery.get().get().attributes()).containsKey("policyForm");
+        assertThat(Objects.requireNonNull(lastRecovery.get()).get().attributes()).containsKey("policyForm");
 
         when(trustService.create(any(), eq(ACTOR))).thenReturn(pol);
         TrustPolicyInput createForm = new TrustPolicyInput("", "", "Main", "https://idp.example", "veridger:demo",
@@ -219,7 +220,7 @@ class CiServicesAndScreensBoundaryTest {
         assertThatThrownBy(() -> screens.setTrustPolicyState("DEMO", "tp_1", "PAUSED", "2", "https://mcp.example",
                 ACTOR, UNVERIFIED, captureFailure)).isInstanceOf(AdminException.class)
                 .extracting(ex -> ((AdminException) ex).code()).isEqualTo(AdminCode.REAUTH_REQUIRED);
-        assertThat(lastRecovery.get().get().attributes()).containsKey("oidcPolicies");
+        assertThat(Objects.requireNonNull(lastRecovery.get()).get().attributes()).containsKey("oidcPolicies");
 
         when(trustService.findById(null)).thenReturn(Optional.empty());
         assertThatThrownBy(() -> screens.setTrustPolicyState("DEMO", null, "PAUSED", "2", "https://mcp.example",

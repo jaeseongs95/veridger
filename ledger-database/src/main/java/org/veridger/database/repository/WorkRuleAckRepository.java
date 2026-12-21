@@ -2,7 +2,9 @@
 
 package org.veridger.database.repository;
 
+import java.sql.Types;
 import java.time.Instant;
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.database.time.UtcTime;
@@ -27,7 +29,7 @@ public class WorkRuleAckRepository {
      *
      * @return true when a new row was inserted, false when the same {@code (project_id, author_id, rev_no)} already existed
      */
-    public boolean insertAckIfAbsent(String projectId, String authorId, long revNo, String sha256, Instant ackedAt) {
+    public boolean insertAckIfAbsent(String projectId, String authorId, long revNo, @Nullable String sha256, Instant ackedAt) {
         return jdbc.sql("INSERT INTO work_rule_ack (project_id, author_id, rev_no, sha256, acked_at) "
                 + "SELECT p.id, :author, :rev, :sha, :at FROM project p WHERE p.id = :project "
                 + "AND NOT EXISTS (SELECT 1 FROM work_rule_ack x "
@@ -35,7 +37,7 @@ public class WorkRuleAckRepository {
                 .param("project", projectId)
                 .param("author", authorId)
                 .param("rev", revNo)
-                .param("sha", sha256)
+                .param("sha", sha256, Types.VARCHAR)
                 .param("at", UtcTime.toDb(ackedAt))
                 .update() == 1;
     }

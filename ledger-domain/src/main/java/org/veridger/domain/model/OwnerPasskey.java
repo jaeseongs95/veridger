@@ -3,6 +3,7 @@
 package org.veridger.domain.model;
 
 import java.time.Instant;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A passkey of the owner as it is stored: the credential id and the public key (COSE, as the authenticator wrote it) and the
@@ -26,7 +27,7 @@ import java.time.Instant;
  * @param registeredAt      when
  */
 public record OwnerPasskey(String credentialId, String userId, String publicKey, long signatureCount, int uvInitialized,
-        int backupEligible, int backupState, String transports, String attestationObject, String label,
+        int backupEligible, int backupState, @Nullable String transports, String attestationObject, String label,
         String fingerprint, String registeredBy, Instant registeredAt) {
 
     /** The longest credential id that is stored. */

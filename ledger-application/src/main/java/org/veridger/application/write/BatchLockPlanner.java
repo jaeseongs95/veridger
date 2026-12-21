@@ -13,6 +13,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.MilestoneService.ItemRef;
 import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
@@ -246,15 +247,16 @@ class BatchLockPlanner {
         }
     }
 
-    private static boolean hasItems(BatchOpInput.MilestoneItems items) {
+    private static boolean hasItems(BatchOpInput.@Nullable MilestoneItems items) {
         return items != null && (notEmpty(items.issue()) || notEmpty(items.spec()) || notEmpty(items.task()));
     }
 
-    private static boolean notEmpty(List<String> ids) {
+    private static boolean notEmpty(@Nullable List<@Nullable String> ids) {
         return ids != null && !ids.isEmpty();
     }
 
-    private void addItemMilestones(ProjectId project, String rawEntity, String rawId, TreeSet<MilestonePinKey> keys) {
+    private void addItemMilestones(ProjectId project, @Nullable String rawEntity, @Nullable String rawId,
+            TreeSet<MilestonePinKey> keys) {
         if (rawEntity == null || rawId == null || rawId.isBlank()) {
             return;
         }
@@ -267,8 +269,8 @@ class BatchLockPlanner {
                 .forEach(ms -> keys.add(new MilestonePinKey(project.value(), ms.id())));
     }
 
-    private void addScopeMilestone(String rawEntity, String rawId, Map<String, ProjectId> issueProjects,
-            Map<String, ProjectId> taskProjects, TreeSet<MilestonePinKey> keys) {
+    private void addScopeMilestone(@Nullable String rawEntity, @Nullable String rawId,
+            Map<String, ProjectId> issueProjects, Map<String, ProjectId> taskProjects, TreeSet<MilestonePinKey> keys) {
         if (rawEntity == null || rawId == null || rawId.isBlank()) {
             return;
         }
@@ -358,9 +360,9 @@ class BatchLockPlanner {
             }
             // an unknown kind is left out: the operation refuses it with its position in the batch
             Optional<HistoryEntity> kind = Tokens.find(target.entity(), VERIFICATION_TARGETS);
-            kind.filter(HistoryEntity.ISSUE::equals).ifPresent(k -> addIssueIfPresent(target.id(), issueIds));
-            kind.filter(HistoryEntity.SPEC::equals).ifPresent(k -> addSpecIfPresent(target.id(), specIds));
-            kind.filter(HistoryEntity.TASK::equals).ifPresent(k -> addTaskIfPresent(target.id(), taskIds));
+            kind.filter(HistoryEntity.ISSUE::equals).ifPresent(_ -> addIssueIfPresent(target.id(), issueIds));
+            kind.filter(HistoryEntity.SPEC::equals).ifPresent(_ -> addSpecIfPresent(target.id(), specIds));
+            kind.filter(HistoryEntity.TASK::equals).ifPresent(_ -> addTaskIfPresent(target.id(), taskIds));
         }
     }
 
@@ -512,8 +514,8 @@ class BatchLockPlanner {
         }
     }
 
-    private void addCriterionWithOptionalProject(String raw, TreeSet<CriterionId> criterionIds,
-            TreeSet<ProjectId> projectIds, Map<CriterionId, Optional<ProjectId>> discoveredCriteria,
+    private void addCriterionWithOptionalProject(@Nullable String raw, TreeSet<CriterionId> criterionIds,
+            @Nullable TreeSet<ProjectId> projectIds, Map<CriterionId, Optional<ProjectId>> discoveredCriteria,
             boolean pinProject) {
         if (raw == null || raw.isBlank()) {
             return;
@@ -524,7 +526,7 @@ class BatchLockPlanner {
             foundProject.ifPresent(project -> {
                 criterionIds.add(id);
                 if (pinProject) {
-                    projectIds.add(project);
+                    Objects.requireNonNull(projectIds).add(project);
                 }
             });
         });
@@ -751,7 +753,7 @@ class BatchLockPlanner {
         }
     }
 
-    private Optional<ProjectId> resolveIssueProject(String raw, Map<String, ProjectId> known) {
+    private Optional<ProjectId> resolveIssueProject(@Nullable String raw, Map<String, ProjectId> known) {
         if (raw == null || raw.isBlank()) {
             return Optional.empty();
         }
@@ -762,7 +764,7 @@ class BatchLockPlanner {
         return IssueId.parse(raw).flatMap(id -> projects.findByCode(id.projectCode()).map(Project::id));
     }
 
-    private Optional<ProjectId> resolveSpecProject(String raw, Map<String, ProjectId> known) {
+    private Optional<ProjectId> resolveSpecProject(@Nullable String raw, Map<String, ProjectId> known) {
         if (raw == null || raw.isBlank()) {
             return Optional.empty();
         }
@@ -773,7 +775,7 @@ class BatchLockPlanner {
         return projectByPrefix(raw, "-S-");
     }
 
-    private Optional<ProjectId> resolveTaskProject(String raw, Map<String, ProjectId> known) {
+    private Optional<ProjectId> resolveTaskProject(@Nullable String raw, Map<String, ProjectId> known) {
         if (raw == null || raw.isBlank()) {
             return Optional.empty();
         }
@@ -784,7 +786,7 @@ class BatchLockPlanner {
         return projectByPrefix(raw, "-T-");
     }
 
-    private Optional<ProjectId> resolveCriterionProject(String raw, Map<String, ProjectId> known) {
+    private Optional<ProjectId> resolveCriterionProject(@Nullable String raw, Map<String, ProjectId> known) {
         if (raw == null || raw.isBlank()) {
             return Optional.empty();
         }
@@ -805,32 +807,32 @@ class BatchLockPlanner {
 
     // An id that an earlier operation of the batch already found is not read again: the discovery is read-only and runs before any
     // operation, so the row cannot change between the two reads.
-    private void addIssueIfPresent(String raw, TreeSet<IssueId> ids) {
+    private void addIssueIfPresent(@Nullable String raw, TreeSet<IssueId> ids) {
         if (raw != null && !raw.isBlank()) {
             IssueId.parse(raw).filter(id -> !ids.contains(id)).flatMap(rows::findIssue).ifPresent(row -> ids.add(row.id()));
         }
     }
 
-    private void addSpecIfPresent(String raw, TreeSet<SpecId> ids) {
+    private void addSpecIfPresent(@Nullable String raw, TreeSet<SpecId> ids) {
         if (raw != null && !raw.isBlank()) {
             SpecId.parse(raw).filter(id -> !ids.contains(id)).flatMap(rows::findSpec).ifPresent(row -> ids.add(row.id()));
         }
     }
 
-    private void addTaskIfPresent(String raw, TreeSet<TaskId> ids) {
+    private void addTaskIfPresent(@Nullable String raw, TreeSet<TaskId> ids) {
         if (raw != null && !raw.isBlank()) {
             TaskId.parse(raw).filter(id -> !ids.contains(id)).flatMap(rows::findTask).ifPresent(row -> ids.add(row.id()));
         }
     }
 
-    private static Optional<ProjectId> mentionedProject(FieldsInput fields) {
+    private static Optional<ProjectId> mentionedProject(@Nullable FieldsInput fields) {
         if (fields == null) {
             return Optional.empty();
         }
         return projectId(fields.projectId().orNull());
     }
 
-    private static Optional<ProjectId> projectId(String text) {
+    private static Optional<ProjectId> projectId(@Nullable String text) {
         if (text != null && !text.isBlank() && ProjectId.FORMAT.matcher(text).matches()) {
             return Optional.of(ProjectId.of(text));
         }

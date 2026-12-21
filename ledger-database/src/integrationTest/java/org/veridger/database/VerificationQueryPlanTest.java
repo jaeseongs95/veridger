@@ -141,7 +141,7 @@ class VerificationQueryPlanTest {
 
         List<String> pagePlan = jdbc.sql("EXPLAIN (ANALYZE, BUFFERS) " + globalPageSql)
                 .param(1, MaxRows.DEFAULT.value() + 1)
-                .query(String.class).list();
+                .query((rs, _) -> rs.getString(1)).list();
         String pagePlanText = String.join("\n", pagePlan);
         LOG.info("EXPLAIN (ANALYZE, BUFFERS) global latestOnly page:\n{}", pagePlanText);
 
@@ -158,7 +158,7 @@ class VerificationQueryPlanTest {
                 .findFirst().orElseThrow();
 
         List<String> countPlan = jdbc.sql("EXPLAIN (ANALYZE, BUFFERS) " + globalCountSql)
-                .query(String.class).list();
+                .query((rs, _) -> rs.getString(1)).list();
         String countPlanText = String.join("\n", countPlan);
         LOG.info("EXPLAIN (ANALYZE, BUFFERS) global latestOnly counts:\n{}", countPlanText);
 
@@ -181,7 +181,7 @@ class VerificationQueryPlanTest {
                 .param(2, firstTaskId)
                 .param(3, firstTaskId)
                 .param(4, MaxRows.DEFAULT.value() + 1)
-                .query(String.class).list();
+                .query((rs, _) -> rs.getString(1)).list();
         String singlePlanText = String.join("\n", singlePlan);
         LOG.info("EXPLAIN (ANALYZE, BUFFERS) single-target latestOnly page:\n{}", singlePlanText);
         assertThat(singlePlanText).contains("ix_vt_task");
@@ -195,7 +195,7 @@ class VerificationQueryPlanTest {
                 .findFirst().orElseThrow();
         List<String> unfilteredPlan = jdbc.sql("EXPLAIN (ANALYZE, BUFFERS) " + unfilteredGlobalSql)
                 .param(1, MaxRows.DEFAULT.value() + 1)
-                .query(String.class).list();
+                .query((rs, _) -> rs.getString(1)).list();
         String unfilteredPlanText = String.join("\n", unfilteredPlan);
         LOG.info("EXPLAIN (ANALYZE, BUFFERS) global unfiltered page:\n{}", unfilteredPlanText);
         assertThat(unfilteredPlanText).contains("ix_verification_rec");
@@ -214,7 +214,7 @@ class VerificationQueryPlanTest {
         String higherVerLowerId = "AAA-VER-0002";
         List<Target> theTask = List.of(new Target(DeliverableTarget.TASK, task.id().value()));
 
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             verifications.insert(
                     new Stored(lowerVerHigherId, project.id().value(), 1L, VerificationVerdict.FAIL, "older ver_no",
                             "pg", T0, T0, "claude:tie"),
@@ -227,7 +227,6 @@ class VerificationQueryPlanTest {
                     theTask,
                     List.of(new Item(1, "check", "run", "ok", "ok", CheckOutcome.PASS)),
                     List.of());
-            return null;
         });
 
         Filter singleTargetLatest = new Filter(null, task.id().value(), DeliverableTarget.TASK, null, null, null, null,

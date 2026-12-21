@@ -17,10 +17,12 @@ import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -105,7 +107,8 @@ class OAuthProtocolServerTest {
                 List.of(REDIRECT), OAuthClientAuthMethod.NONE), OWNER).client().clientId();
     }
 
-    private HttpResponse<String> exchange(String clientId, String authorizeScope, String tokenScope)
+    private HttpResponse<String> exchange(String clientId, @Nullable String authorizeScope,
+            @Nullable String tokenScope)
             throws Exception {
         String challenge = Base64.getUrlEncoder().withoutPadding().encodeToString(
                 MessageDigest.getInstance("SHA-256").digest(VERIFIER.getBytes(StandardCharsets.US_ASCII)));
@@ -122,7 +125,7 @@ class OAuthProtocolServerTest {
         Map<String, String> form = new java.util.LinkedHashMap<>();
         form.put("grant_type", "authorization_code");
         form.put("client_id", clientId);
-        form.put("code", code);
+        form.put("code", Objects.requireNonNull(code));
         form.put("redirect_uri", REDIRECT);
         form.put("code_verifier", VERIFIER);
         if (tokenScope != null) {
@@ -132,7 +135,7 @@ class OAuthProtocolServerTest {
     }
 
     /** The tokens of a code exchange whose authorization asked for no scope, with {@code tokenScope} on the token request. */
-    private TokenResponseBody tokens(String clientId, String tokenScope) throws Exception {
+    private TokenResponseBody tokens(String clientId, @Nullable String tokenScope) throws Exception {
         HttpResponse<String> response = exchange(clientId, null, tokenScope);
         assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
         return json.readValue(response.body(), TokenResponseBody.class);
@@ -233,7 +236,7 @@ class OAuthProtocolServerTest {
         awaitListening(liveStream);
 
         HttpResponse<String> revocation = postForm("/oauth/revoke", Map.of("client_id", clientId,
-                "token", revoked.refreshToken(), "token_type_hint", "refresh_token"));
+                "token", Objects.requireNonNull(revoked.refreshToken()), "token_type_hint", "refresh_token"));
         assertThat(revocation.statusCode()).isEqualTo(200);
 
         transport.notifyClients("notifications/tools/list_changed", Map.of("after", "revocation")).block();

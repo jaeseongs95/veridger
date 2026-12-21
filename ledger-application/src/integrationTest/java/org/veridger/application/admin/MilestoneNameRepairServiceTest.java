@@ -16,6 +16,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.MilestoneNameRepairService.Renamed;
@@ -45,11 +46,11 @@ class MilestoneNameRepairServiceTest {
 
     private static final String LONG = "L".repeat(110);
 
-    private static void insertMilestone(Scenario s, String id, String name, String description, String status) {
+    private static void insertMilestone(Scenario s, String id, String name, @Nullable String description, String status) {
         insertMilestone(s, s.projectId(), id, name, description, status);
     }
 
-    private static void insertMilestone(Scenario s, String project, String id, String name, String description,
+    private static void insertMilestone(Scenario s, String project, String id, String name, @Nullable String description,
             String status) {
         s.ctx().jdbc().sql("""
                 INSERT INTO milestone (id, project_id, name, description, status, sort_order)
@@ -58,13 +59,13 @@ class MilestoneNameRepairServiceTest {
                 .param("description", description).param("status", status).update();
     }
 
-    private static void insertCriterion(Scenario s, String id, String milestoneId, String code) {
+    private static void insertCriterion(Scenario s, String id) {
         s.ctx().jdbc().sql("""
                 INSERT INTO milestone_criterion (id, id_key, project_id, code, criterion_text, state, version,
                                                  created_by, milestone_id)
                 VALUES (:id, :idKey, :project, :code, 'carried gate', 'UNKNOWN', 1, 'claude:legacy', :milestoneId)
                 """).param("id", id).param("idKey", id.toUpperCase(Locale.ROOT)).param("project", s.projectId())
-                .param("code", code).param("milestoneId", milestoneId).update();
+                .param("code", "GATE-A").param("milestoneId", "ms-ws-lead").update();
     }
 
     @Test
@@ -83,7 +84,7 @@ class MilestoneNameRepairServiceTest {
         insertMilestone(s, "ms-trail", "1.0 ", null, "CLOSED");
         insertMilestone(s, "ms-ws-lead", " 1.0", null, "ACTIVE");
         String carried = s.criterionId("carried");
-        insertCriterion(s, carried, "ms-ws-lead", "GATE-A");
+        insertCriterion(s, carried);
         // before the repair a lookup by the normalised name reaches another milestone than the carried one
         assertThat(milestones.find(project, TextRule.MILESTONE_NAME.required(" 1.0")).orElseThrow().id()).isEqualTo(current);
 

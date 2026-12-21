@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
@@ -40,7 +41,8 @@ import org.springframework.stereotype.Component;
 public class VerificationGate {
 
     /** The latest standing record of a target and the gap of a completion ({@code missing}, null when there is none). */
-    public record Status(boolean required, VerificationGap missing, String latestId, String latestVerdict) {
+    public record Status(boolean required, @Nullable VerificationGap missing, @Nullable String latestId,
+            @Nullable String latestVerdict) {
 
         /** The gap of a completion, empty when the latest standing record passed and is current. */
         public Optional<VerificationGap> gap() {
@@ -72,7 +74,7 @@ public class VerificationGate {
         return status(entity, id, project, null);
     }
 
-    Status status(HistoryEntity entity, String id, ProjectId project, WriteContext ctx) {
+    Status status(HistoryEntity entity, String id, ProjectId project, @Nullable WriteContext ctx) {
         boolean required = verifications.verifyRequired(project.value());
         DeliverableTarget kind = DeliverableTarget.of(entity);
         Optional<VerificationRepository.Latest> inBatch = ctx == null
@@ -115,7 +117,7 @@ public class VerificationGate {
      * @throws TransitionException VERIFICATION_REQUIRED when the completion needs a passing record and has no waiver reason
      */
     Optional<String> requireForCompletion(WriteContext ctx, HistoryEntity entity, String id, ProjectId project,
-            LifecycleState to, String waiverReason) {
+            LifecycleState to, @Nullable String waiverReason) {
         return Optional.ofNullable(waiverOf(ctx, entity, id, project, to, waiverReason));
     }
 
@@ -123,8 +125,8 @@ public class VerificationGate {
      * As {@link #requireForCompletion}, for a caller that keeps the answer in a field: the waiver reason to record with the
      * completion, or null when nothing is waived.
      */
-    String waiverOf(WriteContext ctx, HistoryEntity entity, String id, ProjectId project, LifecycleState to,
-            String waiverReason) {
+    @Nullable String waiverOf(WriteContext ctx, HistoryEntity entity, String id, ProjectId project, LifecycleState to,
+            @Nullable String waiverReason) {
         if (!covers(entity, to)) {
             return null;
         }
@@ -133,15 +135,16 @@ public class VerificationGate {
             return null;
         }
         if (waiverReason == null) {
-            String gap = status.missing().name();
+            String gap = Objects.requireNonNull(status.missing()).name();
             Map<String, List<String>> details = new LinkedHashMap<>();
             details.put("gap", List.of(gap));
             details.put("target", List.of(entity.token(), id));
-            if (status.latestId() != null) {
-                details.put("latest_verification", List.of(status.latestId()));
+            String latestId = status.latestId();
+            if (latestId != null) {
+                details.put("latest_verification", List.of(latestId));
             }
             throw new TransitionException(TransitionCode.VERIFICATION_REQUIRED, List.of(entity.token(), id, gap,
-                    status.latestId() == null ? "-" : status.latestId()), details);
+                    latestId == null ? "-" : latestId), details);
         }
         return waiverReason;
     }
@@ -155,8 +158,9 @@ public class VerificationGate {
         java.time.Instant now = clock.instant();
         String by = ctx.author().value();
         DeliverableTarget kind = DeliverableTarget.of(entity);
-        if (ctx.isBatched()) {
-            ctx.batch().afterHistory(historyId, realId -> verifications.insertWaiver(new VerificationRepository.Waiver(realId,
+        BatchBuffer batch = ctx.batch();
+        if (batch != null) {
+            batch.afterHistory(historyId, realId -> verifications.insertWaiver(new VerificationRepository.Waiver(realId,
                     project.value(), kind, id, toState, reason, by, now)));
         } else {
             verifications.insertWaiver(new VerificationRepository.Waiver(historyId, project.value(), kind, id, toState,

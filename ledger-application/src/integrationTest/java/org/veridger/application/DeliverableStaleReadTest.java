@@ -5,8 +5,10 @@ package org.veridger.application;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -32,8 +34,8 @@ import org.veridger.testing.database.LockWaits;
 @LedgerServiceTest
 class DeliverableStaleReadTest {
 
-    private static RecordDeliverableCommand amend(String entity, String id, String ref, String checkRef,
-            String result) {
+    private static RecordDeliverableCommand amend(String entity, String id, String ref, @Nullable String checkRef,
+            @Nullable String result) {
         return new RecordDeliverableCommand(Scenario.uuid(), entity, id, "code_change", ref, Scenario.REASON,
                 "repo/e2e", "Deliverable summary", checkRef, result, null, Boolean.FALSE);
     }
@@ -61,14 +63,15 @@ class DeliverableStaleReadTest {
         assertThat(rows).extracting(HistoryEntry::op).containsExactly(HistoryOp.CREATE, HistoryOp.EDIT,
                 HistoryOp.EDIT);
         HistoryEntry last = rows.getLast();
-        assertThat(s.changes(last.id()).entries().get("check_ref"))
+        long lastId = Objects.requireNonNull(last.id());
+        assertThat(s.changes(lastId).entries().get("check_ref"))
                 .as("the change of the second amendment starts from the check_ref the first one wrote")
                 .satisfies(change -> {
                     assertThat(change.before()).isEqualTo("ci/1");
                     assertThat(change.after()).isEqualTo("ci/2");
                 });
-        assertThat(s.before(last.id(), Snapshot.DeliverableRow.class).checkRef())
+        assertThat(s.before(lastId, Snapshot.DeliverableRow.class).checkRef())
                 .as("the snapshot before the second amendment is the row the first one wrote").isEqualTo("ci/1");
-        assertThat(s.before(last.id(), Snapshot.DeliverableRow.class).checkResult()).isEqualTo("FAILED");
+        assertThat(s.before(lastId, Snapshot.DeliverableRow.class).checkResult()).isEqualTo("FAILED");
     }
 }

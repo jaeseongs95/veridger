@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -46,21 +47,13 @@ class GrantProjectTest {
         List<Long> ids = s.bean(GrantService.class).grant(new GrantCommand(author, s.projectId(),
                 List.of("issue", "task"), "2030-01-01T00:00:00Z", "second"), TestOwners.OWNER);
         assertThat(ids).hasSize(2);
-        assertThat(s.count("SELECT COUNT(*) FROM session_grant WHERE author_id = ? AND grant_scope = 'ISSUE'", author))
-                .isEqualTo(2);
-        assertThat(s.count("SELECT COUNT(*) FROM session_grant WHERE author_id = ? AND grant_scope = 'ISSUE' "
-                + "AND revoked_at IS NULL", author)).isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM session_grant WHERE author_id = ? AND granted_by = 'user:owner'",
-                author)).isEqualTo(3);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM session_grant WHERE author_id = ? AND grant_scope = 'ISSUE'")
+                .param(author).query(Long.class).single()).isEqualTo(2);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM session_grant WHERE author_id = ? AND grant_scope = 'ISSUE' "
+                + "AND revoked_at IS NULL").param(author).query(Long.class).single()).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM session_grant WHERE author_id = ? AND granted_by = 'user:owner'")
+                .param(author).query(Long.class).single()).isEqualTo(3);
     }
-
-    private static long rows(Scenario s, String sql, String author) {
-        return s.count(sql, author);
-    }
-
-    private static final String GRANT_ROWS = "SELECT COUNT(*) FROM session_grant WHERE author_id = ?";
-    private static final String AUDIT_ROWS = "SELECT COUNT(*) FROM owner_audit WHERE operation = 'GRANT_ISSUED' "
-            + "AND subject LIKE ? || '|%'";
 
     @Test
     @DisplayName("direct grant works for any valid <vendor>:<session_id> without session key or session token prerequisites")
@@ -69,8 +62,10 @@ class GrantProjectTest {
         List<Long> ids = s.bean(GrantService.class).grant(
                 new GrantCommand(author, s.projectId(), List.of("issue", "task"), null, null), TestOwners.OWNER);
         assertThat(ids).hasSize(2);
-        assertThat(rows(s, GRANT_ROWS, author)).isEqualTo(2);
-        assertThat(rows(s, AUDIT_ROWS, author)).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM session_grant WHERE author_id = ?")
+                .param(author).query(Long.class).single()).isEqualTo(2);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'GRANT_ISSUED' "
+                + "AND subject LIKE ? || '|%'").param(author).query(Long.class).single()).isEqualTo(1);
     }
 
     @Test
@@ -138,7 +133,8 @@ class GrantProjectTest {
         assertThat(s.bean(GrantService.class).revoke(new RevokeCommand(author, s.projectId(), null), TestOwners.OWNER)).isEqualTo(1);
         assertThat(s.bean(GrantService.class).revoke(new RevokeCommand(author, null, null), TestOwners.OWNER)).isEqualTo(1);
         assertThat(s.bean(GrantService.class).revoke(new RevokeCommand(author, null, null), TestOwners.OWNER)).isZero();
-        assertThat(s.count("SELECT COUNT(*) FROM session_grant WHERE author_id = ?", author)).isEqualTo(3);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM session_grant WHERE author_id = ?")
+                .param(author).query(Long.class).single()).isEqualTo(3);
     }
 
     @Test
@@ -201,7 +197,7 @@ class GrantProjectTest {
     }
 
     /** A project to add, and the verdict. */
-    record NewProject(String name, ProjectCommand command, ErrorCode expected) {
+    record NewProject(String name, ProjectCommand command, @Nullable ErrorCode expected) {
         @Override
         public String toString() {
             return name;
@@ -242,11 +238,14 @@ class GrantProjectTest {
     @Test
     @DisplayName("SVC-GRT-05: a new project starts at zero and is stamped user:owner")
     void grt05_counters(Scenario s) {
-        assertThat(s.count("SELECT next_issue_no FROM project WHERE id = ?", s.projectId())).isZero();
-        assertThat(s.count("SELECT next_spec_no FROM project WHERE id = ?", s.projectId())).isZero();
-        assertThat(s.count("SELECT next_task_no FROM project WHERE id = ?", s.projectId())).isZero();
-        assertThat(s.count("SELECT COUNT(*) FROM project WHERE id = ? AND created_by = 'user:owner'",
-                s.projectId())).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT next_issue_no FROM project WHERE id = ?")
+                .param(s.projectId()).query(Long.class).single()).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT next_spec_no FROM project WHERE id = ?")
+                .param(s.projectId()).query(Long.class).single()).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT next_task_no FROM project WHERE id = ?")
+                .param(s.projectId()).query(Long.class).single()).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM project WHERE id = ? AND created_by = 'user:owner'")
+                .param(s.projectId()).query(Long.class).single()).isEqualTo(1);
     }
 
     @Test

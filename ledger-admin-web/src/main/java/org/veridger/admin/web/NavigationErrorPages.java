@@ -29,6 +29,18 @@ import org.springframework.web.servlet.ModelAndView;
 @Component
 public class NavigationErrorPages implements HandlerExceptionResolver {
 
+    private static final Map<String, String> HTTP_ERROR_KEYS = Map.of(
+            "NOT_FOUND", "error.page.http.NOT_FOUND",
+            "VALIDATION_FAILED", "error.page.http.VALIDATION_FAILED",
+            "HTTP_403", "error.page.http.HTTP_403",
+            "HTTP_405", "error.page.http.HTTP_405",
+            "HTTP_406", "error.page.http.HTTP_406",
+            "HTTP_413", "error.page.http.HTTP_413",
+            "HTTP_415", "error.page.http.HTTP_415",
+            "HTTP_500", "error.page.http.HTTP_500",
+            "HTTP_503", "error.page.http.HTTP_503",
+            "HTTP_OTHER", "error.page.http.HTTP_OTHER");
+
     private final MessageSource messages;
     private final LocaleResolver locales;
 
@@ -59,7 +71,8 @@ public class NavigationErrorPages implements HandlerExceptionResolver {
         Map<String, Object> properties = problem.getProperties();
         Object code = properties == null ? HttpErrorCode.of(status).name() : properties.get("code");
         Locale locale = locales.resolveLocale(request);
-        String detail = messages.getMessage("error.page.http." + code, null, problem.getDetail(), locale);
+        String key = code == null ? null : HTTP_ERROR_KEYS.get(String.valueOf(code));
+        String detail = key == null ? problem.getDetail() : messages.getMessage(key, null, problem.getDetail(), locale);
         return new ModelAndView(AdminHttpExceptionAdvice.ERROR_VIEW,
                 AdminHttpExceptionAdvice.errorModel(status.value(), code, detail, null), status);
     }

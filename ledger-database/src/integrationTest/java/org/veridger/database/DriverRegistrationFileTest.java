@@ -16,6 +16,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.jspecify.annotations.NullMarked;
@@ -86,7 +87,7 @@ class DriverRegistrationFileTest {
      * has committed when it returns (the test plays that method with a transaction whose commit it can refuse).
      */
     private static Runnable serviceMethod(LedgerTestContext ctx, boolean refuseCommit, Runnable work) {
-        return () -> transaction(ctx, refuseCommit).executeWithoutResult(status -> work.run());
+        return () -> transaction(ctx, refuseCommit).executeWithoutResult(_ -> work.run());
     }
 
     private static void auditRow(LedgerTestContext ctx, long id) {
@@ -135,8 +136,11 @@ class DriverRegistrationFileTest {
         assertThat(seenInsideTheTransaction).as("not replaced while the audit row is not committed")
                 .containsExactly(OLD.sha256());
         assertThat(seenJustBeforeTheCommit).as("still not replaced just before the commit").containsExactly(OLD.sha256());
-        assertThat(file.read().orElseThrow()).isEqualTo(new DriverRegistrationFile.Entry(NEW.jar().toString(),
-                NEW.className(), NEW.sha256(), NEW.registeredAt()));
+        assertThat(file.read().orElseThrow()).isEqualTo(new DriverRegistrationFile.Entry(
+                Objects.requireNonNull(NEW.jar(), "NEW.jar").toString(),
+                Objects.requireNonNull(NEW.className(), "NEW.className"),
+                Objects.requireNonNull(NEW.sha256(), "NEW.sha256"),
+                Objects.requireNonNull(NEW.registeredAt(), "NEW.registeredAt")));
         assertThat(auditRows(ctx, 8_100_001L)).isEqualTo(1);
         assertThat(namesIn(file.path().getParent())).containsExactly("jdbc-driver.yaml");
     }
@@ -203,7 +207,7 @@ class DriverRegistrationFileTest {
     void itIsRefusedInsideATransaction(LedgerTestContext ctx) throws IOException {
         DriverRegistrationFile file = fileWithTheOldRegistration();
 
-        transaction(ctx, false).executeWithoutResult(status -> assertThatThrownBy(
+        transaction(ctx, false).executeWithoutResult(_ -> assertThatThrownBy(
                 () -> file.register(NEW, () -> {
                 })).isInstanceOf(IllegalStateException.class));
 

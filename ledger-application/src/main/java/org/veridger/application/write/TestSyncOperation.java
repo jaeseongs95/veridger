@@ -17,6 +17,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 import org.veridger.application.admin.ProjectAttributeService;
@@ -126,9 +127,9 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
     }
 
     /** One case of the manifest as validated and normalized. */
-    record ManifestCase(String kind, TestCaseKey testRef, String title, String purpose, String preconditions,
-            String steps, String expectedResult, TestCasePriority priority, String framework, String path, String tags,
-            boolean disabled) {
+    record ManifestCase(String kind, TestCaseKey testRef, String title, String purpose, @Nullable String preconditions,
+            @Nullable String steps, @Nullable String expectedResult, @Nullable TestCasePriority priority,
+            @Nullable String framework, @Nullable String path, @Nullable String tags, boolean disabled) {
     }
 
     /** A declared rename as normalized. */
@@ -201,7 +202,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
     }
 
     private TestSyncResult execute(WriteContext ctx, ProjectId project, TestSyncCommand c, List<ManifestCase> cases,
-            List<Rename> renames, boolean unlinkMissing, String sourceRef, String digest) {
+            List<Rename> renames, boolean unlinkMissing, @Nullable String sourceRef, String digest) {
         ctx.pinProject(rows, project);
         Project row = rows.project(project);
         ctx.authorize(gate, List.of(new Target(project, Scope.TEST_SYNC)));
@@ -244,7 +245,8 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
     }
 
     private TestSyncResult fromFile(WriteContext ctx, ProjectId project, TestSyncCommand c, String ingestId,
-            List<ManifestCase> cases, List<Rename> renames, boolean unlinkMissing, String sourceRef, String digest) {
+            List<ManifestCase> cases, List<Rename> renames, boolean unlinkMissing, @Nullable String sourceRef,
+            String digest) {
         ctx.pinProject(rows, project);
         Project row = rows.project(project);
         ctx.authorize(gate, List.of(new Target(project, Scope.TEST_SYNC)));
@@ -318,7 +320,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
 
     private TestSyncResult sync(WriteContext ctx, ProjectId project, Project row,
             List<TestMilestones.Milestone> targets, List<ManifestCase> cases, List<Rename> renames,
-            boolean unlinkMissing, String sourceRef, String digest) {
+            boolean unlinkMissing, @Nullable String sourceRef, String digest) {
         requireTargetsAllowed(ctx, targets, unlinkMissing);
         requireActiveKinds(cases);
 
@@ -602,7 +604,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
                 throw Rows.versionConflict("test_case", pending.existing().id(),
                         pending.existing().version(), currentVersion);
             }
-            catalog.put(pending.merged().testRefHash(), pending.merged());
+            catalog.put(Objects.requireNonNull(pending.merged().testRefHash()), pending.merged());
             updatedCases++;
         }
         return updatedCases;
@@ -637,7 +639,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
                     null, TestCaseState.ACTIVE, 0L, ctx.author().value(), now, ctx.author().value(), now));
         }
         caseRepo.insertCases(added);
-        added.forEach(c -> catalog.put(c.testRefHash(), c));
+        added.forEach(c -> catalog.put(Objects.requireNonNull(c.testRefHash()), c));
     }
 
     /** Records explicit renames as aliases; returns how many were recorded. */
@@ -741,18 +743,19 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
      * row stays a row of that milestone whatever links change later), or of the catalog of the project without one; the
      * first id. A sync changes many cases at once, so its row is of the plan and not of one case.
      */
-    private Long appendSyncHistory(WriteContext ctx, ProjectId project, List<TestMilestones.Milestone> targets,
+    private long appendSyncHistory(WriteContext ctx, ProjectId project, List<TestMilestones.Milestone> targets,
             ChangeSet changes) {
         if (targets.isEmpty()) {
             return ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_PLAN, project.value(),
                     HistoryOp.EDIT, changes).withOwner(project.value()).withProject(project.value()));
         }
-        Long historyId = null;
-        for (TestMilestones.Milestone target : targets) {
+        long historyId = 0L;
+        for (int i = 0; i < targets.size(); i++) {
+            TestMilestones.Milestone target = targets.get(i);
             long hid = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_PLAN,
                     target.id(), HistoryOp.EDIT, changes).withOwner(target.id())
                     .withProject(project.value()));
-            if (historyId == null) {
+            if (i == 0) {
                 historyId = hid;
             }
         }
@@ -894,7 +897,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         return Sha256.ofText(text.toString()).hex();
     }
 
-    private static List<ManifestCase> cases(List<TestSyncCommand.CaseInput> input, int max) {
+    private static List<ManifestCase> cases(@Nullable List<TestSyncCommand.@Nullable CaseInput> input, int max) {
         if (input == null || input.isEmpty() || input.size() > max) {
             throw ValidationException.invalid("cases", ValidationReason.MUST_HOLD_ITEMS, "1", Integer.toString(max));
         }
@@ -927,7 +930,8 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         return List.copyOf(out);
     }
 
-    private static List<Rename> renames(List<TestSyncCommand.RenameInput> input, List<ManifestCase> cases) {
+    private static List<Rename> renames(@Nullable List<TestSyncCommand.@Nullable RenameInput> input,
+            List<ManifestCase> cases) {
         if (input == null || input.isEmpty()) {
             return List.of();
         }
@@ -967,7 +971,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
     }
 
     /** Encodes a list unambiguously with length prefixes so ["a,b"] and ["a","b"] never collide in receipt digests. */
-    static String encodeList(List<String> items) {
+    static @Nullable String encodeList(@Nullable List<? extends @Nullable String> items) {
         if (items == null) {
             return null;
         }
@@ -984,13 +988,13 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
     }
 
     /** Decodes a list encoded by {@link #encodeList(List)} losslessly; throws on malformed input. */
-    static List<String> decodeList(String encoded) {
+    static List<@Nullable String> decodeList(String encoded) {
         int colon = encoded.indexOf(':');
         if (colon <= 0) {
             throw new IllegalStateException("Malformed encoded list: missing item count");
         }
         int count = parseNonNegativeInt(encoded, 0, colon, "item count");
-        List<String> out = new ArrayList<>(count);
+        List<@Nullable String> out = new ArrayList<>(count);
         int pos = colon + 1;
         for (int i = 0; i < count; i++) {
             if (encoded.startsWith("null;", pos)) {
@@ -1021,13 +1025,15 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
     }
 
     private static List<String> decodeTargetMilestones(String encoded) {
-        List<String> ids = decodeList(encoded);
+        List<@Nullable String> ids = decodeList(encoded);
+        List<String> out = new ArrayList<>(ids.size());
         for (String id : ids) {
             if (id == null || id.isBlank()) {
                 throw new IllegalStateException("Malformed encoded target_milestones: blank item");
             }
+            out.add(id);
         }
-        return List.copyOf(ids);
+        return List.copyOf(out);
     }
 
     private static int parseNonNegativeInt(String text, int start, int end, String label) {
@@ -1045,7 +1051,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
     }
 
     /** An optional text, trimmed, refused when it is longer than {@code max} characters. */
-    static String limited(String path, String raw, int max) {
+    static @Nullable String limited(String path, @Nullable String raw, int max) {
         String value = raw == null || raw.isBlank() ? null : raw.strip();
         if (value != null && value.codePointCount(0, value.length()) > max) {
             throw ValidationException.invalid(path, ValidationReason.MUST_BE_AT_MOST_CHARS, Integer.toString(max));

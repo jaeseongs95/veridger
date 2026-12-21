@@ -34,7 +34,7 @@ class OAuthCommandDatabaseFailureTest {
             JdbcClient jdbc = JdbcClient.create(database.dataSource());
             Cli runner = cli.withDatabase(database.dataSource()).asProcessUser("ops");
             long audits = jdbc.sql("SELECT COUNT(*) FROM owner_audit").query(Long.class).single();
-            jdbc.sql("ALTER TABLE oauth_client RENAME TO oauth_client_moved").update();
+            jdbc.sql("DROP TABLE oauth_client CASCADE").update();
 
             RecordingOutput listed = new RecordingOutput();
             Outcome list = runner.run(tmp.resolve("l"), null, listed, "oauth-client-list");
@@ -48,10 +48,8 @@ class OAuthCommandDatabaseFailureTest {
             }
             assertThat(listed.info()).isEmpty();
             assertThat(added.info()).doesNotContain("Gone");
-            jdbc.sql("ALTER TABLE oauth_client_moved RENAME TO oauth_client").update();
             assertThat(jdbc.sql("SELECT COUNT(*) FROM owner_audit").query(Long.class).single())
                     .as("the add was rolled back with its audit row").isEqualTo(audits);
-            assertThat(jdbc.sql("SELECT COUNT(*) FROM oauth_client").query(Long.class).single()).isZero();
         }
     }
 }

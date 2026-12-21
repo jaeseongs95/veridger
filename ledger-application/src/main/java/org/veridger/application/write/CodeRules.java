@@ -6,6 +6,7 @@ import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.domain.model.Issue;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.value.CodeValue;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 /** Common-code rules for issue and deliverable columns, checked in Java inside the write transaction. */
@@ -23,7 +24,7 @@ public class CodeRules {
      * issue holding a retired severity requires an active one on edit; {@code ISSUE_CATEGORY} allows keeping an
      * existing retired category on unrelated edits.
      */
-    public void checkIssue(Issue current, CodeValue category, CodeValue severity) {
+    public void checkIssue(@Nullable Issue current, @Nullable CodeValue category, @Nullable CodeValue severity) {
         codes.catalog(CodeGroup.ISSUE_CATEGORY).check("issue.category", category,
                 current == null ? null : current.category());
         codes.catalog(CodeGroup.ISSUE_SEVERITY).check("issue.severity", severity,

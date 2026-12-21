@@ -18,11 +18,9 @@ import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.CodeAttributes;
-import org.veridger.domain.model.CommonCode;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.value.AuthorId;
-import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.TextRule;
 import org.veridger.domain.value.Tokens;
 import org.veridger.domain.workrule.RuleProposalDecision;
@@ -34,10 +32,6 @@ class ClosedSetsTest {
 
     private static <E extends Enum<E>> Set<String> names(Class<E> type) {
         return Set.copyOf(Arrays.stream(type.getEnumConstants()).map(Enum::name).toList());
-    }
-
-    private static CommonCode code(CodeGroup group, String code, int order, CodeState state) {
-        return new CommonCode(group, CodeValue.of(code), code, code, null, null, order, state, null, AuthorId.OWNER);
     }
 
     @DisplayName("DOM-020: enums cover all universal ledger states")
@@ -82,8 +76,8 @@ class ClosedSetsTest {
                 () -> Tokens.parse("scope", "FIXED", Scope.values()));
         assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED);
         assertThat(e.issues().getFirst().allowed()).containsExactlyElementsOf(Tokens.allowed(Scope.values()));
-        Expect.invalid(() -> Tokens.parse("check_result", "unknown", CheckResult.values()));
-        Expect.invalid(() -> Tokens.parse("scope", null, Scope.values()));
+        Expect.assertInvalid(() -> Tokens.parse("check_result", "unknown", CheckResult.values()));
+        Expect.assertInvalid(() -> Tokens.parse("scope", null, Scope.values()));
         // structural link kinds vs common-code relation kinds
         assertThat(LinkKind.ofToken("issue_task")).isEqualTo(LinkKind.ISSUE_TASK);
         assertThat(LinkKind.ofToken("issue_spec")).isEqualTo(LinkKind.ISSUE_SPEC);

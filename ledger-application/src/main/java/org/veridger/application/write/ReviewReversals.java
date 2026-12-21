@@ -72,7 +72,8 @@ class ReviewReversals {
                 .filter(row -> Objects.equals(Channel.REVIEWER.login(), row.login()) && row.sourceRef() == null
                         && LifecycleState.isReviewReturn(row.fromState(), row.toState())
                         && Objects.equals(current.name(), row.toState()))
-                .filter(row -> !changedSince(entity, id, row.id(), entries)).map(HistoryEntry::fromState);
+                .filter(row -> !changedSince(entity, id, Objects.requireNonNull(row.id()), entries))
+                .map(HistoryEntry::fromState);
     }
 
     private boolean changedSince(HistoryEntity entity, String id, long returnId, List<HistoryEntry> entries) {
@@ -90,7 +91,7 @@ class ReviewReversals {
     }
 
     private static boolean after(HistoryEntry row, long returnId) {
-        return row.id() > returnId && !Objects.equals(Channel.REVIEWER.login(), row.login());
+        return Objects.requireNonNull(row.id()) > returnId && !Objects.equals(Channel.REVIEWER.login(), row.login());
     }
 
     private boolean deliverableChangedSince(DeliverableTarget target, String targetId, long returnId) {

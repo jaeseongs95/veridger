@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -33,7 +34,7 @@ class OAuthKeyRetireCommandTest {
     @TempDir
     Path tmp;
 
-    private static List<Map<String, Object>> audit(JdbcClient jdbc) {
+    private static List<Map<String, @Nullable Object>> audit(JdbcClient jdbc) {
         return jdbc.sql("SELECT actor, operation, subject FROM owner_audit").query().listOfRows();
     }
 

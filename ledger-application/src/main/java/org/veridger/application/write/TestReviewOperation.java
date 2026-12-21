@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.gate.Lookup;
 import org.veridger.application.gate.Target;
@@ -79,7 +80,7 @@ public class TestReviewOperation extends WriteOperation<TransitionCommand, Trans
     }
 
     /** Whether {@code entity} names a test waiver decision handled by this operation. */
-    public static boolean handles(String entity) {
+    public static boolean handles(@Nullable String entity) {
         if (entity == null) {
             return false;
         }
@@ -87,7 +88,7 @@ public class TestReviewOperation extends WriteOperation<TransitionCommand, Trans
     }
 
     /** The decision as read. */
-    record Decision(String id, String to, long expectedVersion, String reason, String evidenceUri) {
+    record Decision(String id, String to, long expectedVersion, String reason, @Nullable String evidenceUri) {
     }
 
     @Override

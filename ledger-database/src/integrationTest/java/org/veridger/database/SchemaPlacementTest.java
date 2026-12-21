@@ -29,11 +29,7 @@ import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.transaction.TransactionManager;
 import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
 import org.springframework.transaction.interceptor.TransactionInterceptor;
-import org.veridger.database.repository.CriterionVersionLinkRepository;
-import org.veridger.database.repository.CriterionVersionLinkRepository.Decision;
-import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.MigrationDataCheckRepository;
-import org.veridger.database.repository.ProjectVersionIdRepair;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.database.schema.GrantTemplate;
@@ -68,7 +64,7 @@ class SchemaPlacementTest {
 
     private static List<String> tablesIn(JdbcClient jdbc, String schema) {
         return jdbc.sql("SELECT tablename FROM pg_tables WHERE schemaname = :schema ORDER BY tablename")
-                .param("schema", schema).query(String.class).list();
+                .param("schema", schema).query((rs, _) -> rs.getString(1)).list();
     }
 
     private static boolean ledgerSchemaExists(JdbcClient jdbc) {
@@ -82,7 +78,7 @@ class SchemaPlacementTest {
                 JOIN pg_database d ON d.oid = s.setdatabase
                 CROSS JOIN LATERAL unnest(s.setconfig) AS setting
                 WHERE d.datname = current_database() AND s.setrole = 0 AND setting LIKE 'search_path=%'
-                """).query(String.class).list();
+                """).query((rs, _) -> rs.getString(1)).list();
     }
 
     private static Set<String> tablePrivilegesIn(JdbcClient jdbc, String schema, String account) {
@@ -91,7 +87,7 @@ class SchemaPlacementTest {
                 FROM information_schema.table_privileges
                 WHERE table_schema = :schema AND grantee = lower(:account)
                 ORDER BY table_name, privilege_type
-                """).param("schema", schema).param("account", account).query(String.class).list());
+                """).param("schema", schema).param("account", account).query((rs, _) -> rs.getString(1)).list());
     }
 
     private static int applyShippedV56InPublic(ClonedDatabase db) {
@@ -99,10 +95,7 @@ class SchemaPlacementTest {
         SqlBuilder sqlBuilder = new SqlBuilder(publicDs);
         SchemaHistoryRepository history = TestSchemaServices.history(publicDs);
         ProxyFactory proxy = new ProxyFactory(new SchemaFileApplier(publicDs, history,
-                new MigrationDataCheckRepository(JdbcClient.create(publicDs), sqlBuilder),
-                new ProjectVersionIdRepair(JdbcClient.create(publicDs)),
-                new CriterionVersionLinkRepository(JdbcClient.create(publicDs),
-                        new IdAllocator(JdbcClient.create(publicDs)))));
+                new MigrationDataCheckRepository(JdbcClient.create(publicDs), sqlBuilder)));
         proxy.setProxyTargetClass(true);
         TransactionManager transactions = new DataSourceTransactionManager(publicDs);
         proxy.addAdvice(new TransactionInterceptor(transactions, new AnnotationTransactionAttributeSource()));
@@ -115,7 +108,7 @@ class SchemaPlacementTest {
         int applied = 0;
         for (MigrationFile file : files) {
             if (file.version() <= RELEASE_17_0_2_VERSION) {
-                applier.apply(file, 1, T0.truncatedTo(ChronoUnit.MICROS), longTextType, Decision.NONE);
+                applier.apply(file, 1, T0.truncatedTo(ChronoUnit.MICROS), longTextType);
                 applied++;
             }
         }
@@ -144,8 +137,12 @@ class SchemaPlacementTest {
         }
     }
 
+    private static JdbcClient publicJdbc(ClonedDatabase db) {
+        return JdbcClient.create(new SchemaDataSource(db.owner(), "public"));
+    }
+
     private static void seedLegacyProject(JdbcClient publicJdbc) {
-        publicJdbc.sql("INSERT INTO public.project (id, code, title, version, created_by) "
+        publicJdbc.sql("INSERT INTO project (id, code, title, version, created_by) "
                 + "VALUES ('legacy-p1', 'LEGP', 'Legacy project', 1, 'user:owner')").update();
     }
 
@@ -185,7 +182,7 @@ class SchemaPlacementTest {
             String appUser = TestDatabases.shared().settings().appUser();
             int v56Count = applyShippedV56InPublic(db);
             assertThat(v56Count).isEqualTo(RELEASE_17_0_2_VERSION);
-            seedLegacyProject(ownerJdbc);
+            seedLegacyProject(publicJdbc(db));
             grantExistingPublicTables(ownerJdbc, appUser);
             Set<String> publicTablesBefore = new TreeSet<>(tablesIn(ownerJdbc, "public"));
             Set<String> publicRightsBefore = tablePrivilegesIn(ownerJdbc, "public", appUser);
@@ -217,7 +214,7 @@ class SchemaPlacementTest {
         try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
             JdbcClient ownerJdbc = JdbcClient.create(db.owner());
             applyShippedV56InPublic(db);
-            seedLegacyProject(ownerJdbc);
+            seedLegacyProject(publicJdbc(db));
             Set<String> publicTablesBefore = new TreeSet<>(tablesIn(ownerJdbc, "public"));
             assertThat(publicTablesBefore).contains("adr", "project", "schema_history");
 
@@ -230,7 +227,7 @@ class SchemaPlacementTest {
 
             assertThat(tablesIn(ownerJdbc, "public")).containsExactlyInAnyOrderElementsOf(publicTablesBefore);
             assertThat(tablesIn(ownerJdbc, SchemaProperties.DEFAULT_NAME)).containsExactly("project");
-            assertThat(ownerJdbc.sql("SELECT title FROM public.project WHERE id = 'legacy-p1'")
+            assertThat(publicJdbc(db).sql("SELECT title FROM project WHERE id = 'legacy-p1'")
                     .query(String.class).single()).isEqualTo("Legacy project");
             assertThat(databaseDefaultSearchPath(ownerJdbc)).isEmpty();
         }
@@ -266,13 +263,13 @@ class SchemaPlacementTest {
         try (ClonedDatabase db = TestDatabases.shared().newEmptyDatabase()) {
             JdbcClient ownerJdbc = JdbcClient.create(db.owner());
             applyShippedV56InPublic(db);
-            seedLegacyProject(ownerJdbc);
+            seedLegacyProject(publicJdbc(db));
             Set<String> publicTablesBefore = new TreeSet<>(tablesIn(ownerJdbc, "public"));
 
             migrator(db.owner(), "custom_ledger").migrate();
 
             assertThat(tablesIn(ownerJdbc, "public")).containsExactlyInAnyOrderElementsOf(publicTablesBefore);
-            assertThat(ownerJdbc.sql("SELECT title FROM public.project WHERE id = 'legacy-p1'")
+            assertThat(publicJdbc(db).sql("SELECT title FROM project WHERE id = 'legacy-p1'")
                     .query(String.class).single()).isEqualTo("Legacy project");
             assertThat(tablesIn(ownerJdbc, "custom_ledger")).containsExactlyInAnyOrderElementsOf(
                     SchemaCatalogTest.TABLES);

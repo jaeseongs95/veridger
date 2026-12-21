@@ -2,6 +2,7 @@
 
 package org.veridger.domain.value;
 
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
@@ -10,7 +11,7 @@ import org.veridger.domain.error.ValidationReason;
  * (a UUID, or a composite id of an upgraded installation), at most as long as the column ({@code VARCHAR(200)}, counted in
  * characters as the database counts them). It holds no character that a one-line text field may not hold (control, format and
  * bidirectional, unassigned, private-use: {@link VisibleText#firstDisallowed}) and has a visible glyph. The id is compared as it
- * is: it is never stripped or normalised.
+ * is: it is never stripped or normalized.
  */
 public final class MilestoneIds {
 
@@ -24,7 +25,7 @@ public final class MilestoneIds {
     }
 
     /** The id given as {@link #FIELD}, or a validation failure when it is blank, too long or holds a control character. */
-    public static String required(String raw) {
+    public static String required(@Nullable String raw) {
         return required(FIELD, raw);
     }
 
@@ -32,7 +33,7 @@ public final class MilestoneIds {
      * The id given as {@code field}, or a validation failure: CONTAINS_CONTROL_CHAR when it holds a character a one-line text
      * field may not hold, REQUIRED when it has no visible glyph, MUST_BE_AT_MOST_CHARS when it is too long.
      */
-    public static String required(String field, String raw) {
+    public static String required(String field, @Nullable String raw) {
         if (raw == null) {
             throw ValidationException.invalid(field, ValidationReason.REQUIRED);
         }
@@ -53,7 +54,7 @@ public final class MilestoneIds {
      * The id given as {@link #FIELD}, or {@code null} when none is given or it has no visible glyph; a character it may not hold
      * is refused as by {@link #required(String)}.
      */
-    public static String optional(String raw) {
+    public static @Nullable String optional(@Nullable String raw) {
         if (raw == null || raw.isEmpty()) {
             return null;
         }

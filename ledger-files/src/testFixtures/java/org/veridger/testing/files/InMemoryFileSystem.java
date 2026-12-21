@@ -47,6 +47,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A file system that lives in memory and says which attribute views it has, so that the POSIX and the DOS branches of this module
@@ -103,10 +104,10 @@ public final class InMemoryFileSystem extends FileSystem {
     private boolean offersPosixView = true;
     private boolean offersDosView = true;
     private boolean offersAclView = true;
-    private UserPrincipal persistentExposure;
+    private @Nullable UserPrincipal persistentExposure;
     private boolean unreadableStore;
     private boolean relativePathsStayRelative;
-    private UserPrincipalLookupService lookup;
+    private @Nullable UserPrincipalLookupService lookup;
 
     public InMemoryFileSystem(Set<String> views) {
         this.views = views;
@@ -225,7 +226,7 @@ public final class InMemoryFileSystem extends FileSystem {
         return node;
     }
 
-    public Node node(Path path) {
+    public @Nullable Node node(Path path) {
         return nodes.get(path.toString());
     }
 
@@ -314,13 +315,7 @@ public final class InMemoryFileSystem extends FileSystem {
         return node;
     }
 
-    private static final class Attributes implements PosixFileAttributes, DosFileAttributes {
-
-        private final Node node;
-
-        Attributes(Node node) {
-            this.node = node;
-        }
+    private record Attributes(Node node) implements PosixFileAttributes, DosFileAttributes {
 
         @Override
         public UserPrincipal owner() {
@@ -378,7 +373,7 @@ public final class InMemoryFileSystem extends FileSystem {
         }
 
         @Override
-        public Object fileKey() {
+        public @Nullable Object fileKey() {
             return null;
         }
 
@@ -730,13 +725,13 @@ public final class InMemoryFileSystem extends FileSystem {
                 }
 
                 @Override
-                public <V extends java.nio.file.attribute.FileStoreAttributeView> V getFileStoreAttributeView(
+                public <V extends java.nio.file.attribute.FileStoreAttributeView> @Nullable V getFileStoreAttributeView(
                         Class<V> type) {
                     return null;
                 }
 
                 @Override
-                public Object getAttribute(String attribute) {
+                public @Nullable Object getAttribute(String attribute) {
                     return null;
                 }
             };
@@ -748,7 +743,7 @@ public final class InMemoryFileSystem extends FileSystem {
         }
 
         @Override
-        public <V extends FileAttributeView> V getFileAttributeView(Path path, Class<V> type, LinkOption... options) {
+        public <V extends FileAttributeView> @Nullable V getFileAttributeView(Path path, Class<V> type, LinkOption... options) {
             // as a real provider: no view of a kind the file system does not list
             if (type == PosixFileAttributeView.class && offersPosixView && views.contains("posix")) {
                 return type.cast(new PosixView(path));

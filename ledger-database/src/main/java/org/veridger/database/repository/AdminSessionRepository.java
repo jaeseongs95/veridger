@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.database.time.UtcTime;
@@ -25,7 +26,7 @@ import org.veridger.domain.rule.AdminSignInMethod;
 @Repository
 public class AdminSessionRepository {
 
-    public record PolicyRow(int ttlMinutes, String updatedBy, Instant updatedAt) {
+    public record PolicyRow(int ttlMinutes, @Nullable String updatedBy, @Nullable Instant updatedAt) {
     }
 
     /**
@@ -33,12 +34,13 @@ public class AdminSessionRepository {
      * (none for a passkey family and for the families written before the column existed).
      */
     public record FamilyRow(String familyId, String ownerIdentity, String principalName,
-            AdminSignInMethod signInMethod, String credentialBinding, String clientFamily, String clientHash,
-            Instant createdAt, Instant lastSeenAt, Instant expiresAt, Instant revokedAt, String revokedBy,
-            AdminSessionRevocationReason revocationReason) {
+            AdminSignInMethod signInMethod, @Nullable String credentialBinding, @Nullable String clientFamily,
+            @Nullable String clientHash, Instant createdAt, Instant lastSeenAt, Instant expiresAt,
+            @Nullable Instant revokedAt, @Nullable String revokedBy,
+            @Nullable AdminSessionRevocationReason revocationReason) {
     }
 
-    public record TokenRow(String tokenHash, String familyId, Instant issuedAt, Instant rotatedAt) {
+    public record TokenRow(String tokenHash, String familyId, Instant issuedAt, @Nullable Instant rotatedAt) {
     }
 
     public record PruneResult(int deletedFamilies, int deletedTokens) {
@@ -64,12 +66,12 @@ public class AdminSessionRepository {
 
     public PolicyRow readPolicy() {
         return jdbc.sql("SELECT ttl_minutes, updated_by, updated_at FROM admin_session_policy WHERE id = 1")
-                .query((rs, n) -> new PolicyRow(rs.getInt("ttl_minutes"), rs.getString("updated_by"),
+                .query((rs, _) -> new PolicyRow(rs.getInt("ttl_minutes"), rs.getString("updated_by"),
                         UtcTime.read(rs, "updated_at")))
                 .single();
     }
 
-    public void updatePolicy(int ttlMinutes, String updatedBy, Instant updatedAt) {
+    public void updatePolicy(int ttlMinutes, @Nullable String updatedBy, @Nullable Instant updatedAt) {
         jdbc.sql("UPDATE admin_session_policy SET ttl_minutes = :ttl, updated_by = :by, updated_at = :at WHERE id = 1")
                 .param("ttl", ttlMinutes).param("by", updatedBy).param("at", UtcTime.toDb(updatedAt)).update();
     }
@@ -89,7 +91,7 @@ public class AdminSessionRepository {
     /** The salt of this installation for the credential digests, empty until it is first set. */
     public Optional<String> readCredentialSalt() {
         return jdbc.sql("SELECT credential_salt FROM admin_session_policy WHERE id = 1")
-                .query((rs, n) -> Optional.ofNullable(rs.getString("credential_salt"))).single();
+                .query((rs, _) -> Optional.ofNullable(rs.getString("credential_salt"))).single();
     }
 
     /**
@@ -135,13 +137,13 @@ public class AdminSessionRepository {
 
     public Optional<FamilyRow> findFamily(String familyId) {
         return jdbc.sql("SELECT " + FAMILY_COLUMNS + " FROM admin_session_family WHERE family_id = :id")
-                .param("id", familyId).query((rs, n) -> readFamily(rs)).optional();
+                .param("id", familyId).query((rs, _) -> readFamily(rs)).optional();
     }
 
     public Optional<TokenRow> findToken(String tokenHash) {
         return jdbc.sql("SELECT token_hash, family_id, issued_at, rotated_at FROM admin_session_token "
                 + "WHERE token_hash = :hash")
-                .param("hash", tokenHash).query((rs, n) -> readToken(rs)).optional();
+                .param("hash", tokenHash).query((rs, _) -> readToken(rs)).optional();
     }
 
     /**
@@ -186,7 +188,7 @@ public class AdminSessionRepository {
         List<String> familyIds = jdbc.sql("SELECT family_id FROM admin_session_family "
                 + "WHERE revoked_at IS NULL AND expires_at > :at")
                 .param("at", UtcTime.toDb(revokedAt))
-                .query(String.class)
+                .query((rs, _) -> rs.getString(1))
                 .list();
         int revoked = 0;
         for (String familyId : familyIds.stream().sorted(FAMILY_LOCK_ORDER).toList()) {
@@ -205,7 +207,7 @@ public class AdminSessionRepository {
                 + "WHERE sign_in_method = :method AND revoked_at IS NULL AND expires_at > :at")
                 .param("method", signInMethod.name())
                 .param("at", UtcTime.toDb(revokedAt))
-                .query(String.class)
+                .query((rs, _) -> rs.getString(1))
                 .list();
         int revoked = 0;
         for (String familyId : familyIds.stream().sorted(FAMILY_LOCK_ORDER).toList()) {
@@ -218,8 +220,8 @@ public class AdminSessionRepository {
 
     public List<FamilyRow> findLiveFamilies(Instant now) {
         return jdbc.sql("SELECT " + FAMILY_COLUMNS + " FROM admin_session_family "
-                + "WHERE revoked_at IS NULL AND expires_at > :now ORDER BY last_seen_at DESC, family_id ASC")
-                .param("now", UtcTime.toDb(now)).query((rs, n) -> readFamily(rs)).list();
+                + "WHERE revoked_at IS NULL AND expires_at > :now ORDER BY last_seen_at DESC, family_id")
+                .param("now", UtcTime.toDb(now)).query((rs, _) -> readFamily(rs)).list();
     }
 
     /**
@@ -237,7 +239,7 @@ public class AdminSessionRepository {
         List<String> familyIds = jdbc.sql(selectSql)
                 .param("cutoff", UtcTime.toDb(cutoff))
                 .param("row_count", batchSize)
-                .query(String.class)
+                .query((rs, _) -> rs.getString(1))
                 .list();
         if (familyIds.isEmpty()) {
             return new PruneResult(0, 0);
@@ -295,7 +297,7 @@ public class AdminSessionRepository {
             out.addAll(jdbc.sql("SELECT family_id, token_hash FROM admin_session_token "
                     + "WHERE family_id IN (:ids) AND rotated_at IS NULL")
                     .param("ids", chunk)
-                    .query((rs, n) -> new UnrotatedToken(rs.getString("family_id"), rs.getString("token_hash")))
+                    .query((rs, _) -> new UnrotatedToken(rs.getString("family_id"), rs.getString("token_hash")))
                     .list());
         }
         return out;
@@ -306,14 +308,17 @@ public class AdminSessionRepository {
         return new FamilyRow(rs.getString("family_id"), rs.getString("owner_identity"),
                 rs.getString("principal_name"), AdminSignInMethod.valueOf(rs.getString("sign_in_method")),
                 rs.getString("credential_binding"),
-                rs.getString("client_family"), rs.getString("client_hash"), UtcTime.read(rs, "created_at"),
-                UtcTime.read(rs, "last_seen_at"),
-                UtcTime.read(rs, "expires_at"), UtcTime.read(rs, "revoked_at"), rs.getString("revoked_by"),
+                rs.getString("client_family"), rs.getString("client_hash"),
+                Objects.requireNonNull(UtcTime.read(rs, "created_at")),
+                Objects.requireNonNull(UtcTime.read(rs, "last_seen_at")),
+                Objects.requireNonNull(UtcTime.read(rs, "expires_at")),
+                UtcTime.read(rs, "revoked_at"), rs.getString("revoked_by"),
                 reason == null ? null : AdminSessionRevocationReason.valueOf(reason));
     }
 
     private static TokenRow readToken(ResultSet rs) throws SQLException {
-        return new TokenRow(rs.getString("token_hash"), rs.getString("family_id"), UtcTime.read(rs, "issued_at"),
+        return new TokenRow(rs.getString("token_hash"), rs.getString("family_id"),
+                Objects.requireNonNull(UtcTime.read(rs, "issued_at")),
                 UtcTime.read(rs, "rotated_at"));
     }
 }

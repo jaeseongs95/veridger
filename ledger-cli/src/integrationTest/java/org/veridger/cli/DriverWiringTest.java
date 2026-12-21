@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -88,7 +89,7 @@ class DriverWiringTest {
         Outcome result = cli.run(secrets(), null, new RecordingOutput(), "grant");
 
         assertThat(result.exitCode()).isEqualTo(ExitStatus.USAGE.code());
-        assertThat(result.context().getEnvironment().getProperty(PASSWORD_NAME)).isEqualTo(PASSWORD);
+        assertThat(Objects.requireNonNull(result.context()).getEnvironment().getProperty(PASSWORD_NAME)).isEqualTo(PASSWORD);
         assertThat(captured.getAll()).doesNotContain(PASSWORD);
     }
 }

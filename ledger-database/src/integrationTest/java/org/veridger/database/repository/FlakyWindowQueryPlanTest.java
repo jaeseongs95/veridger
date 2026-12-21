@@ -60,7 +60,7 @@ class FlakyWindowQueryPlanTest {
         int window = 5;
 
         List<String> caseIds = new ArrayList<>(caseCount);
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             ctx.bean(MilestoneRepository.class).insert(pid, msId, "1.0", "plan");
             long linkedSeq = runs.ensureSummary(pid, msId).publishSeq();
             List<TestCaseRepository.Case> batchCases = new ArrayList<>(caseCount);
@@ -109,7 +109,6 @@ class FlakyWindowQueryPlanTest {
             runs.insertRun(openRun);
             runs.insertResults(openRun.id(),
                     caseIds.stream().map(id -> new Result(id, 1, TestOutcome.PASS, true, 2, 5L, null)).toList());
-            return null;
         });
 
         jdbc.sql("ANALYZE test_run").update();
@@ -161,7 +160,7 @@ class FlakyWindowQueryPlanTest {
         List<String> allIds = List.of(c1, c2, c3);
 
         long[] seqs = new long[6];
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             ctx.bean(MilestoneRepository.class).insert(pid, msId, "1.0", "boundary");
             long linkedSeq = runs.ensureSummary(pid, msId).publishSeq();
             List<TestCaseRepository.Case> batchCases = new ArrayList<>();
@@ -196,7 +195,6 @@ class FlakyWindowQueryPlanTest {
                     T0.plusSeconds(6), null, 0);
             runs.insertRun(open);
             runs.insertResults(open.id(), List.of(flaky(c1), flaky(c2)));
-            return null;
         });
 
         // Empty ids and non-positive windows return empty without database errors.
@@ -229,9 +227,8 @@ class FlakyWindowQueryPlanTest {
                 .doesNotContainKey(c3);
 
         // Strict publish_seq > linked_seq: relinking c2 at seq 4 excludes seq 4 and earlier.
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             cases.updateMilestoneLink(pid, c2, msId, false, seqs[4], Seed.ALICE.value(), T0.plusSeconds(10));
-            return null;
         });
         assertThat(runs.flakyInWindow(pid, msId, List.of(c2), 5, true)).containsEntry(c2, 1);
         assertThat(runs.flakyInWindow(pid, msId, List.of(c2), 5, false)).doesNotContainKey(c2);
@@ -273,7 +270,7 @@ class FlakyWindowQueryPlanTest {
         for (String caseId : caseIds) {
             spec = spec.param(idx++, caseId);
         }
-        return spec.query(String.class).list();
+        return spec.query((rs, _) -> rs.getString(1)).list();
     }
 
     private static void assertBoundedLateralPlan(List<String> plan, String label, String expectedRunIndex,

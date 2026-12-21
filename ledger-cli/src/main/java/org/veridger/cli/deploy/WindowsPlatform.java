@@ -13,7 +13,9 @@ import java.nio.file.attribute.AclEntryPermission;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.files.FileKind;
 import org.veridger.files.ServicePrincipalAcl;
 import org.veridger.files.WellKnownAccount;
@@ -81,13 +83,13 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
      * {@code <root>/C/x}.
      */
     @Override
-    public Path hostPath(Path root, String path) {
+    public Path hostPath(@Nullable Path root, String path) {
         return root == null ? files.ownPath(path)
                 : root.resolve(path.replaceFirst("^([A-Za-z]):", "$1").replaceFirst("^/", ""));
     }
 
     @Override
-    public DeployLayout layout(String name, String home) {
+    public DeployLayout layout(String name, @Nullable String home) {
         if (home == null) {
             throw new UsageException(ErrorCode.MISSING_ARGUMENT);
         }
@@ -119,11 +121,11 @@ final class WindowsPlatform implements ServicePlatform, ServiceWrappers {
     }
 
     @Override
-    public void prepare(DeployLayout layout, Path root, Path jars, Path driver, List<Path> wrappers) throws IOException {
+    public void prepare(DeployLayout layout, @Nullable Path root, Path jars, Path driver, List<Path> wrappers) throws IOException {
         Path winsw = wrappers.getFirst();
         Path lib = hostPath(root, layout.lib());
         Path etc = hostPath(root, layout.etc());
-        Path logs = hostPath(root, layout.logs());
+        Path logs = hostPath(root, Objects.requireNonNull(layout.logs()));
         FileSystem fileSystem = lib.getFileSystem();
         Path home = lib.getParent();
         Path drivers = etc.resolve("drivers");

@@ -16,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.workrule.WorkRuleReadService;
@@ -256,7 +257,7 @@ class DetailAndReadServicesBoundaryTest {
 
         assertThat(listed.rows()).hasSize(2);
         // Verification row fails closed when allowedProjects != null: retains only P1-I-1, dropping GHOST-S-1, NULLPROJ-T-1, and P2-I-9
-        assertThat(listed.rows().get(0).targets()).extracting(VerificationReadService.TargetView::id)
+        assertThat(listed.rows().getFirst().targets()).extracting(VerificationReadService.TargetView::id)
                 .containsExactly("P1-I-1");
         // Waiver row with disallowed P2 target yields empty targets list
         assertThat(listed.rows().get(1).targets()).isEmpty();
@@ -264,9 +265,9 @@ class DetailAndReadServicesBoundaryTest {
         // Unrestricted (admin console, allowedProjects == null) keeps all targets including missing GHOST-S-1
         VerificationReadService.ListPage unrestricted = service.list(
                 new VerificationReadService.Query(null, null, null, null, null, null, null, null, null, false));
-        assertThat(unrestricted.rows().get(0).targets()).extracting(VerificationReadService.TargetView::id)
+        assertThat(unrestricted.rows().getFirst().targets()).extracting(VerificationReadService.TargetView::id)
                 .containsExactly("P1-I-1", "GHOST-S-1", "NULLPROJ-T-1", "P2-I-9");
-        assertThat(unrestricted.rows().get(0).targets().get(1).found()).isFalse();
+        assertThat(unrestricted.rows().getFirst().targets().get(1).found()).isFalse();
 
         // VerificationReadService damaged cursors preserve NumberFormatException cause and reject out-of-range timestamps
         when(cursors.decode(eq("c-nfe"), any(), any()))
@@ -331,7 +332,7 @@ class DetailAndReadServicesBoundaryTest {
         when(statsQueries.tasksCreatedPerDay(null, null, Set.of(P1))).thenReturn(Map.of());
 
         when(codes.catalog(CodeGroup.PROJECT_KIND)).thenReturn(new CodeCatalog(CodeGroup.PROJECT_KIND, List.of()));
-        Map<String, Long> withoutKind = new java.util.LinkedHashMap<>();
+        Map<@Nullable String, Long> withoutKind = new java.util.LinkedHashMap<>();
         withoutKind.put(null, 1L); // the repository counts the projects without a main kind under the null key
         when(attrs.countByMainCode(ProjectAttrDef.KIND, Set.of(P1))).thenReturn(withoutKind);
         StatsService statsService = new StatsService(statsQueries, codes, milestones, attrs);

@@ -22,6 +22,6 @@ public final class LedgerTestFixtures {
 
     /** Builds a fixture the first time it is asked for and returns the same one afterwards. */
     <T> T once(String key, Class<T> type, Supplier<T> build) {
-        return type.cast(built.computeIfAbsent(key, k -> build.get()));
+        return type.cast(built.computeIfAbsent(key, _ -> build.get()));
     }
 }

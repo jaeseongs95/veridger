@@ -11,6 +11,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -130,7 +131,7 @@ class QueryRepositoryTest {
         assertThat(spy.statements()).hasSize(1).allMatch(s -> s.endsWith(" FETCH FIRST ? ROWS ONLY"));
     }
 
-    private List<IssueId> walk(Project project, Order order, Position after) {
+    private List<IssueId> walk(Project project, Order order, @Nullable Position after) {
         KeysetPage<IssueSummary> page = queries.page(project.id(), Filter.NONE, new MaxRows(2), order, after);
         Stream<IssueId> here = page.rows().stream().map(IssueSummary::id);
         IssueSummary last = page.rows().getLast();
@@ -194,7 +195,7 @@ class QueryRepositoryTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
-    private record Range(String name, Instant from, Instant to, List<String> titles) {
+    private record Range(String name, Instant from, @Nullable Instant to, List<String> titles) {
         @Override
         public String toString() {
             return name;

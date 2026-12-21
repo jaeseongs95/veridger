@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
+import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
 import org.springframework.util.unit.DataSize;
 import org.veridger.application.oauth.OAuthTokenService;
@@ -44,7 +45,7 @@ final class TransportFixture {
     }
 
     /** A transport at {@code mcpEndpoint} whose session IDs are signed with the key of {@link #SECRET}. */
-    BoundedStreamableServerTransportProvider create(String mcpEndpoint, boolean disallowDelete, Duration keepAlive,
+    BoundedStreamableServerTransportProvider create(String mcpEndpoint, boolean disallowDelete, @Nullable Duration keepAlive,
             Duration sessionIdleTimeout, long maxSessions, Clock clock) {
         return create(mcpEndpoint, disallowDelete, keepAlive, sessionIdleTimeout, maxSessions, SECRET, clock);
     }
@@ -53,8 +54,8 @@ final class TransportFixture {
      * A transport whose session IDs are signed with the key of {@code secret} (the static agent token; {@code null}
      * for a server without one). {@code keepAlive} {@code null} turns the keep-alive pings off.
      */
-    BoundedStreamableServerTransportProvider create(String mcpEndpoint, boolean disallowDelete, Duration keepAlive,
-            Duration sessionIdleTimeout, long maxSessions, String secret, Clock clock) {
+    BoundedStreamableServerTransportProvider create(String mcpEndpoint, boolean disallowDelete, @Nullable Duration keepAlive,
+            Duration sessionIdleTimeout, long maxSessions, @Nullable String secret, Clock clock) {
         AtomicReference<Predicate<String>> check = new AtomicReference<>(family -> true);
         OAuthTokenService tokens = mock(OAuthTokenService.class);
         when(tokens.isFamilyLive(anyString(), any())).thenAnswer(call -> check.get().test(call.getArgument(0)));
@@ -72,7 +73,7 @@ final class TransportFixture {
 
     /** The streamable HTTP settings; {@code keepAlive} {@code null} leaves the override unset. */
     static McpServerStreamableHttpProperties streamable(String mcpEndpoint, boolean disallowDelete,
-            Duration keepAlive) {
+            @Nullable Duration keepAlive) {
         McpServerStreamableHttpProperties streamable = new McpServerStreamableHttpProperties();
         streamable.setMcpEndpoint(mcpEndpoint);
         streamable.setDisallowDelete(disallowDelete);
@@ -83,7 +84,7 @@ final class TransportFixture {
     }
 
     /** The MCP settings with the keep-alive of {@code ledger.mcp} off (the streamable override alone turns it on). */
-    static LedgerMcpProperties settings(String token, Duration sessionIdleTimeout, long maxSessions) {
+    static LedgerMcpProperties settings(@Nullable String token, Duration sessionIdleTimeout, long maxSessions) {
         return TestMcpProperties.of(token, List.of("127.0.0.1"), List.of(), DataSize.ofMegabytes(1),
                 Duration.ofSeconds(5), sessionIdleTimeout, maxSessions, Duration.ZERO);
     }

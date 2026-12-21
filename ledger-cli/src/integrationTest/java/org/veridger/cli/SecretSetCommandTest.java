@@ -281,9 +281,10 @@ class SecretSetCommandTest {
         Outcome result = cli.run(directory(), new ScriptedSecretInput(null), new RecordingOutput(), "secret-get");
 
         assertThat(result.exitCode()).isEqualTo(ExitStatus.USAGE.code());
-        assertThat(result.context().getEnvironment().getProperty("spring.main.web-application-type")).isEqualTo("none");
-        assertThat(result.context().getClass().getName()).doesNotContain("Web");
-        assertThat(result.context().isActive()).isFalse();
+        var context = Objects.requireNonNull(result.context());
+        assertThat(context.getEnvironment().getProperty("spring.main.web-application-type")).isEqualTo("none");
+        assertThat(context.getClass().getName()).doesNotContain("Web");
+        assertThat(context.isActive()).isFalse();
         // The jar, not the class path of this test JVM: the integration tests add Tomcat for the test MCP server of mcp-check.
         assertThat(classesOfTheShippedJar())
                 .contains("BOOT-INF/classes/org/veridger/cli/LedgerCliApplication.class",

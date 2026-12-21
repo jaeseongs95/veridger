@@ -167,7 +167,7 @@ public final class PrincipleRules {
             }
         }
         new TreeMap<>(allowed).forEach((key, reason) -> {
-            if (reason == null || reason.isBlank()) {
+            if (reason.isBlank()) {
                 problems.add(ruleId + " " + key + ": the allow list gives no reason");
             }
             if (!used.contains(key)) {
@@ -411,7 +411,7 @@ public final class PrincipleRules {
             while (matcher.find()) {
                 String receiver = receiverBefore(text, matcher.start());
                 String argument = argumentAfter(text, matcher.end());
-                if (!fixed(receiver) && !fixed(argument)) {
+                if (variable(receiver) && variable(argument)) {
                     found.putIfAbsent(file.getFileName().toString(), new Finding(file.getFileName().toString(),
                             file + ": " + receiver + ".equals(" + argument + "): Objects.equals for two variables, == for an enum, "
                                     + "a literal or a constant first"));
@@ -421,22 +421,22 @@ public final class PrincipleRules {
         return List.copyOf(found.values());
     }
 
-    /** A literal, null, a number, a constant, a class literal or a type name: something that is not a variable. */
-    private static boolean fixed(String expression) {
+    /** Whether {@code expression} is not a literal, null, a number, a constant, a class literal or a type name. */
+    private static boolean variable(String expression) {
         String text = expression.strip();
         if (text.isEmpty() || text.startsWith("\"") || text.startsWith("'") || "null".equals(text)
                 || Character.isDigit(text.charAt(0)) || text.endsWith(".class")) {
-            return true;
+            return false;
         }
         if (text.endsWith(")") || text.endsWith("]")) {
-            return false;
+            return true;
         }
         String last = text.substring(text.lastIndexOf('.') + 1).strip();
         if (CONSTANT_NAME.matcher(last).matches()) {
-            return true;
+            return false;
         }
         // a type name, qualified or not (Objects, java.util.Arrays): a variable or a field is written in lower case
-        return !last.isEmpty() && Character.isUpperCase(last.charAt(0));
+        return last.isEmpty() || !Character.isUpperCase(last.charAt(0));
     }
 
     /** The receiver expression that ends just before the dot at {@code dot}. */

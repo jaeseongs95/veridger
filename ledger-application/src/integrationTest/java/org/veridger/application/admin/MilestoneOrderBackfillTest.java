@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -43,7 +44,7 @@ class MilestoneOrderBackfillTest {
         s.ctx().jdbc().sql("INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, op, "
                 + "changes, reason, operation_key, project_id) VALUES (?, ?, 'claude:old', 'ledger_author', 'DECLARED', ?, "
                 + "?, ?, ?, 'seeded backfill test row', ?, ?)")
-                .param(s.count("SELECT issued_no FROM id_counter WHERE name = 'HISTORY'") + 1).param(java.sql.Timestamp.from(at)).param(entity)
+                .param(s.historyIssuedNo() + 1).param(java.sql.Timestamp.from(at)).param(entity)
                 .param(entityId).param(op).param(changes).param(Scenario.uuid()).param(project).update();
         s.ctx().jdbc().sql("UPDATE id_counter SET issued_no = issued_no + 1 WHERE name = 'HISTORY'").update();
     }
@@ -167,7 +168,7 @@ class MilestoneOrderBackfillTest {
                 if (project.equals(stopAt)) {
                     throw new IllegalStateException("stopped at the second project");
                 }
-                return real.number(project, createdByReceipts);
+                return Objects.requireNonNull(real.number(project, createdByReceipts));
             }
         };
         return new MilestoneOrderBackfill(failing);

@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -58,12 +59,11 @@ class OAuthConsoleQueryTest {
         String tieFirst = stem + "-b";
         String tieSecond = stem + "-c";
         String revoked = stem + "-d";
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             clients.insert(client(newest, LATE.plusSeconds(30), null));
             clients.insert(client(tieSecond, LATE.plusSeconds(20), null));
             clients.insert(client(tieFirst, LATE.plusSeconds(20), null));
             clients.insert(client(revoked, LATE.plusSeconds(25), LATE.plusSeconds(40)));
-            return null;
         });
 
         for (int limit = 1; limit <= 5; limit++) {
@@ -95,7 +95,7 @@ class OAuthConsoleQueryTest {
         String expired = stem + "-4";
         String revokedFamily = stem + "-5";
         String ofRevokedClient = stem + "-6";
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             clients.insert(client(live, LATE, null));
             clients.insert(client(gone, LATE, LATE.plusSeconds(1)));
             tokens.insertFamily(family(a, live, author, LATE.plusSeconds(50), NOW.plusSeconds(3600), null));
@@ -105,7 +105,6 @@ class OAuthConsoleQueryTest {
             tokens.insertFamily(family(revokedFamily, live, author, LATE.plusSeconds(44), NOW.plusSeconds(3600),
                     LATE.plusSeconds(60)));
             tokens.insertFamily(family(ofRevokedClient, gone, author, LATE.plusSeconds(43), NOW.plusSeconds(3600), null));
-            return null;
         });
 
         for (int limit = 1; limit <= 7; limit++) {
@@ -126,7 +125,7 @@ class OAuthConsoleQueryTest {
     }
 
     /** The ids of the first {@code wanted} rows of the list, read {@code limit} rows a page from the place of the last row. */
-    private static <T> List<String> walk(int limit, int wanted, Function<CreatedKey, List<T>> page, Function<T, String> id,
+    private static <T> List<String> walk(int limit, int wanted, Function<@Nullable CreatedKey, List<T>> page, Function<T, String> id,
             Function<T, CreatedKey> key) {
         List<String> read = new ArrayList<>();
         CreatedKey after = null;
@@ -139,14 +138,14 @@ class OAuthConsoleQueryTest {
         return read.subList(0, wanted);
     }
 
-    private static ClientRow client(String clientId, Instant createdAt, Instant revokedAt) {
+    private static ClientRow client(String clientId, Instant createdAt, @Nullable Instant revokedAt) {
         return new ClientRow(clientId, null, "Console " + clientId, JsonDocument.of("[\"http://127.0.0.1:8080/cb\"]"),
                 OAuthRegistrationKind.MANUAL, OAuthClientAuthMethod.NONE, createdAt, "passkey:owner", revokedAt,
                 revokedAt == null ? null : "passkey:owner");
     }
 
     private static OAuthTokenFamily family(String familyId, String clientId, AuthorId author, Instant createdAt,
-            Instant expiresAt, Instant revokedAt) {
+            Instant expiresAt, @Nullable Instant revokedAt) {
         return new OAuthTokenFamily(familyId, clientId, author, "https://mcp.example.test/mcp", "mcp:tools",
                 "passkey:owner", createdAt, createdAt, expiresAt, revokedAt, revokedAt == null ? null : "passkey:owner",
                 revokedAt == null ? null : OAuthRevocationReason.OWNER_REVOKED);

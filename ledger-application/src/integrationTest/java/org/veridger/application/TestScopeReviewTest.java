@@ -6,9 +6,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.ProjectAttributeService;
@@ -114,7 +116,7 @@ class TestScopeReviewTest {
                 .results().getFirst();
     }
 
-    private static BatchOpInput.TestScope add(Scenario s, String task, String mode, String kind, String pattern) {
+    private static BatchOpInput.TestScope add(Scenario s, String task, @Nullable String mode, String kind, String pattern) {
         return new BatchOpInput.TestScope(s.projectId(), "task", task, "add", null, null, mode, kind, pattern, null,
                 Scenario.REASON);
     }
@@ -139,7 +141,7 @@ class TestScopeReviewTest {
                 new TransitionCommand(Scenario.uuid(), entity, id, version, to, Scenario.REASON, null, null, null));
     }
 
-    private static TestReadService.View view(Scenario s, String view, String id) {
+    private static TestReadService.View view(Scenario s, String view, @Nullable String id) {
         return s.bean(TestReadService.class).read(new TestReadService.Query(s.projectId(), null, MILESTONE, view, id, null,
                 null, null, null));
     }
@@ -181,11 +183,12 @@ class TestScopeReviewTest {
 
         TestScopeResult back = scope(s, remove(s, task, 2));
         assertThat(back.members()).isEqualTo(2);
-        assertThat(s.count("SELECT COUNT(*) FROM history WHERE entity = 'TEST_SCOPE' AND entity_id = ?", task))
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE entity = 'TEST_SCOPE' AND entity_id = ?").param(task).query(Long.class).single())
                 .isEqualTo(3);
 
         TestReadService.View read = view(s, "scope", task);
-        assertThat(read.scope().selectors()).extracting(TestReadService.SelectorRow::selectorNo).containsExactly(1);
+        assertThat(Objects.requireNonNull(read.scope()).selectors()).extracting(TestReadService.SelectorRow::selectorNo)
+                .containsExactly(1);
         assertThat(read.gaps()).extracting(TestReadService.GapRow::testRef).containsExactlyInAnyOrder("a::one",
                 "a::two");
     }
@@ -218,7 +221,7 @@ class TestScopeReviewTest {
         assertThat(view(s, "scope", task).gaps()).hasSize(19);
 
         // Passing all remaining 19 cases still blocks emptying the open task's scope
-        pass(s, less.stream().map(CaseInput::testRef).toArray(String[]::new));
+        pass(s, less.stream().map(c -> Objects.requireNonNull(c.testRef())).toArray(String[]::new));
         var emptyBlocked = Expect.failure(() -> sync(s, true, List.of(tc("other::case"))),
                 ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(emptyBlocked).reason()).isEqualTo(ValidationReason.TEST_SCOPE_REDUCED);
@@ -282,7 +285,7 @@ class TestScopeReviewTest {
         pass(s, "a::one", "a::three");
         TestWaiverResult asked = waiver(s, request(s, "a::two", "FAIL"));
         review(s, Scenario.REVIEWER, "test_waiver", asked.waiverId(), asked.version(), "APPROVED");
-        assertThat(view(s, "catalog", null).tally().waived()).isEqualTo(1);
+        assertThat(Objects.requireNonNull(view(s, "catalog", null).tally()).waived()).isEqualTo(1);
 
         // Adding another case to the milestone keeps the approved waiver intact
         List<CaseInput> four = new ArrayList<>(three);
@@ -291,20 +294,19 @@ class TestScopeReviewTest {
         pass(s, "a::four");
         assertThat(view(s, "waivers", null).waivers()).extracting(TestReadService.WaiverRow::state)
                 .containsExactly("APPROVED");
-        assertThat(view(s, "catalog", null).tally().waived()).isEqualTo(1);
-        assertThat(view(s, "catalog", null).tally().met()).isEqualTo(3);
+        assertThat(Objects.requireNonNull(view(s, "catalog", null).tally()).waived()).isEqualTo(1);
+        assertThat(Objects.requireNonNull(view(s, "catalog", null).tally()).met()).isEqualTo(3);
 
         // Unlinking a::two via admin console expires its standing waiver; relinking leaves a::two unmet
-        String milestoneId = view(s, "catalog", null).milestoneId();
+        String milestoneId = Objects.requireNonNull(view(s, "catalog", null).milestoneId());
         String caseTwoId = asked.caseId();
         ConsoleTestService console = s.bean(ConsoleTestService.class);
         console.changeCaseMilestone(TestOwners.OWNER, caseTwoId, milestoneId, true, Scenario.uuid());
         assertThat(view(s, "waivers", null).waivers()).isEmpty();
-        assertThat(s.count("SELECT count(*) FROM test_case_waiver WHERE id = ? AND state = 'EXPIRED'",
-                asked.waiverId())).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT count(*) FROM test_case_waiver WHERE id = ? AND state = 'EXPIRED'").param(asked.waiverId()).query(Long.class).single()).isEqualTo(1);
 
         console.changeCaseMilestone(TestOwners.OWNER, caseTwoId, milestoneId, false, Scenario.uuid());
-        assertThat(view(s, "catalog", null).tally().waived()).isZero();
+        assertThat(Objects.requireNonNull(view(s, "catalog", null).tally()).waived()).isZero();
         assertThat(view(s, "gaps", null).gaps()).extracting(TestReadService.GapRow::testRef).containsExactly("a::two");
         assertThat(s.bean(TestStandings.class).of(s.projectId(), milestoneId).get(caseTwoId))
                 .isEqualTo(TestStanding.NOT_RUN);
@@ -326,7 +328,7 @@ class TestScopeReviewTest {
         console.changeCaseMilestone(TestOwners.OWNER, caseTwoId, milestoneId, false, Scenario.uuid());
         TestWaiverResult again = waiver(s, request(s, "a::two", "FAIL"));
         review(s, Scenario.REVIEWER, "test_waiver", again.waiverId(), again.version(), "APPROVED");
-        assertThat(view(s, "catalog", null).tally().waived()).isEqualTo(1);
+        assertThat(Objects.requireNonNull(view(s, "catalog", null).tally()).waived()).isEqualTo(1);
     }
 
     @Test
@@ -336,11 +338,11 @@ class TestScopeReviewTest {
         sync(s, keys(10));
         passAndFail(s, IntStream.rangeClosed(1, 8).mapToObj(i -> "suite::case" + i).toList(),
                 List.of("suite::case9", "suite::case10"));
-        assertThat(view(s, "catalog", null).tally().met()).isEqualTo(8);
+        assertThat(Objects.requireNonNull(view(s, "catalog", null).tally()).met()).isEqualTo(8);
 
         // Disabling unmet suite::case10 is refused even with no open scope
         turningOffCase10IsRefused(s);
-        assertThat(view(s, "catalog", null).tally().members()).isEqualTo(10);
+        assertThat(Objects.requireNonNull(view(s, "catalog", null).tally()).members()).isEqualTo(10);
 
         // Unlinking unmet suite::case9 is refused too
         List<CaseInput> dropFailing = new ArrayList<>(keys(10));
@@ -351,18 +353,18 @@ class TestScopeReviewTest {
                 .containsExactlyInAnyOrder("suite::case9", "suite::case10");
 
         // Owner console can unlink unmet suite::case10 cleanly
-        String milestoneId = view(s, "catalog", null).milestoneId();
-        String case10Id = view(s, "gaps", null).gaps().stream()
+        String milestoneId = Objects.requireNonNull(view(s, "catalog", null).milestoneId());
+        String case10Id = Objects.requireNonNull(view(s, "gaps", null).gaps()).stream()
                 .filter(g -> "suite::case10".equals(g.testRef())).findFirst().orElseThrow().caseId();
         s.bean(ConsoleTestService.class).changeCaseMilestone(TestOwners.OWNER, case10Id, milestoneId, true, Scenario.uuid());
-        assertThat(view(s, "catalog", null).tally().members()).isEqualTo(9);
+        assertThat(Objects.requireNonNull(view(s, "catalog", null).tally()).members()).isEqualTo(9);
 
         // A met case (suite::case8) can be unlinked by the author via unlinkMissing=true
         List<CaseInput> dropPassing = new ArrayList<>(keys(9));
         dropPassing.remove(7);
         TestSyncResult published = sync(s, true, dropPassing);
         assertThat(published.unlinked()).isEqualTo(1);
-        assertThat(view(s, "catalog", null).tally().members()).isEqualTo(8);
+        assertThat(Objects.requireNonNull(view(s, "catalog", null).tally()).members()).isEqualTo(8);
     }
 
     @Test
@@ -374,7 +376,7 @@ class TestScopeReviewTest {
         scope(s, add(s, task, null, "PREFIX", "suite::case"));
         passAndFail(s, IntStream.rangeClosed(1, 9).mapToObj(i -> "suite::case" + i).toList(),
                 List.of("suite::case10"));
-        assertThat(view(s, "catalog", null).tally().unmet()).isEqualTo(1);
+        assertThat(Objects.requireNonNull(view(s, "catalog", null).tally()).unmet()).isEqualTo(1);
 
         // Attempt to silence the failing case in an open scope by renaming it to a new key marked disabled=true
         List<CaseInput> renamedDisabled = new ArrayList<>(keys(9));
@@ -382,7 +384,7 @@ class TestScopeReviewTest {
         var blockedRename = Expect.failure(() -> sync(s, false, renamedDisabled,
                 new RenameInput("suite::case10", "suite::silencedCase")), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(blockedRename).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
-        assertThat(view(s, "catalog", null).tally().unmet()).isEqualTo(1);
+        assertThat(Objects.requireNonNull(view(s, "catalog", null).tally()).unmet()).isEqualTo(1);
 
         // Direct disable of failing case is refused with TEST_CASE_UNMET_PROTECTED
         List<CaseInput> directOff = turningOffCase10IsRefused(s);
@@ -391,8 +393,8 @@ class TestScopeReviewTest {
         pass(s, "suite::case10");
         TestSyncResult disabledResult = sync(s, directOff);
         assertThat(disabledResult.disabled()).isEqualTo(1);
-        assertThat(view(s, "catalog", null).tally().members()).isEqualTo(9);
-        assertThat(view(s, "catalog", null).tally().unmet()).isZero();
+        assertThat(Objects.requireNonNull(view(s, "catalog", null).tally()).members()).isEqualTo(9);
+        assertThat(Objects.requireNonNull(view(s, "catalog", null).tally()).unmet()).isZero();
     }
 
     @Test
@@ -411,7 +413,7 @@ class TestScopeReviewTest {
                 new RenameInput("suite::case10", "suite::merged"));
 
         assertThat(result.renamed()).isEqualTo(2);
-        assertThat(view(s, "catalog", null).tally().members()).isEqualTo(9);
+        assertThat(Objects.requireNonNull(view(s, "catalog", null).tally()).members()).isEqualTo(9);
         assertThat(view(s, "gaps", null).gaps()).extracting(TestReadService.GapRow::testRef)
                 .containsExactly("suite::merged");
     }
@@ -490,9 +492,9 @@ class TestScopeReviewTest {
 
         // 2) ledger_test_case_save mutating tags of a::two out of scope must be refused (TEST_SCOPE_REDUCED)
         TestReadService.View cat = view(s, "catalog", null);
-        String caseTwoId = cat.cases().stream().filter(c -> "a::two".equals(c.testRef())).findFirst().orElseThrow()
-                .id();
-        String milestoneId = cat.milestoneId();
+        String caseTwoId = Objects.requireNonNull(cat.cases()).stream()
+                .filter(c -> "a::two".equals(c.testRef())).findFirst().orElseThrow().id();
+        String milestoneId = Objects.requireNonNull(cat.milestoneId());
         var tagBlocked = Expect.failure(() -> s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR,
                 new TestCaseSaveCommand(Scenario.uuid(), s.projectId(), caseTwoId, 0L, null, null, null, null, null,
                         null, null, null, null, null, List.of("other"), null, null, null, Scenario.REASON)),

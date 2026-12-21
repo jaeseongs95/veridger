@@ -13,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -124,7 +125,7 @@ class JUnitKeyBuilderTest {
         private final Type type;
         private final Set<TestTag> tags;
 
-        StubDescriptor(UniqueId id, String displayName, org.junit.platform.engine.TestSource source,
+        StubDescriptor(UniqueId id, String displayName, org.junit.platform.engine.@Nullable TestSource source,
                 Type type, Set<TestTag> tags) {
             super(id, displayName, source);
             this.type = type;

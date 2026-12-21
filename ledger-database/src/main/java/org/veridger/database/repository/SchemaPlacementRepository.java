@@ -11,8 +11,8 @@ import org.springframework.stereotype.Repository;
  * tables of an earlier installation moved there from {@code public}. Every statement is constant text: a name that is an
  * identifier (the schema, a table, the application account) is never joined into the SQL in Java. It is handed to the database
  * as a bind value of {@code set_config} under a name of the transaction ({@code ledger.*}, the form PostgreSQL gives to the
- * settings of an extension, https://www.postgresql.org/docs/current/runtime-config-custom.html), and the database quotes it
- * as an identifier ({@code format('%I')}, https://www.postgresql.org/docs/current/functions-string.html#FUNCTIONS-STRING-FORMAT).
+ * settings of an extension, <a href="https://www.postgresql.org/docs/current/runtime-config-custom.html">https://www.postgresql.org/docs/current/runtime-config-custom.html</a>), and the database quotes it
+ * as an identifier ({@code format('%I')}, <a href="https://www.postgresql.org/docs/current/functions-string.html#FUNCTIONS-STRING-FORMAT">https://www.postgresql.org/docs/current/functions-string.html#FUNCTIONS-STRING-FORMAT</a>).
  * The settings are local to the transaction ({@code is_local}), so the methods that read them run in the one transaction of
  * their caller ({@code SchemaPlacement}).
  */
@@ -27,7 +27,7 @@ public class SchemaPlacementRepository {
 
     /**
      * Whether the account of the connection owns the database or is a member of the role that owns it (or is a superuser), which
-     * is what {@code ALTER DATABASE} asks for (https://www.postgresql.org/docs/current/sql-alterdatabase.html).
+     * is what {@code ALTER DATABASE} asks for (<a href="https://www.postgresql.org/docs/current/sql-alterdatabase.html">https://www.postgresql.org/docs/current/sql-alterdatabase.html</a>).
      */
     public boolean ownsDatabase() {
         return jdbc.sql("""
@@ -37,7 +37,7 @@ public class SchemaPlacementRepository {
 
     /** The account of the connection and the database, as the database names them. */
     public Names names() {
-        return jdbc.sql("SELECT current_user, current_database()").query((rs, n) -> new Names(rs.getString(1), rs.getString(2)))
+        return jdbc.sql("SELECT current_user, current_database()").query((rs, _) -> new Names(rs.getString(1), rs.getString(2)))
                 .single();
     }
 
@@ -87,7 +87,7 @@ public class SchemaPlacementRepository {
     /**
      * Moves the given tables that {@code public} holds to the named schema, with what belongs to them (their indexes,
      * constraints, the sequences of their identity columns and their grants: {@code ALTER TABLE ... SET SCHEMA},
-     * https://www.postgresql.org/docs/current/sql-altertable.html). A name that {@code public} does not hold is skipped.
+     * <a href="https://www.postgresql.org/docs/current/sql-altertable.html">https://www.postgresql.org/docs/current/sql-altertable.html</a>). A name that {@code public} does not hold is skipped.
      *
      * @param tables the names of the tables of the ledger, plain identifiers
      * @return how many tables were moved

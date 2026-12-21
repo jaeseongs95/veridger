@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
@@ -111,18 +112,17 @@ class ReceiptTest {
                 new Answer("first")));
         assertThat(receipts(s, first.toString())).isEqualTo(1);
         assertThat(receipts(s, next.toString())).isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ? AND response IS NOT NULL",
-                next.toString())).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ? AND response IS NOT NULL").param(next.toString()).query(Long.class).single()).isEqualTo(1);
     }
 
     /** The reservation of {@code id} for the request {@code digest}, finished with {@code text}, in a transaction that stays open. */
-    private static HeldTransaction<Void> holdReservation(Scenario s, OperationKey id, Sha256 digest, String text) {
+    private static HeldTransaction<Boolean> holdReservation(Scenario s, OperationKey id, Sha256 digest, String text) {
         ReceiptService service = s.bean(ReceiptService.class);
         AuthorId author = AuthorId.of(Scenario.AUTHOR);
         return HeldTransaction.start(s.ctx(), () -> {
             service.reserve(id, ReceiptOperation.SAVE, digest, author, Channel.AUTHOR, Answer.class);
             service.finish(id, author, new Answer(text));
-            return null;
+            return Boolean.TRUE;
         });
     }
 
@@ -150,7 +150,7 @@ class ReceiptTest {
         OperationKey id = OperationKey.parse(Scenario.uuid());
         AuthorId author = AuthorId.of(Scenario.AUTHOR);
         Sha256 digest = Sha256.ofText("payload " + id);
-        HeldTransaction<Void> first = holdReservation(s, id, digest, "first");
+        HeldTransaction<Boolean> first = holdReservation(s, id, digest, "first");
 
         Future<ReceiptService.Reservation<Answer>> second = waitingBehind(s, first, () -> s.ctx().tx(
                 () -> service.reserve(id, ReceiptOperation.SAVE, digest, author, Channel.AUTHOR, Answer.class)));
@@ -168,7 +168,7 @@ class ReceiptTest {
         OperationKey id = OperationKey.parse(Scenario.uuid());
         AuthorId author = AuthorId.of(Scenario.AUTHOR);
         Sha256 digest = Sha256.ofText("payload " + id);
-        HeldTransaction<Void> first = holdReservation(s, id, digest, "first");
+        HeldTransaction<Boolean> first = holdReservation(s, id, digest, "first");
 
         Future<ReceiptService.Reservation<Answer>> second = waitingBehind(s, first, () -> s.ctx().tx(
                 () -> service.reserve(id, ReceiptOperation.SAVE, Sha256.ofText("other payload " + id), author,
@@ -191,7 +191,7 @@ class ReceiptTest {
         OperationKey id = OperationKey.parse(Scenario.uuid());
         AuthorId author = AuthorId.of(Scenario.AUTHOR);
         Sha256 digest = Sha256.ofText("payload " + id);
-        HeldTransaction<Void> first = holdReservation(s, id, digest, "rolled back");
+        HeldTransaction<Boolean> first = holdReservation(s, id, digest, "rolled back");
 
         Future<ReceiptService.Reservation<Answer>> second = waitingBehind(s, first, () -> s.ctx().tx(() -> {
             ReceiptService.Reservation<Answer> reservation = service.reserve(id, ReceiptOperation.SAVE, digest, author,
@@ -229,11 +229,11 @@ class ReceiptTest {
     }
 
     private static long receipts(Scenario s, String operationKey) {
-        return s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ?", operationKey);
+        return s.requestReceiptCountForKey(operationKey);
     }
 
     private static long issues(Scenario s) {
-        return s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId());
+        return s.issueCountInProject();
     }
 
     @Test
@@ -241,24 +241,24 @@ class ReceiptTest {
     void rcp01_replay(Scenario s) {
         String id = Scenario.uuid();
         SaveResult first = s.bean(SaveService.class).save(Scenario.AUTHOR, create(s, id, "i"));
-        long history = s.count("SELECT COUNT(*) FROM history");
+        long history = s.historyCount();
         SaveResult second = s.bean(SaveService.class).save(Scenario.AUTHOR, create(s, id, "i"));
         assertThat(second).isEqualTo(first);
         assertThat(second.historyId()).isEqualTo(first.historyId());
         assertThat(issues(s)).isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
+        assertThat(s.historyCount()).isEqualTo(history);
         assertThat(receipts(s, id)).isEqualTo(1);
     }
 
     static Stream<Named<BiFunction<Scenario, SaveCommand, SaveCommand>>> changedSaves() {
         return Stream.of(
-                Named.of("another reason", (s, c) -> new SaveCommand(c.operationKey(), c.entity(), c.id(),
+                Named.of("another reason", (_, c) -> new SaveCommand(c.operationKey(), c.entity(), c.id(),
                         c.expectedVersion(), c.fields(), "another reason, long enough")),
                 Named.of("another id", (s, c) -> new SaveCommand(c.operationKey(), c.entity(), s.issueId(2),
                         c.expectedVersion(), c.fields(), c.reason())),
-                Named.of("another expected version", (s, c) -> new SaveCommand(c.operationKey(), c.entity(), c.id(), 5L,
+                Named.of("another expected version", (_, c) -> new SaveCommand(c.operationKey(), c.entity(), c.id(), 5L,
                         c.fields(), c.reason())),
-                Named.of("another field value", (s, c) -> new SaveCommand(c.operationKey(), c.entity(), c.id(),
+                Named.of("another field value", (_, c) -> new SaveCommand(c.operationKey(), c.entity(), c.id(),
                         c.expectedVersion(), Fields.of("title", "other title"), c.reason())));
     }
 
@@ -272,11 +272,11 @@ class ReceiptTest {
         SaveCommand base = new SaveCommand(id, "issue", s.issueId(1), 1L, Fields.of("title", "edited"),
                 Scenario.REASON);
         s.bean(SaveService.class).save(Scenario.AUTHOR, base);
-        long history = s.count("SELECT COUNT(*) FROM history");
+        long history = s.historyCount();
         Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, change.apply(s, base)),
                 ConflictCode.OPERATION_CONFLICT);
         assertThat(s.issue(s.issueId(1)).title()).isEqualTo("edited");
-        assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
+        assertThat(s.historyCount()).isEqualTo(history);
     }
 
     @Test
@@ -298,8 +298,7 @@ class ReceiptTest {
         assertThat(theirs.id()).isNotEqualTo(mine.id());
         assertThat(issues(s)).isEqualTo(2);
         assertThat(receipts(s, id)).isEqualTo(2);
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ? AND author_id = ?", id,
-                Scenario.ISSUE_ONLY)).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ? AND author_id = ?").param(id).param(Scenario.ISSUE_ONLY).query(Long.class).single()).isEqualTo(1);
     }
 
     @Test
@@ -316,11 +315,11 @@ class ReceiptTest {
 
     static Stream<Named<BiFunction<Scenario, SaveCommand, SaveCommand>>> samePayloadSpelledDifferently() {
         return Stream.of(
-                Named.of("reason padded with spaces", (s, c) -> new SaveCommand(c.operationKey(), c.entity(), c.id(),
+                Named.of("reason padded with spaces", (_, c) -> new SaveCommand(c.operationKey(), c.entity(), c.id(),
                         c.expectedVersion(), c.fields(), "   " + c.reason() + "   ")),
-                Named.of("expected version absent instead of 0", (s, c) -> new SaveCommand(c.operationKey(), c.entity(),
+                Named.of("expected version absent instead of 0", (_, c) -> new SaveCommand(c.operationKey(), c.entity(),
                         c.id(), null, c.fields(), c.reason())),
-                Named.of("blank id instead of absent", (s, c) -> new SaveCommand(c.operationKey(), c.entity(), "  ",
+                Named.of("blank id instead of absent", (_, c) -> new SaveCommand(c.operationKey(), c.entity(), "  ",
                         c.expectedVersion(), c.fields(), c.reason())),
                 Named.of("an optional field blank instead of absent", (s, c) -> {
                     Map<String, String> fields = new LinkedHashMap<>(s.issueFields("i"));
@@ -435,8 +434,8 @@ class ReceiptTest {
     @Test
     @DisplayName("SVC-RCP-08 (OPK-001): without an operation key a call is refused with REQUIRED at operationKey and writes nothing")
     void rcp08_noOperationKey(Scenario s) {
-        long receipts = s.count("SELECT COUNT(*) FROM request_receipt");
-        long history = s.count("SELECT COUNT(*) FROM history");
+        long receipts = s.requestReceiptCount();
+        long history = s.historyCount();
         for (int attempt = 0; attempt < 2; attempt++) {
             var failure = Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, create(s, null, "i")),
                     ValidationCode.VALIDATION_FAILED);
@@ -445,8 +444,8 @@ class ReceiptTest {
             assertThat(Expect.firstIssue(failure).reason()).isEqualTo(ValidationReason.REQUIRED);
         }
         assertThat(issues(s)).isZero();
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt")).isEqualTo(receipts);
-        assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
+        assertThat(s.requestReceiptCount()).isEqualTo(receipts);
+        assertThat(s.historyCount()).isEqualTo(history);
     }
 
     @ParameterizedTest
@@ -475,14 +474,14 @@ class ReceiptTest {
     }
 
     private static void assertRefusedAsLength(Scenario s, String operationKey) {
-        long receipts = s.count("SELECT COUNT(*) FROM request_receipt");
+        long receipts = s.requestReceiptCount();
         var failure = Expect.failure(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                 create(s, operationKey, "i")), ValidationCode.VALIDATION_FAILED);
         assertThat(failure.args()).containsExactly("operationKey");
         assertThat(Expect.firstIssue(failure).path()).isEqualTo("operationKey");
         assertThat(Expect.firstIssue(failure).reason()).isEqualTo(ValidationReason.MUST_BE_CHARS_RANGE);
         assertThat(Expect.firstIssue(failure).reasonArgs()).containsExactly("1", "128");
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt")).isEqualTo(receipts);
+        assertThat(s.requestReceiptCount()).isEqualTo(receipts);
     }
 
     @Test
@@ -557,9 +556,9 @@ class ReceiptTest {
                 }),
                 new KeyedWrite("review_correct", s -> {
                     SaveResult i = s.verifiedIssue("i");
-                    long verification = s.history(HistoryEntity.ISSUE, i.id()).stream()
+                    long verification = Objects.requireNonNull(s.history(HistoryEntity.ISSUE, i.id()).stream()
                             .filter(h -> h.op() == HistoryOp.TRANSITION && "VERIFIED".equals(h.toState())).findFirst()
-                            .orElseThrow().id();
+                            .orElseThrow().id());
                     return (key, reason) -> s.bean(ReviewService.class).reviewCorrect(Scenario.REVIEWER,
                             new CorrectCommand(key, verification, reason));
                 }),
@@ -574,13 +573,13 @@ class ReceiptTest {
         BiFunction<String, String, Object> call = write.prepare().apply(s);
         String key = Scenario.uuid();
         Object first = call.apply(key, Scenario.REASON);
-        long history = s.count("SELECT COUNT(*) FROM history");
-        long receipts = s.count("SELECT COUNT(*) FROM request_receipt");
+        long history = s.historyCount();
+        long receipts = s.requestReceiptCount();
 
         assertThat(call.apply(key, Scenario.REASON)).isEqualTo(first);
 
-        assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt")).isEqualTo(receipts);
+        assertThat(s.historyCount()).isEqualTo(history);
+        assertThat(s.requestReceiptCount()).isEqualTo(receipts);
     }
 
     @ParameterizedTest
@@ -590,13 +589,13 @@ class ReceiptTest {
         BiFunction<String, String, Object> call = write.prepare().apply(s);
         String key = Scenario.uuid();
         call.apply(key, Scenario.REASON);
-        long history = s.count("SELECT COUNT(*) FROM history");
-        long receipts = s.count("SELECT COUNT(*) FROM request_receipt");
+        long history = s.historyCount();
+        long receipts = s.requestReceiptCount();
 
         Expect.fails(() -> call.apply(key, "another reason, long enough"), ConflictCode.OPERATION_CONFLICT);
 
-        assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt")).isEqualTo(receipts);
+        assertThat(s.historyCount()).isEqualTo(history);
+        assertThat(s.requestReceiptCount()).isEqualTo(receipts);
     }
 
     @Test
@@ -608,18 +607,17 @@ class ReceiptTest {
         for (int i = 0; i < calls.size(); i++) {
             String key = Scenario.uuid();
             calls.get(i).apply(key, Scenario.REASON);
-            long history = s.count("SELECT COUNT(*) FROM history");
+            long history = s.historyCount();
             BiFunction<String, String, Object> other = calls.get((i + 1) % calls.size());
 
             Expect.fails(() -> other.apply(key, Scenario.REASON), ConflictCode.OPERATION_CONFLICT);
 
-            assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
+            assertThat(s.historyCount()).isEqualTo(history);
         }
     }
 
     private static long receiptsOf(Scenario s, String operationKey, String author) {
-        return s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ? AND author_id = ?", operationKey,
-                author);
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ? AND author_id = ?").param(operationKey).param(author).query(Long.class).single();
     }
 
     @Test
@@ -635,7 +633,7 @@ class ReceiptTest {
         assertThat(issues(s)).isEqualTo(2);
         assertThat(receiptsOf(s, key, Scenario.AUTHOR)).isEqualTo(1);
         assertThat(receiptsOf(s, key, other)).isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM history WHERE operation_key = ?", key)).isEqualTo(2);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE operation_key = ?").param(key).query(Long.class).single()).isEqualTo(2);
 
         assertThat(s.bean(SaveService.class).save(Scenario.AUTHOR, create(s, key, "same content"))).isEqualTo(mine);
         assertThat(s.bean(SaveService.class).save(other, create(s, key, "same content"))).isEqualTo(theirs);
@@ -649,7 +647,7 @@ class ReceiptTest {
         String key = Scenario.uuid();
         s.bean(SaveService.class).save(Scenario.AUTHOR, create(s, key, "first"));
         s.bean(SaveService.class).save(other, create(s, key, "first"));
-        long history = s.count("SELECT COUNT(*) FROM history");
+        long history = s.historyCount();
 
         Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR, create(s, key, "other content")),
                 ConflictCode.OPERATION_CONFLICT);
@@ -657,7 +655,7 @@ class ReceiptTest {
                 ConflictCode.OPERATION_CONFLICT);
 
         assertThat(issues(s)).isEqualTo(2);
-        assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
+        assertThat(s.historyCount()).isEqualTo(history);
     }
 
     @Test
@@ -674,8 +672,8 @@ class ReceiptTest {
         assertThat(theirs).isNotEqualTo(mine);
         assertThat(issues(s)).isEqualTo(2);
         for (String author : List.of(Scenario.AUTHOR, other)) {
-            assertThat(s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ? AND author_id = ? "
-                    + "AND operation = 'BATCH'", key, author)).as("batch receipt of %s", author).isEqualTo(1);
+            assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ? AND author_id = ? "
+                    + "AND operation = 'BATCH'").param(key).param(author).query(Long.class).single()).as("batch receipt of %s", author).isEqualTo(1);
             assertThat(receiptsOf(s, derived.toString(), author)).as("operation receipt of %s", author).isEqualTo(1);
         }
         assertThat(s.bean(BatchService.class).batch(other, key, ops)).isEqualTo(theirs);
@@ -694,8 +692,8 @@ class ReceiptTest {
     @DisplayName("OPK-001 (service): a write service called without an operation key is VALIDATION_FAILED, REQUIRED at operationKey, and writes nothing")
     void opk001_noKey(KeyedWrite write, Scenario s) {
         BiFunction<String, String, Object> call = write.prepare().apply(s);
-        long history = s.count("SELECT COUNT(*) FROM history");
-        long receipts = s.count("SELECT COUNT(*) FROM request_receipt");
+        long history = s.historyCount();
+        long receipts = s.requestReceiptCount();
 
         LedgerException failure = Expect.failure(() -> call.apply(null, Scenario.REASON),
                 ValidationCode.VALIDATION_FAILED);
@@ -703,8 +701,8 @@ class ReceiptTest {
         assertThat(failure.args()).containsExactly("operationKey");
         assertThat(Expect.firstIssue(failure).path()).isEqualTo("operationKey");
         assertThat(Expect.firstIssue(failure).reason()).isEqualTo(ValidationReason.REQUIRED);
-        assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt")).isEqualTo(receipts);
+        assertThat(s.historyCount()).isEqualTo(history);
+        assertThat(s.requestReceiptCount()).isEqualTo(receipts);
     }
 
     @ParameterizedTest
@@ -712,8 +710,8 @@ class ReceiptTest {
     @DisplayName("OPK-002 (service): an operation key that is empty, blank or 129 characters long is VALIDATION_FAILED")
     void opk002_keyLength(KeyedWrite write, Scenario s) {
         BiFunction<String, String, Object> call = write.prepare().apply(s);
-        long history = s.count("SELECT COUNT(*) FROM history");
-        long receipts = s.count("SELECT COUNT(*) FROM request_receipt");
+        long history = s.historyCount();
+        long receipts = s.requestReceiptCount();
 
         for (String bad : List.of("", "   ", "k".repeat(129))) {
             LedgerException failure = Expect.failure(() -> call.apply(bad, Scenario.REASON),
@@ -722,12 +720,12 @@ class ReceiptTest {
             assertThat(Expect.firstIssue(failure).reason()).isEqualTo(ValidationReason.MUST_BE_CHARS_RANGE);
             assertThat(Expect.firstIssue(failure).reasonArgs()).containsExactly("1", "128");
         }
-        assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt")).isEqualTo(receipts);
+        assertThat(s.historyCount()).isEqualTo(history);
+        assertThat(s.requestReceiptCount()).isEqualTo(receipts);
 
         String longest = Scenario.uuid() + "k".repeat(128 - 36);
         assertThat(longest).hasSize(128);
         assertThat(call.apply(longest, Scenario.REASON)).isNotNull();
-        assertThat(s.count("SELECT COUNT(*) FROM history")).isGreaterThan(history);
+        assertThat(s.historyCount()).isGreaterThan(history);
     }
 }

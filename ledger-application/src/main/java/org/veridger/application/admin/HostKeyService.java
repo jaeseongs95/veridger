@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.veridger.attestation.AttestationException;
 import org.veridger.attestation.KeyBlock;
 import org.veridger.attestation.PublicKeys;
@@ -42,7 +43,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class HostKeyService {
 
     /** The label and the public key (X.509 DER in base64, as the hook prints it) with an optional note. */
-    public record RegisterCommand(String label, String publicKey, String note) {
+    public record RegisterCommand(@Nullable String label, @Nullable String publicKey, @Nullable String note) {
     }
 
     /**
@@ -61,7 +62,7 @@ public class HostKeyService {
      * hook command {@code host-key <server>} prints ({@link KeyBlock}). {@code server} is the server the key was made for
      * when the owner pasted the block (to show it next to the fingerprint), {@code null} for the bare key.
      */
-    public record PresentedKey(String publicKey, String fingerprint, String server) {
+    public record PresentedKey(String publicKey, String fingerprint, @Nullable String server) {
     }
 
     private final HostKeyStateRepository state;
@@ -100,7 +101,8 @@ public class HostKeyService {
     }
 
     /** The key is live for nobody: it is registered under the label, unless the label has another live key. */
-    private Registered registerNew(String label, PublicKey key, String fingerprint, String note, OwnerIdentity actor) {
+    private Registered registerNew(String label, PublicKey key, String fingerprint, @Nullable String note,
+            OwnerIdentity actor) {
         if (state.findLiveByLabel(label).isPresent()) {
             throw new ConflictException(ConflictCode.DUPLICATE_KEY, List.of("host key label " + label));
         }
@@ -129,7 +131,7 @@ public class HostKeyService {
      *
      * @throws LookupException NOT_FOUND when no live key has that fingerprint or label
      */
-    public Revoked revoke(String reference, OwnerIdentity actor) {
+    public Revoked revoke(@Nullable String reference, OwnerIdentity actor) {
         if (reference == null || reference.isBlank()) {
             throw ValidationException.invalid("host_key", ValidationReason.REQUIRED);
         }
@@ -153,7 +155,7 @@ public class HostKeyService {
      *         MUST_BE_HOST_KEY_BLOCK, KEY_BLOCK_FINGERPRINT_DIFFERS)
      */
     @Transactional(readOnly = true)
-    public PresentedKey present(String text) {
+    public PresentedKey present(@Nullable String text) {
         if (text == null) {
             throw ValidationException.invalid("public_key", ValidationReason.REQUIRED);
         }
@@ -181,7 +183,7 @@ public class HostKeyService {
         return state.findAllLive();
     }
 
-    private static String requireLabel(String label) {
+    private static String requireLabel(@Nullable String label) {
         if (label == null || label.isBlank()) {
             throw ValidationException.invalid("label", ValidationReason.REQUIRED);
         }
@@ -195,7 +197,7 @@ public class HostKeyService {
         return PublicKeys.isFingerprint(text);
     }
 
-    private static PublicKey key(String text) {
+    private static PublicKey key(@Nullable String text) {
         if (text == null || text.isBlank()) {
             throw ValidationException.invalid("public_key", ValidationReason.REQUIRED);
         }

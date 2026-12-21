@@ -11,6 +11,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.cli.ErrorCode;
@@ -28,7 +29,7 @@ import org.veridger.cli.UsageException;
 public class TestUploadClient {
 
     /** The staged file as the answer of {@code ledger_test_results} gives it, with the address the server gave or null. */
-    public record Staging(String ingestId, long size, String sha256, String ticket, String transferUrl) {
+    public record Staging(String ingestId, long size, String sha256, String ticket, @Nullable String transferUrl) {
 
         @Override
         public String toString() {
@@ -50,7 +51,7 @@ public class TestUploadClient {
     }
 
     /** Where the transfer of the staged file stands. */
-    public Progress progress(Staging staging, String urlOption) {
+    public Progress progress(Staging staging, @Nullable String urlOption) {
         URI base = endpoint.resolve(urlOption, staging.transferUrl());
         try (HttpClient client = TransferHttp.client()) {
             return checked(base, staging, readProgress(client, base, staging));
@@ -62,7 +63,7 @@ public class TestUploadClient {
      * there. The file has to be the one that was declared: its size and SHA-256 are checked before any byte is sent, and again after
      * the last one.
      */
-    public Progress send(Path file, Staging staging, String urlOption) {
+    public Progress send(Path file, Staging staging, @Nullable String urlOption) {
         PreparedFile.Measure local = PreparedFile.measure(file);
         if (local.size() != staging.size() || !Objects.equals(local.sha256(), staging.sha256())) {
             throw new UsageException(ErrorCode.TESTS_UPLOAD_MISMATCH, file.toString());

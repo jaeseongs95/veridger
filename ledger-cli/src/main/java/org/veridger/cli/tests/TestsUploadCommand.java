@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
@@ -185,7 +186,7 @@ public class TestsUploadCommand implements Command {
     }
 
     /** One file is checked as it is; several, or any with {@code --out}, are merged into one file of results at {@code --out}. */
-    private Plan plan(List<String> operands, String out) {
+    private Plan plan(List<String> operands, @Nullable String out) {
         if (operands.isEmpty()) {
             throw new UsageException(ErrorCode.MISSING_ARGUMENT);
         }
@@ -205,7 +206,7 @@ public class TestsUploadCommand implements Command {
             TestsConvertCommand.read(file, merger, messages);
         }
         if (merger.size() == 0) {
-            throw refused(files.getFirst(), IngestProblem.NO_RESULTS, 0);
+            throw refused(files.getFirst(), IngestProblem.NO_RESULTS, 0, null);
         }
         TestsConvertCommand.write(target, merger.results());
         return plan(target, TestIngestFormat.TEST_NDJSON, merger.size());
@@ -240,44 +241,18 @@ public class TestsUploadCommand implements Command {
             throw refused(file, IngestProblem.UNREADABLE, 0, unreadable);
         }
         if (results[0] == 0) {
-            throw refused(file, IngestProblem.NO_RESULTS, 0);
+            throw refused(file, IngestProblem.NO_RESULTS, 0, null);
         }
         return plan(file, format[0], results[0]);
     }
 
     private void checkManifest(Path file) {
-        int[] cases = {0};
-        try {
-            TestFileSet.readPlain(file, opened -> {
-                if (opened.syntax() != TestFileSyntax.NDJSON) {
-                    throw new IngestFormatException(IngestProblem.WRONG_FORMAT, 1);
-                }
-                TestNdjsonReader.read(opened.content(), found -> {
-                    if (found instanceof TestRecord.ResultLine line) {
-                        throw new IngestFormatException(IngestProblem.NOT_MANIFEST, line.line());
-                    }
-                    if (found instanceof TestRecord.CaseLine) {
-                        cases[0]++;
-                    }
-                });
-            });
-        } catch (IngestFormatException refused) {
-            throw refused(file, refused.problem(), refused.line(), refused);
-        } catch (IOException unreadable) {
-            throw refused(file, IngestProblem.UNREADABLE, 0, unreadable);
-        }
-        if (cases[0] == 0) {
-            throw refused(file, IngestProblem.NO_CASES, 0);
-        }
+        TestsSyncCommand.countManifestCases(file, messages);
     }
 
-    private FailureException refused(Path file, IngestProblem problem, long line) {
-        return refused(file, problem, line, null);
-    }
-
-    private FailureException refused(Path file, IngestProblem problem, long line, Throwable cause) {
+    private FailureException refused(Path file, IngestProblem problem, long line, @Nullable Throwable cause) {
         return new FailureException(ErrorCode.TESTS_FILE_INVALID, cause, file.toString(),
-                messages.get("tests.problem." + problem.name()), Long.toString(line));
+                messages.get(TestsConvertCommand.problemKey(problem)), Long.toString(line));
     }
 
     private static Plan plan(Path file, TestIngestFormat format, int results) {
@@ -293,7 +268,7 @@ public class TestsUploadCommand implements Command {
         }
     }
 
-    private static void deleteQuietly(Path path) {
+    private static void deleteQuietly(@Nullable Path path) {
         if (path == null) {
             return;
         }

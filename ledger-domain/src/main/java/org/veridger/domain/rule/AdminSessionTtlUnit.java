@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 
 /** Closed set of lifetime units accepted by the admin session policy screen and service. */
 public enum AdminSessionTtlUnit {
@@ -40,7 +41,7 @@ public enum AdminSessionTtlUnit {
     }
 
     /** Resolves a trimmed, case-insensitive unit token without string switch bytecode. */
-    public static Optional<AdminSessionTtlUnit> fromWireValue(String value) {
+    public static Optional<AdminSessionTtlUnit> fromWireValue(@Nullable String value) {
         if (value == null || value.isBlank()) {
             return Optional.empty();
         }

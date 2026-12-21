@@ -12,6 +12,7 @@ import static org.mockito.Mockito.when;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.ResponseEntity;
@@ -78,14 +79,15 @@ class OAuthRegistrationControllerTest {
                 new RegisteredClient(client(OAuthClientAuthMethod.CLIENT_SECRET_BASIC), "the-secret")));
         ResponseEntity<RegistrationResponseBody> withSecret = controller(confidential).register(BODY);
         assertThat(withSecret.getStatusCode().value()).isEqualTo(201);
-        assertThat(withSecret.getBody().clientSecret()).isEqualTo("the-secret");
-        assertThat(withSecret.getBody().clientSecretExpiresAt()).isZero();
-        assertThat(withSecret.getBody().clientIdIssuedAt()).isEqualTo(1_700_000_000L);
+        RegistrationResponseBody withSecretBody = Objects.requireNonNull(withSecret.getBody());
+        assertThat(withSecretBody.clientSecret()).isEqualTo("the-secret");
+        assertThat(withSecretBody.clientSecretExpiresAt()).isZero();
+        assertThat(withSecretBody.clientIdIssuedAt()).isEqualTo(1_700_000_000L);
 
         OAuthAdminService open = mock(OAuthAdminService.class);
         when(open.registerDynamicClient(any(), eq(7))).thenReturn(new DcrOutcome.Registered(
                 new RegisteredClient(client(OAuthClientAuthMethod.NONE), null)));
-        RegistrationResponseBody publicClient = controller(open).register(BODY).getBody();
+        RegistrationResponseBody publicClient = Objects.requireNonNull(controller(open).register(BODY).getBody());
         assertThat(publicClient.clientSecret()).isNull();
         assertThat(publicClient.clientSecretExpiresAt()).isNull();
     }

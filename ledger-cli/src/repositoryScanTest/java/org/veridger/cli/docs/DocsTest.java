@@ -1103,20 +1103,21 @@ class DocsTest {
             assertThat(jsonLines).as("NDJSON examples in " + adminDoc).hasSize(3);
             String manifestSample = jsonLines.get(0) + "\n" + jsonLines.get(1) + "\n";
             String resultSample = jsonLines.get(0) + "\n" + jsonLines.get(2) + "\n";
-            var manifestRecords = new ArrayList<org.veridger.application.tests.ingest.TestRecord>();
-            int manifestCount = org.veridger.application.tests.ingest.TestNdjsonReader.read(
-                    new java.io.ByteArrayInputStream(manifestSample.getBytes(StandardCharsets.UTF_8)),
-                    manifestRecords::add);
-            assertThat(manifestCount).isEqualTo(1);
+            var manifestRecords = parseNdjson(manifestSample);
             assertThat(manifestRecords).anySatisfy(r -> assertThat(r).isInstanceOf(
                     org.veridger.application.tests.ingest.TestRecord.CaseLine.class));
-            var resultRecords = new ArrayList<org.veridger.application.tests.ingest.TestRecord>();
-            int resultCount = org.veridger.application.tests.ingest.TestNdjsonReader.read(
-                    new java.io.ByteArrayInputStream(resultSample.getBytes(StandardCharsets.UTF_8)),
-                    resultRecords::add);
-            assertThat(resultCount).isEqualTo(1);
+            var resultRecords = parseNdjson(resultSample);
             assertThat(resultRecords).anySatisfy(r -> assertThat(r).isInstanceOf(
                     org.veridger.application.tests.ingest.TestRecord.ResultLine.class));
         }
+    }
+
+    private static List<org.veridger.application.tests.ingest.TestRecord> parseNdjson(String sample) throws IOException {
+        var records = new ArrayList<org.veridger.application.tests.ingest.TestRecord>();
+        int count = org.veridger.application.tests.ingest.TestNdjsonReader.read(
+                new java.io.ByteArrayInputStream(sample.getBytes(StandardCharsets.UTF_8)),
+                records::add);
+        assertThat(count).isEqualTo(1);
+        return records;
     }
 }

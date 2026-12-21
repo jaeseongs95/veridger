@@ -15,7 +15,9 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -74,7 +76,7 @@ class TestIngestTransferTest {
                 + query);
     }
 
-    private static HttpResponse<String> post(Environment environment, String ticket, String ingestId, long sequence,
+    private static HttpResponse<String> post(Environment environment, @Nullable String ticket, String ingestId, long sequence,
             byte[] chunk) throws IOException, InterruptedException {
         String boundary = UUID.randomUUID().toString();
         String form = field(boundary, "ingestId", ingestId) + field(boundary, "sequence", Long.toString(sequence))
@@ -93,7 +95,7 @@ class TestIngestTransferTest {
         return http.send(request.build(), HttpResponse.BodyHandlers.ofString());
     }
 
-    private static HttpResponse<String> progress(Environment environment, String ticket, String ingestId)
+    private static HttpResponse<String> progress(Environment environment, @Nullable String ticket, String ingestId)
             throws IOException, InterruptedException {
         var request = HttpRequest.newBuilder(uri(environment, "?ingestId=" + ingestId))
                 .header("X-Veridger-Client-Version", ProductVersion.current().text()).timeout(Duration.ofSeconds(10)).GET();
@@ -145,7 +147,7 @@ class TestIngestTransferTest {
 
         WriteOutputs.TestResultsRecorded staged = stage(session, author, project, "ci-1", bytes);
         assertThat(staged.state()).isEqualTo("OPEN");
-        WriteOutputs.TestUpload upload = staged.upload();
+        WriteOutputs.TestUpload upload = Objects.requireNonNull(staged.upload());
         assertThat(upload.state()).isEqualTo("STAGED");
         assertThat(upload.ticket()).isNotBlank();
         assertThat(upload.ticketExpiresAt()).isNotNull();
@@ -184,7 +186,7 @@ class TestIngestTransferTest {
         session.ok("ledger_test_sync", call(author, "project_id", other, "milestone", MILESTONE, "cases",
                 List.of(Map.of("kind", "UNIT", "test_ref", "acme::one", "title", "Acme one", "purpose", "Verify one",
                         "framework", "junit"))), WriteOutputs.TestSynced.class);
-        String foreign = stage(session, author, other, "ci-1", bytes).upload().ingestId();
+        String foreign = Objects.requireNonNull(stage(session, author, other, "ci-1", bytes).upload()).ingestId();
         assertThat(post(environment, upload.ticket(), foreign, 0, bytes).statusCode()).isEqualTo(403);
 
         WriteOutputs.TestResultsRecorded published = session.ok("ledger_test_results", call(author, "project_id", project,
@@ -193,8 +195,9 @@ class TestIngestTransferTest {
         assertThat(published.runId()).isEqualTo(staged.runId());
         assertThat(published.pass()).isEqualTo(1);
         assertThat(published.fail()).isEqualTo(1);
-        assertThat(published.upload().state()).isEqualTo("PARSED");
-        assertThat(published.upload().ticket()).isNull();
+        WriteOutputs.TestUpload publishedUpload = Objects.requireNonNull(published.upload());
+        assertThat(publishedUpload.state()).isEqualTo("PARSED");
+        assertThat(publishedUpload.ticket()).isNull();
     }
 
     @Test
@@ -215,7 +218,7 @@ class TestIngestTransferTest {
         WriteOutputs.TestSynced staged = session.ok("ledger_test_sync", call(author, "project_id", project, "milestone",
                 MILESTONE, "upload", Map.of("size", bytes.length, "sha256", AttachmentCalls.sha256(bytes))),
                 WriteOutputs.TestSynced.class);
-        WriteOutputs.TestUpload upload = staged.upload();
+        WriteOutputs.TestUpload upload = Objects.requireNonNull(staged.upload());
         assertThat(upload.state()).isEqualTo("STAGED");
         assertThat(upload.ticket()).isNotBlank();
         assertThat(upload.chunkBytes()).isPositive();
@@ -234,7 +237,8 @@ class TestIngestTransferTest {
         assertThat(synced.newCases()).isEqualTo(2);
         assertThat(synced.linked()).isEqualTo(2);
         assertThat(synced.milestoneIds()).hasSize(1);
-        assertThat(synced.upload().state()).isEqualTo("PARSED");
-        assertThat(synced.upload().ticket()).isNull();
+        WriteOutputs.TestUpload syncedUpload = Objects.requireNonNull(synced.upload());
+        assertThat(syncedUpload.state()).isEqualTo("PARSED");
+        assertThat(syncedUpload.ticket()).isNull();
     }
 }

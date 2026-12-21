@@ -2,6 +2,7 @@
 
 package org.veridger.domain.rule;
 
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.Token;
 
 /**
@@ -33,7 +34,7 @@ public enum TestStanding implements Token {
      * @param flakyInWindow how many of the latest {@value #UNSTABLE_WINDOW} counted results of the case are passes on retry
      * @param waived whether an approved waiver of the case holds in the milestone
      */
-    public static TestStanding of(TestOutcome latest, boolean latestFlaky, int flakyInWindow, boolean waived) {
+    public static TestStanding of(@Nullable TestOutcome latest, boolean latestFlaky, int flakyInWindow, boolean waived) {
         if (latest == TestOutcome.PASS && !(latestFlaky && flakyInWindow >= UNSTABLE_LIMIT)) {
             return MET;
         }

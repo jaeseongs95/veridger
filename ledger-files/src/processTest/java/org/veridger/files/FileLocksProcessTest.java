@@ -84,23 +84,19 @@ class FileLocksProcessTest {
         DirectoryLinks.createDirectoryLink(alias, real);
         Path aliasFile = alias.resolve("dup.lck");
 
-        // released by hand while the waiter waits, and again (a no-op then) when the test fails before that
-        FileLocks.Held held = FileLocks.lock(file, Duration.ofSeconds(5));
-        try {
-            assertThat(held.lock().isValid()).isTrue();
-            assertThatThrownBy(() -> FileLocks.lock(aliasFile, Duration.ofMillis(200)).close()).isInstanceOf(FileLocks.Busy.class);
-            try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
-                Future<Boolean> waiter = pool.submit(() -> {
+        try (ExecutorService pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            Future<Boolean> waiter;
+            try (FileLocks.Held held = FileLocks.lock(file, Duration.ofSeconds(5))) {
+                assertThat(held.lock().isValid()).isTrue();
+                assertThatThrownBy(() -> FileLocks.lock(aliasFile, Duration.ofMillis(200)).close()).isInstanceOf(FileLocks.Busy.class);
+                waiter = pool.submit(() -> {
                     try (FileLocks.Held mine = FileLocks.lock(aliasFile, Duration.ofSeconds(60))) {
                         return mine.lock().isValid();
                     }
                 });
                 assertThat(waiter.isDone()).isFalse();
-                held.close();
-                assertThat(waiter.get(30, TimeUnit.SECONDS)).as("the lock came through the other name when the first let go").isTrue();
             }
-        } finally {
-            held.close();
+            assertThat(waiter.get(30, TimeUnit.SECONDS)).as("the lock came through the other name when the first let go").isTrue();
         }
         assertThat(FileLocks.hasTurn(file)).isFalse();
     }

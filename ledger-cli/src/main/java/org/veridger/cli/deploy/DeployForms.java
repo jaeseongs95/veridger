@@ -4,6 +4,7 @@ package org.veridger.cli.deploy;
 
 import java.nio.file.Path;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 import org.veridger.database.schema.SchemaProperties;
@@ -62,7 +63,7 @@ public final class DeployForms {
      * The one place of the rule; the migration tool (which depends on the classes of this module) asks it for its own options of the
      * same name.
      */
-    public static boolean isHostName(String value) {
+    public static boolean isHostName(@Nullable String value) {
         return value != null && value.length() <= MAX_HOST && Pattern.matches(HOST, value);
     }
 
@@ -71,7 +72,7 @@ public final class DeployForms {
      *
      * @throws UsageException INVALID_DEPLOY_VALUE naming the option, never the value
      */
-    public static String requireName(String value, String option) {
+    public static String requireName(@Nullable String value, String option) {
         if (value == null || !Pattern.matches(NAME, value) || value.endsWith("-admin")) {
             throw new UsageException(ErrorCode.INVALID_DEPLOY_VALUE, option);
         }
@@ -79,7 +80,7 @@ public final class DeployForms {
     }
 
     /** Whether the value has the form and is not longer than a path may be. */
-    public static boolean isPath(String value, String form) {
+    public static boolean isPath(@Nullable String value, String form) {
         return value != null && value.length() <= MAX_PATH && Pattern.matches(form, value);
     }
 
@@ -105,7 +106,7 @@ public final class DeployForms {
      *
      * @throws UsageException INVALID_DEPLOY_VALUE naming the option, never the value
      */
-    public static String requirePath(String value, String form, String option) {
+    public static String requirePath(@Nullable String value, String form, String option) {
         if (!isPath(value, form)) {
             throw new UsageException(ErrorCode.INVALID_DEPLOY_VALUE, option);
         }

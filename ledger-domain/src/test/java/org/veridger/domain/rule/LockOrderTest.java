@@ -63,7 +63,7 @@ class LockOrderTest {
             expected.add(new Grant(project, Scope.ISSUE));
             expected.add(new Grant(project, Scope.TASK));
         }
-        assertThat(grants.stream().sorted(LockOrder.<Grant>grant(g -> ProjectId.of(g.project()), Grant::scope)))
+        assertThat(grants.stream().sorted(LockOrder.grant(g -> ProjectId.of(g.project()), Grant::scope)))
                 .containsExactlyElementsOf(expected);
     }
 }

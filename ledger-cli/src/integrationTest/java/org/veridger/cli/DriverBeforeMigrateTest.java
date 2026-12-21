@@ -11,7 +11,9 @@ import java.nio.file.Path;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -123,17 +125,17 @@ class DriverBeforeMigrateTest {
         Outcome setup = run(cli, "setup", "--app-account=" + database.appAccount());
 
         assertThat(setup.exitCode()).isZero();
-        List<Map<String, Object>> rows = database.rows(REGISTERED);
+        List<Map<String, @Nullable Object>> rows = database.jdbc().sql(REGISTERED).query().listOfRows();
         assertThat(rows).hasSize(1);
         assertThat(rows.getFirst().get("actor")).isEqualTo("cli:alice");
         assertThat(rows.getFirst().get("subject")).isEqualTo(DRIVER);
-        assertThat(rows.getFirst().get("detail").toString()).contains("jar=" + jar).contains("sha256=" + registered().sha256())
+        assertThat(Objects.requireNonNull(rows.getFirst().get("detail")).toString()).contains("jar=" + jar).contains("sha256=" + registered().sha256())
                 .contains("registered_at=" + registered().registeredAt());
-        assertThat(database.rows("SELECT COUNT(*) AS n FROM owner_audit WHERE operation = 'CODE_SET'").getFirst().get("n"))
-                .isEqualTo(14L);
+        assertThat(database.jdbc().sql("SELECT COUNT(*) AS n FROM owner_audit WHERE operation = 'CODE_SET'")
+                .query().singleRow().get("n")).isEqualTo(14L);
         assertThat(run(cli, "setup", "--app-account=" + database.appAccount()).exitCode()).isZero();
         assertThat(run(cli, "migrate").exitCode()).isZero();
-        assertThat(database.rows(REGISTERED)).hasSize(1);
+        assertThat(database.jdbc().sql(REGISTERED).query().listOfRows()).hasSize(1);
     }
 
     @Test
@@ -145,7 +147,7 @@ class DriverBeforeMigrateTest {
         Outcome migrate = run(cli, "migrate");
 
         assertThat(migrate.exitCode()).isZero();
-        assertThat(database.rows(REGISTERED)).hasSize(1);
+        assertThat(database.jdbc().sql(REGISTERED).query().listOfRows()).hasSize(1);
     }
 
     @Test
@@ -156,12 +158,12 @@ class DriverBeforeMigrateTest {
         RecordingOutput output = new RecordingOutput();
         assertThat(registerAgain(cli, output).exitCode()).isZero();
         assertThat(output.info()).doesNotContain("migrate or setup records it");
-        assertThat(database.rows(REGISTERED)).hasSize(1);
+        assertThat(database.jdbc().sql(REGISTERED).query().listOfRows()).hasSize(1);
 
         Outcome setup = run(cli, "setup", "--app-account=" + database.appAccount());
 
         assertThat(setup.exitCode()).isZero();
-        assertThat(database.rows(REGISTERED)).hasSize(1);
+        assertThat(database.jdbc().sql(REGISTERED).query().listOfRows()).hasSize(1);
     }
 
     @Test
@@ -186,7 +188,7 @@ class DriverBeforeMigrateTest {
     private DataSource goesDownAtTheSchemaCheck() {
         DataSource real = database.dataSource();
         return (DataSource) Proxy.newProxyInstance(DataSource.class.getClassLoader(), new Class<?>[] {DataSource.class},
-                (proxy, method, arguments) -> {
+                (_, method, arguments) -> {
                     if ("getConnection".equals(method.getName()) && StackWalker.getInstance().walk(frames -> frames
                             .anyMatch(frame -> SchemaVerifier.class.getName().equals(frame.getClassName())))) {
                         throw new SQLException("connection refused");

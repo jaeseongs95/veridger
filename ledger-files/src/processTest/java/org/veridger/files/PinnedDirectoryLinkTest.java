@@ -29,8 +29,16 @@ class PinnedDirectoryLinkTest {
         Path link = temp.resolve("linked-root");
         DirectoryLinks.createDirectoryLink(link, target);
 
-        assertThatThrownBy(() -> PinnedDirectory.open(link)).isInstanceOf(FileSystemException.class);
-        assertThatThrownBy(() -> PinnedDirectory.open(link.resolve("nested"))).isInstanceOf(FileSystemException.class);
+        assertThatThrownBy(() -> {
+            try (PinnedDirectory opened = PinnedDirectory.open(link)) {
+                throw new AssertionError("expected open to fail for " + opened.path());
+            }
+        }).isInstanceOf(FileSystemException.class);
+        assertThatThrownBy(() -> {
+            try (PinnedDirectory opened = PinnedDirectory.open(link.resolve("nested"))) {
+                throw new AssertionError("expected open to fail for " + opened.path());
+            }
+        }).isInstanceOf(FileSystemException.class);
         assertThat(Files.isDirectory(nested)).isTrue();
     }
 

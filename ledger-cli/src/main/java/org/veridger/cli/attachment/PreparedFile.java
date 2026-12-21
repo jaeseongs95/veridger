@@ -12,6 +12,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.HexFormat;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
@@ -36,7 +37,7 @@ public record PreparedFile(String fileName, long size, String sha256, String med
     }
 
     /** Measures {@code file} and builds the declaration record with {@code name} or the file's own filename. */
-    public static PreparedFile of(Path file, String name) {
+    public static PreparedFile of(Path file, @Nullable String name) {
         Measure measure = measure(file);
         Path own = file.getFileName();
         String fileName = name != null ? name : own == null ? file.toString() : own.toString();

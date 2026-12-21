@@ -27,18 +27,18 @@ class SpecTransitionTest {
                 new SpecTransition(SpecStatus.ACTIVE, SpecStatus.COMPLETED, worker),
                 new SpecTransition(SpecStatus.COMPLETED, SpecStatus.VERIFIED, reviewer),
                 new SpecTransition(SpecStatus.VERIFIED, SpecStatus.COMPLETED, reviewer)));
-        Expect.failsWith(TransitionCode.EVIDENCE_REQUIRED, () -> SpecStatus.ACTIVE.requireTransitionTo(
+        Expect.assertFailsWith(TransitionCode.EVIDENCE_REQUIRED, () -> SpecStatus.ACTIVE.requireTransitionTo(
                 SpecStatus.COMPLETED, Evidence.NONE, worker.sessionKey(), List.of(), new SpecReports(List.of())));
-        Expect.failsWith(TransitionCode.TRANSITION_INVALID, () -> SpecStatus.ACTIVE.requireTransitionTo(
+        Expect.assertFailsWith(TransitionCode.TRANSITION_INVALID, () -> SpecStatus.ACTIVE.requireTransitionTo(
                 SpecStatus.VERIFIED, EVIDENCE, reviewer.sessionKey(), List.of(), reports));
-        Expect.failsWith(TransitionCode.SAME_SESSION, () -> SpecStatus.COMPLETED.requireTransitionTo(
+        Expect.assertFailsWith(TransitionCode.SAME_SESSION, () -> SpecStatus.COMPLETED.requireTransitionTo(
                 SpecStatus.VERIFIED, EVIDENCE, owner.sessionKey(), List.of(owner.sessionKey()), reports));
-        Expect.failsWith(TransitionCode.SAME_SESSION, () -> SpecStatus.COMPLETED.requireTransitionTo(
+        Expect.assertFailsWith(TransitionCode.SAME_SESSION, () -> SpecStatus.COMPLETED.requireTransitionTo(
                 SpecStatus.VERIFIED, EVIDENCE, worker.sessionKey(), List.of(owner.sessionKey()), reports));
         assertThatCode(() -> SpecStatus.COMPLETED.requireTransitionTo(
                 SpecStatus.VERIFIED, EVIDENCE, reviewer.sessionKey(), List.of(owner.sessionKey()), reports))
                 .doesNotThrowAnyException();
-        Expect.failsWith(TransitionCode.EVIDENCE_REQUIRED, () -> SpecStatus.VERIFIED.requireTransitionTo(
+        Expect.assertFailsWith(TransitionCode.EVIDENCE_REQUIRED, () -> SpecStatus.VERIFIED.requireTransitionTo(
                 SpecStatus.ACTIVE, Evidence.NONE, reviewer.sessionKey(), List.of(), reports));
     }
 }

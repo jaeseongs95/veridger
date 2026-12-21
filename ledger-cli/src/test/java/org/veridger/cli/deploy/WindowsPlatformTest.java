@@ -16,6 +16,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
+import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.AclEntry;
@@ -78,7 +79,7 @@ class WindowsPlatformTest {
     void setUp() throws IOException {
         RecordingHostAccounts accounts = new RecordingHostAccounts(Map.of(), Map.of(), Map.of(WellKnownAccount.SYSTEM, SYSTEM,
                 WellKnownAccount.ADMINISTRATORS, ADMINISTRATORS, WellKnownAccount.SERVICE, SERVICE));
-        platform = new WindowsPlatform(accounts, fileSystem -> INSTALLER, access, host, new DeployFiles());
+        platform = new WindowsPlatform(accounts, _ -> INSTALLER, access, host, new DeployFiles());
         home = tmp.resolve("C/ProgramData/veridger");
         secrets = home.resolve("etc/secrets");
         folders = SecretFolder.all().stream().map(folder -> secrets.resolve(folder.directory())).toList();
@@ -105,10 +106,10 @@ class WindowsPlatformTest {
         platform.prepare(layout, tmp, tmp.resolve("jars"), tmp.resolve("driver.jar"), List.of(tmp.resolve("WinSW.exe")));
     }
 
-    /** The paths that were put back, in the order they were, after checking that it was this many. */
-    private List<Path> restored(int count) throws IOException {
+    /** The nine paths that were put back, in the order they were. */
+    private List<Path> restored() throws IOException {
         ArgumentCaptor<WindowsAccess.Saved> restored = ArgumentCaptor.forClass(WindowsAccess.Saved.class);
-        verify(access, times(count)).restore(restored.capture());
+        verify(access, times(9)).restore(restored.capture());
         return restored.getAllValues().stream().map(WindowsAccess.Saved::path).toList();
     }
 
@@ -198,7 +199,7 @@ class WindowsPlatformTest {
 
         assertThatThrownBy(this::prepare).isSameAs(full);
 
-        assertThat(restored(9)).as("the nine folders that exist, in reverse").containsExactly(home.resolve("data/attachments"),
+        assertThat(restored()).as("the nine folders that exist, in reverse").containsExactly(home.resolve("data/attachments"),
                 home.resolve("data"), home.resolve("logs"), home.resolve("etc/update"), home.resolve("etc/driver-state"),
                 home.resolve("etc/drivers"), home.resolve("etc"), home.resolve("lib"), home);
     }
@@ -214,7 +215,7 @@ class WindowsPlatformTest {
 
         assertThatThrownBy(this::prepare).isSameAs(full).hasSuppressedException(stuck);
 
-        assertThat(restored(9)).as("all nine, although one failed").hasSize(9).endsWith(home.resolve("lib"), home);
+        assertThat(restored()).as("all nine, although one failed").hasSize(9).endsWith(home.resolve("lib"), home);
     }
 
     @Test
@@ -233,7 +234,7 @@ class WindowsPlatformTest {
     @Test
     @DisplayName("PCS-037 WindowsAccess has no operation that changes an owner or takes a privilege: no reassign, no grantTree, no setOwner")
     void pcs037_noChangeOfOwner() {
-        assertThat(Arrays.stream(WindowsAccess.class.getDeclaredMethods()).map(method -> method.getName()).toList())
+        assertThat(Arrays.stream(WindowsAccess.class.getDeclaredMethods()).map(Method::getName).toList())
                 .doesNotContain("reassign", "grantTree", "grant", "setOwner", "enable");
     }
 }

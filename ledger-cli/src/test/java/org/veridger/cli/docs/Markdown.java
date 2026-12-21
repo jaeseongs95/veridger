@@ -12,6 +12,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A Markdown text as the documentation tests read it: lines outside fenced code blocks (prose), the fenced blocks,
@@ -20,7 +21,7 @@ import java.util.regex.Pattern;
 record Markdown(List<String> lines) {
 
     private static final Pattern CODE_SPAN = Pattern.compile("`([^`\\n]+)`");
-    private static final Pattern LINK = Pattern.compile("\\]\\(([^)\\s]+)\\)");
+    private static final Pattern LINK = Pattern.compile("]\\(([^)\\s]+)\\)");
     private static final Pattern INLINE_LINK = Pattern.compile("\\[([^\\]]+)]\\([^)]+\\)");
     private static final Pattern HTML_TAG = Pattern.compile("</?[^>]+>");
 
@@ -175,7 +176,7 @@ record Markdown(List<String> lines) {
         return Set.copyOf(slugs);
     }
 
-    private static String extractAtxHeading(String line) {
+    private static @Nullable String extractAtxHeading(String line) {
         int hashes = 0;
         while (hashes < line.length() && hashes < 6 && line.charAt(hashes) == '#') {
             hashes++;
@@ -288,7 +289,7 @@ record Markdown(List<String> lines) {
         }
 
         /** The row whose first cell is this name (in backticks or not), or null. */
-        List<String> rowOf(String name) {
+        @Nullable List<String> rowOf(String name) {
             return rows.stream().filter(row -> name.equals(unwrap(row.getFirst()))).findFirst().orElse(null);
         }
 

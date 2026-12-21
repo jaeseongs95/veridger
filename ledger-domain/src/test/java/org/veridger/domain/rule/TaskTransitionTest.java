@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -24,7 +25,7 @@ class TaskTransitionTest {
 
     private static final AuthorId OTHER = AuthorId.of("codex:other");
 
-    private static void task(TaskState from, TaskState to, Evidence evidence, AuthorId actor, AuthorId owner,
+    private static void task(TaskState from, TaskState to, Evidence evidence, AuthorId actor, @Nullable AuthorId owner,
             TaskReports reports) {
         if (owner == null) {
             from.requireTransitionTo(to, evidence, actor.sessionKey(), reports);
@@ -44,9 +45,9 @@ class TaskTransitionTest {
                 OTHER.sessionKey(), none)).doesNotThrowAnyException();
         assertThatCode(() -> TaskState.COMPLETED.requireTransitionTo(TaskState.VERIFIED, EVIDENCE,
                 OTHER.sessionKey(), List.of(), none)).doesNotThrowAnyException();
-        Expect.failsWith(TransitionCode.SAME_SESSION, () -> TaskState.COMPLETED.requireTransitionTo(
+        Expect.assertFailsWith(TransitionCode.SAME_SESSION, () -> TaskState.COMPLETED.requireTransitionTo(
                 TaskState.VERIFIED, EVIDENCE, OTHER.sessionKey(), List.of(OTHER.sessionKey()), none));
-        Expect.failsWith(TransitionCode.SAME_SESSION, () -> TaskState.COMPLETED.requireTransitionTo(
+        Expect.assertFailsWith(TransitionCode.SAME_SESSION, () -> TaskState.COMPLETED.requireTransitionTo(
                 TaskState.VERIFIED, EVIDENCE, OTHER.sessionKey(), List.of(new SessionKey(OTHER.value())), none));
     }
 
@@ -67,7 +68,7 @@ class TaskTransitionTest {
                 new TaskTransition(TaskState.ACTIVE, TaskState.COMPLETED, second)));
         List<SessionKey> registrants = List.of(creator.sessionKey(), owner.sessionKey());
         for (AuthorId refused : List.of(creator, owner, first, second)) {
-            Expect.failsWith(TransitionCode.SAME_SESSION, () -> TaskState.COMPLETED.requireTransitionTo(
+            Expect.assertFailsWith(TransitionCode.SAME_SESSION, () -> TaskState.COMPLETED.requireTransitionTo(
                     TaskState.VERIFIED, EVIDENCE, refused.sessionKey(), registrants, history));
         }
         for (AuthorId allowed : List.of(reviewer, independent)) {
@@ -99,25 +100,25 @@ class TaskTransitionTest {
     @VeridgerCase(testRef = "org.veridger.domain.TransitionPolicyTest.dom017_taskPolicy()")
     void dom017_taskPolicy() {
         TaskReports none = new TaskReports(List.of());
-        Expect.failsWith(TransitionCode.TRANSITION_INVALID,
+        Expect.assertFailsWith(TransitionCode.TRANSITION_INVALID,
                 () -> task(TaskState.PLANNED, TaskState.UNKNOWN, EVIDENCE, ME, null, none));
-        Expect.failsWith(TransitionCode.TRANSITION_INVALID,
+        Expect.assertFailsWith(TransitionCode.TRANSITION_INVALID,
                 () -> task(TaskState.ACTIVE, TaskState.ACTIVE, EVIDENCE, ME, null, none));
-        Expect.failsWith(TransitionCode.EVIDENCE_REQUIRED,
+        Expect.assertFailsWith(TransitionCode.EVIDENCE_REQUIRED,
                 () -> task(TaskState.ACTIVE, TaskState.COMPLETED, Evidence.NONE, ME, null, none));
-        Expect.failsWith(TransitionCode.EVIDENCE_REQUIRED,
+        Expect.assertFailsWith(TransitionCode.EVIDENCE_REQUIRED,
                 () -> task(TaskState.VERIFIED, TaskState.ACTIVE, Evidence.NONE, OTHER, null, none));
         assertThatCode(() -> task(TaskState.VERIFIED, TaskState.ACTIVE, EVIDENCE, OTHER, null, none))
                 .doesNotThrowAnyException();
-        Expect.failsWith(TransitionCode.TRANSITION_INVALID,
+        Expect.assertFailsWith(TransitionCode.TRANSITION_INVALID,
                 () -> task(TaskState.ACTIVE, TaskState.VERIFIED, EVIDENCE, OTHER, null, none));
-        Expect.failsWith(TransitionCode.EVIDENCE_REQUIRED,
+        Expect.assertFailsWith(TransitionCode.EVIDENCE_REQUIRED,
                 () -> task(TaskState.COMPLETED, TaskState.VERIFIED, Evidence.NONE, OTHER, null, none));
-        Expect.failsWith(TransitionCode.SAME_SESSION,
+        Expect.assertFailsWith(TransitionCode.SAME_SESSION,
                 () -> task(TaskState.COMPLETED, TaskState.VERIFIED, EVIDENCE, OTHER, OTHER, none));
         TaskReports reportedByMe = new TaskReports(
                 List.of(new TaskTransition(TaskState.ACTIVE, TaskState.COMPLETED, ME)));
-        Expect.failsWith(TransitionCode.SAME_SESSION,
+        Expect.assertFailsWith(TransitionCode.SAME_SESSION,
                 () -> task(TaskState.COMPLETED, TaskState.VERIFIED, EVIDENCE, ME, null, reportedByMe));
         assertThatCode(() -> task(TaskState.COMPLETED, TaskState.VERIFIED, EVIDENCE, OTHER, null, reportedByMe))
                 .doesNotThrowAnyException();

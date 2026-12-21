@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.PropertyResourceBundle;
 import java.util.ResourceBundle;
 import java.util.regex.Pattern;
@@ -29,7 +30,7 @@ class AttachmentTransferTextsTest {
 
     private static ResourceBundle messages(String path) throws IOException {
         try (InputStream stream = AttachmentTransferTextsTest.class.getResourceAsStream(path)) {
-            return new PropertyResourceBundle(stream);
+            return new PropertyResourceBundle(Objects.requireNonNull(stream));
         }
     }
 
@@ -73,10 +74,11 @@ class AttachmentTransferTextsTest {
 
     @Test
     @DisplayName("the instructions of the server tell the transferUrl and that artifact_chunk is refused unless the owner allows it; the refusal names the three steps and the switch, in English and Korean")
-    void instructionsAndTheRefusal() throws IOException {
+    void instructionsAndTheRefusal() {
         YamlPropertiesFactoryBean yaml = new YamlPropertiesFactoryBean();
         yaml.setResources(new ClassPathResource("application.yml"));
-        String instructions = yaml.getObject().getProperty("spring.ai.mcp.server.instructions");
+        String instructions = Objects.requireNonNull(yaml.getObject())
+                .getProperty("spring.ai.mcp.server.instructions");
         assertThat(instructions).contains("transferUrl", "--url=<server address>", "the server refuses it unless its owner allows it")
                 .doesNotContain("unless the server runs on this machine");
 

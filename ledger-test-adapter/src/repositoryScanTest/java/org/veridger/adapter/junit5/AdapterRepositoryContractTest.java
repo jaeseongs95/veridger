@@ -22,6 +22,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -351,7 +352,7 @@ class AdapterRepositoryContractTest {
         Process proc = pb.start();
         proc.getOutputStream().close();
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-        AtomicReference<IOException> readError = new AtomicReference<>();
+        AtomicReference<@Nullable IOException> readError = new AtomicReference<>();
         Thread reader = Thread.ofPlatform().daemon(true).start(() -> {
             try {
                 proc.getInputStream().transferTo(buffer);

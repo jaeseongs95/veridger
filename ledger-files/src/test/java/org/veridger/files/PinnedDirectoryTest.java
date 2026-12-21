@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.jspecify.annotations.Nullable;
 
 class PinnedDirectoryTest {
 
@@ -32,8 +33,9 @@ class PinnedDirectoryTest {
     @DisplayName("open, writeAtomic, readAllBytes, moveWithin, openDirectory, listNames, deleteIfExists and idempotent close work")
     void lifecycleWorks(@TempDir Path temp) throws IOException {
         Path root = Files.createDirectory(temp.resolve("pinned"));
-        PinnedDirectory pinned = PinnedDirectory.open(root);
-        try {
+        PinnedDirectory closed;
+        try (PinnedDirectory pinned = PinnedDirectory.open(root)) {
+            closed = pinned;
             assertThat(pinned.path()).isEqualTo(root.toAbsolutePath());
             assertThat(pinned.listNames()).isEmpty();
             assertThat(pinned.isRegularFile("missing.txt")).isFalse();
@@ -76,37 +78,45 @@ class PinnedDirectoryTest {
             pinned.deleteIfExists("empty.bin");
             assertThat(pinned.listNames()).containsExactly("renamed.txt", "sub");
             pinned.verifyUnchanged();
-
-            pinned.close();
-            pinned.close();
-            assertThatThrownBy(pinned::listNames).isInstanceOf(ClosedDirectoryStreamException.class);
-            assertThatThrownBy(() -> pinned.readAllBytes("renamed.txt", 100))
-                    .isInstanceOf(ClosedDirectoryStreamException.class);
-            assertThatThrownBy(() -> pinned.writeAtomic("x.txt", new byte[0]))
-                    .isInstanceOf(ClosedDirectoryStreamException.class);
-            assertThatThrownBy(() -> pinned.moveWithin("renamed.txt", "y.txt"))
-                    .isInstanceOf(ClosedDirectoryStreamException.class);
-            assertThatThrownBy(() -> pinned.deleteIfExists("renamed.txt"))
-                    .isInstanceOf(ClosedDirectoryStreamException.class);
-            assertThatThrownBy(() -> pinned.openDirectory("sub"))
-                    .isInstanceOf(ClosedDirectoryStreamException.class);
-            assertThatThrownBy(() -> pinned.isRegularFile("renamed.txt"))
-                    .isInstanceOf(ClosedDirectoryStreamException.class);
-            assertThatThrownBy(() -> pinned.isDirectory("sub"))
-                    .isInstanceOf(ClosedDirectoryStreamException.class);
-            assertThatThrownBy(pinned::verifyUnchanged).isInstanceOf(ClosedDirectoryStreamException.class);
-        } finally {
-            pinned.close();
         }
+        closed.close();
+        assertThatThrownBy(closed::listNames).isInstanceOf(ClosedDirectoryStreamException.class);
+        assertThatThrownBy(() -> closed.readAllBytes("renamed.txt", 100))
+                .isInstanceOf(ClosedDirectoryStreamException.class);
+        assertThatThrownBy(() -> closed.writeAtomic("x.txt", new byte[0]))
+                .isInstanceOf(ClosedDirectoryStreamException.class);
+        assertThatThrownBy(() -> closed.moveWithin("renamed.txt", "y.txt"))
+                .isInstanceOf(ClosedDirectoryStreamException.class);
+        assertThatThrownBy(() -> closed.deleteIfExists("renamed.txt"))
+                .isInstanceOf(ClosedDirectoryStreamException.class);
+        assertThatThrownBy(() -> closed.openDirectory("sub"))
+                .isInstanceOf(ClosedDirectoryStreamException.class);
+        assertThatThrownBy(() -> closed.isRegularFile("renamed.txt"))
+                .isInstanceOf(ClosedDirectoryStreamException.class);
+        assertThatThrownBy(() -> closed.isDirectory("sub"))
+                .isInstanceOf(ClosedDirectoryStreamException.class);
+        assertThatThrownBy(closed::verifyUnchanged).isInstanceOf(ClosedDirectoryStreamException.class);
     }
 
     @Test
     @DisplayName("open rejects missing paths and regular files; readAllBytes enforces maxBytes; moveWithin rejects directories")
     void enforcesSizeAndTypeBoundaries(@TempDir Path temp) throws IOException {
         Path file = Files.writeString(temp.resolve("plain.txt"), "hello");
-        assertThatThrownBy(() -> PinnedDirectory.open(null)).isInstanceOf(NullPointerException.class);
-        assertThatThrownBy(() -> PinnedDirectory.open(temp.resolve("absent"))).isInstanceOf(NoSuchFileException.class);
-        assertThatThrownBy(() -> PinnedDirectory.open(file)).isInstanceOf(FileSystemException.class);
+        assertThatThrownBy(() -> {
+            try (PinnedDirectory opened = PinnedDirectory.open(null)) {
+                throw new AssertionError("expected open to fail for " + opened.path());
+            }
+        }).isInstanceOf(NullPointerException.class);
+        assertThatThrownBy(() -> {
+            try (PinnedDirectory opened = PinnedDirectory.open(temp.resolve("absent"))) {
+                throw new AssertionError("expected open to fail for " + opened.path());
+            }
+        }).isInstanceOf(NoSuchFileException.class);
+        assertThatThrownBy(() -> {
+            try (PinnedDirectory opened = PinnedDirectory.open(file)) {
+                throw new AssertionError("expected open to fail for " + opened.path());
+            }
+        }).isInstanceOf(FileSystemException.class);
 
         Path root = Files.createDirectory(temp.resolve("dir"));
         Files.createDirectory(root.resolve("child-dir"));
@@ -134,7 +144,7 @@ class PinnedDirectoryTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "", "   ", ".", "..", "a/b", "a\\b", "a:b", "a\0b", "../escape", "file.", "file ", "CON", "NUL.txt", "COM1",
-            "LPT\u00B9"
+            "LPT¹"
     })
     @DisplayName("child operations reject unsafe single-segment names")
     void rejectsUnsafeChildNames(String badName, @TempDir Path temp) throws IOException {
@@ -302,10 +312,10 @@ class PinnedDirectoryTest {
         int dispositionDeletes;
         boolean failFlush;
         int partialWriteStep = Integer.MAX_VALUE;
-        Integer probeFileIndexLow;
-        Integer probeVolumeSerial;
-        Integer probeAttributes;
-        String probeFinalPath;
+        @Nullable Integer probeFileIndexLow;
+        @Nullable Integer probeVolumeSerial;
+        @Nullable Integer probeAttributes;
+        @Nullable String probeFinalPath;
 
         void addDirectory(String logicalPath, String finalPath, int volume, int indexHigh, int indexLow,
                 boolean reparse) {
@@ -322,8 +332,8 @@ class PinnedDirectoryTest {
 
         @Override
         public Pointer CreateFileW(Pointer lpFileName, int dwDesiredAccess, int dwShareMode,
-                Pointer lpSecurityAttributes, int dwCreationDisposition, int dwFlagsAndAttributes,
-                Pointer hTemplateFile) {
+                @Nullable Pointer lpSecurityAttributes, int dwCreationDisposition, int dwFlagsAndAttributes,
+                @Nullable Pointer hTemplateFile) {
             String path = lpFileName.getWideString(0);
             if ((dwDesiredAccess & WindowsPinnedDirectory.FILE_LIST_DIRECTORY) != 0) {
                 lastDirShareMode = dwShareMode;
@@ -393,7 +403,7 @@ class PinnedDirectoryTest {
 
         @Override
         public int ReadFile(Pointer hFile, Pointer lpBuffer, int nNumberOfBytesToRead,
-                IntByReference lpNumberOfBytesRead, Pointer lpOverlapped) {
+                IntByReference lpNumberOfBytesRead, @Nullable Pointer lpOverlapped) {
             HandleState state = handles.get(Pointer.nativeValue(hFile));
             Entry entry = entries.get(state.key);
             int remaining = entry.data.length - state.readOffset;
@@ -410,7 +420,7 @@ class PinnedDirectoryTest {
 
         @Override
         public int WriteFile(Pointer hFile, Pointer lpBuffer, int nNumberOfBytesToWrite,
-                IntByReference lpNumberOfBytesWritten, Pointer lpOverlapped) {
+                IntByReference lpNumberOfBytesWritten, @Nullable Pointer lpOverlapped) {
             HandleState state = handles.get(Pointer.nativeValue(hFile));
             Entry entry = entries.get(state.key);
             int count = Math.min(nNumberOfBytesToWrite, partialWriteStep);

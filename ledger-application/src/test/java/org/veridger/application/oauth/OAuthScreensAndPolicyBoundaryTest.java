@@ -18,11 +18,13 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -109,7 +111,7 @@ class OAuthScreensAndPolicyBoundaryTest {
         // requireValidDcrRedirectHosts: null, empty, null/blank entries skipped, dedup, >32 rejected
         assertThat(OAuthUriPolicy.requireValidDcrRedirectHosts(null)).isEmpty();
         assertThat(OAuthUriPolicy.requireValidDcrRedirectHosts(List.of())).isEmpty();
-        List<String> withBlanks = new ArrayList<>();
+        List<@Nullable String> withBlanks = new ArrayList<>();
         withBlanks.add(null);
         withBlanks.add("   ");
         withBlanks.add("App.Example.com");
@@ -228,7 +230,7 @@ class OAuthScreensAndPolicyBoundaryTest {
         when(oidcTrustService.listAll(200)).thenReturn(List.of());
 
         PageModel fullOn = screens.consolePage("https://mcp.example/mcp", ConsoleQuery.NONE, CEILING);
-        SettingInput renderedOn = (SettingInput) fullOn.attributes().get("settingForm");
+        SettingInput renderedOn = (SettingInput) Objects.requireNonNull(fullOn.attributes().get("settingForm"));
         assertThat(renderedOn.dcrEnabled()).isEqualTo("true");
         assertThat(renderedOn.dcrMaxClients()).isEqualTo("25");
         assertThat(renderedOn.pruneRetention()).isEqualTo("1h");
@@ -236,15 +238,16 @@ class OAuthScreensAndPolicyBoundaryTest {
         OAuthSetting storedOff = new OAuthSetting(OAuthOperationalState.PAUSED, 0, null, null, List.of(), null, null);
         when(settingService.readStored()).thenReturn(storedOff);
         PageModel fullOff = screens.consolePage("https://mcp.example/mcp", ConsoleQuery.NONE, CEILING);
-        assertThat(((SettingInput) fullOff.attributes().get("settingForm")).dcrEnabled()).isEqualTo("false");
+        assertThat(((SettingInput) Objects.requireNonNull(fullOff.attributes().get("settingForm"))).dcrEnabled())
+                .isEqualTo("false");
 
         // updateSetting validation: null form + failure callback, blank/invalid opState, all boolean tokens, invalid int, splitLines
-        AtomicReference<Supplier<PageModel>> lastRecovery = new AtomicReference<>();
+        AtomicReference<@Nullable Supplier<PageModel>> lastRecovery = new AtomicReference<>();
         FailurePage<PageModel> captureFailure = lastRecovery::set;
         when(settingService.update(any(), eq(CEILING), eq(ACTOR))).thenReturn(storedOn);
 
         screens.updateSetting(null, CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE, ACTOR, VERIFIED, captureFailure);
-        assertThat(lastRecovery.get().get().attributes()).containsKey("settingForm");
+        assertThat(Objects.requireNonNull(lastRecovery.get()).get().attributes()).containsKey("settingForm");
 
         for (SettingInput bad : List.of(
                 new SettingInput(null, "", "", "", ""),

@@ -92,8 +92,8 @@ class SqlScriptSplitterTest {
 
         long lines = Pattern.compile("(?m)^(ALTER|UPDATE|CREATE) ").matcher(text).results().count();
         assertThat(statements).hasSize((int) lines).hasSizeGreaterThan(3);
-        assertThat(statements.get(0)).startsWith("ALTER TABLE history ADD COLUMN owner_key");
-        assertThat(statements.get(statements.size() - 1)).startsWith("CREATE INDEX ix_history_owner");
+        assertThat(statements.getFirst()).startsWith("ALTER TABLE history ADD COLUMN owner_key");
+        assertThat(statements.getLast()).startsWith("CREATE INDEX ix_history_owner");
         assertThat(statements.subList(1, statements.size() - 1)).allSatisfy(s -> assertThat(s).startsWith("UPDATE history SET owner_key = "));
     }
 }

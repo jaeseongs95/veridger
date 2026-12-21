@@ -50,11 +50,10 @@ class TestRunRepositoryTest {
         code = created.code().value();
         milestone = project + "|1.0";
         later = project + "|2.0";
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             MilestoneRepository milestones = ctx.bean(MilestoneRepository.class);
             milestones.insert(project, milestone, "1.0", "first");
             milestones.insert(project, later, "2.0", "second");
-            return null;
         });
         cases = List.of(code + "-TC-UNIT-0001", code + "-TC-UNIT-0002", code + "-TC-UNIT-0003");
         String[] titles = {"login works", "logout 100% clean", "search finds"};
@@ -66,7 +65,7 @@ class TestRunRepositoryTest {
                     null, TestCasePriority.P2, ref, hash, hash, "junit5", "src/Suite.java", null, null, TestCaseState.ACTIVE, 0,
                     Seed.ALICE.value(), T0, Seed.ALICE.value(), T0));
         }
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             TestCaseRepository catalog = ctx.bean(TestCaseRepository.class);
             catalog.insertCases(rows);
             for (String each : List.of(milestone, later)) {
@@ -74,28 +73,23 @@ class TestRunRepositoryTest {
                 catalog.linkCases(cases.stream().map(id -> new TestCaseRepository.MilestoneLink(project, id, each, false, seq,
                         Seed.ALICE.value(), T0)).toList());
             }
-            return null;
         });
     }
 
     private Run run(long no, String milestoneId, TestRunSource source, TestRunState state) {
         Run run = new Run(code + "-TR-" + String.format(Locale.ROOT, "%04d", no), project, milestoneId, no, "rk-" + no, SHA, "linux",
                 source, null, null, null, 1, state, null, 0, 0, 0, 0, 0, Seed.ALICE.value(), T0.plusSeconds(no), null, 0);
-        ctx.tx(() -> {
-            runs.insertRun(run);
-            return null;
-        });
+        ctx.txVoid(() -> runs.insertRun(run));
         return run;
     }
 
     private Run published(long no, String milestoneId, List<Result> results) {
         Run run = run(no, milestoneId, TestRunSource.LOCAL, TestRunState.OPEN);
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             runs.insertResults(run.id(), results);
             long seq = runs.nextPublishSeq(runs.summary(project, milestoneId).orElseThrow());
             runs.publish(run, seq, 0, 0, 0, 0, 0, T0.plusSeconds(100 + no));
             runs.applyResults(project, milestoneId, run, results, seq, T0.plusSeconds(100 + no));
-            return null;
         });
         return run;
     }
@@ -131,11 +125,10 @@ class TestRunRepositoryTest {
     void shardsOfARun() {
         Run run = run(1, milestone, TestRunSource.CI, TestRunState.OPEN);
         ctx.spy().clear();
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             assertThat(runs.insertShard(run.id(), 2, "c".repeat(64), 5, "ci:1", T0)).isTrue();
             assertThat(runs.insertShard(run.id(), 1, SHA, 3, "ci:1", T0)).isTrue();
             assertThat(runs.insertShard(run.id(), 1, SHA, 3, "ci:1", T0)).isFalse();
-            return null;
         });
         assertThat(ctx.spy().statements()).as("one insert that skips a taken key per shard, no read of the key before it")
                 .filteredOn(sql -> sql.contains("test_run_shard")).hasSize(3)
@@ -152,10 +145,8 @@ class TestRunRepositoryTest {
             + "title, purpose or test reference of the case, the text taken literally")
     void resultsArePaged() {
         Run run = run(1, milestone, TestRunSource.LOCAL, TestRunState.OPEN);
-        ctx.tx(() -> {
-            runs.insertResults(run.id(), List.of(result(2, TestOutcome.SKIP), result(0, TestOutcome.PASS), result(1, TestOutcome.FAIL)));
-            return null;
-        });
+        ctx.txVoid(() -> runs.insertResults(run.id(),
+                List.of(result(2, TestOutcome.SKIP), result(0, TestOutcome.PASS), result(1, TestOutcome.FAIL))));
 
         assertThat(runs.resultPage(run.id(), "", false, 10)).extracting(Result::caseId).containsExactlyElementsOf(cases);
         assertThat(runs.resultPage(run.id(), cases.get(0), false, 1)).extracting(Result::caseId).containsExactly(cases.get(1));
@@ -182,10 +173,7 @@ class TestRunRepositoryTest {
         Run first = published(1, milestone, List.of(result(0, TestOutcome.FAIL)));
         Run second = published(2, later, List.of(result(0, TestOutcome.PASS), result(1, TestOutcome.PASS)));
         Run open = run(3, milestone, TestRunSource.LOCAL, TestRunState.OPEN);
-        ctx.tx(() -> {
-            runs.insertResults(open.id(), List.of(result(0, TestOutcome.ERROR)));
-            return null;
-        });
+        ctx.txVoid(() -> runs.insertResults(open.id(), List.of(result(0, TestOutcome.ERROR))));
 
         List<Map.Entry<Run, Result>> page = runs.caseResultsPage(project, cases.getFirst(), Long.MAX_VALUE, 10);
         assertThat(page).extracting(entry -> entry.getKey().id()).containsExactly(second.id(), first.id());
@@ -203,15 +191,9 @@ class TestRunRepositoryTest {
         published(1, milestone, List.of(result(0, TestOutcome.PASS), result(1, TestOutcome.FAIL), result(2, TestOutcome.SKIP)));
         published(2, later, List.of(result(0, TestOutcome.PASS)));
 
-        ctx.tx(() -> {
-            runs.deleteCaseState(project, milestone, cases.getFirst());
-            return null;
-        });
+        ctx.txVoid(() -> runs.deleteCaseState(project, milestone, cases.getFirst()));
         assertThat(runs.countedStates(project, milestone)).containsOnlyKeys(cases.get(1), cases.get(2));
-        ctx.tx(() -> {
-            runs.deleteCaseStates(project, milestone, List.of(cases.get(1), cases.get(2)));
-            return null;
-        });
+        ctx.txVoid(() -> runs.deleteCaseStates(project, milestone, List.of(cases.get(1), cases.get(2))));
         assertThat(runs.countedStates(project, milestone)).isEmpty();
         assertThat(runs.countedStates(project, later)).containsOnlyKeys(cases.get(0));
     }
@@ -220,18 +202,14 @@ class TestRunRepositoryTest {
     @DisplayName("putting the summary of a milestone writes it when it is missing and otherwise replaces its counts and bumps its "
             + "version")
     void theSummaryOfAMilestoneIsPut() {
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             ctx.bean(JdbcClient.class).sql("DELETE FROM test_ms_summary WHERE project_id = :project AND milestone_id = :milestone")
                     .param("project", project).param("milestone", later).update();
             runs.putSummary(new TestRunRepository.Summary(project, later, 3, 1, 1, 1, 0, 7, 0));
-            return null;
         });
         assertThat(runs.summary(project, later)).contains(new TestRunRepository.Summary(project, later, 3, 1, 1, 1, 0, 7, 0));
 
-        ctx.tx(() -> {
-            runs.putSummary(new TestRunRepository.Summary(project, later, 3, 2, 0, 0, 1, 8, 0));
-            return null;
-        });
+        ctx.txVoid(() -> runs.putSummary(new TestRunRepository.Summary(project, later, 3, 2, 0, 0, 1, 8, 0)));
         assertThat(runs.summary(project, later)).contains(new TestRunRepository.Summary(project, later, 3, 2, 0, 0, 1, 8, 1));
         assertThat(runs.summaries(project)).containsOnlyKeys(milestone, later);
     }

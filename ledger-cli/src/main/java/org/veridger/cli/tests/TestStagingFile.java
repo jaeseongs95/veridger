@@ -8,6 +8,7 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.veridger.cli.CliPaths;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
@@ -59,7 +60,7 @@ final class TestStagingFile {
     }
 
     /** The {@code upload} object of the answer, wherever it was saved from. */
-    private static JsonNode upload(JsonNode root) {
+    private static @Nullable JsonNode upload(@Nullable JsonNode root) {
         if (root == null || !root.isObject()) {
             return null;
         }
@@ -73,7 +74,7 @@ final class TestStagingFile {
         return root;
     }
 
-    private static String text(JsonNode node, String field) {
+    private static @Nullable String text(@Nullable JsonNode node, String field) {
         JsonNode value = node == null ? null : node.get(field);
         return value != null && value.isString() ? value.asString() : null;
     }

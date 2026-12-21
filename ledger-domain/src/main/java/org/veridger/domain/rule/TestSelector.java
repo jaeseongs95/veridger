@@ -8,6 +8,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A selector of a test scope and its match: exact {@code test_ref} or case ID ({@code KEY}), {@code test_ref} prefix
@@ -28,8 +29,9 @@ public record TestSelector(TestSelectorMode mode, TestPatternKind kind, String p
     }
 
     /** The facts of a case that a selector reads ({@code key} is {@code test_ref}, nullable for manual cases). */
-    public record Candidate(String key, String path, Collection<String> tags, String kind) {
-        public Candidate(String key, String path, Collection<String> tags) {
+    public record Candidate(@Nullable String key, @Nullable String path, @Nullable Collection<String> tags,
+            @Nullable String kind) {
+        public Candidate(@Nullable String key, @Nullable String path, @Nullable Collection<String> tags) {
             this(key, path, tags, null);
         }
     }

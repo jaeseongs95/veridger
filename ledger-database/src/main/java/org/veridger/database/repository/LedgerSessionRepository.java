@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.value.AuthorId;
@@ -23,7 +24,7 @@ import org.springframework.stereotype.Repository;
 public class LedgerSessionRepository {
 
     private static final String COLUMNS = "author_id, session_no, alias, use_yn, del_yn, history_after_id, opened_at";
-    private static final RowMapper<LedgerSession> ROW = (rs, i) -> new LedgerSession(rs.getString("author_id"),
+    private static final RowMapper<LedgerSession> ROW = (rs, _) -> new LedgerSession(rs.getString("author_id"),
             rs.getLong("session_no"), rs.getString("alias"), LedgerSession.Flag.of("Y".equals(rs.getString("use_yn"))),
             LedgerSession.Flag.of("Y".equals(rs.getString("del_yn"))), rs.getLong("history_after_id"),
             UtcTime.read(rs, "opened_at"));
@@ -85,7 +86,8 @@ public class LedgerSessionRepository {
      * @param aliasKey       what the alias order compares, as the database computes it: the alias in lower case, or the
      *                       author in lower case where there is no alias
      */
-    public record ListedSession(LedgerSession session, Instant lastUsedAt, Instant earliestExpiry, String aliasKey) {
+    public record ListedSession(LedgerSession session, @Nullable Instant lastUsedAt, @Nullable Instant earliestExpiry,
+            String aliasKey) {
 
         /** The place of this session in {@code sort}, for the keyset page that follows it. */
         public SessionKey keyIn(SessionSort sort) {
@@ -101,7 +103,7 @@ public class LedgerSessionRepository {
      * The place a keyset page starts after: the value of the order ({@code text} for the alias order, {@code time} for the
      * others, null for a session without a value) and the author.
      */
-    public record SessionKey(String text, Instant time, String author) {
+    public record SessionKey(@Nullable String text, @Nullable Instant time, String author) {
     }
 
     /** The latest use of a grant of each generation, and the earliest end of a live grant of each author. */
@@ -120,8 +122,8 @@ public class LedgerSessionRepository {
      * place of a session is its value of the order and its author. A live grant is one that is not revoked and not expired at
      * {@code now}.
      */
-    public List<ListedSession> listedPage(SessionFilter filter, Instant now, SessionSort sort, SessionKey after,
-            int limit) {
+    public List<ListedSession> listedPage(SessionFilter filter, Instant now, SessionSort sort,
+            @Nullable SessionKey after, int limit) {
         if (filter.matchesNothing() || limit <= 0) {
             return List.of();
         }
@@ -129,8 +131,8 @@ public class LedgerSessionRepository {
                 row -> row.session().author(), listedComparator(sort), limit));
     }
 
-    private List<ListedSession> listedPageSingle(SessionFilter filter, Instant now, SessionSort sort, SessionKey after,
-            int limit) {
+    private List<ListedSession> listedPageSingle(SessionFilter filter, Instant now, SessionSort sort,
+            @Nullable SessionKey after, int limit) {
         StringBuilder statement = new StringBuilder("SELECT ").append(prefixed())
                 .append(", u.last_used, e.earliest, ").append(ALIAS_KEY).append(" AS alias_key ").append(AGGREGATES);
         appendNarrowing(statement, filter);
@@ -148,7 +150,7 @@ public class LedgerSessionRepository {
                 spec = spec.param("after_time", UtcTime.toDb(after.time()));
             }
         }
-        return bindNarrowing(spec, filter, now, false).query((rs, i) -> new ListedSession(ROW.mapRow(rs, i),
+        return bindNarrowing(spec, filter, now).query((rs, i) -> new ListedSession(ROW.mapRow(rs, i),
                 UtcTime.read(rs, "last_used"), UtcTime.read(rs, "earliest"), rs.getString("alias_key"))).list();
     }
 
@@ -168,8 +170,10 @@ public class LedgerSessionRepository {
     }
 
     private static List<SessionFilter> filterChunks(SessionFilter filter) {
-        List<List<String>> projectChunks = filter.projects() == null ? List.of() : InLists.chunks(filter.projects());
-        List<List<String>> scopeChunks = filter.grantScopes() == null ? List.of() : InLists.chunks(filter.grantScopes());
+        List<String> projects = filter.projects();
+        List<String> grantScopes = filter.grantScopes();
+        List<List<String>> projectChunks = projects == null ? List.of() : InLists.chunks(projects);
+        List<List<String>> scopeChunks = grantScopes == null ? List.of() : InLists.chunks(grantScopes);
         if (projectChunks.isEmpty() && scopeChunks.isEmpty()) {
             return List.of(filter);
         }
@@ -245,7 +249,8 @@ public class LedgerSessionRepository {
                 case 3 -> COUNT_AUTHORS_PROJECTS_SCOPES;
                 default -> throw new IllegalStateException("unreachable grant mask");
             };
-            matchedAuthors.addAll(bindCountNarrowing(jdbc.sql(sql), chunk, now).query(String.class).list());
+            matchedAuthors.addAll(bindCountNarrowing(jdbc.sql(sql), chunk, now)
+                    .query((rs, _) -> rs.getString(1)).list());
         }
         return matchedAuthors.size();
     }
@@ -258,12 +263,14 @@ public class LedgerSessionRepository {
             Instant now) {
         String statusMode = filter.status() == null || filter.status() == SessionStatus.ANY ? "ALL"
                 : filter.status().name();
+        String search = filter.search();
+        String host = filter.host();
         JdbcClient.StatementSpec bound = spec
-                .param("search", filter.search() == null ? null : LikePattern.contains(filter.search()), Types.VARCHAR)
-                .param("host", filter.host() == null ? null : LikePattern.startsWith(filter.host() + ":"), Types.VARCHAR)
+                .param("search", search == null ? null : LikePattern.contains(search), Types.VARCHAR)
+                .param("host", host == null ? null : LikePattern.startsWith(host + ":"), Types.VARCHAR)
                 .param("statusMode", statusMode, Types.VARCHAR)
                 .param("now", UtcTime.toDb(now), Types.TIMESTAMP)
-                .param("soon", now == null ? null : UtcTime.toDb(now.plus(SessionStatus.EXPIRING_WINDOW)),
+                .param("soon", UtcTime.toDb(now.plus(SessionStatus.EXPIRING_WINDOW)),
                         Types.TIMESTAMP)
                 .param("author", filter.author(), Types.VARCHAR);
         if (filter.projects() != null) {
@@ -281,7 +288,7 @@ public class LedgerSessionRepository {
         for (HostCount row : jdbc.sql("SELECT h.host, COUNT(*) AS total FROM (SELECT "
                 + "SUBSTRING(s.author_id FROM 1 FOR POSITION(':' IN s.author_id) - 1) AS host " + LISTED
                 + " AND POSITION(':' IN s.author_id) > 1) h GROUP BY h.host")
-                .query((rs, n) -> new HostCount(rs.getString("host"), rs.getInt("total"))).list()) {
+                .query((rs, _) -> new HostCount(rs.getString("host"), rs.getInt("total"))).list()) {
             counts.put(row.host(), row.total());
         }
         return counts;
@@ -312,7 +319,7 @@ public class LedgerSessionRepository {
         }
     }
 
-    private static void appendStatus(StringBuilder statement, SessionStatus status) {
+    private static void appendStatus(StringBuilder statement, @Nullable SessionStatus status) {
         String live = "SELECT 1 FROM session_grant l WHERE l.author_id = s.author_id AND l.revoked_at IS NULL "
                 + "AND (l.expires_at IS NULL OR l.expires_at > :now)";
         if (status == SessionStatus.GRANTED) {
@@ -324,18 +331,17 @@ public class LedgerSessionRepository {
         }
     }
 
-    /** Binds the narrowing; {@code bindNow} is false where the statement has bound {@code now} already. */
+    /** Binds the narrowing where the statement has bound {@code now} already. */
     private static JdbcClient.StatementSpec bindNarrowing(JdbcClient.StatementSpec spec, SessionFilter filter,
-            Instant now, boolean bindNow) {
+            Instant now) {
         JdbcClient.StatementSpec bound = spec;
-        if (filter.search() != null) {
-            bound = bound.param("search", LikePattern.contains(filter.search()));
+        String search = filter.search();
+        if (search != null) {
+            bound = bound.param("search", LikePattern.contains(search));
         }
-        if (filter.host() != null) {
-            bound = bound.param("host", LikePattern.startsWith(filter.host() + ":"));
-        }
-        if (bindNow && filter.needsNow()) {
-            bound = bound.param("now", UtcTime.toDb(now));
+        String host = filter.host();
+        if (host != null) {
+            bound = bound.param("host", LikePattern.startsWith(host + ":"));
         }
         if (filter.status() == SessionStatus.EXPIRING) {
             bound = bound.param("soon", UtcTime.toDb(now.plus(SessionStatus.EXPIRING_WINDOW)));
@@ -365,7 +371,7 @@ public class LedgerSessionRepository {
      * Locks the first generation for session administration. That row stores the author-wide administration revision.
      * Callers use this before touching the authorization rows or owner-audit counters.
      */
-    public LedgerSession lockLatest(AuthorId author) {
+    public @Nullable LedgerSession lockLatest(AuthorId author) {
         boolean exists = jdbc.sql("SELECT author_id FROM ledger_session WHERE author_id = :author AND session_no = 1")
                 .param("author", author.value()).query(String.class).list().contains(author.value());
         if (!exists) {
@@ -383,16 +389,17 @@ public class LedgerSessionRepository {
      * Previous grants were closed before a new generation can start. Their history IDs are already committed and will
      * sort before all IDs written through the newly issued grants, even if the clock repeats a timestamp.
      */
-    public void insert(AuthorId author, long number, String alias, boolean enabled, Instant openedAt) {
+    public void insert(AuthorId author, long number, @Nullable String alias, boolean enabled, @Nullable Instant openedAt) {
         jdbc.sql("INSERT INTO ledger_session (" + COLUMNS + ") "
                 + "VALUES (:author, :number, :alias, :enabled, 'N', "
                 + "CASE WHEN :number = 1 THEN 0 ELSE (SELECT COALESCE(MAX(id), 0) FROM history) END, :openedAt)")
                 .param("author", author.value()).param("number", number)
-                .param("alias", alias).param("enabled", enabled ? "Y" : "N").param("openedAt", UtcTime.toDb(openedAt))
+                .param("alias", alias).param("enabled", enabled ? "Y" : "N")
+                .param("openedAt", UtcTime.toDb(openedAt), Types.TIMESTAMP)
                 .update();
     }
 
-    public void rename(LedgerSession session, String alias) {
+    public void rename(LedgerSession session, @Nullable String alias) {
         jdbc.sql("UPDATE ledger_session SET alias = :alias WHERE author_id = :author AND session_no = :number")
                 .param("alias", alias).param("author", session.author()).param("number", session.number()).update();
     }

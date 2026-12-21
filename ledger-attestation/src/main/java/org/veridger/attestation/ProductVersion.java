@@ -9,6 +9,7 @@ import java.util.Optional;
 import java.util.Properties;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A release version of Veridger, {@code MAJOR.MINOR.PATCH} (Semantic Versioning 2.0.0, without pre-release or build parts),
@@ -37,7 +38,7 @@ public record ProductVersion(int major, int minor, int patch) {
      * Reads the canonical text {@code MAJOR.MINOR.PATCH}: decimal numbers without leading zeros, nothing before or after;
      * any other text, {@code null} included, is empty.
      */
-    public static Optional<ProductVersion> parse(String text) {
+    public static Optional<ProductVersion> parse(@Nullable String text) {
         if (text == null || text.length() > MAX_LENGTH) {
             return Optional.empty();
         }
@@ -50,7 +51,7 @@ public record ProductVersion(int major, int minor, int patch) {
     }
 
     /** Whether the text is a canonical version ({@link #parse} reads it). */
-    public static boolean isVersion(String text) {
+    public static boolean isVersion(@Nullable String text) {
         return parse(text).isPresent();
     }
 
@@ -78,7 +79,7 @@ public record ProductVersion(int major, int minor, int patch) {
         return text();
     }
 
-    static ProductVersion read(InputStream resource) {
+    static ProductVersion read(@Nullable InputStream resource) {
         if (resource == null) {
             throw new IllegalStateException("The build wrote no " + RESOURCE);
         }

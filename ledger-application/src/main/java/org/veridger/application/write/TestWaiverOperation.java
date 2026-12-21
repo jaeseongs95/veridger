@@ -10,6 +10,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.gate.Lookup;
 import org.veridger.application.gate.Target;
@@ -68,8 +69,8 @@ public class TestWaiverOperation extends WriteOperation<TestWaiverCommand, TestW
     }
 
     /** The request as read. */
-    record Request(boolean ask, String caseId, TestCaseKey testRef, TestWaiverKind kind, String waiverId,
-            Long expectedVersion, String reason) {
+    record Request(boolean ask, @Nullable String caseId, @Nullable TestCaseKey testRef, @Nullable TestWaiverKind kind,
+            @Nullable String waiverId, @Nullable Long expectedVersion, @Nullable String reason) {
     }
 
     @Override
@@ -109,14 +110,16 @@ public class TestWaiverOperation extends WriteOperation<TestWaiverCommand, TestW
         }
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         String id = UUID.randomUUID().toString();
-        waivers.insert(new TestWaiverRepository.Waiver(id, project.value(), milestone.id(), kase.id(), r.kind(),
-                r.reason(), TestWaiverState.REQUESTED, ctx.author().value(), now, null, null, null, 0));
+        TestWaiverKind kind = Objects.requireNonNull(r.kind());
+        String reason = Objects.requireNonNull(r.reason());
+        waivers.insert(new TestWaiverRepository.Waiver(id, project.value(), milestone.id(), kase.id(), kind,
+                reason, TestWaiverState.REQUESTED, ctx.author().value(), now, null, null, null, 0));
         ChangeSet changes = ChangeSet.empty()
                 .with("waiver", null, id)
                 .with("waiver_state", null, TestWaiverState.REQUESTED.name())
-                .with("waiver_kind", null, r.kind().name())
+                .with("waiver_kind", null, kind.name())
                 .with("milestone", null, milestone.name())
-                .with("reason", null, r.reason());
+                .with("reason", null, reason);
         long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, kase.id(),
                 HistoryOp.EDIT, changes).withOwner(id).withProject(project.value()));
         return new TestWaiverResult(WriteStatus.COMMITTED, project.value(), milestone.id(), id, kase.id(),
@@ -127,19 +130,22 @@ public class TestWaiverOperation extends WriteOperation<TestWaiverCommand, TestW
         ctx.pinProject(rows, project);
         ctx.authorize(gate, List.of(new Target(project, Scope.TEST_SCOPE)));
         milestones.requireEnabled(project.value());
-        TestWaiverRepository.Waiver w = waivers.find(r.waiverId())
+        String waiverId = Objects.requireNonNull(r.waiverId());
+        long expectedVersion = Objects.requireNonNull(r.expectedVersion());
+        TestWaiverRepository.Waiver w = waivers.find(waiverId)
                 .filter(x -> Objects.equals(x.projectId(), project.value()))
-                .orElseThrow(() -> Rows.notFound("test_waiver", r.waiverId()));
+                .orElseThrow(() -> Rows.notFound("test_waiver", waiverId));
         if (w.state() != TestWaiverState.REQUESTED) {
             throw ValidationException.invalid("waiver_id", ValidationReason.TEST_WAIVER_NOT_REQUESTED, w.state().name());
         }
-        if (w.version() != r.expectedVersion()) {
-            throw Rows.versionConflict("test_waiver", w.id(), r.expectedVersion(), w.version());
+        if (w.version() != expectedVersion) {
+            throw Rows.versionConflict("test_waiver", w.id(), expectedVersion, w.version());
         }
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-        if (!waivers.decide(w.id(), w.version(), TestWaiverState.WITHDRAWN, ctx.author().value(), now, r.reason())) {
+        if (!waivers.decide(w.id(), w.version(), TestWaiverState.WITHDRAWN, ctx.author().value(), now,
+                Objects.requireNonNull(r.reason()))) {
             long current = waivers.find(w.id()).map(TestWaiverRepository.Waiver::version).orElse(-1L);
-            throw Rows.versionConflict("test_waiver", w.id(), r.expectedVersion(), current);
+            throw Rows.versionConflict("test_waiver", w.id(), expectedVersion, current);
         }
         ChangeSet changes = ChangeSet.empty()
                 .with("waiver", null, w.id())
@@ -154,13 +160,15 @@ public class TestWaiverOperation extends WriteOperation<TestWaiverCommand, TestW
     }
 
     private TestCaseRepository.Case kase(String project, Request r) {
-        if (r.caseId() != null) {
-            return caseRepo.findCase(project, r.caseId()).orElseThrow(() -> Rows.notFound("test_case", r.caseId()));
+        String caseId = r.caseId();
+        if (caseId != null) {
+            return caseRepo.findCase(project, caseId).orElseThrow(() -> Rows.notFound("test_case", caseId));
         }
-        var found = caseRepo.casesByRefHash(project, Set.of(r.testRef().hash()));
+        TestCaseKey testRef = Objects.requireNonNull(r.testRef());
+        var found = caseRepo.casesByRefHash(project, Set.of(testRef.hash()));
         return found.values().stream()
-                .filter(c -> Objects.equals(c.testRef(), r.testRef().value()))
-                .findFirst().orElseThrow(() -> Rows.notFound("test_case", r.testRef().value()));
+                .filter(c -> Objects.equals(c.testRef(), testRef.value()))
+                .findFirst().orElseThrow(() -> Rows.notFound("test_case", testRef.value()));
     }
 
     /** What a waiver op does. */
@@ -221,7 +229,7 @@ public class TestWaiverOperation extends WriteOperation<TestWaiverCommand, TestW
     }
 
     /** The reason of a request: required, at most {@value #MAX_REASON} characters. */
-    static String reason(String raw) {
+    static String reason(@Nullable String raw) {
         String value = TestSyncOperation.limited("reason", raw, MAX_REASON);
         if (value == null) {
             throw ValidationException.invalid("reason", ValidationReason.REQUIRED);

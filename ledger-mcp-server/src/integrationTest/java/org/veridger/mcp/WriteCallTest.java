@@ -11,6 +11,7 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -259,7 +260,7 @@ class WriteCallTest {
     }
 
     /** A call with one argument of a form the tool does not accept. */
-    private record Malformed(String name, String tool, Args rest, String key, Object value) {
+    private record Malformed(String name, String tool, Args rest, String key, @Nullable Object value) {
 
         @Override
         public String toString() {
@@ -271,7 +272,7 @@ class WriteCallTest {
         }
     }
 
-    private static Malformed badBatchFields(String name, Object value) {
+    private static Malformed badBatchFields(String name, @Nullable Object value) {
         return new Malformed("ops[0].fields " + name, "ledger_batch", Args.of()
                 .with("_hostAttestation", Scenario.AUTHOR).with("operationKey", Calls.freshKey()),
                 "ops", List.of(Args.of().with("op", "save").with("entity", "issue")

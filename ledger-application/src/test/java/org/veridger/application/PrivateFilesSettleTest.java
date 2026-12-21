@@ -75,7 +75,11 @@ class PrivateFilesSettleTest {
                 "the umask of the process removes the group and other bits of a new file");
 
         Path exposed = temp.resolve("opened.bin");
-        assertThatThrownBy(() -> creatingWithLooseFiles().openReadWrite(exposed)).isInstanceOfSatisfying(
+        assertThatThrownBy(() -> {
+            try (var ignored = creatingWithLooseFiles().openReadWrite(exposed)) {
+                assertThat(ignored.isOpen()).isTrue();
+            }
+        }).isInstanceOfSatisfying(
                 InfrastructureException.class,
                 failure -> assertThat(failure.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE));
 

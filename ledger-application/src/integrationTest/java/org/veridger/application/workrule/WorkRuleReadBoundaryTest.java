@@ -7,6 +7,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.GrantService;
@@ -74,7 +76,7 @@ class WorkRuleReadBoundaryTest {
     private static final String PUBLISH_REASON = "publish rules for read boundary verification";
 
     private static DraftInput addRule(String level, List<String> phases, String role, String title, String body,
-            String overrides, int sortOrder) {
+            @Nullable String overrides, int sortOrder) {
         return new DraftInput(null, WorkRuleDraftAction.ADD, level, phases, role, "PROCESS",
                 null, null, overrides, sortOrder, title, body);
     }
@@ -163,7 +165,7 @@ class WorkRuleReadBoundaryTest {
 
         // since_rev = 0 reports all current rules as added
         RulesSnapshot fromZero = read.readRules(s.projectId(), null, null, true, 0L, "json", "en", null);
-        assertThat(fromZero.changes().added()).hasSize(3);
+        assertThat(Objects.requireNonNull(fromZero.changes()).added()).hasSize(3);
         assertThat(fromZero.changes().changed()).isEmpty();
         assertThat(fromZero.changes().retired()).isEmpty();
 
@@ -182,7 +184,8 @@ class WorkRuleReadBoundaryTest {
         publish.publishAsOwner(s.code(), "update and retire rules for diff test", null, TestOwners.OWNER);
 
         RulesSnapshot diff12 = read.readRules(s.projectId(), null, null, true, 1L, "json", "en", null);
-        assertThat(diff12.changes().added()).extracting(RuleItemView::ruleId).containsExactly(rNew.ruleId());
+        assertThat(Objects.requireNonNull(diff12.changes()).added()).extracting(RuleItemView::ruleId)
+                .containsExactly(rNew.ruleId());
         assertThat(diff12.changes().changed()).singleElement().satisfies(c -> {
             assertThat(c.ruleId()).isEqualTo(rAuthor.ruleId());
             assertThat(c.fromVerNo()).isEqualTo(1L);

@@ -4,16 +4,16 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.time.Instant;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.application.history.Change;
 import org.veridger.application.history.HistoryKey;
 import org.veridger.application.json.LedgerJson;
@@ -48,8 +48,9 @@ import tools.jackson.databind.json.JsonMapper;
 @LedgerServiceTest
 class DeliverableTest {
 
-    private static RecordDeliverableCommand cmd(String targetEntity, String targetId, String ref, String checkRef,
-            String checkResult, String checkedAt, Boolean mark) {
+    private static RecordDeliverableCommand cmd(String targetEntity, String targetId, String ref,
+            @Nullable String checkRef, @Nullable String checkResult, @Nullable String checkedAt,
+            @Nullable Boolean mark) {
         return new RecordDeliverableCommand(Scenario.uuid(), targetEntity, targetId, "code_change", ref,
                 Scenario.REASON, "repo/e2e", "Deliverable summary", checkRef, checkResult, checkedAt, mark);
     }
@@ -128,9 +129,9 @@ class DeliverableTest {
         assertThat(second.version()).isEqualTo(3);
         assertThat(second.targetState()).isEqualTo("RESOLVED");
         assertThat(second.ownerActorId()).isEqualTo(Scenario.REVIEWER);
-        HistoryEntry edit = s.historyRow(second.transitionHistoryId());
+        HistoryEntry edit = s.historyRow(Objects.requireNonNull(second.transitionHistoryId()));
         assertThat(edit.op()).isEqualTo(HistoryOp.EDIT);
-        assertThat(s.changes(edit.id()).entries()).containsExactly(Map.entry("owner_actor_id",
+        assertThat(s.changes(Objects.requireNonNull(edit.id())).entries()).containsExactly(Map.entry("owner_actor_id",
                 new Change(Scenario.AUTHOR, Scenario.REVIEWER)));
     }
 
@@ -149,7 +150,7 @@ class DeliverableTest {
         HistoryEntry row = s.historyRow(update.historyId());
         assertThat(row.entity()).isEqualTo(HistoryEntity.DELIVERABLE);
         assertThat(row.op()).isEqualTo(HistoryOp.EDIT);
-        assertThat(s.changes(row.id()).entries()).containsOnlyKeys("check_result", "checked_at");
+        assertThat(s.changes(Objects.requireNonNull(row.id())).entries()).containsOnlyKeys("check_result", "checked_at");
         assertThat(update.transitionHistoryId()).isNull();
         assertThat(update.version()).isEqualTo(3);
 
@@ -169,7 +170,7 @@ class DeliverableTest {
         RecordDeliverableResult noMark = record(s, Scenario.AUTHOR,
                 cmd("issue", i.id(), Scenario.ref('a'), null, null, null, false));
         assertThat(noMark.targetState()).isEqualTo("OPEN");
-        assertThat(s.issue(i.id()).ownerActorId().value()).isEqualTo(Scenario.AUTHOR);
+        assertThat(Objects.requireNonNull(s.issue(i.id()).ownerActorId()).value()).isEqualTo(Scenario.AUTHOR);
 
         SaveResult t = s.newTask("render reel");
         RecordDeliverableResult taskDeliv = record(s, Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(),
@@ -179,7 +180,7 @@ class DeliverableTest {
         assertThat(s.task(t.id()).state()).isEqualTo(TaskState.COMPLETED);
     }
 
-    record CheckCase(String name, String result) {
+    record CheckCase(String name, @Nullable String result) {
         @Override
         public String toString() {
             return name;

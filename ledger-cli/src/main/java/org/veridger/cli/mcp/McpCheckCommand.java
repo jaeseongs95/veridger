@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 import org.veridger.attestation.ProductVersion;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.CliMessages;
@@ -121,7 +122,7 @@ public class McpCheckCommand implements Command {
     }
 
     /** The version that the server named when the connection started, or {@code null} when it named none. */
-    static String versionOf(Implementation serverInfo) {
+    static @Nullable String versionOf(@Nullable Implementation serverInfo) {
         return serverInfo == null ? null : serverInfo.version();
     }
 
@@ -134,7 +135,7 @@ public class McpCheckCommand implements Command {
      * @throws FailureException {@link ErrorCode#CLIENT_VERSION_UNSUPPORTED} with the major version of the server, or a dash
      *         when it named no version
      */
-    static void requireSameMajor(String serverVersion, String shown) {
+    static void requireSameMajor(@Nullable String serverVersion, String shown) {
         ProductVersion cli = ProductVersion.current();
         Optional<ProductVersion> server = ProductVersion.parse(serverVersion);
         if (!server.map(version -> version.compatibleWith(cli)).orElse(false)) {
@@ -182,7 +183,7 @@ public class McpCheckCommand implements Command {
     }
 
     /** Resolves {@code --url} when non-null or the default loopback MCP endpoint from {@link InstallDefaults}. */
-    public URI resolveEndpoint(String urlOption) {
+    public URI resolveEndpoint(@Nullable String urlOption) {
         return endpoint(urlOption == null ? defaultUrl() : urlOption);
     }
 
@@ -216,7 +217,7 @@ public class McpCheckCommand implements Command {
                 .endpoint(path(uri))
                 .jsonMapper(new JacksonMcpJsonMapper(json))
                 .connectTimeout(timeout)
-                .addHttpRequestCustomizer((request, method, target, body, context) ->
+                .addHttpRequestCustomizer((request, _, _, _, _) ->
                         request.header("Authorization", "Bearer " + token))
                 .build();
         try {

@@ -28,27 +28,28 @@ class AclAccessTest {
     @VeridgerCase(testRef = "org.veridger.files.InMemoryViewsTest.aclAccess()")
     @DisplayName("the ACL is set, read back, and put back only when it changed; the owner stays; a file system without ACLs is refused")
     void setReadRestore() throws IOException {
-        InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL);
-        Path folder = files.path("C:/folder");
-        Node node = files.add(folder, true);
-        List<AclEntry> original = new FileProtection.Acl(OWNER).entries(true);
-        InMemoryFileSystem posix = new InMemoryFileSystem(InMemoryFileSystem.POSIX);
-        Path plain = posix.path("/plain");
-        posix.add(plain, false);
+        try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL);
+                InMemoryFileSystem posix = new InMemoryFileSystem(InMemoryFileSystem.POSIX)) {
+            Path folder = files.path("C:/folder");
+            Node node = files.add(folder, true);
+            List<AclEntry> original = new FileProtection.Acl(OWNER).entries(true);
+            Path plain = posix.path("/plain");
+            posix.add(plain, false);
 
-        AclAccess.set(folder, original);
-        List<AclEntry> saved = AclAccess.read(folder);
-        AclAccess.set(folder, new FileProtection.Acl(OTHER).entries(true));
-        AclAccess.restore(folder, saved);
-        int changes = node.aclChanges;
-        AclAccess.restore(folder, saved);
+            AclAccess.set(folder, original);
+            List<AclEntry> saved = AclAccess.read(folder);
+            AclAccess.set(folder, new FileProtection.Acl(OTHER).entries(true));
+            AclAccess.restore(folder, saved);
+            int changes = node.aclChanges;
+            AclAccess.restore(folder, saved);
 
-        assertThat(saved).isEqualTo(original);
-        assertThat(node.acl).isEqualTo(original);
-        assertThat(changes).isEqualTo(3);
-        assertThat(node.aclChanges).as("an ACL that is as it was is not set again").isEqualTo(changes);
-        assertThat(node.ownerChanges).isZero();
-        assertThatThrownBy(() -> AclAccess.read(plain)).isInstanceOf(IOException.class).hasMessageContaining("no ACLs");
+            assertThat(saved).isEqualTo(original);
+            assertThat(node.acl).isEqualTo(original);
+            assertThat(changes).isEqualTo(3);
+            assertThat(node.aclChanges).as("an ACL that is as it was is not set again").isEqualTo(changes);
+            assertThat(node.ownerChanges).isZero();
+            assertThatThrownBy(() -> AclAccess.read(plain)).isInstanceOf(IOException.class).hasMessageContaining("no ACLs");
+        }
     }
 
     @Test

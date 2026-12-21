@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.MilestoneService;
@@ -46,7 +48,7 @@ class MilestoneMoveHistoryTest {
         link(s, "M-B", List.of(moved.id()), null);
         link(s, "M-A", null, List.of(reference.id()));
         // a link to a milestone that is closed is removed and recorded the same way
-        milestones.changeStatus(s.projectId(), milestoneId(s, "M-B"), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
+        milestones.changeStatus(s.projectId(), milestoneBId(s), MilestoneStatus.CLOSED, true, TestOwners.OWNER);
 
         SaveResult edit = s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.edit("task", moved.id(), moved.version(), Map.of("project_id", target)));
@@ -54,7 +56,7 @@ class MilestoneMoveHistoryTest {
         HistoryEntry editRow = s.historyRow(edit.historyId());
         List<HistoryEntry> unlinks = rows(s, HistoryEntity.TASK, moved.id(), HistoryOp.UNLINK);
         assertThat(unlinks).as("one UNLINK history row per milestone that the move left").hasSize(2);
-        assertThat(unlinks).extracting(row -> s.changes(row.id()).entries().get("milestone").before())
+        assertThat(unlinks).extracting(row -> s.changes(Objects.requireNonNull(row.id())).entries().get("milestone").before())
                 .containsExactly("M-A", "M-B");
         HistoryEntry referenceUnlink = rows(s, HistoryEntity.TASK, reference.id(), HistoryOp.UNLINK).getFirst();
         assertThat(unlinks.getFirst().changes()).as("the form of an unlink by op=milestone").isEqualTo(referenceUnlink.changes());
@@ -81,10 +83,10 @@ class MilestoneMoveHistoryTest {
         HistoryEntry editRow = rows(s, HistoryEntity.SPEC, spec.id(), HistoryOp.EDIT).getLast();
         List<HistoryEntry> unlinks = rows(s, HistoryEntity.SPEC, spec.id(), HistoryOp.UNLINK);
         assertThat(unlinks).hasSize(1);
-        assertThat(s.changes(unlinks.getFirst().id()).entries().get("milestone").before()).isEqualTo("M-S");
-        assertThat(s.changes(unlinks.getFirst().id()).entries().get("milestone").after()).isNull();
+        assertThat(s.changes(Objects.requireNonNull(unlinks.getFirst().id())).entries().get("milestone").before()).isEqualTo("M-S");
+        assertThat(s.changes(Objects.requireNonNull(unlinks.getFirst().id())).entries().get("milestone").after()).isNull();
         assertSameWrite(unlinks, editRow, s.projectId());
-        assertThat(s.count("SELECT COUNT(*) FROM milestone_item WHERE item_kind = 'spec' AND item_id = ?", spec.id()))
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM milestone_item WHERE item_kind = 'spec' AND item_id = ?").param(spec.id()).query(Long.class).single())
                 .isZero();
     }
 
@@ -99,7 +101,8 @@ class MilestoneMoveHistoryTest {
         });
     }
 
-    private static void link(Scenario s, String milestone, List<String> linkTasks, List<String> unlinkTasks) {
+    private static void link(Scenario s, String milestone, @Nullable List<String> linkTasks,
+            @Nullable List<String> unlinkTasks) {
         s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.Milestone(s.projectId(),
                 milestone, Scenario.REASON, false, null,
                 linkTasks == null ? null : new BatchOpInput.MilestoneItems(null, null, linkTasks),
@@ -110,8 +113,8 @@ class MilestoneMoveHistoryTest {
         return s.history(entity, id).stream().filter(row -> row.op() == op).toList();
     }
 
-    private static String milestoneId(Scenario s, String name) {
-        return s.bean(MilestoneService.class).list(s.projectId(), true).stream().filter(m -> name.equals(m.name()))
+    private static String milestoneBId(Scenario s) {
+        return s.bean(MilestoneService.class).list(s.projectId(), true).stream().filter(m -> "M-B".equals(m.name()))
                 .findFirst().orElseThrow().id();
     }
 
@@ -120,6 +123,6 @@ class MilestoneMoveHistoryTest {
     }
 
     private static long linksOf(Scenario s, String task) {
-        return s.count("SELECT COUNT(*) FROM milestone_item WHERE item_kind = 'task' AND item_id = ?", task);
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM milestone_item WHERE item_kind = 'task' AND item_id = ?").param(task).query(Long.class).single();
     }
 }

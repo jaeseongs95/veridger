@@ -191,7 +191,7 @@ public class WorkRuleConsoleService {
     }
 
     private PageModel withReauthModel(PageModel base, HttpServletRequest request, String returnTo) {
-        Map<String, Object> merged = new LinkedHashMap<>(base.attributes());
+        Map<String, @Nullable Object> merged = new LinkedHashMap<>(base.attributes());
         StepUpState stepUp = stepUps.resolve(request);
         merged.put("reauthMethod", stepUp.signInMethod());
         merged.put("reauthFresh", stepUp.verified());

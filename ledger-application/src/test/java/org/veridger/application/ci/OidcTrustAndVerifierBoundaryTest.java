@@ -6,7 +6,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -27,7 +26,9 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -75,10 +76,10 @@ class OidcTrustAndVerifierBoundaryTest {
     private static final Base64.Encoder B64 = Base64.getUrlEncoder().withoutPadding();
     private static final OwnerIdentity ACTOR = OwnerIdentity.of("passkey:owner");
 
-    private static KeyPair rsa2048;
-    private static KeyPair rsa1024;
-    private static KeyPair ec256;
-    private static KeyPair ec384;
+    private static @Nullable KeyPair rsa2048;
+    private static @Nullable KeyPair rsa1024;
+    private static @Nullable KeyPair ec256;
+    private static @Nullable KeyPair ec384;
 
     @BeforeAll
     static void generateKeys() throws Exception {
@@ -95,7 +96,8 @@ class OidcTrustAndVerifierBoundaryTest {
         ec384 = ecGen.generateKeyPair();
     }
 
-    private static String signJwt(String alg, String kid, Map<String, Object> claims, PrivateKey key) throws Exception {
+    private static String signJwt(String alg, @Nullable String kid, Map<String, Object> claims, PrivateKey key)
+            throws Exception {
         Map<String, Object> header = new LinkedHashMap<>();
         header.put("alg", alg);
         if (kid != null) {
@@ -124,8 +126,8 @@ class OidcTrustAndVerifierBoundaryTest {
         return claims;
     }
 
-    private static OidcTrustPolicy policy(OidcTrustState state, List<OidcClaimRule> rules, String refClaim,
-            String commitClaim) {
+    private static OidcTrustPolicy policy(OidcTrustState state, List<OidcClaimRule> rules, @Nullable String refClaim,
+            @Nullable String commitClaim) {
         return new OidcTrustPolicy("tp_1", "DEMO", "Main CI", "https://idp.example", "veridger:demo",
                 "repo:acme/*", rules, 0, 0, refClaim, commitClaim, state, 0L, ACTOR.value(), NOW, ACTOR.value(), NOW);
     }
@@ -133,7 +135,7 @@ class OidcTrustAndVerifierBoundaryTest {
     @Test
     @DisplayName("OidcJwtVerifier.parseStructure rejects malformed, oversized, non-RS256/ES256 tokens and supports value equality")
     void parseStructureRejectsInvalidTokensAndPreservesValueEquality() throws Exception {
-        OidcJwtVerifier verifier = new OidcJwtVerifier((iss, kid, priv) -> List.of(), JSON, FIXED_CLOCK);
+        OidcJwtVerifier verifier = new OidcJwtVerifier((_, _, _) -> List.of(), JSON, FIXED_CLOCK);
 
         assertThat(verifier.parseStructure(null)).isEmpty();
         assertThat(verifier.parseStructure("   ")).isEmpty();
@@ -158,7 +160,7 @@ class OidcTrustAndVerifierBoundaryTest {
         assertThat(verifier.parseStructure(b64Hs256 + "." + b64Payload + "." + b64Sig)).isEmpty();
         assertThat(verifier.parseStructure(b64Rs256 + "." + b64Null + "." + b64Sig)).isEmpty();
 
-        String valid = signJwt("RS256", "k1", baseClaims(), rsa2048.getPrivate());
+        String valid = signJwt("RS256", "k1", baseClaims(), Objects.requireNonNull(rsa2048).getPrivate());
         ParsedJwt p1 = verifier.parseStructure(valid).orElseThrow();
         ParsedJwt p2 = verifier.parseStructure(" " + valid + " ").orElseThrow();
         assertThat(p1).isEqualTo(p2);
@@ -172,7 +174,7 @@ class OidcTrustAndVerifierBoundaryTest {
         assertThat(verifier.parseStructure(parts[0] + "." + parts[1] + "." + parts[2] + "==")).isEmpty();
 
         // 64-byte ES256 signature encodes to 86 Base64URL chars whose last char has 4 unused low bits
-        String validEs = signJwt("ES256", "ec1", baseClaims(), ec256.getPrivate());
+        String validEs = signJwt("ES256", "ec1", baseClaims(), Objects.requireNonNull(ec256).getPrivate());
         String[] esParts = validEs.split("\\.");
         assertThat(verifier.parseStructure(esParts[0] + "." + esParts[1] + "." + esParts[2] + "==")).isEmpty();
         String alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -187,14 +189,14 @@ class OidcTrustAndVerifierBoundaryTest {
     @DisplayName("OidcJwtVerifier.verifyAgainst safely rejects extreme epochs, 64-bit lifetime overflow, and BigInteger/floating claims without DateTimeException")
     void verifyAgainstRejectsExtremeEpochsAndOverflowSafely() throws Exception {
         // Empty key source: time bounds MUST fail cleanly BEFORE key lookup and NEVER throw DateTimeException
-        OidcJwtVerifier verifier = new OidcJwtVerifier((iss, kid, priv) -> List.of(), JSON, FIXED_CLOCK);
+        OidcJwtVerifier verifier = new OidcJwtVerifier((_, _, _) -> List.of(), JSON, FIXED_CLOCK);
         OidcTrustPolicy activePolicy = policy(OidcTrustState.ACTIVE, List.of(), null, null);
 
         // Extreme future epoch (> Instant.MAX)
         Map<String, Object> extremeExp = baseClaims();
         extremeExp.put("iat", 40_000_000_000_000_000L - 600L);
         extremeExp.put("exp", 40_000_000_000_000_000L);
-        assertThat(verifier.verifyAgainst(verifier.parseStructure(signJwt("RS256", "k1", extremeExp, rsa2048.getPrivate())).orElseThrow(), activePolicy)).isEmpty();
+        assertThat(verifier.verifyAgainst(verifier.parseStructure(signJwt("RS256", "k1", extremeExp, Objects.requireNonNull(rsa2048).getPrivate())).orElseThrow(), activePolicy)).isEmpty();
 
         // 64-bit signed subtraction overflow: exp - iat wraps Long.MIN_VALUE - Long.MAX_VALUE == +1 <= 3600
         Map<String, Object> wrappedOverflow = baseClaims();
@@ -228,16 +230,16 @@ class OidcTrustAndVerifierBoundaryTest {
     @Test
     @DisplayName("OidcJwtVerifier.verifyAgainst enforces time bounds, claims, audience shapes, RS256/ES256 key strength, and jti/claim extraction")
     void verifyAgainstEnforcesAllSecurityBoundaries() throws Exception {
-        OidcKeySource keySource = (iss, kid, priv) -> List.of(
-                new OidcKeySource.VerificationKey("other-kid", "RS256", rsa2048.getPublic()),
-                new OidcKeySource.VerificationKey("k1", "ES256", ec256.getPublic()),
-                new OidcKeySource.VerificationKey("k1", "RS256", rsa2048.getPublic()),
-                new OidcKeySource.VerificationKey("ec1", "ES256", ec256.getPublic()));
+        OidcKeySource keySource = (_, _, _) -> List.of(
+                new OidcKeySource.VerificationKey("other-kid", "RS256", Objects.requireNonNull(rsa2048).getPublic()),
+                new OidcKeySource.VerificationKey("k1", "ES256", Objects.requireNonNull(ec256).getPublic()),
+                new OidcKeySource.VerificationKey("k1", "RS256", Objects.requireNonNull(rsa2048).getPublic()),
+                new OidcKeySource.VerificationKey("ec1", "ES256", Objects.requireNonNull(ec256).getPublic()));
         OidcJwtVerifier verifier = new OidcJwtVerifier(keySource, JSON, FIXED_CLOCK);
         OidcTrustPolicy activePolicy = policy(OidcTrustState.ACTIVE, List.of(), "ref", "sha");
 
         // Null / inactive policy
-        String goodJwt = signJwt("RS256", "k1", baseClaims(), rsa2048.getPrivate());
+        String goodJwt = signJwt("RS256", "k1", baseClaims(), Objects.requireNonNull(rsa2048).getPrivate());
         ParsedJwt goodParsed = verifier.parseStructure(goodJwt).orElseThrow();
         assertThat(verifier.verifyAgainst(null, activePolicy)).isEmpty();
         assertThat(verifier.verifyAgainst(goodParsed, null)).isEmpty();
@@ -259,7 +261,7 @@ class OidcTrustAndVerifierBoundaryTest {
         noJtiClaims.put("sha", "   ");
         noJtiClaims.put("build_num", 42);
         noJtiClaims.put("protected_branch", true);
-        String ecJwt = signJwt("ES256", "ec1", noJtiClaims, ec256.getPrivate());
+        String ecJwt = signJwt("ES256", "ec1", noJtiClaims, Objects.requireNonNull(ec256).getPrivate());
         OidcTrustPolicy rulePolicy = policy(OidcTrustState.ACTIVE, List.of(
                 new OidcClaimRule("build_num", OidcClaimMatch.EXACT, "42", 0),
                 new OidcClaimRule("protected_branch", OidcClaimMatch.GLOB, "tr*", 0)), "ref", "sha");
@@ -353,24 +355,24 @@ class OidcTrustAndVerifierBoundaryTest {
         assertThat(verifier.verifyAgainst(goodParsed, globMismatchPolicy)).isEmpty();
 
         // Cryptographic key/signature failures: null/empty keys, weak 1024-bit RSA, EC P-384, wrong ES256 sig length, alg/key type mismatch, null kid/alg candidate
-        OidcJwtVerifier nullKeysVerifier = new OidcJwtVerifier((i, k, p) -> null, JSON, FIXED_CLOCK);
+        OidcJwtVerifier nullKeysVerifier = new OidcJwtVerifier((_, _, _) -> null, JSON, FIXED_CLOCK);
         assertThat(nullKeysVerifier.verifyAgainst(goodParsed, activePolicy)).isEmpty();
 
-        OidcJwtVerifier emptyKeysVerifier = new OidcJwtVerifier((i, k, p) -> List.of(), JSON, FIXED_CLOCK);
+        OidcJwtVerifier emptyKeysVerifier = new OidcJwtVerifier((_, _, _) -> List.of(), JSON, FIXED_CLOCK);
         assertThat(emptyKeysVerifier.verifyAgainst(goodParsed, activePolicy)).isEmpty();
 
         OidcJwtVerifier weakRsaVerifier = new OidcJwtVerifier(
-                (i, k, p) -> List.of(new OidcKeySource.VerificationKey(null, null, rsa1024.getPublic())), JSON, FIXED_CLOCK);
-        String weakJwt = signJwt("RS256", null, baseClaims(), rsa1024.getPrivate());
+                (_, _, _) -> List.of(new OidcKeySource.VerificationKey(null, null, Objects.requireNonNull(rsa1024).getPublic())), JSON, FIXED_CLOCK);
+        String weakJwt = signJwt("RS256", null, baseClaims(), Objects.requireNonNull(rsa1024).getPrivate());
         assertThat(weakRsaVerifier.verifyAgainst(weakRsaVerifier.parseStructure(weakJwt).orElseThrow(), activePolicy)).isEmpty();
 
         OidcJwtVerifier mismatchKeyTypeVerifier = new OidcJwtVerifier(
-                (i, k, p) -> List.of(new OidcKeySource.VerificationKey("k1", "", ec256.getPublic())), JSON, FIXED_CLOCK);
+                (_, _, _) -> List.of(new OidcKeySource.VerificationKey("k1", "", Objects.requireNonNull(ec256).getPublic())), JSON, FIXED_CLOCK);
         assertThat(mismatchKeyTypeVerifier.verifyAgainst(goodParsed, activePolicy)).isEmpty();
 
         OidcJwtVerifier p384Verifier = new OidcJwtVerifier(
-                (i, k, p) -> List.of(new OidcKeySource.VerificationKey("ec1", "ES256", ec384.getPublic())), JSON, FIXED_CLOCK);
-        String validEcJwt = signJwt("ES256", "ec1", baseClaims(), ec256.getPrivate());
+                (_, _, _) -> List.of(new OidcKeySource.VerificationKey("ec1", "ES256", Objects.requireNonNull(ec384).getPublic())), JSON, FIXED_CLOCK);
+        String validEcJwt = signJwt("ES256", "ec1", baseClaims(), Objects.requireNonNull(ec256).getPrivate());
         assertThat(p384Verifier.verifyAgainst(p384Verifier.parseStructure(validEcJwt).orElseThrow(), activePolicy)).isEmpty();
 
         // ES256 token with truncated signature bytes (!= 64)
@@ -385,7 +387,7 @@ class OidcTrustAndVerifierBoundaryTest {
 
         // ES256 token verified against non-EC (RSA) public key -> false
         OidcJwtVerifier rsaForEcVerifier = new OidcJwtVerifier(
-                (i, k, p) -> List.of(new OidcKeySource.VerificationKey("ec1", "ES256", rsa2048.getPublic())),
+                (_, _, _) -> List.of(new OidcKeySource.VerificationKey("ec1", "ES256", Objects.requireNonNull(rsa2048).getPublic())),
                 JSON, FIXED_CLOCK);
         assertThat(rsaForEcVerifier.verifyAgainst(rsaForEcVerifier.parseStructure(validEcJwt).orElseThrow(), activePolicy))
                 .isEmpty();
@@ -486,7 +488,7 @@ class OidcTrustAndVerifierBoundaryTest {
                 "veridger:demo", "repo:acme/*", tooMany, false, false, null, null, null), ACTOR))
                 .isInstanceOf(ValidationException.class);
 
-        List<OidcClaimRule> listWithNull = new ArrayList<>();
+        List<@Nullable OidcClaimRule> listWithNull = new ArrayList<>();
         listWithNull.add(null);
         assertThatThrownBy(() -> service.create(new SavePolicyCommand("DEMO", "CI", "https://idp.example",
                 "veridger:demo", "repo:acme/*", listWithNull, false, false, null, null, null), ACTOR))

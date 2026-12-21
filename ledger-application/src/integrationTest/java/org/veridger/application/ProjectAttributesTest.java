@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.CommonCodeService;
@@ -63,8 +64,7 @@ class ProjectAttributesTest {
         assertThat(after.attributes().get(ProjectAttrDef.KIND)).containsExactly("publishing", "software");
         assertThat(after.testsEnabled()).isTrue();
         assertThat(after.testGate()).isTrue();
-        assertThat(s.count("SELECT COUNT(*) FROM owner_audit WHERE operation = 'PROJECT_EDITED' AND subject = ? AND detail LIKE '%test_cases=Y%'",
-                s.projectId())).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'PROJECT_EDITED' AND subject = ? AND detail LIKE '%test_cases=Y%'").param(s.projectId()).query(Long.class).single()).isEqualTo(1);
 
         // the same values again change nothing: no version, no audit row
         assertThat(attributes.set(s.projectId(), List.of(attr("test_cases", "Y")), null, TestOwners.OWNER)).isFalse();
@@ -127,7 +127,7 @@ class ProjectAttributesTest {
         ProjectAttrDef retired = attributes.define(new DefinitionCommand(name, "담당 팀", "Team", null, null, null, null,
                 null, null, null, null, null, "INACTIVE", null), TestOwners.OWNER);
         assertThat(retired.state().name()).isEqualTo("INACTIVE");
-        assertThat(s.count("SELECT COUNT(*) FROM owner_audit WHERE operation = 'PROJECT_ATTR_DEF' AND subject = ?", name))
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'PROJECT_ATTR_DEF' AND subject = ?").param(name).query(Long.class).single())
                 .isEqualTo(2);
         // a retired attribute takes no new value
         Expect.fails(() -> attributes.set(id, List.of(attr(name, "other")), null, TestOwners.OWNER),
@@ -163,14 +163,16 @@ class ProjectAttributesTest {
     @DisplayName("PAT-05: the stats of the whole ledger count every project once by its main kind, the projects without one as unspecified; a project's stats have no such count")
     void statsByKind(Scenario s) {
         StatsService stats = s.bean(StatsService.class);
-        Map<String, Long> before = stats.stats(new StatsService.StatsQuery(null, null)).projectsByKind();
+        Map<String, Long> before = Objects.requireNonNull(stats.stats(new StatsService.StatsQuery(null, null))
+                .projectsByKind());
         assertThat(before).containsKeys("software", StatsService.UNSPECIFIED_KIND);
-        long projects = s.count("SELECT COUNT(*) FROM project");
+        long projects = s.projectCount();
         assertThat(before.values().stream().mapToLong(Long::longValue).sum()).isEqualTo(projects);
 
         s.bean(ProjectAttributeService.class).set(s.projectId(), List.of(attr("kind", "research", "software")), null,
                 TestOwners.OWNER);
-        Map<String, Long> after = stats.stats(new StatsService.StatsQuery(null, null)).projectsByKind();
+        Map<String, Long> after = Objects.requireNonNull(stats.stats(new StatsService.StatsQuery(null, null))
+                .projectsByKind());
         assertThat(after.get("research")).isEqualTo(before.get("research") + 1);
         assertThat(after.get("software")).isEqualTo(before.get("software"));
         assertThat(after.get(StatsService.UNSPECIFIED_KIND)).isEqualTo(before.get(StatsService.UNSPECIFIED_KIND) - 1);

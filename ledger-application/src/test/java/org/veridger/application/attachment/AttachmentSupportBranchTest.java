@@ -28,11 +28,13 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -176,7 +178,7 @@ class AttachmentSupportBranchTest {
     @DisplayName("AttachmentPanels covers unconfigured mode, text decoding, split utf8 truncation, download, and copy errors")
     void attachmentPanelsBranches() throws IOException {
         AttachmentReadService read = mock(AttachmentReadService.class);
-        AtomicReference<AttachmentStore> storeRef = new AtomicReference<>();
+        AtomicReference<@Nullable AttachmentStore> storeRef = new AtomicReference<>();
         AttachmentPanels unconfigured = new AttachmentPanels(read, providerOf(storeRef));
 
         String attId = UUID.randomUUID().toString();
@@ -210,7 +212,7 @@ class AttachmentSupportBranchTest {
         // Configured store
         AttachmentStore store = mock(AttachmentStore.class);
         when(store.at(null)).thenReturn(store);
-        AtomicReference<AttachmentStore> configuredRef = new AtomicReference<>(store);
+        AtomicReference<@Nullable AttachmentStore> configuredRef = new AtomicReference<>(store);
         AttachmentPanels panels = new AttachmentPanels(read, providerOf(configuredRef));
 
         assertThat(panels.configured()).isTrue();
@@ -582,26 +584,26 @@ class AttachmentSupportBranchTest {
         verify(mockMaint, never()).keyUse(any());
     }
 
-    private static ObjectProvider<AttachmentStore> providerOf(AtomicReference<AttachmentStore> holder) {
+    private static ObjectProvider<AttachmentStore> providerOf(AtomicReference<@Nullable AttachmentStore> holder) {
         return new ObjectProvider<>() {
             @Override
             public AttachmentStore getObject(Object... args) {
+                return Objects.requireNonNull(holder.get());
+            }
+
+            @Override
+            public @Nullable AttachmentStore getIfAvailable() {
                 return holder.get();
             }
 
             @Override
-            public AttachmentStore getIfAvailable() {
-                return holder.get();
-            }
-
-            @Override
-            public AttachmentStore getIfUnique() {
+            public @Nullable AttachmentStore getIfUnique() {
                 return holder.get();
             }
 
             @Override
             public AttachmentStore getObject() {
-                return holder.get();
+                return Objects.requireNonNull(holder.get());
             }
 
             @Override
@@ -612,7 +614,7 @@ class AttachmentSupportBranchTest {
         };
     }
 
-    private static AttachmentProperties props(Path temp, String activeKeyId) {
+    private static AttachmentProperties props(Path temp, @Nullable String activeKeyId) {
         return new AttachmentProperties(temp.resolve("att"), temp.resolve("keys"), activeKeyId,
                 DataSize.ofMegabytes(1), DataSize.ofMegabytes(2), DataSize.ofMegabytes(4), 2, DataSize.ofBytes(0),
                 Duration.ofMinutes(10), Duration.ofHours(1), Duration.ofMinutes(1));

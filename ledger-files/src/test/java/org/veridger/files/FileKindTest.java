@@ -77,21 +77,24 @@ class FileKindTest {
     @DisplayName("a store that cannot be read, or a path of which no part exists, is an error: the kind and the DOS view are never "
             + "taken from the file system as a whole, whatever views it has")
     void aVolumeThatCannotBeKnownIsAnError() {
-        Path unreadable = existing(new InMemoryFileSystem(InMemoryFileSystem.POSIX).withStoreViews(Set.of("acl"))
-                .withUnreadableStore(), "/var/data");
-        // a path without a root of which no part exists: there is no folder whose volume could be asked
-        Path missing = new InMemoryFileSystem(InMemoryFileSystem.ACL).withStoreViews(Set.of("basic")).withRelativePathsAsTheyAre()
-                .path("ghost/file");
+        try (InMemoryFileSystem unreadableFs = new InMemoryFileSystem(InMemoryFileSystem.POSIX)
+                .withStoreViews(Set.of("acl")).withUnreadableStore();
+                InMemoryFileSystem missingFs = new InMemoryFileSystem(InMemoryFileSystem.ACL)
+                        .withStoreViews(Set.of("basic")).withRelativePathsAsTheyAre()) {
+            Path unreadable = existing(unreadableFs, "/var/data");
+            // a path without a root of which no part exists: there is no folder whose volume could be asked
+            Path missing = missingFs.path("ghost/file");
 
-        for (Path path : List.of(unreadable, missing)) {
-            assertThatThrownBy(() -> FileKind.of(path)).as("%s", path).isInstanceOf(IOException.class);
-            assertThatThrownBy(() -> FileKind.hasDosView(path)).as("%s", path).isInstanceOf(IOException.class);
-            assertThatThrownBy(() -> FileProtection.select(path, ignored -> new FileProtection.Acl(FilesFixtures.OWNER)))
-                    .as("%s", path).isInstanceOf(IOException.class);
-            assertThatThrownBy(() -> FileModes.creation(path, FileModes.PRIVATE)).as("%s", path).isInstanceOf(IOException.class);
+            for (Path path : List.of(unreadable, missing)) {
+                assertThatThrownBy(() -> FileKind.of(path)).as("%s", path).isInstanceOf(IOException.class);
+                assertThatThrownBy(() -> FileKind.hasDosView(path)).as("%s", path).isInstanceOf(IOException.class);
+                assertThatThrownBy(() -> FileProtection.select(path, ignored -> new FileProtection.Acl(FilesFixtures.OWNER)))
+                        .as("%s", path).isInstanceOf(IOException.class);
+                assertThatThrownBy(() -> FileModes.creation(path, FileModes.PRIVATE)).as("%s", path).isInstanceOf(IOException.class);
+            }
+            assertThatThrownBy(() -> FileKind.of(missing)).isInstanceOf(NoSuchFileException.class)
+                    .hasMessageContaining("no part of the path exists");
         }
-        assertThatThrownBy(() -> FileKind.of(missing)).isInstanceOf(NoSuchFileException.class)
-                .hasMessageContaining("no part of the path exists");
     }
 
     @Test

@@ -106,27 +106,30 @@ public class DriverLoader {
      *         registered cannot be used (missing or changed jar, not an archive, wrong class)
      */
     public RegisteredDriver load(DriverRegistration registration) {
-        boolean hasJar = registration.jar() != null;
-        boolean hasClass = registration.className() != null && !registration.className().isBlank();
+        Path jar = registration.jar();
+        String className = registration.className();
+        String sha256 = registration.sha256();
+        boolean hasJar = jar != null;
+        boolean hasClass = className != null && !className.isBlank();
         if (!hasJar && !hasClass) {
             throw new InfrastructureException(InfrastructureCode.DRIVER_NOT_CONFIGURED,
                     List.of("no ledger.jdbc.driver.jar and ledger.jdbc.driver.class-name are set; "
                             + "register a driver with the driver-register command"));
         }
-        if (!hasJar || !hasClass) {
+        if (jar == null || className == null || className.isBlank()) {
             throw invalid((hasJar ? "ledger.jdbc.driver.class-name" : "ledger.jdbc.driver.jar") + " is missing");
         }
-        if (registration.sha256() == null) {
+        if (sha256 == null) {
             throw invalid("ledger.jdbc.driver.sha256 is missing");
         }
-        return open(registration.jar(), registration.className(), registration.sha256()).driver();
+        return open(jar, className, sha256).driver();
     }
 
     /**
      * Checks a jar and a class for registration (before anything is stored) and returns the registration with the
      * digest of the jar. It loads the class exactly as {@link #load} does and closes the loader again.
      */
-    public DriverRegistration describe(Path jar, String className, String url, Instant registeredAt) {
+    public DriverRegistration describe(Path jar, String className, @Nullable String url, Instant registeredAt) {
         Opened opened = open(jar, className, null);
         try (RegisteredDriver driver = opened.driver()) {
             driver.requireAccepts(url);
@@ -138,7 +141,7 @@ public class DriverLoader {
      * The one way a jar is opened: path checks, a private copy made first, the jar opened once and read ({@link #readJar}),
      * digest (against {@code expectedDigest} when it is given), load. Whatever fails after the copy was made removes it.
      */
-    private Opened open(Path jar, String className, String expectedDigest) {
+    private Opened open(Path jar, String className, @Nullable String expectedDigest) {
         requireUsablePath(jar);
         Path copy = createPrivateCopy();
         boolean handedOver = false;
@@ -301,7 +304,7 @@ public class DriverLoader {
         }
     }
 
-    private static void closeQuietly(URLClassLoader loader) {
+    private static void closeQuietly(@Nullable URLClassLoader loader) {
         if (loader == null) {
             return;
         }

@@ -5,6 +5,7 @@ package org.veridger.application.ci;
 import java.security.PublicKey;
 import java.util.List;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Port for resolving OIDC issuer public signing keys (JWKS). Production wires {@link HttpOidcKeySource}; tests supply
@@ -13,7 +14,7 @@ import java.util.Objects;
 public interface OidcKeySource {
 
     /** A single parsed public signing key from an issuer's JWKS document. */
-    record VerificationKey(String kid, String alg, PublicKey publicKey) {
+    record VerificationKey(@Nullable String kid, @Nullable String alg, PublicKey publicKey) {
         public VerificationKey {
             Objects.requireNonNull(publicKey, "publicKey");
         }
@@ -23,5 +24,5 @@ public interface OidcKeySource {
      * Resolves candidate public signing keys for {@code issuer}. If {@code kid} is non-null and absent from the cached
      * key set, the implementation may trigger a rate-limited refresh.
      */
-    List<VerificationKey> resolveKeys(String issuer, String kid, boolean allowPrivateJwks);
+    List<VerificationKey> resolveKeys(@Nullable String issuer, @Nullable String kid, boolean allowPrivateJwks);
 }

@@ -8,6 +8,7 @@ import com.zaxxer.hikari.pool.HikariPool.PoolInitializationException;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The connection pools of the tests. Every pool is small, keeps no idle connection for long (a cached Spring context that is not in
@@ -24,12 +25,14 @@ final class Pools {
     private Pools() {
     }
 
-    static HikariDataSource open(DatabaseSettings settings, String database, String account, String password, int size, String property) {
+    static HikariDataSource open(DatabaseSettings settings, String database, String account, @Nullable String password, int size,
+            String property) {
         return open(settings, database, account, password, size, property, "UTC");
     }
 
     /** As {@link #open(DatabaseSettings, String, String, String, int, String)} with the sessions in the time zone {@code zone}. */
-    static HikariDataSource open(DatabaseSettings settings, String database, String account, String password, int size, String property,
+    static HikariDataSource open(DatabaseSettings settings, String database, String account, @Nullable String password, int size,
+            String property,
             String zone) {
         if (!zone.matches("[A-Za-z_/+\\-0-9]+")) {
             throw new IllegalArgumentException("not a time zone name: " + zone);

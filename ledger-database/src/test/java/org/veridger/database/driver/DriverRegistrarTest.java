@@ -4,6 +4,7 @@ package org.veridger.database.driver;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.mockito.Mockito.mock;
 
 import java.io.IOException;
 import java.lang.reflect.Proxy;
@@ -68,7 +69,7 @@ class DriverRegistrarTest {
     @DisplayName("UNC, mixed-slash UNC, device paths, relative paths, and NUL bytes are refused rapidly before filesystem I/O")
     void uncMixedSlashAndDevicePathsAreRefusedBeforeIo(String candidate, @TempDir Path dir) throws IOException {
         Path allowed = Files.createDirectories(dir.resolve("allowed"));
-        DriverRegistrar registrar = new DriverRegistrar(null, JDBC_URL, allowed);
+        DriverRegistrar registrar = new DriverRegistrar(mock(DriverLoader.class), JDBC_URL, allowed);
 
         Instant start = Instant.now();
         InfrastructureException ex = catchThrowableOfType(InfrastructureException.class,
@@ -108,7 +109,7 @@ class DriverRegistrarTest {
             assertThat(ex.args()).containsExactly(DriverRegistrar.REFUSED_REASON);
         }
 
-        DriverRegistrar nullLoaderRegistrar = new DriverRegistrar(null, JDBC_URL, allowed);
+        DriverRegistrar nullLoaderRegistrar = new DriverRegistrar(mock(DriverLoader.class), JDBC_URL, allowed);
         for (String paddedDevice : List.of("CON .jar", "NUL .jar", "COM1 .jar", "LPT9   .jar")) {
             Path resolved = allowed.resolve(paddedDevice).normalize();
             assertThat(DriverRegistrar.containsReservedDeviceName(resolved)).as(paddedDevice).isTrue();
@@ -133,11 +134,36 @@ class DriverRegistrarTest {
         Path segment = (Path) Proxy.newProxyInstance(
                 DriverRegistrarTest.class.getClassLoader(),
                 new Class<?>[] { Path.class },
-                (proxy, method, args) -> "toString".equals(method.getName()) ? segmentName : null);
+                (proxy, method, args) -> {
+                    if ("toString".equals(method.getName())) {
+                        return segmentName;
+                    }
+                    if ("equals".equals(method.getName())) {
+                        return args != null && args.length == 1 && proxy == args[0];
+                    }
+                    if ("hashCode".equals(method.getName())) {
+                        return System.identityHashCode(proxy);
+                    }
+                    return null;
+                });
         return (Path) Proxy.newProxyInstance(
                 DriverRegistrarTest.class.getClassLoader(),
                 new Class<?>[] { Path.class },
-                (proxy, method, args) -> "iterator".equals(method.getName()) ? List.of(segment).iterator() : null);
+                (proxy, method, args) -> {
+                    if ("iterator".equals(method.getName())) {
+                        return List.of(segment).iterator();
+                    }
+                    if ("toString".equals(method.getName())) {
+                        return segmentName;
+                    }
+                    if ("equals".equals(method.getName())) {
+                        return args != null && args.length == 1 && proxy == args[0];
+                    }
+                    if ("hashCode".equals(method.getName())) {
+                        return System.identityHashCode(proxy);
+                    }
+                    return null;
+                });
     }
 
     @Test

@@ -9,7 +9,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
-import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.ConstructorBinding;
 import org.springframework.boot.context.properties.bind.DefaultValue;
@@ -37,7 +37,7 @@ import org.veridger.web.RequestBodyLimit;
  */
 @Validated
 @ConfigurationProperties(prefix = "ledger.mcp")
-public record LedgerMcpProperties(String token,
+public record LedgerMcpProperties(@Nullable String token,
         @DefaultValue({"127.0.0.1", "localhost"}) @NotEmpty List<String> allowedHosts,
         @DefaultValue List<String> allowedOrigins, @DefaultValue("1MB") @NotNull DataSize maxRequestSize,
         @DefaultValue("5s") @NotNull Duration codePollInterval,
@@ -64,9 +64,9 @@ public record LedgerMcpProperties(String token,
      */
     public record OAuth(
             @DefaultValue("false") boolean enabled,
-            String publicUrl,
-            String authorizationUrl,
-            Path keyDirectory,
+            @Nullable String publicUrl,
+            @Nullable String authorizationUrl,
+            @Nullable Path keyDirectory,
             @DefaultValue("false") boolean dcrEnabled,
             @DefaultValue("" + DEFAULT_DCR_MAX_CLIENTS) int dcrMaxClients,
             @DefaultValue("15m") @NotNull Duration accessTokenTtl,
@@ -176,7 +176,7 @@ public record LedgerMcpProperties(String token,
 
     /** The token is a secret: it never appears in a log line or a failure text made from this record. */
     @Override
-    public @NonNull String toString() {
+    public String toString() {
         return "LedgerMcpProperties[token=<hidden>, allowedHosts=" + allowedHosts + ", allowedOrigins="
                 + allowedOrigins + ", maxRequestSize=" + maxRequestSize + ", codePollInterval=" + codePollInterval
                 + ", sessionIdleTimeout=" + sessionIdleTimeout + ", maxSessions=" + maxSessions

@@ -11,8 +11,10 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.TestIngestFormat;
 import org.veridger.domain.rule.TestIngestState;
@@ -29,13 +31,15 @@ import org.springframework.stereotype.Repository;
 public class TestIngestRepository {
 
     /** One uploaded file. */
-    public record Ingest(String id, String projectId, String milestoneId, String runId, String fileSha256, long byteSize,
-            TestIngestFormat format, String parserVersion, TestIngestState state, Long errorLine, String errorText,
-            String createdBy, Instant createdAt, Instant purgeAfter, String targetMilestones, boolean unlinkMissing) {
+    public record Ingest(String id, String projectId, @Nullable String milestoneId, @Nullable String runId,
+            String fileSha256, long byteSize, TestIngestFormat format, String parserVersion, TestIngestState state,
+            @Nullable Long errorLine, @Nullable String errorText, String createdBy, Instant createdAt,
+            Instant purgeAfter, @Nullable String targetMilestones, boolean unlinkMissing) {
 
-        public Ingest(String id, String projectId, String milestoneId, String runId, String fileSha256, long byteSize,
-                TestIngestFormat format, String parserVersion, TestIngestState state, Long errorLine, String errorText,
-                String createdBy, Instant createdAt, Instant purgeAfter) {
+        public Ingest(String id, String projectId, @Nullable String milestoneId, @Nullable String runId,
+                String fileSha256, long byteSize, TestIngestFormat format, String parserVersion, TestIngestState state,
+                @Nullable Long errorLine, @Nullable String errorText, String createdBy, Instant createdAt,
+                Instant purgeAfter) {
             this(id, projectId, milestoneId, runId, fileSha256, byteSize, format, parserVersion, state, errorLine,
                     errorText, createdBy, createdAt, purgeAfter, null, false);
         }
@@ -46,7 +50,7 @@ public class TestIngestRepository {
     }
 
     /** What the chunks of a file hold so far: their bytes, their count and the SHA-256 of the last one. */
-    public record Received(long bytes, int chunks, String lastChunkSha256) {
+    public record Received(long bytes, int chunks, @Nullable String lastChunkSha256) {
     }
 
     private static final String COLUMNS = "id, project_id, milestone_id, run_id, file_sha256, byte_size, file_format, "
@@ -98,7 +102,7 @@ public class TestIngestRepository {
         for (List<String> chunk : InLists.chunks(runIds)) {
             jdbc.sql("SELECT " + COLUMNS + " FROM test_ingest WHERE run_id IN (:ids) ORDER BY created_at DESC, id DESC")
                     .param("ids", chunk).query(TestIngestRepository::row).list()
-                    .forEach(i -> out.putIfAbsent(i.runId(), i));
+                    .forEach(i -> out.putIfAbsent(Objects.requireNonNull(i.runId()), i));
         }
         return out;
     }
@@ -107,7 +111,8 @@ public class TestIngestRepository {
      * The latest staged file of a manifest of the author for the project (and optional milestone) with that SHA-256 and
      * size: a manifest staged again answers it.
      */
-    public Optional<Ingest> stagedManifest(String project, String milestone, String author, String sha256, long size) {
+    public Optional<Ingest> stagedManifest(String project, @Nullable String milestone, String author, String sha256,
+            long size) {
         return stagedManifest(project, milestone, null, false, author, sha256, size);
     }
 
@@ -115,8 +120,8 @@ public class TestIngestRepository {
      * The latest staged file of a manifest matching project, target milestones, unlink-missing flag, author, SHA-256,
      * and size.
      */
-    public Optional<Ingest> stagedManifest(String project, String milestone, String targetMilestones,
-            boolean unlinkMissing, String author, String sha256, long size) {
+    public Optional<Ingest> stagedManifest(String project, @Nullable String milestone,
+            @Nullable String targetMilestones, boolean unlinkMissing, String author, String sha256, long size) {
         StringBuilder sql = new StringBuilder("SELECT ").append(COLUMNS)
                 .append(" FROM test_ingest WHERE project_id = :project AND created_by = :by AND file_sha256 = :sha ")
                 .append("AND byte_size = :size AND file_format = 'MANIFEST_NDJSON' AND run_id IS NULL ")
@@ -174,7 +179,7 @@ public class TestIngestRepository {
     public List<Chunk> chunks(String ingestId) {
         return jdbc.sql("SELECT chunk_no, storage_key, key_id, byte_size, chunk_sha256 FROM test_ingest_file "
                 + "WHERE ingest_id = :id ORDER BY chunk_no").param("id", ingestId)
-                .query((rs, n) -> new Chunk(rs.getInt(1), rs.getString(2), rs.getString(3), rs.getLong(4), rs.getString(5)))
+                .query((rs, _) -> new Chunk(rs.getInt(1), rs.getString(2), rs.getString(3), rs.getLong(4), rs.getString(5)))
                 .list();
     }
 
@@ -196,7 +201,7 @@ public class TestIngestRepository {
         Set<String> found = new HashSet<>();
         for (List<String> chunk : InLists.chunks(keys)) {
             found.addAll(jdbc.sql("SELECT storage_key FROM test_ingest_file WHERE storage_key IN (:keys)")
-                    .param("keys", chunk).query(String.class).list());
+                    .param("keys", chunk).query((rs, _) -> rs.getString(1)).list());
         }
         return found;
     }
@@ -209,7 +214,8 @@ public class TestIngestRepository {
     }
 
     /** The file could not be read; only the line and a short reason are kept, never its content. */
-    public void markFailed(String id, String parserVersion, Instant purgeAfter, Long line, String text) {
+    public void markFailed(String id, String parserVersion, Instant purgeAfter, @Nullable Long line,
+            @Nullable String text) {
         requireOne(id, jdbc.sql("UPDATE test_ingest SET state = 'FAILED', parser_version = :parser, purge_after = :purge, "
                 + "error_line = :line, error_text = :text WHERE id = :id AND state = 'STAGED'")
                 .param("parser", parserVersion).param("purge", UtcTime.toDb(purgeAfter)).param("line", line, Types.BIGINT)
@@ -245,7 +251,8 @@ public class TestIngestRepository {
                 rs.getString("run_id"), rs.getString("file_sha256"), rs.getLong("byte_size"),
                 TestIngestFormat.valueOf(rs.getString("file_format")), rs.getString("parser_version"),
                 TestIngestState.valueOf(rs.getString("state")), errorLine, rs.getString("error_text"),
-                rs.getString("created_by"), UtcTime.read(rs, "created_at"), UtcTime.read(rs, "purge_after"),
+                rs.getString("created_by"), Objects.requireNonNull(UtcTime.read(rs, "created_at")),
+                Objects.requireNonNull(UtcTime.read(rs, "purge_after")),
                 rs.getString("target_milestones"), rs.getInt("unlink_missing_flag") == 1);
     }
 }

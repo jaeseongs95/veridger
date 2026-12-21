@@ -37,6 +37,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -534,7 +535,7 @@ class OAuthAccessTokenProviderBoundaryTest {
     }
 
     /** A token response with an access token valid for an hour and, unless {@code null}, a refresh token. */
-    private static String token(String accessToken, String refreshToken) {
+    private static String token(String accessToken, @Nullable String refreshToken) {
         String refresh = refreshToken == null ? "" : ",\"refresh_token\":\"" + refreshToken + "\"";
         return "{\"access_token\":\"" + accessToken + "\",\"token_type\":\"Bearer\",\"expires_in\":3600"
                 + refresh + "}";
@@ -550,7 +551,7 @@ class OAuthAccessTokenProviderBoundaryTest {
     private static final class StubServer implements AutoCloseable {
 
         private final HttpServer server;
-        private final List<String> scopesSupported;
+        private final @Nullable List<String> scopesSupported;
         private final Map<String, Reply> overrides = new ConcurrentHashMap<>();
         private final ConcurrentLinkedQueue<Reply> tokenResponses = new ConcurrentLinkedQueue<>();
         private final List<String> requestedPaths = new CopyOnWriteArrayList<>();
@@ -562,7 +563,7 @@ class OAuthAccessTokenProviderBoundaryTest {
             this(null);
         }
 
-        StubServer(List<String> scopesSupported) throws IOException {
+        StubServer(@Nullable List<String> scopesSupported) throws IOException {
             this.scopesSupported = scopesSupported;
             this.server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             this.server.createContext("/", this::handle);

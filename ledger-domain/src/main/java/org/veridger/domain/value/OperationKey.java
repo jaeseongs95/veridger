@@ -5,6 +5,7 @@ package org.veridger.domain.value;
 import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
@@ -19,7 +20,7 @@ public record OperationKey(String value) {
     /** The name of the key in the arguments of a tool, and the path of a refusal. */
     public static final String WIRE_NAME = "operationKey";
 
-    public OperationKey {
+    public OperationKey(@Nullable String value) {
         if (value == null) {
             throw ValidationException.invalid(WIRE_NAME, ValidationReason.REQUIRED);
         }
@@ -27,14 +28,15 @@ public record OperationKey(String value) {
             throw ValidationException.invalid(WIRE_NAME, ValidationReason.MUST_BE_CHARS_RANGE,
                     Integer.toString(MIN_LENGTH), Integer.toString(MAX_LENGTH));
         }
+        this.value = value;
     }
 
-    public static OperationKey parse(String text) {
+    public static OperationKey parse(@Nullable String text) {
         return new OperationKey(text);
     }
 
     /** The key of the text, or none when the text is not a key; nothing is thrown. */
-    public static Optional<OperationKey> find(String text) {
+    public static Optional<OperationKey> find(@Nullable String text) {
         return text != null && inRange(text) ? Optional.of(new OperationKey(text)) : Optional.empty();
     }
 

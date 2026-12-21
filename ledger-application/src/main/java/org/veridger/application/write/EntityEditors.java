@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.Criterion;
@@ -63,7 +64,7 @@ public class EntityEditors {
         };
     }
 
-    public EntityFields parse(HistoryEntity entity, FieldsInput input) {
+    public EntityFields parse(HistoryEntity entity, @Nullable FieldsInput input) {
         if (input == null) {
             throw ValidationException.invalid("fields", ValidationReason.REQUIRED);
         }
@@ -91,8 +92,8 @@ public class EntityEditors {
         };
     }
 
-    public Map<String, String> mentioned(EntityFields fields) {
-        Map<String, String> out = new LinkedHashMap<>();
+    public Map<String, @Nullable String> mentioned(EntityFields fields) {
+        Map<String, @Nullable String> out = new LinkedHashMap<>();
         switch (fields) {
             case IssueFields f -> {
                 put(out, "project_id", f.projectId(), ProjectId::value);
@@ -135,27 +136,28 @@ public class EntityEditors {
         return out;
     }
 
-    private static <T> void put(Map<String, String> out, String key, Patch<T> patch, Function<T, String> text) {
+    private static <T> void put(Map<String, @Nullable String> out, String key, Patch<T> patch,
+            Function<T, String> text) {
         if (patch.mentioned()) {
             T value = patch.orNull();
             out.put(key, value == null ? null : text.apply(value));
         }
     }
 
-    public Map<String, String> columns(Issue i) {
-        Map<String, String> out = new LinkedHashMap<>();
+    public Map<String, @Nullable String> columns(Issue i) {
+        Map<String, @Nullable String> out = new LinkedHashMap<>();
         out.put("project_id", i.projectId().value());
         out.put("title", i.title());
-        out.put("category", i.category().value());
-        out.put("severity", i.severity().value());
+        out.put("category", i.category() == null ? null : i.category().value());
+        out.put("severity", i.severity() == null ? null : i.severity().value());
         out.put("symptom", i.symptom());
         out.put("root_cause", i.rootCause());
         out.put("owner_actor_id", i.ownerActorId() == null ? null : i.ownerActorId().value());
         return out;
     }
 
-    public Map<String, String> columns(Spec s) {
-        Map<String, String> out = new LinkedHashMap<>();
+    public Map<String, @Nullable String> columns(Spec s) {
+        Map<String, @Nullable String> out = new LinkedHashMap<>();
         out.put("project_id", s.projectId().value());
         out.put("parent_id", s.parentId() == null ? null : s.parentId().value());
         out.put("title", s.title());
@@ -168,8 +170,8 @@ public class EntityEditors {
         return out;
     }
 
-    public Map<String, String> columns(Task t) {
-        Map<String, String> out = new LinkedHashMap<>();
+    public Map<String, @Nullable String> columns(Task t) {
+        Map<String, @Nullable String> out = new LinkedHashMap<>();
         out.put("project_id", t.projectId().value());
         out.put("title", t.title());
         out.put("purpose", t.purpose());
@@ -181,8 +183,8 @@ public class EntityEditors {
     }
 
     /** The columns of a criterion as its history shows them; the milestone by its name then (and by its id). */
-    public Map<String, String> columns(Criterion c, String milestoneName) {
-        Map<String, String> out = new LinkedHashMap<>();
+    public Map<String, @Nullable String> columns(Criterion c, @Nullable String milestoneName) {
+        Map<String, @Nullable String> out = new LinkedHashMap<>();
         out.put("project_id", c.projectId().value());
         out.put("milestone", milestoneName);
         out.put("milestone_id", c.milestoneId());

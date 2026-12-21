@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.oauth.OAuthKeyStore.LoadedKey;
@@ -56,7 +57,7 @@ public class OAuthKeyBootstrapService {
      * keys, demotes stale {@code ACTIVE} rows missing from disk to {@code VERIFY_ONLY}, and returns the active key. A
      * {@code RETIRED} row keeps its state: when no key on disk is live the reconciliation fails.
      */
-    public OAuthSigningKey reconcileDatabase(List<LoadedKey> diskKeys) {
+    public OAuthSigningKey reconcileDatabase(@Nullable List<LoadedKey> diskKeys) {
         return reconcileDatabase(diskKeys, null);
     }
 
@@ -65,7 +66,7 @@ public class OAuthKeyBootstrapService {
      * {@code diskKeys}, prior {@code ACTIVE} keys are demoted to {@code VERIFY_ONLY}, {@code forcedActiveKeyId} becomes
      * {@code ACTIVE}, and all pending {@code oauth_key_request} rows are marked fulfilled.
      */
-    public OAuthSigningKey reconcileDatabase(List<LoadedKey> diskKeys, String forcedActiveKeyId) {
+    public OAuthSigningKey reconcileDatabase(@Nullable List<LoadedKey> diskKeys, @Nullable String forcedActiveKeyId) {
         if (diskKeys == null || diskKeys.isEmpty()) {
             throw ValidationException.invalid("diskKeys", ValidationReason.REQUIRED);
         }

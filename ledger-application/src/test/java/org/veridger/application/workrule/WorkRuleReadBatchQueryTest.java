@@ -175,9 +175,9 @@ class WorkRuleReadBatchQueryTest {
 
         List<ProposalView> enriched = service.enrichProposals(List.of(p1, p2, p3, p4, p5, p6, p7));
         assertThat(enriched).hasSize(7);
-        assertThat(enriched.get(0).stale()).isTrue();
-        assertThat(enriched.get(0).currentVerNo()).isEqualTo(2L);
-        assertThat(enriched.get(0).ownerOnlyOverride()).isTrue();
+        assertThat(enriched.getFirst().stale()).isTrue();
+        assertThat(enriched.getFirst().currentVerNo()).isEqualTo(2L);
+        assertThat(enriched.getFirst().ownerOnlyOverride()).isTrue();
         assertThat(enriched.get(1).ownerOnlyOverride()).isTrue();
         assertThat(enriched.get(2).stale()).isFalse();
         assertThat(enriched.get(2).ownerOnlyOverride()).isFalse();

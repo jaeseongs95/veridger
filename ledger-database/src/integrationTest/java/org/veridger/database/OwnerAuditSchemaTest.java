@@ -38,7 +38,7 @@ import org.veridger.database.support.LedgerTestContext;
 class OwnerAuditSchemaTest {
 
     private static final Pattern STATEMENT = Pattern.compile(
-            "GRANT ((?:SELECT|INSERT|UPDATE|DELETE)(?:, (?:SELECT|INSERT|UPDATE|DELETE))*) ON ([a-z_]+) TO \\$\\{dml_account\\}");
+            "GRANT ((?:SELECT|INSERT|UPDATE|DELETE)(?:, (?:SELECT|INSERT|UPDATE|DELETE))*) ON ([a-z_]+) TO \\$\\{dml_account}");
 
     private LedgerTestContext ctx;
     private JdbcClient jdbc;
@@ -75,7 +75,7 @@ class OwnerAuditSchemaTest {
     }
 
     /** The rights the template gives on one table. */
-    private static Set<String> rightsOn(String table) {
+    private static Set<String> rightsOnOwnerAudit() {
         Set<String> rights = new TreeSet<>();
         StringBuilder withoutComments = new StringBuilder();
         for (String line : template().split("\\R")) {
@@ -85,7 +85,7 @@ class OwnerAuditSchemaTest {
         }
         for (String statement : withoutComments.toString().split(";")) {
             Matcher matcher = STATEMENT.matcher(statement.strip());
-            if (matcher.matches() && table.equals(matcher.group(2))) {
+            if (matcher.matches() && "owner_audit".equals(matcher.group(2))) {
                 rights.addAll(List.of(matcher.group(1).split(", ")));
             }
         }
@@ -121,6 +121,6 @@ class OwnerAuditSchemaTest {
     @Test
     @DisplayName("SCH-039: the grant template gives the application account SELECT and INSERT on owner_audit and nothing else (no UPDATE, no DELETE)")
     void sch039_theTemplateGrantsSelectAndInsertOnly() {
-        assertThat(rightsOn("owner_audit")).containsExactly("INSERT", "SELECT");
+        assertThat(rightsOnOwnerAudit()).containsExactly("INSERT", "SELECT");
     }
 }

@@ -72,22 +72,7 @@ class HookConfigMergerTest {
         String encodedOldCommand = PS_EXE + " -NoProfile -NonInteractive -EncodedCommand "
                 + Base64.getEncoder().encodeToString(encodedOldScript.getBytes(StandardCharsets.UTF_16LE));
         String brokenEncodedCommand = PS_EXE + " -NoProfile -NonInteractive -EncodedCommand !!!not-base64!!!";
-        String originalJson = """
-                {
-                  "theme": "dark",
-                  "ratio": 1.20,
-                  "hooks": {
-                    "PostToolUse": [{"matcher": ".*", "hooks": []}],
-                    "PreToolUse": [
-                      {"matcher": "keep", "hooks": [{"type": "command", "command": "echo keep"}]},
-                      {"matcher": "plain", "hooks": [{"type": "command", "command": "java -jar /old/ledger-client-hook.jar codex"}]},
-                      {"matcher": "quoted", "hooks": [{"type": "command", "command": "cmd.exe /c \\"C:/old/ledger-client-hook.jar\\""}]},
-                      {"matcher": "encoded", "hooks": [{"type": "command", "command": "%s"}]},
-                      {"matcher": "broken", "hooks": [{"type": "command", "command": "%s"}]}
-                    ]
-                  }
-                }
-                """.formatted(encodedOldCommand.replace("\\", "\\\\"), brokenEncodedCommand.replace("\\", "\\\\"));
+        String originalJson = existingCodexConfig(encodedOldCommand, brokenEncodedCommand);
         byte[] bom = {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF};
         byte[] body = originalJson.getBytes(StandardCharsets.UTF_8);
         byte[] originalWithBom = new byte[bom.length + body.length];
@@ -271,5 +256,24 @@ class HookConfigMergerTest {
                 && (bytes[0] & 0xFF) == 0xEF
                 && (bytes[1] & 0xFF) == 0xBB
                 && (bytes[2] & 0xFF) == 0xBF;
+    }
+
+    private static String existingCodexConfig(String encodedOldCommand, String brokenEncodedCommand) {
+        return """
+                {
+                  "theme": "dark",
+                  "ratio": 1.20,
+                  "hooks": {
+                    "PostToolUse": [{"matcher": ".*", "hooks": []}],
+                    "PreToolUse": [
+                      {"matcher": "keep", "hooks": [{"type": "command", "command": "echo keep"}]},
+                      {"matcher": "plain", "hooks": [{"type": "command", "command": "java -jar /old/ledger-client-hook.jar codex"}]},
+                      {"matcher": "quoted", "hooks": [{"type": "command", "command": "cmd.exe /c \\"C:/old/ledger-client-hook.jar\\""}]},
+                      {"matcher": "encoded", "hooks": [{"type": "command", "command": "%s"}]},
+                      {"matcher": "broken", "hooks": [{"type": "command", "command": "%s"}]}
+                    ]
+                  }
+                }
+                """.formatted(encodedOldCommand.replace("\\", "\\\\"), brokenEncodedCommand.replace("\\", "\\\\"));
     }
 }

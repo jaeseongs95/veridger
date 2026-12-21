@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.application.ci.CiAuthService;
 import org.veridger.application.ci.CiCaller;
@@ -99,7 +100,7 @@ class TestIngestSteps {
 
     /** Where the transfer of the file stands, for its author (checking CI credential liveness when CI-owned). */
     @Transactional(readOnly = true)
-    public Progress progress(AuthorId owner, String ingestId, String ciCredentialId) {
+    public Progress progress(AuthorId owner, String ingestId, @Nullable String ciCredentialId) {
         return progress(owned(owner, ingestId, ciCredentialId));
     }
 
@@ -110,7 +111,8 @@ class TestIngestSteps {
     }
 
     @Transactional(readOnly = true)
-    public Progress plan(AuthorId owner, String ingestId, long sequence, int length, Sha256 sha, String ciCredentialId) {
+    public Progress plan(AuthorId owner, String ingestId, long sequence, int length, Sha256 sha,
+            @Nullable String ciCredentialId) {
         return planned(writable(owner, ingestId, ciCredentialId), sequence, length, sha);
     }
 
@@ -125,7 +127,7 @@ class TestIngestSteps {
     }
 
     public ChunkRecorded record(AuthorId owner, String ingestId, long sequence, int length, Sha256 sha,
-            TestIngestStore.Stored stored, String ciCredentialId) {
+            TestIngestStore.Stored stored, @Nullable String ciCredentialId) {
         rows.pinProject(ProjectId.of(owned(owner, ingestId, ciCredentialId).projectId()));
         TestIngestRepository.Ingest file = writable(owner, ingestId, ciCredentialId);
         Progress planned = planned(file, sequence, length, sha);
@@ -155,16 +157,17 @@ class TestIngestSteps {
     }
 
     /** The file of the author, still staged and not yet given up, whose run (when it is a file of results) still waits for it. */
-    private TestIngestRepository.Ingest writable(AuthorId owner, String ingestId, String ciCredentialId) {
+    private TestIngestRepository.Ingest writable(AuthorId owner, String ingestId, @Nullable String ciCredentialId) {
         TestIngestRepository.Ingest file = owned(owner, ingestId, ciCredentialId);
         if (file.state() != TestIngestState.STAGED) {
             throw ValidationException.invalid("ingest_id", ValidationReason.TEST_INGEST_STATE, file.state().name());
         }
         requireNotDue(file);
-        if (file.runId() == null) {
+        String runId = file.runId();
+        if (runId == null) {
             return file;
         }
-        TestRunState run = runs.run(file.runId()).map(TestRunRepository.Run::state).orElseThrow();
+        TestRunState run = runs.run(runId).map(TestRunRepository.Run::state).orElseThrow();
         if (run != TestRunState.OPEN) {
             throw ValidationException.invalid("ingest_id", ValidationReason.TEST_INGEST_STATE, run.name());
         }
@@ -175,7 +178,7 @@ class TestIngestSteps {
      * The file of the author; another author's file is answered as one that does not exist. The author still holds the grant
      * or live CI credential that staged it: {@code test_upload} for a file of results, {@code test_sync} for a manifest.
      */
-    private TestIngestRepository.Ingest owned(AuthorId owner, String ingestId, String ciCredentialId) {
+    private TestIngestRepository.Ingest owned(AuthorId owner, String ingestId, @Nullable String ciCredentialId) {
         TestIngestRepository.Ingest file = ingests.find(ingestId)
                 .filter(i -> Objects.equals(i.createdBy(), owner.value()))
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("test_ingest", ingestId)));
@@ -227,7 +230,7 @@ class TestIngestSteps {
         ciAuth.requireLive(caller.authorId(), caller.credentialId(), project.value(), caller.milestoneId(),
                 Scope.TEST_UPLOAD);
         Start found = loadStart(caller.authorId(), project, ingestId);
-        caller.requireMilestone(found.file().milestoneId());
+        caller.requireMilestone(Objects.requireNonNull(found.file().milestoneId()));
         return found;
     }
 
@@ -236,7 +239,7 @@ class TestIngestSteps {
                 .filter(i -> Objects.equals(i.projectId(), project.value())
                         && Objects.equals(i.createdBy(), author.value()) && i.runId() != null)
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("test_ingest", ingestId)));
-        TestRunRepository.Run run = runs.run(file.runId()).orElseThrow();
+        TestRunRepository.Run run = runs.run(Objects.requireNonNull(file.runId())).orElseThrow();
         if (run.state() == TestRunState.PUBLISHED
                 || run.state() == TestRunState.SEALED && file.state() == TestIngestState.STAGED) {
             return new Start(author, file, run, true);
@@ -403,7 +406,7 @@ class TestIngestSteps {
         end(start, TestRunState.ABANDONED, null, ConflictCode.CONCURRENT_MODIFICATION.name());
     }
 
-    private void end(Start start, TestRunState state, Long line, String problem) {
+    private void end(Start start, TestRunState state, @Nullable Long line, @Nullable String problem) {
         rows.pinProject(ProjectId.of(start.run().projectId()));
         TestRunRepository.Run run = runs.run(start.run().id()).orElseThrow();
         if (run.state() == TestRunState.OPEN && runs.move(run, state, run.expectedShards())) {
@@ -432,8 +435,9 @@ class TestIngestSteps {
             return false;
         }
         if (file.state() == TestIngestState.STAGED) {
-            if (file.runId() != null) {
-                runs.run(file.runId()).filter(r -> r.state() == TestRunState.OPEN || r.state() == TestRunState.SEALED)
+            String runId = file.runId();
+            if (runId != null) {
+                runs.run(runId).filter(r -> r.state() == TestRunState.OPEN || r.state() == TestRunState.SEALED)
                         .ifPresent(run -> runs.move(run, TestRunState.ABANDONED, run.expectedShards()));
             }
             ingests.markFailed(id, IngestLimits.PARSER_VERSION, now, null, ABANDONED);

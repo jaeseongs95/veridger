@@ -3,11 +3,14 @@
 package org.veridger.database.repository;
 
 import java.time.Instant;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.database.time.UtcTime;
 
 /** Optional date range and keyset order. SQL column names come from the fixed column set. */
-public record DateQuery(Column field, Instant from, Instant until, Column sort, boolean ascending) {
+public record DateQuery(@Nullable Column field, @Nullable Instant from, @Nullable Instant until,
+        @Nullable Column sort, boolean ascending) {
 
     public enum Column {
         CREATED("created_at"), UPDATED("updated_at"), OCCURRED("h.occurred_at");
@@ -29,16 +32,16 @@ public record DateQuery(Column field, Instant from, Instant until, Column sort, 
         return sort == null ? new DateQuery(field, from, until, column, oldestFirst) : this;
     }
 
-    public Instant sortKey(Instant created, Instant updated) {
+    public @Nullable Instant sortKey(@Nullable Instant created, @Nullable Instant updated) {
         return sort == Column.UPDATED ? updated : created;
     }
 
     void appendRange(StringBuilder sql) {
         if (from != null) {
-            sql.append(" AND ").append(field.sql).append(" >= :dateFrom");
+            sql.append(" AND ").append(Objects.requireNonNull(field, "field").sql).append(" >= :dateFrom");
         }
         if (until != null) {
-            sql.append(" AND ").append(field.sql).append(" < :dateUntil");
+            sql.append(" AND ").append(Objects.requireNonNull(field, "field").sql).append(" < :dateUntil");
         }
     }
 
@@ -52,9 +55,9 @@ public record DateQuery(Column field, Instant from, Instant until, Column sort, 
         return stmt;
     }
 
-    void appendSeek(StringBuilder sql, String id, Instant after, boolean nullable) {
+    void appendSeek(StringBuilder sql, String id, @Nullable Instant after, boolean nullable) {
         String cmp = ascending ? " > " : " < ";
-        String column = sort.sql;
+        String column = Objects.requireNonNull(sort, "sort").sql;
         if (after == null) {
             sql.append(" AND ").append(column).append(" IS NULL AND ").append(id).append(cmp).append(":dateAfterId");
             return;
@@ -72,7 +75,7 @@ public record DateQuery(Column field, Instant from, Instant until, Column sort, 
         sql.append(')');
     }
 
-    JdbcClient.StatementSpec bindSeek(JdbcClient.StatementSpec stmt, Instant after, Object id) {
+    JdbcClient.StatementSpec bindSeek(JdbcClient.StatementSpec stmt, @Nullable Instant after, Object id) {
         if (after != null) {
             stmt = stmt.param("dateAfter", UtcTime.toDb(after));
         }
@@ -81,10 +84,11 @@ public record DateQuery(Column field, Instant from, Instant until, Column sort, 
 
     void appendOrder(StringBuilder sql, String id, boolean nullable) {
         String direction = ascending ? " ASC" : " DESC";
+        String column = Objects.requireNonNull(sort, "sort").sql;
         sql.append(" ORDER BY ");
         if (nullable) {
-            sql.append("CASE WHEN ").append(sort.sql).append(" IS NULL THEN 1 ELSE 0 END, ");
+            sql.append("CASE WHEN ").append(column).append(" IS NULL THEN 1 ELSE 0 END, ");
         }
-        sql.append(sort.sql).append(direction).append(", ").append(id).append(direction);
+        sql.append(column).append(direction).append(", ").append(id).append(direction);
     }
 }

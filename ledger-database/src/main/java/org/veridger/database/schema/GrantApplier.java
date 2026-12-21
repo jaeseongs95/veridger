@@ -8,6 +8,7 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.SchemaPlacementRepository;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
@@ -30,20 +31,20 @@ import org.springframework.transaction.annotation.Transactional;
  * no quoting is needed and no text of the operator can become SQL. The statements run through Spring's
  * {@link ResourceDatabasePopulator}, as the schema files do (see {@link SchemaFileApplier}), on the ledger data source, whose
  * connections already use the schema of {@link SchemaProperties#name()}. Reference:
- * https://docs.spring.io/spring-framework/reference/data-access/jdbc/embedded-database-support.html (script execution).
+ * <a href="https://docs.spring.io/spring-framework/reference/data-access/jdbc/embedded-database-support.html">https://docs.spring.io/spring-framework/reference/data-access/jdbc/embedded-database-support.html</a> (script execution).
  *
  * <p>The grant step is one use case, so it is one transaction (principle 4.4): {@link #apply} is a {@code @Transactional}
  * method of a service, and the populator takes its connection from Spring's {@code DataSourceUtils}, so it joins that
  * transaction like the schema file of {@link SchemaFileApplier}. On a DBMS whose {@code GRANT} is transactional a statement that
  * fails takes the statements before it back (not checked here for any product: the DDL of the test PostgreSQL is transactional,
  * SCH-004, and that of its {@code GRANT} is assumed from it). Not every DBMS does that: MySQL lists {@code GRANT} among the statements that implicitly commit
- * (https://dev.mysql.com/doc/refman/8.4/en/implicit-commit.html, "Statements that implicitly use or modify tables in the
+ * (<a href="https://dev.mysql.com/doc/refman/8.4/en/implicit-commit.html">https://dev.mysql.com/doc/refman/8.4/en/implicit-commit.html</a>, "Statements that implicitly use or modify tables in the
  * mysql database") and Oracle commits the current transaction before and after every DDL statement, {@code GRANT} being one
- * (https://docs.oracle.com/en/database/oracle/oracle-database/23/sqlrf/Types-of-SQL-Statements.html, "Data Definition
+ * (<a href="https://docs.oracle.com/en/database/oracle/oracle-database/23/sqlrf/Types-of-SQL-Statements.html">https://docs.oracle.com/en/database/oracle/oracle-database/23/sqlrf/Types-of-SQL-Statements.html</a>, "Data Definition
  * Language (DDL) Statements"). There a failure in the middle leaves part of the grants applied, however this class is
  * annotated; that is why the step is safe to run again: granting a privilege that the account has already adds it to those it
  * has (PostgreSQL: "These privileges are added to those already granted, if any",
- * https://www.postgresql.org/docs/current/sql-grant.html; the other products are not checked here, INS-010 runs the step twice
+ * <a href="https://www.postgresql.org/docs/current/sql-grant.html">https://www.postgresql.org/docs/current/sql-grant.html</a>; the other products are not checked here, INS-010 runs the step twice
  * on the test PostgreSQL), and {@code migrate} and {@code setup} run it on every call, so the next run finishes what a failed
  * one left.
  */
@@ -77,7 +78,7 @@ public class GrantApplier {
      * identifier that is not one of the words that stand for a group of accounts ({@code PUBLIC}, {@code CURRENT_USER},
      * {@code SESSION_USER}, {@code CURRENT_ROLE}, in any case).
      */
-    public static boolean isAccountName(String text) {
+    public static boolean isAccountName(@Nullable String text) {
         return text != null && ACCOUNT.matcher(text).matches() && !NOT_AN_ACCOUNT.contains(text.toUpperCase(Locale.ROOT));
     }
 

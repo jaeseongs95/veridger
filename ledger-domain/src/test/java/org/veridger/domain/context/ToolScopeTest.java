@@ -35,7 +35,7 @@ class ToolScopeTest {
     @VeridgerCase(testRef = "org.veridger.domain.ToolScopeTest.aCallWithoutADigest()")
     @DisplayName("Inside a tool call whose arguments have no digest (a call without attestation) the tool is present and the digest is empty")
     void aCallWithoutADigest() {
-        ScopedValue.where(ToolScope.TOOL_NAME, "ledger_save").where(ToolScope.ARGUMENTS_DIGEST, (String) null).run(() -> {
+        ScopedValue.where(ToolScope.TOOL_NAME, "ledger_save").where(ToolScope.ARGUMENTS_DIGEST, null).run(() -> {
             assertThat(ToolScope.current()).contains("ledger_save");
             assertThat(ToolScope.argumentsDigest()).isEmpty();
         });

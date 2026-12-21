@@ -5,8 +5,8 @@ package org.veridger.application;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
 import java.util.Base64;
+import java.util.Collections;
 import java.util.List;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
@@ -120,7 +120,7 @@ class AttachmentFlowValidationTest {
 
         // validateFile: null item, blank name, backslash/control char, bad mediaType, negative size, bad sha256
         Expect.fails(() -> flow.begin(Scenario.AUTHOR, new Begin(Scenario.uuid(),
-                Arrays.asList((BeginFile) null), "evidence")), ValidationCode.VALIDATION_FAILED);
+                Collections.singletonList(null), "evidence")), ValidationCode.VALIDATION_FAILED);
         Expect.fails(() -> flow.begin(Scenario.AUTHOR, new Begin(Scenario.uuid(),
                 List.of(new BeginFile("", "not-a-mime", -1L, "not-sha")), "evidence")),
                 ValidationCode.VALIDATION_FAILED);

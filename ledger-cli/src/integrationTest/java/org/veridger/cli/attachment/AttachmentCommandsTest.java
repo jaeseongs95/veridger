@@ -14,8 +14,10 @@ import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -52,7 +54,8 @@ class AttachmentCommandsTest {
     private static final String USER = "alice";
     private static final String AUTHOR = "claude:e2e-author";
     private static final Instant LONG_AGO = Instant.parse("2026-01-01T00:00:00Z");
-    private static final String AUDIT = "SELECT actor, operation, subject, detail FROM owner_audit WHERE operation = ? ORDER BY id";
+    private static final LocalDateTime LONG_AGO_UTC = LocalDateTime.ofInstant(LONG_AGO, ZoneOffset.UTC);
+    private static final String AUDIT = "SELECT actor, operation, subject, detail FROM owner_audit WHERE operation = :operation ORDER BY id";
 
     @TempDir
     Path tmp;
@@ -80,10 +83,6 @@ class AttachmentCommandsTest {
                 .run(tmp.resolve("secrets"), null, output, args);
     }
 
-    private static LocalDateTime utc(Instant instant) {
-        return LocalDateTime.ofInstant(instant, ZoneOffset.UTC);
-    }
-
     /** Adds the rows of a finished upload (the attachment and its first file) and returns the attachment id. */
     private String addAttachment(Stored stored, String keyId) {
         return addAttachment(stored.key(), stored.size(), stored.sha256().hex(), keyId);
@@ -91,12 +90,12 @@ class AttachmentCommandsTest {
 
     private String addAttachment(StorageKey key, long size, String sha256, String keyId) {
         String id = UUID.randomUUID().toString();
-        database.update("INSERT INTO attachment (id, created_by, created_at) VALUES (?, ?, ?)",
-                id, AUTHOR, utc(LONG_AGO));
-        database.update("INSERT INTO attachment_file (attachment_id, seq, file_name, media_type, size_bytes, content_sha256) "
-                + "VALUES (?, 0, 'report.md', 'text/markdown', ?, ?)", id, size, sha256);
-        database.update("INSERT INTO attachment_storage (attachment_id, seq, rev, storage_key, key_id, created_at) "
-                + "VALUES (?, 0, 0, ?, ?, ?)", id, key.hex(), keyId, utc(LONG_AGO));
+        database.jdbc().sql("INSERT INTO attachment (id, created_by, created_at) VALUES (?, ?, ?)")
+                .params(id, AUTHOR, LONG_AGO_UTC).update();
+        database.jdbc().sql("INSERT INTO attachment_file (attachment_id, seq, file_name, media_type, size_bytes, content_sha256) "
+                + "VALUES (?, 0, 'report.md', 'text/markdown', ?, ?)").params(id, size, sha256).update();
+        database.jdbc().sql("INSERT INTO attachment_storage (attachment_id, seq, rev, storage_key, key_id, created_at) "
+                + "VALUES (?, 0, 0, ?, ?, ?)").params(id, key.hex(), keyId, LONG_AGO_UTC).update();
         return id;
     }
 
@@ -143,12 +142,12 @@ class AttachmentCommandsTest {
         assertThat(fixture.fileOf(good.key())).exists();
         assertThat(fixture.fileOf(damagedKey)).exists();
         // the missing and the damaged attachment are reported and never deleted
-        assertThat(database.rows("SELECT id FROM attachment")).hasSize(3);
-        assertThat(database.rows("SELECT attachment_id FROM attachment_file")).hasSize(3);
+        assertThat(database.jdbc().sql("SELECT id FROM attachment").query().listOfRows()).hasSize(3);
+        assertThat(database.jdbc().sql("SELECT attachment_id FROM attachment_file").query().listOfRows()).hasSize(3);
         // no line shows a storage key (32 hex characters) or a path
         assertThat(text).doesNotContainPattern("[0-9a-f]{32}").doesNotContain(tmp.toString())
                 .doesNotContain(fixture.directory().toString()).doesNotContain(fixture.keyDirectory().toString());
-        assertThat(database.rows(AUDIT, "ORPHANS_PURGED")).isEmpty();
+        assertThat(database.jdbc().sql(AUDIT).param("operation", "ORPHANS_PURGED").query().listOfRows()).isEmpty();
 
         // a restore: the row of a quarantined file exists again, so the check moves the file back
         addAttachment(oldOne, fixture.keyId());
@@ -171,7 +170,7 @@ class AttachmentCommandsTest {
                 .contains("Files in the orphans folder now: 0.");
         assertThat(fixture.quarantinedOf(oldTwo.key())).doesNotExist();
         assertThat(fixture.quarantined()).isZero();
-        List<Map<String, Object>> audit = database.rows(AUDIT, "ORPHANS_PURGED");
+        List<Map<String, @Nullable Object>> audit = database.jdbc().sql(AUDIT).param("operation", "ORPHANS_PURGED").query().listOfRows();
         assertThat(audit).hasSize(1);
         assertThat(audit.getFirst().get("actor")).isEqualTo("cli:" + USER);
         assertThat(audit.getFirst().get("detail")).isEqualTo("1 files");
@@ -294,17 +293,18 @@ class AttachmentCommandsTest {
         assertThat(result.exitCode()).isZero();
         assertThat(output.info()).contains("Wrote 1 attachment file(s) again, from the key " + fixture.keyId()
                 + " to the active key " + newKeyId + "; skipped 0").contains("attachments-check");
-        List<Map<String, Object>> rows = database.rows(
-                "SELECT rev, storage_key, key_id FROM attachment_storage WHERE attachment_id = ? AND seq = 0 ORDER BY rev", id);
+        List<Map<String, @Nullable Object>> rows = database.jdbc().sql(
+                "SELECT rev, storage_key, key_id FROM attachment_storage WHERE attachment_id = ? AND seq = 0 ORDER BY rev")
+                .param(id).query().listOfRows();
         assertThat(rows).hasSize(2);
-        assertThat(((Number) rows.get(1).get("rev")).longValue()).isEqualTo(1);
+        assertThat(((Number) Objects.requireNonNull(rows.get(1).get("rev"))).longValue()).isEqualTo(1);
         assertThat(rows.get(1).get("key_id")).isEqualTo(newKeyId);
         assertThat(rows.get(1).get("storage_key")).isNotEqualTo(stored.key().hex());
         StorageKey fresh = StorageKey.of((String) rows.get(1).get("storage_key"));
         AttachmentStore.Content content = fixture.verify(fresh, newKeyId);
         assertThat(content.sizeBytes()).isEqualTo(stored.size());
         assertThat(content.sha256()).isEqualTo(stored.sha256());
-        List<Map<String, Object>> audit = database.rows(AUDIT, "ATTACHMENT_REKEY");
+        List<Map<String, @Nullable Object>> audit = database.jdbc().sql(AUDIT).param("operation", "ATTACHMENT_REKEY").query().listOfRows();
         assertThat(audit).hasSize(1);
         assertThat(audit.getFirst().get("actor")).isEqualTo("cli:" + USER);
         assertThat(audit.getFirst().get("subject")).isEqualTo(id);
@@ -312,7 +312,8 @@ class AttachmentCommandsTest {
         assertThat(output.info()).doesNotContainPattern("[0-9a-f]{32}").doesNotContain(tmp.toString());
         // the old file is a replaced file now, and stays in place until the grace has passed since the new row
         assertThat(fixture.fileOf(stored.key())).exists();
-        database.update("UPDATE attachment_storage SET created_at = ? WHERE attachment_id = ? AND seq = 0 AND rev = 1", utc(LONG_AGO), id);
+        database.jdbc().sql("UPDATE attachment_storage SET created_at = ? WHERE attachment_id = ? AND seq = 0 AND rev = 1")
+                .params(LONG_AGO_UTC, id).update();
 
         RecordingOutput checked = new RecordingOutput();
         Outcome check = run(cli, checked, newKeyId, "attachments-check");
@@ -334,8 +335,8 @@ class AttachmentCommandsTest {
 
         assertThat(result.exitCode()).isEqualTo(ExitStatus.USAGE.code());
         assertThat(result.code()).contains(ErrorCode.ATTACHMENTS_REKEY_FROM_ACTIVE);
-        assertThat(database.rows("SELECT attachment_id FROM attachment_storage")).hasSize(1);
-        assertThat(database.rows(AUDIT, "ATTACHMENT_REKEY")).isEmpty();
+        assertThat(database.jdbc().sql("SELECT attachment_id FROM attachment_storage").query().listOfRows()).hasSize(1);
+        assertThat(database.jdbc().sql(AUDIT).param("operation", "ATTACHMENT_REKEY").query().listOfRows()).isEmpty();
         assertThat(Files.exists(fixture.fileOf(stored.key()))).isTrue();
     }
 }

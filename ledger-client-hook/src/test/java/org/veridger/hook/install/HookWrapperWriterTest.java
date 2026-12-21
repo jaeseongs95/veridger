@@ -43,13 +43,12 @@ class HookWrapperWriterTest {
                 "C:\\Program Files\\Java 100%\\bin\\java.exe",
                 "C:\\Users\\a%b\\veridger-cli\\18.0.0\\ledger-cli.jar");
 
-        assertThat(text).isEqualTo(
-                "@echo off\r\n"
-                        + "rem Written by ledger-client-hook install-hook: runs the ledger-cli.jar of the installation "
-                        + "18.0.0 with the Java of that installation. The next run of the installer replaces this file.\r\n"
-                        + "\"C:\\Program Files\\Java 100%%\\bin\\java.exe\" -jar "
-                        + "\"C:\\Users\\a%%b\\veridger-cli\\18.0.0\\ledger-cli.jar\" %*\r\n"
-                        + "exit /b %ERRORLEVEL%\r\n");
+        assertThat(text).isEqualTo("""
+                @echo off
+                rem Written by ledger-client-hook install-hook: runs the ledger-cli.jar of the installation 18.0.0 with the Java of that installation. The next run of the installer replaces this file.
+                "C:\\Program Files\\Java 100%%\\bin\\java.exe" -jar "C:\\Users\\a%%b\\veridger-cli\\18.0.0\\ledger-cli.jar" %*
+                exit /b %ERRORLEVEL%
+                """.replace("\n", "\r\n"));
     }
 
     @Test
@@ -72,17 +71,18 @@ class HookWrapperWriterTest {
         Path binDir = Files.createDirectories(temp.resolve("bin"));
         Path wrapper = binDir.resolve("ledger-cli");
         Files.writeString(wrapper, "#!/bin/sh\necho custom\n", StandardCharsets.UTF_8);
+        Path javaExe = Path.of("/usr/bin/java");
 
         HookWrapperWriter.WriteResult first = HookWrapperWriter.write(
                 WrapperKind.POSIX, StandardCharsets.UTF_8, binDir, "18.0.0",
-                Path.of("/usr/bin/java"), Path.of("/opt/ledger-cli.jar"));
+                javaExe, Path.of("/opt/ledger-cli.jar"));
         assertThat(first.backedUpExisting()).isTrue();
         assertThat(Files.readString(binDir.resolve("ledger-cli.backup"), StandardCharsets.UTF_8))
                 .contains("echo custom");
 
         HookWrapperWriter.WriteResult second = HookWrapperWriter.write(
                 WrapperKind.POSIX, StandardCharsets.UTF_8, binDir, "18.1.0",
-                Path.of("/usr/bin/java"), Path.of("/opt/v2/ledger-cli.jar"));
+                javaExe, Path.of("/opt/v2/ledger-cli.jar"));
         assertThat(second.backedUpExisting()).isFalse();
         assertThat(Files.readString(wrapper, StandardCharsets.UTF_8)).contains("18.1.0");
 

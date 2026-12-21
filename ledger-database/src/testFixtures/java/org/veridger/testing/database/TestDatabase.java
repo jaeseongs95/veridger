@@ -25,6 +25,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -93,8 +94,8 @@ public final class TestDatabase {
     private final SecureRandom random = new SecureRandom();
     private final Set<String> schemas = ConcurrentHashMap.newKeySet();
     private final Object lock = new Object();
-    private HikariDataSource pool;
-    private HikariDataSource appPool;
+    private @Nullable HikariDataSource pool;
+    private @Nullable HikariDataSource appPool;
     private boolean closed;
     private boolean hookInstalled;
 
@@ -168,7 +169,7 @@ public final class TestDatabase {
     }
 
     /** The pool configuration of an account (public for the test of the credentials; nothing is connected here). */
-    public static HikariConfig config(TestDatabaseSettings settings, String account, String password, int size,
+    public static HikariConfig config(TestDatabaseSettings settings, String account, @Nullable String password, int size,
             String zone) {
         HikariConfig config = new HikariConfig();
         config.setJdbcUrl(settings.url());
@@ -183,7 +184,7 @@ public final class TestDatabase {
         return config;
     }
 
-    private HikariDataSource open(String account, String password, int size, String zone, String property) {
+    private HikariDataSource open(String account, @Nullable String password, int size, String zone, String property) {
         HikariConfig config = config(settings, account, password, size, zone);
         config.setPoolName(config.getPoolName() + "-" + poolNumber.incrementAndGet());
         try {
@@ -358,14 +359,14 @@ public final class TestDatabase {
         return name;
     }
 
-    private static String requireIdentifier(String label, String name) {
+    private static String requireIdentifier(String label, @Nullable String name) {
         if (name == null || !PLAIN_IDENTIFIER.matcher(name).matches()) {
             throw new IllegalArgumentException("not a plain " + label + " name: " + name);
         }
         return name;
     }
 
-    private static String requireAccountName(String account) {
+    private static String requireAccountName(@Nullable String account) {
         if (account == null || !ACCOUNT_NAME.matcher(account).matches()) {
             throw new IllegalArgumentException("not a plain account name: " + account);
         }
@@ -413,7 +414,7 @@ public final class TestDatabase {
                 requireIdentifier("schema", schema), requireIdentifier("table", table), requireAccountName(account));
     }
 
-    private void runDdl(SchemaDdl ddl, String action, String schema, String table, String grantee) {
+    private void runDdl(SchemaDdl ddl, String action, String schema, @Nullable String table, @Nullable String grantee) {
         try (Connection connection = pool().getConnection()) {
             boolean previousAutoCommit = connection.getAutoCommit();
             connection.setAutoCommit(false);

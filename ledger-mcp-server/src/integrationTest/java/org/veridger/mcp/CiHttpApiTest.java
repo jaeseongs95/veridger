@@ -19,6 +19,7 @@ import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -409,8 +410,8 @@ class CiHttpApiTest {
         assertThat(answer.get("disabled").asInt()).as("the four links of the disabled case").isEqualTo(4);
         assertThat(answer.get("author").asString()).startsWith("ci-oidc:");
 
-        TestOutputs.Case stored = session.ok("ledger_tests", Map.of("project", project, "view", "catalog",
-                "contains", "ci.sync.full"), TestOutputs.Tests.class).cases().getFirst();
+        TestOutputs.Case stored = Objects.requireNonNull(session.ok("ledger_tests", Map.of("project", project,
+                "view", "catalog", "contains", "ci.sync.full"), TestOutputs.Tests.class).cases()).getFirst();
         assertThat(stored.kind()).isEqualTo("SEC");
         assertThat(stored.testRef()).isEqualTo("ci.sync.full");
         assertThat(stored.title()).isEqualTo("CI title");

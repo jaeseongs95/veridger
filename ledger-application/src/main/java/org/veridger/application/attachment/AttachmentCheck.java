@@ -111,7 +111,7 @@ public class AttachmentCheck {
                     case IN_USE -> {
                     }
                     case REPLACED -> {
-                        if (!now.isBefore(use.replacedAt().plus(properties.orphanGrace()))) {
+                        if (!now.isBefore(Objects.requireNonNull(use.replacedAt()).plus(properties.orphanGrace()))) {
                             if (move) {
                                 target.quarantine(file.key());
                             }

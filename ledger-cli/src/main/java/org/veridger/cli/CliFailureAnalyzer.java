@@ -2,7 +2,6 @@
 
 package org.veridger.cli;
 
-import org.jspecify.annotations.NonNull;
 import org.springframework.beans.factory.BeanFactory;
 import org.springframework.boot.diagnostics.AbstractFailureAnalyzer;
 import org.springframework.boot.diagnostics.FailureAnalysis;
@@ -25,7 +24,7 @@ public class CliFailureAnalyzer extends AbstractFailureAnalyzer<CliException> {
     }
 
     @Override
-    protected FailureAnalysis analyze(@NonNull Throwable rootFailure, @NonNull CliException cause) {
+    protected FailureAnalysis analyze(Throwable rootFailure, CliException cause) {
         CliErrorTranslator.Report report = beanFactory.getBean(CliErrorTranslator.class).translate(cause);
         return new FailureAnalysis(report.description(), report.action(), cause);
     }

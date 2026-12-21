@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -40,16 +41,17 @@ import org.veridger.domain.value.VisibleText;
 public class GrantPresetService {
 
     /** Input for creating a new session permission preset. */
-    public record CreateCommand(String name, String description, List<String> scopes, Integer defaultExpiryDays) {
+    public record CreateCommand(@Nullable String name, @Nullable String description, @Nullable List<String> scopes,
+            @Nullable Integer defaultExpiryDays) {
     }
 
     /** Input for updating an existing preset with optimistic lock {@code expectedVersion}. */
-    public record UpdateCommand(String presetId, long expectedVersion, String name, String description,
-            List<String> scopes, Integer defaultExpiryDays) {
+    public record UpdateCommand(@Nullable String presetId, long expectedVersion, @Nullable String name,
+            @Nullable String description, @Nullable List<String> scopes, @Nullable Integer defaultExpiryDays) {
     }
 
     /** Input for deleting an existing preset with optimistic lock {@code expectedVersion}. */
-    public record DeleteCommand(String presetId, long expectedVersion) {
+    public record DeleteCommand(@Nullable String presetId, long expectedVersion) {
     }
 
     private final GrantPresetRepository repository;
@@ -68,7 +70,7 @@ public class GrantPresetService {
     }
 
     /** Creates a custom permission preset, enforcing name uniqueness, scope validity, expiry range, and the 50-preset cap. */
-    public GrantPreset create(CreateCommand command, OwnerIdentity actor) {
+    public GrantPreset create(@Nullable CreateCommand command, OwnerIdentity actor) {
         ValidatedInput input = validateInput(command == null ? null : command.name(),
                 command == null ? null : command.description(),
                 command == null ? null : command.scopes(),
@@ -96,7 +98,7 @@ public class GrantPresetService {
     }
 
     /** Updates a custom permission preset when {@code expectedVersion} matches the stored version. */
-    public GrantPreset update(UpdateCommand command, OwnerIdentity actor) {
+    public GrantPreset update(@Nullable UpdateCommand command, OwnerIdentity actor) {
         if (command == null || command.presetId() == null || command.presetId().isBlank()) {
             throw ValidationException.invalid("presetId", ValidationReason.REQUIRED);
         }
@@ -130,7 +132,7 @@ public class GrantPresetService {
     }
 
     /** Deletes a custom permission preset when {@code expectedVersion} matches; never modifies issued session grants. */
-    public void delete(DeleteCommand command, OwnerIdentity actor) {
+    public void delete(@Nullable DeleteCommand command, OwnerIdentity actor) {
         if (command == null || command.presetId() == null || command.presetId().isBlank()) {
             throw ValidationException.invalid("presetId", ValidationReason.REQUIRED);
         }
@@ -148,12 +150,12 @@ public class GrantPresetService {
         }, deleted -> "name=" + deleted.name() + " scopes=" + deleted.scopeCount());
     }
 
-    private record ValidatedInput(String name, String nameKey, String description, List<Scope> scopes,
-            Integer defaultExpiryDays) {
+    private record ValidatedInput(String name, String nameKey, @Nullable String description, List<Scope> scopes,
+            @Nullable Integer defaultExpiryDays) {
     }
 
-    private static ValidatedInput validateInput(String rawName, String rawDescription, List<String> rawScopes,
-            Integer defaultExpiryDays) {
+    private static ValidatedInput validateInput(@Nullable String rawName, @Nullable String rawDescription,
+            @Nullable List<String> rawScopes, @Nullable Integer defaultExpiryDays) {
         String name = VisibleText.text("name", rawName, false, true, GrantPreset.NAME_MAX);
         if (name == null) {
             throw ValidationException.invalid("name", ValidationReason.REQUIRED);
@@ -181,7 +183,7 @@ public class GrantPresetService {
         return new ValidatedInput(name, nameKey, description, List.copyOf(parsed), defaultExpiryDays);
     }
 
-    private static String auditDetail(String name, List<Scope> scopes, Integer defaultExpiryDays) {
+    private static String auditDetail(String name, List<Scope> scopes, @Nullable Integer defaultExpiryDays) {
         String joined = scopes.stream().map(Scope::token).collect(Collectors.joining(","));
         String expiry = defaultExpiryDays == null ? "none" : defaultExpiryDays + "d";
         return "name=" + name + " scopes=" + joined + " default_expiry=" + expiry;

@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -92,7 +93,8 @@ class FormsTest {
 
         browser.perform(browser.form("/projects", fields, browser.csrfOf("/projects"))).andExpect(status().is3xxRedirection());
 
-        assertThat(projects.findById(ProjectId.of("formsp1")).orElseThrow().createdBy().value()).isEqualTo("user:owner");
+        assertThat(Objects.requireNonNull(projects.findById(ProjectId.of("formsp1")).orElseThrow().createdBy(),
+                "createdBy").value()).isEqualTo("user:owner");
         assertThat(browser.perform(browser.get("/projects")).andReturn().getResponse().getContentAsString())
                 .contains("formsp1", "FORMSP1");
         post(browser, "/projects", "/projects", fields).andExpect(status().isConflict())

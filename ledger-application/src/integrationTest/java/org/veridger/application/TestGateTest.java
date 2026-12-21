@@ -11,6 +11,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.MilestoneService;
@@ -69,6 +70,7 @@ class TestGateTest {
 
     private static final String MILESTONE = "15.1.0";
     private static final String WAIVER = "The two cases need the hardware rig, which is offline this week.";
+    private static final String VERIFICATION_WAIVER = "no rig for the check";
 
     private static void enable(Scenario s) {
         attribute(s, "test_cases", "Y");
@@ -109,7 +111,8 @@ class TestGateTest {
                 s.projectId(), "task", task, "add", null, null, null, "PREFIX", prefix, null, Scenario.REASON)));
     }
 
-    private static TransitionResult complete(Scenario s, String task, String verificationWaiver, String testsWaiver) {
+    private static TransitionResult complete(Scenario s, String task, @Nullable String verificationWaiver,
+            @Nullable String testsWaiver) {
         return s.bean(TransitionService.class).transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "task",
                 task, s.task(task).version(), "COMPLETED", Scenario.REASON, Scenario.EVIDENCE, null, null,
                 s.archivedAttachment(Scenario.AUTHOR), verificationWaiver, testsWaiver));
@@ -181,13 +184,7 @@ class TestGateTest {
         String task = taskIn(s);
         scope(s, task, "a::");
         publish(s, "PASS", "a::one");
-        complete(s, task);
-
-        later(s);
-        String reviewer = s.actorWith("verify");
-        TransitionResult returned = s.bean(ReviewService.class).review(reviewer, s.withEvidence(reviewer,
-                s.move("task", task, s.task(task).version(), "ACTIVE", Scenario.EVIDENCE)));
-        assertThat(returned.reviewReturn()).isTrue();
+        completeAndReturn(s, task);
 
         LedgerException stale = Expect.failure(() -> complete(s, task), TransitionCode.TESTS_INCOMPLETE);
         assertThat(stale.details()).containsEntry("not_run", List.of("1"));
@@ -220,13 +217,7 @@ class TestGateTest {
                 s.projectId(), "task", task, "add", msId, null, "INCLUDE", "TAG", "ag-ret", null, Scenario.REASON)));
 
         publish(s, "PASS", "agret::one", "agret::two");
-        complete(s, task);
-
-        later(s);
-        String reviewer = s.actorWith("verify");
-        TransitionResult returned = s.bean(ReviewService.class).review(reviewer, s.withEvidence(reviewer,
-                s.move("task", task, s.task(task).version(), "ACTIVE", Scenario.EVIDENCE)));
-        assertThat(returned.reviewReturn()).isTrue();
+        completeAndReturn(s, task);
 
         later(s);
         // With test_gate=Y, pre-return PASS does not allow test_ref mutation or unlink
@@ -266,6 +257,15 @@ class TestGateTest {
         s.ctx().clock().set(s.ctx().clock().instant().plusSeconds(60));
     }
 
+    private static void completeAndReturn(Scenario s, String task) {
+        complete(s, task);
+        later(s);
+        String reviewer = s.actorWith("verify");
+        TransitionResult returned = s.bean(ReviewService.class).review(reviewer, s.withEvidence(reviewer,
+                s.move("task", task, s.task(task).version(), "ACTIVE", Scenario.EVIDENCE)));
+        assertThat(returned.reviewReturn()).isTrue();
+    }
+
     @Test
     @DisplayName("TCM-APP-11: the verification gate and the test gate are waived apart, on a transition, a deliverable marked done and a batch; the waiver of a batch refers to its history row")
     void bothGatesOnEveryPath(Scenario s) {
@@ -283,10 +283,10 @@ class TestGateTest {
         String delivered = taskIn(s);
         scope(s, delivered, "a::");
         Expect.fails(() -> s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                s.withEvidence(Scenario.AUTHOR, deliverable(delivered, "no rig for the check", null))),
+                s.withEvidence(Scenario.AUTHOR, deliverable(delivered, null))),
                 TransitionCode.TESTS_INCOMPLETE);
         RecordDeliverableResult recorded = s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                s.withEvidence(Scenario.AUTHOR, deliverable(delivered, "no rig for the check", WAIVER)));
+                s.withEvidence(Scenario.AUTHOR, deliverable(delivered, WAIVER)));
         assertThat(s.task(delivered).state().name()).isEqualTo("COMPLETED");
         assertThat(s.bean(TestCompletionWaiverRepository.class).ofTarget(DeliverableTarget.TASK, delivered))
                 .singleElement().extracting(TestCompletionWaiverRepository.Waiver::historyId)
@@ -302,13 +302,13 @@ class TestGateTest {
                 .isEqualTo(viaBatch.historyId());
     }
 
-    private static RecordDeliverableCommand deliverable(String task, String verificationWaiver, String testsWaiver) {
+    private static RecordDeliverableCommand deliverable(String task, @Nullable String testsWaiver) {
         return new RecordDeliverableCommand(Scenario.uuid(), "task", task, "code_change", Scenario.ref('g'),
-                Scenario.REASON, "repo/e2e", "Deliverable for " + task, null, null, null, true, null, verificationWaiver,
-                testsWaiver);
+                Scenario.REASON, "repo/e2e", "Deliverable for " + task, null, null, null, true, null,
+                VERIFICATION_WAIVER, testsWaiver);
     }
 
-    private static TransitionResult batchComplete(Scenario s, String task, String testsWaiver) {
+    private static TransitionResult batchComplete(Scenario s, String task, @Nullable String testsWaiver) {
         return (TransitionResult) s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
                 List.of(new BatchOpInput.Transition("task", task, s.task(task).version(), "COMPLETED", Scenario.REASON,
                         Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR), "no rig for the check",

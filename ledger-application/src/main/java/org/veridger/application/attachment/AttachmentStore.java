@@ -26,7 +26,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
-import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.veridger.attestation.Sha256Hex;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
@@ -90,7 +90,7 @@ public class AttachmentStore {
         }
 
         @Override
-        public @NonNull String toString() {
+        public String toString() {
             return "Page[data=" + data.length + " bytes, offset=" + offset + ", totalSize=" + totalSize + "]";
         }
     }
@@ -137,7 +137,7 @@ public class AttachmentStore {
     }
 
     /** Rows without a selected directory use the installation directory. */
-    public AttachmentStore at(String storageDirectory) {
+    public AttachmentStore at(@Nullable String storageDirectory) {
         return storageDirectory == null ? this
                 : new AttachmentStore(properties, files, keys, cipher, Path.of(storageDirectory), false, false);
     }
@@ -147,7 +147,7 @@ public class AttachmentStore {
      * that are no attachments, such as uploaded test results. Its files lie one folder below it, so the check of the attachment
      * folders, which lists the files of each folder of the attachment directory, never takes them for files without a row.
      */
-    public AttachmentStore folder(String name) {
+    public AttachmentStore folder(@Nullable String name) {
         if (name == null || !name.matches("[a-z][a-z-]{2,30}") || QUARANTINE.equals(name)) {
             throw new IllegalArgumentException("not a folder of the product: " + name);
         }
@@ -234,7 +234,8 @@ public class AttachmentStore {
      *         another chunk
      * @throws InfrastructureException ARTIFACT_CORRUPTED when the file is shorter than the database says
      */
-    public long append(StorageKey key, String keyId, long storedBytes, long sequence, byte[] plain, Sha256 chunkSha256) {
+    public long append(StorageKey key, String keyId, long storedBytes, long sequence, byte @Nullable [] plain,
+            Sha256 chunkSha256) {
         if (plain == null || plain.length < 1 || plain.length > AttachmentProperties.CHUNK_BYTES) {
             throw ValidationException.invalid("data", ValidationReason.OUT_OF_RANGE, "1",
                     Integer.toString(AttachmentProperties.CHUNK_BYTES));
@@ -727,8 +728,7 @@ public class AttachmentStore {
         if (pending()) {
             return found;
         }
-        Path root = directory;
-        try (Stream<Path> folders = Files.list(root)) {
+        try (Stream<Path> folders = Files.list(directory)) {
             for (Path folder : folders.filter(AttachmentStore::isOwnFolder).toList()) {
                 if (QUARANTINE.equals(folder.getFileName().toString())) {
                     continue;
@@ -930,7 +930,7 @@ public class AttachmentStore {
         }
     }
 
-    private static ConflictException busy(Throwable cause) {
+    private static ConflictException busy(@Nullable Throwable cause) {
         return new ConflictException(ConflictCode.ARTIFACT_BUSY, List.of(), cause);
     }
 

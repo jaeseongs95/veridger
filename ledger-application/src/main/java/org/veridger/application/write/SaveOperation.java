@@ -16,6 +16,7 @@ import java.util.OptionalLong;
 import java.util.Set;
 import java.util.function.LongFunction;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.MilestoneRefs;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.gate.Lookup;
@@ -183,9 +184,9 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
             throw ValidationException.invalid(MilestoneIds.FIELD, ValidationReason.MUST_MATCH,
                     String.valueOf(((CriterionFields) fields).milestoneId().orNull()));
         }
-        Map<String, String> mentioned = editors.mentioned(fields);
+        Map<String, @Nullable String> mentioned = editors.mentioned(fields);
         CanonicalPayload.Fields payloadFields = CanonicalPayload.Fields.empty();
-        for (Map.Entry<String, String> field : mentioned.entrySet()) {
+        for (Map.Entry<String, @Nullable String> field : mentioned.entrySet()) {
             String value = field.getValue() == null ? (create ? null : CLEARED) : field.getValue();
             payloadFields = payloadFields.text(field.getKey(), value);
         }
@@ -195,13 +196,13 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 .with("fields", payloadFields).text("milestone", milestone).text(MilestoneIds.FIELD, milestoneId);
         return new Prepared<>(payload, ctx -> create
                 ? create(ctx, entity, fields, c.id(), mentioned, milestone, milestoneId)
-                : edit(ctx, entity, fields, c.requireId(), c.expectedVersion(), mentioned));
+                : edit(ctx, entity, fields, c.requireId(), Objects.requireNonNull(c.expectedVersion()), mentioned));
     }
 
-    private SaveResult create(WriteContext ctx, HistoryEntity entity, EntityFields fields, String explicitId,
-            Map<String, String> mentioned, String milestone, String milestoneId) {
+    private SaveResult create(WriteContext ctx, HistoryEntity entity, EntityFields fields, @Nullable String explicitId,
+            Map<String, @Nullable String> mentioned, @Nullable String milestone, @Nullable String milestoneId) {
         Instant now = clock.instant();
-        Project project = rows.project(fields.projectId().orNull());
+        Project project = rows.project(Objects.requireNonNull(fields.projectId().orNull()));
         boolean milestoneNamed = milestone != null || milestoneId != null;
         if (ctx.isBatched() || milestoneNamed || fields instanceof CriterionFields) {
             ctx.pinProject(rows, project.id());
@@ -258,7 +259,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                         f.milestoneId().orNull(), f.milestone().orNull());
                 requireAcceptsWork(target.name(), target.status());
                 if (criteria.findByProjectIdAndMilestoneIdAndCode(project.id(), target.id(),
-                        f.code().orNull()).isPresent()) {
+                        Objects.requireNonNull(f.code().orNull())).isPresent()) {
                     throw duplicate(HistoryEntity.CRITERION, criterionId.value());
                 }
                 criterionMs = target;
@@ -273,7 +274,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
             ctx.authorize(gate, List.of(new Target(project.id(), entity.createScope())));
         }
         ChangeSet changes = ChangeSet.empty();
-        for (Map.Entry<String, String> field : mentioned.entrySet()) {
+        for (Map.Entry<String, @Nullable String> field : mentioned.entrySet()) {
             if (criterionMs != null && MILESTONE_KEYS.contains(field.getKey())) {
                 // the criterion names its milestone by name, by id or both: its history shows both, as they are now
                 if (!changes.entries().containsKey("milestone")) {
@@ -294,7 +295,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 ctx.login());
     }
 
-    private IssueId issueId(Project project, String explicit) {
+    private IssueId issueId(Project project, @Nullable String explicit) {
         if (explicit == null || explicit.isBlank()) {
             return IssueId.of(project.code(), ids.nextIssueNo(project.code()));
         }
@@ -314,7 +315,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         return candidate;
     }
 
-    private SpecId specId(Project project, String explicit) {
+    private SpecId specId(Project project, @Nullable String explicit) {
         if (explicit == null || explicit.isBlank()) {
             return SpecId.issue(project.code(), ids.nextSpecNo(project.code()));
         }
@@ -338,7 +339,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         return candidate;
     }
 
-    private TaskId taskId(Project project, String explicit) {
+    private TaskId taskId(Project project, @Nullable String explicit) {
         if (explicit == null || explicit.isBlank()) {
             return TaskId.issue(project.code(), ids.nextTaskNo(project.code()));
         }
@@ -362,7 +363,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         return candidate;
     }
 
-    private void validateSpecParent(SpecId selfId, ProjectId projectId, SpecId parentId) {
+    private void validateSpecParent(SpecId selfId, ProjectId projectId, @Nullable SpecId parentId) {
         if (parentId == null) {
             return;
         }
@@ -395,7 +396,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
     }
 
     // ceiling: project-level ANSI row lock serializes spec parent/move mutations (lock order: project asc -> spec -> session_grant).
-    private SpecPinResult pinSpecHierarchy(SpecId spec, ProjectId targetProject) {
+    private SpecPinResult pinSpecHierarchy(SpecId spec, @Nullable ProjectId targetProject) {
         ProjectId current = rows.spec(spec).projectId();
         ProjectId maxPinned;
         if (targetProject != null && !Objects.equals(targetProject, current)) {
@@ -430,7 +431,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         return new SpecPinResult(movedProject, false);
     }
 
-    private void pinProjectsInOrder(WriteContext ctx, ProjectId first, ProjectId second) {
+    private void pinProjectsInOrder(WriteContext ctx, ProjectId first, @Nullable ProjectId second) {
         if (second == null || Objects.equals(first, second)) {
             ctx.pinProject(rows, first);
             return;
@@ -452,7 +453,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
      *
      * @throws ConflictException CONCURRENT_MODIFICATION when the task moved to another project before its pin
      */
-    private ProjectId pinTaskForEdit(WriteContext ctx, TaskId id, ProjectId targetProject) {
+    private ProjectId pinTaskForEdit(WriteContext ctx, TaskId id, @Nullable ProjectId targetProject) {
         if (targetProject == null) {
             return ctx.pinTask(rows, id);
         }
@@ -472,7 +473,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         return currentProject;
     }
 
-    private static List<Target> moveTargets(ProjectId current, ProjectId target, Scope scope) {
+    private static List<Target> moveTargets(ProjectId current, @Nullable ProjectId target, Scope scope) {
         List<Target> targets = new ArrayList<>(2);
         targets.add(new Target(current, scope));
         if (target != null && !Objects.equals(target, current)) {
@@ -497,11 +498,11 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
     }
 
     private SaveResult edit(WriteContext ctx, HistoryEntity entity, EntityFields fields, String id,
-            Long expectedVersion, Map<String, String> mentioned) {
+            Long expectedVersion, Map<String, @Nullable String> mentioned) {
         Instant now = clock.instant();
         Set<String> diffKeys = new LinkedHashSet<>(mentioned.keySet());
-        Map<String, String> beforeColumns;
-        Map<String, String> afterColumns;
+        Map<String, @Nullable String> beforeColumns;
+        Map<String, @Nullable String> afterColumns;
         Snapshot before;
         long version;
         ProjectId savedProject;
@@ -598,8 +599,9 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                 ProjectId currentProject = ctx.pinCriterion(rows, criterionId);
                 if (ctx.isBatched()) {
                     ctx.pinProject(rows, currentProject);
-                    if (f.projectId().orNull() != null) {
-                        ctx.pinProject(rows, f.projectId().orNull());
+                    ProjectId targetProject = f.projectId().orNull();
+                    if (targetProject != null) {
+                        ctx.pinProject(rows, targetProject);
                     }
                 }
                 ctx.authorize(gate,
@@ -636,7 +638,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                         || !Objects.equals(row.code(), after.code())) {
                     criteria.findByProjectIdAndMilestoneIdAndCode(after.projectId(), after.milestoneId(), after.code())
                             .filter(existing -> !Objects.equals(existing.id(), row.id()))
-                            .ifPresent(existing -> {
+                            .ifPresent(_ -> {
                                 throw duplicate(HistoryEntity.CRITERION, after.id().value());
                             });
                 }
@@ -654,14 +656,15 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
                         .withProject(savedProject.value()));
         for (String milestone : movedOut.milestones()) {
             ctx.appendHistory(history, HistoryWriter.Entry.of(entity, id, HistoryOp.UNLINK,
-                    ChangeSet.empty().with("milestone", milestone, null)).withProject(movedOut.project().value()));
+                    ChangeSet.empty().with("milestone", milestone, null))
+                    .withProject(Objects.requireNonNull(movedOut.project()).value()));
         }
         return new SaveResult(WriteStatus.COMMITTED, entity.token(), id, version, historyId, ctx.author().value(),
                 ctx.login());
     }
 
     /** The milestones of the project that a moved spec or task left, whose links the move removed. */
-    private record MovedOut(ProjectId project, List<String> milestones) {
+    private record MovedOut(@Nullable ProjectId project, List<String> milestones) {
         static final MovedOut NONE = new MovedOut(null, List.of());
     }
 
@@ -688,8 +691,8 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         }
     }
 
-    private static void requireChange(Map<String, String> mentioned, Map<String, String> before,
-            Map<String, String> after) {
+    private static void requireChange(Map<String, @Nullable String> mentioned, Map<String, @Nullable String> before,
+            Map<String, @Nullable String> after) {
         boolean changed = mentioned.keySet().stream()
                 .anyMatch(k -> !Objects.equals(before.get(k), after.get(k)));
         if (!changed) {

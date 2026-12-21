@@ -9,6 +9,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.Sha256;
 
 /**
@@ -40,8 +41,8 @@ public final class WorkRuleCanonical {
 
     /** One immutable published rule version participating in a set revision. */
     public record RuleEntry(String ruleId, long verNo, WorkRuleLevel level, WorkRuleRole role, String kindCode,
-            String adrRef, String sourceQuote, String overridesRuleId, int sortOrder, List<WorkRulePhase> phases,
-            String title, String body) {
+            @Nullable String adrRef, @Nullable String sourceQuote, @Nullable String overridesRuleId, int sortOrder,
+            List<WorkRulePhase> phases, String title, String body) {
 
         public RuleEntry {
             Objects.requireNonNull(ruleId, "ruleId");
@@ -140,7 +141,7 @@ public final class WorkRuleCanonical {
         return total > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) total;
     }
 
-    private static void writeField(ByteArrayOutputStream out, String value) {
+    private static void writeField(ByteArrayOutputStream out, @Nullable String value) {
         if (value == null) {
             out.write(NULL_MARKER);
             return;

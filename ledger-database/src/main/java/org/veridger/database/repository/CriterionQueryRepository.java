@@ -12,7 +12,9 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.database.time.UtcTime;
@@ -28,12 +30,12 @@ import org.veridger.domain.value.ProjectId;
 public class CriterionQueryRepository {
 
     /** Optional filters. {@code archived == null} includes criteria from archived and non-archived milestones. */
-    public record Filter(CriterionState state, String milestoneId, Boolean archived) {
-        public Filter(CriterionState state, String milestoneId, boolean archived) {
+    public record Filter(@Nullable CriterionState state, @Nullable String milestoneId, @Nullable Boolean archived) {
+        public Filter(@Nullable CriterionState state, @Nullable String milestoneId, boolean archived) {
             this(state, milestoneId, Boolean.valueOf(archived));
         }
 
-        public Filter(CriterionState state, String milestoneId) {
+        public Filter(@Nullable CriterionState state, @Nullable String milestoneId) {
             this(state, milestoneId, Boolean.FALSE);
         }
 
@@ -41,12 +43,13 @@ public class CriterionQueryRepository {
     }
 
     /** Columns shown in a milestone criterion list; the milestone by its current name and its id. */
-    public record CriterionSummary(CriterionId id, String milestone, String milestoneId, String goalLabel, String code,
-            String criterionText, CriterionState state, long version, Instant createdAt, Instant updatedAt) {
+    public record CriterionSummary(CriterionId id, @Nullable String milestone, String milestoneId,
+            @Nullable String goalLabel, @Nullable String code, String criterionText, CriterionState state,
+            long version, @Nullable Instant createdAt, @Nullable Instant updatedAt) {
     }
 
     /** The date may be absent for criteria without a history row. */
-    public record Position(Instant at, CriterionId id) {
+    public record Position(@Nullable Instant at, CriterionId id) {
     }
 
     /** Per-milestone criterion counts grouped by state; the milestone by its current name and its id. */
@@ -186,24 +189,26 @@ public class CriterionQueryRepository {
         this.sqlBuilder = sqlBuilder;
     }
 
-    public KeysetPage<CriterionSummary> page(ProjectId project, Filter filter, MaxRows maxRows, CriterionId after) {
+    public KeysetPage<CriterionSummary> page(ProjectId project, Filter filter, MaxRows maxRows,
+            @Nullable CriterionId after) {
         return page(project, filter, maxRows, DateQuery.NONE, after == null ? null : new Position(null, after));
     }
 
     public KeysetPage<CriterionSummary> page(ProjectId project, Filter filter, MaxRows maxRows, DateQuery dates,
-            Position after) {
+            @Nullable Position after) {
         boolean dated = isDated(dates);
         FilterShape shape = FilterShape.of(filter);
+        DateQuery.Column sort = dates.sort();
         String sql;
         if (!dated) {
             sql = after == null ? shape.pageUndatedFirst : shape.pageUndatedAfter;
-        } else if (dates.sort() == null) {
+        } else if (sort == null) {
             sql = after == null ? shape.pageDatedDefaultFirst : shape.pageDatedDefaultAfter;
         } else {
-            boolean updated = switch (dates.sort()) {
+            boolean updated = switch (sort) {
                 case CREATED -> false;
                 case UPDATED -> true;
-                case OCCURRED -> throw new IllegalArgumentException("unsupported criterion sort column: " + dates.sort());
+                case OCCURRED -> throw new IllegalArgumentException("unsupported criterion sort column: " + sort);
             };
             int seek = after == null ? 0 : after.at() == null ? 1 : 2;
             sql = switch ((updated ? 6 : 0) + (dates.ascending() ? 3 : 0) + seek) {
@@ -228,7 +233,7 @@ public class CriterionQueryRepository {
             spec = dates.sort() == null ? spec.param("after", after.id().value())
                     : dates.bindSeek(spec, after.at(), after.id().value());
         }
-        List<CriterionSummary> fetched = spec.query((rs, n) -> new CriterionSummary(
+        List<CriterionSummary> fetched = spec.query((rs, _) -> new CriterionSummary(
                 CriterionId.of(rs.getString("id")), rs.getString("milestone_name"), rs.getString("milestone_id"),
                 rs.getString("goal_label"),
                 rs.getString("code"), rs.getString("criterion_text"), CriterionState.valueOf(rs.getString("state")),
@@ -286,7 +291,8 @@ public class CriterionQueryRepository {
      * Per-milestone readiness rollups of one side of the archive, or of both when {@code archived} is null (as the
      * {@link Filter} of the criteria list: a milestone named explicitly is rolled up whatever its lifecycle).
      */
-    public List<MilestoneRollup> milestoneRollups(ProjectId project, Boolean archived, String milestoneId) {
+    public List<MilestoneRollup> milestoneRollups(ProjectId project, @Nullable Boolean archived,
+            @Nullable String milestoneId) {
         Map<String, long[]> buckets = new LinkedHashMap<>();
         Map<String, String> names = new HashMap<>();
         StringBuilder sql = new StringBuilder("SELECT c.milestone_id, ms.name, ms.sort_order, c.state, COUNT(*) AS cnt "
@@ -309,7 +315,7 @@ public class CriterionQueryRepository {
             names.put(milestone, rs.getString("name"));
             CriterionState state = CriterionState.valueOf(rs.getString("state"));
             long count = rs.getLong("cnt");
-            long[] counts = buckets.computeIfAbsent(milestone, k -> new long[6]);
+            long[] counts = buckets.computeIfAbsent(milestone, _ -> new long[6]);
             int idx = switch (state) {
                 case MET -> 0;
                 case COMPLETED -> 1;
@@ -324,7 +330,8 @@ public class CriterionQueryRepository {
         for (Map.Entry<String, long[]> entry : buckets.entrySet()) {
             long[] c = entry.getValue();
             long total = c[0] + c[1] + c[2] + c[3] + c[4] + c[5];
-            out.add(new MilestoneRollup(entry.getKey(), names.get(entry.getKey()), total, c[0], c[1], c[2], c[3], c[4], c[5]));
+            out.add(new MilestoneRollup(entry.getKey(), Objects.requireNonNull(names.get(entry.getKey())), total,
+                    c[0], c[1], c[2], c[3], c[4], c[5]));
         }
         return out;
     }
@@ -332,7 +339,7 @@ public class CriterionQueryRepository {
     /**
      * Batched counts of linked issues, specifications, and tasks for a page of criterion ids.
      */
-    public Map<String, LinkCounts> linkCounts(Collection<String> criterionIds) {
+    public Map<String, LinkCounts> linkCounts(@Nullable Collection<String> criterionIds) {
         if (criterionIds == null || criterionIds.isEmpty()) {
             return Map.of();
         }

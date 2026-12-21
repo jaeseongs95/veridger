@@ -50,14 +50,17 @@ class VisibleTextTest {
     @Test
     @DisplayName("white space, Hangul fillers, braille blanks, combining marks and variation selectors alone are blank; NFC and the length in code points apply")
     void blankNfcAndLength() {
-        for (String raw : List.of("", " ", "\u00A0\u202F", "\u3000", "\u3164\u115F\u1160\uFFA0", "\u2800", "\u034F", "\u0301",
-                "\uFE0F")) {
+        String hangulFiller = Character.toString(0x3164);
+        String fillers = hangulFiller + Character.toString(0x115F) + Character.toString(0x1160)
+                + Character.toString(0xFFA0);
+        for (String raw : List.of("", " ", "\u00A0\u202F", "\u3000", fillers, Character.toString(0x2800), "\u034F",
+                "\u0301", Character.toString(0xFE0F))) {
             assertThat(VisibleText.text("f", raw, false, true)).as(raw).isNull();
         }
         assertThat(VisibleText.text("f", null, false, true)).isNull();
-        assertThat(VisibleText.text("f", "\u00A0\u3000Alpha\u3164", false, true)).isEqualTo("Alpha");
+        assertThat(VisibleText.text("f", "\u00A0\u3000Alpha" + hangulFiller, false, true)).isEqualTo("Alpha");
         assertThat(VisibleText.text("f", " Alpha ", false, false)).isEqualTo(" Alpha ");
-        assertThat(VisibleText.text("f", "E\u0301", false, true)).isEqualTo("\u00C9");
+        assertThat(VisibleText.text("f", "E\u0301", false, true)).isEqualTo("É");
         String astral = "\uD83D\uDE80";
         assertThat(VisibleText.text("f", astral.repeat(10), false, true, 10)).isEqualTo(astral.repeat(10));
         ValidationIssue tooLong = refusal("x".repeat(11), false);

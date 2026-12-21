@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -81,12 +82,11 @@ class HistoryProjectQueryJdbcTest {
         seed = new Seed(context);
     }
 
-    private HistoryEntry insertHistory(HistoryEntity entity, String entityId, String ownerKey, String projectId,
-            Instant at) {
+    private HistoryEntry insertHistory(HistoryEntity entity, String entityId, @Nullable String projectId, Instant at) {
         return historyRepo.insert(new HistoryEntry(ids.next(Counter.HISTORY), at, Seed.ALICE,
                 Channel.AUTHOR.login(), ActorAssurance.DECLARED, entity, entityId, HistoryOp.CREATE, null, null,
                 JsonDocument.EMPTY_OBJECT, null, "query shape test reason", null, null, null,
-                new OperationKey(UUID.randomUUID().toString()), null, null, ownerKey, projectId));
+                new OperationKey(UUID.randomUUID().toString()), null, null, null, projectId));
     }
 
     @Test
@@ -97,8 +97,8 @@ class HistoryProjectQueryJdbcTest {
         Issue i1 = seed.issue(p1, 1, "h1", T0);
         Issue i2 = seed.issue(p2, 1, "h2", T0.plusSeconds(1));
 
-        HistoryEntry e1 = insertHistory(HistoryEntity.ISSUE, i1.id().value(), null, p1.id().value(), T0);
-        insertHistory(HistoryEntity.ISSUE, i2.id().value(), null, p2.id().value(), T0.plusSeconds(1));
+        HistoryEntry e1 = insertHistory(HistoryEntity.ISSUE, i1.id().value(), p1.id().value(), T0);
+        insertHistory(HistoryEntity.ISSUE, i2.id().value(), p2.id().value(), T0.plusSeconds(1));
 
         assertThat(historyQueries.hasUnkeyedProjectRows()).isFalse();
 
@@ -116,8 +116,7 @@ class HistoryProjectQueryJdbcTest {
                         .doesNotContain("SUBSTRING"));
 
         // Inserting a legacy/unkeyed row activates the fallback without breaking keyed rows
-        HistoryEntry unkeyed = insertHistory(HistoryEntity.ISSUE_CASE, i1.id().value() + "|1", null, null,
-                T0.plusSeconds(2));
+        HistoryEntry unkeyed = insertHistory(HistoryEntity.ISSUE_CASE, i1.id().value() + "|1", null, T0.plusSeconds(2));
         assertThat(historyQueries.hasUnkeyedProjectRows()).isTrue();
 
         spy.clear();

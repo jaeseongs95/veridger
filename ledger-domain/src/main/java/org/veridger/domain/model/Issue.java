@@ -5,6 +5,7 @@ package org.veridger.domain.model;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
 import org.veridger.domain.error.ValidationException;
@@ -26,10 +27,11 @@ import org.springframework.data.relational.core.mapping.Table;
  * An issue or defect tracked in any domain. {@code caseSeq} increments atomically without bumping {@code version}.
  */
 @Table("issue")
-public record Issue(@Id IssueId id, ProjectId projectId, String title, CodeValue category, CodeValue severity,
-        IssueStatus status, IssueId mergedInto, String symptom, String rootCause, ActorId ownerActorId,
-        @ReadOnlyProperty long caseSeq, @Version long version, Instant createdAt, Instant updatedAt,
-        @CreatedBy @InsertOnlyProperty ActorId createdBy) {
+public record Issue(@Id IssueId id, ProjectId projectId, String title, @Nullable CodeValue category,
+        @Nullable CodeValue severity, IssueStatus status, @Nullable IssueId mergedInto, @Nullable String symptom,
+        @Nullable String rootCause, @Nullable ActorId ownerActorId, @ReadOnlyProperty long caseSeq,
+        @Version long version, Instant createdAt, Instant updatedAt,
+        @CreatedBy @InsertOnlyProperty @Nullable ActorId createdBy) {
 
     public Issue {
         symptom = TextRule.emptyToNull(symptom);
@@ -52,25 +54,27 @@ public record Issue(@Id IssueId id, ProjectId projectId, String title, CodeValue
     /** A new OPEN issue from complete fields. */
     public static Issue open(IssueId id, IssueFields fields, Instant now) {
         IssueFields f = fields.requireCreatable();
-        return new Issue(id, f.projectId().orNull(), f.title().orNull(), f.category().orNull(),
-                f.severity().orNull(), IssueStatus.OPEN, null, f.symptom().orNull(),
-                f.rootCause().orNull(), f.ownerActorId().orNull(), 0, 0, now, now, null);
+        return new Issue(id, Objects.requireNonNull(f.projectId().orNull()),
+                Objects.requireNonNull(f.title().orNull()), f.category().orNull(), f.severity().orNull(),
+                IssueStatus.OPEN, null, f.symptom().orNull(), f.rootCause().orNull(), f.ownerActorId().orNull(), 0, 0,
+                now, now, null);
     }
 
     public Issue edited(IssueFields f, Instant now) {
-        return new Issue(id, projectId, f.title().orElse(title), f.category().orElse(category),
-                f.severity().orElse(severity), status, mergedInto, f.symptom().orElse(symptom),
-                f.rootCause().orElse(rootCause), f.ownerActorId().<ActorId>map(a -> a).orElse(ownerActorId),
-                caseSeq, version, createdAt, now, createdBy);
+        return new Issue(id, projectId, Objects.requireNonNull(f.title().orElse(title)),
+                f.category().orElse(category), f.severity().orElse(severity), status, mergedInto,
+                f.symptom().orElse(symptom), f.rootCause().orElse(rootCause),
+                f.ownerActorId().<ActorId>map(a -> a).orElse(ownerActorId), caseSeq, version, createdAt, now,
+                createdBy);
     }
 
     /** The issue after a state change; {@code mergedInto} must be set exactly for MERGED. */
-    public Issue transitioned(IssueStatus to, IssueId newMergedInto, Instant now) {
+    public Issue transitioned(IssueStatus to, @Nullable IssueId newMergedInto, Instant now) {
         return new Issue(id, projectId, title, category, severity, to, newMergedInto, symptom, rootCause,
                 ownerActorId, caseSeq, version, createdAt, now, createdBy);
     }
 
-    public Issue ownedBy(ActorId owner, Instant now) {
+    public Issue ownedBy(@Nullable ActorId owner, Instant now) {
         return new Issue(id, projectId, title, category, severity, status, mergedInto, symptom, rootCause, owner,
                 caseSeq, version, createdAt, now, createdBy);
     }

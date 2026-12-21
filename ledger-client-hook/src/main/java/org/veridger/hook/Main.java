@@ -76,16 +76,7 @@ public final class Main {
             }
         }
         HookInstallOutput output = HookInstallOutput.of(System.out::println, System.err::println);
-        SpringApplication application = new SpringApplication(InstallJsonConfiguration.class);
-        application.setEnvironment(environment);
-        application.setWebApplicationType(WebApplicationType.NONE);
-        application.setBannerMode(Banner.Mode.OFF);
-        application.setLogStartupInfo(false);
-        application.setAddCommandLineProperties(false);
-        application.setAddConversionService(false);
-        application.setRegisterShutdownHook(false);
-        application.setInitializers(List.of());
-        application.setListeners(List.of());
+        SpringApplication application = newApplication(InstallJsonConfiguration.class, environment);
         try (ConfigurableApplicationContext context = application.run()) {
             return HookInstallBootstrap.runFromHost(args, hostValues, context.getBean(JsonMapper.class), output);
         }
@@ -117,7 +108,13 @@ public final class Main {
     }
 
     private static int runDynamic(StandardEnvironment environment, String[] args) {
-        SpringApplication application = new SpringApplication(HookApplication.class);
+        SpringApplication application = newApplication(HookApplication.class, environment);
+        ConfigurableApplicationContext context = application.run(args);
+        return SpringApplication.exit(context);
+    }
+
+    private static SpringApplication newApplication(Class<?> source, StandardEnvironment environment) {
+        SpringApplication application = new SpringApplication(source);
         application.setEnvironment(environment);
         application.setWebApplicationType(WebApplicationType.NONE);
         application.setBannerMode(Banner.Mode.OFF);
@@ -127,8 +124,7 @@ public final class Main {
         application.setRegisterShutdownHook(false);
         application.setInitializers(List.of());
         application.setListeners(List.of());
-        ConfigurableApplicationContext context = application.run(args);
-        return SpringApplication.exit(context);
+        return application;
     }
 
     static StandardEnvironment jarOnlyEnvironment() {

@@ -36,9 +36,9 @@ class BatchRollbackTest {
         LedgerException e = Expect.failure(() -> s.bean(BatchService.class).batch(actor, operationKey, ops),
                 ConflictCode.VERSION_CONFLICT);
         assertThat(e.details()).containsAllEntriesOf(Map.of("op_index", List.of("2"), "op", List.of("transition")));
-        assertThat(s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId())).isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM history WHERE author_id = ?", actor)).isZero();
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt WHERE author_id = ?", actor)).isZero();
+        assertThat(s.issueCountInProject()).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE author_id = ?").param(actor).query(Long.class).single()).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE author_id = ?").param(actor).query(Long.class).single()).isZero();
         assertThat(s.newIssue("next").id()).isEqualTo(s.issueId(2));
     }
 }

@@ -18,6 +18,7 @@ import java.time.Clock;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.zip.ZipEntry;
@@ -110,7 +111,7 @@ class DriverRegistrationRestartTest {
         Driver driver = ((SimpleDriverDataSource) ((HikariDataSource) pool).getDataSource()).getDriver();
         assertThat(driver).as("the pool runs on the driver that the context loaded")
                 .isSameAs(context.getBean(RegisteredDriver.class).driver());
-        return driver;
+        return Objects.requireNonNull(driver, "driver");
     }
 
     /** The build mark that the class loader of the driver reads from its jar. */

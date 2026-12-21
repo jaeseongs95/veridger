@@ -3,14 +3,15 @@
 package org.veridger.application.read;
 
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 /**
  * One page of a list: the items, whether more follow ({@code truncated}) and, when they do, the cursor of the next
  * page. The cursor is opaque, belongs to one list and the filters it was made with, and holds only a position.
  */
-public record Page<T>(List<T> items, boolean truncated, String nextCursor, Long matchingCount) {
+public record Page<T>(List<T> items, boolean truncated, @Nullable String nextCursor, @Nullable Long matchingCount) {
 
-    public Page(List<T> items, boolean truncated, String nextCursor) {
+    public Page(List<T> items, boolean truncated, @Nullable String nextCursor) {
         this(items, truncated, nextCursor, null);
     }
 

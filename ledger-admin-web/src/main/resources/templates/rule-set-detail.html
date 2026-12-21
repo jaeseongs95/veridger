@@ -43,7 +43,7 @@
       <div class="form-actions">
         <code th:text="${ruleSet.setCode()}">COMMON</code>
         <span th:class="${ruleSet.state().name() == 'ACTIVE'} ? 'badge badge-ACTIVE' : 'badge badge-INACTIVE'"
-              th:text="#{${'rules.setState.' + ruleSet.state().name()}}">Active</span>
+              th:text="${@labels.ruleSetState(ruleSet.state().name())}">Active</span>
         <span th:if="${ruleSet.allProjects()}" class="badge badge-PASS" th:text="#{rules.set.allProjects}">All projects</span>
         <span class="badge" th:text="#{rules.summary.rev(${ruleSet.latestRevNo() != null ? ruleSet.latestRevNo() : 0})}">Rev 0</span>
       </div>
@@ -132,12 +132,12 @@
             <div class="deliverable-card-badges">
               <code th:text="${r.ruleId()}">R-1</code>
               <span class="badge" th:text="|v${r.verNo()}|">v1</span>
-              <span class="badge" th:text="#{${'rules.level.' + r.level().name()}}">MUST</span>
-              <span class="badge" th:text="#{${'rules.role.' + r.role().name()}}">ALL</span>
+              <span class="badge" th:text="${@labels.ruleLevel(r.level().name())}">MUST</span>
+              <span class="badge" th:text="${@labels.ruleRole(r.role().name())}">ALL</span>
               <span class="badge" th:text="${@labels.codeName('WORK_RULE_KIND', r.kindCode())}">PROCESS</span>
             </div>
             <div class="deliverable-card-meta">
-              <span th:each="ph : ${r.phases()}" class="badge" th:text="#{${'rules.phase.' + ph.name()}}">GENERAL</span>
+              <span th:each="ph : ${r.phases()}" class="badge" th:text="${@labels.rulePhase(ph.name())}">GENERAL</span>
             </div>
           </div>
           <h3 th:text="${r.title()}">Rule title</h3>

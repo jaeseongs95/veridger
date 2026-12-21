@@ -7,12 +7,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -91,7 +93,7 @@ class ReceiptAndJsonTest {
             return null;
         }));
         assertThat(inserted.await(10, TimeUnit.SECONDS)).isTrue();
-        Future<Receipt> second = Parallel.start(() -> tx.execute(status -> receipts.insert(reserve(id))));
+        Future<Receipt> second = Parallel.start(() -> tx.execute(_ -> receipts.insert(reserve(id))));
         LockWaits.awaitWaitingFor(jdbc, holderPid.get());
         release.countDown();
         first.get(10, TimeUnit.SECONDS);
@@ -108,7 +110,7 @@ class ReceiptAndJsonTest {
         CountDownLatch inserted = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         AtomicInteger holderPid = new AtomicInteger();
-        Future<Receipt> first = Parallel.start(() -> tx.execute(status -> {
+        Future<Receipt> first = Parallel.start(() -> tx.execute(_ -> {
             Receipt stored = receipts.insert(reserve(id));
             holderPid.set(LockWaits.backendPid(jdbc));
             inserted.countDown();
@@ -116,7 +118,7 @@ class ReceiptAndJsonTest {
             return stored;
         }));
         assertThat(inserted.await(10, TimeUnit.SECONDS)).isTrue();
-        Future<Receipt> second = Parallel.start(() -> tx.execute(status -> receipts.insert(reserve(id))));
+        Future<Receipt> second = Parallel.start(() -> tx.execute(_ -> receipts.insert(reserve(id))));
         LockWaits.awaitWaitingFor(jdbc, holderPid.get());
         release.countDown();
         assertThat(first.get(10, TimeUnit.SECONDS).operationKey()).isEqualTo(id);
@@ -232,7 +234,7 @@ class ReceiptAndJsonTest {
     }
 
     /** A document body: text that is hard on the storage layer. */
-    private record Body(String name, String text, List<String> pair) {
+    private record Body(String name, String text, List<@Nullable String> pair) {
         @Override
         public String toString() {
             return name;
@@ -248,7 +250,7 @@ class ReceiptAndJsonTest {
                 new Body("200 KB", "x".repeat(200_000), List.of("big")));
     }
 
-    private HistoryEntry entry(long id, Issue issue, JsonDocument changes, JsonDocument before) {
+    private HistoryEntry entry(long id, Issue issue, JsonDocument changes, @Nullable JsonDocument before) {
         return new HistoryEntry(id, LedgerTestContext.START, Seed.ALICE, Channel.AUTHOR.login(),
                 ActorAssurance.DECLARED, HistoryEntity.ISSUE, issue.id().value(), HistoryOp.EDIT, null, null,
                 changes, before, "a reason of enough length", null, null, null,
@@ -267,7 +269,8 @@ class ReceiptAndJsonTest {
         HistoryEntry read = ctx.bean(HistoryRepository.class).findById(id).orElseThrow();
         assertThat(read.changes()).isEqualTo(document);
         assertThat(read.beforeData()).isEqualTo(document);
-        assertThat(JSON.readValue(read.beforeData().text(), Body.class)).isEqualTo(body);
+        assertThat(JSON.readValue(Objects.requireNonNull(read.beforeData(), "read.beforeData").text(), Body.class))
+                .isEqualTo(body);
     }
 
     @DisplayName("REPO-019: a missing before data stays sql null")

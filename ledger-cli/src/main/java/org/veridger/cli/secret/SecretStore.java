@@ -18,6 +18,7 @@ import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Arrays;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
@@ -44,7 +45,7 @@ public class SecretStore {
     static final String TEMPORARY_SUFFIX = ".tmp";
 
     private final Path directory;
-    private final Path floor;
+    private final @Nullable Path floor;
     private final ProcessUser processUser;
 
     /**
@@ -53,7 +54,7 @@ public class SecretStore {
      * (the folder of a use, {@link SecretVault}, below the secret directory). {@code floor} is the parent of {@code directory}
      * for a store of one directory only.
      */
-    SecretStore(Path directory, Path floor, ProcessUser processUser) {
+    SecretStore(Path directory, @Nullable Path floor, ProcessUser processUser) {
         this.processUser = processUser;
         this.directory = directory;
         this.floor = floor;

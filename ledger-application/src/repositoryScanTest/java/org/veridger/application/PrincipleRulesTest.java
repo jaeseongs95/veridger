@@ -106,8 +106,8 @@ class PrincipleRulesTest {
                 "PlantedList.java", "PlantedParam.java");
     }
 
-    private Path source(String name, String text) throws IOException {
-        return Files.writeString(sources.resolve(name), text);
+    private void source(String name, String text) throws IOException {
+        Files.writeString(sources.resolve(name), text);
     }
 
     @Test

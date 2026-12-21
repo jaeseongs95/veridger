@@ -6,7 +6,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
 import java.time.Instant;
+import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.CheckResult;
 import org.veridger.domain.rule.DeliverableTarget;
@@ -36,16 +38,18 @@ public class DeliverableQueryRepository {
      * Optional filters, combined with AND; a null is a filter that is not given. {@code milestoneId} is used only with
      * {@code project} (a milestone belongs to one project). {@code from} is inclusive, {@code until} exclusive.
      */
-    public record Filter(ProjectId project, String milestoneId, DeliverableTarget target, CodeValue kind,
-            CheckFilter check, Boolean attached, String targetId, Instant from, Instant until) {
+    public record Filter(@Nullable ProjectId project, @Nullable String milestoneId, @Nullable DeliverableTarget target,
+            @Nullable CodeValue kind, @Nullable CheckFilter check, @Nullable Boolean attached,
+            @Nullable String targetId, @Nullable Instant from, @Nullable Instant until) {
 
         public static final Filter NONE = new Filter(null, null, null, null, null, null, null, null, null);
     }
 
     /** One deliverable with the project and the title of its target (both absent when the target row does not exist). */
-    public record Row(long id, DeliverableTarget target, String targetId, String projectId, String targetTitle,
-            CodeValue kind, String deliverableRef, String location, String summary, String checkRef, CheckResult checkResult,
-            Instant checkedAt, String attachmentId, String recordedBy, Instant recordedAt) {
+    public record Row(long id, DeliverableTarget target, String targetId, @Nullable String projectId,
+            @Nullable String targetTitle, CodeValue kind, String deliverableRef, @Nullable String location,
+            @Nullable String summary, @Nullable String checkRef, @Nullable CheckResult checkResult,
+            @Nullable Instant checkedAt, @Nullable String attachmentId, String recordedBy, Instant recordedAt) {
     }
 
     private static final String COLUMNS = "SELECT d.id, d.target_entity, d.target_id, d.kind, d.deliverable_ref, d.location, "
@@ -90,14 +94,14 @@ public class DeliverableQueryRepository {
     }
 
     /** A page of the deliverables that match, newest first, after the deliverable {@code afterId} (none: the first page). */
-    public KeysetPage<Row> page(Filter filter, MaxRows maxRows, Long afterId) {
+    public KeysetPage<Row> page(Filter filter, MaxRows maxRows, @Nullable Long afterId) {
         String sql = afterId == null ? PAGE_FIRST_SQL : PAGE_AFTER_SQL;
         JdbcClient.StatementSpec spec = bindMatching(jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count"))
                 .param("row_count", maxRows.value() + 1), filter);
         if (afterId != null) {
             spec = spec.param("afterId", afterId);
         }
-        return KeysetPage.of(spec.query((rs, n) -> row(rs)).list(), maxRows.value());
+        return KeysetPage.of(spec.query((rs, _) -> row(rs)).list(), maxRows.value());
     }
 
     /** How many deliverables match. */
@@ -107,21 +111,26 @@ public class DeliverableQueryRepository {
 
     /** One deliverable by its id. */
     public Optional<Row> find(long id) {
-        return jdbc.sql(COLUMNS + TARGETS + " WHERE d.id = :id").param("id", id).query((rs, n) -> row(rs)).optional();
+        return jdbc.sql(COLUMNS + TARGETS + " WHERE d.id = :id").param("id", id).query((rs, _) -> row(rs)).optional();
     }
 
     private static JdbcClient.StatementSpec bindMatching(JdbcClient.StatementSpec spec, Filter filter) {
-        String project = filter.project() == null ? null : filter.project().value();
+        ProjectId filterProject = filter.project();
+        String project = filterProject == null ? null : filterProject.value();
         String milestoneId = project == null ? null : filter.milestoneId();
-        String checkMode = filter.check() == null ? "ANY" : filter.check() == CheckFilter.NONE ? "NONE" : "VALUE";
-        String check = filter.check() != null && filter.check() != CheckFilter.NONE ? filter.check().name() : null;
-        String attachedMode = filter.attached() == null ? "ANY" : filter.attached() ? "YES" : "NO";
+        CheckFilter filterCheck = filter.check();
+        String checkMode = filterCheck == null ? "ANY" : filterCheck == CheckFilter.NONE ? "NONE" : "VALUE";
+        String check = filterCheck != null && filterCheck != CheckFilter.NONE ? filterCheck.name() : null;
+        Boolean filterAttached = filter.attached();
+        String attachedMode = filterAttached == null ? "ANY" : filterAttached ? "YES" : "NO";
+        DeliverableTarget filterTarget = filter.target();
+        CodeValue filterKind = filter.kind();
         return spec
                 .param("project", project, Types.VARCHAR)
                 .param("milestoneId", milestoneId, Types.VARCHAR)
-                .param("target", filter.target() == null ? null : filter.target().name(), Types.VARCHAR)
+                .param("target", filterTarget == null ? null : filterTarget.name(), Types.VARCHAR)
                 .param("targetId", filter.targetId(), Types.VARCHAR)
-                .param("kind", filter.kind() == null ? null : filter.kind().value(), Types.VARCHAR)
+                .param("kind", filterKind == null ? null : filterKind.value(), Types.VARCHAR)
                 .param("checkMode", checkMode, Types.VARCHAR)
                 .param("check", check, Types.VARCHAR)
                 .param("attachedMode", attachedMode, Types.VARCHAR)
@@ -135,6 +144,7 @@ public class DeliverableQueryRepository {
                 rs.getString("project_id"), rs.getString("target_title"), CodeValue.of(rs.getString("kind")),
                 rs.getString("deliverable_ref"), rs.getString("location"), rs.getString("summary"), rs.getString("check_ref"),
                 check == null ? null : CheckResult.valueOf(check), UtcTime.read(rs, "checked_at"),
-                rs.getString("attachment_id"), rs.getString("recorded_by"), UtcTime.read(rs, "recorded_at"));
+                rs.getString("attachment_id"), rs.getString("recorded_by"),
+                Objects.requireNonNull(UtcTime.read(rs, "recorded_at")));
     }
 }

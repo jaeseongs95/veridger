@@ -5,8 +5,10 @@ package org.veridger.application.support;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.GrantService;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.MilestoneService;
@@ -89,9 +91,8 @@ public final class Scenario {
     }
 
     /** Turns on the rule that a completion needs a passing verification record (the default of a real project). */
-    public Scenario requireVerification() {
+    public void requireVerification() {
         ctx.bean(ProjectService.class).setVerificationRequired(projectId, true, TestOwners.OWNER);
-        return this;
     }
 
     public LedgerAppContext ctx() {
@@ -163,24 +164,26 @@ public final class Scenario {
         return fields;
     }
 
-    public Map<String, String> criterionFields(String milestone, String criterionCode) {
+    public Map<String, String> criterionFields(@Nullable String milestone, String criterionCode) {
         Map<String, String> fields = new LinkedHashMap<>();
         fields.put("project_id", projectId);
-        fields.put("milestone", milestone);
+        if (milestone != null) {
+            fields.put("milestone", milestone);
+        }
         fields.put("code", criterionCode);
         fields.put("criterion_text", "criterion " + criterionCode);
         return fields;
     }
 
-    public SaveCommand create(String entity, String id, Map<String, String> fields) {
+    public SaveCommand create(String entity, @Nullable String id, Map<String, String> fields) {
         return new SaveCommand(uuid(), entity, id, 0L, Fields.of(fields), REASON);
     }
 
-    public SaveCommand edit(String entity, String id, long version, Map<String, String> fields) {
+    public SaveCommand edit(String entity, @Nullable String id, long version, Map<String, String> fields) {
         return new SaveCommand(uuid(), entity, id, version, Fields.of(fields), REASON);
     }
 
-    public TransitionCommand move(String entity, String id, long version, String to, String evidence) {
+    public TransitionCommand move(String entity, String id, long version, String to, @Nullable String evidence) {
         return new TransitionCommand(uuid(), entity, id, version, to, REASON, evidence, null, null);
     }
 
@@ -189,8 +192,8 @@ public final class Scenario {
                 key -> ArchivedAttachment.seed(bean(AttachmentRepository.class), key));
     }
 
-    public TransitionCommand withEvidence(String actor, TransitionCommand c) {
-        if (!AuthorId.matches(actor) || c.attachmentId() != null
+    public TransitionCommand withEvidence(@Nullable String actor, TransitionCommand c) {
+        if (actor == null || !AuthorId.matches(actor) || c.attachmentId() != null
                 || (missing(c.evidenceUri()) && missing(c.evidenceSha256()))) {
             return c;
         }
@@ -199,8 +202,8 @@ public final class Scenario {
                 c.testsWaivedReason(), c.rulesWaivedReason());
     }
 
-    public RecordDeliverableCommand withEvidence(String actor, RecordDeliverableCommand c) {
-        if (!AuthorId.matches(actor) || c.attachmentId() != null) {
+    public RecordDeliverableCommand withEvidence(@Nullable String actor, RecordDeliverableCommand c) {
+        if (actor == null || !AuthorId.matches(actor) || c.attachmentId() != null) {
             return c;
         }
         return new RecordDeliverableCommand(c.operationKey(), c.targetEntity(), c.targetId(), c.kind(),
@@ -209,15 +212,15 @@ public final class Scenario {
                 c.rulesWaivedReason());
     }
 
-    public RecordCaseCommand withEvidence(String actor, RecordCaseCommand c) {
-        if (!AuthorId.matches(actor) || c.attachmentId() != null || missing(c.evidence())) {
+    public RecordCaseCommand withEvidence(@Nullable String actor, RecordCaseCommand c) {
+        if (actor == null || !AuthorId.matches(actor) || c.attachmentId() != null || missing(c.evidence())) {
             return c;
         }
         return new RecordCaseCommand(c.operationKey(), c.issueId(), c.observation(), c.reason(), c.evidence(),
                 c.sourceQuote(), c.observedAt(), archivedAttachment(actor));
     }
 
-    private static boolean missing(String text) {
+    private static boolean missing(@Nullable String text) {
         return text == null || text.isBlank();
     }
 
@@ -332,14 +335,93 @@ public final class Scenario {
     }
 
     public <T> T before(long historyId, Class<T> type) {
-        return bean(LedgerJson.class).read(historyRow(historyId).beforeData(), type);
+        return bean(LedgerJson.class).read(
+                Objects.requireNonNull(historyRow(historyId).beforeData(), "history row has no beforeData"), type);
     }
 
-    public long count(String sql, String... values) {
-        var statement = ctx.jdbc().sql(sql);
-        for (String value : values) {
-            statement = statement.param(value);
-        }
-        return statement.query(Long.class).single();
+    public long historyCount() {
+        return ctx.jdbc().sql("SELECT COUNT(*) FROM history").query(Long.class).single();
+    }
+
+    public long historyCountInProject() {
+        return ctx.jdbc().sql("SELECT COUNT(*) FROM history WHERE project_id = ?")
+                .param(projectId).query(Long.class).single();
+    }
+
+    public long historyIssuedNo() {
+        return ctx.jdbc().sql("SELECT issued_no FROM id_counter WHERE name = 'HISTORY'")
+                .query(Long.class).single();
+    }
+
+    public long issueCountInProject() {
+        return ctx.jdbc().sql("SELECT COUNT(*) FROM issue WHERE project_id = ?")
+                .param(projectId).query(Long.class).single();
+    }
+
+    public long specCountInProject() {
+        return ctx.jdbc().sql("SELECT COUNT(*) FROM spec WHERE project_id = ?")
+                .param(projectId).query(Long.class).single();
+    }
+
+    public long taskCountInProject() {
+        return ctx.jdbc().sql("SELECT COUNT(*) FROM task WHERE project_id = ?")
+                .param(projectId).query(Long.class).single();
+    }
+
+    public long projectCount() {
+        return ctx.jdbc().sql("SELECT COUNT(*) FROM project").query(Long.class).single();
+    }
+
+    public long requestReceiptCount() {
+        return ctx.jdbc().sql("SELECT COUNT(*) FROM request_receipt").query(Long.class).single();
+    }
+
+    public long requestReceiptCountForKey(String operationKey) {
+        return ctx.jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE operation_key = ?")
+                .param(operationKey).query(Long.class).single();
+    }
+
+    public long ownerAuditCount() {
+        return ctx.jdbc().sql("SELECT COUNT(*) FROM owner_audit").query(Long.class).single();
+    }
+
+    public long ownerAuditCountForSubject(String subject) {
+        return ctx.jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE subject = ?")
+                .param(subject).query(Long.class).single();
+    }
+
+    public long verificationCountInProject() {
+        return ctx.jdbc().sql("SELECT COUNT(*) FROM verification WHERE project_id = ?")
+                .param(projectId).query(Long.class).single();
+    }
+
+    public long testCaseCountInProject() {
+        return ctx.jdbc().sql("SELECT COUNT(*) FROM test_case WHERE project_id = ?")
+                .param(projectId).query(Long.class).single();
+    }
+
+    public long testCaseMilestoneCountInProject() {
+        return ctx.jdbc().sql("SELECT COUNT(*) FROM test_case_milestone WHERE project_id = ?")
+                .param(projectId).query(Long.class).single();
+    }
+
+    public long testRunCountInProject() {
+        return ctx.jdbc().sql("SELECT COUNT(*) FROM test_run WHERE project_id = ?")
+                .param(projectId).query(Long.class).single();
+    }
+
+    public long testResultCountForRun(String runId) {
+        return ctx.jdbc().sql("SELECT COUNT(*) FROM test_result WHERE run_id = ?")
+                .param(runId).query(Long.class).single();
+    }
+
+    public long uploadStagingCountForOwner(String owner) {
+        return ctx.jdbc().sql("SELECT COUNT(*) FROM upload_staging WHERE owner = ?")
+                .param(owner).query(Long.class).single();
+    }
+
+    public long issueDeliverableCount(String issueId) {
+        return ctx.jdbc().sql("SELECT COUNT(*) FROM deliverable WHERE target_entity = 'ISSUE' AND target_id = ?")
+                .param(issueId).query(Long.class).single();
     }
 }

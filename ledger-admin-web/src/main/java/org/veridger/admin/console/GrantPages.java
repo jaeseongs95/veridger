@@ -76,10 +76,12 @@ public class GrantPages {
      * @param earliestExpiry the earliest end of one of its live grants, or null
      * @param card           its live grants by project
      */
-    public record SessionDetail(LedgerSession session, Instant lastUsedAt, Instant earliestExpiry, SessionCard card) {
+    public record SessionDetail(LedgerSession session, @Nullable Instant lastUsedAt, @Nullable Instant earliestExpiry,
+            SessionCard card) {
 
         public String label() {
-            return session.alias() == null ? session.author() : session.alias();
+            String alias = session.alias();
+            return alias == null ? session.author() : alias;
         }
     }
 

@@ -123,6 +123,27 @@ class BatchLockPlannerEdgeTest {
                 s.bean(MilestoneRepository.class), s.bean(TestMilestonePin.class));
     }
 
+    private void assertSpecMoveConflict(Scenario s, Rows realRows, AuthorId author, SpecId movedId, SpecId readAs,
+            String targetProject) {
+        Rows rows = new DelegatingRows(realRows) {
+            @Override
+            public boolean pinSpecInProject(SpecId id, ProjectId project) {
+                return false;
+            }
+
+            @Override
+            public Spec spec(SpecId id) {
+                return Objects.equals(movedId, id) ? super.spec(readAs) : super.spec(id);
+            }
+        };
+        assertThatThrownBy(() -> s.ctx().tx(() -> plannerWith(s, rows).acquireLocks(author, List.of(
+                new BatchOpInput.Save("spec", Fields.of("project_id", targetProject), Scenario.REASON, movedId.value(), 1L)))))
+                .isInstanceOfSatisfying(ConflictException.class, e -> {
+                    assertThat(e.code()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION);
+                    assertThat(e.args()).containsExactly("spec", movedId.value());
+                });
+    }
+
     @Test
     @DisplayName("Planner handles blank, null, unknown, and prefix-fallback inputs across all batch operation types")
     void plannerHandlesDefensiveAndPrefixFallbackInputs(Scenario s) {
@@ -455,42 +476,10 @@ class BatchLockPlannerEdgeTest {
         assertThat(retryOk.isAuthorized(new Target(ProjectId.of(p2), Scope.SPEC_UPDATE))).isTrue();
 
         // 3. Hierarchy spec moved to p3 which is NOT in projectIds -> CONCURRENT_MODIFICATION
-        Rows movedToUnpinnedProjectRows = new DelegatingRows(realRows) {
-            @Override
-            public boolean pinSpecInProject(SpecId id, ProjectId project) {
-                return false;
-            }
-
-            @Override
-            public Spec spec(SpecId id) {
-                return Objects.equals(specP1Id, id) ? super.spec(specP3Id) : super.spec(id);
-            }
-        };
-        assertThatThrownBy(() -> s.ctx().tx(() -> plannerWith(s, movedToUnpinnedProjectRows).acquireLocks(author,
-                List.of(new BatchOpInput.Save("spec", Fields.of("project_id", p2), Scenario.REASON, specP1.id(), 1L)))))
-                .isInstanceOfSatisfying(ConflictException.class, e -> {
-                    assertThat(e.code()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION);
-                    assertThat(e.args()).containsExactly("spec", specP1.id());
-                });
+        assertSpecMoveConflict(s, realRows, author, specP1Id, specP3Id, p2);
 
         // 4. Hierarchy spec moved to p2 (which IS in projectIds) but second pinSpecInProject also fails -> CONCURRENT_MODIFICATION
-        Rows doubleFailRows = new DelegatingRows(realRows) {
-            @Override
-            public boolean pinSpecInProject(SpecId id, ProjectId project) {
-                return false;
-            }
-
-            @Override
-            public Spec spec(SpecId id) {
-                return Objects.equals(specP1Id, id) ? super.spec(specP2Id) : super.spec(id);
-            }
-        };
-        assertThatThrownBy(() -> s.ctx().tx(() -> plannerWith(s, doubleFailRows).acquireLocks(author, List.of(
-                new BatchOpInput.Save("spec", Fields.of("project_id", p2), Scenario.REASON, specP1.id(), 1L)))))
-                .isInstanceOfSatisfying(ConflictException.class, e -> {
-                    assertThat(e.code()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION);
-                    assertThat(e.args()).containsExactly("spec", specP1.id());
-                });
+        assertSpecMoveConflict(s, realRows, author, specP1Id, specP2Id, p2);
     }
 
     @Test

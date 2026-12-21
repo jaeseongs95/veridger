@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -46,7 +47,7 @@ class AttachmentRecordWireTest {
     private static final String NOT_FOUND = "ARTIFACT_NOT_FOUND";
 
     private interface Build {
-        Args args(McpSession session, Seed seed, String attachmentId, String operationKey);
+        Args args(McpSession session, Seed seed, @Nullable String attachmentId, String operationKey);
     }
 
     private record Case(String name, String tool, String actor, String stranger, String entity, String op,
@@ -58,16 +59,16 @@ class AttachmentRecordWireTest {
         }
     }
 
-    private static Args withAttachment(Args args, String attachmentId) {
+    private static Args withAttachment(Args args, @Nullable String attachmentId) {
         return attachmentId == null ? args : args.with("attachment_id", attachmentId);
     }
 
-    private static Args single(McpSession session, Object call, String attachmentId, String operationKey) {
+    private static Args single(McpSession session, Object call, @Nullable String attachmentId, String operationKey) {
         Args args = call instanceof Args prepared ? prepared : Args.from(session.mapper(), call);
         return withAttachment(args, attachmentId).with("operationKey", operationKey);
     }
 
-    private static Args batch(McpSession session, Args operation, String attachmentId, String operationKey) {
+    private static Args batch(McpSession session, Args operation, @Nullable String attachmentId, String operationKey) {
         return Args.from(session.mapper(), Calls.Batch.of(Scenario.AUTHOR, Calls.Op.recordCase("I", "x")))
                 .with("ops", List.of(withAttachment(operation, attachmentId))).with("operationKey", operationKey);
     }

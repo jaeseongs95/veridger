@@ -5,6 +5,7 @@ package org.veridger.domain.value;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
@@ -23,10 +24,11 @@ public record TestCaseKey(String value) {
     private static final Pattern LEDGER_ID = Pattern.compile(
             "(?<![A-Za-z0-9_])[A-Z][A-Z0-9_]{0,31}-(?:I|D|S|T|ADR|VER|TP|TR|TC(?:-[A-Z][A-Z0-9_]{0,31})?)-[0-9]{1,18}(?![0-9])");
 
-    public TestCaseKey {
+    public TestCaseKey(@Nullable String value) {
         if (value == null || value.isEmpty() || !Objects.equals(value, normalized(value))) {
             throw new IllegalArgumentException("not a normalized test case key");
         }
+        this.value = value;
     }
 
     /**
@@ -34,7 +36,7 @@ public record TestCaseKey(String value) {
      *
      * @param path the field the key came from, for the error
      */
-    public static TestCaseKey of(String raw, String path) {
+    public static TestCaseKey of(@Nullable String raw, String path) {
         String text = check(raw, path);
         if (text.getBytes(StandardCharsets.UTF_8).length > MAX_BYTES) {
             throw ValidationException.invalid(path, ValidationReason.TEST_KEY_TOO_LONG, Integer.toString(MAX_BYTES));
@@ -47,7 +49,7 @@ public record TestCaseKey(String value) {
      * no control or bidirectional character (refused before the edges are stripped), not blank, trimmed, and no ledger id;
      * returns the normalized text.
      */
-    public static String check(String raw, String path) {
+    public static String check(@Nullable String raw, String path) {
         if (raw == null) {
             throw ValidationException.invalid(path, ValidationReason.REQUIRED);
         }
@@ -62,7 +64,7 @@ public record TestCaseKey(String value) {
     }
 
     /** Whether {@code text} names an id of the ledger. */
-    public static boolean namesLedgerId(String text) {
+    public static boolean namesLedgerId(@Nullable String text) {
         return text != null && LEDGER_ID.matcher(text).find();
     }
 
@@ -70,7 +72,7 @@ public record TestCaseKey(String value) {
      * {@code text} with each ledger id in it replaced by {@code [id]}: a free text that a test file brings (a name, a message)
      * never carries a ledger id into the ledger or into a converted file.
      */
-    public static String withoutLedgerIds(String text) {
+    public static @Nullable String withoutLedgerIds(@Nullable String text) {
         return text == null ? null : LEDGER_ID.matcher(text).replaceAll("[id]");
     }
 

@@ -382,15 +382,11 @@ final class WindowsIsolatedProcess {
             Memory kept = handles;
             list = null;
             handles = null;
-            try {
+            try (kept) {
                 if (initialized != null) {
                     try (initialized) {
                         kernel.DeleteProcThreadAttributeList(initialized);
                     }
-                }
-            } finally {
-                if (kept != null) {
-                    kept.close();
                 }
             }
         }

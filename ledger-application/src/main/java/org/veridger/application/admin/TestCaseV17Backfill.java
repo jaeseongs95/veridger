@@ -28,7 +28,7 @@ public class TestCaseV17Backfill {
 
     /** Renumbers every project still holding pre-v17 test case ids, one transaction each. */
     public List<Renumbered> backfill() {
-        return backfill(done -> {
+        return backfill(_ -> {
         });
     }
 

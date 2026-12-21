@@ -8,6 +8,7 @@ import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -72,7 +73,7 @@ class PortabilityAndTextTest {
         assertThat(ctx.bean(IssueRepository.class).findById(saved.id())).hasValue(saved);
     }
 
-    private record CaseParts(String observation, String evidence, String quote) {
+    private record CaseParts(String observation, @Nullable String evidence, @Nullable String quote) {
     }
 
     private record CaseText(String column, int characters, Function<String, CaseParts> parts) {
@@ -120,7 +121,7 @@ class PortabilityAndTextTest {
         Set<String> textColumns = jdbc.sql("SELECT LOWER(table_name) || '.' || LOWER(column_name) FROM "
                 + "information_schema.columns WHERE LOWER(data_type) IN ('character varying', 'text', "
                 + "'character large object', 'clob', 'varchar') AND table_schema = CURRENT_SCHEMA")
-                .query(String.class).set();
+                .query((rs, _) -> rs.getString(1)).set();
         assertThat(textColumns).contains("issue.title", "issue.symptom", "spec.title", "history.reason");
         String emptyList = ctx.tx(() -> {
             jdbc.sql("""

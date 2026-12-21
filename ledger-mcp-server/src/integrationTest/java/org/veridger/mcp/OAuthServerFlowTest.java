@@ -31,8 +31,10 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -120,7 +122,8 @@ class OAuthServerFlowTest {
             .connectTimeout(Duration.ofSeconds(15))
             .build();
 
-    private HttpResponse<String> postForm(String path, Map<String, String> form, String authHeader) throws Exception {
+    private HttpResponse<String> postForm(String path, Map<String, String> form, @Nullable String authHeader)
+            throws Exception {
         String body = form.entrySet().stream()
                 .map(e -> URLEncoder.encode(e.getKey(), StandardCharsets.UTF_8) + "="
                         + URLEncoder.encode(e.getValue(), StandardCharsets.UTF_8))
@@ -279,7 +282,7 @@ class OAuthServerFlowTest {
                 new TypeReference<>() {
                 });
         assertThat(whoResult.ok()).isTrue();
-        assertThat(whoResult.data().author()).isEqualTo(oauthAuthor1);
+        assertThat(Objects.requireNonNull(whoResult.data()).author()).isEqualTo(oauthAuthor1);
 
         byte[] attachmentBytes = "remote-oauth-evidence-payload".getBytes(StandardCharsets.UTF_8);
         String attachmentSha = sha256Hex(attachmentBytes);
@@ -295,7 +298,8 @@ class OAuthServerFlowTest {
                 new TypeReference<>() {
                 });
         assertThat(begun.ok()).isTrue();
-        String uploadId = begun.data().files().getFirst().uploadId();
+        AttachmentOutputs.Begun begunData = Objects.requireNonNull(begun.data());
+        String uploadId = begunData.files().getFirst().uploadId();
 
         Reply chunkReply = rawHttp.callTool(oauthSession1, "artifact_chunk", Map.of(
                 "uploadId", uploadId,
@@ -305,7 +309,7 @@ class OAuthServerFlowTest {
         assertThat(rawHttp.toolResult(chunkReply).isError()).isNotEqualTo(Boolean.TRUE);
 
         Reply finishReply = rawHttp.callTool(oauthSession1, "artifact_finish",
-                Map.of("attachmentId", begun.data().attachmentId()), bearer1);
+                Map.of("attachmentId", begunData.attachmentId()), bearer1);
         assertThat(rawHttp.toolResult(finishReply).isError()).isNotEqualTo(Boolean.TRUE);
 
         Reply saveReply = rawHttp.callTool(oauthSession1, "ledger_issue_save", Map.of(
@@ -322,16 +326,17 @@ class OAuthServerFlowTest {
                 new TypeReference<>() {
                 });
         assertThat(saved.ok()).as(() -> String.valueOf(saved.error())).isTrue();
-        assertThat(saved.data().author()).isEqualTo(oauthAuthor1);
+        WriteOutputs.Saved savedData = Objects.requireNonNull(saved.data());
+        assertThat(savedData.author()).isEqualTo(oauthAuthor1);
 
         Reply delivReply = rawHttp.callTool(oauthSession1, "ledger_record_deliverable", Map.of(
                 "operationKey", Calls.freshKey(),
                 "target_entity", "issue",
-                "target_id", saved.data().id(),
+                "target_id", savedData.id(),
                 "kind", "document",
                 "deliverable_ref", "commit-oauth-1",
                 "summary", "Fixed via OAuth session",
-                "attachment_id", begun.data().attachmentId(),
+                "attachment_id", begunData.attachmentId(),
                 "reason", "Deliverable with chunk-uploaded evidence"), bearer1);
         assertThat(rawHttp.toolResult(delivReply).isError()).isNotEqualTo(Boolean.TRUE);
 
@@ -345,29 +350,30 @@ class OAuthServerFlowTest {
                                 "size", revBytes.length, "sha256", revSha))), bearer2)).structuredContent()),
                 new TypeReference<>() {
                 });
+        AttachmentOutputs.Begun revBegunData = Objects.requireNonNull(revBegun.data());
         rawHttp.callTool(oauthSession2, "artifact_chunk", Map.of(
-                "uploadId", revBegun.data().files().getFirst().uploadId(),
+                "uploadId", revBegunData.files().getFirst().uploadId(),
                 "sequence", 0,
                 "data", Base64.getEncoder().encodeToString(revBytes),
                 "chunkSha256", revSha), bearer2);
         rawHttp.callTool(oauthSession2, "artifact_finish",
-                Map.of("attachmentId", revBegun.data().attachmentId()), bearer2);
+                Map.of("attachmentId", revBegunData.attachmentId()), bearer2);
 
         Reply reviewReply = rawHttp.callTool(oauthSession2, "ledger_review", Map.of(
                 "operationKey", Calls.freshKey(),
                 "entity", "issue",
-                "id", saved.data().id(),
+                "id", savedData.id(),
                 "expected_version", 2,
                 "to", "VERIFIED",
                 "evidence_uri", "https://ci.example.test/1",
-                "attachment_id", revBegun.data().attachmentId(),
+                "attachment_id", revBegunData.attachmentId(),
                 "reason", "Independently verified by second OAuth session"), bearer2);
         ApiResult<WriteOutputs.Transitioned> verified = json.readValue(
                 json.writeValueAsString(rawHttp.toolResult(reviewReply).structuredContent()),
                 new TypeReference<>() {
                 });
         assertThat(verified.ok()).as(() -> String.valueOf(verified.error())).isTrue();
-        assertThat(verified.data().to()).isEqualTo("VERIFIED");
+        assertThat(Objects.requireNonNull(verified.data()).to()).isEqualTo("VERIFIED");
 
         // Coexistence check: existing local hookSession works simultaneously!
         assertThat(hookSession.ok("ledger_projects", new Calls.Nothing(), Object.class)).isNotNull();
@@ -382,7 +388,7 @@ class OAuthServerFlowTest {
         assertThat(json.readValue(dupFormResp.body(), OAuthErrorBody.class).error()).isEqualTo("invalid_request");
 
         HttpResponse<String> badBasic = postForm("/oauth/token", Map.of("grant_type", "refresh_token",
-                "refresh_token", tokens1.refreshToken()), "Basic dW5rbm93bjpzZWNyZXQ=");
+                "refresh_token", Objects.requireNonNull(tokens1.refreshToken())), "Basic dW5rbm93bjpzZWNyZXQ=");
         assertThat(badBasic.statusCode()).isEqualTo(401);
         assertThat(badBasic.headers().firstValue("WWW-Authenticate")).hasValueSatisfying(
                 v -> assertThat(v).contains("Basic"));
@@ -390,7 +396,7 @@ class OAuthServerFlowTest {
         // 9. RFC 7009 revocation immediately cuts off even read tools (401 on ledger_projects)!
         HttpResponse<String> revokeResp = postForm("/oauth/revoke", Map.of(
                 "client_id", clientId,
-                "token", tokens1.refreshToken(),
+                "token", Objects.requireNonNull(tokens1.refreshToken()),
                 "token_type_hint", "refresh_token"), null);
         assertThat(revokeResp.statusCode()).isEqualTo(200);
 
@@ -514,7 +520,7 @@ class OAuthServerFlowTest {
         ApiResult<?> writeResult = json.readValue(
                 json.writeValueAsString(rawHttp.toolResult(writeReply).structuredContent()), ApiResult.class);
         assertThat(writeResult.ok()).isFalse();
-        assertThat(writeResult.error().code()).isEqualTo("ATTESTATION_BINDING_MISMATCH");
+        assertThat(Objects.requireNonNull(writeResult.error()).code()).isEqualTo("ATTESTATION_BINDING_MISMATCH");
         assertThat(Ledger.history(hookSession, scenario.projectId())).isEmpty();
 
         Map<String, Object> whoamiArgs = new LinkedHashMap<>();
@@ -524,7 +530,7 @@ class OAuthServerFlowTest {
         ApiResult<?> whoamiResult = json.readValue(
                 json.writeValueAsString(rawHttp.toolResult(whoamiReply).structuredContent()), ApiResult.class);
         assertThat(whoamiResult.ok()).isFalse();
-        assertThat(whoamiResult.error().code()).isEqualTo("ATTESTATION_BINDING_MISMATCH");
+        assertThat(Objects.requireNonNull(whoamiResult.error()).code()).isEqualTo("ATTESTATION_BINDING_MISMATCH");
 
         // Also refused on read tools when an OAuth caller attaches _hostAttestation
         Map<String, Object> readArgs = new LinkedHashMap<>();
@@ -534,7 +540,7 @@ class OAuthServerFlowTest {
         ApiResult<?> readSpoofResult = json.readValue(
                 json.writeValueAsString(rawHttp.toolResult(readSpoofReply).structuredContent()), ApiResult.class);
         assertThat(readSpoofResult.ok()).isFalse();
-        assertThat(readSpoofResult.error().code()).isEqualTo("ATTESTATION_BINDING_MISMATCH");
+        assertThat(Objects.requireNonNull(readSpoofResult.error()).code()).isEqualTo("ATTESTATION_BINDING_MISMATCH");
     }
 
     @Test

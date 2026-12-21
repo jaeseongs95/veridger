@@ -29,16 +29,16 @@ class CriterionTransitionTest {
     void dom019_criterionPolicy() {
         CriterionReports none = new CriterionReports(List.of());
         for (CriterionState to : List.of(CriterionState.COMPLETED, CriterionState.MET, CriterionState.NOT_MET)) {
-            Expect.failsWith(TransitionCode.EVIDENCE_REQUIRED, () -> CriterionState.UNKNOWN.requireTransitionTo(to,
+            Expect.assertFailsWith(TransitionCode.EVIDENCE_REQUIRED, () -> CriterionState.UNKNOWN.requireTransitionTo(to,
                     Evidence.NONE, ME.sessionKey(), List.of(), none));
             assertThatCode(() -> CriterionState.UNKNOWN.requireTransitionTo(to, EVIDENCE, ME.sessionKey(), List.of(),
                     none)).doesNotThrowAnyException();
         }
-        Expect.failsWith(TransitionCode.EVIDENCE_REQUIRED, () -> CriterionState.MET.requireTransitionTo(
+        Expect.assertFailsWith(TransitionCode.EVIDENCE_REQUIRED, () -> CriterionState.MET.requireTransitionTo(
                 CriterionState.UNKNOWN, Evidence.NONE, ME.sessionKey(), List.of(), none));
         assertThatCode(() -> CriterionState.MET.requireTransitionTo(CriterionState.UNKNOWN, EVIDENCE,
                 ME.sessionKey(), List.of(), none)).doesNotThrowAnyException();
-        Expect.failsWith(TransitionCode.TRANSITION_INVALID,
+        Expect.assertFailsWith(TransitionCode.TRANSITION_INVALID,
                 () -> CriterionState.MET.requireTransitionTo(CriterionState.MET, EVIDENCE, ME.sessionKey(), List.of(),
                         none));
     }
@@ -51,21 +51,21 @@ class CriterionTransitionTest {
         CriterionReports completedByOther = new CriterionReports(
                 List.of(new CriterionTransition(CriterionState.ACTIVE, CriterionState.COMPLETED, OTHER)));
         for (CriterionState to : List.of(CriterionState.MET, CriterionState.NOT_MET)) {
-            Expect.failsWith(TransitionCode.SAME_SESSION, () -> CriterionState.UNKNOWN.requireTransitionTo(to,
+            Expect.assertFailsWith(TransitionCode.SAME_SESSION, () -> CriterionState.UNKNOWN.requireTransitionTo(to,
                     EVIDENCE, ME.sessionKey(), registrants, completedByOther));
-            Expect.failsWith(TransitionCode.SAME_SESSION, () -> CriterionState.COMPLETED.requireTransitionTo(to,
+            Expect.assertFailsWith(TransitionCode.SAME_SESSION, () -> CriterionState.COMPLETED.requireTransitionTo(to,
                     EVIDENCE, OTHER.sessionKey(), registrants, completedByOther));
             assertThatCode(() -> CriterionState.UNKNOWN.requireTransitionTo(to, EVIDENCE,
                     AuthorId.of("claude:independent").sessionKey(), registrants, completedByOther))
                     .doesNotThrowAnyException();
         }
-        Expect.failsWith(TransitionCode.EVIDENCE_REQUIRED, () -> CriterionState.MET.requireTransitionTo(
+        Expect.assertFailsWith(TransitionCode.EVIDENCE_REQUIRED, () -> CriterionState.MET.requireTransitionTo(
                 CriterionState.UNKNOWN, Evidence.NONE, ME.sessionKey(), registrants, completedByOther));
         assertThatCode(() -> CriterionState.MET.requireTransitionTo(CriterionState.UNKNOWN, EVIDENCE,
                 ME.sessionKey(), registrants, completedByOther)).doesNotThrowAnyException();
-        Expect.failsWith(TransitionCode.EVIDENCE_REQUIRED, () -> CriterionState.UNKNOWN.requireTransitionTo(
+        Expect.assertFailsWith(TransitionCode.EVIDENCE_REQUIRED, () -> CriterionState.UNKNOWN.requireTransitionTo(
                 CriterionState.MET, Evidence.NONE, ME.sessionKey(), registrants, completedByOther));
-        Expect.failsWith(TransitionCode.EVIDENCE_REQUIRED, () -> CriterionState.UNKNOWN.requireTransitionTo(
+        Expect.assertFailsWith(TransitionCode.EVIDENCE_REQUIRED, () -> CriterionState.UNKNOWN.requireTransitionTo(
                 CriterionState.NOT_MET, Evidence.NONE, ME.sessionKey(), registrants, completedByOther));
         // no registrant is known and nobody reported the completion: any session may judge it
         CriterionReports unreported = new CriterionReports(List.of());

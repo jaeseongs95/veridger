@@ -13,7 +13,9 @@ import java.nio.file.Path;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import org.veridger.application.tests.ingest.IngestFormatException;
@@ -107,11 +109,48 @@ public class TestsConvertCommand implements Command {
             JUnitXmlReader.read(opened.content(), merger::add);
         } catch (IngestFormatException refused) {
             throw new FailureException(ErrorCode.TESTS_FILE_INVALID, refused, file.toString(),
-                    messages.get("tests.problem." + refused.problem().name()), Long.toString(refused.line()));
+                    messages.get(problemKey(refused.problem())), Long.toString(refused.line()));
         } catch (IOException unreadable) {
             throw new FailureException(ErrorCode.TESTS_FILE_INVALID, unreadable, file.toString(),
-                    messages.get("tests.problem." + IngestProblem.UNREADABLE.name()), "0");
+                    messages.get(problemKey(IngestProblem.UNREADABLE)), "0");
         }
+    }
+
+    /** Explicit message key for each {@link IngestProblem} so bundle references stay statically visible. */
+    static String problemKey(IngestProblem problem) {
+        return switch (problem) {
+            case TOO_LARGE -> "tests.problem.TOO_LARGE";
+            case EXPANDS_TOO_MUCH -> "tests.problem.EXPANDS_TOO_MUCH";
+            case UNKNOWN_SYNTAX -> "tests.problem.UNKNOWN_SYNTAX";
+            case DOCTYPE -> "tests.problem.DOCTYPE";
+            case MALFORMED_XML -> "tests.problem.MALFORMED_XML";
+            case TOO_DEEP -> "tests.problem.TOO_DEEP";
+            case TOO_MANY_ATTRIBUTES -> "tests.problem.TOO_MANY_ATTRIBUTES";
+            case NOT_JUNIT -> "tests.problem.NOT_JUNIT";
+            case TOO_MANY_CASES -> "tests.problem.TOO_MANY_CASES";
+            case BAD_ENCODING -> "tests.problem.BAD_ENCODING";
+            case LINE_TOO_LONG -> "tests.problem.LINE_TOO_LONG";
+            case BAD_JSON -> "tests.problem.BAD_JSON";
+            case JSON_LIMIT -> "tests.problem.JSON_LIMIT";
+            case DUPLICATE_FIELD -> "tests.problem.DUPLICATE_FIELD";
+            case NO_FORMAT_VERSION -> "tests.problem.NO_FORMAT_VERSION";
+            case UNKNOWN_FORMAT_VERSION -> "tests.problem.UNKNOWN_FORMAT_VERSION";
+            case NO_HEADER -> "tests.problem.NO_HEADER";
+            case HEADER_TWICE -> "tests.problem.HEADER_TWICE";
+            case UNKNOWN_KIND -> "tests.problem.UNKNOWN_KIND";
+            case PROJECT_FIELD -> "tests.problem.PROJECT_FIELD";
+            case BAD_FIELD -> "tests.problem.BAD_FIELD";
+            case BAD_KEY -> "tests.problem.BAD_KEY";
+            case KEY_TWICE -> "tests.problem.KEY_TWICE";
+            case UNREADABLE -> "tests.problem.UNREADABLE";
+            case WRONG_FORMAT -> "tests.problem.WRONG_FORMAT";
+            case NOT_RESULTS -> "tests.problem.NOT_RESULTS";
+            case NO_RESULTS -> "tests.problem.NO_RESULTS";
+            case NOT_MANIFEST -> "tests.problem.NOT_MANIFEST";
+            case NO_CASES -> "tests.problem.NO_CASES";
+            case NOT_IN_PLAN -> "tests.problem.NOT_IN_PLAN";
+            case HASH_MISMATCH -> "tests.problem.HASH_MISMATCH";
+        };
     }
 
     /** The output file {@code raw}: a new file in an existing, non-link folder rejecting unsafe Windows/UNC paths. */
@@ -143,23 +182,27 @@ public class TestsConvertCommand implements Command {
         }
     }
 
-    static Summary summary(int files, List<ResultLine> results, Path target) {
+    static Summary summary(int files, List<ResultLine> results, @Nullable Path target) {
         Map<TestOutcome, Integer> outcomes = new EnumMap<>(TestOutcome.class);
         int flaky = 0;
         for (ResultLine result : results) {
             outcomes.merge(result.outcome(), 1, Integer::sum);
             flaky += result.flaky() ? 1 : 0;
         }
-        List<String> preview = results.stream().limit(PREVIEW_KEYS)
-                .map(r -> r.testRef() != null ? r.testRef().value() : r.caseId()).toList();
+        List<String> preview = results.stream().limit(PREVIEW_KEYS).map(TestsConvertCommand::previewKey).toList();
         return new Summary(files, results.size(), outcomes.getOrDefault(TestOutcome.PASS, 0),
                 outcomes.getOrDefault(TestOutcome.FAIL, 0), outcomes.getOrDefault(TestOutcome.ERROR, 0),
                 outcomes.getOrDefault(TestOutcome.SKIP, 0), flaky, preview, target == null ? null : target.toString());
     }
 
+    private static String previewKey(ResultLine result) {
+        var testRef = result.testRef();
+        return testRef != null ? testRef.value() : Objects.requireNonNull(result.caseId());
+    }
+
     /** What the command prints: the counts, the first keys and the file written, if any. */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     record Summary(int files, int cases, int pass, int fail, int error, int skip, int flaky, List<String> firstTestRefs,
-            String out) {
+            @Nullable String out) {
     }
 }

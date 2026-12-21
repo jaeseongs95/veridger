@@ -12,6 +12,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Pure-JDK implementation of the Veridger test manifest v2 (NDJSON) wire format, test reference normalization,
@@ -89,33 +90,42 @@ public final class ManifestFormat {
     }
 
     /** Normalized manifest v2 case entry. */
-    public record CaseEntry(String caseKind, String testRef, String title, String purpose, String preconditions, String steps,
-            String expectedResult, String priority, String framework, String path, List<String> tags, boolean disabled) {
+    public record CaseEntry(String caseKind, String testRef, String title, String purpose,
+            @Nullable String preconditions, @Nullable String steps, @Nullable String expectedResult,
+            @Nullable String priority, @Nullable String framework, @Nullable String path,
+            List<String> tags, boolean disabled) {
 
-        public CaseEntry {
-            caseKind = normalizeCaseKind(caseKind);
-            testRef = normalizeTestRef(testRef);
+        public CaseEntry(String caseKind, String testRef, @Nullable String title, @Nullable String purpose,
+                @Nullable String preconditions, @Nullable String steps, @Nullable String expectedResult,
+                @Nullable String priority, @Nullable String framework, @Nullable String path,
+                @Nullable List<String> tags, boolean disabled) {
+            this.caseKind = normalizeCaseKind(caseKind);
+            this.testRef = normalizeTestRef(testRef);
             String cleanTitle = sanitizeQaSingleLine(title, MAX_TITLE_CHARS);
-            title = cleanTitle != null ? cleanTitle : sanitizeQaSingleLine(testRef, MAX_TITLE_CHARS);
+            this.title = cleanTitle != null
+                    ? cleanTitle
+                    : Objects.requireNonNullElse(sanitizeQaSingleLine(this.testRef, MAX_TITLE_CHARS), this.testRef);
             String cleanPurpose = sanitizeQaMultiLine(purpose, MAX_PURPOSE_CHARS);
-            purpose = cleanPurpose != null ? cleanPurpose : title;
-            preconditions = sanitizeQaMultiLine(preconditions, MAX_PRECONDITIONS_CHARS);
-            steps = sanitizeQaMultiLine(steps, MAX_STEPS_CHARS);
-            expectedResult = sanitizeQaMultiLine(expectedResult, MAX_EXPECTED_RESULT_CHARS);
-            priority = normalizePriority(priority);
-            framework = sanitizeFramework(framework);
-            path = sanitizePath(path);
-            tags = normalizeTags(tags);
+            this.purpose = cleanPurpose != null ? cleanPurpose : this.title;
+            this.preconditions = sanitizeQaMultiLine(preconditions, MAX_PRECONDITIONS_CHARS);
+            this.steps = sanitizeQaMultiLine(steps, MAX_STEPS_CHARS);
+            this.expectedResult = sanitizeQaMultiLine(expectedResult, MAX_EXPECTED_RESULT_CHARS);
+            this.priority = normalizePriority(priority);
+            this.framework = sanitizeFramework(framework);
+            this.path = sanitizePath(path);
+            this.tags = normalizeTags(tags);
+            this.disabled = disabled;
         }
 
-        public CaseEntry(String caseKind, String testRef, String title, String purpose, String framework,
-                String path, List<String> tags, boolean disabled) {
+        public CaseEntry(String caseKind, String testRef, @Nullable String title, @Nullable String purpose,
+                @Nullable String framework, @Nullable String path, @Nullable List<String> tags, boolean disabled) {
             this(caseKind, testRef, title, purpose, null, null, null, null, framework, path, tags, disabled);
         }
     }
 
     /** Normalized test result entry (v2). */
-    public record ResultEntry(String testRef, Outcome outcome, boolean flaky, int attempts, Long durationMs, String message) {
+    public record ResultEntry(String testRef, Outcome outcome, boolean flaky, int attempts,
+            @Nullable Long durationMs, @Nullable String message) {
 
         public ResultEntry {
             testRef = normalizeTestRef(testRef);
@@ -145,17 +155,17 @@ public final class ManifestFormat {
         private int attempts;
         private boolean passed;
         private boolean failed;
-        private Outcome worst;
-        private String worstMessage;
-        private String failMessage;
-        private Long durationMs;
-        private Map<String, ResultFold> subFolds;
+        private @Nullable Outcome worst;
+        private @Nullable String worstMessage;
+        private @Nullable String failMessage;
+        private @Nullable Long durationMs;
+        private @Nullable Map<String, ResultFold> subFolds;
 
         public ResultFold(String normalizedTestRef) {
             this.testRef = normalizeTestRef(normalizedTestRef);
         }
 
-        public void addAttempt(Outcome outcome, Long attemptDurationMs, String rawMessage) {
+        public void addAttempt(Outcome outcome, @Nullable Long attemptDurationMs, @Nullable String rawMessage) {
             addAggregated(outcome, false, 1, attemptDurationMs, rawMessage);
         }
 
@@ -165,8 +175,8 @@ public final class ManifestFormat {
          * (fail-then-pass becomes flaky PASS), whereas distinct non-empty buckets must all succeed (any failing bucket
          * produces FAIL/ERROR, never flaky PASS).
          */
-        public void addInvocationAttempt(String invocationBucket, Outcome outcome, Long attemptDurationMs,
-                String rawMessage) {
+        public void addInvocationAttempt(@Nullable String invocationBucket, Outcome outcome,
+                @Nullable Long attemptDurationMs, @Nullable String rawMessage) {
             addAggregatedInvocation(invocationBucket, outcome, false, 1, attemptDurationMs, rawMessage);
         }
 
@@ -174,21 +184,23 @@ public final class ManifestFormat {
          * Records an already folded result (outcome, flaky flag and attempt count) in {@code invocationBucket}, with the
          * rules of {@link #addInvocationAttempt}: results in distinct non-empty buckets must all succeed.
          */
-        public void addAggregatedInvocation(String invocationBucket, Outcome outcome, boolean wasFlaky, int attemptCount,
-                Long attemptDurationMs, String rawMessage) {
+        public void addAggregatedInvocation(@Nullable String invocationBucket, Outcome outcome, boolean wasFlaky,
+                int attemptCount, @Nullable Long attemptDurationMs, @Nullable String rawMessage) {
             if (invocationBucket == null || invocationBucket.isEmpty()) {
                 addAggregated(outcome, wasFlaky, attemptCount, attemptDurationMs, rawMessage);
                 return;
             }
-            if (subFolds == null) {
-                subFolds = new LinkedHashMap<>();
+            Map<String, ResultFold> folds = subFolds;
+            if (folds == null) {
+                folds = new LinkedHashMap<>();
+                subFolds = folds;
             }
-            ResultFold bucket = subFolds.computeIfAbsent(invocationBucket, ignored -> new ResultFold(testRef));
+            ResultFold bucket = folds.computeIfAbsent(invocationBucket, ignored -> new ResultFold(testRef));
             bucket.addAggregated(outcome, wasFlaky, attemptCount, attemptDurationMs, rawMessage);
         }
 
-        public void addAggregated(Outcome outcome, boolean wasFlaky, int attemptCount, Long attemptDurationMs,
-                String rawMessage) {
+        public void addAggregated(Outcome outcome, boolean wasFlaky, int attemptCount,
+                @Nullable Long attemptDurationMs, @Nullable String rawMessage) {
             if (outcome == null) {
                 throw new IllegalArgumentException("outcome is required");
             }
@@ -206,18 +218,19 @@ public final class ManifestFormat {
             accumulateDuration(attemptDurationMs);
         }
 
-        private void recordFailure(String msg) {
+        private void recordFailure(@Nullable String msg) {
             failed = true;
             if (failMessage == null && msg != null) {
                 failMessage = msg;
             }
         }
 
-        private void recordNonPass(Outcome outcome, String msg) {
+        private void recordNonPass(Outcome outcome, @Nullable String msg) {
             if (outcome != Outcome.SKIP) {
                 recordFailure(msg);
             }
-            if (worst == null || rank(outcome) > rank(worst)) {
+            Outcome currentWorst = worst;
+            if (currentWorst == null || rank(outcome) > rank(currentWorst)) {
                 worst = outcome;
                 worstMessage = msg;
             } else if (worstMessage == null && msg != null) {
@@ -225,26 +238,28 @@ public final class ManifestFormat {
             }
         }
 
-        private void accumulateDuration(Long attemptDurationMs) {
+        private void accumulateDuration(@Nullable Long attemptDurationMs) {
             if (attemptDurationMs == null || attemptDurationMs < 0L) {
                 return;
             }
-            if (durationMs == null) {
+            Long currentDuration = durationMs;
+            if (currentDuration == null) {
                 durationMs = attemptDurationMs;
                 return;
             }
-            long sum = durationMs + attemptDurationMs;
+            long sum = currentDuration + attemptDurationMs;
             durationMs = sum < 0L ? Long.MAX_VALUE : sum;
         }
 
         public ResultEntry toResult() {
-            if (subFolds != null && !subFolds.isEmpty()) {
-                return foldSubInvocations();
+            Map<String, ResultFold> folds = subFolds;
+            if (folds != null && !folds.isEmpty()) {
+                return foldSubInvocations(folds);
             }
             return toRootResult();
         }
 
-        private ResultEntry foldSubInvocations() {
+        private ResultEntry foldSubInvocations(Map<String, ResultFold> folds) {
             int totalAttempts = attempts;
             Long totalDuration = durationMs;
             Outcome worstBucket = null;
@@ -254,14 +269,15 @@ public final class ManifestFormat {
             String firstFlakyMsg = null;
             String firstSkipMsg = null;
 
-            for (ResultFold sub : subFolds.values()) {
+            for (ResultFold sub : folds.values()) {
                 ResultEntry r = sub.toResult();
                 totalAttempts = Math.min(MAX_ATTEMPTS, totalAttempts + r.attempts());
-                if (r.durationMs() != null) {
+                Long entryDuration = r.durationMs();
+                if (entryDuration != null) {
                     if (totalDuration == null) {
-                        totalDuration = r.durationMs();
+                        totalDuration = entryDuration;
                     } else {
-                        long sum = totalDuration + r.durationMs();
+                        long sum = totalDuration + entryDuration;
                         totalDuration = sum < 0L ? Long.MAX_VALUE : sum;
                     }
                 }
@@ -344,7 +360,7 @@ public final class ManifestFormat {
     }
 
     /** Validates an optional QA priority token ({@code P1}, {@code P2}, or {@code P3}), returning null when blank. */
-    public static String normalizePriority(String raw) {
+    public static @Nullable String normalizePriority(@Nullable String raw) {
         if (raw == null) {
             return null;
         }
@@ -399,13 +415,17 @@ public final class ManifestFormat {
     }
 
     /** Returns true when {@code text} contains a Veridger ledger record identifier. */
-    public static boolean containsLedgerId(String text) {
+    public static boolean containsLedgerId(@Nullable String text) {
         return text != null && LEDGER_ID.matcher(text).find();
     }
 
     /** Replaces every ledger ID in free text with {@code [id]}. */
-    public static String maskLedgerIds(String text) {
-        return text == null ? null : LEDGER_ID.matcher(text).replaceAll("[id]");
+    public static @Nullable String maskLedgerIds(@Nullable String text) {
+        return text == null ? null : maskLedgerIdsNonNull(text);
+    }
+
+    static String maskLedgerIdsNonNull(String text) {
+        return LEDGER_ID.matcher(text).replaceAll("[id]");
     }
 
     /**
@@ -413,7 +433,7 @@ public final class ManifestFormat {
      * preserves ledger IDs for requirement traceability, strips disallowed control/Bidi characters, and clips to
      * {@code maxCodePoints}.
      */
-    public static String sanitizeQaSingleLine(String raw, int maxCodePoints) {
+    public static @Nullable String sanitizeQaSingleLine(@Nullable String raw, int maxCodePoints) {
         if (raw == null) {
             return null;
         }
@@ -437,7 +457,7 @@ public final class ManifestFormat {
      * normalizes line endings to LF, applies Unicode NFC, preserves ledger IDs and LF/TAB, strips disallowed
      * control/Bidi characters, and clips to {@code maxCodePoints}.
      */
-    public static String sanitizeQaMultiLine(String raw, int maxCodePoints) {
+    public static @Nullable String sanitizeQaMultiLine(@Nullable String raw, int maxCodePoints) {
         if (raw == null) {
             return null;
         }
@@ -457,7 +477,7 @@ public final class ManifestFormat {
     }
 
     /** Validates and normalizes an optional framework name, returning null when blank. */
-    public static String sanitizeFramework(String raw) {
+    public static @Nullable String sanitizeFramework(@Nullable String raw) {
         if (raw == null) {
             return null;
         }
@@ -465,7 +485,7 @@ public final class ManifestFormat {
         if (stripped.isEmpty()) {
             return null;
         }
-        String masked = maskLedgerIds(stripped);
+        String masked = maskLedgerIdsNonNull(stripped);
         if (!FRAMEWORK_NAME.matcher(masked).matches()) {
             throw new IllegalArgumentException("invalid framework name");
         }
@@ -473,7 +493,7 @@ public final class ManifestFormat {
     }
 
     /** Masks ledger IDs, strips whitespace and control chars, and clips free text to {@code maxCodePoints}. */
-    public static String sanitizeFreeText(String raw, int maxCodePoints) {
+    public static @Nullable String sanitizeFreeText(@Nullable String raw, int maxCodePoints) {
         if (raw == null) {
             return null;
         }
@@ -481,7 +501,7 @@ public final class ManifestFormat {
         if (stripped.isEmpty()) {
             return null;
         }
-        String cleaned = stripControlChars(maskLedgerIds(stripped), false);
+        String cleaned = stripControlChars(maskLedgerIdsNonNull(stripped), false);
         if (cleaned.isEmpty()) {
             return null;
         }
@@ -489,7 +509,7 @@ public final class ManifestFormat {
     }
 
     /** Normalizes a relative source path to forward slashes, masks ledger IDs, and drops overly long paths. */
-    public static String sanitizePath(String raw) {
+    public static @Nullable String sanitizePath(@Nullable String raw) {
         if (raw == null) {
             return null;
         }
@@ -500,7 +520,7 @@ public final class ManifestFormat {
         if (normalized.isEmpty()) {
             return null;
         }
-        String masked = stripControlChars(maskLedgerIds(normalized), false);
+        String masked = stripControlChars(maskLedgerIdsNonNull(normalized), false);
         if (masked.isEmpty() || masked.codePointCount(0, masked.length()) > MAX_PATH_CHARS) {
             return null;
         }
@@ -511,7 +531,7 @@ public final class ManifestFormat {
      * Extracts the first non-blank line of a failure or skip message (never stack traces or output), strips ANSI
      * escape codes, masks ledger IDs, and clips to {@value #MAX_MESSAGE_CHARS} code points.
      */
-    public static String sanitizeMessage(String raw) {
+    public static @Nullable String sanitizeMessage(@Nullable String raw) {
         if (raw == null) {
             return null;
         }
@@ -520,7 +540,7 @@ public final class ManifestFormat {
         if (first == null) {
             return null;
         }
-        String masked = stripControlChars(maskLedgerIds(first), false);
+        String masked = stripControlChars(maskLedgerIdsNonNull(first), false);
         if (masked.isEmpty()) {
             return null;
         }
@@ -531,12 +551,15 @@ public final class ManifestFormat {
      * Normalizes, deduplicates, and sorts tags. Rejects null or blank tags and tags containing commas, control
      * characters, or ledger IDs, and enforces Veridger's tag count and comma-joined character limits.
      */
-    public static List<String> normalizeTags(List<String> rawTags) {
+    public static List<String> normalizeTags(@Nullable List<? extends @Nullable String> rawTags) {
         if (rawTags == null || rawTags.isEmpty()) {
             return Collections.emptyList();
         }
         Set<String> sorted = new TreeSet<>();
-        for (String raw : rawTags) {
+        for (@Nullable String raw : rawTags) {
+            if (raw == null) {
+                throw new IllegalArgumentException("tags is required");
+            }
             String checked = checkIdentifierText(raw, "tags");
             if (checked.indexOf(',') >= 0) {
                 throw new IllegalArgumentException("tag must not contain a comma");
@@ -560,7 +583,7 @@ public final class ManifestFormat {
     }
 
     /** Formats a Veridger test manifest v2 header line matching {@code TestNdjsonWriter} field order. */
-    public static String formatHeader(String tool, String toolVersion) {
+    public static String formatHeader(@Nullable String tool, @Nullable String toolVersion) {
         StringBuilder sb = new StringBuilder(96);
         sb.append("{\"format_version\":").append(FORMAT_VERSION).append(",\"kind\":\"header\"");
         String safeTool = sanitizeFreeText(tool, MAX_TOOL_CHARS);
@@ -616,15 +639,16 @@ public final class ManifestFormat {
         if (entry.attempts() != 1) {
             sb.append(",\"attempts\":").append(entry.attempts());
         }
-        if (entry.durationMs() != null) {
-            sb.append(",\"duration_ms\":").append(entry.durationMs().longValue());
+        Long durationMs = entry.durationMs();
+        if (durationMs != null) {
+            sb.append(",\"duration_ms\":").append(durationMs.longValue());
         }
         appendStringField(sb, "message", entry.message());
         sb.append('}');
         return sb.toString();
     }
 
-    private static void appendStringField(StringBuilder sb, String field, String value) {
+    private static void appendStringField(StringBuilder sb, String field, @Nullable String value) {
         if (value != null) {
             sb.append(",\"").append(field).append("\":");
             appendJsonString(sb, value);
@@ -670,7 +694,7 @@ public final class ManifestFormat {
         sb.append('"');
     }
 
-    private static String firstNonBlankLine(String text) {
+    private static @Nullable String firstNonBlankLine(String text) {
         int start = 0;
         int linesSeen = 0;
         int len = text.length();
@@ -714,7 +738,7 @@ public final class ManifestFormat {
                 || cp == 0x034F); // COMBINING GRAPHEME JOINER
     }
 
-    static String stripEdges(String text) {
+    static String stripEdges(@Nullable String text) {
         if (text == null || text.isEmpty()) {
             return "";
         }

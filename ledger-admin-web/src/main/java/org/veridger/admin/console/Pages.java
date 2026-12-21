@@ -96,10 +96,10 @@ public class Pages {
     private <T> FailurePage<T> failure(HttpServletRequest request, String view, @Nullable Map<String, String> inputs,
             Runnable pending, Function<T, PageModel> present) {
         return page -> {
-            Supplier<Map<String, Object>> model = () -> {
+            Supplier<Map<String, @Nullable Object>> model = () -> {
                 PageModel shown = present.apply(page.get());
                 sessionNames.use(shown.sessions());
-                Map<String, Object> attrs = new LinkedHashMap<>(shown.attributes());
+                Map<String, @Nullable Object> attrs = new LinkedHashMap<>(shown.attributes());
                 attrs.put("markdown", markdown);
                 return attrs;
             };

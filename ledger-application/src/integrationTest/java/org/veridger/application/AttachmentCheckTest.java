@@ -12,6 +12,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.attachment.AttachmentCheck;
@@ -137,7 +138,7 @@ class AttachmentCheckTest {
         // a restore: a row with the storage key of the quarantined file exists again, so the file is moved back
         ctx.tx(() -> {
             ctx.bean(AttachmentStorageRepository.class).insert(restoredRow);
-            return null;
+            return Boolean.TRUE;
         });
         Report restoring = check.run(true);
         assertThat(restoring.restored()).isEqualTo(1);
@@ -153,7 +154,7 @@ class AttachmentCheckTest {
         assertThat(store.listQuarantined()).isEmpty();
         assertThat(Uploads.quarantinedFileOf(ctx, oldStray)).doesNotExist();
         assertThat(Uploads.fileOf(ctx, youngStray)).exists();
-        List<Map<String, Object>> audit = ctx.jdbc()
+        List<Map<String, @Nullable Object>> audit = ctx.jdbc()
                 .sql("SELECT actor, subject, detail FROM owner_audit WHERE operation = 'ORPHANS_PURGED'").query().listOfRows();
         assertThat(audit).hasSize(1);
         assertThat(audit.getFirst().get("actor")).isEqualTo(TestOwners.OWNER.value());

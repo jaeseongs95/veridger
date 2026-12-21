@@ -150,12 +150,13 @@ public class RuleDecideOperation extends WriteOperation<RuleDecideCommand, RuleD
             }
         }
         if (proposal.action() != WorkRuleDraftAction.ADD) {
-            RuleRow targetRule = read.findRule(proposal.targetRuleId())
+            String targetRuleId = Objects.requireNonNull(proposal.targetRuleId());
+            RuleRow targetRule = read.findRule(targetRuleId)
                     .orElseThrow(() -> ValidationException.invalid("target_rule_id",
-                            ValidationReason.WORK_RULE_WRONG_SET, proposal.targetRuleId()));
+                            ValidationReason.WORK_RULE_WRONG_SET, targetRuleId));
             if (!Objects.equals(targetRule.setCode(), projectSet.setCode())) {
                 throw ValidationException.invalid("target_rule_id", ValidationReason.WORK_RULE_WRONG_SET,
-                        proposal.targetRuleId());
+                        targetRuleId);
             }
             if (proposal.baseVerNo() == null || !Objects.equals(proposal.baseVerNo(), targetRule.verNo())) {
                 throw Rows.versionConflict("work_rule", targetRule.ruleId(),
@@ -171,7 +172,7 @@ public class RuleDecideOperation extends WriteOperation<RuleDecideCommand, RuleD
                 }
             }
             if (accept) {
-                Optional<DraftRow> existingDraft = read.findDraft(proposal.targetRuleId());
+                Optional<DraftRow> existingDraft = read.findDraft(targetRuleId);
                 if (existingDraft.isPresent() && existingDraft.orElseThrow().originAuthor() == null) {
                     throw new TrustException(TrustCode.SESSION_NOT_GRANTED,
                             List.of(ctx.author().value(), Scope.RULE_PUBLISH.token(), projectId.value()));

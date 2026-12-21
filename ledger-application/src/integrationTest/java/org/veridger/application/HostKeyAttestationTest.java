@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -56,9 +57,9 @@ class HostKeyAttestationTest {
         return s.ctx().clock().instant();
     }
 
-    private static LedgerException refused(Scenario s, String text, ToolCall call, String operationKey) {
+    private static LedgerException refused(Scenario s, String text) {
         SignedAttestationVerifier verifier = s.bean(SignedAttestationVerifier.class);
-        return Expect.failure(() -> verifier.verifyForWrite(text, call, operationKey), TrustCode.ATTESTATION_SIGNATURE_INVALID);
+        return Expect.failure(() -> verifier.verifyForWrite(text, CALL, KEY), TrustCode.ATTESTATION_SIGNATURE_INVALID);
     }
 
     @Test
@@ -85,7 +86,7 @@ class HostKeyAttestationTest {
             assertThat(Expect.message(failure)).doesNotContain(plain);
             Expect.fails(() -> verifier.prove(plain, CALL, KEY), TrustCode.ATTESTATION_UNSIGNED);
         }
-        for (String missing : new String[] {null, "", "   ", "\t"}) {
+        for (@Nullable String missing : new @Nullable String[] {null, "", "   ", "\t"}) {
             Expect.fails(() -> verifier.verifyForWrite(missing, CALL, KEY), TrustCode.HOST_ATTESTATION_REQUIRED);
         }
     }
@@ -143,11 +144,9 @@ class HostKeyAttestationTest {
         // not registered: a key pair of its own
         KeyPair stranger = TestKeyRing.newPair();
         String strangerId = PublicKeys.fingerprint(stranger.getPublic());
-        LedgerException unknown = refused(s, TestKeyRing.token(stranger, strangerId, "claude:s-1", TOOL, KEY, now(s)),
-                CALL, KEY);
+        LedgerException unknown = refused(s, TestKeyRing.token(stranger, strangerId, "claude:s-1", TOOL, KEY, now(s)));
         // registered key id, made-up signature: any key pair signs and names the key id of the real host key
-        LedgerException madeUp = refused(s, TestKeyRing.token(stranger, keys.keyId(), "claude:s-1", TOOL, KEY, now(s)),
-                CALL, KEY);
+        LedgerException madeUp = refused(s, TestKeyRing.token(stranger, keys.keyId(), "claude:s-1", TOOL, KEY, now(s)));
         // registered and then revoked
         KeyPair revokedPair = TestKeyRing.newPair();
         String revokedId = PublicKeys.fingerprint(revokedPair.getPublic());
@@ -158,7 +157,7 @@ class HostKeyAttestationTest {
         assertThat(s.bean(SignedAttestationVerifier.class).verifyForWrite(live, CALL, KEY))
                 .isEqualTo(AuthorId.of("claude:s-1"));
         hostKeys.revoke(label, TestOwners.OWNER);
-        LedgerException revoked = refused(s, live, CALL, KEY);
+        LedgerException revoked = refused(s, live);
         for (LedgerException failure : List.of(unknown, madeUp, revoked)) {
             assertThat(failure.args()).isEmpty();
             assertThat(failure.code()).isEqualTo(TrustCode.ATTESTATION_SIGNATURE_INVALID);

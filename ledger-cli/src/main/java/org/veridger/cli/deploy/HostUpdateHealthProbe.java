@@ -4,6 +4,7 @@ package org.veridger.cli.deploy;
 
 import java.util.Objects;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /** Injectable loopback probe for a service {@code /healthz} endpoint. */
 @FunctionalInterface
@@ -31,7 +32,7 @@ public interface HostUpdateHealthProbe {
     ProbeResult probe(int port) throws InterruptedException;
 
     /** Returns {@code true} when a 200 OK {@code /healthz} body declares {@code "status":"UP"}. */
-    static boolean isUpBody(String body) {
+    static boolean isUpBody(@Nullable String body) {
         return body != null && UP_STATUS.matcher(body).find();
     }
 }

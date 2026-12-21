@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ChoiceLists.MilestoneFilter;
 import org.veridger.application.admin.ChoiceLists.ProjectChoice;
 import org.veridger.application.read.DateRange;
@@ -50,33 +51,36 @@ public class ListScreens {
      * @param page the page of rows; null when no project is selected, so there is nothing to list
      * @param sessions the sessions that name the authors of the rows, or null when the page loaded none
      */
-    public record ListScreen<T>(ProjectChoice choice, Map<String, Object> data, Page<T> page,
-            List<LedgerSession> sessions) {
+    public record ListScreen<T>(ProjectChoice choice, Map<String, @Nullable Object> data, @Nullable Page<T> page,
+            @Nullable List<LedgerSession> sessions) {
     }
 
     /** The narrowing and the page of the issue list; blank values are absent. */
-    public record IssueRequest(String project, String status, String severity, String category, String owner,
-            String attention, String taskId, String milestone, int limit, String cursor) {
+    public record IssueRequest(@Nullable String project, @Nullable String status, @Nullable String severity,
+            @Nullable String category, @Nullable String owner, @Nullable String attention, @Nullable String taskId,
+            @Nullable String milestone, int limit, @Nullable String cursor) {
     }
 
     /** The narrowing and the page of the specification list. */
-    public record SpecRequest(String project, String status, String priority, String owner, String attention,
-            String milestone, int limit, String cursor) {
+    public record SpecRequest(@Nullable String project, @Nullable String status, @Nullable String priority,
+            @Nullable String owner, @Nullable String attention, @Nullable String milestone, int limit,
+            @Nullable String cursor) {
     }
 
     /** The narrowing and the page of the task list. */
-    public record TaskRequest(String project, String state, String owner, String attention, String milestone,
-            int limit, String cursor) {
+    public record TaskRequest(@Nullable String project, @Nullable String state, @Nullable String owner,
+            @Nullable String attention, @Nullable String milestone, int limit, @Nullable String cursor) {
     }
 
     /** The narrowing and the page of the milestone criteria list. */
-    public record CriterionRequest(String project, String state, String milestone, int limit, String cursor,
-            boolean archived) {
+    public record CriterionRequest(@Nullable String project, @Nullable String state, @Nullable String milestone,
+            int limit, @Nullable String cursor, boolean archived) {
     }
 
     /** The narrowing and the page of the history; an absent project means every project. */
-    public record HistoryRequest(String project, String entity, String entityId, String op, String authorId,
-            String milestone, int limit, String cursor) {
+    public record HistoryRequest(@Nullable String project, @Nullable String entity, @Nullable String entityId,
+            @Nullable String op, @Nullable String authorId, @Nullable String milestone, int limit,
+            @Nullable String cursor) {
     }
 
     private final ChoiceLists choices;
@@ -93,7 +97,7 @@ public class ListScreens {
 
     public ListScreen<IssueItem> issues(IssueRequest request, DateRange dates) {
         ProjectChoice project = choices.project(request.project());
-        Map<String, Object> data = new LinkedHashMap<>();
+        Map<String, @Nullable Object> data = new LinkedHashMap<>();
         data.put("severities", choices.codes(CodeGroup.ISSUE_SEVERITY));
         data.put("categories", choices.codes(CodeGroup.ISSUE_CATEGORY));
         if (project.selected() == null) {
@@ -109,7 +113,7 @@ public class ListScreens {
 
     public ListScreen<SpecItem> specs(SpecRequest request, DateRange dates) {
         ProjectChoice project = choices.project(request.project());
-        Map<String, Object> data = new LinkedHashMap<>();
+        Map<String, @Nullable Object> data = new LinkedHashMap<>();
         if (project.selected() == null) {
             return new ListScreen<>(project, data, null, null);
         }
@@ -124,7 +128,7 @@ public class ListScreens {
 
     public ListScreen<TaskItem> tasks(TaskRequest request, DateRange dates) {
         ProjectChoice project = choices.project(request.project());
-        Map<String, Object> data = new LinkedHashMap<>();
+        Map<String, @Nullable Object> data = new LinkedHashMap<>();
         if (project.selected() == null) {
             return new ListScreen<>(project, data, null, null);
         }
@@ -138,7 +142,7 @@ public class ListScreens {
 
     public ListScreen<CriterionItem> criteria(CriterionRequest request, DateRange dates) {
         ProjectChoice project = choices.project(request.project());
-        Map<String, Object> data = new LinkedHashMap<>();
+        Map<String, @Nullable Object> data = new LinkedHashMap<>();
         if (project.selected() == null) {
             return new ListScreen<>(project, data, null, null);
         }
@@ -170,7 +174,7 @@ public class ListScreens {
         Page<HistoryView> page = unknownMilestone ? emptyPage() : history.history(new HistoryQuery(null, null, null,
                 request.entity(), request.entityId(), request.project(), request.op(), request.authorId(), null, null,
                 null, request.limit(), request.cursor()), dates, true, request.milestone());
-        Map<String, Object> data = new LinkedHashMap<>();
+        Map<String, @Nullable Object> data = new LinkedHashMap<>();
         putMilestoneFilter(data, milestoneFilter);
         var meta = history.pageMeta(page.items());
         var allProjects = choices.projects();
@@ -189,7 +193,7 @@ public class ListScreens {
         return new Page<>(List.of(), false, null, 0L);
     }
 
-    private static void putMilestoneFilter(Map<String, Object> data, MilestoneFilter filter) {
+    private static void putMilestoneFilter(Map<String, @Nullable Object> data, MilestoneFilter filter) {
         data.put("milestoneOptions", filter.options());
         data.put("milestoneListed", filter.listed());
     }

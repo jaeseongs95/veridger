@@ -5,9 +5,10 @@ package org.veridger.domain.value;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import org.jspecify.annotations.Nullable;
 
 /**
- * The normalised content of a request, in a form that does not depend on key order, on absent versus null
+ * The normalized content of a request, in a form that does not depend on key order, on absent versus null
  * optional fields, or on how the caller spelled the input. Its digest is what a receipt compares to decide
  * "same request again" (replay) or "same id, other content" (conflict).
  */
@@ -36,7 +37,7 @@ public sealed interface CanonicalPayload {
             return new Fields(Map.of());
         }
 
-        public Fields with(String key, CanonicalPayload value) {
+        public Fields with(String key, @Nullable CanonicalPayload value) {
             if (value == null) {
                 return this;
             }
@@ -45,7 +46,7 @@ public sealed interface CanonicalPayload {
             return new Fields(copy);
         }
 
-        public Fields text(String key, String value) {
+        public Fields text(String key, @Nullable String value) {
             return value == null ? this : with(key, new Text(value));
         }
     }

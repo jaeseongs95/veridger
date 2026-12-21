@@ -7,12 +7,13 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
-import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
@@ -73,13 +74,13 @@ class GateTest {
     @MethodSource("everyWrite")
     @DisplayName("SVC-GATE-01: no or blank attestation, nothing written")
     void gate01_noAttestationIsRefusedAndLeavesNothing(WriteCall call, Scenario s) {
-        long receipts = s.count("SELECT COUNT(*) FROM request_receipt");
-        long history = s.count("SELECT COUNT(*) FROM history");
+        long receipts = s.requestReceiptCount();
+        long history = s.historyCount();
         Expect.fails(() -> call.invoke().accept(s, null), TrustCode.HOST_ATTESTATION_REQUIRED);
         Expect.fails(() -> call.invoke().accept(s, ""), TrustCode.HOST_ATTESTATION_REQUIRED);
         Expect.fails(() -> call.invoke().accept(s, "   "), TrustCode.HOST_ATTESTATION_REQUIRED);
-        assertThat(s.count("SELECT COUNT(*) FROM request_receipt")).isEqualTo(receipts);
-        assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
+        assertThat(s.requestReceiptCount()).isEqualTo(receipts);
+        assertThat(s.historyCount()).isEqualTo(history);
     }
 
     @ParameterizedTest
@@ -164,7 +165,7 @@ class GateTest {
     /** One write and the scope it needs; {@code prepare} builds what it works on and returns the call for an actor. */
     record Op(String name, Scope scope, Function<Scenario, Function<String, Object>> prepare) {
         @Override
-        public @NonNull String toString() {
+        public String toString() {
             return name + " needs " + scope.token();
         }
     }
@@ -296,9 +297,9 @@ class GateTest {
                 }),
                 new Op("correct a verification row", Scope.VERIFY, s -> {
                     SaveResult i = s.verifiedIssue("g");
-                    long verification = s.history(HistoryEntity.ISSUE, i.id()).stream()
+                    long verification = Objects.requireNonNull(s.history(HistoryEntity.ISSUE, i.id()).stream()
                             .filter(h -> h.op() == HistoryOp.TRANSITION && "VERIFIED".equals(h.toState()))
-                            .findFirst().orElseThrow().id();
+                            .findFirst().orElseThrow().id());
                     return a -> s.bean(ReviewService.class).reviewCorrect(a,
                             new CorrectCommand(Scenario.uuid(), verification, Scenario.REASON));
                 }),
@@ -346,9 +347,9 @@ class GateTest {
     }
 
     /** Which of the two projects ("source" = the scenario's, "target" = another) the actor holds a grant on. */
-    record Grants(String name, List<String> on, ErrorCode expected) {
+    record Grants(String name, List<String> on, @Nullable ErrorCode expected) {
         @Override
-        public @NonNull String toString() {
+        public String toString() {
             return name;
         }
     }
@@ -398,9 +399,9 @@ class GateTest {
     }
 
     /** A grant that expires at 11:00:00Z, used when the clock reads {@code at}; the write is accepted or not. */
-    record Expiry(String name, String expiresAt, String at, ErrorCode expected) {
+    record Expiry(String name, @Nullable String expiresAt, String at, @Nullable ErrorCode expected) {
         @Override
-        public @NonNull String toString() {
+        public String toString() {
             return name;
         }
     }
@@ -514,7 +515,7 @@ class GateTest {
             throw new IllegalStateException("after the gate");
         })).isInstanceOf(IllegalStateException.class);
         assertThat(issueGrant(s, actor).lastUsedAt()).isNull();
-        assertThat(s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId())).isZero();
+        assertThat(s.issueCountInProject()).isZero();
     }
 
     @Test
@@ -625,16 +626,18 @@ class GateTest {
         }
         List<Parallel.Outcome<SaveResult>> outcomes = Parallel.all(calls);
         assertThat(outcomes).allSatisfy(o -> assertThat(o.failure()).isNull());
-        assertThat(outcomes.stream().map(o -> o.value().author())).containsExactlyElementsOf(actors);
-        assertThat(outcomes).allSatisfy(o -> assertThat(s.issue(o.value().id()).createdBy().value())
-                .isEqualTo(o.value().author()));
+        assertThat(outcomes.stream().map(o -> Objects.requireNonNull(o.value()).author())).containsExactlyElementsOf(actors);
+        assertThat(outcomes).allSatisfy(o -> {
+            SaveResult value = Objects.requireNonNull(o.value());
+            assertThat(Objects.requireNonNull(s.issue(value.id()).createdBy()).value()).isEqualTo(value.author());
+        });
         assertThat(ActorScope.CURRENT.isBound()).isFalse();
     }
 
     /** A kind of link that is not a relation, with the scope that it needs on every project it touches. */
     record LinkKindCase(LinkKind kind, Scope scope) {
         @Override
-        public @NonNull String toString() {
+        public String toString() {
             return kind.token();
         }
     }
@@ -678,7 +681,7 @@ class GateTest {
         return "claude:" + label + java.util.UUID.randomUUID().toString().substring(0, 8);
     }
 
-    private static LinkCommand link(LinkKind kind, Ends ends, Boolean remove) {
+    private static LinkCommand link(LinkKind kind, Ends ends, @Nullable Boolean remove) {
         return new LinkCommand(Scenario.uuid(), kind.token(), ends.a(), ends.b(), Scenario.REASON, remove);
     }
 
@@ -740,12 +743,12 @@ class GateTest {
                 link(kind.kind(), ends, true)), TrustCode.SESSION_NOT_GRANTED);
         assertThat(e.details()).containsEntry("project", List.of(other)).containsEntry("scope",
                 List.of(kind.scope().token()));
-        assertThat(s.count("SELECT COUNT(*) FROM history WHERE op = 'UNLINK' AND entity_id = ?", linked.id())).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE op = 'UNLINK' AND entity_id = ?").param(linked.id()).query(Long.class).single()).isZero();
         String both = newActor("ul");
         s.grant(both, s.projectId(), kind.scope().token());
         s.grant(both, other, kind.scope().token());
         assertThat(s.bean(LinkService.class).link(both, link(kind.kind(), ends, true)).removed()).isTrue();
-        assertThat(s.count("SELECT COUNT(*) FROM history WHERE op = 'UNLINK' AND entity_id = ?", linked.id()))
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE op = 'UNLINK' AND entity_id = ?").param(linked.id()).query(Long.class).single())
                 .isEqualTo(1);
     }
 
@@ -772,14 +775,14 @@ class GateTest {
         assertThat(e.details()).containsEntry("project", List.of(s.projectId()));
         assertThat(s.issue(source.id()).status()).isEqualTo(IssueStatus.OPEN);
         s.bean(TransitionService.class).transition(firstOnly, s.withEvidence(firstOnly, merge.apply(sameProject.id(), source.id())));
-        assertThat(s.issue(sameProject.id()).mergedInto().value()).isEqualTo(source.id());
+        assertThat(Objects.requireNonNull(s.issue(sameProject.id()).mergedInto()).value()).isEqualTo(source.id());
         String both = newActor("mg");
         s.grant(both, s.projectId(), "issue");
         s.grant(both, other, "issue");
         Expect.fails(() -> s.bean(TransitionService.class).transition(both, s.withEvidence(both, merge.apply(source.id(), s.issueId(99)))),
                 LookupCode.NOT_FOUND);
         s.bean(TransitionService.class).transition(both, s.withEvidence(both, merge.apply(source.id(), target.id())));
-        assertThat(s.issue(source.id()).mergedInto().value()).isEqualTo(target.id());
+        assertThat(Objects.requireNonNull(s.issue(source.id()).mergedInto()).value()).isEqualTo(target.id());
     }
 
     @Test
@@ -788,7 +791,7 @@ class GateTest {
         SaveResult issue = s.newIssue("i");
         SaveResult spec = s.newSpec("sp");
         SaveResult criterion = s.newCriterion("1", "r1", "c1");
-        long history = s.count("SELECT COUNT(*) FROM history");
+        long history = s.historyCount();
         record Missing(LinkKind kind, String a, String b, String what) {
         }
         for (Missing missing : List.of(
@@ -802,6 +805,6 @@ class GateTest {
                     link(missing.kind(), new Ends(missing.a(), missing.b()), null)), LookupCode.NOT_FOUND);
             assertThat(e.args()).containsExactly(missing.what(), missing.b());
         }
-        assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
+        assertThat(s.historyCount()).isEqualTo(history);
     }
 }

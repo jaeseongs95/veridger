@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -31,8 +32,8 @@ import org.veridger.domain.value.Tokens;
 @LedgerServiceTest
 class DeliverableKeyLengthTest {
 
-    private static RecordDeliverableCommand command(String entity, String id, String ref, String checkRef,
-            String checkResult) {
+    private static RecordDeliverableCommand command(String entity, String id, String ref, @Nullable String checkRef,
+            @Nullable String checkResult) {
         return new RecordDeliverableCommand(Scenario.uuid(), entity, id, "code_change", ref, Scenario.REASON,
                 "repo/e2e", "Deliverable summary", checkRef, checkResult, null, Boolean.FALSE);
     }

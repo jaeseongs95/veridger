@@ -26,7 +26,18 @@ public final class Expect {
         return caught[0];
     }
 
+    /** Asserts that the call fails with a {@link LedgerException} that carries {@code code}. */
+    public static void assertFailsWith(ErrorCode code, ThrowingCallable call) {
+        assertThatThrownBy(call).isInstanceOfSatisfying(LedgerException.class,
+                e -> assertThat(e.code()).as("code of %s", e).isEqualTo(code));
+    }
+
     public static LedgerException invalid(ThrowingCallable call) {
         return failsWith(ValidationCode.VALIDATION_FAILED, call);
+    }
+
+    /** Asserts that the call fails with {@link ValidationCode#VALIDATION_FAILED}. */
+    public static void assertInvalid(ThrowingCallable call) {
+        assertFailsWith(ValidationCode.VALIDATION_FAILED, call);
     }
 }

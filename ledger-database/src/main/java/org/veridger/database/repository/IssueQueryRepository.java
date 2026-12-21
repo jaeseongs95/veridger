@@ -6,6 +6,8 @@ import java.sql.Types;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.HistoryEntity;
@@ -25,12 +27,14 @@ import org.springframework.stereotype.Repository;
 public class IssueQueryRepository {
 
     /** Optional filters; {@code owner} matches explicit owner or the latest deliverable recorder. */
-    public record Filter(IssueStatus status, CodeValue severity, CodeValue category, Instant createdFrom,
-            Instant createdTo, String owner, AttentionKind attention, TaskId taskId) {
+    public record Filter(@Nullable IssueStatus status, @Nullable CodeValue severity, @Nullable CodeValue category,
+            @Nullable Instant createdFrom, @Nullable Instant createdTo, @Nullable String owner,
+            @Nullable AttentionKind attention, @Nullable TaskId taskId) {
         public static final Filter NONE = new Filter(null, null, null, null, null, null, null, null);
 
-        public Filter(IssueStatus status, CodeValue severity, CodeValue category, Instant createdFrom,
-                Instant createdTo, String owner, AttentionKind attention) {
+        public Filter(@Nullable IssueStatus status, @Nullable CodeValue severity, @Nullable CodeValue category,
+                @Nullable Instant createdFrom, @Nullable Instant createdTo, @Nullable String owner,
+                @Nullable AttentionKind attention) {
             this(status, severity, category, createdFrom, createdTo, owner, attention, null);
         }
     }
@@ -144,17 +148,17 @@ public class IssueQueryRepository {
     }
 
     public KeysetPage<IssueSummary> page(ProjectId project, Filter filter, MaxRows maxRows, Order order,
-            Position after) {
+            @Nullable Position after) {
         return page(project, filter, maxRows, order, DateQuery.NONE, after);
     }
 
     public KeysetPage<IssueSummary> page(ProjectId project, Filter filter, MaxRows maxRows, Order order,
-            DateQuery dates, Position after) {
+            DateQuery dates, @Nullable Position after) {
         return page(project, filter, maxRows, order, dates, after, null);
     }
 
     public KeysetPage<IssueSummary> page(ProjectId project, Filter filter, MaxRows maxRows, Order order,
-            DateQuery dates, Position after, String milestoneId) {
+            DateQuery dates, @Nullable Position after, @Nullable String milestoneId) {
         DateQuery sort = dates.defaultOrder(DateQuery.Column.CREATED, order == Order.OLDEST_FIRST);
         String sql = pageSql(filter.attention(), sort, after != null);
         JdbcClient.StatementSpec spec = bindMatching(jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count"))
@@ -165,13 +169,13 @@ public class IssueQueryRepository {
         return readPage(spec, maxRows);
     }
 
-    public long count(ProjectId project, Filter filter, DateQuery dates, String milestoneId) {
+    public long count(ProjectId project, Filter filter, DateQuery dates, @Nullable String milestoneId) {
         String sql = countSql(filter.attention());
         return bindMatching(jdbc.sql(sql), project, filter, dates, milestoneId)
                 .query(Long.class).single();
     }
 
-    private static String countSql(AttentionKind attention) {
+    private static String countSql(@Nullable AttentionKind attention) {
         if (attention == null) {
             return COUNT_BASE;
         }
@@ -187,15 +191,16 @@ public class IssueQueryRepository {
         };
     }
 
-    private static String pageSql(AttentionKind attention, DateQuery sort, boolean hasAfter) {
+    private static String pageSql(@Nullable AttentionKind attention, DateQuery sort, boolean hasAfter) {
         boolean withAttention = attention != null;
         if (withAttention) {
             countSql(attention);
         }
-        boolean updated = switch (sort.sort()) {
+        DateQuery.Column column = Objects.requireNonNull(sort.sort(), "sort");
+        boolean updated = switch (column) {
             case CREATED -> false;
             case UPDATED -> true;
-            case OCCURRED -> throw new IllegalArgumentException("unsupported issue sort column: " + sort.sort());
+            case OCCURRED -> throw new IllegalArgumentException("unsupported issue sort column: " + column);
         };
         int key = (withAttention ? 8 : 0) | (updated ? 4 : 0) | (sort.ascending() ? 2 : 0) | (hasAfter ? 1 : 0);
         return switch (key) {
@@ -220,7 +225,7 @@ public class IssueQueryRepository {
     }
 
     private static JdbcClient.StatementSpec bindMatching(JdbcClient.StatementSpec spec, ProjectId project,
-            Filter filter, DateQuery dates, String milestoneId) {
+            Filter filter, DateQuery dates, @Nullable String milestoneId) {
         Instant createdFrom = dates.field() == DateQuery.Column.CREATED ? dates.from() : null;
         Instant createdUntil = dates.field() == DateQuery.Column.CREATED ? dates.until() : null;
         Instant updatedFrom = dates.field() == DateQuery.Column.UPDATED ? dates.from() : null;
@@ -228,16 +233,21 @@ public class IssueQueryRepository {
         if ((dates.from() != null || dates.until() != null) && dates.field() == DateQuery.Column.OCCURRED) {
             throw new IllegalArgumentException("unsupported issue date column: " + dates.field());
         }
+        IssueStatus status = filter.status();
+        CodeValue severity = filter.severity();
+        CodeValue category = filter.category();
+        TaskId taskId = filter.taskId();
+        AttentionKind attention = filter.attention();
         return StateParameters.bind(spec.param("project", project.value()))
-                .param("status", filter.status() == null ? null : filter.status().name(), Types.VARCHAR)
-                .param("severity", filter.severity() == null ? null : filter.severity().value(), Types.VARCHAR)
-                .param("category", filter.category() == null ? null : filter.category().value(), Types.VARCHAR)
+                .param("status", status == null ? null : status.name(), Types.VARCHAR)
+                .param("severity", severity == null ? null : severity.value(), Types.VARCHAR)
+                .param("category", category == null ? null : category.value(), Types.VARCHAR)
                 .param("from", UtcTime.toDb(filter.createdFrom()), Types.TIMESTAMP)
                 .param("to", UtcTime.toDb(filter.createdTo()), Types.TIMESTAMP)
                 .param("owner", filter.owner(), Types.VARCHAR)
-                .param("taskId", filter.taskId() == null ? null : filter.taskId().value(), Types.VARCHAR)
+                .param("taskId", taskId == null ? null : taskId.value(), Types.VARCHAR)
                 .param("milestoneId", milestoneId, Types.VARCHAR)
-                .param("attention", filter.attention() == null ? null : filter.attention().name(), Types.VARCHAR)
+                .param("attention", attention == null ? null : attention.name(), Types.VARCHAR)
                 .param("createdFrom", UtcTime.toDb(createdFrom), Types.TIMESTAMP)
                 .param("createdUntil", UtcTime.toDb(createdUntil), Types.TIMESTAMP)
                 .param("updatedFrom", UtcTime.toDb(updatedFrom), Types.TIMESTAMP)
@@ -247,7 +257,7 @@ public class IssueQueryRepository {
 
     public KeysetPage<IssueSummary> search(ProjectId project, List<String> keywords, KeywordMatch match,
             MaxRows maxRows) {
-        if (keywords == null || keywords.isEmpty()) {
+        if (keywords.isEmpty()) {
             throw new IllegalArgumentException("keywords must not be empty");
         }
         List<String> terms = new ArrayList<>();
@@ -269,13 +279,14 @@ public class IssueQueryRepository {
     }
 
     private static KeysetPage<IssueSummary> readPage(JdbcClient.StatementSpec spec, MaxRows maxRows) {
-        List<IssueSummary> fetched = spec.query((rs, n) -> {
+        List<IssueSummary> fetched = spec.query((rs, _) -> {
             String merged = rs.getString("merged_into");
             return new IssueSummary(IssueId.of(rs.getString("id")), rs.getString("title"),
                     CodeValue.of(rs.getString("category")), CodeValue.of(rs.getString("severity")),
                     IssueStatus.valueOf(rs.getString("status")), merged == null ? null : IssueId.of(merged),
-                    rs.getString("effective_owner"), rs.getLong("version"), UtcTime.read(rs, "created_at"),
-                    UtcTime.read(rs, "updated_at"));
+                    rs.getString("effective_owner"), rs.getLong("version"),
+                    Objects.requireNonNull(UtcTime.read(rs, "created_at")),
+                    Objects.requireNonNull(UtcTime.read(rs, "updated_at")));
         }).list();
         return KeysetPage.of(fetched, maxRows.value());
     }

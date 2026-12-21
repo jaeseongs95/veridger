@@ -45,7 +45,7 @@ class OAuthAuthorNamespaceTest {
 
         Expect.fails(() -> s.bean(SaveService.class).save(oauthAuthor,
                 s.create("issue", s.issueId(1), s.issueFields("named by a host"))), TrustCode.AUTHOR_ID_FORMAT);
-        assertThat(s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId())).isZero();
+        assertThat(s.issueCountInProject()).isZero();
 
         assertThat(CallerScope.callAs(AuthorId.of(oauthAuthor), () -> s.bean(SaveService.class)
                 .save(null, s.create("issue", s.issueId(1), s.issueFields("by the OAuth connection")))).author())

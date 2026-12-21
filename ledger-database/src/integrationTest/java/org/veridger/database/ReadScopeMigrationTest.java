@@ -8,6 +8,8 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -85,26 +87,26 @@ class ReadScopeMigrationTest {
         SchemaMigrator to53 = SchemaFiles.migrator(schema.dataSource(), schema.name(), filesUpTo(53).toUri().toString(), T0);
         assertThat(to53.migrate()).containsExactly(53);
 
-        List<Map<String, Object>> reads = jdbc.sql(
+        List<Map<String, @Nullable Object>> reads = jdbc.sql(
                 "SELECT id, author_id, project_id, grant_scope, granted_by, granted_at, expires_at, revoked_at, active_key, session_no "
                         + "FROM session_grant WHERE grant_scope = 'READ' ORDER BY author_id, project_id")
                 .query().listOfRows();
         assertThat(reads).hasSize(3);
 
-        Map<String, Object> aliceP1 = reads.getFirst();
+        Map<String, @Nullable Object> aliceP1 = reads.getFirst();
         assertThat(aliceP1.get("author_id")).isEqualTo("claude:alice");
         assertThat(aliceP1.get("project_id")).isEqualTo("P1");
         assertThat(aliceP1.get("expires_at")).isNull();
         assertThat(aliceP1.get("active_key")).isEqualTo("claude:alice|P1|read");
-        assertThat(((Number) aliceP1.get("session_no")).longValue()).isEqualTo(2L);
+        assertThat(Objects.requireNonNull((Number) aliceP1.get("session_no"), "session_no").longValue()).isEqualTo(2L);
 
-        Map<String, Object> aliceP2 = reads.get(1);
+        Map<String, @Nullable Object> aliceP2 = reads.get(1);
         assertThat(aliceP2.get("author_id")).isEqualTo("claude:alice");
         assertThat(aliceP2.get("project_id")).isEqualTo("P2");
         assertThat(aliceP2.get("expires_at")).isNotNull();
         assertThat(aliceP2.get("active_key")).isEqualTo("claude:alice|P2|read");
 
-        Map<String, Object> carolP1 = reads.get(2);
+        Map<String, @Nullable Object> carolP1 = reads.get(2);
         assertThat(carolP1.get("author_id")).isEqualTo("claude:carol");
         assertThat(carolP1.get("project_id")).isEqualTo("P1");
 
@@ -131,7 +133,7 @@ class ReadScopeMigrationTest {
     }
 
     private static void insertGrant(JdbcClient jdbc, long id, String author, String project, String scope,
-            Instant grantedAt, Instant expiresAt, Instant revokedAt, long sessionNo) {
+            Instant grantedAt, @Nullable Instant expiresAt, @Nullable Instant revokedAt, long sessionNo) {
         String activeKey = revokedAt == null
                 ? SessionGrant.liveKey(AuthorId.of(author), ProjectId.of(project), Scope.valueOf(scope))
                 : SessionGrant.revokedKey(id);

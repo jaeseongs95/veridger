@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.history.Snapshot;
@@ -108,14 +109,14 @@ class TransitionLinkDeliverableEdgeTest {
                 "issue", issue1.id(), 1L, "DISPUTED", Scenario.REASON, Scenario.EVIDENCE, sha, null,
                 s.archivedAttachment(Scenario.AUTHOR)));
         assertThat(disputed.to()).isEqualTo("DISPUTED");
-        assertThat(s.historyRow(disputed.historyId()).evidenceSha256().hex()).isEqualTo(sha);
+        assertThat(Objects.requireNonNull(s.historyRow(disputed.historyId()).evidenceSha256()).hex()).isEqualTo(sha);
 
         // Reverse merge order (issue2 > issue1) locks target before source, and replay of MERGED uses targetsAnswered
         TransitionCommand reverseMerge = new TransitionCommand(Scenario.uuid(), "issue", issue2.id(), 1L, "MERGED",
                 Scenario.REASON, null, null, issue1.id(), null);
         TransitionResult merged = transitions.transition(Scenario.AUTHOR, reverseMerge);
         assertThat(merged.to()).isEqualTo("MERGED");
-        assertThat(s.issue(issue2.id()).mergedInto().value()).isEqualTo(issue1.id());
+        assertThat(Objects.requireNonNull(s.issue(issue2.id()).mergedInto()).value()).isEqualTo(issue1.id());
         assertThat(transitions.transition(Scenario.AUTHOR, reverseMerge)).isEqualTo(merged);
 
         // Replay of a spec review reversal exercises targetsAnswered(reviewReversal=true)
@@ -203,7 +204,8 @@ class TransitionLinkDeliverableEdgeTest {
                 TransitionCode.NOTHING_CHANGES);
 
         // latestCreator in batch when link predates batch (buffered is empty, skips CORRECT row, finds LINK)
-        long sp1LinkHistory = s.history(HistoryEntity.ISSUE_SPEC, i1.id() + "|" + sp1.id()).getFirst().id();
+        long sp1LinkHistory = Objects.requireNonNull(
+                s.history(HistoryEntity.ISSUE_SPEC, i1.id() + "|" + sp1.id()).getFirst().id());
         s.bean(CorrectService.class).correct(Scenario.AUTHOR,
                 new CorrectCommand(Scenario.uuid(), sp1LinkHistory, Scenario.REASON));
         BatchResult batchUnlink = s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
@@ -310,7 +312,7 @@ class TransitionLinkDeliverableEdgeTest {
                 Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "spec", spec.id(), "document",
                         Scenario.ref('1'), Scenario.REASON, "repo/s", "draft", null, null, null, false)));
         assertThat(specKeepPlanned.targetState()).isEqualTo(SpecStatus.PLANNED.name());
-        assertThat(s.historyRow(specKeepPlanned.transitionHistoryId()).op()).isEqualTo(HistoryOp.EDIT);
+        assertThat(s.historyRow(Objects.requireNonNull(specKeepPlanned.transitionHistoryId())).op()).isEqualTo(HistoryOp.EDIT);
 
         RecordDeliverableResult specComplete = deliv.recordDeliverable(Scenario.AUTHOR, s.withEvidence(
                 Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "spec", spec.id(), "document",
@@ -325,7 +327,7 @@ class TransitionLinkDeliverableEdgeTest {
         RecordDeliverableResult specDiffOwner = deliv.recordDeliverable(Scenario.REVIEWER, s.withEvidence(
                 Scenario.REVIEWER, new RecordDeliverableCommand(Scenario.uuid(), "spec", spec.id(), "document",
                         Scenario.ref('4'), Scenario.REASON, "repo/s", "by-rev", null, null, null, true)));
-        assertThat(s.historyRow(specDiffOwner.transitionHistoryId()).op()).isEqualTo(HistoryOp.EDIT);
+        assertThat(s.historyRow(Objects.requireNonNull(specDiffOwner.transitionHistoryId())).op()).isEqualTo(HistoryOp.EDIT);
         assertThat(specDiffOwner.ownerActorId()).isEqualTo(Scenario.REVIEWER);
 
         // Task: markDone=false keeps PLANNED; markDone=true completes; further deliverables on COMPLETED cover same-owner and different-owner
@@ -347,7 +349,7 @@ class TransitionLinkDeliverableEdgeTest {
         RecordDeliverableResult taskDiffOwner = deliv.recordDeliverable(Scenario.REVIEWER, s.withEvidence(
                 Scenario.REVIEWER, new RecordDeliverableCommand(Scenario.uuid(), "task", task.id(), "code_change",
                         Scenario.ref('8'), Scenario.REASON, "repo/t", "by-rev", null, null, null, true)));
-        assertThat(s.historyRow(taskDiffOwner.transitionHistoryId()).op()).isEqualTo(HistoryOp.EDIT);
+        assertThat(s.historyRow(Objects.requireNonNull(taskDiffOwner.transitionHistoryId())).op()).isEqualTo(HistoryOp.EDIT);
         assertThat(taskDiffOwner.ownerActorId()).isEqualTo(Scenario.REVIEWER);
     }
 }

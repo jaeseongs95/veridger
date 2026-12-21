@@ -222,7 +222,7 @@ class PrivateFilesReadTest {
 
     @Test
     @DisplayName("SFR-006: ensureDirectory on <tmp>/a/b/attachments where a and b do not exist makes both (the product makes its own folders, as the data folder of a fresh home) and the last folder owner-only; the key folder of AttachmentKeys.create does the same")
-    void sfr006_missingAncestorsAreMade() throws Exception {
+    void sfr006_missingAncestorsAreMade() {
         assumeTrue(BroadAccess.supported(fixture.root()), "the file system has neither POSIX permissions nor ACLs");
         Path last = fixture.root().resolve("a").resolve("b").resolve("attachments");
         assertThat(fixture.root().resolve("a")).doesNotExist();

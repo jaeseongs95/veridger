@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 import org.veridger.application.attachment.AttachmentKeys;
@@ -87,7 +88,7 @@ public class AttachmentKeySetup {
      * document whenever {@code existingContent} is non-blank, so existing blank/null keys, flow mappings, or
      * document-end markers ({@code ...}) remain valid for Spring Boot's {@code YamlPropertySourceLoader}.
      */
-    public static String formatLocalYamlWithActiveKey(String existingContent, String keyId) {
+    public static String formatLocalYamlWithActiveKey(@Nullable String existingContent, String keyId) {
         String line = SETTING + ": '" + keyId + "'\n";
         if (existingContent == null) {
             return "# The settings of the owner: setup and the installer never replace this file.\n"

@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.attestation.ProductVersion;
@@ -32,17 +34,17 @@ class DeprecationsTest {
                 .isEqualTo(16));
         assertThat(new Deprecation(Kind.TOOL, "ledger_x", "9.4.2", "y").removedIn()).isEqualTo(10);
         assertThatThrownBy(() -> new Deprecation(null, "ledger_x", "15.1.0", "y")).isInstanceOf(NullPointerException.class);
-        for (Object[] bad : new Object[][] {{Kind.TOOL, "Ledger_X"}, {Kind.TOOL, "ledger.x"}, {Kind.TOOL, null},
+        for (@Nullable Object[] bad : new @Nullable Object[][] {{Kind.TOOL, "Ledger_X"}, {Kind.TOOL, "ledger.x"}, {Kind.TOOL, null},
                 {Kind.PARAMETER, "ledger_x"}, {Kind.PARAMETER, "ledger_x.a.b"}, {Kind.CLI_COMMAND, "--migrate"},
                 {Kind.CLI_OPTION, "migrate"}, {Kind.CLI_OPTION, "migrate -x"}, {Kind.SETTING, "ledger"},
                 {Kind.SETTING, "Ledger.X"}}) {
-            assertThatThrownBy(() -> new Deprecation((Kind) bad[0], (String) bad[1], "15.1.0", "y"))
+            assertThatThrownBy(() -> new Deprecation(Objects.requireNonNull((Kind) bad[0]), (String) bad[1], "15.1.0", "y"))
                     .as("%s %s", bad[0], bad[1]).isInstanceOf(IllegalArgumentException.class);
         }
-        for (String since : new String[] {null, "15.1", "v15.1.0", "15.1.0-rc.1"}) {
+        for (String since : new @Nullable String[] {null, "15.1", "v15.1.0", "15.1.0-rc.1"}) {
             assertThatThrownBy(() -> new Deprecation(Kind.TOOL, "ledger_x", since, "y")).isInstanceOf(IllegalArgumentException.class);
         }
-        for (String replacement : new String[] {null, "", "  "}) {
+        for (String replacement : new @Nullable String[] {null, "", "  "}) {
             assertThatThrownBy(() -> new Deprecation(Kind.TOOL, "ledger_x", "15.1.0", replacement))
                     .isInstanceOf(IllegalArgumentException.class);
         }

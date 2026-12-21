@@ -47,7 +47,7 @@ class AttachmentsDownloadCommandTest {
     void savesTheVerifiedOriginalWithTheTicketAlone(String suffix, Cli cli) throws Exception {
         Path plan = plan();
         Path target = directory.resolve("agent copy.txt");
-        try (TransferTestServer server = TransferTestServer.start(request -> Reply.of(200, ORIGINAL))) {
+        try (TransferTestServer server = TransferTestServer.start(_ -> Reply.of(200, ORIGINAL))) {
             RecordingOutput saved = new RecordingOutput();
             assertThat(run(cli, saved, plan, target, server.url() + suffix).exitCode()).isZero();
 
@@ -82,7 +82,7 @@ class AttachmentsDownloadCommandTest {
             case SHORT -> new byte[] {1};
             case LONG -> new byte[ORIGINAL.length + 1];
         };
-        try (TransferTestServer server = TransferTestServer.start(request -> Reply.of(200, bytes))) {
+        try (TransferTestServer server = TransferTestServer.start(_ -> Reply.of(200, bytes))) {
             RecordingOutput failed = new RecordingOutput();
             assertThat(run(cli, failed, plan, target, server.url()).code()).contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
             assertThat(failed.info()).doesNotContain("private bytes", TICKET);
@@ -95,7 +95,7 @@ class AttachmentsDownloadCommandTest {
     void aRefusedDownloadNamesTheStatusAndNeverFollowsARedirect(Cli cli) throws Exception {
         Path plan = plan();
         Path target = directory.resolve("agent copy.txt");
-        try (TransferTestServer forbidden = TransferTestServer.start(request -> Reply.of(403, new byte[0]))) {
+        try (TransferTestServer forbidden = TransferTestServer.start(_ -> Reply.of(403, new byte[0]))) {
             assertThat(run(cli, new RecordingOutput(), plan, target, forbidden.url()).code())
                     .contains(ErrorCode.ATTACHMENTS_TRANSFER_REFUSED);
         }
@@ -117,7 +117,7 @@ class AttachmentsDownloadCommandTest {
         String current = org.veridger.attestation.ProductVersion.current().text();
         byte[] problem = "{\"type\":\"about:blank\",\"status\":400,\"code\":\"CLIENT_VERSION_UNSUPPORTED\",\"serverMajor\":16}"
                 .getBytes(StandardCharsets.UTF_8);
-        try (TransferTestServer server = TransferTestServer.start(request -> Reply.of(400, problem))) {
+        try (TransferTestServer server = TransferTestServer.start(_ -> Reply.of(400, problem))) {
             RecordingOutput output = new RecordingOutput();
             var outcome = run(cli, output, plan, target, server.url());
             assertThat(outcome.code()).contains(ErrorCode.CLIENT_VERSION_UNSUPPORTED);
@@ -127,7 +127,7 @@ class AttachmentsDownloadCommandTest {
                     .containsEntry("x-veridger-client-version", current));
         }
         byte[] noMajor = "{\"code\":\"CLIENT_VERSION_UNSUPPORTED\"}".getBytes(StandardCharsets.UTF_8);
-        try (TransferTestServer server = TransferTestServer.start(request -> Reply.of(400, noMajor))) {
+        try (TransferTestServer server = TransferTestServer.start(_ -> Reply.of(400, noMajor))) {
             var outcome = run(cli, new RecordingOutput(), plan, target, server.url());
             assertThat(outcome.refusal().orElseThrow().arguments()).hasSize(3).endsWith(current, "-");
         }
@@ -140,11 +140,11 @@ class AttachmentsDownloadCommandTest {
         Path plan = plan();
         Path target = directory.resolve("agent copy.txt");
         String closed;
-        try (TransferTestServer broken = TransferTestServer.start(request -> Reply.of(500, new byte[0]))) {
+        try (TransferTestServer broken = TransferTestServer.start(_ -> Reply.of(500, new byte[0]))) {
             assertThat(run(cli, new RecordingOutput(), plan, target, broken.url()).code())
                     .contains(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
         }
-        try (TransferTestServer gone = TransferTestServer.start(request -> Reply.of(200, ORIGINAL))) {
+        try (TransferTestServer gone = TransferTestServer.start(_ -> Reply.of(200, ORIGINAL))) {
             closed = gone.url();
         }
         assertThat(run(cli, new RecordingOutput(), plan, target, closed).code())
@@ -156,7 +156,7 @@ class AttachmentsDownloadCommandTest {
     void aConnectionThatEndsBeforeTheDeclaredLengthIsAFailedTransferThatLeavesNoFile(Cli cli) throws Exception {
         Path plan = plan();
         Path target = directory.resolve("agent copy.txt");
-        try (TransferTestServer server = TransferTestServer.start(request -> Reply.truncated(ORIGINAL))) {
+        try (TransferTestServer server = TransferTestServer.start(_ -> Reply.truncated(ORIGINAL))) {
             assertThat(run(cli, new RecordingOutput(), plan, target, server.url()).code())
                     .contains(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
         }

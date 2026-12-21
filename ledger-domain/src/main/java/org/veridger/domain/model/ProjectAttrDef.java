@@ -5,6 +5,7 @@ package org.veridger.domain.model;
 import java.time.Instant;
 import java.util.Objects;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.AttributeFormat;
@@ -23,9 +24,10 @@ import org.veridger.domain.value.TextRule;
  * {@code maxCount}), one of them marked main when {@code main}. The four flags are stored as 0 or 1. Any other type takes one value. {@code defaultValue} is the value
  * of a project that has none stored. {@code showWhen} names a FLAG attribute: the screens show this one only while that flag is on.
  */
-public record ProjectAttrDef(String name, String nameKo, String nameEn, AttributeFormat type, CodeGroup codeGroup,
-        int multiUse, int mainUse, int requiredFlag, int systemFlag, int maxCount, String defaultValue,
-        String showWhen, int sortOrder, CodeState state, long version, ActorId createdBy, Instant createdAt) {
+public record ProjectAttrDef(String name, String nameKo, String nameEn, AttributeFormat type,
+        @Nullable CodeGroup codeGroup, int multiUse, int mainUse, int requiredFlag, int systemFlag, int maxCount,
+        @Nullable String defaultValue, @Nullable String showWhen, int sortOrder, CodeState state, long version,
+        ActorId createdBy, @Nullable Instant createdAt) {
 
     /** The kinds of the project, codes of {@link CodeGroup#PROJECT_KIND}, several, one of them main. */
     public static final String KIND = "kind";
@@ -42,16 +44,20 @@ public record ProjectAttrDef(String name, String nameKo, String nameEn, Attribut
 
     private static final Pattern NAME_PATTERN = Pattern.compile("[a-z][a-z0-9_]{0,29}");
 
-    public ProjectAttrDef {
+    public ProjectAttrDef(String name, String nameKo, @Nullable String nameEn, AttributeFormat type,
+            @Nullable CodeGroup codeGroup, int multiUse, int mainUse, int requiredFlag, int systemFlag, int maxCount,
+            @Nullable String defaultValue, @Nullable String showWhen, int sortOrder, @Nullable CodeState state,
+            long version, ActorId createdBy, @Nullable Instant createdAt) {
         checkFlag("multi_use", multiUse);
         checkFlag("main_use", mainUse);
         checkFlag("required_flag", requiredFlag);
         checkFlag("system_flag", systemFlag);
         boolean multi = multiUse == 1;
         boolean main = mainUse == 1;
-        name = checkedName("attr_name", name);
-        nameKo = TextRule.ATTRIBUTE_NAME.required("name_ko", nameKo);
-        nameEn = nameEn == null || nameEn.isBlank() ? nameKo : TextRule.ATTRIBUTE_NAME.required("name_en", nameEn);
+        String checkedAttrName = checkedName("attr_name", name);
+        String checkedNameKo = TextRule.ATTRIBUTE_NAME.required("name_ko", nameKo);
+        String checkedNameEn = nameEn == null || nameEn.isBlank() ? checkedNameKo
+                : TextRule.ATTRIBUTE_NAME.required("name_en", nameEn);
         Objects.requireNonNull(type, "type");
         if ((type == AttributeFormat.CODE) == (codeGroup == null)) {
             throw ValidationException.invalid("code_group", ValidationReason.EXISTS_ONLY_FOR, AttributeFormat.CODE.name());
@@ -62,24 +68,42 @@ public record ProjectAttrDef(String name, String nameKo, String nameEn, Attribut
         if (main && !multi) {
             throw ValidationException.invalid("main_use", ValidationReason.REQUIRED_WHEN_SET, "multi_use");
         }
-        maxCount = multi ? maxCount : 1;
-        if (maxCount < 1 || maxCount > MAX_COUNT_LIMIT) {
+        int resolvedMaxCount = multi ? maxCount : 1;
+        if (resolvedMaxCount < 1 || resolvedMaxCount > MAX_COUNT_LIMIT) {
             throw ValidationException.invalid("max_count", ValidationReason.OUT_OF_RANGE, "1",
                     String.valueOf(MAX_COUNT_LIMIT));
         }
-        defaultValue = type == AttributeFormat.CODE ? TextRule.ATTRIBUTE_NAME.optional("default_val", defaultValue)
+        String resolvedDefault = type == AttributeFormat.CODE
+                ? TextRule.ATTRIBUTE_NAME.optional("default_val", defaultValue)
                 : type.normalize("default_val", TextRule.ATTRIBUTE_NAME.optional("default_val", defaultValue));
-        showWhen = showWhen == null || showWhen.isBlank() ? null : checkedName("show_when", showWhen);
-        if (Objects.equals(name, showWhen)) {
+        String resolvedShowWhen = showWhen == null || showWhen.isBlank() ? null : checkedName("show_when", showWhen);
+        if (Objects.equals(checkedAttrName, resolvedShowWhen)) {
             throw ValidationException.invalid("show_when", ValidationReason.MUST_DIFFER_FROM, "attr_name");
         }
-        state = state == null ? CodeState.ACTIVE : state;
+        this.name = checkedAttrName;
+        this.nameKo = checkedNameKo;
+        this.nameEn = checkedNameEn;
+        this.type = type;
+        this.codeGroup = codeGroup;
+        this.multiUse = multiUse;
+        this.mainUse = mainUse;
+        this.requiredFlag = requiredFlag;
+        this.systemFlag = systemFlag;
+        this.maxCount = resolvedMaxCount;
+        this.defaultValue = resolvedDefault;
+        this.showWhen = resolvedShowWhen;
+        this.sortOrder = sortOrder;
+        this.state = state == null ? CodeState.ACTIVE : state;
+        this.version = version;
+        this.createdBy = createdBy;
+        this.createdAt = createdAt;
     }
 
     /** A definition from its flags as booleans. */
-    public static ProjectAttrDef of(String name, String nameKo, String nameEn, AttributeFormat type, CodeGroup codeGroup,
-            boolean multi, boolean main, boolean required, boolean system, int maxCount, String defaultValue,
-            String showWhen, int sortOrder, CodeState state, long version, ActorId createdBy, Instant createdAt) {
+    public static ProjectAttrDef of(String name, String nameKo, @Nullable String nameEn, AttributeFormat type,
+            @Nullable CodeGroup codeGroup, boolean multi, boolean main, boolean required, boolean system, int maxCount,
+            @Nullable String defaultValue, @Nullable String showWhen, int sortOrder, @Nullable CodeState state,
+            long version, ActorId createdBy, @Nullable Instant createdAt) {
         return new ProjectAttrDef(name, nameKo, nameEn, type, codeGroup, flag(multi), flag(main), flag(required),
                 flag(system), maxCount, defaultValue, showWhen, sortOrder, state, version, createdBy, createdAt);
     }
@@ -114,8 +138,8 @@ public record ProjectAttrDef(String name, String nameKo, String nameEn, Attribut
         return systemFlag == 1;
     }
 
-    /** The name of an attribute as stored: a lower case letter, then lower case letters, digits and underscores, at most 30. */
-    public static String checkedName(String field, String name) {
+    /** The name of an attribute as stored: a lowercase letter, then lowercase letters, digits and underscores, at most 30. */
+    public static String checkedName(String field, @Nullable String name) {
         String value = name == null ? null : name.strip();
         if (value == null || value.isEmpty()) {
             throw ValidationException.invalid(field, ValidationReason.REQUIRED);

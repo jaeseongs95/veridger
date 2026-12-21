@@ -10,6 +10,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
@@ -80,7 +81,7 @@ public final class ViolationTranslator {
      * of the constraint ({@code max} of a size); the interpolated message of the violation is never read, so the
      * result does not depend on the locale of the JVM and the sentence is the business of the reason bundles.
      */
-    public ValidationException translate(Set<? extends ConstraintViolation<?>> violations, Throwable cause) {
+    public ValidationException translate(Set<? extends ConstraintViolation<?>> violations, @Nullable Throwable cause) {
         List<ValidationIssue> issues = violations.stream()
                 .map(violation -> {
                     ValidationReason reason = ValidationReason.ofTemplate(violation.getMessageTemplate());

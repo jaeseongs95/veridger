@@ -27,14 +27,14 @@ class PageCursorTest {
         assertThat(token).doesNotContain("E2E-I").doesNotContain("ISSUES");
         PageCursor noKey = new PageCursor(PageCursor.Kind.HISTORY, null, "17");
         assertThat(PageCursor.decode(noKey.encode(), PageCursor.Kind.HISTORY)).isEqualTo(noKey);
-        Expect.invalid(() -> PageCursor.decode(token, PageCursor.Kind.TASKS));
-        Expect.invalid(() -> PageCursor.decode("%%%not-base64%%%", PageCursor.Kind.ISSUES));
-        Expect.invalid(() -> PageCursor.decode(token.substring(0, token.length() - 3), PageCursor.Kind.ISSUES));
-        Expect.invalid(() -> PageCursor.decode(token.substring(0, 5) + "x" + token.substring(6),
+        Expect.assertInvalid(() -> PageCursor.decode(token, PageCursor.Kind.TASKS));
+        Expect.assertInvalid(() -> PageCursor.decode("%%%not-base64%%%", PageCursor.Kind.ISSUES));
+        Expect.assertInvalid(() -> PageCursor.decode(token.substring(0, token.length() - 3), PageCursor.Kind.ISSUES));
+        Expect.assertInvalid(() -> PageCursor.decode(token.substring(0, 5) + "x" + token.substring(6),
                 PageCursor.Kind.ISSUES));
-        Expect.invalid(() -> PageCursor.decode("", PageCursor.Kind.ISSUES));
-        Expect.invalid(() -> PageCursor.decode(null, PageCursor.Kind.ISSUES));
-        Expect.invalid(() -> new PageCursor(PageCursor.Kind.ISSUES, "a\nb", "x"));
+        Expect.assertInvalid(() -> PageCursor.decode("", PageCursor.Kind.ISSUES));
+        Expect.assertInvalid(() -> PageCursor.decode(null, PageCursor.Kind.ISSUES));
+        Expect.assertInvalid(() -> new PageCursor(PageCursor.Kind.ISSUES, "a\nb", "x"));
     }
 
     @Test

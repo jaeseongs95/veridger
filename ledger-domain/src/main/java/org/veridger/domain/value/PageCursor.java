@@ -6,6 +6,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
@@ -14,7 +15,7 @@ import org.veridger.domain.error.ValidationReason;
  * encoded form is opaque and carries a short checksum, so any damage is detected; it holds no more than a
  * position, so a hand-made cursor can only move the position of the reader who made it.
  */
-public record PageCursor(Kind kind, String sortKey, String id) {
+public record PageCursor(Kind kind, @Nullable String sortKey, String id) {
 
     /** The list a cursor belongs to; a cursor of another list is rejected. */
     public enum Kind {
@@ -23,11 +24,14 @@ public record PageCursor(Kind kind, String sortKey, String id) {
 
     private static final String PATH = "cursor";
 
-    public PageCursor {
+    public PageCursor(@Nullable Kind kind, @Nullable String sortKey, @Nullable String id) {
         if (kind == null || id == null || id.isEmpty() || id.indexOf('\n') >= 0
                 || (sortKey != null && sortKey.indexOf('\n') >= 0)) {
             throw ValidationException.invalid(PATH, ValidationReason.NOT_A_VALID_POSITION);
         }
+        this.kind = kind;
+        this.sortKey = sortKey;
+        this.id = id;
     }
 
     public String encode() {
@@ -36,7 +40,7 @@ public record PageCursor(Kind kind, String sortKey, String id) {
                 + "." + checksum(payload);
     }
 
-    public static PageCursor decode(String token, Kind expected) {
+    public static PageCursor decode(@Nullable String token, Kind expected) {
         if (token == null) {
             throw ValidationException.invalid(PATH, ValidationReason.REQUIRED);
         }

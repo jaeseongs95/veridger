@@ -47,7 +47,7 @@ class AttachmentLimitsTest {
         Expect.fails(() -> flow.begin(actor, Uploads.begin(Uploads.body(KIB + 1, 4))), ConflictCode.ARTIFACT_LIMIT);
         assertThat(mentions(tooLarge, "larger")).isTrue();
         assertThat(tooLarge.details().get("limit")).as("ATA-040: the detail names the limit").containsExactly("file-size");
-        assertThat(s.count("SELECT COUNT(*) FROM upload_staging WHERE owner = ?", actor)).as("no row for a refused begin").isZero();
+        assertThat(s.uploadStagingCountForOwner(actor)).as("no row for a refused begin").isZero();
 
         Begun one = flow.begin(actor, Uploads.begin(first));
         Begun two = flow.begin(actor, Uploads.begin(second));
@@ -60,8 +60,8 @@ class AttachmentLimitsTest {
         assertThat(mentions(overBudget, "budget")).as("another author, no upload of its own, but the budget is used").isTrue();
         assertThat(overBudget.details().get("limit")).containsExactly("staging-budget");
 
-        assertThat(s.count("SELECT COUNT(*) FROM upload_staging WHERE owner = ?", actor)).isEqualTo(2);
-        assertThat(s.count("SELECT COUNT(*) FROM upload_staging WHERE owner = ?", other)).isZero();
+        assertThat(s.uploadStagingCountForOwner(actor)).isEqualTo(2);
+        assertThat(s.uploadStagingCountForOwner(other)).isZero();
         assertThat(flow.uploadStatus(actor, one.files().getFirst().uploadId()).size()).as("nothing was cut").isEqualTo(KIB);
         assertThat(flow.uploadStatus(actor, two.files().getFirst().uploadId()).size()).isEqualTo(KIB);
 

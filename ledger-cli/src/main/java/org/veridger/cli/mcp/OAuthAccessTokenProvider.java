@@ -34,6 +34,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -164,10 +165,12 @@ public class OAuthAccessTokenProvider {
                     if (sameEndpoint(entry.tokenEndpoint(), tokenEndpoint) && isValid(entry)) {
                         return entry.accessToken();
                     }
-                    if (sameEndpoint(entry.tokenEndpoint(), tokenEndpoint) && !blank(entry.refreshToken())) {
+                    String refreshTokenValue = entry.refreshToken();
+                    if (sameEndpoint(entry.tokenEndpoint(), tokenEndpoint)
+                            && refreshTokenValue != null && !refreshTokenValue.isBlank()) {
                         try {
                             OAuthTokenCache.Entry refreshed = refresh(entry, protectedResource.resource(), issuer,
-                                    authorization, tokenEndpoint);
+                                    authorization, tokenEndpoint, refreshTokenValue);
                             cache.write(refreshed);
                             return refreshed.accessToken();
                         } catch (OAuth2AuthorizationException rejected) {
@@ -205,7 +208,7 @@ public class OAuthAccessTokenProvider {
      */
     private final class CacheSession implements AutoCloseable {
 
-        private OAuthTokenCache.Locked locked;
+        private OAuthTokenCache.@Nullable Locked locked;
 
         CacheSession(String requestedResource, String resource, String issuer) {
             try {
@@ -271,7 +274,7 @@ public class OAuthAccessTokenProvider {
         }
 
         /** Gives the lock up; the failure to do so, if any, is for the caller to tell. */
-        private IOException release() {
+        private @Nullable IOException release() {
             OAuthTokenCache.Locked held = locked;
             locked = null;
             if (held == null) {
@@ -295,7 +298,7 @@ public class OAuthAccessTokenProvider {
             callback = HttpServer.create(callbackBindAddress(), 0);
             String redirectUri = "http://127.0.0.1:" + callback.getAddress().getPort() + "/oauth/callback";
             Registration registration = register(authorization.registrationEndpoint(), redirectUri);
-            String state = randomUrl(32);
+            String state = randomUrl();
             CompletableFuture<Callback> completed = new CompletableFuture<>();
             callback.createContext("/oauth/callback", exchange -> receive(exchange, state, completed));
             callback.start();
@@ -318,7 +321,7 @@ public class OAuthAccessTokenProvider {
             browser.open(browserAddress);
 
             Callback result = completed.get(LOGIN_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
-            if (result.error() != null || result.code() == null) {
+            if (result.error() != null || result.code() == null || result.state() == null) {
                 throw failed();
             }
             OAuth2AuthorizationResponse authorizationResponse = OAuth2AuthorizationResponse.success(result.code())
@@ -342,27 +345,27 @@ public class OAuthAccessTokenProvider {
     }
 
     private OAuthTokenCache.Entry refresh(OAuthTokenCache.Entry cached, String resource, String issuer,
-            AuthorizationMetadata authorization, String tokenEndpoint) {
+            AuthorizationMetadata authorization, String tokenEndpoint, String refreshTokenValue) {
         ClientRegistration registration = clientRegistration(cached.clientId(), cached.redirectUri(), authorization,
                 tokenEndpoint);
-        Instant expiresAt = cached.expiresAtEpochMillis() == null ? null
-                : Instant.ofEpochMilli(cached.expiresAtEpochMillis());
+        Long cachedExpiry = cached.expiresAtEpochMillis();
+        Instant expiresAt = cachedExpiry == null ? null : Instant.ofEpochMilli(cachedExpiry);
         OAuth2AccessToken oldAccessToken = new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER,
                 cached.accessToken(), null, expiresAt, Set.of());
-        OAuth2RefreshToken refreshToken = new OAuth2RefreshToken(cached.refreshToken(), null);
+        OAuth2RefreshToken refreshToken = new OAuth2RefreshToken(refreshTokenValue, null);
         OAuth2RefreshTokenGrantRequest grant = new OAuth2RefreshTokenGrantRequest(registration, oldAccessToken,
                 refreshToken);
         RestClientRefreshTokenTokenResponseClient client = new RestClientRefreshTokenTokenResponseClient();
         client.setRestClient(tokenRestClient);
         client.addParametersConverter(ignored -> resourceParameter(resource));
-        TokenValues values = tokenValues(client.getTokenResponse(grant), cached.refreshToken());
+        TokenValues values = tokenValues(client.getTokenResponse(grant), refreshTokenValue);
         return new OAuthTokenCache.Entry(cached.requestedResource(), cached.resource(), issuer, cached.clientId(),
                 cached.redirectUri(), tokenEndpoint, values.accessToken(), values.refreshToken(),
                 values.expiresAtEpochMillis());
     }
 
     private TokenValues tokenValues(org.springframework.security.oauth2.core.endpoint.OAuth2AccessTokenResponse response,
-            String previousRefreshToken) {
+            @Nullable String previousRefreshToken) {
         OAuth2AccessToken access = response.getAccessToken();
         if (blank(access.getTokenValue())) {
             throw failed();
@@ -401,7 +404,7 @@ public class OAuthAccessTokenProvider {
         }
     }
 
-    private static boolean sameEndpoint(String left, String right) {
+    private static boolean sameEndpoint(@Nullable String left, @Nullable String right) {
         if (left == null || right == null) {
             return false;
         }
@@ -513,7 +516,7 @@ public class OAuthAccessTokenProvider {
     }
 
     private void respond(HttpExchange exchange, int status, String messageKey) throws IOException {
-        byte[] body = utf8(messages.get(messageKey));
+        byte[] body = messages.get(messageKey).getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().set("Content-Type", "text/plain; charset=utf-8");
         if ("HEAD".equals(exchange.getRequestMethod())) {
             exchange.sendResponseHeaders(status, -1);
@@ -527,11 +530,11 @@ public class OAuthAccessTokenProvider {
     }
 
     /** The UTF-8 bytes of the text; {@code null} for no text, which {@link MessageDigest#isEqual} compares as not equal. */
-    private static byte[] utf8(String text) {
+    private static byte @Nullable [] utf8(@Nullable String text) {
         return text == null ? null : text.getBytes(StandardCharsets.UTF_8);
     }
 
-    private static Callback parseQuery(String query) {
+    private static Callback parseQuery(@Nullable String query) {
         Map<String, String> values = new LinkedHashMap<>();
         if (query != null) {
             for (String pair : query.split("&")) {
@@ -620,7 +623,7 @@ public class OAuthAccessTokenProvider {
      * without user information or a fragment. Every address of the metadata of a server (resource, issuer and every endpoint)
      * and every address that a request goes to is checked with it.
      */
-    private static String normalizeUri(String value, boolean requireHttps) {
+    private static String normalizeUri(@Nullable String value, boolean requireHttps) {
         if (value == null) {
             throw metadataFailed();
         }
@@ -659,8 +662,8 @@ public class OAuthAccessTokenProvider {
         return URLDecoder.decode(value, StandardCharsets.UTF_8);
     }
 
-    private String randomUrl(int bytes) {
-        byte[] value = new byte[bytes];
+    private String randomUrl() {
+        byte[] value = new byte[32];
         random.nextBytes(value);
         return URL_ENCODER.encodeToString(value);
     }
@@ -671,7 +674,7 @@ public class OAuthAccessTokenProvider {
         }
     }
 
-    private static boolean blank(String value) {
+    private static boolean blank(@Nullable String value) {
         return value == null || value.isBlank();
     }
 
@@ -704,11 +707,11 @@ public class OAuthAccessTokenProvider {
             @JsonProperty("authorization_servers") List<String> authorizationServers) {
     }
 
-    private record AuthorizationMetadata(@JsonProperty("issuer") String issuer,
+    private record AuthorizationMetadata(@JsonProperty("issuer") @Nullable String issuer,
             @JsonProperty("authorization_endpoint") String authorizationEndpoint,
             @JsonProperty("token_endpoint") String tokenEndpoint,
             @JsonProperty("registration_endpoint") String registrationEndpoint,
-            @JsonProperty("scopes_supported") List<String> scopesSupported) {
+            @JsonProperty("scopes_supported") @Nullable List<String> scopesSupported) {
 
         /**
          * The same metadata with the three endpoints in their normal form, each held to the address rule
@@ -725,10 +728,10 @@ public class OAuthAccessTokenProvider {
     private record Registration(@JsonProperty("client_id") String clientId) {
     }
 
-    private record Callback(String code, String state, String error) {
+    private record Callback(@Nullable String code, @Nullable String state, @Nullable String error) {
     }
 
-    private record TokenValues(String accessToken, String refreshToken, Long expiresAtEpochMillis) {
+    private record TokenValues(String accessToken, @Nullable String refreshToken, @Nullable Long expiresAtEpochMillis) {
 
         @Override
         public String toString() {

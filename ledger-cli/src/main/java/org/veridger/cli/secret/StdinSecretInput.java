@@ -11,6 +11,7 @@ import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import org.jspecify.annotations.Nullable;
 
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
@@ -20,7 +21,7 @@ import org.veridger.cli.FailureException;
  * remote one). It is the opt-in {@code --stdin} of the commands that take a secret, and the same convention as
  * {@code docker login --password-stdin}: "to run the docker login command non-interactively, you can set the
  * --password-stdin flag to provide a password through STDIN. Using STDIN prevents the password from ending up in the shell's
- * history or log files" (https://docs.docker.com/reference/cli/docker/login/#password-stdin). A secret is never taken from an
+ * history or log files" (<a href="https://docs.docker.com/reference/cli/docker/login/#password-stdin">docker login --password-stdin</a>). A secret is never taken from an
  * argument or from the environment.
  *
  * <p>One line is read, byte by byte and no further, so the next line stays in the stream for the next command (the installer
@@ -41,7 +42,7 @@ public final class StdinSecretInput implements SecretInput {
 
     /** @param prompt not shown: nothing is written to the output for a secret that comes from a pipe */
     @Override
-    public char[] read(String prompt) {
+    public char @Nullable [] read(String prompt) {
         byte[] line = new byte[MAX_BYTES];
         try {
             int length = 0;

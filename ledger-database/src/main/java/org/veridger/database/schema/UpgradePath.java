@@ -5,6 +5,7 @@ package org.veridger.database.schema;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.SchemaHistoryRepository.Outcome;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
@@ -36,12 +37,12 @@ public record UpgradePath(int minimumVersion, String minimumRelease, boolean req
     /** 18.x upgrades from 17.0.2, the last release of 17.x, whose schema version is V56. */
     public static final UpgradePath CURRENT = new UpgradePath(56, "17.0.2", false);
 
-    public UpgradePath(int minimumVersion, String minimumRelease) {
-        this(minimumVersion, minimumRelease, true);
+    public UpgradePath(int minimumVersion, @Nullable String minimumRelease) {
+        this(minimumVersion, minimumRelease == null ? "" : minimumRelease, true);
     }
 
     public UpgradePath {
-        if (minimumVersion < 1 || minimumRelease == null || minimumRelease.isBlank()) {
+        if (minimumVersion < 1 || minimumRelease.isBlank()) {
             throw new IllegalArgumentException("an upgrade path needs a schema version and a release");
         }
     }

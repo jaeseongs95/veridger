@@ -16,6 +16,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiConsumer;
+import org.jspecify.annotations.Nullable;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.TemporaryFile;
@@ -65,7 +66,7 @@ public final class DeployFiles {
      * @throws FailureException DEPLOY_WRITE_FAILED naming the file and the kind of failure (for a backup that holds other bytes
      *         both files)
      */
-    public List<Path> write(HostPaths paths, Path root, List<RenderedFile> files, BiConsumer<Path, Backup> backups) {
+    public List<Path> write(HostPaths paths, @Nullable Path root, List<RenderedFile> files, BiConsumer<Path, Backup> backups) {
         List<Path> targets = targets(paths, root, files);
         List<Path> written = new ArrayList<>();
         for (int index = 0; index < files.size(); index++) {
@@ -89,7 +90,7 @@ public final class DeployFiles {
      *
      * @throws IOException the file that could not be written, or {@link BackupDiffersException} naming the file and its backup
      */
-    public List<Path> writeIntoHost(HostPaths paths, Path root, List<RenderedFile> files, BiConsumer<Path, Backup> backups)
+    public List<Path> writeIntoHost(HostPaths paths, @Nullable Path root, List<RenderedFile> files, BiConsumer<Path, Backup> backups)
             throws IOException {
         List<Path> targets = targets(paths, root, files);
         for (int index = 0; index < files.size(); index++) {
@@ -98,7 +99,7 @@ public final class DeployFiles {
         return targets;
     }
 
-    private List<Path> targets(HostPaths paths, Path root, List<RenderedFile> files) {
+    private List<Path> targets(HostPaths paths, @Nullable Path root, List<RenderedFile> files) {
         List<Path> targets = new ArrayList<>();
         for (RenderedFile file : files) {
             targets.add(paths.hostPath(root, file.path()));
@@ -181,7 +182,7 @@ public final class DeployFiles {
     }
 
     /** Refuses a layout whose folders are no paths of this host (see {@link #ownPath}); nothing is read or written. */
-    public void requireReachable(HostPaths paths, Path root, DeployLayout layout) {
+    public void requireReachable(HostPaths paths, @Nullable Path root, DeployLayout layout) {
         paths.hostPath(root, layout.lib());
         paths.hostPath(root, layout.etc());
         paths.hostPath(root, layout.data());

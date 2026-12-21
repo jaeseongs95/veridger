@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.Counter;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.OwnerAuditRepository;
@@ -36,7 +37,7 @@ public class OwnerAuditWriter {
     }
 
     /** Appends one row; {@code detail} is cut to the length of its column. */
-    public void record(OwnerIdentity actor, OwnerAction operation, String subject, String detail) {
+    public void record(OwnerIdentity actor, OwnerAction operation, String subject, @Nullable String detail) {
         audit.insert(new OwnerAuditEntry(ids.next(Counter.OWNER_AUDIT), clock.instant(), actor.value(), operation,
                 subject, truncate(detail)));
     }
@@ -49,7 +50,7 @@ public class OwnerAuditWriter {
      * after the work.
      */
     public <T> T recordFirst(OwnerIdentity actor, OwnerAction operation, String subject, Supplier<T> work,
-            Function<? super T, String> detail) {
+            Function<? super T, @Nullable String> detail) {
         long number = ids.next(Counter.OWNER_AUDIT);
         T answer = work.get();
         audit.insert(new OwnerAuditEntry(number, clock.instant(), actor.value(), operation, subject,
@@ -66,7 +67,7 @@ public class OwnerAuditWriter {
      * @return what {@code work} answered
      */
     public boolean recordFirstIf(OwnerIdentity actor, OwnerAction operation, String subject, BooleanSupplier work,
-            String detail) {
+            @Nullable String detail) {
         long number = ids.next(Counter.OWNER_AUDIT);
         if (!work.getAsBoolean()) {
             return false;
@@ -79,7 +80,8 @@ public class OwnerAuditWriter {
      * Appends one row per detail entry using a single {@link IdAllocator#reserveRange} call so bulk owner operations
      * preserve 1:1 audit granularity without truncating concatenated names or multiplying {@code id_counter} round-trips.
      */
-    public void recordAll(OwnerIdentity actor, OwnerAction operation, String subject, List<String> details) {
+    public void recordAll(OwnerIdentity actor, OwnerAction operation, String subject,
+            @Nullable List<@Nullable String> details) {
         if (details == null || details.isEmpty()) {
             return;
         }
@@ -90,7 +92,7 @@ public class OwnerAuditWriter {
         }
     }
 
-    private static String truncate(String detail) {
+    private static @Nullable String truncate(@Nullable String detail) {
         return detail == null || detail.length() <= DETAIL_MAX ? detail : detail.substring(0, DETAIL_MAX);
     }
 }

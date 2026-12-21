@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -71,8 +72,8 @@ class DeliverableQueryRepositoryTest {
         seed = new Seed(context);
     }
 
-    private long deliver(DeliverableTarget target, String targetId, String kind, CheckResult check, String attachment,
-            Instant at) {
+    private long deliver(DeliverableTarget target, String targetId, String kind, @Nullable CheckResult check,
+            @Nullable String attachment, Instant at) {
         long id = ids.next(Counter.DELIVERABLE);
         deliverables.insert(Deliverable.record(id, target, targetId, CodeValue.of(kind), "ref-" + id, null, "summary " + id,
                 check == null ? null : "https://ci.example/" + id, check, check == null ? null : at, attachment, Seed.ALICE,

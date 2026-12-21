@@ -43,10 +43,10 @@ class ConfigImportTest {
                 .map(source -> source.substring(TREE.length())).toList();
     }
 
-    private static String imported(Properties properties, String instance, String home) {
+    private static String imported(Properties properties, String home) {
         return PLACEHOLDERS.replacePlaceholders(properties.getProperty("spring.config.import"), placeholder -> {
             if ("ledger.secrets.instance".equals(placeholder)) {
-                return instance;
+                return "x";
             }
             return "ledger.secrets.home".equals(placeholder) ? home : null;
         });
@@ -80,7 +80,7 @@ class ConfigImportTest {
     @Test
     @DisplayName("SPL-003 the command line tool imports common and mcp (the database password and the token that mcp-check presents); neither the admin folder, nor the secret directory")
     void spl003_theToolImportsWhatItNeeds() throws IOException {
-        List<String> cli = trees(imported(classPathProperties(), "x", "/etc/x"));
+        List<String> cli = trees(imported(classPathProperties(), "/etc/x"));
 
         assertThat(cli).containsExactly("/etc/x/secrets/common/", "/etc/x/secrets/mcp/");
     }
@@ -93,7 +93,7 @@ class ConfigImportTest {
             List<String> all = new java.util.ArrayList<>();
             all.addAll(trees(DeployRenderer.configImport(layout, Service.mcp(layout))));
             all.addAll(trees(DeployRenderer.configImport(layout, Service.admin(layout))));
-            all.addAll(trees(imported(classPathProperties(), "x", layout.etc())));
+            all.addAll(trees(imported(classPathProperties(), layout.etc())));
 
             assertThat(all).as(layout.platform().name()).isNotEmpty().noneMatch(keys::startsWith);
             assertThat(keys.startsWith(layout.secretDirectory() + "/")).as("not even below the secret directory").isFalse();
@@ -137,7 +137,7 @@ class ConfigImportTest {
                 .stream().map(tree -> TREE + tree).toList()));
         ConfigurableEnvironment admin = environmentOf(String.join(",", trees(DeployRenderer.configImport(layout, Service.admin(layout)))
                 .stream().map(tree -> TREE + tree).toList()));
-        ConfigurableEnvironment cli = environmentOf(imported(classPathProperties(), "x", slash(etc)));
+        ConfigurableEnvironment cli = environmentOf(imported(classPathProperties(), slash(etc)));
 
         assertThat(mcp.getProperty("ledger.jdbc.password")).isEqualTo("db-password-value");
         assertThat(mcp.getProperty("ledger.mcp.token")).isEqualTo("mcp-token-value");

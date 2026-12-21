@@ -17,12 +17,11 @@ import java.sql.Statement;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
-import java.util.Map;
-import java.util.Locale;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.TestInstance;
@@ -41,9 +40,7 @@ import org.veridger.database.repository.ReceiptCompletionRepository;
 import org.veridger.database.repository.ReceiptRepository;
 import org.veridger.database.repository.SessionGrantRepository;
 import org.veridger.domain.error.InfrastructureException;
-import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
-import org.veridger.database.support.Databases;
 import org.veridger.database.support.LedgerDatabaseExtension;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
@@ -70,7 +67,6 @@ import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.Sha256;
-import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 
 /**
  * REPO-023, REPO-024, REPO-038 and SCH-014: the application runs on a least-privilege account (the owner applies
@@ -83,7 +79,7 @@ class DmlAccountTest {
     /** PostgreSQL SQLState 42501: insufficient privilege. */
     private static final String PERMISSION_DENIED = "42501";
 
-    private Env shared;
+    private @Nullable Env shared;
 
     /**
      * A schema of its own in the test database, owned by the owner account, with the application account of the tests
@@ -345,13 +341,13 @@ class DmlAccountTest {
      */
     private synchronized DataSource sharedApp() {
         openShared();
-        return shared.app();
+        return Objects.requireNonNull(shared, "shared").app();
     }
 
     /** The schema name of the one environment of the statement tests (owned by the field, see {@link #sharedApp()}). */
     private synchronized String sharedSchemaName() {
         openShared();
-        return shared.name();
+        return Objects.requireNonNull(shared, "shared").name();
     }
 
     private void openShared() {
@@ -368,7 +364,7 @@ class DmlAccountTest {
     }
 
     @Test
-    void theWholeWorkflowRunsOnTheRestrictedAccount() throws Exception {
+    void theWholeWorkflowRunsOnTheRestrictedAccount() {
         try (Env env = environment(true, true); LedgerTestContext ctx = LedgerTestContext.onMigrated(env.app(), env.name())) {
             Seed seed = new Seed(ctx);
             Project project = seed.project();
@@ -403,12 +399,11 @@ class DmlAccountTest {
             assertThat(ctx.tx(() -> ctx.bean(LinkRepository.class).remove(issue.id(), task.id()))).isTrue();
             CommonCode code = new CommonCode(CodeGroup.ISSUE_CATEGORY, CodeValue.of("UI_" + project.code().value()),
                     "화면", null, null, null, 25, CodeState.ACTIVE, null, AuthorId.OWNER);
-            ctx.tx(() -> {
+            ctx.txVoid(() -> {
                 ctx.bean(CommonCodeRepository.class).insert(code);
                 ctx.bean(CommonCodeRepository.class).update(new CommonCode(code.group(), code.code(), "화면2", null,
                         null, null, 26, CodeState.INACTIVE, null, AuthorId.OWNER), 0L);
                 ctx.bean(CodeRevisionRepository.class).bump();
-                return null;
             });
             assertThat(ctx.bean(CommonCodeRepository.class).find(CodeGroup.ISSUE_CATEGORY, code.code()))
                     .hasValueSatisfying(c -> assertThat(c.state()).isEqualTo(CodeState.INACTIVE));

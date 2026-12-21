@@ -3,6 +3,7 @@
 package org.veridger.domain.model;
 
 import java.time.Instant;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.CheckResult;
@@ -24,9 +25,9 @@ import org.springframework.data.relational.core.mapping.Table;
  */
 @Table("deliverable")
 public record Deliverable(@Id Long id, DeliverableTarget targetEntity, String targetId, CodeValue kind,
-        String deliverableRef, String location, @InsertOnlyProperty String locationKey, String summary,
-        String checkRef, CheckResult checkResult, Instant checkedAt, String attachmentId, ActorId recordedBy,
-        Instant recordedAt, DeliverableOrigin origin) {
+        String deliverableRef, @Nullable String location, @InsertOnlyProperty String locationKey, String summary,
+        @Nullable String checkRef, @Nullable CheckResult checkResult, @Nullable Instant checkedAt,
+        @Nullable String attachmentId, ActorId recordedBy, Instant recordedAt, DeliverableOrigin origin) {
 
     /** Non-empty ANSI sentinel stored in {@code location_key} when {@code location} is {@code null}. */
     public static final String NO_LOCATION_KEY = "<none>";
@@ -42,15 +43,16 @@ public record Deliverable(@Id Long id, DeliverableTarget targetEntity, String ta
     }
 
     /** Derives the non-null, non-empty ANSI uniqueness key for a nullable {@code location}. */
-    public static String locationKeyOf(String location) {
+    public static String locationKeyOf(@Nullable String location) {
         String normalized = TextRule.emptyToNull(location);
         return normalized == null ? NO_LOCATION_KEY : normalized;
     }
 
     /** Records a new native deliverable on an issue, spec, or task. */
     public static Deliverable record(long id, DeliverableTarget targetEntity, String targetId, CodeValue kind,
-            String deliverableRef, String location, String summary, String checkRef, CheckResult checkResult,
-            Instant checkedAt, String attachmentId, ActorId by, Instant now) {
+            String deliverableRef, @Nullable String location, String summary, @Nullable String checkRef,
+            @Nullable CheckResult checkResult, @Nullable Instant checkedAt, @Nullable String attachmentId, ActorId by,
+            Instant now) {
         String normalizedLocation = TextRule.LOCATION.optional(location);
         return new Deliverable(id, targetEntity, targetId, kind, TextRule.DELIVERABLE_REF.required(deliverableRef),
                 normalizedLocation, locationKeyOf(normalizedLocation), TextRule.DELIVERABLE_SUMMARY.required(summary),
@@ -60,7 +62,8 @@ public record Deliverable(@Id Long id, DeliverableTarget targetEntity, String ta
     }
 
     /** Returns an updated deliverable carrying new verification/check metadata. */
-    public Deliverable withCheck(String newCheckRef, CheckResult result, Instant checkedAt) {
+    public Deliverable withCheck(@Nullable String newCheckRef, @Nullable CheckResult result,
+            @Nullable Instant checkedAt) {
         return new Deliverable(id, targetEntity, targetId, kind, deliverableRef, location, locationKey, summary,
                 TextRule.CHECK_REF.optional(newCheckRef), result, checkedAt, attachmentId, recordedBy, recordedAt,
                 origin);

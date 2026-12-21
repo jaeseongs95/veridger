@@ -4,6 +4,7 @@ package org.veridger.cli;
 
 import java.io.Serial;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The command line itself is wrong (exit code 2). Once the command is known, the exception carries it ({@link #command()}),
@@ -15,14 +16,14 @@ public final class UsageException extends CliException {
     @Serial
     private static final long serialVersionUID = 1L;
 
-    private final CommandName command;
+    private final @Nullable CommandName command;
 
     public UsageException(ErrorKey code, String... arguments) {
         super(code, null, arguments);
         this.command = null;
     }
 
-    public UsageException(ErrorKey code, Throwable cause, String... arguments) {
+    public UsageException(ErrorKey code, @Nullable Throwable cause, String... arguments) {
         super(code, cause, arguments);
         this.command = null;
     }

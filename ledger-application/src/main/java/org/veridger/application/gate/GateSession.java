@@ -3,6 +3,7 @@
 package org.veridger.application.gate;
 
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.ci.CiCaller;
 import org.veridger.domain.context.ActorScope;
 import org.veridger.domain.rule.Channel;
@@ -15,7 +16,7 @@ import org.veridger.domain.value.AuthorId;
  * exception the owner decided on). {@code ci} is non-null only for an authenticated CI credential ({@code vdu_} or
  * {@code vdc_}), which is authorized against CI tables rather than {@code session_grant}.
  */
-public record GateSession(AuthorId author, Channel channel, boolean console, CiCaller ci) {
+public record GateSession(AuthorId author, Channel channel, boolean console, @Nullable CiCaller ci) {
 
     public GateSession(AuthorId author, Channel channel) {
         this(author, channel, false, null);

@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Component;
@@ -140,7 +141,7 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
         }
     }
 
-    private LinkKind knownKind(String token) {
+    private LinkKind knownKind(@Nullable String token) {
         LinkKind kind = LinkKind.ofToken(token);
         if (kind != LinkKind.RELATION) {
             return kind;
@@ -157,7 +158,7 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
         return catalog.directionOf(CodeValue.of(token)).orElseThrow(() -> unknownKind(catalog, token));
     }
 
-    private static ValidationException unknownKind(CodeCatalog catalog, String token) {
+    private static ValidationException unknownKind(CodeCatalog catalog, @Nullable String token) {
         List<String> allowed = new ArrayList<>(List.of(
                 LinkKind.ISSUE_TASK.token(),
                 LinkKind.ISSUE_SPEC.token(),
@@ -511,8 +512,8 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
      * Pins the criterion of a criterion link once its other end ({@code otherProject}) is pinned, authorizes both ends, and for a
      * new link checks the pinned project against {@code hint} and requires the milestone of the criterion to be active.
      */
-    private ProjectId pinLinkedCriterion(WriteContext ctx, CriterionId criterion, ProjectId hint, ProjectId otherProject,
-            boolean remove) {
+    private ProjectId pinLinkedCriterion(WriteContext ctx, CriterionId criterion, @Nullable ProjectId hint,
+            ProjectId otherProject, boolean remove) {
         ProjectId criterionProject = ctx.pinCriterion(rows, criterion);
         if (!remove) {
             verifyPinnedCriterionProject(ctx, criterion, hint, criterionProject);
@@ -525,7 +526,7 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
         return criterionProject;
     }
 
-    private void verifyPinnedCriterionProject(WriteContext ctx, CriterionId criterion, ProjectId hint,
+    private void verifyPinnedCriterionProject(WriteContext ctx, CriterionId criterion, @Nullable ProjectId hint,
             ProjectId pinnedProject) {
         if (ctx.isBatched()) {
             ctx.pinProject(rows, pinnedProject);
@@ -563,7 +564,7 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
 
     private String latestCreator(WriteContext ctx, HistoryEntity entity, String historyId) {
         if (ctx.isBatched()) {
-            Optional<AuthorId> buffered = ctx.batch().latestLinkAuthor(entity, historyId);
+            Optional<AuthorId> buffered = Objects.requireNonNull(ctx.batch()).latestLinkAuthor(entity, historyId);
             if (buffered.isPresent()) {
                 return buffered.orElseThrow().value();
             }

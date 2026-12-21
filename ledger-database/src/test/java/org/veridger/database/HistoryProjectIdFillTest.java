@@ -56,10 +56,12 @@ class HistoryProjectIdFillTest {
     @Test
     @DisplayName("statementsOf() keeps only guarded statements from __query_tuning_indexes_and_history_project.sql and fails otherwise")
     void theFillIsOnlyTheGuardedStatementsOfThatFile() {
-        String text = "-- comment;\nALTER TABLE history ADD COLUMN project_id VARCHAR(64);\n"
-                + "UPDATE history SET project_id = 'a;b' WHERE project_id IS NULL;\n"
-                + "UPDATE history SET project_id = 'c' WHERE entity = 'ISSUE' AND project_id IS NULL;\n"
-                + "CREATE INDEX ix_history_proj_id ON history (project_id, id);";
+        String text = """
+                -- comment;
+                ALTER TABLE history ADD COLUMN project_id VARCHAR(64);
+                UPDATE history SET project_id = 'a;b' WHERE project_id IS NULL;
+                UPDATE history SET project_id = 'c' WHERE entity = 'ISSUE' AND project_id IS NULL;
+                CREATE INDEX ix_history_proj_id ON history (project_id, id);""";
         MigrationFile fill = new MigrationFile(30, "V30__query_tuning_indexes_and_history_project.sql", text,
                 Sha256.ofText(text));
         MigrationFile other = new MigrationFile(29, "V29__other.sql", text, Sha256.ofText(text));

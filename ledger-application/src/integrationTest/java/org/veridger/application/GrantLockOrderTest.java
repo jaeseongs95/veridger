@@ -7,11 +7,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.GrantService;
@@ -107,12 +109,12 @@ class GrantLockOrderTest {
         int holderPid = holder.awaitHeld();
         Future<?> running = Parallel.start(() -> {
             operation.run();
-            return null;
+            return Boolean.TRUE;
         });
         LockWaits.awaitWaitingFor(s.ctx().jdbc(), holderPid);
-        List<Long> free = s.ctx().tx(() -> s.ctx().jdbc()
+        List<@Nullable Long> free = Objects.requireNonNull(s.ctx().tx(() -> s.ctx().jdbc()
                 .sql("SELECT id FROM session_grant WHERE id IN (:ids) FOR UPDATE SKIP LOCKED").param("ids", rows)
-                .query(Long.class).list());
+                .query(Long.class).list()));
         holder.release();
         running.get(60, TimeUnit.SECONDS);
         return rows.stream().filter(row -> !free.contains(row)).toList();
@@ -125,24 +127,28 @@ class GrantLockOrderTest {
         GrantService grants = s.bean(GrantService.class);
         WriteGate gate = s.bean(WriteGate.class);
         for (int heldIndex = 1; heldIndex < projects.size() * SCOPES.size(); heldIndex++) {
-            int held = heldIndex;
-            Grants revoked = granted(s, projects);
-            assertThat(lockedWhileWaitingFor(s, revoked.rowsInLockOrder(), held, () -> grants.revoke(
-                    new RevokeCommand(revoked.author(), null, null), TestOwners.OWNER)))
-                    .as("the revocation waits for the row %d of the lock order, so it holds exactly the rows before it", held)
-                    .containsExactlyElementsOf(revoked.rowsInLockOrder().subList(0, held + 1));
-
-            Grants gated = granted(s, projects);
-            List<Target> targets = new ArrayList<>();
-            for (String project : gated.projects().reversed()) {
-                SCOPES.reversed().forEach(scope -> targets.add(new Target(ProjectId.of(project), scope)));
-            }
-            assertThat(lockedWhileWaitingFor(s, gated.rowsInLockOrder(), held, () -> s.ctx().tx(() -> {
-                gate.authorizeAll(AuthorId.of(gated.author()), targets);
-                return null;
-            }))).as("the write gate waits for the row %d of the lock order, so it holds exactly the rows before it", held)
-                    .containsExactlyElementsOf(gated.rowsInLockOrder().subList(0, held + 1));
+            assertLockOrderAt(s, projects, grants, gate, heldIndex);
         }
+    }
+
+    private static void assertLockOrderAt(Scenario s, List<String> projects, GrantService grants, WriteGate gate,
+            int held) throws Exception {
+        Grants revoked = granted(s, projects);
+        assertThat(lockedWhileWaitingFor(s, revoked.rowsInLockOrder(), held, () -> grants.revoke(
+                new RevokeCommand(revoked.author(), null, null), TestOwners.OWNER)))
+                .as("the revocation waits for the row %d of the lock order, so it holds exactly the rows before it", held)
+                .containsExactlyElementsOf(revoked.rowsInLockOrder().subList(0, held + 1));
+
+        Grants gated = granted(s, projects);
+        List<Target> targets = new ArrayList<>();
+        for (String project : gated.projects().reversed()) {
+            SCOPES.reversed().forEach(scope -> targets.add(new Target(ProjectId.of(project), scope)));
+        }
+        assertThat(lockedWhileWaitingFor(s, gated.rowsInLockOrder(), held, () -> s.ctx().tx(() -> {
+            gate.authorizeAll(AuthorId.of(gated.author()), targets);
+            return Boolean.TRUE;
+        }))).as("the write gate waits for the row %d of the lock order, so it holds exactly the rows before it", held)
+                .containsExactlyElementsOf(gated.rowsInLockOrder().subList(0, held + 1));
     }
 
     private static final List<String> COUNTERS = List.of(Counter.OWNER_AUDIT.name(), Counter.SESSION_GRANT.name());
@@ -188,13 +194,13 @@ class GrantLockOrderTest {
         assertThat(pinned.await(60, TimeUnit.SECONDS)).isTrue();
         Future<?> running = Parallel.start(() -> {
             grantCall.run();
-            return null;
+            return Boolean.TRUE;
         });
         LockWaits.awaitWaitingFor(s.ctx().jdbc(), holderPid.get());
 
-        List<String> free = s.ctx().tx(() -> s.ctx().jdbc()
+        List<@Nullable String> free = Objects.requireNonNull(s.ctx().tx(() -> s.ctx().jdbc()
                 .sql("SELECT name FROM id_counter WHERE name IN (:names) FOR UPDATE SKIP LOCKED")
-                .param("names", COUNTERS).query(String.class).list());
+                .param("names", COUNTERS).query(String.class).list()));
         go.countDown();
         assertThat(free).as("a grant that waits for the project row holds no number row")
                 .containsExactlyInAnyOrderElementsOf(COUNTERS);
@@ -213,7 +219,7 @@ class GrantLockOrderTest {
         assertThat(pinned.await(60, TimeUnit.SECONDS)).isTrue();
         Future<?> running = Parallel.start(() -> {
             grantCall.run();
-            return null;
+            return Boolean.TRUE;
         });
         LockWaits.awaitWaitingFor(s.ctx().jdbc(), holderPid.get());
         go.countDown();

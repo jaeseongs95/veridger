@@ -5,6 +5,7 @@ package org.veridger.domain.workrule;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -55,7 +56,7 @@ class RulesEnforceTest {
 
         ProjectAttrDef def = ProjectAttrDef.of(ProjectAttrDef.RULES_ENFORCE, "규칙 집행", "Rules enforcement",
                 AttributeFormat.CODE, CodeGroup.RULES_ENFORCEMENT, false, false, false, true, 1, "NONE", null, 40,
-                CodeState.ACTIVE, 0L, AuthorId.OWNER, null);
+                CodeState.ACTIVE, 0L, AuthorId.OWNER, Instant.EPOCH);
         ProjectAttributes defaultAttrs = new ProjectAttributes("P1", List.of(def), List.of());
         assertThat(defaultAttrs.rulesEnforce()).isEqualTo(RulesEnforce.NONE);
         ProjectAttributes invalidAttrs = new ProjectAttributes("P1", List.of(def),

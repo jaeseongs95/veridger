@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.UploadCommands.Begin;
 import org.veridger.application.attachment.UploadCommands.BeginFile;
 import org.veridger.application.attachment.UploadCommands.Begun;
@@ -145,15 +146,15 @@ public class UploadService {
         return clock.instant().truncatedTo(ChronoUnit.MILLIS);
     }
 
-    private AuthorId requireWriter(String actor) {
+    private AuthorId requireWriter(@Nullable String actor) {
         return gate.openWithAnyWriteGrant(actor, Channel.AUTHOR).author();
     }
 
-    private AuthorId optionalWriter(String actor) {
+    private @Nullable AuthorId optionalWriter(@Nullable String actor) {
         return actor == null ? null : gate.openWithAnyWriteGrant(actor, Channel.AUTHOR).author();
     }
 
-    private AuthorId requireReaderCaller(String actor) {
+    private AuthorId requireReaderCaller(@Nullable String actor) {
         return gate.openWithAnyGrant(actor, Channel.AUTHOR).author();
     }
 
@@ -163,33 +164,36 @@ public class UploadService {
      * checked or directories are created.
      */
     @Transactional(readOnly = true)
-    public BeginPlan planBegin(String actor, Begin command) {
+    public BeginPlan planBegin(@Nullable String actor, @Nullable Begin command) {
         AuthorId owner = requireWriter(actor);
         List<ValidatedFile> checkedFiles = validateBegin(command);
-        List<UploadStaging> existing = uploads.findByOwnerAndOperationKey(owner.value(), command.operationKey());
+        Begin req = Objects.requireNonNull(command);
+        String operationKey = Objects.requireNonNull(req.operationKey());
+        List<UploadStaging> existing = uploads.findByOwnerAndOperationKey(owner.value(), operationKey);
         if (!existing.isEmpty()) {
-            return new BeginPlan.Replay(replayOrConflict(existing, checkedFiles, command.operationKey()));
+            return new BeginPlan.Replay(replayOrConflict(existing, checkedFiles, operationKey));
         }
-        checkManifestLimit(command.files());
+        checkManifestLimit(requireNonNullFiles(Objects.requireNonNull(req.files())));
         long totalDeclared = totalDeclaredBytes(checkedFiles);
         checkQuotas(owner, totalDeclared);
         return new BeginPlan.Create(totalDeclared);
     }
 
-    public Begun begin(String actor, Begin command) {
+    public Begun begin(@Nullable String actor, @Nullable Begin command) {
         return begin(actor, command, null);
     }
 
-    public Begun begin(String actor, Begin command, String storageDirectory) {
+    public Begun begin(@Nullable String actor, @Nullable Begin command, @Nullable String storageDirectory) {
         AuthorId owner = requireWriter(actor);
         List<ValidatedFile> checkedFiles = validateBegin(command);
-        String operationKey = command.operationKey();
+        Begin req = Objects.requireNonNull(command);
+        String operationKey = Objects.requireNonNull(req.operationKey());
         uploads.lockQuotaGate();
         List<UploadStaging> existing = uploads.findByOwnerAndOperationKey(owner.value(), operationKey);
         if (!existing.isEmpty()) {
             return replayOrConflict(existing, checkedFiles, operationKey);
         }
-        checkManifestLimit(command.files());
+        checkManifestLimit(requireNonNullFiles(Objects.requireNonNull(req.files())));
         long totalDeclared = totalDeclaredBytes(checkedFiles);
         checkQuotas(owner, totalDeclared);
         Instant now = now();
@@ -229,7 +233,7 @@ public class UploadService {
                 owner.value());
     }
 
-    private List<ValidatedFile> validateBegin(Begin command) {
+    private List<ValidatedFile> validateBegin(@Nullable Begin command) {
         List<ValidationIssue> issues = new ArrayList<>();
         if (command == null) {
             throw ValidationException.invalid("request", ValidationReason.REQUIRED);
@@ -241,7 +245,7 @@ public class UploadService {
             issues.add(new ValidationIssue("operationKey", ValidationReason.MUST_BE_AT_MOST_CHARS,
                     List.of(Integer.toString(MAX_OPERATION_KEY))));
         }
-        List<BeginFile> declared = command.files();
+        List<@Nullable BeginFile> declared = command.files();
         if (declared == null || declared.isEmpty()) {
             issues.add(new ValidationIssue("files", ValidationReason.REQUIRED, List.of()));
         } else {
@@ -259,7 +263,16 @@ public class UploadService {
                             List.of(PURPOSE_EVIDENCE))),
                     Map.of());
         }
-        return declared.stream().map(UploadService::toValidated).toList();
+        return requireNonNullFiles(Objects.requireNonNull(declared)).stream()
+                .map(UploadService::toValidated).toList();
+    }
+
+    private static List<BeginFile> requireNonNullFiles(List<@Nullable BeginFile> declared) {
+        List<BeginFile> out = new ArrayList<>(declared.size());
+        for (BeginFile file : declared) {
+            out.add(Objects.requireNonNull(file));
+        }
+        return out;
     }
 
     private void checkManifestLimit(List<BeginFile> declared) {
@@ -300,22 +313,25 @@ public class UploadService {
      * {@code ARTIFACT_OPERATION_CONFLICT}.
      */
     @Transactional(readOnly = true)
-    public Begun resolveDuplicateBegin(String actor, Begin command) {
+    public Begun resolveDuplicateBegin(@Nullable String actor, @Nullable Begin command) {
         AuthorId owner = requireWriter(actor);
         if (command == null || command.operationKey() == null || command.files() == null) {
             throw new ConflictException(ConflictCode.ARTIFACT_OPERATION_CONFLICT,
                     List.of(command == null || command.operationKey() == null ? "" : command.operationKey()));
         }
-        List<ValidatedFile> checkedFiles = command.files().stream().map(UploadService::toValidated).toList();
-        List<UploadStaging> existing = uploads.findByOwnerAndOperationKey(owner.value(), command.operationKey());
+        String operationKey = command.operationKey();
+        List<ValidatedFile> checkedFiles = requireNonNullFiles(command.files()).stream()
+                .map(UploadService::toValidated).toList();
+        List<UploadStaging> existing = uploads.findByOwnerAndOperationKey(owner.value(), operationKey);
         if (existing.isEmpty()) {
-            throw new ConflictException(ConflictCode.ARTIFACT_OPERATION_CONFLICT, List.of(command.operationKey()));
+            throw new ConflictException(ConflictCode.ARTIFACT_OPERATION_CONFLICT, List.of(operationKey));
         }
-        return replayOrConflict(existing, checkedFiles, command.operationKey());
+        return replayOrConflict(existing, checkedFiles, operationKey);
     }
 
     @Transactional(readOnly = true)
-    public ChunkPlan planChunk(String actor, String uploadId, long sequence, int chunkBytes, Sha256 chunkSha256) {
+    public ChunkPlan planChunk(@Nullable String actor, String uploadId, long sequence, int chunkBytes,
+            Sha256 chunkSha256) {
         return planFor(optionalWriter(actor), null, uploadId, sequence, chunkBytes, chunkSha256);
     }
 
@@ -330,8 +346,8 @@ public class UploadService {
         return planFor(owner, binding, uploadId, sequence, chunkBytes, chunkSha256);
     }
 
-    private ChunkPlan planFor(AuthorId caller, TicketBinding binding, String uploadId, long sequence, int chunkBytes,
-            Sha256 chunkSha256) {
+    private ChunkPlan planFor(@Nullable AuthorId caller, @Nullable TicketBinding binding, String uploadId,
+            long sequence, int chunkBytes, Sha256 chunkSha256) {
         if (sequence < 0) {
             throw ValidationException.invalid("sequence", ValidationReason.MUST_NOT_BE_NEGATIVE);
         }
@@ -380,8 +396,8 @@ public class UploadService {
     }
 
     @Transactional
-    public UploadCommands.Received recordChunk(String actor, UploadStaging row, long storedBytes, int chunkBytes,
-            Sha256 chunkSha256) {
+    public UploadCommands.Received recordChunk(@Nullable String actor, UploadStaging row, long storedBytes,
+            int chunkBytes, Sha256 chunkSha256) {
         return recordFor(optionalWriter(actor), row, storedBytes, chunkBytes, chunkSha256);
     }
 
@@ -392,8 +408,8 @@ public class UploadService {
         return recordFor(owner, row, storedBytes, chunkBytes, chunkSha256);
     }
 
-    private UploadCommands.Received recordFor(AuthorId caller, UploadStaging row, long storedBytes, int chunkBytes,
-            Sha256 chunkSha256) {
+    private UploadCommands.Received recordFor(@Nullable AuthorId caller, UploadStaging row, long storedBytes,
+            int chunkBytes, Sha256 chunkSha256) {
         Instant now = now();
         Instant expiresAt = now.plus(properties.uploadTtl());
         if (uploads.advance(row.id(), row.nextSequence(), storedBytes, row.receivedBytes() + chunkBytes,
@@ -445,7 +461,7 @@ public class UploadService {
     }
 
     @Transactional
-    public Finished completeUpload(String actor, String attachmentId, List<ClosedFile> closed) {
+    public Finished completeUpload(String actor, String attachmentId, @Nullable List<ClosedFile> closed) {
         AuthorId caller = requireWriter(actor);
         List<UploadStaging> rows = uploads.findByAttachmentId(attachmentId);
         if (rows.isEmpty()) {
@@ -491,7 +507,7 @@ public class UploadService {
     }
 
     @Transactional(readOnly = true)
-    public Status uploadStatus(String actor, String uploadId) {
+    public Status uploadStatus(@Nullable String actor, String uploadId) {
         return uploadStatusFor(optionalWriter(actor), null, uploadId);
     }
 
@@ -502,7 +518,7 @@ public class UploadService {
         return uploadStatusFor(owner, binding, uploadId);
     }
 
-    private Status uploadStatusFor(AuthorId caller, TicketBinding binding, String uploadId) {
+    private Status uploadStatusFor(@Nullable AuthorId caller, @Nullable TicketBinding binding, String uploadId) {
         UploadStaging row = findOwnedUpload(caller, binding, uploadId);
         return new Status(
                 "upload",
@@ -521,7 +537,7 @@ public class UploadService {
     }
 
     @Transactional(readOnly = true)
-    public Status attachmentStatus(String actor, String attachmentId) {
+    public Status attachmentStatus(@Nullable String actor, String attachmentId) {
         return status(requireReader(actor, attachmentId));
     }
 
@@ -568,7 +584,7 @@ public class UploadService {
         return fileView(requireReader(reader, attachmentId), seq);
     }
 
-    private Attachment requireReader(String actor, String attachmentId) {
+    private Attachment requireReader(@Nullable String actor, String attachmentId) {
         return requireReader(requireReaderCaller(actor), attachmentId);
     }
 
@@ -611,7 +627,7 @@ public class UploadService {
         return false;
     }
 
-    private boolean targetInProjects(String kind, String id, List<String> projects) {
+    private boolean targetInProjects(@Nullable String kind, @Nullable String id, List<String> projects) {
         for (DeliverableTarget target : DeliverableTarget.values()) {
             if (id != null && (Objects.equals(target.token(), kind) || Objects.equals(target.name(), kind))) {
                 return history.deliverableTargetInProjects(target, id, projects);
@@ -642,12 +658,13 @@ public class UploadService {
         return new FileView(attachment, file, current);
     }
 
-    private UploadStaging findOwnedUpload(AuthorId caller, String uploadId) {
+    private UploadStaging findOwnedUpload(@Nullable AuthorId caller, String uploadId) {
         return findOwnedUpload(caller, null, uploadId);
     }
 
     /** As above; a ticket binding, when given, has to be what the upload row declares, or the upload is not found. */
-    private UploadStaging findOwnedUpload(AuthorId caller, TicketBinding binding, String uploadId) {
+    private UploadStaging findOwnedUpload(@Nullable AuthorId caller, @Nullable TicketBinding binding,
+            String uploadId) {
         if (!isUuid(uploadId)) {
             throw notFound(uploadId);
         }
@@ -724,10 +741,11 @@ public class UploadService {
     }
 
     private static ValidatedFile toValidated(BeginFile file) {
-        return new ValidatedFile(file.fileName(), file.mediaType(), file.size(), Sha256.of(file.sha256()));
+        return new ValidatedFile(Objects.requireNonNull(file.fileName()), Objects.requireNonNull(file.mediaType()),
+                file.size(), Sha256.of(Objects.requireNonNull(file.sha256())));
     }
 
-    private static void validateFile(String prefix, BeginFile file, List<ValidationIssue> issues) {
+    private static void validateFile(String prefix, @Nullable BeginFile file, List<ValidationIssue> issues) {
         if (file == null) {
             issues.add(new ValidationIssue(prefix, ValidationReason.REQUIRED, List.of()));
             return;
@@ -763,7 +781,7 @@ public class UploadService {
         return false;
     }
 
-    private static boolean isUuid(String id) {
+    private static boolean isUuid(@Nullable String id) {
         if (id == null) {
             return false;
         }
@@ -780,7 +798,7 @@ public class UploadService {
                 .withDetails(Map.of(ArtifactRetry.LIMIT_KEY, List.of(limitKind.wireValue())));
     }
 
-    private static LookupException notFound(String id) {
+    private static LookupException notFound(@Nullable String id) {
         return new LookupException(LookupCode.ARTIFACT_NOT_FOUND, List.of(id == null ? "" : id));
     }
 

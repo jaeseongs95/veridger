@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.CommonCodeService;
@@ -37,7 +38,7 @@ class OwnerAuditTest {
         return "claude:audit" + UUID.randomUUID().toString().substring(0, 8);
     }
 
-    private static List<String> audit(Scenario s, String subject) {
+    private static List<@Nullable String> audit(Scenario s, String subject) {
         return s.ctx().jdbc().sql("SELECT operation || ' ' || actor || ' ' || COALESCE(detail, '') FROM owner_audit "
                 + "WHERE subject = :subject ORDER BY id").param("subject", subject).query(String.class).list();
     }
@@ -58,7 +59,7 @@ class OwnerAuditTest {
         assertThat(audit(s, author + "|" + s.projectId())).hasSize(2).last().isEqualTo(
                 "GRANT_REVOKED token:owner scope=task revoked=1");
         assertThat(audit(s, author)).containsExactly("GRANT_REVOKED token:owner scope=all revoked=1");
-        assertThat(s.count("SELECT COUNT(*) FROM session_grant WHERE author_id = ? AND granted_by = 'user:owner'", author))
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM session_grant WHERE author_id = ? AND granted_by = 'user:owner'").param(author).query(Long.class).single())
                 .isEqualTo(2);
     }
 
@@ -81,7 +82,7 @@ class OwnerAuditTest {
     @DisplayName("SVC-GRT-08: an owner identity is 1 to 300 characters without a control character")
     void grt08_identity() {
         assertThat(OwnerIdentity.of("x".repeat(300)).value()).hasSize(300);
-        for (String bad : new String[] {null, "", "   ", "x".repeat(301), "line\nbreak", "bell\u0007"}) {
+        for (@Nullable String bad : new @Nullable String[] {null, "", "   ", "x".repeat(301), "line\nbreak", "bell\u0007"}) {
             assertThatThrownBy(() -> OwnerIdentity.of(bad)).isInstanceOf(IllegalArgumentException.class);
         }
     }
@@ -128,6 +129,6 @@ class OwnerAuditTest {
         assertThat(audit(s, id)).containsExactly("PROJECT_ADDED token:owner code=" + code);
         Expect.fails(() -> projects.add(new ProjectCommand(id, "OTHER" + code, "Audited"), OWNER), ConflictCode.DUPLICATE_KEY);
         assertThat(audit(s, id)).hasSize(1);
-        assertThat(s.count("SELECT COUNT(*) FROM project WHERE id = ?", id)).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM project WHERE id = ?").param(id).query(Long.class).single()).isEqualTo(1);
     }
 }

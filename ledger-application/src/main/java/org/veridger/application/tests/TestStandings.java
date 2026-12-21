@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.ProjectAttrRepository;
@@ -57,7 +58,7 @@ public class TestStandings {
      * whose latest result is that old or older stands as not run, so a pass from before a reviewer returned the work
      * does not count.
      */
-    public Map<String, TestStanding> of(String project, String milestoneId, Instant since) {
+    public Map<String, TestStanding> of(String project, String milestoneId, @Nullable Instant since) {
         List<TestCaseRepository.Case> enabled = cases.enabledCasesOfMilestone(project, milestoneId);
         if (enabled.isEmpty()) {
             return Map.of();
@@ -85,7 +86,7 @@ public class TestStandings {
     }
 
     /** One unmet case linked to a milestone: its id, kind code, title, optional testRef, and current standing. */
-    public record UnmetCase(String caseId, String kindCode, String title, String testRef, TestStanding standing) {
+    public record UnmetCase(String caseId, String kindCode, String title, @Nullable String testRef, TestStanding standing) {
     }
 
     /**
@@ -93,8 +94,8 @@ public class TestStandings {
      * published after {@code since} when non-null. Reads only the rows for {@code caseIds} so large catalogs never load
      * every case into memory.
      */
-    public Map<String, TestStanding> ofScope(String project, String milestoneId, Collection<String> caseIds,
-            Instant since) {
+    public Map<String, TestStanding> ofScope(String project, String milestoneId, @Nullable Collection<String> caseIds,
+            @Nullable Instant since) {
         if (caseIds == null || caseIds.isEmpty()) {
             return Map.of();
         }

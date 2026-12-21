@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 
 import java.time.Duration;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -57,7 +58,7 @@ class OAuthTokenControllerChallengeTest {
         return form;
     }
 
-    private static MultiValueMap<String, String> formWithGrantType(String grantType) {
+    private static MultiValueMap<String, String> formWithGrantType(@Nullable String grantType) {
         MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
         if (grantType != null) {
             form.add("grant_type", grantType);

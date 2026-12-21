@@ -4,7 +4,6 @@ package org.veridger.database;
 
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noFields;
-import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noMethods;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -34,7 +33,6 @@ import org.veridger.testing.SourceRules;
 import org.veridger.testing.TestSources;
 import java.util.Map;
 import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.transaction.annotation.Transactional;
 
 /** The ARC rules that apply to the database module (the shared rules come from the domain test fixtures). */
 class ArchitectureTest {
@@ -204,7 +202,8 @@ class ArchitectureTest {
     }
 
     /** A class with a code unit that has a catch block for {@code throwable}. */
-    private static ArchCondition<JavaClass> notCatch(String throwable) {
+    private static ArchCondition<JavaClass> notCatchSqlException() {
+        String throwable = "java.sql.SQLException";
         return new ArchCondition<>("not catch " + throwable) {
             @Override
             public void check(JavaClass type, ConditionEvents events) {
@@ -226,7 +225,7 @@ class ArchitectureTest {
     @DisplayName("ARC-036 catch rules: no SQLException catch outside the driver boundary, no empty catch, no broad catch")
     void arc036_catchRules() {
         classes().that().resideOutsideOfPackage("org.veridger.database.driver..")
-                .should(notCatch("java.sql.SQLException")).check(MAIN);
+                .should(notCatchSqlException()).check(MAIN);
         assertThat(CodingScan.catchProblems(Set.of(), "driver", TestSources.mainAndTestJavaRoots())).isEmpty();
     }
 

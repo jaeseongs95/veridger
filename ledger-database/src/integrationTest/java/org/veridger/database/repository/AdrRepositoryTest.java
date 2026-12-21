@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -43,7 +44,7 @@ class AdrRepositoryTest {
         adrs = ctx.bean(AdrRepository.class);
     }
 
-    private Adr insert(Project project, String title, AdrStatus status, AdrId supersededBy) {
+    private Adr insert(Project project, String title, AdrStatus status, @Nullable AdrId supersededBy) {
         return ctx.tx(() -> {
             long no = ctx.bean(IdAllocator.class).nextAdrNo(project.code());
             Adr adr = new Adr(AdrId.of(project.code(), no), project.id(), title, status, "context", "decision", null,

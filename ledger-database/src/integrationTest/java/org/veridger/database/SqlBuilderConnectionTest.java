@@ -13,6 +13,7 @@ import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -24,6 +25,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.database.driver.DatabaseProductName;
@@ -87,7 +89,7 @@ class SqlBuilderConnectionTest {
         private Connection counted(Connection real) {
             AtomicBoolean released = new AtomicBoolean();
             return (Connection) Proxy.newProxyInstance(Connection.class.getClassLoader(), new Class<?>[] {Connection.class},
-                    (proxy, method, args) -> {
+                    (_, method, args) -> {
                         if ("getMetaData".equals(method.getName())) {
                             metadataReads.incrementAndGet();
                         }
@@ -151,16 +153,16 @@ class SqlBuilderConnectionTest {
         CountingDataSource source = new CountingDataSource(TestDatabase.shared().pool(), 1);
         SqlBuilder builder = new SqlBuilder(source);
         TransactionTemplate transaction = new TransactionTemplate(new DataSourceTransactionManager(source));
-        AtomicReference<Future<String>> waiting = new AtomicReference<>();
+        AtomicReference<@Nullable Future<String>> waiting = new AtomicReference<>();
         try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
-            transaction.executeWithoutResult(status -> {
+            transaction.executeWithoutResult(_ -> {
                 // the transaction has the one connection (one ask); the other thread asks for one and waits for it
                 waiting.set(executor.submit(() -> builder.generateLimit("?")));
                 await().atMost(Duration.ofSeconds(5)).until(() -> source.asks() >= 2);
                 assertThat(builder.generateLimit("?")).isEqualTo(ROW_LIMIT);
-                assertThat(waiting.get().isDone()).isFalse();
+                assertThat(Objects.requireNonNull(waiting.get(), "waiting").isDone()).isFalse();
             });
-            assertThat(waiting.get().get(10, TimeUnit.SECONDS)).isEqualTo(ROW_LIMIT);
+            assertThat(Objects.requireNonNull(waiting.get(), "waiting").get(10, TimeUnit.SECONDS)).isEqualTo(ROW_LIMIT);
         }
         assertThat(source.metadataReads()).isEqualTo(1);
     }

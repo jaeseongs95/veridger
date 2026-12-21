@@ -4,6 +4,8 @@ package org.veridger.database.repository;
 
 import java.sql.Types;
 import java.time.Instant;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.database.time.UtcTime;
@@ -15,7 +17,8 @@ import org.veridger.database.time.UtcTime;
 @Repository
 public class OAuthTokenPolicyRepository {
 
-    public record PolicyRow(Integer accessTtlSeconds, Integer refreshTtlSeconds, String updatedBy, Instant updatedAt) {
+    public record PolicyRow(@Nullable Integer accessTtlSeconds, @Nullable Integer refreshTtlSeconds,
+            @Nullable String updatedBy, Instant updatedAt) {
     }
 
     private final JdbcClient jdbc;
@@ -32,12 +35,14 @@ public class OAuthTokenPolicyRepository {
                     Integer access = rs.wasNull() ? null : rawAccess;
                     int rawRefresh = rs.getInt("refresh_ttl_seconds");
                     Integer refresh = rs.wasNull() ? null : rawRefresh;
-                    return new PolicyRow(access, refresh, rs.getString("updated_by"), UtcTime.read(rs, "updated_at"));
+                    return new PolicyRow(access, refresh, rs.getString("updated_by"),
+                            Objects.requireNonNull(UtcTime.read(rs, "updated_at")));
                 })
                 .single();
     }
 
-    public void updatePolicy(Integer accessTtlSeconds, Integer refreshTtlSeconds, String updatedBy, Instant updatedAt) {
+    public void updatePolicy(@Nullable Integer accessTtlSeconds, @Nullable Integer refreshTtlSeconds,
+            @Nullable String updatedBy, Instant updatedAt) {
         jdbc.sql("UPDATE oauth_token_policy "
                         + "SET access_ttl_seconds = :access, refresh_ttl_seconds = :refresh, "
                         + "updated_by = :by, updated_at = :at WHERE id = 1")

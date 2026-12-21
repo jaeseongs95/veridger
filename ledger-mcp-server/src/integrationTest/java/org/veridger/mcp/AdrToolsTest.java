@@ -5,7 +5,7 @@ package org.veridger.mcp;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import tools.jackson.databind.JsonNode;
-import java.util.Arrays;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -114,7 +114,7 @@ class AdrToolsTest {
         assertThat(malformed.code()).isEqualTo("VALIDATION_FAILED");
         // an entry of links that is null is named, it is no internal error
         ToolError nullLink = session.failed("ledger_adr_save", call(Scenario.AUTHOR, "id", successor.id(),
-                "expected_version", 1, "links", Arrays.asList((Object) null)));
+                "expected_version", 1, "links", Collections.singletonList(null)));
         assertThat(nullLink.code()).isEqualTo("VALIDATION_FAILED");
     }
 

@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.tests.ingest.TestRecord.CaseLine;
 import org.veridger.application.tests.ingest.TestRecord.Header;
 import org.veridger.application.tests.ingest.TestRecord.ResultLine;
@@ -99,7 +100,7 @@ public final class TestNdjsonReader {
                 continue;
             }
             long line = lines.number();
-            Map<String, Object> fields = object(text, line);
+            Map<String, @Nullable Object> fields = object(text, line);
             TestRecord record = record(fields, line);
             if (record instanceof Header) {
                 if (header) {
@@ -133,7 +134,7 @@ public final class TestNdjsonReader {
         return records;
     }
 
-    private static TestRecord record(Map<String, Object> fields, long line) {
+    private static TestRecord record(Map<String, @Nullable Object> fields, long line) {
         Object version = fields.get(FORMAT_VERSION_FIELD);
         if (version == null) {
             throw new IngestFormatException(IngestProblem.NO_FORMAT_VERSION, line);
@@ -150,7 +151,7 @@ public final class TestNdjsonReader {
         };
     }
 
-    private static CaseLine caseLine(Map<String, Object> fields, long line) {
+    private static CaseLine caseLine(Map<String, @Nullable Object> fields, long line) {
         String caseKind = caseKind(fields, line);
         TestCaseKey ref = testRef(fields, line);
         String title = title(fields, line);
@@ -165,7 +166,7 @@ public final class TestNdjsonReader {
                 tags(fields, line), flag(fields, DISABLED, line), line);
     }
 
-    private static ResultLine result(Map<String, Object> fields, long line) {
+    private static ResultLine result(Map<String, @Nullable Object> fields, long line) {
         String rawRef = optionalText(fields, TEST_REF, line);
         String rawCaseId = optionalText(fields, CASE_ID, line);
         boolean hasRef = rawRef != null && !rawRef.isBlank();
@@ -183,7 +184,7 @@ public final class TestNdjsonReader {
             }
         } else {
             try {
-                caseId = TestCaseId.of(rawCaseId.strip()).value();
+                caseId = TestCaseId.of(Objects.requireNonNull(rawCaseId).strip()).value();
             } catch (ValidationException | IllegalArgumentException refused) {
                 throw new IngestFormatException(IngestProblem.BAD_KEY, line, CASE_ID);
             }
@@ -207,7 +208,7 @@ public final class TestNdjsonReader {
                         TestResultsOperation.MAX_MESSAGE), line);
     }
 
-    private static String caseKind(Map<String, Object> fields, long line) {
+    private static String caseKind(Map<String, @Nullable Object> fields, long line) {
         String raw = optionalText(fields, CASE_KIND, line);
         try {
             return TestCaseText.requiredKindCode(raw, CASE_KIND);
@@ -216,7 +217,7 @@ public final class TestNdjsonReader {
         }
     }
 
-    private static TestCasePriority priority(Map<String, Object> fields, long line) {
+    private static @Nullable TestCasePriority priority(Map<String, @Nullable Object> fields, long line) {
         String raw = optionalText(fields, PRIORITY, line);
         try {
             return TestCaseText.optionalPriority(raw, PRIORITY);
@@ -225,7 +226,7 @@ public final class TestNdjsonReader {
         }
     }
 
-    private static String title(Map<String, Object> fields, long line) {
+    private static String title(Map<String, @Nullable Object> fields, long line) {
         String raw = optionalText(fields, TITLE, line);
         try {
             return TestCaseText.requiredTitle(raw, TITLE);
@@ -234,7 +235,7 @@ public final class TestNdjsonReader {
         }
     }
 
-    private static String purpose(Map<String, Object> fields, long line) {
+    private static String purpose(Map<String, @Nullable Object> fields, long line) {
         String raw = optionalText(fields, PURPOSE, line);
         try {
             return TestCaseText.requiredPurpose(raw, PURPOSE);
@@ -243,7 +244,7 @@ public final class TestNdjsonReader {
         }
     }
 
-    private static String optionalQaProse(Map<String, Object> fields, String name, int max, long line) {
+    private static @Nullable String optionalQaProse(Map<String, @Nullable Object> fields, String name, int max, long line) {
         String raw = optionalText(fields, name, line);
         try {
             return TestCaseText.optionalMultiLine(raw, name, max);
@@ -261,7 +262,7 @@ public final class TestNdjsonReader {
         throw new IngestFormatException(IngestProblem.BAD_FIELD, line, OUTCOME);
     }
 
-    private static TestCaseKey testRef(Map<String, Object> fields, long line) {
+    private static TestCaseKey testRef(Map<String, @Nullable Object> fields, long line) {
         String raw = optionalText(fields, TEST_REF, line);
         try {
             return TestCaseKey.of(raw, TEST_REF);
@@ -271,7 +272,7 @@ public final class TestNdjsonReader {
     }
 
     /** The tags of a line, held to the one rule of the tags of a case ({@link TestCaseText#tags}) as they are read. */
-    private static List<String> tags(Map<String, Object> fields, long line) {
+    private static List<String> tags(Map<String, @Nullable Object> fields, long line) {
         Object value = fields.get(TAGS);
         if (value == null) {
             return List.of();
@@ -295,7 +296,7 @@ public final class TestNdjsonReader {
     }
 
     /** A required short token (a kind or an outcome): present, not blank and at most {@link #MAX_TOKEN} chars. */
-    private static String token(Map<String, Object> fields, String name, long line) {
+    private static String token(Map<String, @Nullable Object> fields, String name, long line) {
         String value = optionalText(fields, name, line);
         if (value == null || value.isBlank() || value.length() > MAX_TOKEN) {
             throw new IngestFormatException(IngestProblem.BAD_FIELD, line, name);
@@ -304,19 +305,19 @@ public final class TestNdjsonReader {
     }
 
     /** An optional free text: masked of ledger ids and refused when longer than {@code max} code points. */
-    private static String free(Map<String, Object> fields, String name, long line, int max) {
+    private static @Nullable String free(Map<String, @Nullable Object> fields, String name, long line, int max) {
         String value = optionalText(fields, name, line);
         if (value == null || value.isBlank()) {
             return null;
         }
-        String masked = TestCaseKey.withoutLedgerIds(value.strip());
+        String masked = Objects.requireNonNull(TestCaseKey.withoutLedgerIds(value.strip()));
         if (masked.codePointCount(0, masked.length()) > max) {
             throw new IngestFormatException(IngestProblem.BAD_FIELD, line, name);
         }
         return masked;
     }
 
-    private static String optionalText(Map<String, Object> fields, String name, long line) {
+    private static @Nullable String optionalText(Map<String, @Nullable Object> fields, String name, long line) {
         Object value = fields.get(name);
         if (value == null || value instanceof String) {
             return (String) value;
@@ -324,7 +325,7 @@ public final class TestNdjsonReader {
         throw new IngestFormatException(IngestProblem.BAD_FIELD, line, name);
     }
 
-    private static boolean flag(Map<String, Object> fields, String name, long line) {
+    private static boolean flag(Map<String, @Nullable Object> fields, String name, long line) {
         Object value = fields.get(name);
         if (value == null || value instanceof Boolean) {
             return Boolean.TRUE.equals(value);
@@ -332,7 +333,7 @@ public final class TestNdjsonReader {
         throw new IngestFormatException(IngestProblem.BAD_FIELD, line, name);
     }
 
-    private static Long number(Map<String, Object> fields, String name, long line) {
+    private static @Nullable Long number(Map<String, @Nullable Object> fields, String name, long line) {
         Object value = fields.get(name);
         if (value == null || value instanceof Long) {
             return (Long) value;
@@ -340,12 +341,12 @@ public final class TestNdjsonReader {
         throw new IngestFormatException(IngestProblem.BAD_FIELD, line, name);
     }
 
-    private static Map<String, Object> object(String text, long line) {
+    private static Map<String, @Nullable Object> object(String text, long line) {
         try (JsonParser parser = JSON.createParser(ObjectReadContext.empty(), text)) {
             if (parser.nextToken() != JsonToken.START_OBJECT) {
                 throw new IngestFormatException(IngestProblem.BAD_JSON, line);
             }
-            Map<String, Object> fields = new HashMap<>();
+            Map<String, @Nullable Object> fields = new HashMap<>();
             while (parser.nextToken() != JsonToken.END_OBJECT) {
                 if (parser.currentToken() != JsonToken.PROPERTY_NAME) {
                     throw new IngestFormatException(IngestProblem.BAD_JSON, line);
@@ -372,7 +373,7 @@ public final class TestNdjsonReader {
         }
     }
 
-    private static Object value(JsonParser parser, long line) {
+    private static @Nullable Object value(JsonParser parser, long line) {
         JsonToken token = parser.currentToken();
         if (token == JsonToken.VALUE_STRING) {
             return parser.getString();
@@ -394,7 +395,7 @@ public final class TestNdjsonReader {
             return null;
         }
         if (token == JsonToken.START_ARRAY) {
-            List<Object> items = new ArrayList<>();
+            List<@Nullable Object> items = new ArrayList<>();
             while (parser.nextToken() != JsonToken.END_ARRAY) {
                 items.add(value(parser, line));
             }
@@ -452,7 +453,7 @@ public final class TestNdjsonReader {
             return number;
         }
 
-        String next() throws IOException {
+        @Nullable String next() throws IOException {
             if (eof) {
                 return null;
             }

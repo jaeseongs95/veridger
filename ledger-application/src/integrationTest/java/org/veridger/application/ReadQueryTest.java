@@ -16,6 +16,7 @@ import java.util.regex.Pattern;
 import java.util.stream.IntStream;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -81,7 +82,7 @@ class ReadQueryTest {
         return s.bean(HistoryService.class);
     }
 
-    private static HistoryQuery history(String project, Boolean includeBefore) {
+    private static HistoryQuery history(@Nullable String project, @Nullable Boolean includeBefore) {
         return new HistoryQuery(null, null, null, null, null, project, null, null, null, null, includeBefore, 1000,
                 null);
     }
@@ -215,7 +216,7 @@ class ReadQueryTest {
                 + "changes, reason, operation_key, source_ref) VALUES (?, TIMESTAMP '2025-01-01 00:00:00', "
                 + "'claude:old', 'ledger_author', 'IMPORTED_LOGIN', 'ISSUE', ?, 'IMPORT', '{}', "
                 + "'imported by a migration', ?, 'import-7')")
-                .param(s.count("SELECT MAX(id) FROM history") + 1).param(i.id()).param(Scenario.uuid()).update();
+                .param(s.ctx().jdbc().sql("SELECT MAX(id) FROM history").query(Long.class).single() + 1).param(i.id()).param(Scenario.uuid()).update();
         // SQL, not a service: the history counter moves past the id of the inserted row, as the import does it
         s.ctx().jdbc().sql("UPDATE id_counter SET issued_no = issued_no + 1 WHERE name = 'HISTORY'").update();
         HistoryView imported = rows(s).stream().filter(h -> "IMPORT".equals(h.op())).findFirst().orElseThrow();
@@ -257,7 +258,8 @@ class ReadQueryTest {
     }
 
     private static JsonDocument beforeOf(List<HistoryView> rows, long id) {
-        return rows.stream().filter(h -> h.id() == id).findFirst().orElseThrow().beforeData();
+        return Objects.requireNonNull(rows.stream().filter(h -> h.id() == id).findFirst().orElseThrow().beforeData(),
+                "missing beforeData for history id " + id);
     }
 
     @Test
@@ -277,7 +279,7 @@ class ReadQueryTest {
         assertThat(all.truncated()).isFalse();
     }
 
-    private Page<SearchService.Hit> search(Scenario s, List<String> keywords, String match) {
+    private Page<SearchService.Hit> search(Scenario s, List<String> keywords, @Nullable String match) {
         return s.bean(SearchService.class).search(new SearchQuery(s.projectId(), null, keywords, match, null, null,
                 null, null, null));
     }
@@ -428,7 +430,7 @@ class ReadQueryTest {
         s.newIssue("1000 and axb");
         assertThat(search(s, List.of(keyword), null).items()).extracting(SearchService.Hit::id)
                 .containsExactly(hit.id());
-        assertThat(s.count("SELECT COUNT(*) FROM project WHERE id = ?", s.projectId())).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM project WHERE id = ?").param(s.projectId()).query(Long.class).single()).isEqualTo(1);
     }
 
     @ParameterizedTest
@@ -617,8 +619,7 @@ class ReadQueryTest {
         assertThat(stats.specsByStatus()).containsEntry("PLANNED", 1L).hasSize(7);
         assertThat(stats.tasksByState()).containsEntry("PLANNED", 1L).hasSize(7);
         assertThat(stats.criteriaByState()).containsEntry("UNKNOWN", 1L).hasSize(6);
-        assertThat(stats.issues()).isEqualTo(s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?",
-                s.projectId()));
+        assertThat(stats.issues()).isEqualTo(s.issueCountInProject());
         assertThat(stats.specs()).isEqualTo(1);
         assertThat(stats.tasks()).isEqualTo(1);
         assertThat(stats.criteria()).isEqualTo(1);
@@ -648,7 +649,7 @@ class ReadQueryTest {
      * service test classes and every test adds a project of its own, so a list of all projects is as long as the run
      * has made it; a test that looks only at the first page depends on how many tests ran before it.
      */
-    private static <T> List<T> everyPage(int pageSize, Function<String, Page<T>> read) {
+    private static <T> List<T> everyPage(int pageSize, Function<@Nullable String, Page<T>> read) {
         List<T> rows = new ArrayList<>();
         String cursor = null;
         do {
@@ -664,7 +665,7 @@ class ReadQueryTest {
     @DisplayName("MCR-P01 / FUP-01: projects with id, code and title, ordered by code, found however many projects there are")
     void p01_projects(Scenario s) {
         CatalogService catalog = s.bean(CatalogService.class);
-        long count = s.count("SELECT COUNT(*) FROM project");
+        long count = s.projectCount();
         int small = (int) Math.max(1, count / 3);
         for (int pageSize : new int[] {1000, small}) {
             List<CatalogService.ProjectView> all = everyPage(pageSize,
@@ -733,17 +734,18 @@ class ReadQueryTest {
     void mcr010_readsAreReadOnly(Scenario s) {
         SaveResult i = s.newIssue("i");
         s.newTask("t");
-        String state = "SELECT COUNT(*) + SUM(version) FROM issue WHERE project_id = ?";
-        long before = s.count(state, s.projectId());
-        long history = s.count("SELECT COUNT(*) FROM history");
-        IntStream.range(0, 100).forEach(n -> {
+        long before = s.ctx().jdbc().sql("SELECT COUNT(*) + SUM(version) FROM issue WHERE project_id = ?")
+                .param(s.projectId()).query(Long.class).single();
+        long history = s.historyCount();
+        IntStream.range(0, 100).forEach(_ -> {
             s.bean(GetService.class).get(List.of(i.id()));
             s.bean(DetailService.class).issue(i.id());
             rows(s);
             search(s, List.of("i"), null);
         });
-        assertThat(s.count(state, s.projectId())).isEqualTo(before);
-        assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) + SUM(version) FROM issue WHERE project_id = ?")
+                .param(s.projectId()).query(Long.class).single()).isEqualTo(before);
+        assertThat(s.historyCount()).isEqualTo(history);
     }
 
     private static final Pattern INSTANT = Pattern.compile("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z)?");

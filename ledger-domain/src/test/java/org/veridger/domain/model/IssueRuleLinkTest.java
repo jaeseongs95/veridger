@@ -20,10 +20,10 @@ import org.veridger.domain.workrule.WorkRuleId;
 /** The link of an issue to a work rule, and the claim rules of a trust policy. */
 class IssueRuleLinkTest {
 
-    private static void assertSingleReason(ValidationException e, String field, ValidationReason reason) {
+    private static void assertProtectedConditionOutOfRange(ValidationException e) {
         assertThat(e.issues()).hasSize(1);
-        assertThat(e.issues().getFirst().path()).isEqualTo(field);
-        assertThat(e.issues().getFirst().reason()).isEqualTo(reason);
+        assertThat(e.issues().getFirst().path()).isEqualTo("protected_condition");
+        assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.OUT_OF_RANGE);
     }
 
     @Test
@@ -32,10 +32,10 @@ class IssueRuleLinkTest {
     void oidcClaimRuleAndIssueRuleLinkBoundaries() {
         assertThatThrownBy(() -> new OidcClaimRule("ref", OidcClaimMatch.EXACT, "refs/heads/main", -1))
                 .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertSingleReason(e, "protected_condition", ValidationReason.OUT_OF_RANGE));
+                        IssueRuleLinkTest::assertProtectedConditionOutOfRange);
         assertThatThrownBy(() -> new OidcClaimRule("ref", OidcClaimMatch.EXACT, "refs/heads/main", 2))
                 .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertSingleReason(e, "protected_condition", ValidationReason.OUT_OF_RANGE));
+                        IssueRuleLinkTest::assertProtectedConditionOutOfRange);
 
         assertThat(new OidcClaimRule("ref", OidcClaimMatch.EXACT, "refs/heads/main", 1).isProtected()).isTrue();
         assertThat(new OidcClaimRule("ref", OidcClaimMatch.EXACT, "refs/heads/main", 0).isProtected()).isFalse();

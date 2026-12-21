@@ -60,13 +60,15 @@ class SecretProtectionBoundaryTest {
     @Test
     @DisplayName("selects posix protection when the volume supports the posix view and exposes owner-only attributes")
     void selectsPosixProtectionAndAttributes() throws IOException {
-        InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL).withStoreViews(Set.of("basic", "posix"));
-        Path directory = files.path("/secrets");
-        files.add(directory, true);
+        SecretProtection chosen;
+        try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL).withStoreViews(Set.of("basic", "posix"))) {
+            Path directory = files.path("/secrets");
+            files.add(directory, true);
 
-        SecretProtection chosen = SecretProtection.of(directory, fs -> {
-            throw new AssertionError("ProcessUser must not be queried on POSIX file systems");
-        });
+            chosen = SecretProtection.of(directory, _ -> {
+                throw new AssertionError("ProcessUser must not be queried on POSIX file systems");
+            });
+        }
 
         assertThat(chosen.delegate()).isInstanceOf(FileProtection.Posix.class);
         FileAttribute<?>[] dirAttrs = chosen.directoryAttributes();

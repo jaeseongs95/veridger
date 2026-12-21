@@ -8,8 +8,10 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.database.time.UtcTime;
@@ -62,7 +64,7 @@ public class AdrRepository {
     }
 
     /** What a list is narrowed to: the project, the statuses (none means all) and a text in the id or the title. */
-    public record Filter(ProjectId project, Set<AdrStatus> statuses, String text) {
+    public record Filter(ProjectId project, @Nullable Set<AdrStatus> statuses, @Nullable String text) {
 
         public Filter {
             statuses = statuses == null ? Set.of() : Set.copyOf(statuses);
@@ -158,7 +160,7 @@ public class AdrRepository {
 
     public Optional<Adr> findById(AdrId id) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM adr WHERE id = :id").param("id", id.value())
-                .query((rs, n) -> map(rs)).optional();
+                .query((rs, _) -> map(rs)).optional();
     }
 
     /** The records of the ids, in the order of their numbers (unknown ids are left out). */
@@ -166,7 +168,7 @@ public class AdrRepository {
         List<Adr> out = new ArrayList<>();
         for (List<String> chunk : InLists.chunks(ids.stream().map(AdrId::value).distinct().toList())) {
             out.addAll(jdbc.sql("SELECT " + COLUMNS + " FROM adr WHERE id IN (:ids)").param("ids", chunk)
-                    .query((rs, n) -> map(rs)).list());
+                    .query((rs, _) -> map(rs)).list());
         }
         out.sort(Comparator.comparingLong(adr -> adr.id().number()));
         return out;
@@ -175,11 +177,11 @@ public class AdrRepository {
     /** The records that {@code id} superseded (the rows that name it), in the order of their numbers. */
     public List<Adr> supersededBy(AdrId id) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM adr WHERE superseded_by = :id ORDER BY adr_no")
-                .param("id", id.value()).query((rs, n) -> map(rs)).list();
+                .param("id", id.value()).query((rs, _) -> map(rs)).list();
     }
 
     /** One page of the records of the filter, newest number first, after the number {@code beforeNo} (null: the first page). */
-    public KeysetPage<Adr> page(Filter filter, Long beforeNo, int maxRows) {
+    public KeysetPage<Adr> page(Filter filter, @Nullable Long beforeNo, int maxRows) {
         String sql = switch (filterMask(filter, beforeNo != null)) {
             case 0 -> PAGE_BASE;
             case 1 -> PAGE_BEFORE;
@@ -196,7 +198,7 @@ public class AdrRepository {
         if (beforeNo != null) {
             spec = spec.param("before", beforeNo);
         }
-        return KeysetPage.of(spec.query((rs, n) -> map(rs)).list(), maxRows);
+        return KeysetPage.of(spec.query((rs, _) -> map(rs)).list(), maxRows);
     }
 
     /** How many records the filter holds. */
@@ -219,21 +221,24 @@ public class AdrRepository {
     public List<StatusCount> countByStatus(ProjectId project) {
         return jdbc.sql("SELECT status, COUNT(*) FROM adr WHERE project_id = :project GROUP BY status")
                 .param("project", project.value())
-                .query((rs, n) -> new StatusCount(AdrStatus.valueOf(rs.getString(1)), rs.getLong(2))).list()
+                .query((rs, _) -> new StatusCount(AdrStatus.valueOf(rs.getString(1)), rs.getLong(2))).list()
                 .stream().sorted(Comparator.comparing(StatusCount::status)).toList();
     }
 
     private static int filterMask(Filter filter, boolean hasBefore) {
-        return (filter.statuses().isEmpty() ? 0 : 4) | (filter.text() == null ? 0 : 2) | (hasBefore ? 1 : 0);
+        Set<AdrStatus> statuses = Objects.requireNonNullElse(filter.statuses(), Set.of());
+        return (statuses.isEmpty() ? 0 : 4) | (filter.text() == null ? 0 : 2) | (hasBefore ? 1 : 0);
     }
 
     private static JdbcClient.StatementSpec bind(JdbcClient.StatementSpec spec, Filter filter) {
         spec = spec.param("project", filter.project().value());
-        if (!filter.statuses().isEmpty()) {
-            spec = spec.param("statuses", filter.statuses().stream().map(AdrStatus::name).sorted().toList());
+        Set<AdrStatus> statuses = Objects.requireNonNullElse(filter.statuses(), Set.of());
+        if (!statuses.isEmpty()) {
+            spec = spec.param("statuses", statuses.stream().map(AdrStatus::name).sorted().toList());
         }
-        if (filter.text() != null) {
-            spec = spec.param("text", LikePattern.contains(filter.text()));
+        String text = filter.text();
+        if (text != null) {
+            spec = spec.param("text", LikePattern.contains(text));
         }
         return spec;
     }
@@ -278,7 +283,7 @@ public class AdrRepository {
                   JOIN task t ON t.id = l.task_id WHERE l.adr_id = :adr
                 ORDER BY kind, id
                 """).param("adr", adr.value())
-                .query((rs, n) -> new LinkedRecord(LinkKind.valueOf(rs.getString("kind")), rs.getString("id"),
+                .query((rs, _) -> new LinkedRecord(LinkKind.valueOf(rs.getString("kind")), rs.getString("id"),
                         rs.getString("title"), rs.getString("state"), rs.getString("project_id")))
                 .list();
     }
@@ -289,7 +294,8 @@ public class AdrRepository {
                 AdrStatus.valueOf(rs.getString("status")), rs.getString("context_text"), rs.getString("decision_text"),
                 rs.getString("alternatives"), rs.getString("consequences"), UtcTime.read(rs, "decided_at"),
                 supersededBy == null ? null : AdrId.of(supersededBy), rs.getString("owner_actor_id"),
-                rs.getString("origin_ref"), rs.getLong("version"), UtcTime.read(rs, "created_at"),
-                UtcTime.read(rs, "updated_at"), rs.getString("created_by"));
+                rs.getString("origin_ref"), rs.getLong("version"),
+                Objects.requireNonNull(UtcTime.read(rs, "created_at")),
+                Objects.requireNonNull(UtcTime.read(rs, "updated_at")), rs.getString("created_by"));
     }
 }

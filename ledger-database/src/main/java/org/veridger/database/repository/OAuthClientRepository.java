@@ -8,8 +8,10 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.database.time.UtcTime;
@@ -25,9 +27,9 @@ import org.veridger.domain.value.JsonDocument;
 public class OAuthClientRepository {
 
     /** Database row of {@code oauth_client}; {@code redirectUrisJson} is parsed/written by the application's JSON mapper. */
-    public record ClientRow(String clientId, String secretHash, String clientName, JsonDocument redirectUrisJson,
-            OAuthRegistrationKind registrationKind, OAuthClientAuthMethod authMethod, Instant createdAt,
-            String createdBy, Instant revokedAt, String revokedBy) {
+    public record ClientRow(String clientId, @Nullable String secretHash, @Nullable String clientName,
+            JsonDocument redirectUrisJson, OAuthRegistrationKind registrationKind, OAuthClientAuthMethod authMethod,
+            Instant createdAt, String createdBy, @Nullable Instant revokedAt, @Nullable String revokedBy) {
     }
 
     private static final String COLUMNS = "client_id, secret_hash, client_name, redirect_uris_json, reg_kind, "
@@ -82,13 +84,13 @@ public class OAuthClientRepository {
     public Optional<ClientRow> findByClientId(String clientId) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM oauth_client WHERE client_id = :clientId")
                 .param("clientId", clientId)
-                .query((rs, n) -> readRow(rs))
+                .query((rs, _) -> readRow(rs))
                 .optional();
     }
 
     public List<ClientRow> findAllOrdered() {
-        return jdbc.sql("SELECT " + COLUMNS + " FROM oauth_client ORDER BY created_at DESC, client_id ASC")
-                .query((rs, n) -> readRow(rs))
+        return jdbc.sql("SELECT " + COLUMNS + " FROM oauth_client ORDER BY created_at DESC, client_id")
+                .query((rs, _) -> readRow(rs))
                 .list();
     }
 
@@ -96,7 +98,7 @@ public class OAuthClientRepository {
      * The next {@code limit} clients after {@code after} (null: from the first), newest first and by id at the same time;
      * {@code liveOnly} keeps the clients that are not revoked.
      */
-    public List<ClientRow> page(boolean liveOnly, CreatedKey after, int limit) {
+    public List<ClientRow> page(boolean liveOnly, @Nullable CreatedKey after, int limit) {
         StringBuilder statement = new StringBuilder("SELECT " + COLUMNS + " FROM oauth_client WHERE 1 = 1");
         if (liveOnly) {
             statement.append(" AND revoked_at IS NULL");
@@ -110,14 +112,14 @@ public class OAuthClientRepository {
         if (after != null) {
             spec = spec.param("afterAt", UtcTime.toDb(after.createdAt())).param("afterId", after.id());
         }
-        return spec.query((rs, n) -> readRow(rs)).list();
+        return spec.query((rs, _) -> readRow(rs)).list();
     }
 
     /** How many clients there are, and how many of them are not revoked. */
     public Totals totals() {
         return jdbc.sql("SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN revoked_at IS NULL THEN 1 ELSE 0 END), 0) AS live "
                 + "FROM oauth_client")
-                .query((rs, n) -> new Totals(rs.getLong("total"), rs.getLong("live"))).single();
+                .query((rs, _) -> new Totals(rs.getLong("total"), rs.getLong("live"))).single();
     }
 
     /** A number of rows and how many of them are live. */
@@ -125,7 +127,7 @@ public class OAuthClientRepository {
     }
 
     /** The clients of the ids, in no particular order; an id that names none is left out. */
-    public List<ClientRow> findByClientIds(List<String> clientIds) {
+    public List<ClientRow> findByClientIds(@Nullable List<String> clientIds) {
         if (clientIds == null || clientIds.isEmpty()) {
             return List.of();
         }
@@ -134,7 +136,7 @@ public class OAuthClientRepository {
         for (List<String> chunk : InLists.chunks(allowed)) {
             out.addAll(jdbc.sql("SELECT " + COLUMNS + " FROM oauth_client WHERE client_id IN (:ids)")
                     .param("ids", chunk)
-                    .query((rs, n) -> readRow(rs))
+                    .query((rs, _) -> readRow(rs))
                     .list());
         }
         return List.copyOf(out);
@@ -174,7 +176,7 @@ public class OAuthClientRepository {
                 .param("regKind", OAuthRegistrationKind.DCR.name())
                 .param("cutoff", UtcTime.toDb(cutoff))
                 .param("row_count", batchSize)
-                .query(String.class)
+                .query((rs, _) -> rs.getString(1))
                 .list();
         int deleted = 0;
         for (String clientId : clientIds.stream().sorted(CLIENT_LOCK_ORDER).toList()) {
@@ -203,7 +205,7 @@ public class OAuthClientRepository {
         List<String> clientIds = jdbc.sql(selectSql)
                 .param("regKind", OAuthRegistrationKind.DCR.name())
                 .param("row_count", batchSize)
-                .query(String.class)
+                .query((rs, _) -> rs.getString(1))
                 .list();
         int deleted = 0;
         for (String clientId : clientIds.stream().sorted(CLIENT_LOCK_ORDER).toList()) {
@@ -264,7 +266,7 @@ public class OAuthClientRepository {
                 JsonDocument.of(rs.getString("redirect_uris_json")),
                 OAuthRegistrationKind.valueOf(rs.getString("reg_kind")),
                 OAuthClientAuthMethod.valueOf(rs.getString("auth_method")),
-                UtcTime.read(rs, "created_at"),
+                Objects.requireNonNull(UtcTime.read(rs, "created_at")),
                 rs.getString("created_by"),
                 UtcTime.read(rs, "revoked_at"),
                 rs.getString("revoked_by"));

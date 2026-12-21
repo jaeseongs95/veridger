@@ -49,14 +49,14 @@ class HookClientRecoveryTest {
                 keyDir.toString(), currentJavaExecutable(), tmp, clientJar);
     }
 
-    private static Process startSleeper(long millis) throws IOException {
+    private static Process startSleeper() throws IOException {
         return new ProcessBuilder(
                 currentJavaExecutable().toString(),
                 "-XX:+UseSerialGC",
                 "-Xmx64m",
                 "-cp", System.getProperty("java.class.path"),
                 ResidentLauncherLifecycleTest.SleepingTarget.class.getName(),
-                Long.toString(millis))
+                Long.toString(30_000L))
                 .redirectErrorStream(true)
                 .redirectOutput(ProcessBuilder.Redirect.DISCARD)
                 .start();
@@ -121,7 +121,7 @@ class HookClientRecoveryTest {
         });
         replacementServer.start();
 
-        Process exitingChild = startSleeper(30_000L);
+        Process exitingChild = startSleeper();
         AtomicInteger staleCalls = new AtomicInteger();
         HttpServer staleServer = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         staleServer.createContext("/call", exchange -> {
@@ -175,7 +175,7 @@ class HookClientRecoveryTest {
         HookClient hookClient = HookClient.of(environment);
 
         // Case 1: Usable build stopped cleanly over HTTP /stop
-        Process usableChild = startSleeper(30_000L);
+        Process usableChild = startSleeper();
         AtomicBoolean usableStopped = new AtomicBoolean();
         HttpServer usableServer = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         usableServer.createContext("/stop", exchange -> {
@@ -200,7 +200,7 @@ class HookClientRecoveryTest {
         }
 
         // Case 2: Other build stopped cleanly over HTTP /stop
-        Process otherChild = startSleeper(30_000L);
+        Process otherChild = startSleeper();
         AtomicBoolean otherStopped = new AtomicBoolean();
         HttpServer otherServer = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         otherServer.createContext("/stop", exchange -> {
@@ -225,7 +225,7 @@ class HookClientRecoveryTest {
         }
 
         // Case 3: Unreachable live resident is forcibly destroyed when /stop fails
-        Process unreachableChild = startSleeper(30_000L);
+        Process unreachableChild = startSleeper();
         try {
             addressFile.write(new ResidentAddress(unusedLoopbackPort(),
                     unreachableChild.pid(), startMillisOf(unreachableChild), jar.build(), SECRET), files);
@@ -239,7 +239,7 @@ class HookClientRecoveryTest {
         }
 
         // Case 4: Live resident that acknowledges HTTP 200 to /stop without exiting is forcibly destroyed and cleaned up
-        Process stubbornChild = startSleeper(30_000L);
+        Process stubbornChild = startSleeper();
         AtomicBoolean stubbornStopCalled = new AtomicBoolean();
         HttpServer stubbornServer = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         stubbornServer.createContext("/stop", exchange -> {
@@ -264,7 +264,7 @@ class HookClientRecoveryTest {
         }
 
         // Case 5: Live resident returning HTTP 500 on /stop is forcibly destroyed and cleaned up
-        Process errorChild = startSleeper(30_000L);
+        Process errorChild = startSleeper();
         HttpServer errorServer = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
         errorServer.createContext("/stop", exchange -> {
             try (exchange) {

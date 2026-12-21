@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -72,7 +73,7 @@ class SetupSystemTest {
     @AfterAll
     void cleanUp() {
         if (owner != null && schema != null) {
-            owner.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
+            owner.dropSchemaIfExists(schema);
         }
     }
 
@@ -121,8 +122,8 @@ class SetupSystemTest {
 
         assertThat(result.exit()).as(result.streams()).isEqualTo(3);
         assertThat(owner.schemaExists(schema)).isTrue();
-        assertThat(owner.value("SELECT COUNT(*) FROM " + schema + ".schema_history")).isEqualTo(String.valueOf(ShippedMigrations.count()));
-        assertThat(owner.value("SELECT COUNT(*) FROM " + schema + ".common_code WHERE code_group = 'ISSUE_CATEGORY'"))
+        assertThat(owner.countSchemaHistory(schema)).isEqualTo(String.valueOf(ShippedMigrations.count()));
+        assertThat(owner.countCommonCodesInGroup(schema, "ISSUE_CATEGORY"))
                 .as("no seed code before the operator step").isEqualTo("0");
     }
 
@@ -131,7 +132,7 @@ class SetupSystemTest {
     @DisplayName("(3): after the operator's GRANT USAGE, setup adds the 14 seed codes and reports equal counts and equal digests")
     void setupAfterTheOperatorStep() {
         // the step of the DBMS that the grant template leaves to the operator: the account may look into the schema
-        owner.execute("GRANT USAGE ON SCHEMA " + schema + " TO " + database.appUser());
+        owner.grantUsageOnSchema(schema, database.appUser());
 
         JavaProcess.Result result = setup();
 
@@ -141,7 +142,7 @@ class SetupSystemTest {
         firstDigests = digests(result.out());
         assertThat(firstDigests).as("the digest of the seed and of the same codes in the database").hasSize(2);
         assertThat(firstDigests.get(0)).isEqualTo(firstDigests.get(1));
-        assertThat(owner.value("SELECT COUNT(*) FROM " + schema + ".common_code WHERE code_group = 'ISSUE_CATEGORY'"))
+        assertThat(owner.countCommonCodesInGroup(schema, "ISSUE_CATEGORY"))
                 .isEqualTo("14");
         stateAfterTheFirstSetup = state();
     }
@@ -175,12 +176,10 @@ class SetupSystemTest {
     /** What a run of setup could change, as text. */
     private Map<String, String> state() {
         Map<String, String> state = new LinkedHashMap<>();
-        state.put("common_code", owner.rows("SELECT code_group, code, name_ko, name_en, sort_order, state FROM " + schema
-                + ".common_code ORDER BY code_group, code").toString());
-        state.put("code_revision", owner.value("SELECT revision FROM " + schema + ".code_revision WHERE id = 1"));
-        state.put("owner_audit", owner.value("SELECT COUNT(*) FROM " + schema + ".owner_audit"));
-        state.put("schema_history", owner.rows("SELECT version, attempt, digest, outcome FROM " + schema
-                + ".schema_history ORDER BY version, attempt").toString());
+        state.put("common_code", owner.commonCodes(schema).toString());
+        state.put("code_revision", owner.codeRevision(schema));
+        state.put("owner_audit", owner.countOwnerAudit(schema));
+        state.put("schema_history", owner.schemaHistorySummary(schema).toString());
         return state;
     }
 
@@ -193,7 +192,7 @@ class SetupSystemTest {
         return found;
     }
 
-    private JavaProcess.Result cli(String stdin, String... arguments) {
+    private JavaProcess.Result cli(@Nullable String stdin, String... arguments) {
         List<String> all = new ArrayList<>(List.of(arguments));
         all.add("--ledger.secrets.home=" + InstalledInstance.slash(etc));
         all.add("--ledger.jdbc.pool-size=2");

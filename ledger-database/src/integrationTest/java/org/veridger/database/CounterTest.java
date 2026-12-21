@@ -17,6 +17,7 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -130,7 +131,7 @@ class CounterTest {
         }
         CountDownLatch holding = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
-        Thread holder = new Thread(() -> ctx.tx(() -> {
+        Thread holder = new Thread(() -> ctx.txVoid(() -> {
             ids.nextIssueNo(project.code());
             holding.countDown();
             try {
@@ -138,7 +139,6 @@ class CounterTest {
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             }
-            return null;
         }));
         holder.start();
         try {
@@ -160,7 +160,7 @@ class CounterTest {
     private IdAllocator allocatorWithHook(Runnable afterUpdate) {
         JdbcClient real = ctx.bean(JdbcClient.class);
         JdbcClient wrapped = (JdbcClient) Proxy.newProxyInstance(JdbcClient.class.getClassLoader(),
-                new Class<?>[] {JdbcClient.class}, (proxy, method, args) -> {
+                new Class<?>[] {JdbcClient.class}, (_, method, args) -> {
                     Object result = invoke(method, real, args);
                     if ("sql".equals(method.getName()) && args != null && args[0] instanceof String sql
                             && result instanceof JdbcClient.StatementSpec spec) {
@@ -185,7 +185,8 @@ class CounterTest {
                 });
     }
 
-    private static Object invoke(java.lang.reflect.Method method, Object target, Object[] args) throws Throwable {
+    private static @Nullable Object invoke(java.lang.reflect.Method method, Object target,
+            @Nullable Object @Nullable [] args) throws Throwable {
         try {
             return method.invoke(target, args);
         } catch (java.lang.reflect.InvocationTargetException e) {
@@ -236,7 +237,7 @@ class CounterTest {
     void repo010_640ConcurrentAllocationsGiveEverySingleNumber() {
         Project project = seed.project();
         Callable<List<Long>> twentyAllocations = () -> IntStream.range(0, 20)
-                .mapToObj(i -> ctx.tx(() -> ids.nextIssueNo(project.code()))).toList();
+                .mapToObj(_ -> ctx.tx(() -> ids.nextIssueNo(project.code()))).toList();
         List<Long> all = Parallel.all(times(32, twentyAllocations)).stream().flatMap(List::stream).sorted().toList();
         assertThat(all).isEqualTo(oneTo(640));
     }
@@ -261,7 +262,7 @@ class CounterTest {
     void repo012_countersAreIndependentPerProjectAndKind() {
         Project a = seed.project();
         Project b = seed.project();
-        List<Callable<Issued>> work = IntStream.range(0, 20).boxed().flatMap(i -> Stream.<Callable<Issued>>of(
+        List<Callable<Issued>> work = IntStream.range(0, 20).boxed().flatMap(_ -> Stream.<Callable<Issued>>of(
                 () -> new Issued("A-I", ctx.tx(() -> ids.nextIssueNo(a.code()))),
                 () -> new Issued("A-S", ctx.tx(() -> ids.nextSpecNo(a.code()))),
                 () -> new Issued("A-T", ctx.tx(() -> ids.nextTaskNo(a.code()))),
@@ -420,15 +421,9 @@ class CounterTest {
     void raisingACounterNeverLowersIt() {
         long last = ctx.tx(() -> ids.next(Counter.HOST_KEY));
 
-        ctx.tx(() -> {
-            ids.raise(Counter.HOST_KEY, last + 10);
-            return null;
-        });
+        ctx.txVoid(() -> ids.raise(Counter.HOST_KEY, last + 10));
         assertThat(ctx.tx(() -> ids.next(Counter.HOST_KEY))).isEqualTo(last + 11);
-        ctx.tx(() -> {
-            ids.raise(Counter.HOST_KEY, last);
-            return null;
-        });
+        ctx.txVoid(() -> ids.raise(Counter.HOST_KEY, last));
         assertThat(ctx.tx(() -> ids.next(Counter.HOST_KEY))).isEqualTo(last + 12);
     }
 }

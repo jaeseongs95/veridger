@@ -6,6 +6,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.Objects;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
 import org.veridger.testplatform.database.ClonedDatabase;
@@ -34,7 +35,7 @@ public final class UpgradeSchema implements AutoCloseable {
 
     /** The name of the schema of the tables. */
     public String name() {
-        return copy.schema();
+        return Objects.requireNonNull(copy.schema(), "copy schema");
     }
 
     /** The JDBC URL of the database (for the code under test that connects by itself). */
@@ -44,12 +45,12 @@ public final class UpgradeSchema implements AutoCloseable {
 
     /** The owner account's connections, all in the schema of the tables. */
     public DataSource dataSource() {
-        return new SchemaDataSource(copy.owner(), copy.schema());
+        return new SchemaDataSource(copy.owner(), name());
     }
 
     /** The application account's connections, all in the schema of the tables; the account sees what the test grants it. */
     public DataSource app() {
-        return new SchemaDataSource(copy.app(), copy.schema());
+        return new SchemaDataSource(copy.app(), name());
     }
 
     /** Lets {@code account} see the schema ({@code USAGE}): the step of the DBMS that the grant template leaves to the operator. */
@@ -63,7 +64,7 @@ public final class UpgradeSchema implements AutoCloseable {
             try {
                 try (PreparedStatement setSchema = connection.prepareStatement(
                         "SELECT set_config('ledger.schema', ?, true)")) {
-                    setSchema.setString(1, copy.schema());
+                    setSchema.setString(1, name());
                     setSchema.execute();
                 }
                 try (PreparedStatement setGrantee = connection.prepareStatement(
@@ -93,7 +94,7 @@ public final class UpgradeSchema implements AutoCloseable {
                 connection.setAutoCommit(previousAutoCommit);
             }
         } catch (SQLException e) {
-            throw new IllegalStateException("failed to grant USAGE on schema " + copy.schema() + " to " + account, e);
+            throw new IllegalStateException("failed to grant USAGE on schema " + name() + " to " + account, e);
         }
         return this;
     }

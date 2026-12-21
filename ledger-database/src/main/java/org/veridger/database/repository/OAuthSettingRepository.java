@@ -6,6 +6,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
 import java.time.Instant;
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.database.time.UtcTime;
@@ -16,8 +17,9 @@ import org.veridger.domain.value.JsonDocument;
 @Repository
 public class OAuthSettingRepository {
 
-    public record SettingRow(OAuthOperationalState opState, Integer dcrEnabledFlag, Integer dcrMaxClients,
-            Integer pruneRetentionSec, JsonDocument dcrRedirectHostsJson, String updatedBy, Instant updatedAt) {
+    public record SettingRow(OAuthOperationalState opState, @Nullable Integer dcrEnabledFlag,
+            @Nullable Integer dcrMaxClients, @Nullable Integer pruneRetentionSec,
+            @Nullable JsonDocument dcrRedirectHostsJson, @Nullable String updatedBy, @Nullable Instant updatedAt) {
     }
 
     private final JdbcClient jdbc;
@@ -33,8 +35,9 @@ public class OAuthSettingRepository {
                 .single();
     }
 
-    public void update(OAuthOperationalState opState, Integer dcrEnabledFlag, Integer dcrMaxClients,
-            Integer pruneRetentionSec, JsonDocument dcrRedirectHostsJson, String updatedBy, Instant updatedAt) {
+    public void update(OAuthOperationalState opState, @Nullable Integer dcrEnabledFlag,
+            @Nullable Integer dcrMaxClients, @Nullable Integer pruneRetentionSec,
+            @Nullable JsonDocument dcrRedirectHostsJson, @Nullable String updatedBy, @Nullable Instant updatedAt) {
         String hostsText = dcrRedirectHostsJson == null ? null : dcrRedirectHostsJson.text();
         jdbc.sql("UPDATE oauth_setting SET op_state = :opState, dcr_enabled = :dcrEnabled, "
                 + "dcr_max_clients = :dcrMaxClients, prune_retention_sec = :pruneRetentionSec, "
@@ -65,7 +68,7 @@ public class OAuthSettingRepository {
                 UtcTime.read(rs, "updated_at"));
     }
 
-    private static Integer readNullableInt(ResultSet rs, String column) throws SQLException {
+    private static @Nullable Integer readNullableInt(ResultSet rs, String column) throws SQLException {
         Object value = rs.getObject(column);
         if (value == null) {
             return null;

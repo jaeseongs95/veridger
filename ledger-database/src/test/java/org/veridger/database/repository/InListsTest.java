@@ -33,7 +33,7 @@ class InListsTest {
 
         assertThat(sizes).containsExactly(InLists.CHUNK_SIZE, InLists.CHUNK_SIZE, 1);
         assertThat(rows).hasSize(InLists.CHUNK_SIZE * 2 + 1).startsWith("row-id-0000").endsWith("row-id-1000");
-        assertThat(InLists.read(List.<String>of(), chunk -> List.of("never"))).isEmpty();
+        assertThat(InLists.read(List.<String>of(), _ -> List.of("never"))).isEmpty();
     }
 
     @Test
@@ -64,7 +64,7 @@ class InListsTest {
     @DisplayName("sum adds the count of every chunk")
     void sumAddsEveryChunk() {
         assertThat(InLists.sum(List.of(List.of(1, 2), List.of(3)), chunk -> chunk.size() * 10L)).isEqualTo(30L);
-        assertThat(InLists.sum(List.<List<Integer>>of(), chunk -> 1L)).isZero();
+        assertThat(InLists.sum(List.<List<Integer>>of(), _ -> 1L)).isZero();
     }
 
     @Test

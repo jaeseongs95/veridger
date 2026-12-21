@@ -8,7 +8,9 @@ import java.security.PublicKey;
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.gate.McpCallerResolver.Proof;
 import org.veridger.attestation.AttestationClaims;
 import org.veridger.attestation.AttestationException;
@@ -45,7 +47,7 @@ public class SignedAttestationVerifier implements AttestationVerifier {
 
     /**
      * The public key of an Ed25519 key pair that is generated when the verifier is made (JDK {@code KeyPairGenerator},
-     * https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/security/KeyPairGenerator.html) and whose private
+     * <a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/security/KeyPairGenerator.html">Javadoc</a>) and whose private
      * key is dropped at once, so nobody can sign for it. It is a real curve point, so a check against it costs what a
      * check against a registered key costs. A token whose key id is not live is checked against it ({@link #provenKey});
      * the result of that check is never used for anything but the time it takes.
@@ -80,7 +82,7 @@ public class SignedAttestationVerifier implements AttestationVerifier {
     }
 
     @Override
-    public Proof prove(String presented, ToolCall call, String operationKey) {
+    public Proof prove(@Nullable String presented, ToolCall call, @Nullable String operationKey) {
         return check(presented, call, operationKey);
     }
 
@@ -93,12 +95,13 @@ public class SignedAttestationVerifier implements AttestationVerifier {
      * ({@code ATTESTATION_SIGNATURE_INVALID}).
      */
     @Override
-    public AuthorId verifyForWrite(String presented, ToolCall call, String operationKey) {
+    public AuthorId verifyForWrite(@Nullable String presented, ToolCall call, @Nullable String operationKey) {
         return check(presented, call, operationKey).requireAuthor();
     }
 
-    private Proof check(String presented, ToolCall call, String operationKey) {
+    private Proof check(@Nullable String presented, ToolCall call, @Nullable String operationKey) {
         requireTokenForm(presented);
+        Objects.requireNonNull(presented);
         if (!looksLikeToken(presented)) {
             // not a token and not a bare author (requireTokenForm refused that): a malformed author
             return new Proof.MalformedAuthor(presented);
@@ -126,7 +129,7 @@ public class SignedAttestationVerifier implements AttestationVerifier {
      * versions before the host key (ATTESTATION_UNSIGNED); nothing at all, or blank, is HOST_ATTESTATION_REQUIRED. Any other
      * value that is not a token has a malformed author, which the caller decides.
      */
-    private static void requireTokenForm(String presented) {
+    private static void requireTokenForm(@Nullable String presented) {
         if (presented == null || presented.isBlank()) {
             throw new TrustException(TrustCode.HOST_ATTESTATION_REQUIRED, List.of());
         }
@@ -204,7 +207,7 @@ public class SignedAttestationVerifier implements AttestationVerifier {
         return new TrustException(TrustCode.ATTESTATION_SIGNATURE_INVALID, List.of());
     }
 
-    private static void verifyBinding(AttestationClaims claims, ToolCall call, String operationKey) {
+    private static void verifyBinding(AttestationClaims claims, ToolCall call, @Nullable String operationKey) {
         call.firstMismatch(claims, operationKey).ifPresent(field -> {
             throw mismatch(field.token());
         });

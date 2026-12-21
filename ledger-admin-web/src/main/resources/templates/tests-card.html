@@ -3,7 +3,7 @@
 <body>
 <!--/* The tests card of an issue, specification or task, between verification-card and status-panel. Model: testsCard. */-->
 <section th:fragment="card(tc)" id="tests-card" class="card" aria-labelledby="tests-card-heading">
-  <!--/*@thymesVar id="tc" type="org.veridger.application.admin.DetailScreens.TestsCardView"*/-->
+  <!--/*@thymesVar id="tc" type="org.veridger.application.admin.DetailScreens$TestsCardView"*/-->
   <h2 id="tests-card-heading" th:text="#{testsCard.title}">Tests</h2>
   <th:block th:if="${!tc.supported()}">
     <p class="hint" th:text="#{testsCard.spec}">Specifications do not hold test scopes.</p>
@@ -34,8 +34,8 @@
         <ul class="plain-list">
           <li th:each="s : ${tc.selectors()}">
             <!--/*@thymesVar id="s" type="org.veridger.application.admin.DetailScreens.ScopeSelectorView"*/-->
-            <span class="badge" th:title="${s.mode()}" th:text="#{${'testsCard.selector.mode.' + s.mode()}}">Include</span>
-            <span class="badge" th:title="${s.kind()}" th:text="#{${'testsCard.selector.kind.' + s.kind()}}">Test reference prefix</span>
+            <span class="badge" th:title="${s.mode()}" th:text="${@labels.testSelectorMode(s.mode())}">Include</span>
+            <span class="badge" th:title="${s.kind()}" th:text="${@labels.testSelectorKind(s.kind())}">Test reference prefix</span>
             <code th:text="${s.pattern()}">pattern</code>
           </li>
         </ul>

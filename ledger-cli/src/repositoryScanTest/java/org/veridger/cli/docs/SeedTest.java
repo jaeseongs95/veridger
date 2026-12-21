@@ -237,7 +237,7 @@ class SeedTest {
 
     @Test
     @DisplayName("SET-053 the instance name is written only in the seed: the application.properties of the tool, as source and as packed, holds no build token and no literal of it, and the post-processor supplies it")
-    void set053_theInstanceNameIsWrittenOnlyInTheSeed() throws IOException {
+    void set053_theInstanceNameIsWrittenOnlyInTheSeed() {
         String name = new InstallDefaults(new PackagedSeed()).instanceName();
         String packed;
         try (InputStream stream = new ClassPathResource("application.properties").getInputStream()) {

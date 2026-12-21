@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -191,7 +192,7 @@ class LedgerFailureStatusTest {
                 providerOf(null), CLOCK));
         Expected refused = new Expected(ValidationException.invalid("operation_key", ValidationReason.REQUIRED), 400);
 
-        for (String key : new String[] {null, "", "   ", "k".repeat(129)}) {
+        for (String key : new @Nullable String[] {null, "", "   ", "k".repeat(129)}) {
             String field = key == null ? "" : "\"operation_key\":\"" + key + "\",";
             assertAnswer(mvc, ci("/api/ci/tests/ingest", "{" + field + "\"project_id\":\"DEMO\",\"milestone_id\":\"ms_1\","
                     + "\"kind\":\"results\",\"format\":\"TEST_NDJSON\",\"size\":10,\"sha256\":\"" + SHA + "\"}"), refused);
@@ -252,7 +253,7 @@ class LedgerFailureStatusTest {
         return response;
     }
 
-    private static <T> ObjectProvider<T> providerOf(T value) {
+    private static <T> ObjectProvider<T> providerOf(@Nullable T value) {
         ObjectProvider<T> provider = mock();
         when(provider.getIfAvailable()).thenReturn(value);
         return provider;

@@ -10,8 +10,10 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.VerificationShow;
@@ -37,18 +39,21 @@ public class VerificationQueryRepository {
      * the waived completions. When {@code allowedProjects} is non-null, results are restricted to projects in that set (empty
      * yields no rows).
      */
-    public record Filter(String project, String targetId, DeliverableTarget targetKind, VerificationShow show,
-            String actor, Instant from, Instant until, boolean latestOnly, Set<String> allowedProjects) {
+    public record Filter(@Nullable String project, @Nullable String targetId, @Nullable DeliverableTarget targetKind,
+            @Nullable VerificationShow show, @Nullable String actor, @Nullable Instant from, @Nullable Instant until,
+            boolean latestOnly, @Nullable Set<String> allowedProjects) {
 
         public static final Filter NONE = new Filter(null, null, null, null, null, null, null);
 
-        public Filter(String project, String targetId, DeliverableTarget targetKind, VerificationShow show,
-                String actor, Instant from, Instant until) {
+        public Filter(@Nullable String project, @Nullable String targetId, @Nullable DeliverableTarget targetKind,
+                @Nullable VerificationShow show, @Nullable String actor, @Nullable Instant from,
+                @Nullable Instant until) {
             this(project, targetId, targetKind, show, actor, from, until, false, null);
         }
 
-        public Filter(String project, String targetId, DeliverableTarget targetKind, VerificationShow show,
-                String actor, Instant from, Instant until, boolean latestOnly) {
+        public Filter(@Nullable String project, @Nullable String targetId, @Nullable DeliverableTarget targetKind,
+                @Nullable VerificationShow show, @Nullable String actor, @Nullable Instant from,
+                @Nullable Instant until, boolean latestOnly) {
             this(project, targetId, targetKind, show, actor, from, until, latestOnly, null);
         }
 
@@ -66,19 +71,20 @@ public class VerificationQueryRepository {
      * One row of the list: a record ({@code waiver} false: id, verdict, retracted, the counts of its items and evidence) or a
      * waived completion ({@code waiver} true: its history row, target, state and reason).
      */
-    public record Row(boolean waiver, Instant at, String id, long historyId, String projectId,
-            VerificationVerdict verdict, boolean retracted, String actor, Instant performedAt, int items, int passed,
-            int failed, int notApplicable, int evidence, DeliverableTarget targetEntity, String targetId,
-            String toState, String reason) {
+    public record Row(boolean waiver, Instant at, @Nullable String id, long historyId, String projectId,
+            @Nullable VerificationVerdict verdict, boolean retracted, String actor, @Nullable Instant performedAt,
+            int items, int passed, int failed, int notApplicable, int evidence, @Nullable DeliverableTarget targetEntity,
+            @Nullable String targetId, @Nullable String toState, @Nullable String reason) {
 
         public Cursor cursor() {
-            return new Cursor(at, waiver, waiver ? Long.toString(historyId) : id);
+            return new Cursor(at, waiver, waiver ? Long.toString(historyId) : Objects.requireNonNull(id));
         }
     }
 
     private static final Comparator<Row> ORDER = Comparator.comparing(Row::at, Comparator.reverseOrder())
             .thenComparing(row -> row.waiver() ? 0 : 1)
-            .thenComparing((a, b) -> a.waiver() ? Long.compare(b.historyId(), a.historyId()) : b.id().compareTo(a.id()));
+            .thenComparing((a, b) -> a.waiver() ? Long.compare(b.historyId(), a.historyId())
+                    : Objects.requireNonNull(b.id()).compareTo(Objects.requireNonNull(a.id())));
 
     private static final String RECORDS = "SELECT v.id, v.project_id, v.verdict, v.created_by, v.performed_at, v.recorded_at, "
             + "(SELECT COUNT(*) FROM verification_retraction r WHERE r.verification_id = v.id) AS retracted, "
@@ -172,20 +178,21 @@ public class VerificationQueryRepository {
         }
 
         static LatestCountSql of(Filter filter) {
+            DeliverableTarget targetKind = filter.targetKind();
             if (filter.targetId() != null) {
-                if (filter.targetKind() == null) {
+                if (targetKind == null) {
                     return ID_ANY;
                 }
-                return switch (filter.targetKind()) {
+                return switch (targetKind) {
                     case ISSUE -> ID_ISSUE;
                     case SPEC -> ID_SPEC;
                     case TASK -> ID_TASK;
                 };
             }
-            if (filter.targetKind() == null) {
+            if (targetKind == null) {
                 return NONE;
             }
-            return switch (filter.targetKind()) {
+            return switch (targetKind) {
                 case ISSUE -> KIND_ISSUE;
                 case SPEC -> KIND_SPEC;
                 case TASK -> KIND_TASK;
@@ -249,8 +256,9 @@ public class VerificationQueryRepository {
      */
     private static String latestOfTargetPredicate(Filter filter) {
         boolean singleTarget = filter.targetId() != null;
-        if (filter.targetKind() != null) {
-            return "v.id IN (" + latestIdsForColumn(VerificationRepository.column(filter.targetKind()), singleTarget) + ")";
+        DeliverableTarget targetKind = filter.targetKind();
+        if (targetKind != null) {
+            return "v.id IN (" + latestIdsForColumn(VerificationRepository.column(targetKind), singleTarget) + ")";
         }
         return "v.id IN ("
                 + latestIdsForColumn(VerificationRepository.column(DeliverableTarget.ISSUE), singleTarget)
@@ -269,7 +277,7 @@ public class VerificationQueryRepository {
     }
 
     /** A page of the rows that match, newest first, after {@code after} (none: the first page). */
-    public KeysetPage<Row> page(Filter filter, MaxRows maxRows, Cursor after) {
+    public KeysetPage<Row> page(Filter filter, MaxRows maxRows, @Nullable Cursor after) {
         if (ProjectScope.excludesAll(filter.project(), filter.allowedProjects())) {
             return new KeysetPage<>(List.of(), false);
         }
@@ -302,7 +310,7 @@ public class VerificationQueryRepository {
             long retracted = 0;
             for (List<String> chunk : allowedChunks(all)) {
                 long[] part = bindRecordCounts(jdbc.sql(sql), all, hasScalars, chunk)
-                        .query((rs, n) -> new long[] { rs.getLong("passed"), rs.getLong("failed"), rs.getLong("retracted") })
+                        .query((rs, _) -> new long[] { rs.getLong("passed"), rs.getLong("failed"), rs.getLong("retracted") })
                         .single();
                 passed += part[0];
                 failed += part[1];
@@ -318,13 +326,13 @@ public class VerificationQueryRepository {
                         ? (hasScalars ? RECORD_COUNTS_PROJECT_SCALARS : RECORD_COUNTS_PROJECT)
                         : (hasScalars ? RECORD_COUNTS_ALL_SCALARS : RECORD_COUNTS_ALL));
         long[] recordCounts = bindRecordCounts(jdbc.sql(sql), all, hasScalars, null)
-                .query((rs, n) -> new long[] { rs.getLong("passed"), rs.getLong("failed"), rs.getLong("retracted") })
+                .query((rs, _) -> new long[] { rs.getLong("passed"), rs.getLong("failed"), rs.getLong("retracted") })
                 .single();
         return new Counts(recordCounts[0], recordCounts[1], recordCounts[2], countWaivers(all));
     }
 
     private static JdbcClient.StatementSpec bindRecordCounts(JdbcClient.StatementSpec spec, Filter filter,
-            boolean hasScalars, List<String> allowedChunk) {
+            boolean hasScalars, @Nullable List<String> allowedChunk) {
         JdbcClient.StatementSpec bound = spec;
         if (!filter.latestOnly()) {
             bound = bound.param("targetMode", LatestCountSql.of(filter).name(), Types.VARCHAR);
@@ -350,14 +358,14 @@ public class VerificationQueryRepository {
     }
 
     private static List<List<String>> allowedChunks(Filter filter) {
-        return ProjectScope.chunks(filter.allowedProjects(), id -> id, 1);
+        return ProjectScope.chunks(Objects.requireNonNull(filter.allowedProjects()), id -> id, 1);
     }
 
     /** The counts of a list by kind. */
     public record Counts(long passed, long failed, long retracted, long waived) {
     }
 
-    private List<Row> records(Filter filter, MaxRows maxRows, Cursor after) {
+    private List<Row> records(Filter filter, MaxRows maxRows, @Nullable Cursor after) {
         List<String> conditions = recordConditions(filter, filter.show());
         if (after != null) {
             conditions.add(after.waiver() ? "v.recorded_at <= :at" : "(v.recorded_at < :at OR (v.recorded_at = :at AND v.id < :key))");
@@ -373,8 +381,8 @@ public class VerificationQueryRepository {
         return fetchRecords(limitedSql, filter, maxRows, after, null);
     }
 
-    private List<Row> fetchRecords(String limitedSql, Filter filter, MaxRows maxRows, Cursor after,
-            List<String> allowedChunk) {
+    private List<Row> fetchRecords(String limitedSql, Filter filter, MaxRows maxRows, @Nullable Cursor after,
+            @Nullable List<String> allowedChunk) {
         JdbcClient.StatementSpec spec = bindRecords(jdbc.sql(limitedSql).param("row_count", maxRows.value() + 1),
                 filter, filter.show(), allowedChunk);
         if (after != null) {
@@ -383,10 +391,10 @@ public class VerificationQueryRepository {
                 spec = spec.param("key", after.key());
             }
         }
-        return spec.query((rs, n) -> record(rs)).list();
+        return spec.query((rs, _) -> record(rs)).list();
     }
 
-    private List<Row> waivers(Filter filter, MaxRows maxRows, Cursor after) {
+    private List<Row> waivers(Filter filter, MaxRows maxRows, @Nullable Cursor after) {
         List<String> conditions = waiverConditions(filter);
         Long key = after != null && after.waiver() ? Long.valueOf(after.key()) : null;
         if (after != null) {
@@ -407,8 +415,8 @@ public class VerificationQueryRepository {
         return fetchWaivers(limitedSql, filter, maxRows, after, key, null);
     }
 
-    private List<Row> fetchWaivers(String limitedSql, Filter filter, MaxRows maxRows, Cursor after, Long key,
-            List<String> allowedChunk) {
+    private List<Row> fetchWaivers(String limitedSql, Filter filter, MaxRows maxRows, @Nullable Cursor after,
+            @Nullable Long key, @Nullable List<String> allowedChunk) {
         JdbcClient.StatementSpec spec = bindWaivers(jdbc.sql(limitedSql).param("row_count", maxRows.value() + 1),
                 filter, allowedChunk);
         if (after != null) {
@@ -417,7 +425,7 @@ public class VerificationQueryRepository {
                 spec = spec.param("key", key);
             }
         }
-        return spec.query((rs, n) -> waiver(rs)).list();
+        return spec.query((rs, _) -> waiver(rs)).list();
     }
 
     private long countWaivers(Filter filter) {
@@ -430,13 +438,14 @@ public class VerificationQueryRepository {
     }
 
     private static JdbcClient.StatementSpec bindWaiverCounts(JdbcClient.StatementSpec spec, Filter filter,
-            List<String> allowedChunk) {
-        if (filter.targetKind() != null) {
-            VerificationRepository.column(filter.targetKind());
+            @Nullable List<String> allowedChunk) {
+        DeliverableTarget targetKind = filter.targetKind();
+        if (targetKind != null) {
+            VerificationRepository.column(targetKind);
         }
         JdbcClient.StatementSpec bound = spec
                 .param("target", filter.targetId(), Types.VARCHAR)
-                .param("kind", filter.targetKind() == null ? null : filter.targetKind().name(), Types.VARCHAR)
+                .param("kind", targetKind == null ? null : targetKind.name(), Types.VARCHAR)
                 .param("actor", filter.actor(), Types.VARCHAR)
                 .param("dateFrom", UtcTime.toDb(filter.from()), Types.TIMESTAMP)
                 .param("dateUntil", UtcTime.toDb(filter.until()), Types.TIMESTAMP);
@@ -448,25 +457,26 @@ public class VerificationQueryRepository {
         return bound;
     }
 
-    private static List<String> recordConditions(Filter filter, VerificationShow show) {
+    private static List<String> recordConditions(Filter filter, @Nullable VerificationShow show) {
         List<String> conditions = new ArrayList<>();
         if (filter.project() != null) {
             conditions.add("v.project_id = :project");
         } else if (filter.allowedProjects() != null) {
             conditions.add("v.project_id IN (:allowedProjects)");
         }
+        DeliverableTarget targetKind = filter.targetKind();
         if (filter.targetId() != null) {
-            if (filter.targetKind() != null) {
+            if (targetKind != null) {
                 conditions.add("EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t."
-                        + VerificationRepository.column(filter.targetKind()) + " = :target)");
+                        + VerificationRepository.column(targetKind) + " = :target)");
             } else {
                 conditions.add("(EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.issue_id = :target) "
                         + "OR EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.spec_id = :target) "
                         + "OR EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t.task_id = :target))");
             }
-        } else if (filter.targetKind() != null) {
+        } else if (targetKind != null) {
             conditions.add("EXISTS (SELECT 1 FROM verification_target t WHERE t.verification_id = v.id AND t."
-                    + VerificationRepository.column(filter.targetKind()) + " IS NOT NULL)");
+                    + VerificationRepository.column(targetKind) + " IS NOT NULL)");
         }
         if (filter.actor() != null) {
             conditions.add("v.created_by = :actor");
@@ -500,8 +510,9 @@ public class VerificationQueryRepository {
         if (filter.targetId() != null) {
             conditions.add("w.target_id = :target");
         }
-        if (filter.targetKind() != null) {
-            VerificationRepository.column(filter.targetKind());
+        DeliverableTarget targetKind = filter.targetKind();
+        if (targetKind != null) {
+            VerificationRepository.column(targetKind);
             conditions.add("w.target_entity = :kind");
         }
         if (filter.actor() != null) {
@@ -524,19 +535,20 @@ public class VerificationQueryRepository {
     }
 
     private static JdbcClient.StatementSpec bindRecords(JdbcClient.StatementSpec spec, Filter filter,
-            VerificationShow show, List<String> allowedChunk) {
+            @Nullable VerificationShow show, @Nullable List<String> allowedChunk) {
         JdbcClient.StatementSpec bound = bindCommon(spec, filter, allowedChunk);
         return show == VerificationShow.PASS || show == VerificationShow.FAIL ? bound.param("verdict", show.name()) : bound;
     }
 
     private static JdbcClient.StatementSpec bindWaivers(JdbcClient.StatementSpec spec, Filter filter,
-            List<String> allowedChunk) {
+            @Nullable List<String> allowedChunk) {
         JdbcClient.StatementSpec bound = bindCommon(spec, filter, allowedChunk);
-        return filter.targetKind() == null ? bound : bound.param("kind", filter.targetKind().name());
+        DeliverableTarget targetKind = filter.targetKind();
+        return targetKind == null ? bound : bound.param("kind", targetKind.name());
     }
 
     private static JdbcClient.StatementSpec bindCommon(JdbcClient.StatementSpec spec, Filter filter,
-            List<String> allowedChunk) {
+            @Nullable List<String> allowedChunk) {
         JdbcClient.StatementSpec bound = spec;
         if (filter.project() != null) {
             bound = bound.param("project", filter.project());
@@ -559,15 +571,16 @@ public class VerificationQueryRepository {
     }
 
     private static Row record(ResultSet rs) throws SQLException {
-        return new Row(false, UtcTime.read(rs, "recorded_at"), rs.getString("id"), 0, rs.getString("project_id"),
-                VerificationVerdict.valueOf(rs.getString("verdict")), rs.getLong("retracted") > 0,
-                rs.getString("created_by"), UtcTime.read(rs, "performed_at"), rs.getInt("items"), rs.getInt("passed"),
-                rs.getInt("failed"), rs.getInt("na"), rs.getInt("evidence"), null, null, null, null);
+        return new Row(false, Objects.requireNonNull(UtcTime.read(rs, "recorded_at")), rs.getString("id"), 0,
+                rs.getString("project_id"), VerificationVerdict.valueOf(rs.getString("verdict")),
+                rs.getLong("retracted") > 0, rs.getString("created_by"), UtcTime.read(rs, "performed_at"),
+                rs.getInt("items"), rs.getInt("passed"), rs.getInt("failed"), rs.getInt("na"),
+                rs.getInt("evidence"), null, null, null, null);
     }
 
     private static Row waiver(ResultSet rs) throws SQLException {
-        return new Row(true, UtcTime.read(rs, "waived_at"), null, rs.getLong("history_id"), rs.getString("project_id"), null,
-                false, rs.getString("waived_by"), null, 0, 0, 0, 0, 0,
+        return new Row(true, Objects.requireNonNull(UtcTime.read(rs, "waived_at")), null, rs.getLong("history_id"),
+                rs.getString("project_id"), null, false, rs.getString("waived_by"), null, 0, 0, 0, 0, 0,
                 DeliverableTarget.valueOf(rs.getString("target_entity")), rs.getString("target_id"),
                 rs.getString("to_state"), rs.getString("reason"));
     }

@@ -72,6 +72,6 @@ class GrantPresetTest {
         String hangulNfd = Normalizer.normalize("구현 에이전트", Normalizer.Form.NFD);
         assertThat(hangulNfd).isNotEqualTo("구현 에이전트");
         assertThat(GrantPreset.normalizeNameKey(hangulNfd)).isEqualTo("구현 에이전트");
-        assertThat(GrantPreset.normalizeNameKey("E\u0301clair")).isEqualTo(GrantPreset.normalizeNameKey("\u00C9clair"));
+        assertThat(GrantPreset.normalizeNameKey("E\u0301clair")).isEqualTo(GrantPreset.normalizeNameKey("Éclair"));
     }
 }

@@ -12,6 +12,7 @@ import java.io.Serial;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.concurrent.atomic.AtomicReference;
+import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -55,7 +56,7 @@ class BoundedBodyFilterTest {
         }
 
         @Override
-        protected Exception tooLarge() {
+        protected @NonNull Exception tooLarge() {
             return new TooLarge();
         }
     }
@@ -267,27 +268,27 @@ class BoundedBodyFilterTest {
     void theFormIsDecodedWithTheCharsetOfTheRequest() throws Exception {
         filter(64).doFilter(unknownLength(FORM + "; charset=ISO-8859-1", ascii("name=caf%E9")), new MockHttpServletResponse(),
                 chain);
-        assertThat(passedRequest().getParameter("name")).isEqualTo("caf\u00e9");
+        assertThat(passedRequest().getParameter("name")).isEqualTo("café");
 
         passed.set(null);
         filter(64).doFilter(unknownLength(FORM, ascii("name=caf%C3%A9")), new MockHttpServletResponse(), chain);
-        assertThat(passedRequest().getParameter("name")).isEqualTo("caf\u00e9");
+        assertThat(passedRequest().getParameter("name")).isEqualTo("café");
 
         passed.set(null);
         MockHttpServletRequest encoded = unknownLength(FORM, ascii("name=caf%E9"));
         encoded.setCharacterEncoding("ISO-8859-1");
         filter(64).doFilter(encoded, new MockHttpServletResponse(), chain);
-        assertThat(passedRequest().getParameter("name")).as("the character encoding of the request").isEqualTo("caf\u00e9");
+        assertThat(passedRequest().getParameter("name")).as("the character encoding of the request").isEqualTo("café");
     }
 
     @Test
     @DisplayName("the text of a body without a length is read with the charset of the request")
     void theTextIsReadWithTheCharsetOfTheRequest() throws Exception {
-        byte[] body = "caf\u00e9".getBytes(StandardCharsets.ISO_8859_1);
+        byte[] body = "café".getBytes(StandardCharsets.ISO_8859_1);
 
         filter(64).doFilter(unknownLength("text/plain; charset=ISO-8859-1", body), new MockHttpServletResponse(), chain);
 
-        assertThat(passedRequest().getReader().readLine()).isEqualTo("caf\u00e9");
+        assertThat(passedRequest().getReader().readLine()).isEqualTo("café");
     }
 
     @ParameterizedTest

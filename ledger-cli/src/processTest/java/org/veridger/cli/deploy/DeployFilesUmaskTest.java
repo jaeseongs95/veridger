@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import org.veridger.cli.support.RequiresPosixPermissions;
@@ -27,7 +28,8 @@ import org.veridger.testing.ChildEnvironment;
  */
 class DeployFilesUmaskTest {
 
-    private static final HostPaths RELATIVE_POSIX = (root, path) -> root.resolve(path.replaceFirst("^/", ""));
+    private static final HostPaths RELATIVE_POSIX = (root, path) ->
+            Objects.requireNonNull(root, "root").resolve(path.replaceFirst("^/", ""));
 
     @TempDir
     Path tmp;
@@ -92,12 +94,12 @@ class DeployFilesUmaskTest {
         Path root = tmp.resolve("root");
         files.write(RELATIVE_POSIX, root,
                 List.of(new RenderedFile("/etc/veridger/mcp.yaml", "server:\n  port: 8765\n")),
-                (backup, how) -> {});
+                (_, _) -> {});
 
         Path hostRoot = tmp.resolve("host-root");
         files.writeIntoHost(RELATIVE_POSIX, hostRoot,
                 List.of(new RenderedFile("/etc/veridger/admin.yaml", "server:\n  port: 8865\n")),
-                (backup, how) -> {});
+                (_, _) -> {});
 
         assertThat(Files.readString(copied, StandardCharsets.UTF_8)).isEqualTo("jar-bytes");
         assertThat(Files.readString(root.resolve("etc/veridger/mcp.yaml"), StandardCharsets.UTF_8))
@@ -129,7 +131,7 @@ class DeployFilesUmaskTest {
         private UmaskProbe() {
         }
 
-        public static void main(String[] args) throws IOException {
+        static void main(String[] args) throws IOException {
             Path work = Path.of(args[0]);
             Path control = Files.createTempFile(work, "control-", ".tmp",
                     FileModes.creation(work, FileModes.WORLD_READABLE));
@@ -140,10 +142,10 @@ class DeployFilesUmaskTest {
             files.copy(work.resolve("source.jar"), work.resolve("copied.jar"));
             files.write(RELATIVE_POSIX, work.resolve("root"),
                     List.of(new RenderedFile("/etc/veridger/mcp.yaml", "server:\n  port: 8765\n")),
-                    (backup, how) -> {});
+                    (_, _) -> {});
             files.writeIntoHost(RELATIVE_POSIX, work.resolve("host-root"),
                     List.of(new RenderedFile("/etc/veridger/admin.yaml", "server:\n  port: 8865\n")),
-                    (backup, how) -> {});
+                    (_, _) -> {});
         }
     }
 }

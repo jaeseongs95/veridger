@@ -57,7 +57,7 @@ public final class LedgerAppContext {
 
     /** Runs the work in a transaction of its own that the services join. */
     public <T> T tx(Supplier<T> work) {
-        return bean(TransactionTemplate.class).execute(status -> work.get());
+        return bean(TransactionTemplate.class).execute(_ -> work.get());
     }
 
     /** Builds a fixture the first time it is asked for and returns the same one afterwards (for a whole test class). */

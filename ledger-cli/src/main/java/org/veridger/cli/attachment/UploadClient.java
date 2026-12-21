@@ -13,6 +13,7 @@ import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentProperties;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
@@ -49,12 +50,13 @@ public class UploadClient {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    private record UploadStatusPayload(String attachmentId, Integer seq, String state, Long size, String sha256,
-            Long received, Long sequence, String fileName) {
+    private record UploadStatusPayload(String attachmentId, @Nullable Integer seq, @Nullable String state,
+            @Nullable Long size, @Nullable String sha256, @Nullable Long received, @Nullable Long sequence,
+            @Nullable String fileName) {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    private record ChunkAckPayload(Long sequence, Long received) {
+    private record ChunkAckPayload(@Nullable Long sequence, @Nullable Long received) {
     }
 
     private final TransferEndpoint endpoint;
@@ -66,7 +68,7 @@ public class UploadClient {
     }
 
     /** Sends {@code file} to the staged {@code uploadId} at {@code urlOption} (or the default local server). */
-    public Outcome send(Path file, String uploadId, String ticket, String urlOption) {
+    public Outcome send(Path file, String uploadId, String ticket, @Nullable String urlOption) {
         PreparedFile.Measure local = PreparedFile.measure(file);
         URI base = endpoint.resolve(urlOption);
         try (HttpClient client = TransferHttp.client()) {
@@ -88,7 +90,7 @@ public class UploadClient {
     }
 
     /** Checks the staged manifest before sending any data and resumes files at their server offsets. */
-    BundleSent sendBundle(List<Path> paths, Staging staging, String urlOption) {
+    BundleSent sendBundle(List<Path> paths, Staging staging, @Nullable String urlOption) {
         URI base = endpoint.resolve(urlOption, staging.transferUrl());
         List<PendingFile> pending = new ArrayList<>(paths.size());
         try (HttpClient client = TransferHttp.client()) {

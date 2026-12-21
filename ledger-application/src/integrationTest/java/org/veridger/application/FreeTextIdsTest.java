@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.Callable;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.history.Change;
@@ -40,7 +41,7 @@ import org.veridger.domain.error.ValidationException;
 @LedgerServiceTest
 class FreeTextIdsTest {
 
-    private static String create(Scenario s, String entity, String id, Map<String, String> fields) {
+    private static String create(Scenario s, String entity, @Nullable String id, Map<String, String> fields) {
         return s.bean(SaveService.class).save(Scenario.AUTHOR, s.create(entity, id, fields)).id();
     }
 
@@ -60,8 +61,7 @@ class FreeTextIdsTest {
         create(s, "task", task, s.taskFields("first"));
         create(s, "spec", spec, s.specFields("first spec"));
         create(s, "criterion", criterion, s.criterionFields("r", "c1"));
-        long history = s.count("SELECT COUNT(*) FROM history WHERE entity_id IN (?, ?, ?)",
-                task.toLowerCase(Locale.ROOT), spec.toLowerCase(Locale.ROOT), criterion.toLowerCase(Locale.ROOT));
+        long history = s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE entity_id IN (?, ?, ?)").param(task.toLowerCase(Locale.ROOT)).param(spec.toLowerCase(Locale.ROOT)).param(criterion.toLowerCase(Locale.ROOT)).query(Long.class).single();
 
         LedgerException lowerTask = Expect.failure(() -> create(s, "task", task.toLowerCase(Locale.ROOT),
                 s.taskFields("sibling")), ConflictCode.DUPLICATE_KEY);
@@ -79,14 +79,13 @@ class FreeTextIdsTest {
         assertThat(lowerSpec.args()).containsExactly("spec " + spec);
         assertThat(lowerCriterion.args()).containsExactly("criterion " + criterion);
         assertThat(sameCriterion.args()).containsExactly("criterion " + criterion);
-        assertThat(s.count("SELECT COUNT(*) FROM task WHERE project_id = ?", s.projectId())).isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM spec WHERE project_id = ?", s.projectId())).isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM milestone_criterion WHERE project_id = ?", s.projectId())).isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM history WHERE entity_id IN (?, ?, ?)",
-                task.toLowerCase(Locale.ROOT), spec.toLowerCase(Locale.ROOT), criterion.toLowerCase(Locale.ROOT)))
+        assertThat(s.taskCountInProject()).isEqualTo(1);
+        assertThat(s.specCountInProject()).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM milestone_criterion WHERE project_id = ?").param(s.projectId()).query(Long.class).single()).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE entity_id IN (?, ?, ?)").param(task.toLowerCase(Locale.ROOT)).param(spec.toLowerCase(Locale.ROOT)).param(criterion.toLowerCase(Locale.ROOT)).query(Long.class).single())
                 .isEqualTo(history);
         assertThat(create(s, "task", s.code() + ":A02", s.taskFields("second"))).isEqualTo(s.code() + ":A02");
-        assertThat(s.count("SELECT COUNT(*) FROM task WHERE id_key = ?", task.toUpperCase(Locale.ROOT))).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM task WHERE id_key = ?").param(task.toUpperCase(Locale.ROOT)).query(Long.class).single()).isEqualTo(1);
     }
 
     @Test
@@ -124,10 +123,9 @@ class FreeTextIdsTest {
                 assertThat(failure).isInstanceOf(LedgerException.class);
                 assertThat(((LedgerException) failure).code()).isEqualTo(ConflictCode.DUPLICATE_KEY);
             }
-            assertThat(s.count("SELECT COUNT(*) FROM task WHERE id_key = ?", task.toUpperCase(Locale.ROOT))).isEqualTo(1);
-            assertThat(s.count("SELECT COUNT(*) FROM milestone_criterion WHERE id_key = ?",
-                    criterion.toUpperCase(Locale.ROOT))).isEqualTo(1);
-            assertThat(s.count("SELECT COUNT(*) FROM task WHERE id_key = ?", exactTwice.toUpperCase(Locale.ROOT)))
+            assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM task WHERE id_key = ?").param(task.toUpperCase(Locale.ROOT)).query(Long.class).single()).isEqualTo(1);
+            assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM milestone_criterion WHERE id_key = ?").param(criterion.toUpperCase(Locale.ROOT)).query(Long.class).single()).isEqualTo(1);
+            assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM task WHERE id_key = ?").param(exactTwice.toUpperCase(Locale.ROOT)).query(Long.class).single())
                     .isEqualTo(1);
         }
     }
@@ -162,8 +160,7 @@ class FreeTextIdsTest {
 
         SaveResult created = s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("task", null, fields));
 
-        assertThat(s.count("SELECT COUNT(*) FROM task WHERE id = ? AND purpose IS NULL AND success_condition IS NULL",
-                created.id())).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM task WHERE id = ? AND purpose IS NULL AND success_condition IS NULL").param(created.id()).query(Long.class).single()).isEqualTo(1);
         DetailService.TaskDetail detail = s.bean(DetailService.class).task(created.id());
         assertThat(detail.purpose()).isEmpty();
         assertThat(detail.successCondition()).isEmpty();
@@ -193,7 +190,7 @@ class FreeTextIdsTest {
     }
 
     /** A create that has to be refused: what is sent and the path of the field that is missing. */
-    private record Attempt(String entity, String id, Map<String, String> fields, String path) {
+    private record Attempt(String entity, @Nullable String id, Map<String, String> fields, String path) {
     }
 
     @Test
@@ -204,7 +201,7 @@ class FreeTextIdsTest {
         SaveResult edited = s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("task", task.id(), 1,
                 Map.of("purpose", "")));
 
-        assertThat(s.count("SELECT COUNT(*) FROM task WHERE id = ? AND purpose IS NULL", task.id())).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM task WHERE id = ? AND purpose IS NULL").param(task.id()).query(Long.class).single()).isEqualTo(1);
         assertThat(s.changes(edited.historyId()).entries()).containsExactly(Map.entry("purpose",
                 new Change("purpose of t", null)));
         assertThat(s.before(edited.historyId(), Snapshot.TaskRow.class).purpose()).isEqualTo("purpose of t");
@@ -224,10 +221,8 @@ class FreeTextIdsTest {
         SaveResult editedCriterion = s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("criterion", criterion.id(), 1,
                 Map.of("criterion_text", "")));
 
-        assertThat(s.count("SELECT COUNT(*) FROM issue WHERE id = ? AND symptom IS NULL AND root_cause IS NULL",
-                issue.id())).isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM milestone_criterion WHERE id = ? AND criterion_text IS NULL",
-                criterion.id())).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue WHERE id = ? AND symptom IS NULL AND root_cause IS NULL").param(issue.id()).query(Long.class).single()).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM milestone_criterion WHERE id = ? AND criterion_text IS NULL").param(criterion.id()).query(Long.class).single()).isEqualTo(1);
         assertThat(s.changes(editedIssue.historyId()).entries()).containsOnlyKeys("symptom", "root_cause");
         assertThat(s.changes(editedCriterion.historyId()).entries()).containsExactly(Map.entry("criterion_text",
                 new Change("criterion c", null)));
@@ -243,7 +238,7 @@ class FreeTextIdsTest {
         fields.put("origin_ref", "o".repeat(9408));
         String id = create(s, "task", null, fields);
 
-        assertThat(s.count("SELECT COUNT(*) FROM task WHERE id = ? AND origin_ref = ?", id, "o".repeat(9408))).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM task WHERE id = ? AND origin_ref = ?").param(id).param("o".repeat(9408)).query(Long.class).single()).isEqualTo(1);
         assertThat(s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("task", id, 1, Map.of("origin_ref",
                 "p".repeat(9408)))).version()).isEqualTo(2);
         fields.put("origin_ref", "o".repeat(20001));
@@ -258,8 +253,7 @@ class FreeTextIdsTest {
         String code200 = "c".repeat(200);
         Map<String, String> fields = s.criterionFields("r", code200);
         assertThat(create(s, "criterion", s.criterionId("L"), fields)).isEqualTo(s.criterionId("L"));
-        assertThat(s.count("SELECT COUNT(*) FROM milestone_criterion WHERE id = ? AND code = ?", s.criterionId("L"),
-                code200)).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM milestone_criterion WHERE id = ? AND code = ?").param(s.criterionId("L")).param(code200).query(Long.class).single()).isEqualTo(1);
         LedgerException tooLong = Expect.failure(() -> create(s, "criterion", s.criterionId("M"),
                 s.criterionFields("r", "c".repeat(201))), ValidationCode.VALIDATION_FAILED);
         assertThat(((ValidationException) tooLong).issues().getFirst().reasonArgs()).containsExactly("200");
@@ -269,8 +263,7 @@ class FreeTextIdsTest {
         s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
                 s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", issue, "code_change", Scenario.ref('a'),
                         Scenario.REASON, "repo/e2e", "Deliverable summary", check2000, "passed", null, null)));
-        assertThat(s.count("SELECT COUNT(*) FROM deliverable WHERE target_entity = 'ISSUE' AND target_id = ? AND check_ref = ?",
-                issue, check2000)).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM deliverable WHERE target_entity = 'ISSUE' AND target_id = ? AND check_ref = ?").param(issue).param(check2000).query(Long.class).single()).isEqualTo(1);
         LedgerException checkTooLong = Expect.failure(() -> s.bean(RecordDeliverableService.class)
                 .recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, new RecordDeliverableCommand(Scenario.uuid(), "issue", issue,
                         "code_change", Scenario.ref('b'), Scenario.REASON, "repo/e2e", "Deliverable summary",

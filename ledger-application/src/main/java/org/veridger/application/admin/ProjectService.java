@@ -6,6 +6,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import java.util.List;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.workrule.WorkRuleEnforcementPolicy;
 import org.veridger.application.workrule.WorkRuleSetService;
@@ -45,14 +46,19 @@ public class ProjectService {
      * attribute that is not given has its default).
      */
     public record ProjectCommand(@NotNull(message = "{reason.REQUIRED}") String id,
-            @NotNull(message = "{reason.REQUIRED}") String code, String title, String displayName,
+            @NotNull(message = "{reason.REQUIRED}") String code, String title, @Nullable String displayName,
             List<ProjectAttrInput> attributes) {
 
-        public ProjectCommand {
-            attributes = attributes == null ? List.of() : List.copyOf(attributes);
+        public ProjectCommand(String id, String code, String title, @Nullable String displayName,
+                @Nullable List<ProjectAttrInput> attributes) {
+            this.id = id;
+            this.code = code;
+            this.title = title;
+            this.displayName = displayName;
+            this.attributes = attributes == null ? List.of() : List.copyOf(attributes);
         }
 
-        public ProjectCommand(String id, String code, String title, String displayName) {
+        public ProjectCommand(String id, String code, String title, @Nullable String displayName) {
             this(id, code, title, displayName, null);
         }
 
@@ -65,14 +71,20 @@ public class ProjectService {
     }
 
     /** A change of a project; {@code attributes} names only the attributes to replace (the others stay). */
-    public record EditCommand(String id, String displayName, String title, Boolean active,
+    public record EditCommand(String id, String displayName, String title, @Nullable Boolean active,
             @NotNull(message = "{reason.REQUIRED}") Long version, List<ProjectAttrInput> attributes) {
 
-        public EditCommand {
-            attributes = attributes == null ? List.of() : List.copyOf(attributes);
+        public EditCommand(String id, String displayName, String title, @Nullable Boolean active, Long version,
+                @Nullable List<ProjectAttrInput> attributes) {
+            this.id = id;
+            this.displayName = displayName;
+            this.title = title;
+            this.active = active;
+            this.version = version;
+            this.attributes = attributes == null ? List.of() : List.copyOf(attributes);
         }
 
-        public EditCommand(String id, String displayName, String title, Boolean active, Long version) {
+        public EditCommand(String id, String displayName, String title, @Nullable Boolean active, Long version) {
             this(id, displayName, title, active, version, null);
         }
 
@@ -245,7 +257,7 @@ public class ProjectService {
     }
 
     private void update(Project current, String name, String title, boolean active, long version, OwnerIdentity actor,
-            OwnerAction action, ProjectAttributeService.ValuesPlan plan) {
+            OwnerAction action, ProjectAttributeService.@Nullable ValuesPlan plan) {
         ProjectId id = current.id();
         boolean fields = !Objects.equals(name, current.displayName()) || !Objects.equals(title, current.title())
                 || active != current.isActive();

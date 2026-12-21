@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -88,7 +89,6 @@ class UploadServiceBranchTest {
     private AttachmentStorageRepository storages;
     private HistoryQueryRepository history;
     private LedgerJson json;
-    private AttachmentProperties properties;
     private StorageKeys storageKeys;
     private Clock clock;
     private UploadService service;
@@ -102,8 +102,8 @@ class UploadServiceBranchTest {
         storages = mock(AttachmentStorageRepository.class);
         history = mock(HistoryQueryRepository.class);
         json = new LedgerJson(JsonMapper.builder().build());
-        properties = propertiesWith("key-active", DataSize.ofKilobytes(100), DataSize.ofKilobytes(200),
-                DataSize.ofKilobytes(300), 2);
+        AttachmentProperties properties = propertiesWith("key-active", DataSize.ofKilobytes(100),
+                DataSize.ofKilobytes(200), DataSize.ofKilobytes(300));
         storageKeys = new StorageKeys(new SecureRandom());
         clock = Clock.fixed(NOW, ZoneOffset.UTC);
         service = new UploadService(gate, uploads, attachments, files, storages, history, json, properties,
@@ -117,17 +117,17 @@ class UploadServiceBranchTest {
         when(uploads.quotaCounters()).thenReturn(new QuotaCounters(0L, 0L));
     }
 
-    private static AttachmentProperties propertiesWith(String activeKeyId, DataSize maxFile, DataSize stagingBudget,
-            DataSize attachmentBudget, int maxOpen) {
+    private static AttachmentProperties propertiesWith(@Nullable String activeKeyId, DataSize maxFile,
+            DataSize stagingBudget, DataSize attachmentBudget) {
         return new AttachmentProperties(Path.of("/tmp/att-branch"), Path.of("/tmp/key-branch"), activeKeyId,
-                maxFile, stagingBudget, attachmentBudget, maxOpen, DataSize.ofBytes(0), Duration.ofMinutes(10),
+                maxFile, stagingBudget, attachmentBudget, 2, DataSize.ofBytes(0), Duration.ofMinutes(10),
                 Duration.ofHours(24), Duration.ofMinutes(1));
     }
 
-    private static UploadStaging staging(String uploadId, String attachmentId, int seq, AuthorId owner,
-            long declaredSize, long receivedBytes, long storedBytes, long nextSeq, Sha256 lastSha,
+    private static UploadStaging staging(String uploadId, String attachmentId, int seq,
+            long declaredSize, long receivedBytes, long storedBytes, long nextSeq, @Nullable Sha256 lastSha,
             UploadState state, Instant expiresAt) {
-        return new UploadStaging(uploadId, attachmentId, seq, owner, "op-1", "doc.txt", "text/plain",
+        return new UploadStaging(uploadId, attachmentId, seq, OWNER, "op-1", "doc.txt", "text/plain",
                 declaredSize, SHA_A, receivedBytes, storedBytes, nextSeq, lastSha, STORAGE_KEY, "key-active",
                 state, expiresAt, NOW, NOW, null);
     }
@@ -200,9 +200,9 @@ class UploadServiceBranchTest {
         BeginFile file = new BeginFile("doc.txt", "text/plain", 5L, SHA_A.hex());
 
         // Missing or blank active key id throws IllegalStateException
-        for (String badKey : new String[] {null, "   "}) {
+        for (@Nullable String badKey : new @Nullable String[] {null, "   "}) {
             AttachmentProperties noKeyProps = propertiesWith(badKey, DataSize.ofKilobytes(100), DataSize.ofKilobytes(200),
-                    DataSize.ofKilobytes(300), 2);
+                    DataSize.ofKilobytes(300));
             UploadService noKeyService = new UploadService(gate, uploads, attachments, files, storages, history, json,
                     noKeyProps, storageKeys, clock);
             when(uploads.findByOwnerAndOperationKey(OWNER.value(), "op-nokey")).thenReturn(List.of());
@@ -214,14 +214,14 @@ class UploadServiceBranchTest {
         // Replay inside begin() when lockQuotaGate observes existing rows
         String attId = UUID.randomUUID().toString();
         String upId = UUID.randomUUID().toString();
-        UploadStaging existing = staging(upId, attId, 0, OWNER, 5L, 0L, 0L, 0L, null, UploadState.STAGING, FUTURE);
+        UploadStaging existing = staging(upId, attId, 0, 5L, 0L, 0L, 0L, null, UploadState.STAGING, FUTURE);
         when(uploads.findByOwnerAndOperationKey(OWNER.value(), "op-replay")).thenReturn(List.of(existing));
         Begun replayed = service.begin(OWNER.value(), new Begin("op-replay", List.of(file), "evidence"));
         assertThat(replayed.attachmentId()).isEqualTo(attId);
         assertThat(replayed.files()).singleElement().satisfies(f -> assertThat(f.uploadId()).isEqualTo(upId));
 
         // Wrong seq in existing row -> ARTIFACT_OPERATION_CONFLICT
-        UploadStaging wrongSeq = staging(upId, attId, 1, OWNER, 5L, 0L, 0L, 0L, null, UploadState.STAGING, FUTURE);
+        UploadStaging wrongSeq = staging(upId, attId, 1, 5L, 0L, 0L, 0L, null, UploadState.STAGING, FUTURE);
         when(uploads.findByOwnerAndOperationKey(OWNER.value(), "op-bad-seq")).thenReturn(List.of(wrongSeq));
         assertThatThrownBy(() -> service.planBegin(OWNER.value(), new Begin("op-bad-seq", List.of(file), "evidence")))
                 .isInstanceOfSatisfying(ConflictException.class,
@@ -262,21 +262,21 @@ class UploadServiceBranchTest {
                 });
 
         // Completed upload -> ARTIFACT_CHUNK_CONFLICT
-        UploadStaging completed = staging(upId, attId, 0, OWNER, 10L, 10L, 42L, 1L, SHA_A, UploadState.COMPLETED, FUTURE);
+        UploadStaging completed = staging(upId, attId, 0, 10L, 10L, 42L, 1L, SHA_A, UploadState.COMPLETED, FUTURE);
         when(uploads.findById(upId)).thenReturn(Optional.of(completed));
         assertThatThrownBy(() -> service.planChunk(OWNER.value(), upId, 1L, 5, SHA_A))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_CHUNK_CONFLICT));
 
         // Expired upload (expiresAt == now) -> ARTIFACT_EXPIRED
-        UploadStaging expired = staging(upId, attId, 0, OWNER, 10L, 0L, 0L, 0L, null, UploadState.STAGING, NOW);
+        UploadStaging expired = staging(upId, attId, 0, 10L, 0L, 0L, 0L, null, UploadState.STAGING, NOW);
         when(uploads.findById(upId)).thenReturn(Optional.of(expired));
         assertThatThrownBy(() -> service.planChunk(OWNER.value(), upId, 0L, 5, SHA_A))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_EXPIRED));
 
         // Retry previous sequence with different sha256 -> ARTIFACT_CHUNK_CONFLICT
-        UploadStaging seq1 = staging(upId, attId, 0, OWNER, 10L, 5L, 37L, 1L, SHA_A, UploadState.STAGING, FUTURE);
+        UploadStaging seq1 = staging(upId, attId, 0, 10L, 5L, 37L, 1L, SHA_A, UploadState.STAGING, FUTURE);
         when(uploads.findById(upId)).thenReturn(Optional.of(seq1));
         assertThatThrownBy(() -> service.planChunk(OWNER.value(), upId, 0L, 5, SHA_B))
                 .isInstanceOfSatisfying(ConflictException.class,
@@ -293,7 +293,7 @@ class UploadServiceBranchTest {
         assertThat(status.uploadId()).isEqualTo(upId);
 
         // recordChunk happy path
-        UploadStaging seq0 = staging(upId, attId, 0, OWNER, 10L, 0L, 0L, 0L, null, UploadState.STAGING, FUTURE);
+        UploadStaging seq0 = staging(upId, attId, 0, 10L, 0L, 0L, 0L, null, UploadState.STAGING, FUTURE);
         when(uploads.advance(eq(upId), eq(0L), eq(37L), eq(5L), eq(SHA_A), any(), eq(NOW))).thenReturn(true);
         Received recorded = service.recordChunk(null, seq0, 37L, 5, SHA_A);
         assertThat(recorded).isEqualTo(new Received(0L, 5L));
@@ -306,7 +306,7 @@ class UploadServiceBranchTest {
         assertThat(concurrentSame).isEqualTo(new Received(0L, 5L));
 
         // advance returns false, concurrent chunk had different sha256 -> ARTIFACT_CHUNK_CONFLICT
-        UploadStaging seq1DiffSha = staging(upId, attId, 0, OWNER, 10L, 5L, 37L, 1L, SHA_B, UploadState.STAGING, FUTURE);
+        UploadStaging seq1DiffSha = staging(upId, attId, 0, 10L, 5L, 37L, 1L, SHA_B, UploadState.STAGING, FUTURE);
         when(uploads.findById(upId)).thenReturn(Optional.of(seq1DiffSha));
         assertThatThrownBy(() -> service.recordChunk(OWNER.value(), seq0, 37L, 5, SHA_A))
                 .isInstanceOfSatisfying(ConflictException.class,
@@ -350,29 +350,29 @@ class UploadServiceBranchTest {
         assertThat(doneFromAttachment).isInstanceOf(FinishPlan.Done.class);
 
         // planFinish when staging rows exist: wrong owner, already COMPLETED, wrong seq, expired, mixed state
-        UploadStaging row0 = staging(upId, attId, 0, OWNER, 5L, 5L, 37L, 1L, SHA_A, UploadState.STAGING, FUTURE);
+        UploadStaging row0 = staging(upId, attId, 0, 5L, 5L, 37L, 1L, SHA_A, UploadState.STAGING, FUTURE);
         when(uploads.findByAttachmentId(attId)).thenReturn(List.of(row0));
         assertThatThrownBy(() -> service.planFinish(OTHER.value(), attId))
                 .isInstanceOfSatisfying(LookupException.class,
                         e -> assertThat(e.code()).isEqualTo(LookupCode.ARTIFACT_NOT_FOUND));
 
-        UploadStaging doneRow = staging(upId, attId, 0, OWNER, 5L, 5L, 37L, 1L, SHA_A, UploadState.COMPLETED, FUTURE);
+        UploadStaging doneRow = staging(upId, attId, 0, 5L, 5L, 37L, 1L, SHA_A, UploadState.COMPLETED, FUTURE);
         when(uploads.findByAttachmentId(attId)).thenReturn(List.of(doneRow));
         assertThat(service.planFinish(OWNER.value(), attId)).isInstanceOf(FinishPlan.Done.class);
 
-        UploadStaging badSeq = staging(upId, attId, 2, OWNER, 5L, 5L, 37L, 1L, SHA_A, UploadState.STAGING, FUTURE);
+        UploadStaging badSeq = staging(upId, attId, 2, 5L, 5L, 37L, 1L, SHA_A, UploadState.STAGING, FUTURE);
         when(uploads.findByAttachmentId(attId)).thenReturn(List.of(badSeq));
         assertThatThrownBy(() -> service.planFinish(OWNER.value(), attId))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_EXPIRED));
 
-        UploadStaging expiredRow = staging(upId, attId, 0, OWNER, 5L, 5L, 37L, 1L, SHA_A, UploadState.STAGING, NOW);
+        UploadStaging expiredRow = staging(upId, attId, 0, 5L, 5L, 37L, 1L, SHA_A, UploadState.STAGING, NOW);
         when(uploads.findByAttachmentId(attId)).thenReturn(List.of(expiredRow));
         assertThatThrownBy(() -> service.planFinish(OWNER.value(), attId))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_EXPIRED));
 
-        UploadStaging secondCompleted = staging(UUID.randomUUID().toString(), attId, 1, OWNER, 5L, 5L, 37L, 1L,
+        UploadStaging secondCompleted = staging(UUID.randomUUID().toString(), attId, 1, 5L, 5L, 37L, 1L,
                 SHA_A, UploadState.COMPLETED, FUTURE);
         when(uploads.findByAttachmentId(attId)).thenReturn(List.of(row0, secondCompleted));
         assertThatThrownBy(() -> service.planFinish(OWNER.value(), attId))

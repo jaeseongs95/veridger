@@ -30,14 +30,14 @@ class ManifestFormatTest {
     @DisplayName("test_ref normalization strips whitespace, applies NFC, enforces 512 UTF-8 bytes, and rejects control chars and both forms of ledger IDs")
     void keyNormalizationAndValidation() {
         String nfd = "  cafe\u0301.test()  ";
-        assertThat(ManifestFormat.normalizeTestRef(nfd)).isEqualTo("caf\u00e9.test()");
-        assertThat(ManifestFormat.normalizeKey(nfd)).isEqualTo("caf\u00e9.test()");
+        assertThat(ManifestFormat.normalizeTestRef(nfd)).isEqualTo("café.test()");
+        assertThat(ManifestFormat.normalizeKey(nfd)).isEqualTo("café.test()");
 
         String exact512 = "a".repeat(512);
         assertThat(ManifestFormat.normalizeTestRef(exact512)).hasSize(512);
         assertThatThrownBy(() -> ManifestFormat.normalizeTestRef("a".repeat(513)))
                 .isInstanceOf(IllegalArgumentException.class);
-        String multibyteOver = "\u00e9".repeat(257); // 514 UTF-8 bytes
+        String multibyteOver = "é".repeat(257); // 514 UTF-8 bytes
         assertThatThrownBy(() -> ManifestFormat.normalizeTestRef(multibyteOver))
                 .isInstanceOf(IllegalArgumentException.class);
 
@@ -103,6 +103,7 @@ class ManifestFormatTest {
 
         String longSurrogates = "\uD83D\uDE00".repeat(2005);
         String clipped = ManifestFormat.sanitizeMessage(longSurrogates);
+        assertThat(clipped).isNotNull();
         assertThat(clipped.codePointCount(0, clipped.length())).isEqualTo(2000);
 
         assertThat(ManifestFormat.sanitizePath(".\\src\\test\\java\\ACME-I-0003\\CartTest.java"))
@@ -123,7 +124,7 @@ class ManifestFormatTest {
     @DisplayName("Tag normalization deduplicates, sorts, and rejects null, blank, comma, ledger-ID, count, and joined length violations")
     void tagNormalization() {
         assertThat(ManifestFormat.normalizeTags(List.of("slow", "api", "slow", "cafe\u0301")))
-                .containsExactly("api", "caf\u00e9", "slow");
+                .containsExactly("api", "café", "slow");
         assertThat(ManifestFormat.normalizeTags(null)).isEmpty();
         assertThat(ManifestFormat.normalizeTags(List.of())).isEmpty();
 

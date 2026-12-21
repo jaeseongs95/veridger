@@ -5,6 +5,7 @@ package org.veridger.domain.model;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.rule.OAuthRevocationReason;
 import org.veridger.domain.value.AuthorId;
 
@@ -14,7 +15,7 @@ import org.veridger.domain.value.AuthorId;
  */
 public record OAuthTokenFamily(String familyId, String clientId, AuthorId authorId, String resourceUri,
         String grantedScopes, String approvedBy, Instant createdAt, Instant refreshedAt, Instant expiresAt,
-        Instant revokedAt, String revokedBy, OAuthRevocationReason revocationReason) {
+        @Nullable Instant revokedAt, @Nullable String revokedBy, @Nullable OAuthRevocationReason revocationReason) {
 
     public OAuthTokenFamily {
         Objects.requireNonNull(familyId, "familyId");

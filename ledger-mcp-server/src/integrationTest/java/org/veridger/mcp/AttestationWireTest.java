@@ -11,7 +11,9 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -53,7 +55,8 @@ class AttestationWireTest {
         return call;
     }
 
-    private static Args callOf(McpSession session, WriteCase write, Seed seed, String operationKey, String attestation) {
+    private static Args callOf(McpSession session, WriteCase write, Seed seed, String operationKey,
+            @Nullable String attestation) {
         Args base = argsOf(session, write, seed, operationKey);
         return attestation == null ? base.without(ATTESTATION) : base.with(ATTESTATION, attestation);
     }
@@ -83,8 +86,8 @@ class AttestationWireTest {
      * and the token that replaces it is signed for {@code tool}, {@code operationKey} and the digest of the arguments.
      */
     private static Args signed(Args plain, KeyPair signer, String keyId, String tool, String operationKey, Instant issuedAt) {
-        Map<String, Object> call = new LinkedHashMap<>(plain.values());
-        String author = (String) call.get(ATTESTATION);
+        Map<String, @Nullable Object> call = new LinkedHashMap<>(plain.values());
+        String author = Objects.requireNonNull((String) call.get(ATTESTATION));
         String digest = ArgumentsDigest.of(call);
         call.put(ATTESTATION, KeyRing.token(signer, keyId, author, tool, operationKey, digest, issuedAt));
         return new Args(call);
@@ -222,7 +225,8 @@ class AttestationWireTest {
         Calls.Batch first = Calls.Batch.of(author,
                 Calls.Op.save("issue", Calls.Fields.issue(scenario.projectId(), "one")));
         Args batch = Args.from(session.mapper(), first);
-        Args signedBatch = signed(batch, host, keys.keyId(), "ledger_batch", first.operationKey(), now);
+        Args signedBatch = signed(batch, host, keys.keyId(), "ledger_batch",
+                Objects.requireNonNull(first.operationKey()), now);
         Calls.Batch second = Calls.Batch.of(author,
                 Calls.Op.save("issue", Calls.Fields.issue(scenario.projectId(), "two")));
         Args otherOps = signedBatch.with("ops", Args.from(session.mapper(), second).values().get("ops"));

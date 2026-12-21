@@ -25,6 +25,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
+import org.jspecify.annotations.NullUnmarked;
 
 /**
  * Capability-selected file and directory creation protection ({@code posix}, {@code acl}, or unprotected) shared by
@@ -199,7 +201,7 @@ public sealed interface FileProtection
      * ({@link ServicePrincipalAcl#isAdministrative}) that an inherited ACL names are left as they are, whatever rights they hold:
      * they can take the ownership of any file, so no ACL keeps them out, and taking their entries away protects nothing.
      */
-    record Acl(UserPrincipal owner, UserPrincipal reader, boolean allowAdministrativeReads)
+    record Acl(UserPrincipal owner, @Nullable UserPrincipal reader, boolean allowAdministrativeReads)
             implements FileProtection {
 
         public Acl(UserPrincipal owner) {
@@ -225,8 +227,7 @@ public sealed interface FileProtection
         @Override
         public Optional<Exposure> openExposure(Path path) throws IOException {
             boolean directory = PathGuards.requireNotLink(path).isDirectory();
-            AclFileAttributeView view = Files.getFileAttributeView(path, AclFileAttributeView.class,
-                    LinkOption.NOFOLLOW_LINKS);
+            AclFileAttributeView view = findAclView(path);
             if (view == null) {
                 throw new IOException("the ACL of the path cannot be read: the file system has no ACLs");
             }
@@ -251,20 +252,28 @@ public sealed interface FileProtection
         @Override
         public Optional<Exposure> settle(Path path, boolean takeOwnershipIfNeeded) throws IOException {
             BasicFileAttributes attributes = PathGuards.requireNotLink(path);
-            FileOwnerAttributeView ownerView = Files.getFileAttributeView(path, FileOwnerAttributeView.class,
-                    LinkOption.NOFOLLOW_LINKS);
+            FileOwnerAttributeView ownerView = findOwnerView(path);
             if (takeOwnershipIfNeeded && ownerView != null && !Objects.equals(ownerView.getOwner(), owner)) {
                 ownerView.setOwner(owner);
             }
             if (openExposure(path).isPresent()) {
-                AclFileAttributeView view = Files.getFileAttributeView(path, AclFileAttributeView.class,
-                        LinkOption.NOFOLLOW_LINKS);
+                AclFileAttributeView view = findAclView(path);
                 if (view == null) {
                     throw new IOException("the ACL of the path cannot be changed: the file system has no ACLs");
                 }
                 view.setAcl(entries(attributes.isDirectory()));
             }
             return openExposure(path);
+        }
+
+        @NullUnmarked
+        private static @Nullable AclFileAttributeView findAclView(Path path) {
+            return Files.getFileAttributeView(path, AclFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+        }
+
+        @NullUnmarked
+        private static @Nullable FileOwnerAttributeView findOwnerView(Path path) {
+            return Files.getFileAttributeView(path, FileOwnerAttributeView.class, LinkOption.NOFOLLOW_LINKS);
         }
     }
 }

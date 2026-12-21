@@ -106,8 +106,7 @@ class LinkedSeqBoundaryTest {
         sync(s, Map.of("b::two", false));
         String two = caseId(s, "b::two");
         assertThat(linkedSeq(s, two)).isEqualTo(stateSeq(s, two));
-        assertThat(s.count("SELECT COUNT(*) FROM test_scope_member WHERE project_id = ? AND owner_id = ? AND case_id = ?",
-                s.projectId(), task, two)).as("the case is a member of the scope again").isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_scope_member WHERE project_id = ? AND owner_id = ? AND case_id = ?").param(s.projectId()).param(task).param(two).query(Long.class).single()).as("the case is a member of the scope again").isEqualTo(1);
         assertThat(queue(s)).isEmpty();
         // a failure published after the start of the link puts it there
         publish(s, "FAIL", "b::two");
@@ -140,15 +139,15 @@ class LinkedSeqBoundaryTest {
 
         publish(s, "FAIL", "c::one");
         assertThat(queue(s)).as("a failure CI did not report").containsExactly(task);
-        publishAsCi(s, ci, milestone, "PASS", "c::one");
+        publishCaseOneAsCi(s, ci, milestone, "PASS");
         assertThat(queue(s)).as("a pass of CI does not count without the gate").containsExactly(task);
         publish(s, "PASS", "c::one");
         assertThat(queue(s)).isEmpty();
-        publishAsCi(s, ci, milestone, "FAIL", "c::one");
+        publishCaseOneAsCi(s, ci, milestone, "FAIL");
         assertThat(queue(s)).as("a failure of CI does not count without the gate").isEmpty();
         attribute(s, "test_ci_gate", "Y");
         assertThat(queue(s)).as("with the gate the latest result of all is the failure of CI").containsExactly(task);
-        publishAsCi(s, ci, milestone, "PASS", "c::one");
+        publishCaseOneAsCi(s, ci, milestone, "PASS");
         assertThat(queue(s)).isEmpty();
 
         // the statement of the queue, as the server ran it (its project and row count bound again), plans no read of a
@@ -171,11 +170,11 @@ class LinkedSeqBoundaryTest {
         assertThat(plan).contains("test_case_state").doesNotContain("test_result", "test_run ");
     }
 
-    private static void publishAsCi(Scenario s, CiCaller ci, String milestone, String outcome, String key) {
+    private static void publishCaseOneAsCi(Scenario s, CiCaller ci, String milestone, String outcome) {
         later(s);
         s.bean(TestSyncService.class).resultsAsCi(ci, new TestResultsCommand(UUID.randomUUID().toString(),
                 s.projectId(), milestone, null, null, "ci-linux",
-                List.of(new ResultInput(null, key, outcome, null, null, 5L, null)), Scenario.REASON));
+                List.of(new ResultInput(null, "c::one", outcome, null, null, 5L, null)), Scenario.REASON));
     }
 
     private static void attribute(Scenario s, String name, String value) {
@@ -207,12 +206,11 @@ class LinkedSeqBoundaryTest {
     }
 
     private static long linkedSeq(Scenario s, String caseId) {
-        return s.count("SELECT linked_seq FROM test_case_milestone WHERE project_id = ? AND case_id = ?", s.projectId(),
-                caseId);
+        return s.ctx().jdbc().sql("SELECT linked_seq FROM test_case_milestone WHERE project_id = ? AND case_id = ?").param(s.projectId()).param(caseId).query(Long.class).single();
     }
 
     private static long stateSeq(Scenario s, String caseId) {
-        return s.count("SELECT publish_seq FROM test_case_state WHERE project_id = ? AND case_id = ?", s.projectId(), caseId);
+        return s.ctx().jdbc().sql("SELECT publish_seq FROM test_case_state WHERE project_id = ? AND case_id = ?").param(s.projectId()).param(caseId).query(Long.class).single();
     }
 
     private static List<String> queue(Scenario s) {

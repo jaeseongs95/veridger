@@ -207,15 +207,11 @@ public final class FileLocks {
     }
 
     private static IOException unwrap(Throwable cause, Path key, Duration limit) {
-        if (cause instanceof AsynchronousCloseException) {
-            return new Busy(key, limit);
-        }
-        if (cause instanceof IOException io) {
-            return io;
-        }
-        if (cause instanceof RuntimeException runtime) {
-            throw runtime;
-        }
-        return new IOException(cause);
+        return switch (cause) {
+            case AsynchronousCloseException _ -> new Busy(key, limit);
+            case IOException io -> io;
+            case RuntimeException runtime -> throw runtime;
+            default -> new IOException(cause);
+        };
     }
 }

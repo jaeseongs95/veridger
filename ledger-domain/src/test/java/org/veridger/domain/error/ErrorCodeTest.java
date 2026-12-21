@@ -30,13 +30,13 @@ class ErrorCodeTest {
     /** Compile-time exhaustive: adding a subtype of LedgerException without a case here does not compile. */
     private static ErrorCategory categoryOf(LedgerException e) {
         return switch (e) {
-            case TrustException t -> ErrorCategory.TRUST;
-            case ValidationException v -> ErrorCategory.VALIDATION;
-            case TransitionException t -> ErrorCategory.TRANSITION;
-            case ConflictException c -> ErrorCategory.CONFLICT;
-            case LookupException l -> ErrorCategory.LOOKUP;
-            case AdminException a -> ErrorCategory.ADMIN;
-            case InfrastructureException i -> ErrorCategory.INFRASTRUCTURE;
+            case TrustException _ -> ErrorCategory.TRUST;
+            case ValidationException _ -> ErrorCategory.VALIDATION;
+            case TransitionException _ -> ErrorCategory.TRANSITION;
+            case ConflictException _ -> ErrorCategory.CONFLICT;
+            case LookupException _ -> ErrorCategory.LOOKUP;
+            case AdminException _ -> ErrorCategory.ADMIN;
+            case InfrastructureException _ -> ErrorCategory.INFRASTRUCTURE;
         };
     }
 

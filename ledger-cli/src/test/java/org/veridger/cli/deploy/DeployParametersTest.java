@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
+import jakarta.validation.ValidatorFactory;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
@@ -27,8 +28,6 @@ class DeployParametersTest {
 
     /** A text that no refusal may show; it is part of a wrong value of each option below. */
     private static final String MARKER = "Secret-Marker-4711";
-
-    private static final Validator VALIDATOR = Validation.buildDefaultValidatorFactory().getValidator();
 
     private static Map<String, String> good() {
         Map<String, String> values = new HashMap<>();
@@ -107,16 +106,19 @@ class DeployParametersTest {
     @DisplayName("CLI-PRN-06 the validator itself and the platform: every violation of a record that is wrong in every option has the name of an option as its message, and each such name is among the options; a good record has none")
     void everyConstraintNamesAnOption() {
         DeployParameters good = DeployTestBeans.parameters(good());
-        assertThat(VALIDATOR.validate(good)).isEmpty();
-
-        DeployParameters wrong = new DeployParameters(
-                DeployLayout.linux("Bad_Name-admin"), "relative", "jdbc:x", "a b", "Wrong", 80, 80, "-h", "-h");
         Set<String> messages = new TreeSet<>();
-        for (ConstraintViolation<DeployParameters> violation : VALIDATOR.validate(wrong)) {
-            messages.add(violation.getMessage());
+        try (ValidatorFactory factory = Validation.buildDefaultValidatorFactory()) {
+            Validator validator = factory.getValidator();
+            assertThat(validator.validate(good)).isEmpty();
+
+            DeployParameters wrong = new DeployParameters(
+                    DeployLayout.linux("Bad_Name-admin"), "relative", "jdbc:x", "a b", "Wrong", 80, 80, "-h", "-h");
+            for (ConstraintViolation<DeployParameters> violation : validator.validate(wrong)) {
+                messages.add(violation.getMessage());
+            }
+            // the form of a path is judged by the platform of the layout, which names options in the same way
+            messages.addAll(DeployTestBeans.platforms().of(wrong.layout().platform()).refusedOptions(wrong));
         }
-        // the form of a path is judged by the platform of the layout, which names options in the same way
-        messages.addAll(DeployTestBeans.platforms().of(wrong.layout().platform()).refusedOptions(wrong));
 
         assertThat(messages).isSubsetOf(DeployOptions.ALL);
         assertThat(messages).containsExactlyInAnyOrder(DeployOptions.NAME, DeployOptions.JAVA, DeployOptions.JDBC_URL,

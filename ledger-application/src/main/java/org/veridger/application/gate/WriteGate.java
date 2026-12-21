@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.ci.CiAuthService;
 import org.veridger.application.ci.CiCaller;
 import org.veridger.application.workrule.WorkRuleAckGate;
@@ -77,7 +78,7 @@ public class WriteGate {
      *                     any: a replay needs the grants of that call and not those the entities need now (see
      *                     {@link AnsweredCall})
      */
-    public GateSession open(String actor, String operationKey, Channel channel, Lookup lookup,
+    public GateSession open(@Nullable String actor, String operationKey, Channel channel, Lookup lookup,
             AnsweredCall answered) {
         return open(actor, operationKey, channel, lookup, answered, null);
     }
@@ -87,8 +88,8 @@ public class WriteGate {
      * accepted by {@code preAuthorized} was already locked and verified live by {@code BatchLockPlanner} in Phase 1.5,
      * avoiding redundant {@code session_grant} pre-check queries per operation.
      */
-    public GateSession open(String actor, String operationKey, Channel channel, Lookup lookup,
-            AnsweredCall answered, Predicate<Target> preAuthorized) {
+    public GateSession open(@Nullable String actor, String operationKey, Channel channel, Lookup lookup,
+            AnsweredCall answered, @Nullable Predicate<Target> preAuthorized) {
         // a verification through the author channel is refused first, so it is looked up first (once); it is refused
         // here, before the attestation, for a caller that cannot prove its author, and for the author that has no
         // answer to the key (below), so a replay of a call that was answered before the entity was verified goes on
@@ -124,7 +125,7 @@ public class WriteGate {
      * author is refused as a verification, as it always was; one that can goes on, and is refused as a verification
      * unless it has an answer to the key of the call (the targets of that answer are checked, not these).
      */
-    private AuthorId provenOrRefusedAsVerification(String actor, String operationKey) {
+    private AuthorId provenOrRefusedAsVerification(@Nullable String actor, String operationKey) {
         try {
             return callerResolver.verifyForWrite(actor, ToolCall.current(), operationKey);
         } catch (TrustException unproven) {
@@ -139,7 +140,7 @@ public class WriteGate {
      *
      * @param operationKey the operation key the attestation must be bound to, as the caller sent it
      */
-    public AuthorId verifyAuthor(String actor, String operationKey) {
+    public AuthorId verifyAuthor(@Nullable String actor, String operationKey) {
         return callerResolver.verifyForWrite(actor, ToolCall.current(), operationKey);
     }
 
@@ -147,7 +148,7 @@ public class WriteGate {
      * The gate of a call that touches no project (attachment read status/file lookups): caller identity is checked like
      * for every call, and the author needs at least one live grant.
      */
-    public GateSession openWithAnyGrant(String actor, Channel channel) {
+    public GateSession openWithAnyGrant(@Nullable String actor, Channel channel) {
         AuthorId author = callerResolver.verifyForWrite(actor, ToolCall.current(), "");
         requireAnyLiveGrant(author);
         return new GateSession(author, channel);
@@ -158,7 +159,7 @@ public class WriteGate {
      * caller identity is verified and the author must hold at least one live write grant (a {@link Scope#READ}-only
      * session is refused so read-only callers cannot consume staging storage or quota).
      */
-    public GateSession openWithAnyWriteGrant(String actor, Channel channel) {
+    public GateSession openWithAnyWriteGrant(@Nullable String actor, Channel channel) {
         AuthorId author = callerResolver.verifyForWrite(actor, ToolCall.current(), "");
         requireAnyLiveWriteGrant(author);
         return new GateSession(author, channel);
@@ -283,7 +284,7 @@ public class WriteGate {
 
     /** Enforces lockless work-rule acknowledgement across every distinct project in {@code targets}. */
     public void requireWorkRulesAcknowledged(AuthorId author, Channel channel, boolean console,
-            Collection<Target> targets, WorkRuleHeadCache cache) {
+            @Nullable Collection<Target> targets, WorkRuleHeadCache cache) {
         if (console || channel == Channel.ADMIN || targets == null || targets.isEmpty()) {
             return;
         }

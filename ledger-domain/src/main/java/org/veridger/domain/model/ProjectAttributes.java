@@ -45,7 +45,7 @@ public record ProjectAttributes(String projectId, List<ProjectAttrDef> definitio
     public Optional<String> value(String attr) {
         List<ProjectAttrValue> rows = storedOf(attr);
         if (!rows.isEmpty()) {
-            return Optional.ofNullable(rows.getFirst().display());
+            return Optional.of(rows.getFirst().display());
         }
         return definition(attr).map(ProjectAttrDef::defaultValue);
     }

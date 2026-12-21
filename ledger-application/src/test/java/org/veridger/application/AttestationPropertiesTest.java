@@ -10,11 +10,11 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.jspecify.annotations.Nullable;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.BindException;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
-import org.springframework.core.convert.ConversionService;
 import org.veridger.application.gate.AttestationProperties;
 
 /** SVC-GATE-34: the setting {@code ledger.attestation.window} (no Spring context: the binder of Spring Boot alone). */
@@ -24,8 +24,8 @@ class AttestationPropertiesTest {
         // a converter of this Binder alone (an editor initializer makes one): the shared one of Boot fills its editors
         // lazily without a lock, test classes run concurrently, and a lost race leaves "no converter" (for example
         // String -> Path) cached for the whole JVM
-        return new Binder(List.of(new MapConfigurationPropertySource(properties)), null, (ConversionService) null,
-                editors -> { }).bindOrCreate("ledger.attestation", AttestationProperties.class);
+        return new Binder(List.of(new MapConfigurationPropertySource(properties)), null, null,
+                _ -> { }).bindOrCreate("ledger.attestation", AttestationProperties.class);
     }
 
     @Test
@@ -50,7 +50,7 @@ class AttestationPropertiesTest {
                     .isInstanceOf(BindException.class)
                     .hasRootCauseInstanceOf(IllegalArgumentException.class);
         }
-        for (Duration window : new Duration[] {Duration.ZERO, Duration.ofSeconds(-1), Duration.ofMillis(999), null}) {
+        for (@Nullable Duration window : new @Nullable Duration[] {Duration.ZERO, Duration.ofSeconds(-1), Duration.ofMillis(999), null}) {
             assertThatThrownBy(() -> new AttestationProperties(window))
                     .as("the window %s", window)
                     .isInstanceOf(IllegalArgumentException.class)

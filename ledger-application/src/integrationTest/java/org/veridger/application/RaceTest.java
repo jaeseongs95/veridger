@@ -4,12 +4,12 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import java.util.stream.Stream;
-import org.veridger.domain.model.HistoryEntry;
 import org.veridger.testing.TestOwners;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
@@ -143,7 +143,7 @@ class RaceTest {
         assertThat(caseResult.historyId()).as("the case was recorded before the merge").isLessThan(
                 mergeResult.historyId());
         assertThat(s.history(HistoryEntity.ISSUE, source.id()).stream().filter(h -> h.op() == HistoryOp.TRANSITION)
-                .mapToLong(HistoryEntry::id).max().orElseThrow()).isEqualTo(mergeResult.historyId());
+                .mapToLong(h -> Objects.requireNonNull(h.id())).max().orElseThrow()).isEqualTo(mergeResult.historyId());
     }
 
     @Test
@@ -217,7 +217,7 @@ class RaceTest {
         assertThat(s.issue(i.id()).status()).isEqualTo(IssueStatus.RESOLVED);
         assertThat(s.history(HistoryEntity.ISSUE, i.id()).stream().filter(h -> h.op() == HistoryOp.TRANSITION
                 && "RESOLVED".equals(h.toState()) && "OPEN".equals(h.fromState()))).hasSize(1);
-        assertThat(s.count("SELECT COUNT(*) FROM deliverable WHERE target_entity = 'ISSUE' AND target_id = ?", i.id()))
+        assertThat(s.issueDeliverableCount(i.id()))
                 .isEqualTo(outcomes.stream().filter(Outcome::succeeded).count());
     }
 
@@ -233,7 +233,7 @@ class RaceTest {
         assertThat(codes(outcomes)).allSatisfy(c -> assertThat(c).isIn(Optional.empty(),
                 Optional.of(ConflictCode.VERSION_CONFLICT), Optional.of(TransitionCode.TRANSITION_INVALID)));
         assertThat(outcomes.stream().filter(Outcome::succeeded)).isNotEmpty();
-        assertThat(s.count("SELECT COUNT(*) FROM deliverable WHERE target_entity = 'ISSUE' AND target_id = ?", i.id()))
+        assertThat(s.issueDeliverableCount(i.id()))
                 .isEqualTo(outcomes.getFirst().succeeded() ? 1 : 0);
     }
 
@@ -250,7 +250,8 @@ class RaceTest {
                         Scenario.EVIDENCE))));
         List<Outcome<WriteResult>> outcomes = Parallel.all(calls);
         assertThat(outcomes.stream().filter(Outcome::succeeded)).hasSize(1);
-        assertThat(outcomes.stream().filter(o -> !o.succeeded()).map(o -> ((LedgerException) o.failure()).code()))
+        assertThat(outcomes.stream().filter(o -> !o.succeeded())
+                .map(o -> ((LedgerException) Objects.requireNonNull(o.failure())).code()))
                 .allSatisfy(c -> assertThat(c).isIn(ConflictCode.VERSION_CONFLICT, TransitionCode.TRANSITION_INVALID));
         assertThat(s.issue(i.id()).status()).isEqualTo(IssueStatus.VERIFIED);
     }
@@ -268,7 +269,7 @@ class RaceTest {
         List<Outcome<WriteResult>> outcomes = Parallel.all(calls);
         assertThat(codes(outcomes)).containsExactlyInAnyOrder(Optional.empty(),
                 Optional.of(TransitionCode.NOTHING_CHANGES));
-        assertThat(s.count("SELECT COUNT(*) FROM issue_task WHERE issue_id = ?", i.id())).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue_task WHERE issue_id = ?").param(i.id()).query(Long.class).single()).isEqualTo(1);
     }
 
     @Test
@@ -303,7 +304,7 @@ class RaceTest {
         List<Outcome<Object>> outcomes = Parallel.all(calls);
         assertThat(outcomes.get(1).failure()).isNull();
         Optional<ErrorCode> write = code(outcomes.get(0));
-        long written = s.count("SELECT COUNT(*) FROM history WHERE author_id = ? AND op = 'CREATE'", actor);
+        long written = s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE author_id = ? AND op = 'CREATE'").param(actor).query(Long.class).single();
         assertThat(write.map(ErrorCode::token).orElse("written") + ":" + written)
                 .isIn("written:1", "SESSION_NOT_GRANTED:0");
         assertThat(Expect.outcome(() -> s.bean(SaveService.class).save(actor, s.create("issue", null,
@@ -347,9 +348,8 @@ class RaceTest {
                 Optional.of(ConflictCode.DUPLICATE_KEY)));
         long succeeded = outcomes.stream().filter(Outcome::succeeded).count();
         assertThat(succeeded).as("at least the call that won").isPositive();
-        assertThat(s.count("SELECT COUNT(*) FROM session_grant WHERE author_id = ? AND revoked_at IS NULL",
-                author)).isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM session_grant WHERE author_id = ?", author)).isEqualTo(succeeded);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM session_grant WHERE author_id = ? AND revoked_at IS NULL").param(author).query(Long.class).single()).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM session_grant WHERE author_id = ?").param(author).query(Long.class).single()).isEqualTo(succeeded);
     }
 
     @Test
@@ -380,11 +380,11 @@ class RaceTest {
         release.countDown();
         saving.get(60, TimeUnit.SECONDS);
         assertThat(linking.get(60, TimeUnit.SECONDS)).contains(TrustCode.SESSION_NOT_GRANTED);
-        assertThat(s.count("SELECT COUNT(*) FROM issue_task WHERE issue_id = ? AND task_id = ?", i.id(), t.id()))
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue_task WHERE issue_id = ? AND task_id = ?").param(i.id()).param(t.id()).query(Long.class).single())
                 .isZero();
         Expect.fails(() -> s.bean(LinkService.class).link(p1Only, new LinkCommand(Scenario.uuid(), "criterion_task",
                 c.id(), t.id(), Scenario.REASON, null)), TrustCode.SESSION_NOT_GRANTED);
-        assertThat(s.count("SELECT COUNT(*) FROM criterion_link WHERE criterion_id = ?", c.id())).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM criterion_link WHERE criterion_id = ?").param(c.id()).query(Long.class).single()).isZero();
     }
 
     @RepeatedTest(5)
@@ -496,7 +496,7 @@ class RaceTest {
         release.countDown();
         saving.get(60, TimeUnit.SECONDS);
         assertThat(linking.get(60, TimeUnit.SECONDS)).contains(TrustCode.SESSION_NOT_GRANTED);
-        assertThat(s.count("SELECT COUNT(*) FROM criterion_link WHERE criterion_id = ?", c.id())).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM criterion_link WHERE criterion_id = ?").param(c.id()).query(Long.class).single()).isZero();
     }
 
     @Test
@@ -532,8 +532,7 @@ class RaceTest {
         specRelease.countDown();
         movingSpec.get(60, TimeUnit.SECONDS);
         assertThat(deliveringSpec.get(60, TimeUnit.SECONDS)).contains(TrustCode.SESSION_NOT_GRANTED);
-        assertThat(s.count("SELECT COUNT(*) FROM deliverable WHERE target_entity = 'SPEC' AND target_id = ?",
-                spec.id())).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM deliverable WHERE target_entity = 'SPEC' AND target_id = ?").param(spec.id()).query(Long.class).single()).isZero();
 
         CountDownLatch taskMoved = new CountDownLatch(1);
         CountDownLatch taskRelease = new CountDownLatch(1);
@@ -554,8 +553,7 @@ class RaceTest {
         taskRelease.countDown();
         movingTask.get(60, TimeUnit.SECONDS);
         assertThat(deliveringTask.get(60, TimeUnit.SECONDS)).contains(TrustCode.SESSION_NOT_GRANTED);
-        assertThat(s.count("SELECT COUNT(*) FROM deliverable WHERE target_entity = 'TASK' AND target_id = ?",
-                task.id())).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM deliverable WHERE target_entity = 'TASK' AND target_id = ?").param(task.id()).query(Long.class).single()).isZero();
     }
 
     @Test
@@ -655,7 +653,7 @@ class RaceTest {
         release.countDown();
         tx1.get(60, TimeUnit.SECONDS);
         assertThat(tx2.get(60, TimeUnit.SECONDS)).contains(ValidationCode.VALIDATION_FAILED);
-        assertThat(s.spec(aHeld.id()).parentId().value()).isEqualTo(bHeld.id());
+        assertThat(Objects.requireNonNull(s.spec(aHeld.id()).parentId()).value()).isEqualTo(bHeld.id());
         assertThat(s.spec(bHeld.id()).parentId()).isNull();
 
         // Barrier rounds: simultaneous A->B and B->A never both commit
@@ -732,7 +730,7 @@ class RaceTest {
         assertThat(reparenting.get(60, TimeUnit.SECONDS)).contains(ValidationCode.VALIDATION_FAILED);
         assertThat(s.spec(a1.id()).projectId().value()).isEqualTo(p2);
         assertThat(s.spec(c1.id()).parentId()).isNull();
-        assertThat(s.count("SELECT COUNT(*) FROM spec WHERE parent_id = ?", a1.id())).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM spec WHERE parent_id = ?").param(a1.id()).query(Long.class).single()).isZero();
 
         // Case 2: attach child held uncommitted while Tx2 attempts to move A(P1->P2) -> move waits and fails PROJECT_MOVE_FORBIDDEN
         SaveResult a2 = s.bean(SaveService.class).save(mover, s.create("spec",
@@ -956,25 +954,24 @@ class RaceTest {
         GrantService grants = s.bean(GrantService.class);
 
         for (int round = 0; round < 12; round++) {
-            int idx = round;
             String author = s.actorWith("issue", "spec", "task", "deliverable");
-            SaveResult issue = save.save(author, s.create("issue", null, s.issueFields("batch-i-" + idx)));
+            SaveResult issue = save.save(author, s.create("issue", null, s.issueFields("batch-i-" + round)));
             SaveResult spec = save.save(author, s.create("spec",
-                    "FREE-BATCH-SP-" + idx + "-" + Scenario.uuid().substring(0, 6),
-                    Map.of("project_id", p, "title", "batch-s-" + idx)));
+                    "FREE-BATCH-SP-" + round + "-" + Scenario.uuid().substring(0, 6),
+                    Map.of("project_id", p, "title", "batch-s-" + round)));
             SaveResult task = save.save(author, s.create("task",
-                    "FREE-BATCH-TK-" + idx + "-" + Scenario.uuid().substring(0, 6),
-                    Map.of("project_id", p, "title", "batch-t-" + idx, "purpose", "p", "success_condition", "sc")));
+                    "FREE-BATCH-TK-" + round + "-" + Scenario.uuid().substring(0, 6),
+                    Map.of("project_id", p, "title", "batch-t-" + round, "purpose", "p", "success_condition", "sc")));
 
             // Batch requires ISSUE, SPEC, TASK, and DELIVERABLE on the SAME project p.
             // Stress of the one lock order (LockOrder): this round has no fixed schedule, so it can miss an inversion; the
             // inversions are proved in order, with held rows, by GrantLockOrderTest (SVC-LOCK-01 .. 03).
             List<BatchOpInput> ops = List.of(
-                    new BatchOpInput.Save("issue", Fields.of("title", "batch-i-ed-" + idx), Scenario.REASON, issue.id(),
+                    new BatchOpInput.Save("issue", Fields.of("title", "batch-i-ed-" + round), Scenario.REASON, issue.id(),
                             1L),
-                    new BatchOpInput.Save("spec", Fields.of("title", "batch-s-ed-" + idx), Scenario.REASON, spec.id(),
+                    new BatchOpInput.Save("spec", Fields.of("title", "batch-s-ed-" + round), Scenario.REASON, spec.id(),
                             1L),
-                    new BatchOpInput.Save("task", Fields.of("title", "batch-t-ed-" + idx), Scenario.REASON, task.id(),
+                    new BatchOpInput.Save("task", Fields.of("title", "batch-t-ed-" + round), Scenario.REASON, task.id(),
                             1L),
                     new BatchOpInput.RecordDeliverable("issue", issue.id(), "code_change", Scenario.ref('d'),
                             Scenario.REASON, "repo/r7b1", "r7b1 deliv", null, null, null, false, s.archivedAttachment(author)));
@@ -991,7 +988,7 @@ class RaceTest {
             for (Outcome<Object> outcome : outcomes) {
                 if (!outcome.succeeded()) {
                     assertThat(outcome.failure())
-                            .as("round %d must never fail with DB deadlock (40P01) or raw exception", idx)
+                            .as("round %d must never fail with DB deadlock (40P01) or raw exception", round)
                             .isInstanceOf(LedgerException.class);
                     ErrorCode code = ((LedgerException) outcome.failure()).code();
                     assertThat(code).isIn(TrustCode.SESSION_NOT_GRANTED, ConflictCode.DUPLICATE_KEY,

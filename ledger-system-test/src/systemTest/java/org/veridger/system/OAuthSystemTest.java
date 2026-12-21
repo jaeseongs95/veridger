@@ -34,6 +34,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -114,7 +115,7 @@ class OAuthSystemTest {
         JavaProcess.Result firstSetup = cli(true, ownerPw + "\n", "setup", "--owner-account=" + database.user(),
                 "--stdin", "--app-account=" + database.appUser());
         assertThat(firstSetup.exit()).isEqualTo(3);
-        owner.execute("GRANT USAGE ON SCHEMA " + schema + " TO " + database.appUser());
+        owner.grantUsageOnSchema(schema, database.appUser());
         assertZero(cli(true, ownerPw + "\n", "setup", "--owner-account=" + database.user(), "--stdin",
                 "--app-account=" + database.appUser()));
         assertZero(cli(true, null, "project-add", "oauthproj", "OAP", "OAuth E2E Project"));
@@ -157,7 +158,7 @@ class OAuthSystemTest {
         JavaProcess.stop(adminServer);
         JavaProcess.stop(mcpServer);
         if (owner != null && schema != null) {
-            owner.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
+            owner.dropSchemaIfExists(schema);
         }
     }
 
@@ -216,8 +217,7 @@ class OAuthSystemTest {
         JavaProcess.Result cliAdded = cli(true, null, "oauth-client-add", "Cloud Reviewer 2", callbackUri,
                 "--auth-method=client_secret_basic");
         assertZero(cliAdded);
-        String client2Id = owner.value("SELECT client_id FROM " + schema
-                + ".oauth_client WHERE client_name = 'Cloud Reviewer 2'");
+        String client2Id = owner.oauthClientIdByName(schema, "Cloud Reviewer 2");
         String client2Secret = extractSecret(cliAdded.out());
         JavaProcess.Result cliListed = cli(true, null, "oauth-client-list");
         assertZero(cliListed);
@@ -243,7 +243,7 @@ class OAuthSystemTest {
                 "oauth:sys-rev", List.of("oauthproj:verify"), false);
 
         // Verify zero plaintext codes exist in PostgreSQL
-        assertThat(owner.value("SELECT COUNT(*) FROM " + schema + ".oauth_auth_code WHERE code_hash = '" + code1 + "'"))
+        assertThat(owner.countOAuthAuthCodesByHash(schema, code1))
                 .isEqualTo("0");
 
         // 5. Exchange PKCE codes at /oauth/token (public client + confidential client Basic auth)
@@ -529,7 +529,7 @@ class OAuthSystemTest {
         return mapper.readTree(resp.body());
     }
 
-    private JsonNode postTokenForm(HttpClient http, String url, Map<String, String> fields, String authHeader)
+    private JsonNode postTokenForm(HttpClient http, String url, Map<String, String> fields, @Nullable String authHeader)
             throws Exception {
         HttpRequest.Builder req = HttpRequest.newBuilder(URI.create(url))
                 .header("Content-Type", "application/x-www-form-urlencoded")
@@ -551,7 +551,7 @@ class OAuthSystemTest {
         return mapped;
     }
 
-    private JavaProcess.Result cli(boolean asApplication, String stdin, String... arguments) throws IOException {
+    private JavaProcess.Result cli(boolean asApplication, @Nullable String stdin, String... arguments) throws IOException {
         List<String> all = new ArrayList<>(List.of(arguments));
         all.add("--ledger.secrets.home=" + InstalledInstance.slash(etc));
         all.add("--ledger.jdbc.pool-size=2");
@@ -646,7 +646,7 @@ class OAuthSystemTest {
         return sb.toString();
     }
 
-    private static Map<String, String> parseQuery(String rawQuery) {
+    private static Map<String, String> parseQuery(@Nullable String rawQuery) {
         Map<String, String> out = new LinkedHashMap<>();
         if (rawQuery == null || rawQuery.isBlank()) {
             return out;

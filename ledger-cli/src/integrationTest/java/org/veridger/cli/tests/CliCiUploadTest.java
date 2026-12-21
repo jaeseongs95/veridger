@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -82,9 +83,10 @@ class CliCiUploadTest {
                     "/tests/ingest-chunk",
                     "/tests/ingest-chunk",
                     "/api/ci/tests/results");
-            assertThat(state.lastIngestBody.get().path("kind").asString()).isEqualTo("results");
-            assertThat(state.lastIngestBody.get().path("format").asString()).isEqualTo("TEST_NDJSON");
-            assertThat(state.lastIngestBody.get().path("milestone").asString()).isEqualTo("1.0");
+            JsonNode ingestBody = Objects.requireNonNull(state.lastIngestBody.get());
+            assertThat(ingestBody.path("kind").asString()).isEqualTo("results");
+            assertThat(ingestBody.path("format").asString()).isEqualTo("TEST_NDJSON");
+            assertThat(ingestBody.path("milestone").asString()).isEqualTo("1.0");
             assertThat(state.receivedBytes.size()).isEqualTo(state.declaredSize);
             assertThat(Sha256.ofBytes(state.receivedBytes.toByteArray()).hex()).isEqualTo(state.declaredSha256);
         }
@@ -116,9 +118,10 @@ class CliCiUploadTest {
                     "/tests/ingest-chunk",
                     "/tests/ingest-chunk",
                     "/api/ci/tests/sync");
-            assertThat(state.lastIngestBody.get().path("kind").asString()).isEqualTo("manifest");
-            assertThat(state.lastIngestBody.get().path("format").asString()).isEqualTo("MANIFEST_NDJSON");
-            assertThat(state.lastIngestBody.get().path("milestone_id").asString()).isEqualTo("ms-1");
+            JsonNode ingestBody = Objects.requireNonNull(state.lastIngestBody.get());
+            assertThat(ingestBody.path("kind").asString()).isEqualTo("manifest");
+            assertThat(ingestBody.path("format").asString()).isEqualTo("MANIFEST_NDJSON");
+            assertThat(ingestBody.path("milestone_id").asString()).isEqualTo("ms-1");
         }
     }
 
@@ -128,7 +131,7 @@ class CliCiUploadTest {
         Path xml = Files.writeString(tmp.resolve("TEST-one.xml"),
                 "<testsuite name=\"acme.OneTest\"><testcase classname=\"acme.OneTest\" name=\"adds\"/></testsuite>");
 
-        try (TransferTestServer server = TransferTestServer.start(req -> Reply.of(500, new byte[0]))) {
+        try (TransferTestServer server = TransferTestServer.start(_ -> Reply.of(500, new byte[0]))) {
             Outcome missingCi = cli.run(tmp.resolve("s1"), null, new RecordingOutput(),
                     "tests-upload", "--ci", xml.toString(), "--project=demo", "--operation-key=ci-job-3",
                     "--url=" + server.url());
@@ -203,80 +206,82 @@ class CliCiUploadTest {
     private final class FakeCiServer {
 
         private final String expectedBearer;
-        private final String expectedOidcJwt;
-        private final String issuedShortToken;
+        private final @Nullable String expectedOidcJwt;
+        private final @Nullable String issuedShortToken;
         private final String ingestId = UUID.randomUUID().toString();
         private final ByteArrayOutputStream receivedBytes = new ByteArrayOutputStream();
-        private final AtomicReference<JsonNode> lastIngestBody = new AtomicReference<>();
+        private final AtomicReference<@Nullable JsonNode> lastIngestBody = new AtomicReference<>();
         private final List<String> stageKeys = new ArrayList<>();
         private final List<String> publishKeys = new ArrayList<>();
         /** How many publish calls answer 503 (a server that is restarting) before one is accepted. */
         private int failedPublishes;
         private long declaredSize;
-        private String declaredSha256;
+        private @Nullable String declaredSha256;
         private int sequence;
 
-        private FakeCiServer(String expectedBearer, String expectedOidcJwt, String issuedShortToken) {
+        private FakeCiServer(String expectedBearer, @Nullable String expectedOidcJwt, @Nullable String issuedShortToken) {
             this.expectedBearer = expectedBearer;
             this.expectedOidcJwt = expectedOidcJwt;
             this.issuedShortToken = issuedShortToken;
         }
 
         private synchronized Reply handle(Request req) {
-            if ("/api/ci/oidc/exchange".equals(req.path())) {
-                if (expectedOidcJwt == null || !Objects.equals("Bearer " + expectedOidcJwt, req.headers().get("authorization"))) {
-                    return Reply.json(401, "{\"code\":\"CI_OIDC_REJECTED\"}");
+            return switch (req.path()) {
+                case "/api/ci/oidc/exchange" -> {
+                    if (expectedOidcJwt == null || !Objects.equals("Bearer " + expectedOidcJwt, req.headers().get("authorization"))) {
+                        yield Reply.json(401, "{\"code\":\"CI_OIDC_REJECTED\"}");
+                    }
+                    yield Reply.json(200, "{\"access_token\":\"" + issuedShortToken + "\",\"token_type\":\"Bearer\",\"expires_in\":900}");
                 }
-                return Reply.json(200, "{\"access_token\":\"" + issuedShortToken + "\",\"token_type\":\"Bearer\",\"expires_in\":900}");
-            }
-            if ("/api/ci/tests/ingest".equals(req.path())) {
-                if (!Objects.equals("Bearer " + expectedBearer, req.headers().get("authorization"))) {
-                    return Reply.json(401, "{\"code\":\"CI_CREDENTIAL_INVALID\"}");
+                case "/api/ci/tests/ingest" -> {
+                    if (!Objects.equals("Bearer " + expectedBearer, req.headers().get("authorization"))) {
+                        yield Reply.json(401, "{\"code\":\"CI_CREDENTIAL_INVALID\"}");
+                    }
+                    JsonNode body = mapper.readTree(StandardCharsets.UTF_8.decode(ByteBuffer.wrap(req.body())).toString());
+                    lastIngestBody.set(body);
+                    stageKeys.add(body.path("operation_key").asString(null));
+                    declaredSize = body.path("size").asLong();
+                    declaredSha256 = body.path("sha256").asString();
+                    yield Reply.json(200, "{\"ingest_id\":\"" + ingestId + "\",\"state\":\"STAGED\",\"size\":"
+                            + declaredSize + ",\"sha256\":\"" + declaredSha256 + "\",\"upload_ticket\":\"" + UPLOAD_TICKET + "\"}");
                 }
-                JsonNode body = mapper.readTree(StandardCharsets.UTF_8.decode(ByteBuffer.wrap(req.body())).toString());
-                lastIngestBody.set(body);
-                stageKeys.add(body.path("operation_key").asString(null));
-                declaredSize = body.path("size").asLong();
-                declaredSha256 = body.path("sha256").asString();
-                return Reply.json(200, "{\"ingest_id\":\"" + ingestId + "\",\"state\":\"STAGED\",\"size\":"
-                        + declaredSize + ",\"sha256\":\"" + declaredSha256 + "\",\"upload_ticket\":\"" + UPLOAD_TICKET + "\"}");
-            }
-            if ("/tests/ingest-chunk".equals(req.path())) {
-                if (!Objects.equals(UPLOAD_TICKET, req.headers().get("x-veridger-upload"))
-                        || req.headers().containsKey("authorization")) {
-                    return Reply.of(403, new byte[0]);
+                case "/tests/ingest-chunk" -> {
+                    if (!Objects.equals(UPLOAD_TICKET, req.headers().get("x-veridger-upload"))
+                            || req.headers().containsKey("authorization")) {
+                        yield Reply.of(403, new byte[0]);
+                    }
+                    if ("GET".equals(req.method())) {
+                        yield Reply.json(200, progressJson());
+                    }
+                    byte[] chunk = req.file();
+                    receivedBytes.writeBytes(chunk);
+                    sequence++;
+                    yield Reply.json(200, progressJson());
                 }
-                if ("GET".equals(req.method())) {
-                    return Reply.json(200, progressJson());
+                case "/api/ci/tests/results" -> {
+                    if (!Objects.equals("Bearer " + expectedBearer, req.headers().get("authorization"))) {
+                        yield Reply.json(401, "{\"code\":\"CI_CREDENTIAL_INVALID\"}");
+                    }
+                    JsonNode body = mapper.readTree(StandardCharsets.UTF_8.decode(ByteBuffer.wrap(req.body())).toString());
+                    publishKeys.add(body.path("operation_key").asString(null));
+                    if (failedPublishes > 0) {
+                        failedPublishes--;
+                        yield Reply.json(503, "{\"code\":\"INTERNAL_ERROR\"}");
+                    }
+                    yield Reply.json(200, "{\"project_id\":\"" + body.path("project_id").asString()
+                            + "\",\"run_key\":\"" + body.path("run_key").asString()
+                            + "\",\"state\":\"PUBLISHED\",\"pass\":2,\"fail\":0}");
                 }
-                byte[] chunk = req.file();
-                receivedBytes.writeBytes(chunk);
-                sequence++;
-                return Reply.json(200, progressJson());
-            }
-            if ("/api/ci/tests/results".equals(req.path())) {
-                if (!Objects.equals("Bearer " + expectedBearer, req.headers().get("authorization"))) {
-                    return Reply.json(401, "{\"code\":\"CI_CREDENTIAL_INVALID\"}");
+                case "/api/ci/tests/sync" -> {
+                    if (!Objects.equals("Bearer " + expectedBearer, req.headers().get("authorization"))) {
+                        yield Reply.json(401, "{\"code\":\"CI_CREDENTIAL_INVALID\"}");
+                    }
+                    JsonNode body = mapper.readTree(StandardCharsets.UTF_8.decode(ByteBuffer.wrap(req.body())).toString());
+                    yield Reply.json(200, "{\"project_id\":\"" + body.path("project_id").asString()
+                            + "\",\"state\":\"PUBLISHED\",\"members\":1}");
                 }
-                JsonNode body = mapper.readTree(StandardCharsets.UTF_8.decode(ByteBuffer.wrap(req.body())).toString());
-                publishKeys.add(body.path("operation_key").asString(null));
-                if (failedPublishes > 0) {
-                    failedPublishes--;
-                    return Reply.json(503, "{\"code\":\"INTERNAL_ERROR\"}");
-                }
-                return Reply.json(200, "{\"project_id\":\"" + body.path("project_id").asString()
-                        + "\",\"run_key\":\"" + body.path("run_key").asString()
-                        + "\",\"state\":\"PUBLISHED\",\"pass\":2,\"fail\":0}");
-            }
-            if ("/api/ci/tests/sync".equals(req.path())) {
-                if (!Objects.equals("Bearer " + expectedBearer, req.headers().get("authorization"))) {
-                    return Reply.json(401, "{\"code\":\"CI_CREDENTIAL_INVALID\"}");
-                }
-                JsonNode body = mapper.readTree(StandardCharsets.UTF_8.decode(ByteBuffer.wrap(req.body())).toString());
-                return Reply.json(200, "{\"project_id\":\"" + body.path("project_id").asString()
-                        + "\",\"state\":\"PUBLISHED\",\"members\":1}");
-            }
-            return Reply.of(404, new byte[0]);
+                default -> Reply.of(404, new byte[0]);
+            };
         }
 
         private String progressJson() {

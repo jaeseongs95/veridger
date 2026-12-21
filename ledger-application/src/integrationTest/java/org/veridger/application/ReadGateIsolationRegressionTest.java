@@ -8,6 +8,8 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.GrantService;
@@ -19,7 +21,6 @@ import org.veridger.application.read.AttentionService;
 import org.veridger.application.read.CatalogService;
 import org.veridger.application.read.GetWithDetailsService;
 import org.veridger.application.read.HistoryService;
-import org.veridger.application.read.ListService;
 import org.veridger.application.read.ListService.CriteriaQuery;
 import org.veridger.application.read.ListService.IssueItem;
 import org.veridger.application.read.ListService.IssuesQuery;
@@ -141,12 +142,12 @@ class ReadGateIsolationRegressionTest {
 
         GetWithDetailsService.Detailed getWithDetails = detailReads.get(readerA, List.of(issueA1, issueA4), true);
         assertThat(getWithDetails.result().items().get(0).mergedInto()).isNull();
-        assertThat(getWithDetails.details().issues().getFirst().mergedInto()).isNull();
+        assertThat(Objects.requireNonNull(getWithDetails.details()).issues().getFirst().mergedInto()).isNull();
         assertThat(getWithDetails.result().items().get(1).mergedInto()).isEqualTo(issueA3);
 
         Page<IssueItem> listedA = catalogReads.issues(readerA,
                 new IssuesQuery(projA, null, null, null, null, null, null, null, null, null, 50, null));
-        Map<String, String> mergedByIdA = new LinkedHashMap<>();
+        Map<String, @Nullable String> mergedByIdA = new LinkedHashMap<>();
         listedA.items().forEach(item -> mergedByIdA.put(item.id(), item.mergedInto()));
         assertThat(mergedByIdA.get(issueA1)).isNull();
         assertThat(mergedByIdA.get(issueA4)).isEqualTo(issueA3);

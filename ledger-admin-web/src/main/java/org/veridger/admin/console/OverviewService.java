@@ -231,27 +231,22 @@ public class OverviewService {
         Map<String, String> names = projectNames(ordered);
         sessionNames.use(pageSessions.of(hydrated.stream().map(AttentionService.HydratedItem::owner)));
         Locale locale = LocaleContextHolder.getLocale();
-        String none = message("common.noneValue", "—", locale);
+        String none = Objects.requireNonNullElse(messages.getMessage("common.noneValue", null, "—", locale), "—");
         List<AttentionRow> rows = new ArrayList<>(hydrated.size());
         for (AttentionService.HydratedItem item : hydrated) {
-            String kLabel = message("attention." + item.kind(), item.kind(), locale);
+            String kLabel = labels.attention(item.kind());
             String eLabel = labels.entity(item.entity());
             String href = Objects.toString(links.historyItemHref(item.entity(), item.id()), "");
             String owner = item.owner() == null ? none : sessionNames.label(item.owner());
             String updatedIso = item.updatedAt() == null ? "" : item.updatedAt().toString();
             String projName = names.getOrDefault(item.projectId(), item.projectId());
             rows.add(new AttentionRow(item.kind(), kLabel, item.entity(), eLabel, item.id(), href,
-                    item.title(), owner, updatedIso, item.projectId(), projName));
+                    Objects.toString(item.title(), ""), owner, updatedIso, item.projectId(), projName));
         }
-        String kindLabel = parsed == null ? null : message("attention." + parsed.name(), parsed.name(), locale);
+        String kindLabel = parsed == null ? null : labels.attention(parsed.name());
         String allHref = parsed == null ? null : links.attentionHref(scope, parsed);
         return new AttentionDrilldown(scope, parsed == null ? null : parsed.name(), kindLabel, rows,
                 page.truncated(), allHref);
-    }
-
-    /** The text of {@code code}, or {@code fallback} when the bundles have none. */
-    private String message(String code, String fallback, Locale locale) {
-        return Objects.requireNonNullElse(messages.getMessage(code, null, fallback, locale), fallback);
     }
 
     private static @Nullable String defaultProjectIdOf(List<ProjectView> orderedProjects) {

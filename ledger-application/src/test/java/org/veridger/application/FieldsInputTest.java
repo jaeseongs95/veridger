@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.write.FieldsInput;
@@ -56,7 +57,7 @@ class FieldsInputTest {
     @Test
     @DisplayName("SVC-DIG-02: map with null values converts identically to JSON text")
     void aMapIsConvertedLikeItsText() {
-        Map<String, Object> written = new LinkedHashMap<>();
+        Map<String, @Nullable Object> written = new LinkedHashMap<>();
         written.put("project_id", "p1");
         written.put("success_condition", null);
         written.put("origin_quote", "the words");

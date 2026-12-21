@@ -22,7 +22,7 @@ class OperationKeyTest {
         assertThat(e).isInstanceOf(ValidationException.class);
         List<ValidationIssue> issues = ((ValidationException) e).issues();
         assertThat(issues).hasSize(1);
-        return issues.get(0);
+        return issues.getFirst();
     }
 
     @DisplayName("OPK-014 / DOM-007: operation key rules and derived keys: a derived key is deterministic, differs per index and per batch key, and is a UUID text of 36 characters")
@@ -37,7 +37,7 @@ class OperationKeyTest {
             assertThat(issue.path()).as("path of '%s'", bad).isEqualTo("operationKey");
             assertThat(issue.reason()).isEqualTo(ValidationReason.MUST_BE_CHARS_RANGE);
             assertThat(issue.reasonArgs()).containsExactly("1", "128");
-            Expect.invalid(() -> new OperationKey(bad));
+            Expect.assertInvalid(() -> new OperationKey(bad));
             assertThat(OperationKey.find(bad)).as("find of '%s' throws nothing and finds nothing", bad).isEmpty();
         }
         assertThat(OperationKey.find(null)).isEmpty();

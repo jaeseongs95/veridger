@@ -83,7 +83,7 @@
           <td class="col-p2" role="cell"><span class="cell-label" th:text="#{codes.nameEn}">Name (en)</span><span th:text="${c.nameEn() != null} ? ${c.nameEn()} : #{common.noneValue}">name</span></td>
           <td class="col-p3" role="cell">
             <span class="cell-label" th:text="#{codes.direction}">Direction</span>
-            <span th:if="${c.group() == 'RELATION_KIND'}" th:text="#{'codes.direction.' + ${c.direction().token()}}">no direction</span>
+            <span th:if="${c.group() == 'RELATION_KIND'}" th:text="${@labels.codeDirection(c.direction().token())}">no direction</span>
             <span th:unless="${c.group() == 'RELATION_KIND'}" class="muted" th:text="#{common.noneValue}">—</span>
           </td>
           <td class="cell-attributes col-p3" role="cell">
@@ -205,7 +205,7 @@
             <label for="direction" th:text="#{codes.direction}">Direction</label>
             <select id="direction" name="direction" aria-describedby="direction-help">
               <option value="" th:text="#{codes.direction.keep}">keep (CANONICAL for a new code)</option>
-              <option th:each="d : ${directions}" th:value="${d.token()}" th:text="#{'codes.direction.' + ${d.token()}}"
+              <option th:each="d : ${directions}" th:value="${d.token()}" th:text="${@labels.codeDirection(d.token())}"
                       th:selected="${codeForm != null and codeForm.direction() == d}">CANONICAL</option>
             </select>
             <p id="direction-help" class="hint" th:text="#{codes.direction.help}">Only for the group RELATION_KIND.</p>

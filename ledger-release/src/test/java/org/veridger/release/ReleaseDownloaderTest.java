@@ -58,8 +58,8 @@ class ReleaseDownloaderTest {
     @BeforeEach
     void startServer() throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/ok", ex -> sendFixed(ex, 200, PAYLOAD));
-        server.createContext("/empty", ex -> sendFixed(ex, 200, new byte[0]));
+        server.createContext("/ok", ex -> sendFixed(ex, PAYLOAD));
+        server.createContext("/empty", ex -> sendFixed(ex, new byte[0]));
         server.createContext("/err404", ex -> sendEmpty(ex, 404));
         server.createContext("/err500", ex -> sendEmpty(ex, 500));
         server.createContext("/status204", ex -> sendEmpty(ex, 204));
@@ -115,9 +115,9 @@ class ReleaseDownloaderTest {
                 Duration.ofSeconds(5), Duration.ofSeconds(5));
     }
 
-    private static void sendFixed(com.sun.net.httpserver.HttpExchange ex, int status, byte[] body) throws IOException {
+    private static void sendFixed(com.sun.net.httpserver.HttpExchange ex, byte[] body) throws IOException {
         try (ex) {
-            ex.sendResponseHeaders(status, body.length);
+            ex.sendResponseHeaders(200, body.length);
             try (OutputStream out = ex.getResponseBody()) {
                 out.write(body);
             }
@@ -300,7 +300,7 @@ class ReleaseDownloaderTest {
             assertThat(dir).isEmptyDirectory();
 
             // An existing target stays untouched when a replacement download exceeds maxBytes.
-            Files.write(target, "keep".getBytes(StandardCharsets.UTF_8));
+            Files.writeString(target, "keep", StandardCharsets.UTF_8);
             assertDownloadReason(() -> downloader.downloadToFile(URI.create(baseUrl + "/chunked-big"), target, 8),
                     Reason.SIZE_LIMIT_EXCEEDED);
             assertThat(target).hasContent("keep");
@@ -338,16 +338,36 @@ class ReleaseDownloaderTest {
     @Test
     @DisplayName("Validates constructor and method arguments strictly")
     void validatesConfigurationArguments() {
-        assertThatThrownBy(() -> new ReleaseDownloader(Set.of(), true, 1, Duration.ofSeconds(1), Duration.ofSeconds(1)))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new ReleaseDownloader(Set.of("  "), true, 1, Duration.ofSeconds(1), Duration.ofSeconds(1)))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new ReleaseDownloader(Set.of("github.com"), true, -1, Duration.ofSeconds(1),
-                Duration.ofSeconds(1))).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new ReleaseDownloader(Set.of("github.com"), true, 1, Duration.ZERO,
-                Duration.ofSeconds(1))).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new ReleaseDownloader(Set.of("github.com"), true, 1, Duration.ofSeconds(1),
-                Duration.ofSeconds(-1))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> {
+            try (ReleaseDownloader _ = new ReleaseDownloader(Set.of(), true, 1, Duration.ofSeconds(1),
+                    Duration.ofSeconds(1))) {
+                throw new AssertionError("expected IllegalArgumentException");
+            }
+        }).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> {
+            try (ReleaseDownloader _ = new ReleaseDownloader(Set.of("  "), true, 1, Duration.ofSeconds(1),
+                    Duration.ofSeconds(1))) {
+                throw new AssertionError("expected IllegalArgumentException");
+            }
+        }).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> {
+            try (ReleaseDownloader _ = new ReleaseDownloader(Set.of("github.com"), true, -1, Duration.ofSeconds(1),
+                    Duration.ofSeconds(1))) {
+                throw new AssertionError("expected IllegalArgumentException");
+            }
+        }).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> {
+            try (ReleaseDownloader _ = new ReleaseDownloader(Set.of("github.com"), true, 1, Duration.ZERO,
+                    Duration.ofSeconds(1))) {
+                throw new AssertionError("expected IllegalArgumentException");
+            }
+        }).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> {
+            try (ReleaseDownloader _ = new ReleaseDownloader(Set.of("github.com"), true, 1, Duration.ofSeconds(1),
+                    Duration.ofSeconds(-1))) {
+                throw new AssertionError("expected IllegalArgumentException");
+            }
+        }).isInstanceOf(IllegalArgumentException.class);
 
         try (HttpClient autoRedirect = HttpClient.newBuilder().followRedirects(HttpClient.Redirect.NORMAL).build()) {
             assertThatThrownBy(() -> new ReleaseDownloader(autoRedirect, Set.of("github.com"), true, 1,

@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.util.List;
+import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -54,7 +55,7 @@ class TestCaseTextTest {
         assertThat(TestCaseText.optionalMultiLine(null, "steps", TestCaseText.MAX_STEPS)).isNull();
         assertThat(TestCaseText.optionalTestRef(null, "test_ref")).isNull();
         assertThat(TestCaseText.optionalTestRef("   ", "test_ref")).isNull();
-        assertThat(TestCaseText.optionalTestRef("pkg::m", "test_ref").value()).isEqualTo("pkg::m");
+        assertThat(Objects.requireNonNull(TestCaseText.optionalTestRef("pkg::m", "test_ref")).value()).isEqualTo("pkg::m");
         assertThat(TestCaseText.clipTitle(null)).isEmpty();
         assertThat(TestCaseText.clipPurpose(null)).isEmpty();
         assertThat(TestCaseText.clipTitle("a\u0007\u202Eb")).isEqualTo("ab");
@@ -67,7 +68,7 @@ class TestCaseTextTest {
         assertThat(TestCaseText.optionalPriority(" P1 ", "priority")).isEqualTo(TestCasePriority.P1);
         assertThat(TestCaseText.optionalPriority(" ", "priority")).isNull();
         assertThat(TestCaseText.optionalTestRef(" ", "test_ref")).isNull();
-        assertThat(TestCaseText.optionalTestRef("com.acme.A.test()", "test_ref").value()).isEqualTo("com.acme.A.test()");
+        assertThat(Objects.requireNonNull(TestCaseText.optionalTestRef("com.acme.A.test()", "test_ref")).value()).isEqualTo("com.acme.A.test()");
         assertThat(TestCaseText.refKey("VDG-TC-MANUAL-0001", null)).isEqualTo("manual:VDG-TC-MANUAL-0001");
         assertThat(TestCaseText.refKey("VDG-TC-UNIT-0001", "abc")).isEqualTo("abc");
         assertThat(TestCaseText.clipTitle("a\nb\tc\u202Ed" + "x".repeat(350))).hasSize(300);
@@ -111,19 +112,22 @@ class TestCaseTextTest {
 
         // NFD input is normalized to NFC
         String nfd = "e\u0301";
-        String nfc = "\u00e9";
+        String nfc = "é";
         assertThat(TestCaseText.requiredTitle(nfd, "title")).isEqualTo(nfc);
         assertThat(TestCaseText.requiredPurpose(nfd, "purpose")).isEqualTo(nfc);
 
         // Emoji with variation selector (visible base glyph + VS16) stays accepted
-        assertThat(TestCaseText.requiredTitle("\u2764\uFE0F heart", "title")).isEqualTo("\u2764\uFE0F heart");
+        String vs16 = Character.toString(0xFE0F);
+        String hangulFiller = Character.toString(0x3164);
+        String brailleBlank = Character.toString(0x2800);
+        assertThat(TestCaseText.requiredTitle("❤" + vs16 + " heart", "title")).isEqualTo("❤" + vs16 + " heart");
 
         // All 11 invisible/filler/standalone-mark inputs + combined edge/mark inputs rejected with MUST_NOT_BE_BLANK
         List<String> invisibleInputs = List.of(
                 "\u00A0", "\u202F", "\u2007", "\u3000",
-                "\u3164", "\u115F", "\u1160", "\uFFA0",
-                "\u2800", "\u034F", "\uFE0F",
-                " \u00A0\u3164\u2800\u034F\uFE0F ");
+                hangulFiller, Character.toString(0x115F), Character.toString(0x1160), Character.toString(0xFFA0),
+                brailleBlank, "\u034F", vs16,
+                " \u00A0" + hangulFiller + brailleBlank + "\u034F" + vs16 + " ");
         for (String inv : invisibleInputs) {
             assertThat(reasonOf(() -> TestCaseText.requiredTitle(inv, "title")))
                     .as("title rejects invisible input").isEqualTo(ValidationReason.MUST_NOT_BE_BLANK);
@@ -141,9 +145,9 @@ class TestCaseTextTest {
             assertThat(org.veridger.domain.model.GrantPreset.normalizeNameKey(inv)).isEmpty();
         }
         // GrantPreset filler consistency with visible name
-        assertThat(org.veridger.domain.model.GrantPreset.normalizeNameKey("admin\u3164"))
+        assertThat(org.veridger.domain.model.GrantPreset.normalizeNameKey("admin" + hangulFiller))
                 .isEqualTo(org.veridger.domain.model.GrantPreset.normalizeNameKey("admin"));
-        assertThat(TestCaseText.requiredTitle("\u00A0hello\u3164", "title")).isEqualTo("hello");
+        assertThat(TestCaseText.requiredTitle("\u00A0hello" + hangulFiller, "title")).isEqualTo("hello");
     }
 
     @Test
@@ -186,14 +190,14 @@ class TestCaseTextTest {
         assertThat(reasonOf(() -> TestCaseText.tags("tags", List.of("a,b")))).isEqualTo(ValidationReason.MUST_MATCH);
 
         List<String> hundred = java.util.stream.IntStream.range(0, TestCaseText.MAX_TAG_COUNT).mapToObj(i -> "t" + i).toList();
-        assertThat(TestCaseText.tags("tags", hundred).split(",")).hasSize(TestCaseText.MAX_TAG_COUNT);
+        assertThat(Objects.requireNonNull(TestCaseText.tags("tags", hundred)).split(",")).hasSize(TestCaseText.MAX_TAG_COUNT);
         List<String> tooMany = java.util.stream.IntStream.rangeClosed(0, TestCaseText.MAX_TAG_COUNT).mapToObj(i -> "t" + i).toList();
         ValidationException count = catchThrowableOfType(ValidationException.class, () -> TestCaseText.tags("tags", tooMany));
         assertThat(count.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS);
         assertThat(count.issues().getFirst().reasonArgs()).containsExactly("0", "100");
 
         String astral = "\uD83D\uDE80";
-        String fullAstral = TestCaseText.tags("tags", List.of(astral.repeat(500), "b".repeat(499)));
+        String fullAstral = Objects.requireNonNull(TestCaseText.tags("tags", List.of(astral.repeat(500), "b".repeat(499))));
         assertThat(fullAstral.codePointCount(0, fullAstral.length())).isEqualTo(TestCaseText.MAX_TAGS);
         ValidationException joined = catchThrowableOfType(ValidationException.class,
                 () -> TestCaseText.tags("tags", List.of("a".repeat(500), "b".repeat(500))));

@@ -19,6 +19,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.tools.ToolProvider;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -90,7 +91,7 @@ class HostUpdateProcessTest {
 
     @Test
     @DisplayName("a child that outlives its limit is ended and reported as a failure naming the limit and the log, long before it would have ended itself")
-    void aChildThatHangsIsEnded() throws Exception {
+    void aChildThatHangsIsEnded() {
         Path log = dir.resolve("backup.log");
         long started = System.nanoTime();
         assertThatThrownBy(() -> HostUpdateProcess.backup(child("hang"), Map.of(), log, Duration.ofSeconds(8)))
@@ -139,7 +140,7 @@ class HostUpdateProcessTest {
                 "a child asked to end takes a grace only where it can be asked to end normally");
         Path log = dir.resolve("backup.log");
         List<String> command = child("stubborn");
-        AtomicReference<Exception> failure = new AtomicReference<>();
+        AtomicReference<@Nullable Exception> failure = new AtomicReference<>();
         AtomicBoolean interruptKept = new AtomicBoolean();
         Thread updater = Thread.ofPlatform().start(() -> {
             try {

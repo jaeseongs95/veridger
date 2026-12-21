@@ -3,6 +3,7 @@
 package org.veridger.application.attachment;
 
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.AttachmentStorage;
@@ -44,7 +45,7 @@ public class AttachmentRekey {
         this.properties = properties;
     }
 
-    public Result rekey(OwnerIdentity actor, String fromKeyId) {
+    public Result rekey(OwnerIdentity actor, @Nullable String fromKeyId) {
         String activeKeyId = properties.activeKeyId();
         if (activeKeyId == null || activeKeyId.isBlank()) {
             throw new IllegalStateException("ledger.attachments.active-key-id is not set");

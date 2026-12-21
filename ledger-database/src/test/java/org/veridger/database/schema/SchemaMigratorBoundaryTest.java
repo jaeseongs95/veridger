@@ -32,7 +32,6 @@ import org.springframework.jdbc.CannotGetJdbcConnectionException;
 import org.springframework.transaction.CannotCreateTransactionException;
 import org.veridger.database.repository.DatabaseEncodingRepository;
 import org.veridger.database.repository.DatabaseEncodingRepository.EncodingProbe;
-import org.veridger.database.repository.CriterionVersionLinkRepository.Decision;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.SchemaHistoryRepository.Outcome;
 import org.veridger.database.repository.SchemaHistoryRepository.Row;
@@ -51,9 +50,8 @@ class SchemaMigratorBoundaryTest {
     private static final Clock FIXED_CLOCK = Clock.fixed(T0, ZoneOffset.UTC);
     private static final String V1_SQL = "CREATE TABLE t_unit (id INTEGER NOT NULL);\n";
 
-    private static Path writeV1(Path dir) throws IOException {
+    private static void writeV1(Path dir) throws IOException {
         Files.writeString(dir.resolve("V1__unit.sql"), V1_SQL, StandardCharsets.UTF_8);
-        return dir;
     }
 
     private static SqlBuilder mockSqlBuilder() {
@@ -70,15 +68,15 @@ class SchemaMigratorBoundaryTest {
     }
 
     private static SchemaMigrator newMigrator(SchemaHistoryRepository repo, SchemaFileApplier applier, Path dir,
-            String schemaName, SqlBuilder sqlBuilder, DatabaseEncodingRepository encodings) {
-        return newMigrator(repo, applier, mock(SchemaPlacement.class), dir, schemaName, sqlBuilder, encodings);
+            SqlBuilder sqlBuilder, DatabaseEncodingRepository encodings) {
+        return newMigrator(repo, applier, mock(SchemaPlacement.class), dir, sqlBuilder, encodings);
     }
 
     private static SchemaMigrator newMigrator(SchemaHistoryRepository repo, SchemaFileApplier applier,
-            SchemaPlacement placement, Path dir, String schemaName, SqlBuilder sqlBuilder,
+            SchemaPlacement placement, Path dir, SqlBuilder sqlBuilder,
             DatabaseEncodingRepository encodings) {
         return new SchemaMigrator(repo, applier, placement, new PathMatchingResourcePatternResolver(),
-                new SchemaProperties(dir.toUri().toString(), true, schemaName), FIXED_CLOCK, sqlBuilder, encodings);
+                new SchemaProperties(dir.toUri().toString(), true, "ledger_s"), FIXED_CLOCK, sqlBuilder, encodings);
     }
 
     @Test
@@ -92,9 +90,9 @@ class SchemaMigratorBoundaryTest {
         SchemaFileApplier refusing = mock(SchemaFileApplier.class);
         when(refusedRepo.tableExists()).thenReturn(true);
         when(refusedRepo.rows()).thenReturn(List.of());
-        doThrow(conflict).when(refusing).apply(any(MigrationFile.class), eq(1), eq(T0), eq("TEXT"), eq(Decision.NONE));
+        doThrow(conflict).when(refusing).apply(any(MigrationFile.class), eq(1), eq(T0), eq("TEXT"));
 
-        assertThatThrownBy(newMigrator(refusedRepo, refusing, dir, "ledger_s", mockSqlBuilder(), mockUtf8Encodings())::migrate)
+        assertThatThrownBy(newMigrator(refusedRepo, refusing, dir, mockSqlBuilder(), mockUtf8Encodings())::migrate)
                 .isSameAs(conflict);
         verify(refusedRepo, never()).append(any());
 
@@ -103,9 +101,9 @@ class SchemaMigratorBoundaryTest {
         when(erroredRepo.tableExists()).thenReturn(true);
         when(erroredRepo.rows()).thenReturn(List.of());
         doThrow(new DataAccessResourceFailureException("check failed"))
-                .when(erroring).apply(any(MigrationFile.class), eq(1), eq(T0), eq("TEXT"), eq(Decision.NONE));
+                .when(erroring).apply(any(MigrationFile.class), eq(1), eq(T0), eq("TEXT"));
 
-        assertThatThrownBy(newMigrator(erroredRepo, erroring, dir, "ledger_s", mockSqlBuilder(), mockUtf8Encodings())::migrate)
+        assertThatThrownBy(newMigrator(erroredRepo, erroring, dir, mockSqlBuilder(), mockUtf8Encodings())::migrate)
                 .isInstanceOfSatisfying(InfrastructureException.class, e -> {
                     assertThat(e.code()).isEqualTo(InfrastructureCode.SCHEMA_MIGRATION_FAILED);
                     assertThat(e.args()).containsExactly("1", "V1__unit.sql");
@@ -123,7 +121,7 @@ class SchemaMigratorBoundaryTest {
         SqlBuilder sqlBuilder = mock(SqlBuilder.class);
         when(sqlBuilder.longTextType()).thenThrow(new CannotGetJdbcConnectionException("db down"));
 
-        SchemaMigrator migrator = newMigrator(repo, applier, dir, "ledger_s", sqlBuilder, mockUtf8Encodings());
+        SchemaMigrator migrator = newMigrator(repo, applier, dir, sqlBuilder, mockUtf8Encodings());
         assertThatThrownBy(migrator::migrate)
                 .isInstanceOfSatisfying(InfrastructureException.class, e -> {
                     assertThat(e.code()).isEqualTo(InfrastructureCode.SCHEMA_DATABASE_UNREACHABLE);
@@ -144,10 +142,10 @@ class SchemaMigratorBoundaryTest {
         when(repoPeerCreated.tableExists()).thenReturn(true);
         when(repoPeerCreated.rows()).thenReturn(List.of());
 
-        SchemaMigrator okMigrator = newMigrator(repoPeerCreated, applier, peerCreated, dir, "ledger_s", mockSqlBuilder(),
+        SchemaMigrator okMigrator = newMigrator(repoPeerCreated, applier, peerCreated, dir, mockSqlBuilder(),
                 mockUtf8Encodings());
         assertThat(okMigrator.migrate()).containsExactly(1);
-        verify(applier).apply(any(MigrationFile.class), eq(1), eq(T0), eq("TEXT"), eq(Decision.NONE));
+        verify(applier).apply(any(MigrationFile.class), eq(1), eq(T0), eq("TEXT"));
 
         SchemaHistoryRepository repoMissing = mock(SchemaHistoryRepository.class);
         SchemaPlacement missing = mock(SchemaPlacement.class);
@@ -155,7 +153,7 @@ class SchemaMigratorBoundaryTest {
                 .when(missing).place(eq("ledger_s"), eq(Set.of("schema_history", "t_unit")));
         when(repoMissing.schemaExists("ledger_s")).thenReturn(false);
 
-        SchemaMigrator failingMigrator = newMigrator(repoMissing, applier, missing, dir, "ledger_s", mockSqlBuilder(),
+        SchemaMigrator failingMigrator = newMigrator(repoMissing, applier, missing, dir, mockSqlBuilder(),
                 mockUtf8Encodings());
         assertThatThrownBy(failingMigrator::migrate)
                 .isInstanceOf(DataAccessResourceFailureException.class)
@@ -173,7 +171,7 @@ class SchemaMigratorBoundaryTest {
                 .when(repoPeerCreated).createTable();
         when(repoPeerCreated.rows()).thenReturn(List.of());
 
-        SchemaMigrator okMigrator = newMigrator(repoPeerCreated, applier, dir, "ledger_s", mockSqlBuilder(),
+        SchemaMigrator okMigrator = newMigrator(repoPeerCreated, applier, dir, mockSqlBuilder(),
                 mockUtf8Encodings());
         assertThat(okMigrator.migrate()).containsExactly(1);
 
@@ -182,7 +180,7 @@ class SchemaMigratorBoundaryTest {
         doThrow(new DataAccessResourceFailureException("cannot create table"))
                 .when(repoMissing).createTable();
 
-        SchemaMigrator failingMigrator = newMigrator(repoMissing, applier, dir, "ledger_s", mockSqlBuilder(),
+        SchemaMigrator failingMigrator = newMigrator(repoMissing, applier, dir, mockSqlBuilder(),
                 mockUtf8Encodings());
         assertThatThrownBy(failingMigrator::migrate)
                 .isInstanceOfSatisfying(InfrastructureException.class, e -> {
@@ -203,13 +201,13 @@ class SchemaMigratorBoundaryTest {
                 new Row(1, 1, "V1__unit.sql", digest, T0, Outcome.SUCCEEDED),
                 new Row(1, 2, "V1__unit.sql", digest, T0.plusSeconds(5), Outcome.FAILED)));
 
-        SchemaMigrator migrator = newMigrator(repo, applier, dir, "ledger_s", mockSqlBuilder(), mockUtf8Encodings());
+        SchemaMigrator migrator = newMigrator(repo, applier, dir, mockSqlBuilder(), mockUtf8Encodings());
         assertThatThrownBy(migrator::migrate)
                 .isInstanceOfSatisfying(InfrastructureException.class, e -> {
                     assertThat(e.code()).isEqualTo(InfrastructureCode.SCHEMA_RECORDED_FAILED);
                     assertThat(e.args()).containsExactly("1", "V1__unit.sql");
                 });
-        verify(applier, never()).apply(any(), anyInt(), any(), any(), any());
+        verify(applier, never()).apply(any(), anyInt(), any(), any());
     }
 
     @Test
@@ -225,9 +223,9 @@ class SchemaMigratorBoundaryTest {
         when(repoExistingClaim.rows()).thenReturn(List.of())
                 .thenReturn(List.of(new Row(1, 1, "V1__unit.sql", digest, T0, Outcome.FAILED)));
         doThrow(new DuplicateKeyException("pk_schema_history"))
-                .when(applierDup).apply(any(MigrationFile.class), eq(1), eq(T0), eq("TEXT"), eq(Decision.NONE));
+                .when(applierDup).apply(any(MigrationFile.class), eq(1), eq(T0), eq("TEXT"));
 
-        SchemaMigrator dupMigrator = newMigrator(repoExistingClaim, applierDup, dir, "ledger_s", mockSqlBuilder(),
+        SchemaMigrator dupMigrator = newMigrator(repoExistingClaim, applierDup, dir, mockSqlBuilder(),
                 mockUtf8Encodings());
         assertThatThrownBy(dupMigrator::migrate)
                 .isInstanceOfSatisfying(InfrastructureException.class, e -> {
@@ -242,9 +240,9 @@ class SchemaMigratorBoundaryTest {
         when(repoTxFail.tableExists()).thenReturn(true);
         when(repoTxFail.rows()).thenReturn(List.of()).thenReturn(List.of());
         doThrow(new CannotCreateTransactionException("tx unavailable"))
-                .when(applierTxFail).apply(any(MigrationFile.class), eq(1), eq(T0), eq("TEXT"), eq(Decision.NONE));
+                .when(applierTxFail).apply(any(MigrationFile.class), eq(1), eq(T0), eq("TEXT"));
 
-        SchemaMigrator txMigrator = newMigrator(repoTxFail, applierTxFail, dir, "ledger_s", mockSqlBuilder(),
+        SchemaMigrator txMigrator = newMigrator(repoTxFail, applierTxFail, dir, mockSqlBuilder(),
                 mockUtf8Encodings());
         assertThatThrownBy(txMigrator::migrate)
                 .isInstanceOfSatisfying(InfrastructureException.class, e -> {

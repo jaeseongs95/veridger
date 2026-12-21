@@ -33,7 +33,7 @@ import org.springframework.stereotype.Component;
  * of its own, and the run is sealed. A short transaction of {@link TestResultsOperation} then publishes it. A file that cannot be
  * read publishes nothing: the run is FAILED_IMPORT and the file FAILED with the problem and its line, never with its content.
  *
- * It opens no transaction: each database step is one of {@link TestIngestSteps}.
+ * <p>It opens no transaction: each database step is one of {@link TestIngestSteps}.
  *
  * <p>Calling it again goes on where it stopped: a shard that is written already is not written again, a sealed run is only
  * published, and a published run answers the same.
@@ -111,7 +111,7 @@ public class TestIngestService {
                     switch (found) {
                         case TestRecord.ResultLine result -> lines.add(result);
                         case TestRecord.CaseLine c -> throw new IngestFormatException(IngestProblem.NOT_RESULTS, c.line());
-                        case TestRecord.Header h -> {
+                        case TestRecord.Header _ -> {
                             // the header names the tool that wrote the file; it holds nothing to keep
                         }
                     }

@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.file.Path;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.cli.ErrorCode;
@@ -42,7 +43,7 @@ class DeployFormsUnitTest {
         assertThat(DeployForms.requireName("veridger-prod-01", "--instance")).isEqualTo("veridger-prod-01");
         assertThat(DeployForms.requireName("a" + "b".repeat(21) + "9", "--instance")).hasSize(23);
 
-        for (String invalid : new String[] { null, "", "1bad", "UPPER", "bad-", "my-admin", "a".repeat(24) }) {
+        for (@Nullable String invalid : new @Nullable String[] { null, "", "1bad", "UPPER", "bad-", "my-admin", "a".repeat(24) }) {
             assertThatThrownBy(() -> DeployForms.requireName(invalid, "--instance"))
                     .isInstanceOf(UsageException.class)
                     .extracting(e -> ((UsageException) e).code()).isEqualTo(ErrorCode.INVALID_DEPLOY_VALUE);

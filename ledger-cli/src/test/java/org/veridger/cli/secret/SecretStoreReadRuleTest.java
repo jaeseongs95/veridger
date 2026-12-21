@@ -62,7 +62,7 @@ class SecretStoreReadRuleTest {
 
     @Test
     @DisplayName("SFR-011: a secret file that is a link to a valid file, and a secrets directory that is a link, are read (a link is not refused); skipped where this process may not make links")
-    void sfr011_linksAreFollowed() throws IOException {
+    void sfr011_linksAreFollowed() {
         Path real = tmp.resolve("real");
         Path file = store(real).store(NAME, "through-a-link".toCharArray());
         Path directoryLink = tmp.resolve("link-to-secrets");

@@ -3,6 +3,7 @@
 package org.veridger.domain.model;
 
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.HistoryEntity;
@@ -23,8 +24,9 @@ import org.springframework.data.relational.core.mapping.Table;
  * ({@code criterion_link}).
  */
 @Table("criterion_link")
-public record CriterionLink(@Id String linkKey, CriterionId criterionId, TaskId taskId, IssueId issueId,
-        SpecId specId, @CreatedBy @InsertOnlyProperty ActorId createdBy) implements Link {
+public record CriterionLink(@Id String linkKey, CriterionId criterionId, @Nullable TaskId taskId,
+        @Nullable IssueId issueId, @Nullable SpecId specId, @CreatedBy @InsertOnlyProperty @Nullable ActorId createdBy)
+        implements Link {
 
     public CriterionLink {
         Objects.requireNonNull(criterionId);
@@ -39,7 +41,7 @@ public record CriterionLink(@Id String linkKey, CriterionId criterionId, TaskId 
         return toTask(criterionId, taskId, null);
     }
 
-    public static CriterionLink toTask(CriterionId criterionId, TaskId taskId, ActorId createdBy) {
+    public static CriterionLink toTask(CriterionId criterionId, TaskId taskId, @Nullable ActorId createdBy) {
         Objects.requireNonNull(taskId);
         return new CriterionLink(key("T", criterionId, taskId.value()), criterionId, taskId, null, null, createdBy);
     }
@@ -48,7 +50,7 @@ public record CriterionLink(@Id String linkKey, CriterionId criterionId, TaskId 
         return toIssue(criterionId, issueId, null);
     }
 
-    public static CriterionLink toIssue(CriterionId criterionId, IssueId issueId, ActorId createdBy) {
+    public static CriterionLink toIssue(CriterionId criterionId, IssueId issueId, @Nullable ActorId createdBy) {
         Objects.requireNonNull(issueId);
         return new CriterionLink(key("I", criterionId, issueId.value()), criterionId, null, issueId, null, createdBy);
     }
@@ -57,7 +59,7 @@ public record CriterionLink(@Id String linkKey, CriterionId criterionId, TaskId 
         return toSpec(criterionId, specId, null);
     }
 
-    public static CriterionLink toSpec(CriterionId criterionId, SpecId specId, ActorId createdBy) {
+    public static CriterionLink toSpec(CriterionId criterionId, SpecId specId, @Nullable ActorId createdBy) {
         Objects.requireNonNull(specId);
         return new CriterionLink(key("S", criterionId, specId.value()), criterionId, null, null, specId, createdBy);
     }

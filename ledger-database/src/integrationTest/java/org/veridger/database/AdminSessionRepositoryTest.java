@@ -42,18 +42,16 @@ class AdminSessionRepositoryTest {
         assertThat(initial.ttlMinutes()).isEqualTo(1440);
 
         try {
-            ctx.tx(() -> {
+            ctx.txVoid(() -> {
                 repo.updatePolicy(720, "passkey:owner", START);
-                return null;
             });
             PolicyRow updated = repo.readPolicy();
             assertThat(updated.ttlMinutes()).isEqualTo(720);
             assertThat(updated.updatedBy()).isEqualTo("passkey:owner");
             assertThat(updated.updatedAt()).isEqualTo(START);
         } finally {
-            ctx.tx(() -> {
+            ctx.txVoid(() -> {
                 repo.updatePolicy(1440, null, null);
-                return null;
             });
         }
     }
@@ -62,11 +60,10 @@ class AdminSessionRepositoryTest {
     @DisplayName("capExpiry lowers the stored expiry of a family to an earlier instant and never moves it later; updatePolicyIf sets the policy only while it holds the expected lifetime")
     void capExpiryOnlyLowers() {
         String family = UUID.randomUUID().toString();
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             repo.insertFamily(new FamilyRow(family, "passkey:owner", "owner", AdminSignInMethod.PASSKEY, null,
                     "Chrome / Windows",
                     Sha256.ofText("Chrome / Windows").hex(), START, START, START.plusSeconds(86400), null, null, null));
-            return null;
         });
         PolicyRow before = repo.readPolicy();
 
@@ -83,9 +80,8 @@ class AdminSessionRepositoryTest {
             assertThat(ctx.tx(() -> repo.updatePolicyIf(before.ttlMinutes(), 60, "passkey:owner", START))).isTrue();
             assertThat(repo.readPolicy().ttlMinutes()).isEqualTo(60);
         } finally {
-            ctx.tx(() -> {
+            ctx.txVoid(() -> {
                 repo.updatePolicy(before.ttlMinutes(), before.updatedBy(), before.updatedAt());
-                return null;
             });
         }
     }
@@ -108,12 +104,11 @@ class AdminSessionRepositoryTest {
         }
         String family = UUID.randomUUID().toString();
         String digest = "pbkdf2-sha256$600000$" + "aa".repeat(16) + "$" + "cd".repeat(32);
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             repo.insertFamily(new FamilyRow(family, "token:owner", "owner", AdminSignInMethod.TOKEN, digest,
                     "Chrome / Windows",
                     Sha256.ofText("Chrome / Windows").hex(), START, START, START.plusSeconds(86400), START, "self",
                     AdminSessionRevocationReason.LOGOUT));
-            return null;
         });
         assertThat(repo.findFamily(family).orElseThrow().credentialBinding()).isEqualTo(digest);
     }
@@ -127,7 +122,7 @@ class AdminSessionRepositoryTest {
         String tokHash1 = Sha256.ofText("raw-token-1-" + fam1).hex();
         String tokHash2 = Sha256.ofText("raw-token-2-" + fam2).hex();
 
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             repo.insertFamily(new FamilyRow(fam1, "passkey:owner", "owner", AdminSignInMethod.PASSKEY, null,
                     "Chrome / Windows",
                     clientHash, START, START, START.plusSeconds(86400), null, null, null));
@@ -137,7 +132,6 @@ class AdminSessionRepositoryTest {
                     Sha256.ofText("Firefox / Linux").hex(), START, START.plusSeconds(10),
                     START.plusSeconds(86400), null, null, null));
             repo.insertToken(new TokenRow(tokHash2, fam2, START, null));
-            return null;
         });
 
         assertThat(repo.findFamily(fam2).orElseThrow().credentialBinding()).isEqualTo("ab".repeat(32));
@@ -171,12 +165,11 @@ class AdminSessionRepositoryTest {
     void lockUnrotatedTokenOnlyLocksAnUnrotatedToken() {
         String family = UUID.randomUUID().toString();
         String token = Sha256.ofText("raw-token-lock-" + family).hex();
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             repo.insertFamily(new FamilyRow(family, "passkey:owner", "owner", AdminSignInMethod.PASSKEY, null,
                     "Chrome / Windows",
                     Sha256.ofText("Chrome / Windows").hex(), START, START, START.plusSeconds(86400), null, null, null));
             repo.insertToken(new TokenRow(token, family, START, null));
-            return null;
         });
 
         assertThat(ctx.tx(() -> repo.lockUnrotatedToken(token))).isTrue();
@@ -198,7 +191,7 @@ class AdminSessionRepositoryTest {
         String exactCutoff = UUID.randomUUID().toString();
         String liveWithOldToken = UUID.randomUUID().toString();
 
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             // Eligible: expired 1 second before cutoff
             repo.insertFamily(new FamilyRow(oldExpired, "passkey:owner", "owner", AdminSignInMethod.PASSKEY, null,
                     "Chrome / Windows",
@@ -240,7 +233,6 @@ class AdminSessionRepositoryTest {
                     pruneStart.minusSeconds(1000), pruneStart.minusSeconds(500)));
             repo.insertToken(new TokenRow(Sha256.ofText("t-live-cur-" + liveWithOldToken).hex(), liveWithOldToken,
                     pruneStart.minusSeconds(500), null));
-            return null;
         });
 
         assertThat(ctx.tx(() -> repo.pruneExpiredAndRevoked(cutoff, 0))).isEqualTo(new PruneResult(0, 0));

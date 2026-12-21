@@ -19,6 +19,7 @@ import org.veridger.database.repository.DateQuery;
 import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.HistoryRepository;
 import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.domain.value.JsonDocument;
 
 /** The read types the callers pass and read instead of the types of the repositories, and how the services turn them. */
 class RepositoryBoundaryReadTest {
@@ -72,7 +73,8 @@ class RepositoryBoundaryReadTest {
     }
 
     private static HistoryView view(long id) {
-        return new HistoryView(id, FROM, "claude:a", "claude", null, "UNVERIFIED", "issue", "PRJ-I-0001", "CREATE", null, null,
-                null, null, null, null, null, "00000000-0000-0000-0000-000000000000", null, null, null);
+        return new HistoryView(id, FROM, "claude:a", "claude", "ledger_author", "UNVERIFIED", "issue", "PRJ-I-0001",
+                "CREATE", null, null, JsonDocument.EMPTY_OBJECT, null, "reason", null, null,
+                "00000000-0000-0000-0000-000000000000", null, null, null);
     }
 }

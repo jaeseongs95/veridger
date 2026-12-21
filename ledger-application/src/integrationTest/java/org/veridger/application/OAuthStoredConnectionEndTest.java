@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.oauth.OAuthAdminService;
@@ -113,7 +114,7 @@ class OAuthStoredConnectionEndTest {
     @DisplayName("MSC-09: the cleanup run and the family check refuse an access-token lifetime that is missing, zero or negative")
     void anAccessTokenLifetimeMustBePositive(Scenario s) {
         OAuthPruner pruner = s.bean(OAuthPruner.class);
-        for (Duration wrong : new Duration[] {null, Duration.ZERO, Duration.ofSeconds(-1)}) {
+        for (@Nullable Duration wrong : new @Nullable Duration[] {null, Duration.ZERO, Duration.ofSeconds(-1)}) {
             assertThatThrownBy(() -> pruner.endConnectionsWithoutRefreshToken(wrong))
                     .isInstanceOf(IllegalArgumentException.class).hasMessage("accessTokenTtl must be positive");
         }

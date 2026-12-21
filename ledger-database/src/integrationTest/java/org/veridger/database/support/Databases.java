@@ -5,6 +5,7 @@ package org.veridger.database.support;
 import com.zaxxer.hikari.HikariDataSource;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import javax.sql.DataSource;
 import org.veridger.testing.database.TestDatabase;
 import org.veridger.testplatform.database.ClonedDatabase;
@@ -53,7 +54,7 @@ public final class Databases implements AutoCloseable {
 
     /** The owner account's connections to the tables of {@code copy} (the schema of the template). */
     public static DataSource tablesOf(ClonedDatabase copy) {
-        return new SchemaDataSource(copy.owner(), copy.schema());
+        return new SchemaDataSource(copy.owner(), Objects.requireNonNull(copy.schema(), "copy schema"));
     }
 
     /** The test database of this JVM. */

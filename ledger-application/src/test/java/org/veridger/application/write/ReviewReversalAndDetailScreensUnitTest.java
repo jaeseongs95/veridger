@@ -19,6 +19,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.DetailScreens;
+import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.attachment.AttachmentPanels;
 import org.veridger.application.admin.ItemStatusService;
 import org.veridger.application.admin.MilestoneService;
@@ -31,6 +32,7 @@ import org.veridger.application.read.DetailService.DeliverableView;
 import org.veridger.application.read.DetailService.IssueDetail;
 import org.veridger.application.read.DetailService.SpecDetail;
 import org.veridger.application.read.DetailService.TaskDetail;
+import org.veridger.application.workrule.WorkRuleModels.RuleCheckStatus;
 import org.veridger.database.repository.DeliverableRepository;
 import org.veridger.database.repository.HistoryQueryRepository;
 import org.veridger.database.repository.HistoryQueryRepository.TransitionMeta;
@@ -39,6 +41,7 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.model.Deliverable;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.model.IssueCase;
+import org.veridger.domain.model.ProjectAttributes;
 import org.veridger.domain.rule.ActorAssurance;
 import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.DeliverableTarget;
@@ -199,9 +202,11 @@ class ReviewReversalAndDetailScreensUnitTest {
         ItemStatusService itemStatus = mock(ItemStatusService.class);
         PageSessions pageSessions = mock(PageSessions.class);
         AttachmentPanels attachmentPanels = mock(AttachmentPanels.class);
+        ProjectAttributeService attributes = mock(ProjectAttributeService.class);
+        when(attributes.of(anyString())).thenReturn(new ProjectAttributes("p1", List.of(), List.of()));
         DetailScreens screens = new DetailScreens(details, milestones, itemStatus, pageSessions, attachmentPanels,
                 mock(org.veridger.application.read.VerificationReadService.class),
-                mock(org.veridger.application.admin.ProjectAttributeService.class),
+                attributes,
                 mock(org.veridger.database.repository.TestScopeRepository.class),
                 mock(org.veridger.database.repository.TestCaseRepository.class),
                 mock(org.veridger.application.tests.TestStandings.class),
@@ -233,6 +238,8 @@ class ReviewReversalAndDetailScreensUnitTest {
                 List.of("RESOLVED"), null);
         when(itemStatus.choices(anyString(), anyString(), anyString(), anyLong(), eq(true))).thenReturn(stubChoices);
         when(itemStatus.choices(anyString(), anyString(), anyString(), anyLong(), eq(false))).thenReturn(stubChoices);
+        when(itemStatus.rulesCheckStatus(anyString(), anyString()))
+                .thenReturn(new RuleCheckStatus(false, 0L, List.of()));
 
         PageModel issuePage = screens.issue("PRJ-I-0001");
         assertThat(issuePage.attributes()).containsEntry("statusChoices", stubChoices);

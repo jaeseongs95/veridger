@@ -5,6 +5,8 @@ package org.veridger.database.repository;
 import java.sql.Types;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.HistoryEntity;
@@ -24,12 +26,12 @@ import org.springframework.stereotype.Repository;
 public class TaskQueryRepository {
 
     /** Optional filters; {@code owner} is the exact owner id, {@code attention} one of the two task kinds. */
-    public record Filter(TaskState state, String owner, AttentionKind attention) {
+    public record Filter(@Nullable TaskState state, @Nullable String owner, @Nullable AttentionKind attention) {
         public static final Filter NONE = new Filter(null, null, null);
     }
 
     /** The columns a task list shows. */
-    public record TaskSummary(TaskId id, String title, TaskState state, String ownerActorId, long version,
+    public record TaskSummary(TaskId id, String title, TaskState state, @Nullable String ownerActorId, long version,
             Instant createdAt, Instant updatedAt) {
     }
 
@@ -115,17 +117,17 @@ public class TaskQueryRepository {
         this.sqlBuilder = sqlBuilder;
     }
 
-    public KeysetPage<TaskSummary> page(ProjectId project, Filter filter, MaxRows maxRows, Position after) {
+    public KeysetPage<TaskSummary> page(ProjectId project, Filter filter, MaxRows maxRows, @Nullable Position after) {
         return page(project, filter, maxRows, DateQuery.NONE, after);
     }
 
     public KeysetPage<TaskSummary> page(ProjectId project, Filter filter, MaxRows maxRows, DateQuery dates,
-            Position after) {
+            @Nullable Position after) {
         return page(project, filter, maxRows, dates, after, null);
     }
 
     public KeysetPage<TaskSummary> page(ProjectId project, Filter filter, MaxRows maxRows, DateQuery dates,
-            Position after, String milestoneId) {
+            @Nullable Position after, @Nullable String milestoneId) {
         DateQuery order = dates.defaultOrder(DateQuery.Column.CREATED, false);
         String sql = pageSql(filter.attention(), order, after != null);
         JdbcClient.StatementSpec spec = bindMatching(jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count"))
@@ -133,19 +135,20 @@ public class TaskQueryRepository {
         if (after != null) {
             spec = order.bindSeek(spec, after.at(), after.id().value());
         }
-        List<TaskSummary> fetched = spec.query((rs, n) -> new TaskSummary(TaskId.of(rs.getString("id")),
+        List<TaskSummary> fetched = spec.query((rs, _) -> new TaskSummary(TaskId.of(rs.getString("id")),
                 rs.getString("title"), TaskState.valueOf(rs.getString("state")), rs.getString("owner_actor_id"),
-                rs.getLong("version"), UtcTime.read(rs, "created_at"), UtcTime.read(rs, "updated_at"))).list();
+                rs.getLong("version"), Objects.requireNonNull(UtcTime.read(rs, "created_at")),
+                Objects.requireNonNull(UtcTime.read(rs, "updated_at")))).list();
         return KeysetPage.of(fetched, maxRows.value());
     }
 
-    public long count(ProjectId project, Filter filter, DateQuery dates, String milestoneId) {
+    public long count(ProjectId project, Filter filter, DateQuery dates, @Nullable String milestoneId) {
         String sql = countSql(filter.attention());
         return bindMatching(jdbc.sql(sql), project, filter, dates, milestoneId)
                 .query(Long.class).single();
     }
 
-    private static String countSql(AttentionKind attention) {
+    private static String countSql(@Nullable AttentionKind attention) {
         if (attention == null) {
             return COUNT_BASE;
         }
@@ -161,15 +164,16 @@ public class TaskQueryRepository {
         };
     }
 
-    private static String pageSql(AttentionKind attention, DateQuery order, boolean hasAfter) {
+    private static String pageSql(@Nullable AttentionKind attention, DateQuery order, boolean hasAfter) {
         boolean withAttention = attention != null;
         if (withAttention) {
             countSql(attention);
         }
-        boolean updated = switch (order.sort()) {
+        DateQuery.Column sort = Objects.requireNonNull(order.sort());
+        boolean updated = switch (sort) {
             case CREATED -> false;
             case UPDATED -> true;
-            case OCCURRED -> throw new IllegalArgumentException("unsupported task sort column: " + order.sort());
+            case OCCURRED -> throw new IllegalArgumentException("unsupported task sort column: " + sort);
         };
         int key = (withAttention ? 8 : 0) | (updated ? 4 : 0) | (order.ascending() ? 2 : 0) | (hasAfter ? 1 : 0);
         return switch (key) {
@@ -194,7 +198,7 @@ public class TaskQueryRepository {
     }
 
     private static JdbcClient.StatementSpec bindMatching(JdbcClient.StatementSpec spec, ProjectId project,
-            Filter filter, DateQuery dates, String milestoneId) {
+            Filter filter, DateQuery dates, @Nullable String milestoneId) {
         Instant createdFrom = dates.field() == DateQuery.Column.CREATED ? dates.from() : null;
         Instant createdUntil = dates.field() == DateQuery.Column.CREATED ? dates.until() : null;
         Instant updatedFrom = dates.field() == DateQuery.Column.UPDATED ? dates.from() : null;
@@ -202,11 +206,13 @@ public class TaskQueryRepository {
         if ((dates.from() != null || dates.until() != null) && dates.field() == DateQuery.Column.OCCURRED) {
             throw new IllegalArgumentException("unsupported task date column: " + dates.field());
         }
+        TaskState state = filter.state();
+        AttentionKind attention = filter.attention();
         return StateParameters.bind(spec.param("project", project.value()))
-                .param("state", filter.state() == null ? null : filter.state().name(), Types.VARCHAR)
+                .param("state", state == null ? null : state.name(), Types.VARCHAR)
                 .param("owner", filter.owner(), Types.VARCHAR)
                 .param("milestoneId", milestoneId, Types.VARCHAR)
-                .param("attention", filter.attention() == null ? null : filter.attention().name(), Types.VARCHAR)
+                .param("attention", attention == null ? null : attention.name(), Types.VARCHAR)
                 .param("createdFrom", UtcTime.toDb(createdFrom), Types.TIMESTAMP)
                 .param("createdUntil", UtcTime.toDb(createdUntil), Types.TIMESTAMP)
                 .param("updatedFrom", UtcTime.toDb(updatedFrom), Types.TIMESTAMP)

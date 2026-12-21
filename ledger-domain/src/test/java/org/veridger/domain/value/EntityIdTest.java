@@ -22,9 +22,9 @@ class EntityIdTest {
             assertThat(TaskId.of(ok).value()).isEqualTo(ok);
             assertThat(SpecId.of(ok).value()).isEqualTo(ok);
         }
-        Expect.invalid(() -> TaskId.of(" "));
-        Expect.invalid(() -> TaskId.of(""));
-        Expect.invalid(() -> SpecId.of(" "));
+        Expect.assertInvalid(() -> TaskId.of(" "));
+        Expect.assertInvalid(() -> TaskId.of(""));
+        Expect.assertInvalid(() -> SpecId.of(" "));
         assertThat(TaskId.issue(ProjectCode.of("E2E"), 7).value()).isEqualTo("E2E-T-0007");
         assertThat(SpecId.issue(ProjectCode.of("E2E"), 7).value()).isEqualTo("E2E-S-0007");
     }
@@ -78,9 +78,9 @@ class EntityIdTest {
                 zeroWidthSpace, "A\u0000B", "A\u0085B", "AGS:A01 ")) {
             ValidationException refused = (ValidationException) Expect.invalid(() -> EntityId.of(bad));
             assertThat(refused.issues().getFirst().reason().name()).as("reason for %s", bad).isEqualTo("MUST_BE_ID");
-            Expect.invalid(() -> TaskId.of(bad));
-            Expect.invalid(() -> SpecId.of(bad));
-            Expect.invalid(() -> CriterionId.of(bad));
+            Expect.assertInvalid(() -> TaskId.of(bad));
+            Expect.assertInvalid(() -> SpecId.of(bad));
+            Expect.assertInvalid(() -> CriterionId.of(bad));
             assertThat(TaskId.parse(bad)).isEmpty();
             assertThat(SpecId.parse(bad)).isEmpty();
             assertThat(CriterionId.parse(bad)).isEmpty();

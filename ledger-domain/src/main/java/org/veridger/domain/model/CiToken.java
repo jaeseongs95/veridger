@@ -4,15 +4,16 @@ package org.veridger.domain.model;
 
 import java.time.Instant;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.AuthorId;
 
 /**
  * Project-scoped CI test upload token ({@code test_ci_token}). Only the SHA-256 hash and the first 8 characters after
  * {@code vdu_} are stored; plaintext tokens never enter the database.
  */
-public record CiToken(String id, String projectId, String milestoneId, String label, String tokenPrefix,
+public record CiToken(String id, String projectId, @Nullable String milestoneId, String label, String tokenPrefix,
         String tokenHash, String allowedScope, String createdBy, Instant createdAt, Instant expiresAt,
-        Instant lastUsedAt, Instant revokedAt, String revokedBy) {
+        @Nullable Instant lastUsedAt, @Nullable Instant revokedAt, @Nullable String revokedBy) {
 
     public static final String PREFIX = "vdu_";
     public static final String UPLOAD_SCOPE = "TEST_UPLOAD";

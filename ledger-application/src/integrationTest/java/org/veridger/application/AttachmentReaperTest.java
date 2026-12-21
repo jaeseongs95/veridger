@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -159,25 +160,25 @@ class AttachmentReaperTest {
         return new Prepared(actor, id, parts, Uploads.row(s.ctx(), id));
     }
 
-    /** What a chunk does before its service step: the plan of the service and the append to the file (step 1 to 3 of design 4.4). */
-    private long appended(Scenario s, Prepared p, int sequence) {
-        byte[] part = p.parts().get(sequence);
+    /** What the second chunk does before its service step: the plan of the service and the append to the file (step 1 to 3 of design 4.4). */
+    private long appendedSecondChunk(Scenario s, Prepared p) {
+        byte[] part = p.parts().get(1);
         Sha256 sha = Sha256.ofBytes(part);
-        UploadService.ChunkPlan plan = s.bean(UploadService.class).planChunk(p.actor(), p.id(), sequence, part.length, sha);
+        UploadService.ChunkPlan plan = s.bean(UploadService.class).planChunk(p.actor(), p.id(), 1, part.length, sha);
         UploadStaging row = ((ChunkPlan.Append) plan).row();
-        return s.bean(AttachmentStore.class).append(row.storageKey(), row.keyId(), row.storedBytes(), sequence, part, sha);
+        return s.bean(AttachmentStore.class).append(row.storageKey(), row.keyId(), row.storedBytes(), 1, part, sha);
     }
 
     /** No row of an open upload without its file, no attachment without a file, no file without storage, no finished upload without its attachment. */
     private static void assertConsistent(LedgerAppContext ctx) {
-        List<Map<String, Object>> open = ctx.jdbc().sql("SELECT id, storage_key FROM upload_staging WHERE state = 'STAGING'")
+        List<Map<String, @Nullable Object>> open = ctx.jdbc().sql("SELECT id, storage_key FROM upload_staging WHERE state = 'STAGING'")
                 .query().listOfRows();
-        for (Map<String, Object> row : open) {
+        for (Map<String, @Nullable Object> row : open) {
             assertThat(Uploads.fileOf(ctx, StorageKey.of((String) row.get("storage_key")))).as("the file of the open upload %s", row.get("id"))
                     .exists();
         }
-        List<Map<String, Object>> storages = ctx.jdbc().sql("SELECT attachment_id, storage_key FROM attachment_storage").query().listOfRows();
-        for (Map<String, Object> row : storages) {
+        List<Map<String, @Nullable Object>> storages = ctx.jdbc().sql("SELECT attachment_id, storage_key FROM attachment_storage").query().listOfRows();
+        for (Map<String, @Nullable Object> row : storages) {
             assertThat(Uploads.fileOf(ctx, StorageKey.of((String) row.get("storage_key")))).as("the file of the attachment %s", row.get("attachment_id"))
                     .exists();
         }
@@ -202,7 +203,7 @@ class AttachmentReaperTest {
         AttachmentMaintenanceService maintenance = s.bean(AttachmentMaintenanceService.class);
         for (int round = 0; round < ROUNDS; round++) {
             Prepared p = prepared(s, round, 1);
-            long stored = appended(s, p, 1);
+            long stored = appendedSecondChunk(s, p);
             Instant expiry = p.row().expiresAt();
             ctx.clock().set(expiry);
             Sha256 sha = Sha256.ofBytes(p.parts().get(1));
@@ -231,7 +232,7 @@ class AttachmentReaperTest {
         AttachmentReaper reaper = s.bean(AttachmentReaper.class);
         for (int round = 0; round < ROUNDS; round++) {
             Prepared p = prepared(s, round, 1);
-            long stored = appended(s, p, 1);
+            long stored = appendedSecondChunk(s, p);
             ctx.clock().set(p.row().expiresAt());
             Sha256 sha = Sha256.ofBytes(p.parts().get(1));
 

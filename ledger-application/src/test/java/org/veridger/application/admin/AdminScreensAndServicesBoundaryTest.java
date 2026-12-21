@@ -18,6 +18,7 @@ import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
@@ -137,7 +138,8 @@ class AdminScreensAndServicesBoundaryTest {
         when(testScopes.selectors(any())).thenReturn(List.of());
         PageModel emptyScopePage = screens.task("P1-T-1");
         assertThat(emptyScopePage.attributes().get("ruleCheckCompletion")).isEqualTo(TaskState.COMPLETED.name());
-        DetailScreens.TestsCardView emptyCard = (DetailScreens.TestsCardView) emptyScopePage.attributes().get("testsCard");
+        DetailScreens.TestsCardView emptyCard = (DetailScreens.TestsCardView) Objects.requireNonNull(
+                emptyScopePage.attributes().get("testsCard"));
         assertThat(emptyCard.hasScope()).isFalse();
 
         // 2. Non-empty selectors with empty members and missing milestone lookup -> falls back to milestoneId, blocks = gateEnabled
@@ -146,7 +148,8 @@ class AdminScreensAndServicesBoundaryTest {
         when(testScopes.selectors(any())).thenReturn(List.of(sel));
         when(milestoneRepo.findById("P1", "m-1")).thenReturn(Optional.empty());
         when(testScopes.members(any())).thenReturn(Set.of());
-        DetailScreens.TestsCardView noMembersCard = (DetailScreens.TestsCardView) screens.task("P1-T-1").attributes().get("testsCard");
+        DetailScreens.TestsCardView noMembersCard = (DetailScreens.TestsCardView) Objects.requireNonNull(
+                screens.task("P1-T-1").attributes().get("testsCard"));
         assertThat(noMembersCard.milestoneId()).isEqualTo("m-1");
         assertThat(noMembersCard.milestoneName()).isEqualTo("m-1");
         assertThat(noMembersCard.members()).isZero();
@@ -167,7 +170,8 @@ class AdminScreensAndServicesBoundaryTest {
                 "c1", new TestCaseRepository.Case("c1", "P1", "UNIT", 1L, 1L, "Case 1", "Verify case 1",
                         null, null, null, TestCasePriority.P2, "key.one", "a".repeat(64), "key.one", "junit",
                         null, null, null, TestCaseState.ACTIVE, 1L, "claude:s1", T0, "claude:s1", T0)));
-        DetailScreens.TestsCardView overflowCard = (DetailScreens.TestsCardView) screens.task("P1-T-1").attributes().get("testsCard");
+        DetailScreens.TestsCardView overflowCard = (DetailScreens.TestsCardView) Objects.requireNonNull(
+                screens.task("P1-T-1").attributes().get("testsCard"));
         assertThat(overflowCard.milestoneName()).isEqualTo("v1.0");
         assertThat(overflowCard.hasMoreUnmet()).isTrue();
         assertThat(overflowCard.unmetPreview()).hasSize(5);
@@ -181,7 +185,8 @@ class AdminScreensAndServicesBoundaryTest {
         when(attributes.of("P1")).thenReturn(enabledGateOff);
         when(testGate.returnedAt(HistoryEntity.TASK, "P1-T-1")).thenReturn(Optional.empty());
         when(testStandings.ofScope(eq("P1"), eq("m-1"), any(), eq(null))).thenReturn(Map.of("c0", TestStanding.MET));
-        DetailScreens.TestsCardView metCard = (DetailScreens.TestsCardView) screens.task("P1-T-1").attributes().get("testsCard");
+        DetailScreens.TestsCardView metCard = (DetailScreens.TestsCardView) Objects.requireNonNull(
+                screens.task("P1-T-1").attributes().get("testsCard"));
         assertThat(metCard.unmetPreview()).isEmpty();
         assertThat(metCard.blocks()).isFalse();
     }
@@ -294,9 +299,9 @@ class AdminScreensAndServicesBoundaryTest {
     }
 
     @Test
-    @DisplayName("MilestoneScreens reads the before-release rules of the project, and covers null attributes, empty summary, "
-            + "and unmet preview truncation")
-    void milestoneScreensReadsReleaseRulesAndCoversNullAttrsAndUnmetPreviewOverflow() {
+    @DisplayName("MilestoneScreens reads the before-release rules of the project, and covers default disabled attributes, "
+            + "empty summary, and unmet preview truncation")
+    void milestoneScreensReadsReleaseRulesAndCoversDefaultAttrsAndUnmetPreviewOverflow() {
         ChoiceLists choices = mock(ChoiceLists.class);
         MilestoneService milestones = mock(MilestoneService.class);
         ProjectAttributeService attributes = mock(ProjectAttributeService.class);
@@ -311,12 +316,13 @@ class AdminScreensAndServicesBoundaryTest {
         when(milestones.readiness("P1", true)).thenReturn(List.of());
 
         MilestoneScreens screens = new MilestoneScreens(choices, milestones, attributes, testStandings, workRules);
-        when(attributes.of("P1")).thenReturn(null);
+        when(attributes.of("P1")).thenReturn(new ProjectAttributes("P1", List.of(), List.of()));
         PageModel noAttrsPage = screens.workspace("P1", "m-1", HistoryEntity.TASK, null);
         assertThat(noAttrsPage.attributes().get("beforeReleaseRules")).isEqualTo(List.of());
         verify(workRules).beforeReleaseChecklist("P1");
         MilestoneScreens.MilestoneTestsView disabledView =
-                (MilestoneScreens.MilestoneTestsView) noAttrsPage.attributes().get("milestoneTests");
+                (MilestoneScreens.MilestoneTestsView) Objects.requireNonNull(
+                        noAttrsPage.attributes().get("milestoneTests"));
         assertThat(disabledView.enabled()).isFalse();
 
         // With testsEnabled = true and empty summary -> hasCases = false
@@ -328,8 +334,8 @@ class AdminScreensAndServicesBoundaryTest {
         when(attributes.of("P1")).thenReturn(enabled);
         when(testStandings.milestoneCoverage("P1", "m-1", 10)).thenReturn(
                 new TestStandings.MilestoneCoverage(false, 0, 0, 0, 0, 0, 0, List.of(), false));
-        MilestoneScreens.MilestoneTestsView noCasesView = (MilestoneScreens.MilestoneTestsView) screens
-                .workspace("P1", "m-1", HistoryEntity.TASK, null).attributes().get("milestoneTests");
+        MilestoneScreens.MilestoneTestsView noCasesView = (MilestoneScreens.MilestoneTestsView) Objects.requireNonNull(
+                screens.workspace("P1", "m-1", HistoryEntity.TASK, null).attributes().get("milestoneTests"));
         assertThat(noCasesView.enabled()).isTrue();
         assertThat(noCasesView.hasCases()).isFalse();
 
@@ -342,7 +348,8 @@ class AdminScreensAndServicesBoundaryTest {
                 new TestStandings.MilestoneCoverage(true, 15, 2, 11, 1, 1, 12, ten, true));
         PageModel overflowPage = screens.workspace("P1", "m-1", HistoryEntity.TASK, null);
         MilestoneScreens.MilestoneTestsView overflowView =
-                (MilestoneScreens.MilestoneTestsView) overflowPage.attributes().get("milestoneTests");
+                (MilestoneScreens.MilestoneTestsView) Objects.requireNonNull(
+                        overflowPage.attributes().get("milestoneTests"));
         assertThat(overflowView.hasCases()).isTrue();
         assertThat(overflowView.members()).isEqualTo(15);
         assertThat(overflowView.met()).isEqualTo(2);

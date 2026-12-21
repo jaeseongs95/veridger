@@ -106,11 +106,10 @@ public final class SystemHookAutostart implements HookAutostart {
     @Override
     public boolean isRegistered(String name) throws IOException, InterruptedException {
         HookAutostart.validateName(name);
-        if (!(scheduler instanceof Active active)) {
+        if (!(scheduler instanceof Active(SchedulerKind kind, Path exe))) {
             return false;
         }
-        Path exe = active.executable();
-        List<String> args = switch (active.kind()) {
+        List<String> args = switch (kind) {
             case SCHTASKS -> List.of(exe.toString(), "/Query", "/TN", name);
             case SYSTEMD_USER -> List.of(exe.toString(), "--user", "is-enabled", serviceUnit(name));
             case LAUNCHD -> List.of(exe.toString(), "list", name);
@@ -258,7 +257,7 @@ public final class SystemHookAutostart implements HookAutostart {
             throws IOException, InterruptedException {
         Objects.requireNonNull(command, "command");
         Objects.requireNonNull(timeout, "timeout");
-        return ProcessCommandRunner.run(command, timeout, stdinText, true);
+        return ProcessCommandRunner.run(command, timeout, stdinText);
     }
 
     /** Runs a command through this boundary capturing stdout and stderr separately for smoke verification. */
@@ -274,12 +273,12 @@ public final class SystemHookAutostart implements HookAutostart {
 
         @Override
         public CommandOutput run(List<String> command, Duration timeout) throws IOException, InterruptedException {
-            return run(command, timeout, null, true);
+            return run(command, timeout, null);
         }
 
-        static CommandOutput run(List<String> command, Duration timeout, @Nullable String stdinText,
-                boolean mergeStreams) throws IOException, InterruptedException {
-            ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(mergeStreams);
+        static CommandOutput run(List<String> command, Duration timeout, @Nullable String stdinText)
+                throws IOException, InterruptedException {
+            ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true);
             Process process = builder.start();
             writeStdinAndClose(process, stdinText);
             BoundedCollector collector = new BoundedCollector(process.getInputStream());

@@ -56,6 +56,7 @@ import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.veridger.domain.rule.LifecycleState;
@@ -292,33 +293,31 @@ final class ToolDescriptionFingerprints {
     }
 
     private static void collectDescriptionKeys(Type type, Set<Class<?>> visited, Set<String> keys) {
-        if (type instanceof ParameterizedType parameterized) {
-            collectDescriptionKeys(parameterized.getRawType(), visited, keys);
-            for (Type arg : parameterized.getActualTypeArguments()) {
-                collectDescriptionKeys(arg, visited, keys);
-            }
-            return;
-        }
-        if (type instanceof WildcardType wildcard) {
-            for (Type upper : wildcard.getUpperBounds()) {
-                collectDescriptionKeys(upper, visited, keys);
-            }
-            for (Type lower : wildcard.getLowerBounds()) {
-                collectDescriptionKeys(lower, visited, keys);
-            }
-            return;
-        }
-        if (type instanceof GenericArrayType array) {
-            collectDescriptionKeys(array.getGenericComponentType(), visited, keys);
-            return;
-        }
-        if (type instanceof TypeVariable<?> variable) {
-            for (Type bound : variable.getBounds()) {
-                collectDescriptionKeys(bound, visited, keys);
-            }
-            return;
-        }
         if (!(type instanceof Class<?> raw)) {
+            switch (type) {
+                case ParameterizedType parameterized -> {
+                    collectDescriptionKeys(parameterized.getRawType(), visited, keys);
+                    for (Type arg : parameterized.getActualTypeArguments()) {
+                        collectDescriptionKeys(arg, visited, keys);
+                    }
+                }
+                case WildcardType wildcard -> {
+                    for (Type upper : wildcard.getUpperBounds()) {
+                        collectDescriptionKeys(upper, visited, keys);
+                    }
+                    for (Type lower : wildcard.getLowerBounds()) {
+                        collectDescriptionKeys(lower, visited, keys);
+                    }
+                }
+                case GenericArrayType array -> collectDescriptionKeys(array.getGenericComponentType(), visited, keys);
+                case TypeVariable<?> variable -> {
+                    for (Type bound : variable.getBounds()) {
+                        collectDescriptionKeys(bound, visited, keys);
+                    }
+                }
+                default -> {
+                }
+            }
             return;
         }
         if (raw.isArray()) {
@@ -403,7 +402,7 @@ final class ToolDescriptionFingerprints {
         return String.join("", referencedTypes.values());
     }
 
-    private static <A extends Annotation> A componentAnnotation(RecordComponent component, Class<A> annotationType) {
+    private static <A extends Annotation> @Nullable A componentAnnotation(RecordComponent component, Class<A> annotationType) {
         A found = component.getAnnotation(annotationType);
         return found != null ? found : component.getAccessor().getAnnotation(annotationType);
     }
@@ -436,33 +435,31 @@ final class ToolDescriptionFingerprints {
     }
 
     private static void collectTypeGraph(Type type, Set<Class<?>> visited, Map<String, String> descriptions) {
-        if (type instanceof ParameterizedType parameterized) {
-            collectTypeGraph(parameterized.getRawType(), visited, descriptions);
-            for (Type arg : parameterized.getActualTypeArguments()) {
-                collectTypeGraph(arg, visited, descriptions);
-            }
-            return;
-        }
-        if (type instanceof WildcardType wildcard) {
-            for (Type upper : wildcard.getUpperBounds()) {
-                collectTypeGraph(upper, visited, descriptions);
-            }
-            for (Type lower : wildcard.getLowerBounds()) {
-                collectTypeGraph(lower, visited, descriptions);
-            }
-            return;
-        }
-        if (type instanceof GenericArrayType array) {
-            collectTypeGraph(array.getGenericComponentType(), visited, descriptions);
-            return;
-        }
-        if (type instanceof TypeVariable<?> variable) {
-            for (Type bound : variable.getBounds()) {
-                collectTypeGraph(bound, visited, descriptions);
-            }
-            return;
-        }
         if (!(type instanceof Class<?> raw)) {
+            switch (type) {
+                case ParameterizedType parameterized -> {
+                    collectTypeGraph(parameterized.getRawType(), visited, descriptions);
+                    for (Type arg : parameterized.getActualTypeArguments()) {
+                        collectTypeGraph(arg, visited, descriptions);
+                    }
+                }
+                case WildcardType wildcard -> {
+                    for (Type upper : wildcard.getUpperBounds()) {
+                        collectTypeGraph(upper, visited, descriptions);
+                    }
+                    for (Type lower : wildcard.getLowerBounds()) {
+                        collectTypeGraph(lower, visited, descriptions);
+                    }
+                }
+                case GenericArrayType array -> collectTypeGraph(array.getGenericComponentType(), visited, descriptions);
+                case TypeVariable<?> variable -> {
+                    for (Type bound : variable.getBounds()) {
+                        collectTypeGraph(bound, visited, descriptions);
+                    }
+                }
+                default -> {
+                }
+            }
             return;
         }
         if (raw.isArray()) {
@@ -649,7 +646,7 @@ final class ToolDescriptionFingerprints {
      * each known type (an equal annotation found at another place of the same component counts as the same one).
      */
     private static Map<Annotation, Set<String>> written(Map<Class<? extends Annotation>, Set<String>> known,
-            Function<Class<? extends Annotation>, Annotation> reader) {
+            Function<Class<? extends Annotation>, @Nullable Annotation> reader) {
         Map<Annotation, Set<String>> written = new HashMap<>();
         known.forEach((type, members) -> {
             Annotation read = reader.apply(type);
@@ -677,7 +674,7 @@ final class ToolDescriptionFingerprints {
         }
     }
 
-    private static boolean saidInFull(Annotation annotation, Set<String> writtenMembers) {
+    private static boolean saidInFull(Annotation annotation, @Nullable Set<String> writtenMembers) {
         if (writtenMembers == null) {
             return false;
         }
@@ -797,53 +794,45 @@ final class ToolDescriptionFingerprints {
         return fallback != null && Objects.deepEquals(value, fallback);
     }
 
-    private static String renderValue(Object value) {
-        if (value instanceof Class<?> type) {
-            return type.getName();
-        }
-        if (value instanceof Enum<?> constant) {
-            return constant.getDeclaringClass().getName() + "." + constant.name();
-        }
-        if (value instanceof String text) {
-            return '"' + text.replace("\\", "\\\\").replace("\"", "\\\"") + '"';
-        }
-        if (value instanceof Annotation nested) {
-            return renderAnnotation(nested);
-        }
-        if (value != null && value.getClass().isArray()) {
-            List<String> items = new ArrayList<>();
-            for (int i = 0; i < Array.getLength(value); i++) {
-                items.add(renderValue(Array.get(value, i)));
+    private static String renderValue(@Nullable Object value) {
+        return switch (value) {
+            case Class<?> type -> type.getName();
+            case Enum<?> constant -> constant.getDeclaringClass().getName() + "." + constant.name();
+            case String text -> '"' + text.replace("\\", "\\\\").replace("\"", "\\\"") + '"';
+            case Annotation nested -> renderAnnotation(nested);
+            case Object array when array.getClass().isArray() -> {
+                List<String> items = new ArrayList<>();
+                for (int i = 0; i < Array.getLength(array); i++) {
+                    items.add(renderValue(Array.get(array, i)));
+                }
+                yield "[" + String.join(",", items) + "]";
             }
-            return "[" + String.join(",", items) + "]";
-        }
-        return String.valueOf(value);
+            case null, default -> String.valueOf(value);
+        };
     }
 
     private static String canonicalTypeName(Type type) {
-        if (type instanceof ParameterizedType parameterized) {
-            String args = Arrays.stream(parameterized.getActualTypeArguments())
-                    .map(ToolDescriptionFingerprints::canonicalTypeName)
-                    .reduce((a, b) -> a + "," + b)
-                    .orElse("");
-            return canonicalTypeName(parameterized.getRawType()) + "<" + args + ">";
-        }
-        if (type instanceof WildcardType wildcard) {
-            StringBuilder sb = new StringBuilder("?");
-            if (wildcard.getLowerBounds().length > 0) {
-                sb.append(" super ").append(canonicalTypeName(wildcard.getLowerBounds()[0]));
-            } else if (wildcard.getUpperBounds().length > 0 && wildcard.getUpperBounds()[0] != Object.class) {
-                sb.append(" extends ").append(canonicalTypeName(wildcard.getUpperBounds()[0]));
+        return switch (type) {
+            case ParameterizedType parameterized -> {
+                String args = Arrays.stream(parameterized.getActualTypeArguments())
+                        .map(ToolDescriptionFingerprints::canonicalTypeName)
+                        .reduce((a, b) -> a + "," + b)
+                        .orElse("");
+                yield canonicalTypeName(parameterized.getRawType()) + "<" + args + ">";
             }
-            return sb.toString();
-        }
-        if (type instanceof GenericArrayType array) {
-            return canonicalTypeName(array.getGenericComponentType()) + "[]";
-        }
-        if (type instanceof Class<?> raw) {
-            return raw.getName();
-        }
-        return type.getTypeName();
+            case WildcardType wildcard -> {
+                StringBuilder sb = new StringBuilder("?");
+                if (wildcard.getLowerBounds().length > 0) {
+                    sb.append(" super ").append(canonicalTypeName(wildcard.getLowerBounds()[0]));
+                } else if (wildcard.getUpperBounds().length > 0 && wildcard.getUpperBounds()[0] != Object.class) {
+                    sb.append(" extends ").append(canonicalTypeName(wildcard.getUpperBounds()[0]));
+                }
+                yield sb.toString();
+            }
+            case GenericArrayType array -> canonicalTypeName(array.getGenericComponentType()) + "[]";
+            case Class<?> raw -> raw.getName();
+            default -> type.getTypeName();
+        };
     }
 
     private static String normalizeLineEndings(String text) {

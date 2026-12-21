@@ -55,6 +55,7 @@ import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipInputStream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -176,7 +177,7 @@ class PackagedProductSystemTest {
         if (owner != null && schema != null) {
             for (String name : List.of(schema, otherSchema)) {
                 try {
-                    owner.execute("DROP SCHEMA IF EXISTS " + name + " CASCADE");
+                    owner.dropSchemaIfExists(name);
                 } catch (RuntimeException failure) {
                     System.err.println("the schema " + name + " could not be dropped; the next run sweeps it: "
                             + failure.getMessage());
@@ -255,8 +256,7 @@ class PackagedProductSystemTest {
         assertThat(result.exit()).as(result.streams()).isZero();
 
         assertThat(owner.schemaExists(schema)).isTrue();
-        List<String> tables = owner.rows("SELECT table_name FROM information_schema.tables WHERE table_schema = '"
-                + schema + "'").stream().map(row -> row.get("table_name")).toList();
+        List<String> tables = owner.tableNames(schema);
         assertThat(tables).contains("project", "issue", "spec", "task", "milestone_criterion", "deliverable", "history",
                 "request_receipt", "session_key", "session_token", "session_grant", "host_key", "schema_history");
         schemaHistoryAfterMigrate = schemaHistory(schema);
@@ -266,7 +266,7 @@ class PackagedProductSystemTest {
         assertThat(privileges("issue")).contains("SELECT", "INSERT", "UPDATE").doesNotContain("DELETE");
         assertThat(privileges("spec")).contains("SELECT", "INSERT", "UPDATE").doesNotContain("DELETE");
         // the step of the DBMS that the grant template leaves to the operator: the account may look into the schema
-        owner.execute("GRANT USAGE ON SCHEMA " + schema + " TO " + database.appUser());
+        owner.grantUsageOnSchema(schema, database.appUser());
     }
 
     @Test
@@ -354,8 +354,7 @@ class PackagedProductSystemTest {
         issueId = created.path("id").asString();
         assertThat(created.path("version").asLong()).isEqualTo(1);
         assertThat(created.path("author").asString()).isEqualTo(author);
-        issueBeforeEdit = row("SELECT title, status, severity, category, version FROM " + schema + ".issue WHERE id = '"
-                + issueId + "'");
+        issueBeforeEdit = owner.issueSnapshot(schema, issueId);
 
         JsonNode edited = write("ledger_issue_save", Map.of("id", issueId, "expected_version", 1,
                 "title", "second title", "reason", REASON));
@@ -365,7 +364,7 @@ class PackagedProductSystemTest {
                 "purpose", "purpose of the task", "success_condition", "success of the task", "reason", REASON));
         String taskId = task.path("id").asString();
         assertThat(task.path("version").asLong()).isEqualTo(1);
-        taskBeforeTransition = row("SELECT title, state, version FROM " + schema + ".task WHERE id = '" + taskId + "'");
+        taskBeforeTransition = owner.taskSnapshot(schema, taskId);
 
         JsonNode transitioned = write("ledger_transition", Map.of("entity", "task", "id", taskId, "expected_version", 1,
                 "to", "ACTIVE", "reason", REASON));
@@ -382,7 +381,7 @@ class PackagedProductSystemTest {
         String specId = spec.path("id").asString();
         assertThat(spec.path("version").asLong()).isEqualTo(1);
         assertThat(spec.path("author").asString()).isEqualTo(secondAuthor);
-        specBeforeComplete = row("SELECT title, status, version FROM " + schema + ".spec WHERE id = '" + specId + "'");
+        specBeforeComplete = owner.specSnapshot(schema, specId);
 
         String cueSheet = "Cue sheet for the final scene.";
         String cueSheetAttachment = archiveEvidence("codex", secondHostId, secondAuthor, "cue-sheet.txt", cueSheet);
@@ -392,7 +391,7 @@ class PackagedProductSystemTest {
                 "attachment_id", cueSheetAttachment));
         assertThat(deliverable.path("target_state").asString()).isEqualTo("COMPLETED");
         assertThat(deliverable.path("version").asLong()).isEqualTo(2);
-        specBeforeVerify = row("SELECT title, status, version FROM " + schema + ".spec WHERE id = '" + specId + "'");
+        specBeforeVerify = owner.specSnapshot(schema, specId);
 
         JsonNode files = call(client, "artifact_status", hooked("artifact_status",
                 Map.of("attachmentId", cueSheetAttachment))).path("files");
@@ -857,17 +856,16 @@ class PackagedProductSystemTest {
     @DisplayName("SYS-008: the rows, one receipt per write and the before_data are in the database as the writes made them")
     void rowsReceiptsAndBeforeData() {
         require(issueId, "SYS-007");
-        assertThat(rows("SELECT title, version FROM " + schema + ".issue")).containsExactly(
+        assertThat(owner.issuesSummary(schema)).containsExactly(
                 Map.of("title", "second title", "version", "2"));
-        assertThat(rows("SELECT state, version FROM " + schema + ".task")).containsExactly(
+        assertThat(owner.tasksSummary(schema)).containsExactly(
                 Map.of("state", "ACTIVE", "version", "2"));
-        assertThat(rows("SELECT status, version FROM " + schema + ".spec")).containsExactly(
+        assertThat(owner.specsSummary(schema)).containsExactly(
                 Map.of("status", "VERIFIED", "version", "3"));
-        assertThat(rows("SELECT target_entity, kind, deliverable_ref FROM " + schema + ".deliverable")).containsExactly(
+        assertThat(owner.deliverablesSummary(schema)).containsExactly(
                 Map.of("target_entity", "SPEC", "kind", "document", "deliverable_ref", "doc:lighting-sheet-v1"));
 
-        List<Map<String, String>> history = rows("SELECT op, entity, operation_key, before_data FROM " + schema
-                + ".history ORDER BY id");
+        List<Map<String, String>> history = owner.historyEntries(schema);
         assertThat(history).extracting(row -> row.get("op")).containsExactly("CREATE", "EDIT", "CREATE", "TRANSITION",
                 "CREATE", "CREATE", "TRANSITION", "TRANSITION");
         List<String> expectedHistoryOpKeys = List.of(sentOperationKeys.get(0), sentOperationKeys.get(1),
@@ -887,8 +885,7 @@ class PackagedProductSystemTest {
         assertThat(beforeValues(history.get(7).get("before_data"), "title", "status", "version"))
                 .isEqualTo(specBeforeVerify);
 
-        List<Map<String, String>> receipts = rows("SELECT operation_key, operation FROM " + schema
-                + ".request_receipt ORDER BY created_at, operation_key");
+        List<Map<String, String>> receipts = owner.requestReceiptsSummary(schema);
         assertThat(receipts).extracting(row -> row.get("operation_key")).containsExactlyInAnyOrderElementsOf(sentOperationKeys);
         assertThat(receipts).extracting(row -> row.get("operation")).containsExactlyInAnyOrder("SAVE", "SAVE", "SAVE",
                 "TRANSITION", "SAVE", "RECORD_DELIVERABLE", "TRANSITION");
@@ -922,8 +919,8 @@ class PackagedProductSystemTest {
         assertThat(envelope.path("ok").asBoolean()).isFalse();
         assertThat(envelope.path("data").isMissingNode()).isTrue();
         assertThat(envelope.path("error").path("code").asString()).isEqualTo("HOST_ATTESTATION_REQUIRED");
-        assertThat(rows("SELECT id FROM " + schema + ".history")).hasSize(historyRowsAfterWrites);
-        assertThat(rows("SELECT operation_key FROM " + schema + ".request_receipt")).hasSize(receiptsAfterWrites);
+        assertThat(owner.historyIds(schema)).hasSize(historyRowsAfterWrites);
+        assertThat(owner.requestReceiptKeys(schema)).hasSize(receiptsAfterWrites);
 
         // a plain author, as the hooks of the versions 4 to 10 sent it, is not proven by anything
         Map<String, Object> plain = new LinkedHashMap<>(Map.of("operationKey", UUID.randomUUID().toString(),
@@ -934,8 +931,8 @@ class PackagedProductSystemTest {
         assertThat(unsigned.isError()).as("the plain author must fail, got %s", unsigned.content()).isTrue();
         assertThat(mapper.valueToTree(unsigned.structuredContent()).path("error").path("code").asString())
                 .isEqualTo("ATTESTATION_UNSIGNED");
-        assertThat(rows("SELECT id FROM " + schema + ".history")).hasSize(historyRowsAfterWrites);
-        assertThat(rows("SELECT operation_key FROM " + schema + ".request_receipt")).hasSize(receiptsAfterWrites);
+        assertThat(owner.historyIds(schema)).hasSize(historyRowsAfterWrites);
+        assertThat(owner.requestReceiptKeys(schema)).hasSize(receiptsAfterWrites);
 
         CallToolResult unsignedRead = send(client, "ledger_projects", Map.of());
         assertThat(unsignedRead.isError()).as("an unsigned read must fail, got %s", unsignedRead.content()).isTrue();
@@ -996,8 +993,8 @@ class PackagedProductSystemTest {
         restartInput = issueInput(projectId, "written before the restart");
         restartResult = writeIssueKeyed(restartKey, restartInput);
         assertThat(restartResult.path("version").asLong()).isEqualTo(1);
-        List<Map<String, String>> historyBefore = rows("SELECT id, operation_key FROM " + schema + ".history ORDER BY id");
-        List<Map<String, String>> receiptsBefore = rows("SELECT operation_key FROM " + schema + ".request_receipt ORDER BY operation_key");
+        List<Map<String, String>> historyBefore = owner.historyIdsAndOperationKeys(schema);
+        List<Map<String, String>> receiptsBefore = owner.requestReceiptKeysOrdered(schema);
 
         // the session of the client is open while the server process ends and a new one starts with the same settings
         McpSyncClient held = client;
@@ -1007,14 +1004,14 @@ class PackagedProductSystemTest {
 
         JsonNode who = call(client, "ledger_whoami", hooked("ledger_whoami", Map.of()));
         assertThat(who.path("author").asString()).isEqualTo(author);
-        assertThat(rows("SELECT id, operation_key FROM " + schema + ".history ORDER BY id")).as("no write is lost").isEqualTo(historyBefore);
+        assertThat(owner.historyIdsAndOperationKeys(schema)).as("no write is lost").isEqualTo(historyBefore);
         JsonNode replayed = writeIssueKeyed(restartKey, restartInput);
         assertThat(replayed.path("id").asString()).isEqualTo(restartResult.path("id").asString());
         assertThat(replayed.path("version").asLong()).isEqualTo(restartResult.path("version").asLong());
         assertThat(replayed.path("history_id").asLong()).isEqualTo(restartResult.path("history_id").asLong());
-        assertThat(rows("SELECT id, operation_key FROM " + schema + ".history ORDER BY id")).as("no duplicate write").isEqualTo(historyBefore);
-        assertThat(rows("SELECT operation_key FROM " + schema + ".request_receipt ORDER BY operation_key")).isEqualTo(receiptsBefore);
-        assertThat(rows("SELECT id FROM " + schema + ".issue WHERE title = 'written before the restart'")).hasSize(1);
+        assertThat(owner.historyIdsAndOperationKeys(schema)).as("no duplicate write").isEqualTo(historyBefore);
+        assertThat(owner.requestReceiptKeysOrdered(schema)).isEqualTo(receiptsBefore);
+        assertThat(owner.issueIdsByTitle(schema, "written before the restart")).hasSize(1);
     }
 
     @Test
@@ -1230,7 +1227,7 @@ class PackagedProductSystemTest {
         close();
         assertThat(server == null || !server.isAlive()).as("the server process has ended").isTrue();
         for (String name : List.of(schema, otherSchema)) {
-            owner.execute("DROP SCHEMA IF EXISTS " + name + " CASCADE");
+            owner.dropSchemaIfExists(name);
             assertThat(owner.schemaExists(name)).as("the schema %s is dropped", name).isFalse();
         }
     }
@@ -1272,7 +1269,7 @@ class PackagedProductSystemTest {
      * installation and a pool of two connections. {@code asApplication} puts the password of the application account into
      * the environment of this one process (the owner of {@code migrate} gives its password on the standard input).
      */
-    private JavaProcess.Result cli(boolean asApplication, String stdin, String... arguments) {
+    private JavaProcess.Result cli(boolean asApplication, @Nullable String stdin, String... arguments) {
         List<String> all = new ArrayList<>(List.of(arguments));
         all.add("--ledger.secrets.home=" + slash(etc));
         all.add("--ledger.jdbc.pool-size=2");
@@ -1409,7 +1406,7 @@ class PackagedProductSystemTest {
      * A session of the server: {@code language} is the value of the header {@code Accept-Language} that it sends, or null, and
      * {@code toolsChange} is told every {@code notifications/tools/list_changed}.
      */
-    private McpSyncClient openClientWithBearer(String bearer, String language, Consumer<List<Tool>> toolsChange) {
+    private McpSyncClient openClientWithBearer(String bearer, @Nullable String language, Consumer<List<Tool>> toolsChange) {
         var transport = HttpClientStreamableHttpTransport.builder("http://127.0.0.1:" + port).endpoint("/mcp")
                 .jsonMapper(new JacksonMcpJsonMapper(mapper))
                 .addHttpRequestCustomizer((request, _, _, _, _) -> {
@@ -1433,7 +1430,7 @@ class PackagedProductSystemTest {
         JavaProcess.stop(server);
     }
 
-    private static void closeQuietly(McpSyncClient mcp) {
+    private static void closeQuietly(@Nullable McpSyncClient mcp) {
         if (mcp == null) {
             return;
         }
@@ -1501,16 +1498,13 @@ class PackagedProductSystemTest {
     /** The digest of the rows of every table of the schema (the rows as text, in the order of that text), by table. */
     private Map<String, String> tableDigests() {
         Map<String, String> digests = new LinkedHashMap<>();
-        for (Map<String, String> table : rows("SELECT table_name FROM information_schema.tables WHERE table_schema = '" + schema
-                + "' AND table_type = 'BASE TABLE' ORDER BY table_name")) {
-            String name = table.get("table_name");
+        for (String name : owner.baseTableNames(schema)) {
             // the open uploads expire by themselves (the reaper of the server removes them after their time to live), so
             // their table is no state of the data that a restart must keep
             if ("upload_staging".equals(name)) {
                 continue;
             }
-            digests.put(name, owner.value("SELECT md5(COALESCE(string_agg(t::text, chr(10) ORDER BY t::text), '')) AS digest FROM "
-                    + schema + "." + name + " t"));
+            digests.put(name, owner.tableDigest(schema, name));
         }
         return digests;
     }
@@ -1543,26 +1537,13 @@ class PackagedProductSystemTest {
                 + "); its log:\n" + JavaProcess.tail(JavaProcess.text(log)));
     }
 
-    private List<Map<String, String>> rows(String sql) {
-        return owner.rows(sql);
-    }
-
-    private Map<String, String> row(String sql) {
-        List<Map<String, String>> rows = owner.rows(sql);
-        assertThat(rows).hasSize(1);
-        return rows.getFirst();
-    }
-
     private List<Map<String, String>> schemaHistory(String name) {
-        return owner.rows("SELECT version, attempt, script, digest, applied_at, outcome FROM " + name
-                + ".schema_history ORDER BY version, attempt");
+        return owner.schemaHistory(name);
     }
 
     /** The privileges the application account holds on a table of the schema (information_schema, ANSI). */
     private List<String> privileges(String table) {
-        return owner.rows("SELECT privilege_type FROM information_schema.table_privileges WHERE table_schema = '" + schema
-                + "' AND table_name = '" + table + "' AND grantee = '" + database.appUser() + "'").stream()
-                .map(row -> row.get("privilege_type")).toList();
+        return owner.tablePrivileges(schema, table, database.appUser());
     }
 
     /** The named keys of the JSON text of a before_data, as text. */

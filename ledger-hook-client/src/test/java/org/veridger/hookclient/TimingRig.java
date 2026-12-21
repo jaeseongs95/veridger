@@ -39,7 +39,7 @@ final class TimingRig implements AutoCloseable {
     }
 
     /** The processes of the rig: a pid lives from its start until it is ended. */
-    final class Processes implements ResidentLauncher.ProcessControl {
+    static final class Processes implements ResidentLauncher.ProcessControl {
 
         private final Set<Long> live = ConcurrentHashMap.newKeySet();
         private final List<Long> destroyed = new CopyOnWriteArrayList<>();

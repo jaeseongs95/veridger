@@ -7,7 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -161,7 +161,8 @@ class ReadScopeSecurityTest {
         assertThat(broadStats.specs()).isEqualTo(singleStats.specs());
         assertThat(broadStats.tasks()).isEqualTo(singleStats.tasks());
         assertThat(broadStats.criteria()).isEqualTo(singleStats.criteria());
-        assertThat(broadStats.projectsByKind().values().stream().mapToLong(Long::longValue).sum()).isEqualTo(1L);
+        assertThat(Objects.requireNonNull(broadStats.projectsByKind()).values().stream()
+                .mapToLong(Long::longValue).sum()).isEqualTo(1L);
 
         ReadOutputs.Items<ReadOutputs.History> history = session.readItems(
                 session.call("ledger_history", Args.of().with("max_rows", 500).with("_hostAttestation", readerA)),

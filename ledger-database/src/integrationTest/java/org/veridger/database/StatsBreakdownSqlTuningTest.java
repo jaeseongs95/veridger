@@ -42,7 +42,7 @@ class StatsBreakdownSqlTuningTest {
         Project project = seed.project();
         Project other = seed.project();
         var a = seed.issue(project, 1, "a", LedgerTestContext.START);
-        var b = seed.issue(project, 2, "b", LedgerTestContext.START);
+        seed.issue(project, 2, "b", LedgerTestContext.START);
         var c = seed.issue(project, 3, "c", LedgerTestContext.START);
         var d = seed.issue(project, 4, "d", LedgerTestContext.START);
         seed.issue(other, 1, "elsewhere", LedgerTestContext.START);

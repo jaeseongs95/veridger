@@ -5,6 +5,8 @@ package org.veridger.database.repository;
 import java.sql.Types;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.AttentionKind;
 import org.veridger.domain.rule.HistoryEntity;
@@ -22,7 +24,8 @@ import org.springframework.stereotype.Repository;
 public class SpecQueryRepository {
 
     /** Optional filters; {@code owner} is the exact owner id, {@code attention} a spec attention kind. */
-    public record Filter(SpecStatus status, SpecId parentId, String priority, String owner, AttentionKind attention) {
+    public record Filter(@Nullable SpecStatus status, @Nullable SpecId parentId, @Nullable String priority,
+            @Nullable String owner, @Nullable AttentionKind attention) {
         public static final Filter NONE = new Filter(null, null, null, null, null);
     }
 
@@ -89,17 +92,17 @@ public class SpecQueryRepository {
         this.sqlBuilder = sqlBuilder;
     }
 
-    public KeysetPage<SpecSummary> page(ProjectId project, Filter filter, MaxRows maxRows, Position after) {
+    public KeysetPage<SpecSummary> page(ProjectId project, Filter filter, MaxRows maxRows, @Nullable Position after) {
         return page(project, filter, maxRows, DateQuery.NONE, after);
     }
 
     public KeysetPage<SpecSummary> page(ProjectId project, Filter filter, MaxRows maxRows, DateQuery dates,
-            Position after) {
+            @Nullable Position after) {
         return page(project, filter, maxRows, dates, after, null);
     }
 
     public KeysetPage<SpecSummary> page(ProjectId project, Filter filter, MaxRows maxRows, DateQuery dates,
-            Position after, String milestoneId) {
+            @Nullable Position after, @Nullable String milestoneId) {
         DateQuery order = dates.defaultOrder(DateQuery.Column.CREATED, false);
         String sql = pageSql(filter.attention(), order, after != null);
         JdbcClient.StatementSpec stmt = bindMatching(jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count"))
@@ -111,19 +114,20 @@ public class SpecQueryRepository {
             String rawParent = rs.getString("parent_id");
             return new SpecSummary(SpecId.of(rs.getString("id")), rawParent == null ? null : SpecId.of(rawParent),
                     rs.getString("title"), SpecStatus.valueOf(rs.getString("status")), rs.getString("priority"),
-                    rs.getString("owner_actor_id"), rs.getLong("version"), UtcTime.read(rs, "created_at"),
-                    UtcTime.read(rs, "updated_at"));
+                    rs.getString("owner_actor_id"), rs.getLong("version"),
+                    Objects.requireNonNull(UtcTime.read(rs, "created_at")),
+                    Objects.requireNonNull(UtcTime.read(rs, "updated_at")));
         }).list();
         return KeysetPage.of(fetched, maxRows.value());
     }
 
-    public long count(ProjectId project, Filter filter, DateQuery dates, String milestoneId) {
+    public long count(ProjectId project, Filter filter, DateQuery dates, @Nullable String milestoneId) {
         String sql = requireSpecAttention(filter.attention()) ? COUNT_ATT : COUNT_BASE;
         return bindMatching(jdbc.sql(sql), project, filter, dates, milestoneId)
                 .query(Long.class).single();
     }
 
-    private static boolean requireSpecAttention(AttentionKind attention) {
+    private static boolean requireSpecAttention(@Nullable AttentionKind attention) {
         if (attention == null) {
             return false;
         }
@@ -133,12 +137,13 @@ public class SpecQueryRepository {
         return true;
     }
 
-    private static String pageSql(AttentionKind attention, DateQuery order, boolean hasAfter) {
+    private static String pageSql(@Nullable AttentionKind attention, DateQuery order, boolean hasAfter) {
         boolean withAttention = requireSpecAttention(attention);
-        boolean updated = switch (order.sort()) {
+        DateQuery.Column sort = Objects.requireNonNull(order.sort());
+        boolean updated = switch (sort) {
             case CREATED -> false;
             case UPDATED -> true;
-            case OCCURRED -> throw new IllegalArgumentException("unsupported spec sort column: " + order.sort());
+            case OCCURRED -> throw new IllegalArgumentException("unsupported spec sort column: " + sort);
         };
         int key = (withAttention ? 8 : 0) | (updated ? 4 : 0) | (order.ascending() ? 2 : 0) | (hasAfter ? 1 : 0);
         return switch (key) {
@@ -163,7 +168,7 @@ public class SpecQueryRepository {
     }
 
     private static JdbcClient.StatementSpec bindMatching(JdbcClient.StatementSpec stmt, ProjectId project,
-            Filter filter, DateQuery dates, String milestoneId) {
+            Filter filter, DateQuery dates, @Nullable String milestoneId) {
         Instant createdFrom = dates.field() == DateQuery.Column.CREATED ? dates.from() : null;
         Instant createdUntil = dates.field() == DateQuery.Column.CREATED ? dates.until() : null;
         Instant updatedFrom = dates.field() == DateQuery.Column.UPDATED ? dates.from() : null;
@@ -171,9 +176,11 @@ public class SpecQueryRepository {
         if ((dates.from() != null || dates.until() != null) && dates.field() == DateQuery.Column.OCCURRED) {
             throw new IllegalArgumentException("unsupported spec date column: " + dates.field());
         }
+        SpecStatus status = filter.status();
+        SpecId parentId = filter.parentId();
         return StateParameters.bind(stmt.param("project", project.value()))
-                .param("status", filter.status() == null ? null : filter.status().name(), Types.VARCHAR)
-                .param("parentId", filter.parentId() == null ? null : filter.parentId().value(), Types.VARCHAR)
+                .param("status", status == null ? null : status.name(), Types.VARCHAR)
+                .param("parentId", parentId == null ? null : parentId.value(), Types.VARCHAR)
                 .param("priority", filter.priority(), Types.VARCHAR)
                 .param("owner", filter.owner(), Types.VARCHAR)
                 .param("milestoneId", milestoneId, Types.VARCHAR)

@@ -10,9 +10,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.tests.TestStandings;
@@ -53,37 +53,41 @@ public class TestReadService {
     private static final int MAX_CONTAINS = 200;
 
     /** Query parameters for {@code ledger_tests}. */
-    public record Query(String project, String milestoneId, String milestone, String view, String id, String kind,
-            String state, String priority, String contains, Boolean unmetOnly, Integer maxRows, String cursor) {
+    public record Query(@Nullable String project, @Nullable String milestoneId, @Nullable String milestone,
+            @Nullable String view, @Nullable String id, @Nullable String kind, @Nullable String state,
+            @Nullable String priority, @Nullable String contains, @Nullable Boolean unmetOnly,
+            @Nullable Integer maxRows, @Nullable String cursor) {
 
         /** Convenience constructor without kind/state/priority filters. */
-        public Query(String project, String milestoneId, String milestone, String view, String id, String contains,
-                Boolean unmetOnly, Integer maxRows, String cursor) {
+        public Query(@Nullable String project, @Nullable String milestoneId, @Nullable String milestone,
+                @Nullable String view, @Nullable String id, @Nullable String contains, @Nullable Boolean unmetOnly,
+                @Nullable Integer maxRows, @Nullable String cursor) {
             this(project, milestoneId, milestone, view, id, null, null, null, contains, unmetOnly, maxRows, cursor);
         }
     }
 
     /** One project-owned test case with full QA specification and linked milestone ids. */
-    public record CaseRow(String id, String kind, String title, String purpose, String preconditions, String steps,
-            String expectedResult, String priority, String testRef, String framework, String sourcePath,
-            List<String> tags, String priorId, String state, long version, List<String> milestoneIds, String createdBy,
-            Instant createdAt, String updatedBy, Instant updatedAt) {
+    public record CaseRow(String id, String kind, String title, String purpose, @Nullable String preconditions,
+            @Nullable String steps, @Nullable String expectedResult, @Nullable String priority,
+            @Nullable String testRef, @Nullable String framework, @Nullable String sourcePath,
+            List<String> tags, @Nullable String priorId, String state, long version, List<String> milestoneIds,
+            String createdBy, Instant createdAt, String updatedBy, Instant updatedAt) {
     }
 
     /** One test run in short. */
-    public record RunRow(String id, long runNo, String runKey, String environment, String source, String state,
-            int pass, int fail, int error, int skip, int flaky, String createdBy, Instant createdAt,
-            Instant publishedAt) {
+    public record RunRow(String id, long runNo, String runKey, @Nullable String environment, String source,
+            String state, int pass, int fail, int error, int skip, int flaky, String createdBy, Instant createdAt,
+            @Nullable Instant publishedAt) {
     }
 
     /** One result of a run. */
-    public record ResultRow(String caseId, String kind, String title, String testRef, String outcome, boolean flaky,
-            int attempts, Long durationMs, String message) {
+    public record ResultRow(String caseId, @Nullable String kind, @Nullable String title, @Nullable String testRef,
+            String outcome, boolean flaky, int attempts, @Nullable Long durationMs, @Nullable String message) {
     }
 
     /** A case of a milestone or scope with where it stands and any standing waiver. */
-    public record GapRow(String caseId, String kind, String title, String testRef, String standing, String waiverId,
-            String waiverState) {
+    public record GapRow(String caseId, @Nullable String kind, @Nullable String title, @Nullable String testRef,
+            String standing, @Nullable String waiverId, @Nullable String waiverState) {
     }
 
     /** One selector of a test scope. */
@@ -92,23 +96,26 @@ public class TestReadService {
     }
 
     /** The owner of a test scope: an issue or a task, the milestone it targets, and its selectors. */
-    public record ScopeRow(String entity, String id, String milestoneId, List<SelectorRow> selectors) {
+    public record ScopeRow(String entity, String id, @Nullable String milestoneId, List<SelectorRow> selectors) {
     }
 
     /** One waiver of a case; {@code version} is the version to pass to a decision or a withdrawal. */
-    public record WaiverRow(String id, String caseId, String title, String testRef, String kind, String state,
-            String reason, String requestedBy, Instant requestedAt, String decidedBy, Instant decidedAt,
-            String decideReason, long version) {
+    public record WaiverRow(String id, String caseId, @Nullable String title, @Nullable String testRef, String kind,
+            String state, String reason, String requestedBy, Instant requestedAt, @Nullable String decidedBy,
+            @Nullable Instant decidedAt, @Nullable String decideReason, long version) {
     }
 
     /** Structured response for all {@code ledger_tests} views. */
-    public record View(String view, String projectId, String milestoneId, TestTally tally, CaseRow testCase,
-            RunRow run, List<CaseRow> cases, List<RunRow> runs, List<ResultRow> results, List<GapRow> gaps,
-            boolean truncated, String nextCursor, ScopeRow scope, List<WaiverRow> waivers) {
+    public record View(String view, String projectId, @Nullable String milestoneId, @Nullable TestTally tally,
+            @Nullable CaseRow testCase, @Nullable RunRow run, @Nullable List<CaseRow> cases,
+            @Nullable List<RunRow> runs, @Nullable List<ResultRow> results, @Nullable List<GapRow> gaps,
+            boolean truncated, @Nullable String nextCursor, @Nullable ScopeRow scope,
+            @Nullable List<WaiverRow> waivers) {
     }
 
-    private record Filter(String project, String milestone, String view, String id, String kind, String state,
-            String priority, String contains, boolean unmetOnly) {
+    private record Filter(String project, @Nullable String milestone, String view, @Nullable String id,
+            @Nullable String kind, @Nullable String state, @Nullable String priority, @Nullable String contains,
+            boolean unmetOnly) {
     }
 
     private final ProjectRepository projects;
@@ -159,7 +166,7 @@ public class TestReadService {
         };
     }
 
-    private View catalog(String project, Query q, String contains, int limit) {
+    private View catalog(String project, Query q, @Nullable String contains, int limit) {
         String milestoneId = null;
         if (!isBlank(q.milestoneId()) || !isBlank(q.milestone())) {
             milestoneId = milestones.milestone(project, q.milestoneId(), q.milestone()).id();
@@ -182,7 +189,7 @@ public class TestReadService {
                 page.truncated(), page.nextCursor(), null, null);
     }
 
-    private View singleCase(String project, String id) {
+    private View singleCase(String project, @Nullable String id) {
         if (id == null) {
             throw ValidationException.invalid("id", ValidationReason.REQUIRED);
         }
@@ -211,7 +218,7 @@ public class TestReadService {
                 page.truncated(), page.nextCursor(), null, null);
     }
 
-    private View run(String project, String id, boolean unmetOnly, int limit, String cursor) {
+    private View run(String project, @Nullable String id, boolean unmetOnly, int limit, @Nullable String cursor) {
         if (id == null) {
             throw ValidationException.invalid("id", ValidationReason.REQUIRED);
         }
@@ -248,7 +255,7 @@ public class TestReadService {
                 page.items(), page.truncated(), page.nextCursor(), null, null);
     }
 
-    private View scope(String project, String id, int limit, String cursor) {
+    private View scope(String project, @Nullable String id, int limit, @Nullable String cursor) {
         if (id == null) {
             throw ValidationException.invalid("id", ValidationReason.REQUIRED);
         }
@@ -322,10 +329,10 @@ public class TestReadService {
     private <T, R> Page<R> page(List<T> rows, int limit, Filter filter, Function<T, R> view, Function<T, String> id) {
         boolean truncated = rows.size() > limit;
         return cursors.page(new KeysetPage<>(truncated ? rows.subList(0, limit) : rows, truncated), PageCursor.Kind.TESTS,
-                filter, view, t -> null, id);
+                filter, view, _ -> null, id);
     }
 
-    private static String limitedContains(String raw) {
+    private static @Nullable String limitedContains(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
         }
@@ -364,7 +371,7 @@ public class TestReadService {
         return TestView.CATALOG;
     }
 
-    private static boolean isBlank(String text) {
+    private static boolean isBlank(@Nullable String text) {
         return text == null || text.isBlank();
     }
 }

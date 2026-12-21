@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.Future;
 import org.junit.jupiter.api.DisplayName;
@@ -61,9 +62,9 @@ class OAuthKeyRetireTest {
                 expiresAt);
     }
 
-    private static boolean verifies(Scenario s, String token, Duration lifetime) {
+    private static boolean verifies(Scenario s, String token) {
         return s.bean(OAuthAccessTokenCodec.class).verifyJwt(token, OAuthFlows.ISSUER, OAuthFlows.RESOURCE_URI,
-                s.bean(TestClock.class).instant(), lifetime).isPresent();
+                s.bean(TestClock.class).instant(), LIFETIME).isPresent();
     }
 
     private static long auditRows(Scenario s) {
@@ -100,18 +101,18 @@ class OAuthKeyRetireTest {
                 .as("a token of the retired key within its lifetime").isPresent();
         assertThat(tokens.authenticateAccessToken(session.accessToken(), OAuthFlows.ISSUER, OAuthFlows.RESOURCE_URI))
                 .as("without the lifetime of the policy a retired key verifies nothing").isEmpty();
-        assertThat(verifies(s, longLived, LIFETIME)).isTrue();
-        assertThat(verifies(s, signedLater, LIFETIME)).as("signed after the retirement").isFalse();
+        assertThat(verifies(s, longLived)).isTrue();
+        assertThat(verifies(s, signedLater)).as("signed after the retirement").isFalse();
         assertThat(published(s)).contains(old.keyId(), current.keyId());
 
         TokenOutcome.Issued refreshed = (TokenOutcome.Issued) OAuthFlows.refresh(s,
                 tokens.authenticateAccessToken(session.accessToken(), OAuthFlows.POLICY).orElseThrow().clientId(),
-                session.refreshToken(), null);
+                Objects.requireNonNull(session.refreshToken()), null);
         assertThat(tokens.authenticateAccessToken(refreshed.accessToken(), OAuthFlows.POLICY))
                 .as("the session goes on with a token of the current key").isPresent();
 
         clock.set(start.plus(Duration.ofMinutes(1)).plus(LIFETIME));
-        assertThat(verifies(s, longLived, LIFETIME)).as("one lifetime after the retirement").isFalse();
+        assertThat(verifies(s, longLived)).as("one lifetime after the retirement").isFalse();
         assertThat(published(s)).doesNotContain(old.keyId()).contains(current.keyId());
         assertThat(s.bean(OAuthKeyStore.class).toJwks(s.bean(OAuthKeyBootstrapService.class)
                 .listVerifyingKeys(LIFETIME))).extracting(OAuthKeyStore.JwkKey::kid).doesNotContain(old.keyId());
@@ -119,7 +120,7 @@ class OAuthKeyRetireTest {
 
     @Test
     @DisplayName("OAP-09: the startup leaves a retired key file out, makes a new key when only retired ones are on disk, and keeps the retired row")
-    void startupLeavesRetiredKeysOut(Scenario s, @TempDir Path keys) throws Exception {
+    void startupLeavesRetiredKeysOut(Scenario s, @TempDir Path keys) {
         OAuthKeyStore keyStore = s.bean(OAuthKeyStore.class);
         OAuthKeyBootstrapService bootstrap = s.bean(OAuthKeyBootstrapService.class);
         OAuthSigningKey old = OAuthFlows.installKey(s, keys);

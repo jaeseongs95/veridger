@@ -5,7 +5,9 @@ package org.veridger.application;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -43,12 +45,13 @@ import tools.jackson.databind.json.JsonMapper;
 @LedgerServiceTest
 class TransitionTest {
 
-    private TransitionResult author(Scenario s, String entity, String id, long version, String to, String evidence) {
+    private TransitionResult author(Scenario s, String entity, String id, long version, String to,
+            @Nullable String evidence) {
         return s.bean(TransitionService.class).transition(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, s.move(entity, id, version, to, evidence)));
     }
 
     private TransitionResult review(Scenario s, String actor, String entity, String id, long version, String to,
-            String evidence) {
+            @Nullable String evidence) {
         return s.bean(ReviewService.class).review(actor, s.withEvidence(actor, s.move(entity, id, version, to, evidence)));
     }
 
@@ -144,7 +147,7 @@ class TransitionTest {
         assertThat(row.fromState()).isEqualTo("RESOLVED");
         assertThat(row.toState()).isEqualTo("VERIFIED");
         assertThat(row.evidenceUri()).isEqualTo(Scenario.EVIDENCE);
-        assertThat(row.operationKey().toString()).isEqualTo(operationKey);
+        assertThat(Objects.requireNonNull(row.operationKey()).toString()).isEqualTo(operationKey);
         assertThat(row.login()).isEqualTo("ledger_reviewer");
         assertThat(s.issue(i.id()).status()).isEqualTo(IssueStatus.VERIFIED);
     }
@@ -173,7 +176,7 @@ class TransitionTest {
         SaveResult source = s.newIssue("source");
         SaveResult target = s.newIssue("target");
         TransitionResult result = MergeFixture.merge(s, source.id(), 1, target.id());
-        assertThat(s.issue(source.id()).mergedInto().value()).isEqualTo(target.id());
+        assertThat(Objects.requireNonNull(s.issue(source.id()).mergedInto()).value()).isEqualTo(target.id());
         assertThat(s.changes(result.historyId()).entries()).containsExactly(Map.entry("merged_into",
                 new Change(null, target.id())));
     }

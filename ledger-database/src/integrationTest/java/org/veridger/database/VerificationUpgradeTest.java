@@ -5,7 +5,6 @@ package org.veridger.database;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.io.IOException;
 import java.nio.file.Path;
 import java.sql.Timestamp;
 import java.time.Clock;
@@ -97,7 +96,7 @@ class VerificationUpgradeTest {
 
     @Test
     @DisplayName("VER-27: an earlier database migrates with every project requiring verification records, its rows unchanged, the restated CHECK lists open to old and new values, and SELECT and INSERT only on the new tables after the grant step")
-    void upgrade() throws IOException {
+    void upgrade() {
         int version = verificationVersion();
         try (UpgradeSchema schema = UpgradeSchema.at(version - 1)) {
             DataSource owner = schema.dataSource();
@@ -151,7 +150,7 @@ class VerificationUpgradeTest {
                     + "'k299')").param("ts", ts).update()).isInstanceOf(DataIntegrityViolationException.class);
             List<String> operations = jdbc.sql("SELECT pg_get_constraintdef(oid) FROM pg_constraint "
                     + "WHERE conname = 'ck_receipt_operation' AND connamespace = (SELECT oid FROM pg_namespace "
-                    + "WHERE nspname = :schema)").param("schema", schema.name()).query(String.class).list();
+                    + "WHERE nspname = :schema)").param("schema", schema.name()).query((rs, _) -> rs.getString(1)).list();
             assertThat(operations).singleElement().satisfies(text -> {
                 for (String op : List.of("SAVE", "TRANSITION", "RECORD_DELIVERABLE", "RECORD_CASE", "LINK", "CORRECT",
                         "BATCH", "ADR_SAVE", "RECORD_VERIFICATION")) {

@@ -19,6 +19,7 @@ import java.util.stream.Stream;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
 import org.junit.jupiter.api.DisplayName;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -322,7 +323,7 @@ class DeployRendererTest {
      * The properties that the post-processor supplies on a Linux host: the two parts of the settings directory around the
      * instance name, and the instance name of the seed (the one place it is written); the tool then reads /etc/<name>.
      */
-    private static String linuxHost(String placeholder) {
+    private static @Nullable String linuxHost(String placeholder) {
         if (HostDefaults.INSTANCE.equals(placeholder)) {
             return SeedBundle.packaged().installDefault(InstallDefaults.INSTANCE_NAME);
         }
@@ -347,7 +348,7 @@ class DeployRendererTest {
         assertThat(importIndex).isGreaterThanOrEqualTo(0);
         String unitImport = execStart.substring(importIndex + importFlag.length());
 
-        List<String> expected = List.of(unitImport.split(",")).stream().filter(source -> !source.endsWith("/mcp.yaml"))
+        List<String> expected = Stream.of(unitImport.split(",")).filter(source -> !source.endsWith("/mcp.yaml"))
                 .map(source -> source.startsWith("optional:") ? source : "optional:" + source).toList();
         assertThat(List.of(imported.split(","))).containsExactlyElementsOf(expected);
         // the placeholder carries the home: the Windows installation gives its own on the command line

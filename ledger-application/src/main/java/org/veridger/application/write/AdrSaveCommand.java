@@ -17,10 +17,11 @@ import org.jspecify.annotations.Nullable;
  * @param supersededBy the accepted record that supersedes this one; the record ends {@code SUPERSEDED}
  * @param links        the links to add or remove
  */
-public record AdrSaveCommand(String operationKey, String id, Long expectedVersion, String projectId, String title,
-        String context, String decision, String alternatives, String consequences, String ownerActorId,
-        String originRef, String status, List<@Nullable String> supersedes, String supersededBy,
-        List<@Nullable LinkInput> links,
+public record AdrSaveCommand(String operationKey, @Nullable String id, @Nullable Long expectedVersion,
+        @Nullable String projectId, @Nullable String title, @Nullable String context, @Nullable String decision,
+        @Nullable String alternatives, @Nullable String consequences, @Nullable String ownerActorId,
+        @Nullable String originRef, @Nullable String status, List<@Nullable String> supersedes,
+        @Nullable String supersededBy, List<@Nullable LinkInput> links,
         String reason) implements WriteCommand {
 
     /** The most links one call may add or remove. */
@@ -35,18 +36,36 @@ public record AdrSaveCommand(String operationKey, String id, Long expectedVersio
      * @param kind {@code issue}, {@code spec}, {@code task} or {@code milestone}
      * @param id   the id of the record, or the name of the milestone
      */
-    public record LinkInput(String kind, String id, Boolean remove) {
+    public record LinkInput(@Nullable String kind, @Nullable String id, @Nullable Boolean remove) {
 
         boolean removing() {
             return Boolean.TRUE.equals(remove);
         }
     }
 
-    public AdrSaveCommand {
+    public AdrSaveCommand(String operationKey, @Nullable String id, @Nullable Long expectedVersion,
+            @Nullable String projectId, @Nullable String title, @Nullable String context, @Nullable String decision,
+            @Nullable String alternatives, @Nullable String consequences, @Nullable String ownerActorId,
+            @Nullable String originRef, @Nullable String status, @Nullable List<@Nullable String> supersedes,
+            @Nullable String supersededBy, @Nullable List<@Nullable LinkInput> links, String reason) {
         // a null element is kept so that the validation names it (REQUIRED or the id format), it is no internal error;
         // List.copyOf would refuse it
-        supersedes = supersedes == null ? List.of() : Collections.unmodifiableList(new ArrayList<>(supersedes));
-        links = links == null ? List.of() : Collections.unmodifiableList(new ArrayList<>(links));
+        this.operationKey = operationKey;
+        this.id = id;
+        this.expectedVersion = expectedVersion;
+        this.projectId = projectId;
+        this.title = title;
+        this.context = context;
+        this.decision = decision;
+        this.alternatives = alternatives;
+        this.consequences = consequences;
+        this.ownerActorId = ownerActorId;
+        this.originRef = originRef;
+        this.status = status;
+        this.supersedes = supersedes == null ? List.of() : Collections.unmodifiableList(new ArrayList<>(supersedes));
+        this.supersededBy = supersededBy;
+        this.links = links == null ? List.of() : Collections.unmodifiableList(new ArrayList<>(links));
+        this.reason = reason;
     }
 
     public boolean isCreate() {

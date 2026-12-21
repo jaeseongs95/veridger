@@ -2,6 +2,7 @@
 
 package org.veridger.application.attachment;
 
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.domain.rule.OwnerAction;
@@ -31,7 +32,7 @@ public class AttachmentUploadPolicy {
     }
 
     @Transactional
-    public boolean setManifestLimitKiB(Integer limit, OwnerIdentity owner) {
+    public boolean setManifestLimitKiB(@Nullable Integer limit, OwnerIdentity owner) {
         if (limit == null || limit < MIN_MANIFEST_KIB || limit > MAX_MANIFEST_KIB) {
             return false;
         }

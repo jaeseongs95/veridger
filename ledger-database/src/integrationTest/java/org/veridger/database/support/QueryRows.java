@@ -19,6 +19,7 @@ import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -99,7 +100,7 @@ public final class QueryRows {
      * Applies packaged {@code dml-grants.sql} statements for tables that currently exist in {@code current_schema()}
      * and satisfy {@code includeTable}, binding every identifier through transaction-local settings and constant SQL.
      */
-    public static void grantExisting(DataSource owner, String account, Predicate<String> includeTable) {
+    public static void grantExisting(DataSource owner, @Nullable String account, Predicate<String> includeTable) {
         if (account == null || !ACCOUNT_NAME.matcher(account).matches()) {
             throw new IllegalArgumentException("not a plain account name: " + account);
         }

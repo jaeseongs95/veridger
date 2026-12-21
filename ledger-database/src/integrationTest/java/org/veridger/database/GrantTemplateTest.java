@@ -5,8 +5,6 @@ package org.veridger.database;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import com.zaxxer.hikari.HikariConfig;
-import com.zaxxer.hikari.HikariDataSource;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.lang.reflect.Proxy;
@@ -23,7 +21,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
@@ -36,7 +33,6 @@ import org.veridger.database.repository.SchemaPlacementRepository;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
-import org.veridger.database.schema.SchemaMigrator;
 import org.veridger.database.schema.SchemaProperties;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.veridger.database.support.Databases;
@@ -57,7 +53,7 @@ import org.springframework.core.io.ClassPathResource;
 class GrantTemplateTest {
 
     private static final Pattern STATEMENT = Pattern.compile(
-            "GRANT ((?:SELECT|INSERT|UPDATE|DELETE)(?:, (?:SELECT|INSERT|UPDATE|DELETE))*) ON ([a-z_]+) TO \\$\\{dml_account\\}");
+            "GRANT ((?:SELECT|INSERT|UPDATE|DELETE)(?:, (?:SELECT|INSERT|UPDATE|DELETE))*) ON ([a-z_]+) TO \\$\\{dml_account}");
 
     private static String template() {
         try {
@@ -91,7 +87,7 @@ class GrantTemplateTest {
         for (String statement : statements()) {
             Matcher matcher = STATEMENT.matcher(statement);
             assertThat(matcher.matches()).as(statement).isTrue();
-            rights.computeIfAbsent(matcher.group(2), table -> new TreeSet<>())
+            rights.computeIfAbsent(matcher.group(2), _ -> new TreeSet<>())
                     .addAll(Arrays.asList(matcher.group(1).split(", ")));
         }
         return rights;
@@ -135,7 +131,7 @@ class GrantTemplateTest {
     private static DataSource untouchedDataSource() {
         return (DataSource) Proxy.newProxyInstance(GrantTemplateTest.class.getClassLoader(),
                 new Class<?>[] {DataSource.class},
-                (proxy, method, arguments) -> {
+                (_, method, _) -> {
                     throw new AssertionError("the data source was used: " + method.getName());
                 });
     }

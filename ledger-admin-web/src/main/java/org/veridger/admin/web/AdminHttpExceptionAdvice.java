@@ -68,7 +68,7 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
             List.of(HttpHeaders.ALLOW, HttpHeaders.ACCEPT, HttpHeaders.ACCEPT_PATCH);
 
     /** {@code inputs} maps the wire path of a failed input to the name of its input in the form; null when the form does not mark inputs. */
-    private record HtmlRecovery(String view, Supplier<Map<String, Object>> model, @Nullable Map<String, String> inputs) {
+    private record HtmlRecovery(String view, Supplier<Map<String, @Nullable Object>> model, @Nullable Map<String, String> inputs) {
     }
 
     private final AdminProblems problems;
@@ -86,7 +86,8 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
      * Registers a form page to re-render with an inline error banner and preserved inputs if this request fails with a
      * 4xx {@link LedgerException} for a browser accepting {@code text/html}. JSON clients are completely unaffected.
      */
-    public static void recoverHtml(HttpServletRequest request, String view, Supplier<Map<String, Object>> model) {
+    public static void recoverHtml(HttpServletRequest request, String view,
+            Supplier<Map<String, @Nullable Object>> model) {
         request.setAttribute(RECOVERY_ATTRIBUTE, new HtmlRecovery(view, model, null));
     }
 
@@ -97,8 +98,8 @@ public class AdminHttpExceptionAdvice extends ResponseEntityExceptionHandler {
      * sentence for a person, in the order of the failures), {@code firstErrorField} (the input to focus) and a banner
      * that points at the marked inputs. A failure with another path, or of another kind, keeps the banner of the failure.
      */
-    public static void recoverHtml(HttpServletRequest request, String view, Supplier<Map<String, Object>> model,
-            Map<String, String> inputs) {
+    public static void recoverHtml(HttpServletRequest request, String view,
+            Supplier<Map<String, @Nullable Object>> model, Map<String, String> inputs) {
         request.setAttribute(RECOVERY_ATTRIBUTE, new HtmlRecovery(view, model, Map.copyOf(inputs)));
     }
 

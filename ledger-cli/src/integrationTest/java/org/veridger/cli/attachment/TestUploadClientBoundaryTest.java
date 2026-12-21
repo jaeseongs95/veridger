@@ -41,6 +41,15 @@ class TestUploadClientBoundaryTest {
                 new TransferHttp(JsonMapper.builder().build()));
     }
 
+    private static TestUploadClient recordingClient(List<Duration> waits) {
+        return new TestUploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
+                new TransferHttp(JsonMapper.builder().build(), waits::add));
+    }
+
+    private static TestUploadClient.Staging stagingFor(String id, byte[] content, String sha) {
+        return new TestUploadClient.Staging(id, content.length, sha, TICKET, null);
+    }
+
     private static String progressJson(String id, String state, long size, String sha, long received, int seq) {
         return "{\"ingestId\":\"" + id + "\",\"state\":\"" + state + "\",\"size\":" + size
                 + ",\"sha256\":\"" + sha + "\",\"received\":" + received + ",\"sequence\":" + seq + "}";
@@ -56,7 +65,7 @@ class TestUploadClientBoundaryTest {
 
         assertThat(staging.toString()).contains(id).doesNotContain(TICKET);
 
-        try (TransferTestServer server = TransferTestServer.start(req -> Reply.json(200,
+        try (TransferTestServer server = TransferTestServer.start(_ -> Reply.json(200,
                 progressJson(id, "PARSED", content.length, sha, content.length, 1)))) {
             TestUploadClient.Progress progress = client().send(file, staging, server.url());
             assertThat(progress.state()).isEqualTo("PARSED");
@@ -79,7 +88,7 @@ class TestUploadClientBoundaryTest {
                 progressJson(id, "STAGED", content.length, sha, content.length + 1, 0),
                 progressJson(id, "STAGED", content.length, sha, 0, -1));
         for (String body : invalidProgressBodies) {
-            try (TransferTestServer server = TransferTestServer.start(req -> Reply.json(200, body))) {
+            try (TransferTestServer server = TransferTestServer.start(_ -> Reply.json(200, body))) {
                 assertThatThrownBy(() -> client().progress(staging, server.url()))
                         .isInstanceOfSatisfying(FailureException.class,
                                 e -> assertThat(e.code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_FAILED));
@@ -89,21 +98,21 @@ class TestUploadClientBoundaryTest {
         // Oversized answer (over the one limit of every transfer path).
         byte[] oversized = new byte[TransferHttp.MAX_ANSWER_BYTES + 1];
         java.util.Arrays.fill(oversized, (byte) ' ');
-        try (TransferTestServer server = TransferTestServer.start(req -> Reply.of(200, oversized))) {
+        try (TransferTestServer server = TransferTestServer.start(_ -> Reply.of(200, oversized))) {
             assertThatThrownBy(() -> client().progress(staging, server.url()))
                     .isInstanceOfSatisfying(FailureException.class,
                             e -> assertThat(e.arguments()).contains("AnswerTooLarge"));
         }
 
         // JSON null -> EmptyAnswer.
-        try (TransferTestServer server = TransferTestServer.start(req -> Reply.json(200, "null"))) {
+        try (TransferTestServer server = TransferTestServer.start(_ -> Reply.json(200, "null"))) {
             assertThatThrownBy(() -> client().progress(staging, server.url()))
                     .isInstanceOfSatisfying(FailureException.class,
                             e -> assertThat(e.arguments()).contains("EmptyAnswer"));
         }
 
         // Malformed JSON -> JacksonException wrapped in FailureException with original cause preserved.
-        try (TransferTestServer server = TransferTestServer.start(req -> Reply.json(200, "{broken"))) {
+        try (TransferTestServer server = TransferTestServer.start(_ -> Reply.json(200, "{broken"))) {
             assertThatThrownBy(() -> client().progress(staging, server.url()))
                     .isInstanceOfSatisfying(FailureException.class, e -> {
                         assertThat(e.code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
@@ -135,7 +144,7 @@ class TestUploadClientBoundaryTest {
 
         // 2. File deleted between GET progress and FileChannel.open -> IOException -> TESTS_UPLOAD_MISMATCH.
         Path fVanish = Files.write(tmp.resolve("vanish.ndjson"), content);
-        try (TransferTestServer server = TransferTestServer.start(req -> {
+        try (TransferTestServer server = TransferTestServer.start(_ -> {
             try {
                 Files.deleteIfExists(fVanish);
             } catch (IOException io) {
@@ -152,7 +161,7 @@ class TestUploadClientBoundaryTest {
 
         // 3. File truncated before chunk read -> readAt hits EOF -> TESTS_UPLOAD_MISMATCH.
         Path fTrunc = Files.write(tmp.resolve("trunc.ndjson"), content);
-        try (TransferTestServer server = TransferTestServer.start(req -> {
+        try (TransferTestServer server = TransferTestServer.start(_ -> {
             try {
                 Files.writeString(fTrunc, "short", StandardCharsets.UTF_8);
             } catch (IOException io) {
@@ -191,11 +200,10 @@ class TestUploadClientBoundaryTest {
         Path file = Files.write(tmp.resolve("busy.ndjson"), content);
         String id = UUID.randomUUID().toString();
         String sha = Sha256.ofBytes(content).hex();
-        TestUploadClient.Staging staging = new TestUploadClient.Staging(id, content.length, sha, TICKET, null);
+        TestUploadClient.Staging staging = stagingFor(id, content, sha);
         AtomicInteger posts = new AtomicInteger();
         List<Duration> waits = new CopyOnWriteArrayList<>();
-        TestUploadClient client = new TestUploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                new TransferHttp(JsonMapper.builder().build(), waits::add));
+        TestUploadClient client = recordingClient(waits);
 
         try (TransferTestServer server = TransferTestServer.start(req -> {
             if ("GET".equals(req.method())) {
@@ -221,10 +229,9 @@ class TestUploadClientBoundaryTest {
         Path file = Files.write(tmp.resolve("still-busy.ndjson"), content);
         String id = UUID.randomUUID().toString();
         String sha = Sha256.ofBytes(content).hex();
-        TestUploadClient.Staging staging = new TestUploadClient.Staging(id, content.length, sha, TICKET, null);
+        TestUploadClient.Staging staging = stagingFor(id, content, sha);
         List<Duration> waits = new CopyOnWriteArrayList<>();
-        TestUploadClient client = new TestUploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                new TransferHttp(JsonMapper.builder().build(), waits::add));
+        TestUploadClient client = recordingClient(waits);
 
         try (TransferTestServer server = TransferTestServer.start(req -> "GET".equals(req.method())
                 ? Reply.json(200, progressJson(id, "STAGED", content.length, sha, 0, 0))
@@ -246,11 +253,10 @@ class TestUploadClientBoundaryTest {
         Path file = Files.write(tmp.resolve("unavailable-once.ndjson"), content);
         String id = UUID.randomUUID().toString();
         String sha = Sha256.ofBytes(content).hex();
-        TestUploadClient.Staging staging = new TestUploadClient.Staging(id, content.length, sha, TICKET, null);
+        TestUploadClient.Staging staging = stagingFor(id, content, sha);
         AtomicInteger posts = new AtomicInteger();
         List<Duration> waits = new CopyOnWriteArrayList<>();
-        TestUploadClient client = new TestUploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                new TransferHttp(JsonMapper.builder().build(), waits::add));
+        TestUploadClient client = recordingClient(waits);
 
         try (TransferTestServer server = TransferTestServer.start(req -> {
             if ("GET".equals(req.method())) {
@@ -275,10 +281,9 @@ class TestUploadClientBoundaryTest {
         Path file = Files.write(tmp.resolve("unavailable.ndjson"), content);
         String id = UUID.randomUUID().toString();
         String sha = Sha256.ofBytes(content).hex();
-        TestUploadClient.Staging staging = new TestUploadClient.Staging(id, content.length, sha, TICKET, null);
+        TestUploadClient.Staging staging = stagingFor(id, content, sha);
         List<Duration> waits = new CopyOnWriteArrayList<>();
-        TestUploadClient client = new TestUploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                new TransferHttp(JsonMapper.builder().build(), waits::add));
+        TestUploadClient client = recordingClient(waits);
 
         try (TransferTestServer server = TransferTestServer.start(req -> "GET".equals(req.method())
                 ? Reply.json(200, progressJson(id, "STAGED", content.length, sha, 0, 0))

@@ -67,7 +67,7 @@
       <p class="hint adr-read-only" th:text="#{adr.readOnly}">This record is read-only here.</p>
       <section class="card" th:each="part : ${#strings.arraySplit('context,decision,alternatives,consequences', ',')}"
                th:with="text=${part == 'context'} ? ${adr.context()} : (${part == 'decision'} ? ${adr.decision()} : (${part == 'alternatives'} ? ${adr.alternatives()} : ${adr.consequences()}))">
-        <h2 th:text="#{${'adr.' + part}}">Context</h2>
+        <h2 th:text="${@labels.adrPart(part)}">Context</h2>
         <div th:if="${!#strings.isEmpty(text)}" class="md-prose" th:utext="${markdown.render(text)}">text</div>
         <p th:if="${#strings.isEmpty(text)}" class="hint" th:text="#{item.noContent}">Not recorded.</p>
       </section>

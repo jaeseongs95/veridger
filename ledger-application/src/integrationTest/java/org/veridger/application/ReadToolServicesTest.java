@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
@@ -50,9 +51,10 @@ class ReadToolServicesTest {
         assertThat(detailed.result()).isEqualTo(lookup);
         assertThat(detailed.result().notFound()).containsExactly(s.issueId(99));
         assertThat(detailed.details()).isEqualTo(s.bean(DetailService.class).details(lookup.items()));
-        assertThat(detailed.details().issues()).extracting(DetailService.IssueDetail::id)
+        var details = Objects.requireNonNull(detailed.details());
+        assertThat(details.issues()).extracting(DetailService.IssueDetail::id)
                 .containsExactly(issue.id());
-        assertThat(detailed.details().specs()).extracting(DetailService.SpecDetail::id).containsExactly(spec.id());
+        assertThat(details.specs()).extracting(DetailService.SpecDetail::id).containsExactly(spec.id());
         assertThat(service.get(ids, false)).isEqualTo(new GetWithDetailsService.Detailed(lookup, null, null));
         assertThat(service.get(ids, null)).isEqualTo(new GetWithDetailsService.Detailed(lookup, null, null));
     }
@@ -70,7 +72,8 @@ class ReadToolServicesTest {
         assertThat(Expect.firstIssue(tooMany).path()).isEqualTo("ids");
         assertThat(Expect.firstIssue(tooMany).reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS);
         assertThat(Expect.firstIssue(tooMany).reasonArgs()).containsExactly("1", "10");
-        assertThat(service.get(ten, true).details().issues()).extracting(DetailService.IssueDetail::id)
+        assertThat(Objects.requireNonNull(service.get(ten, true).details()).issues())
+                .extracting(DetailService.IssueDetail::id)
                 .containsExactly(issue.id());
         assertThat(service.get(eleven, false).result().notFound()).hasSize(11);
         assertThat(service.get(eleven, null).result().notFound()).hasSize(11);

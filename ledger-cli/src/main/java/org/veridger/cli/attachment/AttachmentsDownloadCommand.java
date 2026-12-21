@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.veridger.cli.CliCommand;
 import org.veridger.cli.CliOptions;
 import org.veridger.cli.CliOutput;
@@ -104,14 +105,14 @@ public class AttachmentsDownloadCommand implements Command {
     }
 
     private DownloadPlan readPlan(Path path) {
-        DownloadPlan plan;
+        RawDownloadPlan plan;
         try {
             String body = StandardCharsets.UTF_8.newDecoder()
                     .onMalformedInput(CodingErrorAction.REPORT)
                     .onUnmappableCharacter(CodingErrorAction.REPORT)
                     .decode(ByteBuffer.wrap(PathGuards.readPlainFile(path, MAX_PLAN_BYTES)))
                     .toString();
-            plan = json.readValue(body.startsWith("\uFEFF") ? body.substring(1) : body, DownloadPlan.class);
+            plan = json.readValue(body.startsWith("\uFEFF") ? body.substring(1) : body, RawDownloadPlan.class);
         } catch (CharacterCodingException badEncoding) {
             throw invalid(path, "file is not valid UTF-8", badEncoding);
         } catch (IOException | JacksonException invalid) {
@@ -121,7 +122,8 @@ public class AttachmentsDownloadCommand implements Command {
                 || !SHA256.matcher(plan.sha256()).matches() || !TransferHttp.validTicket(plan.downloadTicket())) {
             throw invalid(path, "expected a valid artifact_read plan");
         }
-        return plan;
+        return new DownloadPlan(Objects.requireNonNull(plan.downloadTicket()), plan.size(), plan.sha256(),
+                plan.transferUrl());
     }
 
     /** Every folder of {@code folder} from the root down is a plain folder: the download never lands behind a link. */
@@ -189,7 +191,11 @@ public class AttachmentsDownloadCommand implements Command {
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    private record DownloadPlan(String downloadTicket, Long size, String sha256, String transferUrl) {
+    private record RawDownloadPlan(@Nullable String downloadTicket, @Nullable Long size, @Nullable String sha256,
+            @Nullable String transferUrl) {
+    }
+
+    private record DownloadPlan(String downloadTicket, long size, String sha256, @Nullable String transferUrl) {
     }
 
     private record Saved(String path, long size, String sha256) {

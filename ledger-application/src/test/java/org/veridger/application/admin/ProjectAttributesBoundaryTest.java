@@ -5,7 +5,6 @@ package org.veridger.application.admin;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -24,6 +23,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DuplicateKeyException;
 import org.veridger.application.admin.ProjectAttributeService.DefinitionCommand;
@@ -55,7 +55,6 @@ import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.rule.TestTally;
 import org.veridger.domain.rule.TestWaiverState;
-import org.veridger.domain.value.ActorId;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.OwnerIdentity;
@@ -227,7 +226,7 @@ class ProjectAttributesBoundaryTest {
         verify(standings).refreshAllForProject("P2");
     }
 
-    private static TestCaseRepository.Case activeCase(String id, long no, String title, String testRef) {
+    private static TestCaseRepository.Case activeCase(String id, long no, String title, @Nullable String testRef) {
         return new TestCaseRepository.Case(id, "P1", "UNIT", no, no, title, "Purpose " + no, null, null, null,
                 TestCasePriority.P2, testRef, testRef == null ? null : "h" + no,
                 testRef == null ? "title:" + no : testRef, "junit5", null, null, null, TestCaseState.ACTIVE, 1L,
@@ -278,7 +277,7 @@ class ProjectAttributesBoundaryTest {
         // milestoneCoverage subtracts both met and waived from members to compute exact unmet count
         when(runs.summary("P1", "M_COV")).thenReturn(Optional.of(
                 new TestRunRepository.Summary("P1", "M_COV", 5, 2, 1, 1, 1, 4L, 2L)));
-        when(cases.unmetCandidatesPage("P1", "M_COV", null, 11, false)).thenReturn(List.of());
+        when(cases.unmetCandidatesPage("P1", "M_COV", "", 25, false)).thenReturn(List.of());
         TestStandings.MilestoneCoverage coverage = standings.milestoneCoverage("P1", "M_COV", 10);
         assertThat(coverage.hasCases()).isTrue();
         assertThat(coverage.members()).isEqualTo(5);
@@ -330,10 +329,10 @@ class ProjectAttributesBoundaryTest {
                 new TestCaseRepository.UnmetCandidate("C2", "MANUAL", "C2", null, TestOutcome.FAIL, false)));
         List<UnmetCase> noCiUnmet = standings.unmetPreview("P1", "M1", 5);
         assertThat(noCiUnmet).hasSize(2);
-        assertThat(noCiUnmet.get(0).kindCode()).isEqualTo("UNIT");
-        assertThat(noCiUnmet.get(0).title()).isEqualTo("T1");
-        assertThat(noCiUnmet.get(0).testRef()).isEqualTo("pkg.A.t1()");
-        assertThat(noCiUnmet.get(0).standing()).isEqualTo(TestStanding.NOT_RUN);
+        assertThat(noCiUnmet.getFirst().kindCode()).isEqualTo("UNIT");
+        assertThat(noCiUnmet.getFirst().title()).isEqualTo("T1");
+        assertThat(noCiUnmet.getFirst().testRef()).isEqualTo("pkg.A.t1()");
+        assertThat(noCiUnmet.getFirst().standing()).isEqualTo(TestStanding.NOT_RUN);
         assertThat(noCiUnmet.get(1).title()).isEqualTo("C2");
         assertThat(noCiUnmet.get(1).kindCode()).isEqualTo("MANUAL");
         assertThat(noCiUnmet.get(1).testRef()).isNull();

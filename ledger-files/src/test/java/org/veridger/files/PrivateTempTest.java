@@ -11,6 +11,7 @@ import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -35,30 +36,31 @@ class PrivateTempTest {
     @DisplayName("POSIX: a temporary file is made rw------- and a folder rwx------ from their first moment; a parent that is a link, a "
             + "reparse point or a file is refused and nothing is made")
     void onPosix() throws IOException {
-        InMemoryFileSystem posix = new InMemoryFileSystem(InMemoryFileSystem.POSIX);
-        Path parent = posix.path("/parent");
-        posix.add(parent, true);
-        Path link = posix.path("/link-parent");
-        posix.add(link, true).link = true;
-        Path other = posix.path("/other-parent");
-        posix.add(other, true).other = true;
-        Path file = posix.path("/file-parent");
-        posix.add(file, false);
+        try (InMemoryFileSystem posix = new InMemoryFileSystem(InMemoryFileSystem.POSIX)) {
+            Path parent = posix.path("/parent");
+            posix.add(parent, true);
+            Path link = posix.path("/link-parent");
+            posix.add(link, true).link = true;
+            Path other = posix.path("/other-parent");
+            posix.add(other, true).other = true;
+            Path file = posix.path("/file-parent");
+            posix.add(file, false);
 
-        Path createdFile = PrivateTemp.file(parent, "secret-", ".tmp");
-        Path createdDir = PrivateTemp.directory(parent, "work-");
+            Path createdFile = PrivateTemp.file(parent, "secret-", ".tmp");
+            Path createdDir = PrivateTemp.directory(parent, "work-");
 
-        assertThat(createdFile.toString()).startsWith("/parent/secret-").endsWith(".tmp");
-        assertThat(posix.node(createdFile).directory).isFalse();
-        assertThat(PosixFilePermissions.toString(posix.node(createdFile).permissions)).isEqualTo(FileModes.PRIVATE);
-        assertThat(posix.node(createdFile).permissionChanges).as("made so, not changed afterwards").isZero();
-        assertThat(posix.node(createdDir).directory).isTrue();
-        assertThat(PosixFilePermissions.toString(posix.node(createdDir).permissions)).isEqualTo(FileModes.PRIVATE_DIRECTORY);
-        for (Path refused : new Path[] {link, other, file}) {
-            assertThatThrownBy(() -> PrivateTemp.file(refused, "a-", ".tmp")).isInstanceOf(FileSystemException.class);
-            assertThatThrownBy(() -> PrivateTemp.directory(refused, "a-")).isInstanceOf(FileSystemException.class);
+            assertThat(createdFile.toString()).startsWith("/parent/secret-").endsWith(".tmp");
+            assertThat(Objects.requireNonNull(posix.node(createdFile)).directory).isFalse();
+            assertThat(PosixFilePermissions.toString(Objects.requireNonNull(posix.node(createdFile)).permissions)).isEqualTo(FileModes.PRIVATE);
+            assertThat(Objects.requireNonNull(posix.node(createdFile)).permissionChanges).as("made so, not changed afterwards").isZero();
+            assertThat(Objects.requireNonNull(posix.node(createdDir)).directory).isTrue();
+            assertThat(PosixFilePermissions.toString(Objects.requireNonNull(posix.node(createdDir)).permissions)).isEqualTo(FileModes.PRIVATE_DIRECTORY);
+            for (Path refused : new Path[] {link, other, file}) {
+                assertThatThrownBy(() -> PrivateTemp.file(refused, "a-", ".tmp")).isInstanceOf(FileSystemException.class);
+                assertThatThrownBy(() -> PrivateTemp.directory(refused, "a-")).isInstanceOf(FileSystemException.class);
+            }
+            assertThat(posix.nodePaths()).hasSize(6);
         }
-        assertThat(posix.nodePaths()).hasSize(6);
     }
 
     @Test
@@ -67,46 +69,48 @@ class PrivateTempTest {
             + "that is still exposed after the settlement is deleted and the call fails")
     void onAcl() throws IOException {
         String processUser = ProcessAccount.name().orElseThrow();
-        InMemoryFileSystem clean = new InMemoryFileSystem(InMemoryFileSystem.ACL).withUser(processUser);
-        Path parent = clean.path("/acl-parent");
-        clean.add(parent, true);
-        Path link = clean.path("/acl-link");
-        clean.add(link, true).link = true;
-        InMemoryFileSystem exposed = new InMemoryFileSystem(InMemoryFileSystem.ACL).withUser(processUser)
-                .withPersistentExposure("STRANGER");
-        Path exposedParent = exposed.path("/exposed-parent");
-        exposed.add(exposedParent, true);
-        FileProtection.Acl expected = new FileProtection.Acl(new InMemoryFileSystem.Account(processUser));
+        try (InMemoryFileSystem clean = new InMemoryFileSystem(InMemoryFileSystem.ACL).withUser(processUser);
+                InMemoryFileSystem exposed = new InMemoryFileSystem(InMemoryFileSystem.ACL).withUser(processUser)
+                        .withPersistentExposure("STRANGER")) {
+            Path parent = clean.path("/acl-parent");
+            clean.add(parent, true);
+            Path link = clean.path("/acl-link");
+            clean.add(link, true).link = true;
+            Path exposedParent = exposed.path("/exposed-parent");
+            exposed.add(exposedParent, true);
+            FileProtection.Acl expected = new FileProtection.Acl(new InMemoryFileSystem.Account(processUser));
 
-        Path createdFile = PrivateTemp.file(parent, "acl-", ".tmp");
-        Path createdDir = PrivateTemp.directory(parent, "acl-dir-");
+            Path createdFile = PrivateTemp.file(parent, "acl-", ".tmp");
+            Path createdDir = PrivateTemp.directory(parent, "acl-dir-");
 
-        assertThat(clean.node(createdFile).acl).isEqualTo(expected.entries(false));
-        assertThat(clean.node(createdDir).acl).isEqualTo(expected.entries(true));
-        assertThat(clean.node(createdDir).directory).isTrue();
-        assertThatThrownBy(() -> PrivateTemp.file(link, "bad-", ".tmp")).isInstanceOf(FileSystemException.class);
-        assertThatThrownBy(() -> PrivateTemp.directory(link, "bad-")).isInstanceOf(FileSystemException.class);
-        assertThatThrownBy(() -> PrivateTemp.file(exposedParent, "leak-", ".tmp")).isInstanceOf(IOException.class)
-                .hasMessageContaining("exposed to another account");
-        assertThatThrownBy(() -> PrivateTemp.directory(exposedParent, "leak-dir-")).isInstanceOf(IOException.class)
-                .hasMessageContaining("exposed to another account");
-        assertThat(exposed.nodePaths()).containsExactly("/exposed-parent");
+            assertThat(Objects.requireNonNull(clean.node(createdFile)).acl).isEqualTo(expected.entries(false));
+            assertThat(Objects.requireNonNull(clean.node(createdDir)).acl).isEqualTo(expected.entries(true));
+            assertThat(Objects.requireNonNull(clean.node(createdDir)).directory).isTrue();
+            assertThatThrownBy(() -> PrivateTemp.file(link, "bad-", ".tmp")).isInstanceOf(FileSystemException.class);
+            assertThatThrownBy(() -> PrivateTemp.directory(link, "bad-")).isInstanceOf(FileSystemException.class);
+            assertThatThrownBy(() -> PrivateTemp.file(exposedParent, "leak-", ".tmp")).isInstanceOf(IOException.class)
+                    .hasMessageContaining("exposed to another account");
+            assertThatThrownBy(() -> PrivateTemp.directory(exposedParent, "leak-dir-")).isInstanceOf(IOException.class)
+                    .hasMessageContaining("exposed to another account");
+            assertThat(exposed.nodePaths()).containsExactly("/exposed-parent");
+        }
     }
 
     @Test
     @DisplayName("the check of a new folder of the default temporary folder gives back that folder when its parent and itself are plain "
             + "folders, and deletes it when it is not a plain folder")
     void theDefaultParentCheck() throws IOException {
-        InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.POSIX);
-        files.add(files.path("/tmp"), true);
-        Path created = files.path("/tmp/ledger-1");
-        files.add(created, true);
-        Path link = files.path("/tmp/ledger-2");
-        files.add(link, true).link = true;
+        try (InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.POSIX)) {
+            files.add(files.path("/tmp"), true);
+            Path created = files.path("/tmp/ledger-1");
+            files.add(created, true);
+            Path link = files.path("/tmp/ledger-2");
+            files.add(link, true).link = true;
 
-        assertThat(PrivateTemp.verifyDefaultParent(created)).isSameAs(created);
-        assertThatThrownBy(() -> PrivateTemp.verifyDefaultParent(link)).isInstanceOf(FileSystemException.class);
-        assertThat(files.nodePaths()).containsExactlyInAnyOrder("/tmp", "/tmp/ledger-1");
+            assertThat(PrivateTemp.verifyDefaultParent(created)).isSameAs(created);
+            assertThatThrownBy(() -> PrivateTemp.verifyDefaultParent(link)).isInstanceOf(FileSystemException.class);
+            assertThat(files.nodePaths()).containsExactlyInAnyOrder("/tmp", "/tmp/ledger-1");
+        }
     }
 
     @Test

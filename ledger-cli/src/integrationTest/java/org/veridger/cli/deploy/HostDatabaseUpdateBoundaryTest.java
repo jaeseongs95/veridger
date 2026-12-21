@@ -24,6 +24,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -146,7 +147,7 @@ class HostDatabaseUpdateBoundaryTest {
         Path logFile = backupDir.resolve("backup.log");
 
         AtomicInteger exitCode = new AtomicInteger(-1);
-        AtomicReference<Boolean> wasInterrupted = new AtomicReference<>();
+        AtomicReference<@Nullable Boolean> wasInterrupted = new AtomicReference<>();
         Thread worker = new Thread(() -> {
             exitCode.set(backup(installed, backupDir));
             wasInterrupted.set(Thread.currentThread().isInterrupted());

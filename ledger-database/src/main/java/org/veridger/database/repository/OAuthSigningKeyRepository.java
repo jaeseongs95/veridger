@@ -6,7 +6,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.database.time.UtcTime;
@@ -76,11 +78,12 @@ public class OAuthSigningKeyRepository {
     public List<String> findRetiredKeyIds() {
         return jdbc.sql("SELECT key_id FROM oauth_signing_key WHERE key_state = :retired")
                 .param("retired", OAuthKeyState.RETIRED.name())
-                .query(String.class)
+                .query((rs, n) -> rs.getString(1))
                 .list();
     }
 
-    public boolean transitionState(String keyId, OAuthKeyState fromState, OAuthKeyState toState, Instant retiredAt) {
+    public boolean transitionState(String keyId, OAuthKeyState fromState, OAuthKeyState toState,
+            @Nullable Instant retiredAt) {
         return jdbc.sql("UPDATE oauth_signing_key SET key_state = :toState, retired_at = :retiredAt "
                 + "WHERE key_id = :keyId AND key_state = :fromState")
                 .param("toState", toState.name())
@@ -95,7 +98,7 @@ public class OAuthSigningKeyRepository {
                 rs.getString("key_id"),
                 rs.getString("public_key"),
                 OAuthKeyState.valueOf(rs.getString("key_state")),
-                UtcTime.read(rs, "created_at"),
+                Objects.requireNonNull(UtcTime.read(rs, "created_at")),
                 UtcTime.read(rs, "retired_at"));
     }
 }

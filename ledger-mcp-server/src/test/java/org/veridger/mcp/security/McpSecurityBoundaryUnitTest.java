@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
@@ -60,7 +61,7 @@ class McpSecurityBoundaryUnitTest {
     @DisplayName("RequestSizeFilter rejects malformed Content-Type and unsupported charsets with HttpMediaTypeNotSupportedException")
     void requestSizeFilterRejectsBadContentTypeAndCharset() throws Exception {
         LedgerMcpProperties props = properties(DataSize.ofBytes(64));
-        AtomicReference<Exception> resolved = new AtomicReference<>();
+        AtomicReference<@Nullable Exception> resolved = new AtomicReference<>();
         HandlerExceptionResolver resolver = (req, res, handler, ex) -> {
             resolved.set(ex);
             res.setStatus(HttpStatus.UNSUPPORTED_MEDIA_TYPE.value());
@@ -87,7 +88,7 @@ class McpSecurityBoundaryUnitTest {
     @DisplayName("RequestSizeFilter enforces maxBytes when uploadPolicy is absent or manifestLimitKiB is at most 1024")
     void requestSizeFilterEffectiveLimitFallbackBranches() throws Exception {
         LedgerMcpProperties props = properties(DataSize.ofMegabytes(1));
-        AtomicReference<Exception> resolved = new AtomicReference<>();
+        AtomicReference<@Nullable Exception> resolved = new AtomicReference<>();
         HandlerExceptionResolver resolver = (req, res, h, ex) -> {
             resolved.set(ex);
             return null;
@@ -183,7 +184,7 @@ class McpSecurityBoundaryUnitTest {
         McpHttpExceptionAdvice advice = new McpHttpExceptionAdvice(
                 new MessageSourceAccessor(ms, Locale.ENGLISH), () -> fixedId);
 
-        ResponseEntity<Object> tooLarge = advice.tooLarge(new RequestTooLargeException());
+        ResponseEntity<Object> tooLarge = advice.tooLarge();
         assertThat(tooLarge.getStatusCode()).isEqualTo(HttpStatus.CONTENT_TOO_LARGE);
         assertThat(tooLarge.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
         ProblemDetail tooLargeBody = (ProblemDetail) tooLarge.getBody();
@@ -238,7 +239,7 @@ class McpSecurityBoundaryUnitTest {
     @Test
     @DisplayName("AgentTokenProvider validates token length without leaking secret, supports bearer tokens only, and authenticates constant-time")
     void agentTokenProviderBoundariesAndAuthentication() {
-        for (String invalid : new String[] {null, "                ", "short-15-chars!"}) {
+        for (String invalid : new @Nullable String[] {null, "                ", "short-15-chars!"}) {
             LedgerMcpProperties bad = TestMcpProperties.of(invalid, List.of("127.0.0.1"), List.of(),
                     DataSize.ofMegabytes(1), Duration.ofSeconds(5));
             assertThatThrownBy(() -> new AgentTokenProvider(bad))

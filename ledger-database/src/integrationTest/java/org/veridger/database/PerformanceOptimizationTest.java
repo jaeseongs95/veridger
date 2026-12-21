@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
@@ -126,14 +127,13 @@ class PerformanceOptimizationTest {
         GrantStateRepository state = ctx.bean(GrantStateRepository.class);
         IdAllocator ids = ctx.bean(IdAllocator.class);
 
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             for (int i = 0; i < 10; i++) {
                 long gid = ids.next(Counter.SESSION_GRANT);
                 grants.insert(new SessionGrant(gid, author, project.id(), Scope.ISSUE,
                         owner, T0.minusSeconds(100 + i), T0.plusSeconds(3600),
                         T0.minusSeconds(50 + i), null, null, SessionGrant.revokedKey(gid)));
             }
-            return null;
         });
 
         assertThat(state.hasLive(author, project.id(), Scope.ISSUE, T0)).isFalse();
@@ -149,9 +149,8 @@ class PerformanceOptimizationTest {
         assertThat(state.hasLive(author, project.id(), Scope.ISSUE, T0.plusSeconds(3600))).isFalse();
 
         Instant usedAt = T0.plusSeconds(5);
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             state.markUsed(author, project.id(), Scope.ISSUE, usedAt);
-            return null;
         });
         assertThat(grants.findById(liveId).orElseThrow().lastUsedAt()).isEqualTo(usedAt);
     }
@@ -165,14 +164,13 @@ class PerformanceOptimizationTest {
         Issue i3 = seed.issue(project, 3, "three", T0);
         LinkRepository links = ctx.bean(LinkRepository.class);
 
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             links.add(new IssueRelation(i1.id(), i2.id(), CodeValue.of("same_family"),
                     AuthorId.of("codex:rel")));
             links.add(new IssueRelation(i2.id(), i3.id(), CodeValue.of("same_family"),
                     AuthorId.of("codex:rel")));
             links.add(new IssueRelation(i1.id(), i3.id(), CodeValue.of("same_family"),
                     AuthorId.of("codex:rel")));
-            return null;
         });
 
         List<IssueRelation> mid = links.relationsOf(i2.id());
@@ -262,20 +260,18 @@ class PerformanceOptimizationTest {
         CommonCode committed = new CommonCode(CodeGroup.ISSUE_CATEGORY, CodeValue.of("perf_added"), "추가", "Added",
                 "d", "d", 998, CodeState.ACTIVE, CodeDirection.CANONICAL, AuthorId.of("user:owner"));
         try {
-            ctx.tx(() -> {
+            ctx.txVoid(() -> {
                 codes.insert(committed);
                 revisions.bump();
-                return null;
             });
             assertThat(codes.find(CodeGroup.ISSUE_CATEGORY, CodeValue.of("perf_added"))).isPresent();
             assertThat(codes.catalog(CodeGroup.ISSUE_CATEGORY).entries()).hasSize(initialSize + 1);
         } finally {
             JdbcClient jdbc = ctx.bean(JdbcClient.class);
-            ctx.tx(() -> {
+            ctx.txVoid(() -> {
                 jdbc.sql("DELETE FROM common_code WHERE code_group = 'ISSUE_CATEGORY' AND code = 'perf_added'")
                         .update();
                 revisions.bump();
-                return null;
             });
         }
     }
@@ -289,18 +285,17 @@ class PerformanceOptimizationTest {
         Sha256 hash = Sha256.ofText("perf-payload");
 
         List<ReceiptCompletionRepository.FinishedReceipt> items = new ArrayList<>();
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             for (int i = 0; i < 5; i++) {
                 OperationKey key = new OperationKey("perf-batch-key-" + i + "-" + UUID.randomUUID());
                 receipts.insert(Receipt.reserve(key, ReceiptOperation.SAVE, hash, author, Channel.AUTHOR, T0));
                 items.add(new ReceiptCompletionRepository.FinishedReceipt(author, key,
                         new JsonDocument("{\"ok\":true,\"i\":" + i + "}")));
             }
-            return null;
         });
 
-        OperationKey firstFailure = ctx.tx(() -> completion.finishAll(items));
-        assertThat(firstFailure).isNull();
+        Optional<OperationKey> firstFailure = ctx.tx(() -> Optional.ofNullable(completion.finishAll(items)));
+        assertThat(firstFailure).isEmpty();
 
         JdbcClient jdbc = ctx.bean(JdbcClient.class);
         Integer finished = jdbc.sql("SELECT COUNT(*) FROM request_receipt WHERE author_id = :a AND response IS NOT NULL")
@@ -308,8 +303,8 @@ class PerformanceOptimizationTest {
         assertThat(finished).isEqualTo(5);
 
         // Re-finishing already completed receipts must fail closed and report the first key
-        OperationKey alreadyFinished = ctx.tx(() -> completion.finishAll(items));
-        assertThat(alreadyFinished).isEqualTo(items.getFirst().operationKey());
+        Optional<OperationKey> alreadyFinished = ctx.tx(() -> Optional.ofNullable(completion.finishAll(items)));
+        assertThat(alreadyFinished).contains(items.getFirst().operationKey());
     }
 
     @NullMarked

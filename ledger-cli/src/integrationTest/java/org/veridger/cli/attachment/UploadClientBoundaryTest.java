@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
 import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -19,6 +20,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -48,10 +50,10 @@ class UploadClientBoundaryTest {
                 new TransferHttp(JsonMapper.builder().build()));
     }
 
-    private static String statusJson(String attachmentId, int seq, String fileName, String state, long size,
+    private static String statusJson(String attachmentId, String fileName, long size,
             String sha256, long received, long sequence) {
-        return "{\"attachmentId\":\"" + attachmentId + "\",\"seq\":" + seq + ",\"fileName\":\"" + fileName
-                + "\",\"state\":\"" + state + "\",\"size\":" + size + ",\"sha256\":\"" + sha256
+        return "{\"attachmentId\":\"" + attachmentId + "\",\"seq\":0,\"fileName\":\"" + fileName
+                + "\",\"state\":\"STAGING\",\"size\":" + size + ",\"sha256\":\"" + sha256
                 + "\",\"received\":" + received + ",\"sequence\":" + sequence + "}";
     }
 
@@ -64,8 +66,8 @@ class UploadClientBoundaryTest {
         String uploadId = UUID.randomUUID().toString();
         String wrongSha = "a".repeat(64);
 
-        try (TransferTestServer server = TransferTestServer.start(request -> Reply.json(200,
-                statusJson(attachmentId, 0, "same-size.txt", "STAGING", content.length, wrongSha, 0, 0)))) {
+        try (TransferTestServer server = TransferTestServer.start(_ -> Reply.json(200,
+                statusJson(attachmentId, "same-size.txt", content.length, wrongSha, 0, 0)))) {
             assertThatThrownBy(() -> uploadClient().send(file, uploadId, TICKET, server.url()))
                     .isInstanceOfSatisfying(UsageException.class, failure -> {
                         assertThat(failure.code()).isEqualTo(ErrorCode.ATTACHMENTS_FILE_INVALID);
@@ -91,7 +93,7 @@ class UploadClientBoundaryTest {
                 } catch (IOException failure) {
                     throw new UncheckedIOException(failure);
                 }
-                return Reply.json(200, statusJson(attachmentId, 0, "vanishing.bin", "STAGING",
+                return Reply.json(200, statusJson(attachmentId, "vanishing.bin",
                         content.length, sha, 0, 0));
             }
             return Reply.of(500, new byte[0]);
@@ -120,10 +122,10 @@ class UploadClientBoundaryTest {
         try (TransferTestServer server = TransferTestServer.start(request -> {
             if ("GET".equals(request.method())) {
                 if (gets.incrementAndGet() == 1) {
-                    return Reply.json(200, statusJson(attachmentId, 0, "multi-chunk.bin", "STAGING",
+                    return Reply.json(200, statusJson(attachmentId, "multi-chunk.bin",
                             content.length, sha, 0, 0));
                 }
-                return Reply.json(200, statusJson(attachmentId, 0, "multi-chunk.bin", "STAGING",
+                return Reply.json(200, statusJson(attachmentId, "multi-chunk.bin",
                         content.length, sha, AttachmentProperties.CHUNK_BYTES, 1));
             }
             if (posts.incrementAndGet() == 1) {
@@ -152,7 +154,7 @@ class UploadClientBoundaryTest {
 
         try (TransferTestServer server = TransferTestServer.start(request -> {
             if ("GET".equals(request.method())) {
-                return Reply.json(200, statusJson(attachmentId, 0, "chunk.bin", "STAGING",
+                return Reply.json(200, statusJson(attachmentId, "chunk.bin",
                         content.length, sha, 0, 0));
             }
             return Reply.json(403, "{\"code\":\"TICKET_EXPIRED\"}");
@@ -168,7 +170,7 @@ class UploadClientBoundaryTest {
         // Sequence matches (0) but received byte count does not match expected length
         try (TransferTestServer server = TransferTestServer.start(request -> {
             if ("GET".equals(request.method())) {
-                return Reply.json(200, statusJson(attachmentId, 0, "chunk.bin", "STAGING",
+                return Reply.json(200, statusJson(attachmentId, "chunk.bin",
                         content.length, sha, 0, 0));
             }
             return Reply.json(200, "{\"sequence\":0,\"received\":999}");
@@ -194,7 +196,7 @@ class UploadClientBoundaryTest {
         try (TransferTestServer server = TransferTestServer.start(request -> {
             if ("GET".equals(request.method())) {
                 if (gets.incrementAndGet() == 1) {
-                    return Reply.json(200, statusJson(attachmentId, 0, "probe-fails.bin", "STAGING",
+                    return Reply.json(200, statusJson(attachmentId, "probe-fails.bin",
                             content.length, sha, 0, 0));
                 }
                 // the question after the failure is refused too
@@ -221,7 +223,7 @@ class UploadClientBoundaryTest {
         String uploadId = UUID.randomUUID().toString();
 
         try (TransferTestServer server = TransferTestServer.start(
-                request -> Reply.truncated("{\"state\":\"STAGING\"".getBytes(StandardCharsets.UTF_8)))) {
+                _ -> Reply.truncated("{\"state\":\"STAGING\"".getBytes(StandardCharsets.UTF_8)))) {
             assertThatThrownBy(() -> uploadClient().send(file, uploadId, TICKET, server.url()))
                     .isInstanceOfSatisfying(FailureException.class, failure -> {
                         assertThat(failure.code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
@@ -249,14 +251,14 @@ class UploadClientBoundaryTest {
 
         try (TransferTestServer server = TransferTestServer.start(request -> {
             if ("GET".equals(request.method())) {
-                return Reply.json(200, statusJson(attachmentId, 0, "busy.bin", "STAGING",
+                return Reply.json(200, statusJson(attachmentId, "busy.bin",
                         content.length, sha, 0, 0));
             }
             return Reply.json(409, "{\"code\":\"ARTIFACT_BUSY\"}");
         })) {
             Staging staging = new Staging(attachmentId, List.of(new StagedFile(0, uploadId, TICKET)), null);
-            AtomicReference<FailureException> caught = new AtomicReference<>();
-            AtomicReference<Boolean> interrupted = new AtomicReference<>();
+            AtomicReference<@Nullable FailureException> caught = new AtomicReference<>();
+            AtomicReference<@Nullable Boolean> interrupted = new AtomicReference<>();
             UploadClient client = new UploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
                     new TransferHttp(JsonMapper.builder().build(), untilInterrupted));
 
@@ -276,10 +278,10 @@ class UploadClientBoundaryTest {
 
             assertThat(waits).as("the first wait for a busy server").containsExactly(Duration.ofSeconds(1));
             assertThat(worker.isAlive()).isFalse();
-            assertThat(caught.get()).isNotNull();
-            assertThat(caught.get().code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
-            assertThat(caught.get().arguments()).contains("interrupted");
-            assertThat(caught.get().getCause()).isInstanceOf(InterruptedException.class);
+            FailureException failure = Objects.requireNonNull(caught.get());
+            assertThat(failure.code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
+            assertThat(failure.arguments()).contains("interrupted");
+            assertThat(failure.getCause()).isInstanceOf(InterruptedException.class);
             assertThat(interrupted.get()).isTrue();
             assertThat(server.requests().stream().filter(req -> "POST".equals(req.method()))).hasSize(1);
         }
@@ -296,14 +298,14 @@ class UploadClientBoundaryTest {
 
         try (TransferTestServer server = TransferTestServer.start(request -> {
             if ("GET".equals(request.method())) {
-                return Reply.json(200, statusJson(attachmentId, 0, "busy-exhausted.bin", "STAGING",
+                return Reply.json(200, statusJson(attachmentId, "busy-exhausted.bin",
                         content.length, sha, 0, 0));
             }
             return Reply.json(409, "{\"code\":\"ARTIFACT_BUSY\"}");
         })) {
             Staging staging = new Staging(attachmentId, List.of(new StagedFile(0, uploadId, TICKET)), null);
             UploadClient client = new UploadClient(new TransferEndpoint(new InstallDefaults(new PackagedSeed())),
-                    new TransferHttp(JsonMapper.builder().build(), wait -> { }));
+                    new TransferHttp(JsonMapper.builder().build(), _ -> { }));
             assertThatThrownBy(() -> client.sendBundle(List.of(file), staging, server.url()))
                     .isInstanceOfSatisfying(FailureException.class, failure -> {
                         assertThat(failure.code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_BUSY);

@@ -38,7 +38,7 @@
           <ul class="oauth-scope-list">
             <li th:each="s : ${requestedScopes}">
               <code th:text="${s}">mcp:tools</code>
-              <span th:text="#{${'oauth.scope.' + #strings.replace(s, ':', '_')}}">Call the ledger tools.</span>
+              <span th:text="${@labels.oauthScopeDesc(s)}">Call the ledger tools.</span>
             </li>
           </ul>
         </dd>

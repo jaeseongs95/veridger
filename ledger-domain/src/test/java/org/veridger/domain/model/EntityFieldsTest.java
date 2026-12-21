@@ -46,10 +46,10 @@ class EntityFieldsTest {
                 IssueFields.of(set("e2e"), none(), set("A"), set("P1"), set("s"), set("c"), none()),
                 IssueFields.of(set("e2e"), set("t"), set("A"), set("P1"), none(), set("c"), none()),
                 IssueFields.of(set("e2e"), set("t"), set("A"), set("P1"), set("s"), none(), none()))) {
-            Expect.invalid(missing::requireCreatable);
+            Expect.assertInvalid(missing::requireCreatable);
         }
         IssueFields empty = IssueFields.of(none(), none(), none(), none(), none(), none(), none());
-        Expect.invalid(empty::requireEditable);
+        Expect.assertInvalid(empty::requireEditable);
         IssueFields titleOnly = IssueFields.of(none(), set("new"), none(), none(), none(), none(), none());
         assertThat(titleOnly.requireEditable()).isSameAs(titleOnly);
         Issue edited = created.edited(titleOnly, DomainFixtures.NOW.plusSeconds(1));
@@ -58,26 +58,26 @@ class EntityFieldsTest {
         assertThat(edited.updatedAt()).isEqualTo(DomainFixtures.NOW.plusSeconds(1));
         IssueFields clearOwner = IssueFields.of(none(), none(), none(), none(), none(), none(), set(""));
         assertThat(created.edited(clearOwner, DomainFixtures.NOW).ownerActorId()).isNull();
-        Expect.invalid(() -> IssueFields.of(none(), set("  "), none(), none(), none(), none(), none()));
-        Expect.failsWith(TrustCode.AUTHOR_ID_FORMAT,
+        Expect.assertInvalid(() -> IssueFields.of(none(), set("  "), none(), none(), none(), none(), none()));
+        Expect.assertFailsWith(TrustCode.AUTHOR_ID_FORMAT,
                 () -> IssueFields.of(none(), none(), none(), none(), none(), none(), set("nobody")));
 
         SpecFields specFields = SpecFields.of(set("e2e"), none(), set("Script Draft"), set("summary"),
                 set("reviewed"), set("P1"), none(), none(), none());
         Spec createdSpec = Spec.create(SpecId.of("E2E-S-0001"), specFields, DomainFixtures.NOW);
         assertThat(createdSpec.status().name()).isEqualTo("PLANNED");
-        Expect.invalid(() -> SpecFields.of(none(), none(), set("x"), none(), none(), none(), none(), none(), none())
+        Expect.assertInvalid(() -> SpecFields.of(none(), none(), set("x"), none(), none(), none(), none(), none(), none())
                 .requireCreatable());
-        Expect.invalid(() -> SpecFields.of(none(), none(), none(), none(), none(), none(), none(), none(), none())
+        Expect.assertInvalid(() -> SpecFields.of(none(), none(), none(), none(), none(), none(), none(), none(), none())
                 .requireEditable());
 
         TaskFields task = TaskFields.of(set("e2e"), set("t"), set("p"), set("s"), none(), set(""), none());
         assertThat(task.requireCreatable().originRef().orElse("unset")).isNull();
-        Expect.invalid(() -> TaskFields.of(set("e2e"), set("t"), none(), set("s"), none(), none(), none())
+        Expect.assertInvalid(() -> TaskFields.of(set("e2e"), set("t"), none(), set("s"), none(), none(), none())
                 .requireCreatable());
         CriterionFields criterion = CriterionFields.of(set("e2e"), set("1.0"), none(), none(), set("C1"), set("text"));
         assertThat(criterion.requireCreatable()).isSameAs(criterion);
-        Expect.invalid(() -> CriterionFields.of(none(), none(), none(), none(), none(), none()).requireEditable());
+        Expect.assertInvalid(() -> CriterionFields.of(none(), none(), none(), none(), none(), none()).requireEditable());
 
         assertThat(IssueFields.class.getRecordComponents()).extracting("name").containsExactly("projectId",
                 "title", "category", "severity", "symptom", "rootCause", "ownerActorId");
@@ -110,19 +110,19 @@ class EntityFieldsTest {
     @VeridgerCase(testRef = "org.veridger.domain.EmptyTextTest.theFieldHasToBeGiven()")
     void theFieldHasToBeGiven() {
         // null is not empty: the column has no default
-        Expect.invalid(() -> TaskFields.of(Patch.set("p1"), Patch.set("title"), Patch.set(null), Patch.set("s"),
+        Expect.assertInvalid(() -> TaskFields.of(Patch.set("p1"), Patch.set("title"), Patch.set(null), Patch.set("s"),
                 Patch.absent(), Patch.absent(), Patch.absent()));
         TaskFields withoutPurpose = TaskFields.of(Patch.set("p1"), Patch.set("title"), Patch.absent(), Patch.set("s"),
                 Patch.absent(), Patch.absent(), Patch.absent());
-        Expect.invalid(withoutPurpose::requireCreatable);
-        Expect.invalid(() -> IssueFields.of(Patch.set("p1"), Patch.set("t"), Patch.set("PROCESS"), Patch.set("P2"),
+        Expect.assertInvalid(withoutPurpose::requireCreatable);
+        Expect.assertInvalid(() -> IssueFields.of(Patch.set("p1"), Patch.set("t"), Patch.set("PROCESS"), Patch.set("P2"),
                 Patch.absent(), Patch.set("c"), Patch.absent()).requireCreatable());
-        Expect.invalid(() -> CriterionFields.of(Patch.set("p1"), Patch.set("1.0"), Patch.absent(), Patch.absent(),
+        Expect.assertInvalid(() -> CriterionFields.of(Patch.set("p1"), Patch.set("1.0"), Patch.absent(), Patch.absent(),
                 Patch.set("C1"), Patch.absent()).requireCreatable());
         // a title and a milestone name are still required to have text
-        Expect.invalid(() -> TaskFields.of(Patch.set("p1"), Patch.set(""), Patch.set("p"), Patch.set("s"),
+        Expect.assertInvalid(() -> TaskFields.of(Patch.set("p1"), Patch.set(""), Patch.set("p"), Patch.set("s"),
                 Patch.absent(), Patch.absent(), Patch.absent()));
-        Expect.invalid(() -> CriterionFields.of(Patch.set("p1"), Patch.set(""), Patch.absent(), Patch.absent(),
+        Expect.assertInvalid(() -> CriterionFields.of(Patch.set("p1"), Patch.set(""), Patch.absent(), Patch.absent(),
                 Patch.set("C1"), Patch.set("t")));
         assertThat(Expect.invalid(() -> SpecFields.of(Patch.set("p1"), Patch.absent(), Patch.set(""), Patch.set("s"),
                 Patch.set("ac"), Patch.absent(), Patch.absent(), Patch.absent(), Patch.absent()))).isNotNull();

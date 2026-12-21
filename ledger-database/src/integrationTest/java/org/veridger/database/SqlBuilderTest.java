@@ -16,7 +16,6 @@ import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
-import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -196,7 +195,7 @@ class SqlBuilderTest {
     private record Refused(String why, String table, List<String> columns, List<String> key, List<String> updated,
             boolean skipRefused) {
         @Override
-        public @NonNull String toString() {
+        public String toString() {
             return why;
         }
     }

@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.ci.OidcJwtVerifier.ParsedJwt;
 import org.veridger.application.ci.OidcJwtVerifier.VerifiedToken;
@@ -73,7 +74,8 @@ public class CiOidcExchangeService {
      * Verifies {@code rawOidcJwt} against active OIDC trust policies of {@code projectId}, consumes its {@code jti}
      * digest, and issues a short-lived {@code vdc_} credential persisted in {@code test_ci_exchange}.
      */
-    public ExchangeResult exchange(String projectId, String rawOidcJwt, Integer requestedTtlSeconds) {
+    public ExchangeResult exchange(@Nullable String projectId, @Nullable String rawOidcJwt,
+            @Nullable Integer requestedTtlSeconds) {
         if (projectId == null || projectId.isBlank()) {
             throw rejected();
         }
@@ -123,7 +125,7 @@ public class CiOidcExchangeService {
      * Authenticates a presented {@code vdc_} exchange token against the database and verifies both the exchange row
      * and its parent OIDC trust policy remain active.
      */
-    public Optional<CiCaller> authenticate(String rawToken) {
+    public Optional<CiCaller> authenticate(@Nullable String rawToken) {
         if (rawToken == null || !rawToken.startsWith(CiExchangeToken.PREFIX) || rawToken.length() < 20) {
             return Optional.empty();
         }
@@ -189,7 +191,7 @@ public class CiOidcExchangeService {
         return rateWindows.size();
     }
 
-    private static int clampTtl(Integer requested) {
+    private static int clampTtl(@Nullable Integer requested) {
         if (requested == null) {
             return DEFAULT_TTL_SECONDS;
         }

@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -94,7 +95,7 @@ class TestRefEquivalenceTest {
         Stream<DynamicNode> dynamicTree() {
             return Stream.of(
                     dynamicContainer("group", Stream.of(dynamicTest("inner", () -> assertThat(1).isOne()))),
-                    dynamicTest("outer", () -> assertThat(2).isEqualTo(2)));
+                    dynamicTest("outer", () -> assertThat(1 + 1).isEqualTo(2)));
         }
 
         @TestTemplate
@@ -147,8 +148,9 @@ class TestRefEquivalenceTest {
         assertThat(caseRefs(manifest)).isEqualTo(discoveredRefs);
         List<ResultLine> ran = VeridgerTestExecutionListenerTest.parseWithVeridger(results).stream()
                 .filter(ResultLine.class::isInstance).map(ResultLine.class::cast).toList();
-        assertThat(ran).extracting(r -> r.testRef().value()).containsExactlyInAnyOrderElementsOf(discoveredRefs);
-        assertThat(ran).filteredOn(r -> !r.testRef().value().endsWith(".plain()"))
+        assertThat(ran).extracting(r -> Objects.requireNonNull(r.testRef()).value())
+                .containsExactlyInAnyOrderElementsOf(discoveredRefs);
+        assertThat(ran).filteredOn(r -> !Objects.requireNonNull(r.testRef()).value().endsWith(".plain()"))
                 .as("every invocation is an attempt of its test_ref")
                 .allSatisfy(r -> assertThat(r.attempts()).isEqualTo(2));
     }

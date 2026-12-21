@@ -3,6 +3,7 @@
 package org.veridger.domain.rule;
 
 import java.util.Locale;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.Token;
 import org.veridger.domain.value.Tokens;
 
@@ -23,7 +24,7 @@ public enum TestIngestKind implements Token {
     }
 
     /** Parses a case-insensitive ingest kind; {@code null} or blank defaults to {@link #RESULTS}. */
-    public static TestIngestKind parseOrDefault(String field, String raw) {
+    public static TestIngestKind parseOrDefault(String field, @Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             return RESULTS;
         }

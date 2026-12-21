@@ -4,6 +4,7 @@ package org.veridger.domain.rule;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -16,7 +17,7 @@ class AdminSessionTest {
         assertThat(AdminSignInMethod.parse(" passkey ")).contains(AdminSignInMethod.PASSKEY);
         assertThat(AdminSignInMethod.parse("oidc")).contains(AdminSignInMethod.OIDC);
         assertThat(AdminSignInMethod.parse("TOKEN")).contains(AdminSignInMethod.TOKEN);
-        for (String other : new String[] {null, "", "  ", "unknown", "pass key"}) {
+        for (String other : new @Nullable String[] {null, "", "  ", "unknown", "pass key"}) {
             assertThat(AdminSignInMethod.parse(other)).as("%s", other).isEmpty();
         }
     }
@@ -31,7 +32,7 @@ class AdminSessionTest {
         assertThat(AdminSessionTtlUnit.DAYS.minutes()).isEqualTo(1440);
         assertThat(AdminSessionTtlUnit.fromWireValue(" HOURS ")).contains(AdminSessionTtlUnit.HOURS);
         assertThat(AdminSessionTtlUnit.fromWireValue("days")).contains(AdminSessionTtlUnit.DAYS);
-        for (String other : new String[] {null, "", " ", "weeks"}) {
+        for (String other : new @Nullable String[] {null, "", " ", "weeks"}) {
             assertThat(AdminSessionTtlUnit.fromWireValue(other)).as("%s", other).isEmpty();
         }
         assertThat(AdminSessionTtlUnit.displayUnitFor(1440)).isEqualTo(AdminSessionTtlUnit.DAYS);

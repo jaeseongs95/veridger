@@ -8,10 +8,12 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.TimeZone;
 import java.util.function.BiFunction;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -68,7 +70,7 @@ class TimeZoneServiceTest {
                                 org.veridger.domain.model.Deliverable.locationKeyOf("repo/e2e"))
                         .orElseThrow().checkedAt()).isEqualTo(NOON);
                 LocalDateTime wall = seoul.jdbc().sql("SELECT created_at FROM issue WHERE id = ?").param(i.id())
-                        .query((rs, n) -> rs.getObject(1, LocalDateTime.class)).single();
+                        .query((rs, _) -> rs.getObject(1, LocalDateTime.class)).single();
                 assertThat(wall).isEqualTo(LocalDateTime.of(2026, 11, 5, 10, 0, 0));
             });
         } finally {
@@ -109,7 +111,7 @@ class TimeZoneServiceTest {
                 s.issueFields("at"))))).contains(TrustCode.SESSION_NOT_GRANTED);
     }
 
-    record TimedField(String name, BiFunction<Scenario, String, Instant> write) {
+    record TimedField(String name, BiFunction<Scenario, String, @Nullable Instant> write) {
         @Override
         public String toString() {
             return name;
@@ -181,7 +183,7 @@ class TimeZoneServiceTest {
         SaveResult i = s.newIssue("i");
         SaveResult edited = s.bean(SaveService.class).save(Scenario.AUTHOR, s.edit("issue", i.id(), 1,
                 Map.of("title", "x")));
-        String json = s.historyRow(edited.historyId()).beforeData().text();
+        String json = Objects.requireNonNull(s.historyRow(edited.historyId()).beforeData()).text();
         assertThat(json).contains("\"created_at\":\"2026-11-05T10:00:00Z\"")
                 .contains("\"updated_at\":\"2026-11-05T10:00:00Z\"");
         assertThat(s.before(edited.historyId(), Snapshot.IssueRow.class).createdAt()).isEqualTo(NOON);

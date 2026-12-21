@@ -43,11 +43,11 @@ class LanguageDiscoveryTest {
         List<CaseLine> pyCases = discovery.discover(SourceScanLanguage.PYTHON, List.of(py), root, null);
 
         assertThat(jsCases).extracting(c -> c.testRef().value()).containsExactly("Cart handles %i");
-        assertThat(jsCases.get(0).framework()).isEqualTo("jest");
-        assertThat(jsCases.get(0).path()).isEqualTo("cart.test.js");
+        assertThat(jsCases.getFirst().framework()).isEqualTo("jest");
+        assertThat(jsCases.getFirst().path()).isEqualTo("cart.test.js");
         assertThat(pyCases).extracting(c -> c.testRef().value()).containsExactly("test_cart.test_rows");
-        assertThat(pyCases.get(0).framework()).isEqualTo("pytest");
-        assertThat(pyCases.get(0).caseKind()).isEqualTo("UNIT");
+        assertThat(pyCases.getFirst().framework()).isEqualTo("pytest");
+        assertThat(pyCases.getFirst().caseKind()).isEqualTo("UNIT");
     }
 
     @Test

@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.ci.CiCaller;
 import org.veridger.application.gate.GateSession;
 import org.veridger.application.gate.Target;
@@ -37,19 +38,19 @@ import org.veridger.domain.value.TaskId;
  * What the body of a write knows: the trusted session, the validated reason, the operation key, and an optional
  * {@link BatchBuffer} when running inside {@link BatchService#batch}.
  */
-public record WriteContext(GateSession session, Reason reason, OperationKey operationKey, BatchBuffer batch,
+public record WriteContext(GateSession session, Reason reason, OperationKey operationKey, @Nullable BatchBuffer batch,
         WorkRuleHeadCache workRuleHeads, boolean enforceRulesAck) {
 
     public WriteContext(GateSession session, Reason reason, OperationKey operationKey) {
         this(session, reason, operationKey, null, new WorkRuleHeadCache(), true);
     }
 
-    WriteContext(GateSession session, Reason reason, OperationKey operationKey, BatchBuffer batch) {
+    WriteContext(GateSession session, Reason reason, OperationKey operationKey, @Nullable BatchBuffer batch) {
         this(session, reason, operationKey, batch, batch != null ? batch.workRuleHeads() : new WorkRuleHeadCache(),
                 true);
     }
 
-    WriteContext(GateSession session, Reason reason, OperationKey operationKey, BatchBuffer batch,
+    WriteContext(GateSession session, Reason reason, OperationKey operationKey, @Nullable BatchBuffer batch,
             boolean enforceRulesAck) {
         this(session, reason, operationKey, batch, batch != null ? batch.workRuleHeads() : new WorkRuleHeadCache(),
                 enforceRulesAck);
@@ -64,7 +65,7 @@ public record WriteContext(GateSession session, Reason reason, OperationKey oper
     }
 
     /** The authenticated CI caller context, or {@code null} for non-CI callers. */
-    public CiCaller ci() {
+    public @Nullable CiCaller ci() {
         return session.ci();
     }
 

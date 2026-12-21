@@ -28,12 +28,10 @@ class TestNdjsonReaderBoundaryUnitTest {
     @Test
     @DisplayName("TestNdjsonReader strips UTF-8 BOM on line 1, handles blank priority, BigInteger/float/nested skipped objects")
     void bomBlankPriorityAndForwardCompatibleValues() throws IOException {
-        String ndjson = "\uFEFF"
-                + "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"t\",\"tool_version\":\"17.0.0\","
-                + "\"extra_big\":99999999999999999999999999,\"extra_float\":1.5,"
-                + "\"extra_obj\":{\"nested\":{\"a\":1},\"arr\":[{\"b\":2},[3]]}}\n"
-                + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"pkg.A.t1\","
-                + "\"title\":\"T1\",\"purpose\":\"P1\",\"priority\":\"   \"}\n";
+        String ndjson = "\uFEFF" + """
+                {"format_version":2,"kind":"header","tool":"t","tool_version":"17.0.0","extra_big":99999999999999999999999999,"extra_float":1.5,"extra_obj":{"nested":{"a":1},"arr":[{"b":2},[3]]}}
+                {"format_version":2,"kind":"case","case_kind":"UNIT","test_ref":"pkg.A.t1","title":"T1","purpose":"P1","priority":"   "}
+                """;
         List<TestRecord> recs = read(ndjson);
         assertThat(recs).hasSize(2);
         CaseLine c = (CaseLine) recs.get(1);

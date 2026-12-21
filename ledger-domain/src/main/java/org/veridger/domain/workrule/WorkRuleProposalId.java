@@ -4,6 +4,7 @@ package org.veridger.domain.workrule;
 
 import java.util.Optional;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.IssueId;
@@ -20,13 +21,14 @@ public record WorkRuleProposalId(String value) {
 
     public static final Pattern FORMAT = Pattern.compile("([A-Z][A-Z0-9_]{0,31})-P-([0-9]{4," + MAX_DIGITS + "})");
 
-    public WorkRuleProposalId {
+    public WorkRuleProposalId(@Nullable String value) {
         if (value == null || !FORMAT.matcher(value).matches()) {
             throw malformed("proposal_id");
         }
+        this.value = value;
     }
 
-    public static WorkRuleProposalId of(String value) {
+    public static WorkRuleProposalId of(@Nullable String value) {
         return new WorkRuleProposalId(value);
     }
 
@@ -34,7 +36,7 @@ public record WorkRuleProposalId(String value) {
         return new WorkRuleProposalId(setCode.value() + SEPARATOR + IssueId.zeroPadded(number));
     }
 
-    public static Optional<WorkRuleProposalId> parse(String value) {
+    public static Optional<WorkRuleProposalId> parse(@Nullable String value) {
         return value != null && FORMAT.matcher(value).matches()
                 ? Optional.of(new WorkRuleProposalId(value))
                 : Optional.empty();

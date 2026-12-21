@@ -9,6 +9,7 @@ import java.io.InputStream;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.PropertyResourceBundle;
 import java.util.ResourceBundle;
 import org.junit.jupiter.api.DisplayName;
@@ -243,7 +244,7 @@ class McpTokenOptimizationTest {
     void sharedParameterBudgetsAndToolRelationshipMap() throws IOException {
         ResourceBundle en;
         try (InputStream stream = McpTokenOptimizationTest.class.getResourceAsStream("/messages/mcp.properties")) {
-            en = new PropertyResourceBundle(stream);
+            en = new PropertyResourceBundle(Objects.requireNonNull(stream));
         }
         assertThat(en.getString("param.result_fields").length()).isLessThanOrEqualTo(160);
         assertThat(en.getString("param.host_attestation").length()).isLessThanOrEqualTo(120);
@@ -254,7 +255,8 @@ class McpTokenOptimizationTest {
 
         YamlPropertiesFactoryBean yaml = new YamlPropertiesFactoryBean();
         yaml.setResources(new ClassPathResource("application.yml"));
-        String instructions = yaml.getObject().getProperty("spring.ai.mcp.server.instructions");
+        String instructions = Objects.requireNonNull(yaml.getObject())
+                .getProperty("spring.ai.mcp.server.instructions");
         assertThat(instructions).contains("Tool map:", "ledger_whoami", "ledger_projects(include_milestones=true)",
                 "ledger_codes", "ledger_search", "ledger_get", "ledger_batch", "ledger_review",
                 "artifact_begin", "artifact_finish", "artifact_status", "artifact_read");

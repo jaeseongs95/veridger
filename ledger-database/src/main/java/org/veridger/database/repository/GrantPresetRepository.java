@@ -11,7 +11,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.database.time.UtcTime;
@@ -30,8 +32,8 @@ public class GrantPresetRepository {
                     + "s.grant_scope "
                     + "FROM grant_preset p LEFT JOIN grant_preset_scope s ON s.preset_id = p.preset_id ";
 
-    private record JoinedRow(String id, String name, String description, Integer defaultExpiryDays, long version,
-            Instant createdAt, Instant updatedAt, Scope scope) {
+    private record JoinedRow(String id, String name, @Nullable String description, @Nullable Integer defaultExpiryDays,
+            long version, Instant createdAt, Instant updatedAt, @Nullable Scope scope) {
     }
 
     private final JdbcClient jdbc;
@@ -62,7 +64,7 @@ public class GrantPresetRepository {
         return jdbc.sql("SELECT COUNT(*) FROM grant_preset").query(Integer.class).single();
     }
 
-    public boolean existsByNameKey(String nameKey, String excludePresetId) {
+    public boolean existsByNameKey(String nameKey, @Nullable String excludePresetId) {
         if (excludePresetId == null) {
             return jdbc.sql("SELECT COUNT(*) FROM grant_preset WHERE name_key = :key")
                     .param("key", nameKey)
@@ -94,8 +96,8 @@ public class GrantPresetRepository {
      * Updates the preset header with optimistic locking on {@code expectedVersion} and replaces its scope set in the
      * same transaction when the version matches.
      */
-    public boolean update(String presetId, String name, String nameKey, String description, Integer defaultExpiryDays,
-            List<Scope> scopes, long expectedVersion, Instant updatedAt) {
+    public boolean update(String presetId, String name, String nameKey, @Nullable String description,
+            @Nullable Integer defaultExpiryDays, List<Scope> scopes, long expectedVersion, Instant updatedAt) {
         int updated = jdbc.sql("UPDATE grant_preset SET name = :name, name_key = :nameKey, description = :description, "
                 + "default_expiry_days = :expiryDays, version = version + 1, updated_at = :updatedAt "
                 + "WHERE preset_id = :id AND version = :expectedVersion")
@@ -143,8 +145,8 @@ public class GrantPresetRepository {
                 rs.getString("description"),
                 expiryDays,
                 rs.getLong("version"),
-                UtcTime.fromDb(rs.getObject("created_at", LocalDateTime.class)),
-                UtcTime.fromDb(rs.getObject("updated_at", LocalDateTime.class)),
+                Objects.requireNonNull(UtcTime.fromDb(rs.getObject("created_at", LocalDateTime.class))),
+                Objects.requireNonNull(UtcTime.fromDb(rs.getObject("updated_at", LocalDateTime.class))),
                 rawScope == null ? null : Scope.valueOf(rawScope));
     }
 
@@ -157,12 +159,14 @@ public class GrantPresetRepository {
         for (JoinedRow row : rows) {
             headers.putIfAbsent(row.id(), row);
             List<Scope> scopes = scopesByPreset.computeIfAbsent(row.id(), ignored -> new ArrayList<>());
-            if (row.scope() != null) {
-                scopes.add(row.scope());
+            Scope scope = row.scope();
+            if (scope != null) {
+                scopes.add(scope);
             }
         }
         return headers.values().stream()
-                .map(h -> new GrantPreset(h.id(), h.name(), h.description(), scopesByPreset.get(h.id()),
+                .map(h -> new GrantPreset(h.id(), h.name(), h.description(),
+                        Objects.requireNonNull(scopesByPreset.get(h.id())),
                         h.defaultExpiryDays(), h.version(), h.createdAt(), h.updatedAt()))
                 .toList();
     }

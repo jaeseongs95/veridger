@@ -6,6 +6,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchOpInput.MilestoneItems;
 import org.veridger.domain.rule.VerificationVerdict;
@@ -30,27 +31,28 @@ import org.veridger.domain.rule.VerificationVerdict;
 })
 public sealed interface BatchOp {
 
-    BatchOpInput toInput(String defaultReason);
+    BatchOpInput toInput(@Nullable String defaultReason);
 
     /** The operations of a {@code ledger_batch} call as the application takes them; a missing entry stays missing. */
-    static List<BatchOpInput> inputs(List<BatchOp> ops, String defaultReason) {
+    static List<@Nullable BatchOpInput> inputs(List<@Nullable BatchOp> ops, @Nullable String defaultReason) {
         return ops.stream().map(op -> op == null ? null : op.toInput(defaultReason)).toList();
     }
 
-    String reason();
+    @Nullable String reason();
 
-    default String reasonOr(String defaultReason) {
-        return reason() == null ? defaultReason : reason();
+    default @Nullable String reasonOr(@Nullable String defaultReason) {
+        String r = reason();
+        return r == null ? defaultReason : r;
     }
 
-    record Save(@JsonProperty("entity") String entity, @JsonProperty("fields") SaveFields fields,
-            @JsonProperty("reason") String reason, @JsonProperty("id") String id,
-            @JsonProperty("expected_version") Long expectedVersion,
-            @JsonProperty("milestone") String milestone,
-            @JsonProperty("milestone_id") String milestoneId) implements BatchOp {
+    record Save(@JsonProperty("entity") String entity, @JsonProperty("fields") @Nullable SaveFields fields,
+            @JsonProperty("reason") @Nullable String reason, @JsonProperty("id") @Nullable String id,
+            @JsonProperty("expected_version") @Nullable Long expectedVersion,
+            @JsonProperty("milestone") @Nullable String milestone,
+            @JsonProperty("milestone_id") @Nullable String milestoneId) implements BatchOp {
 
         @Override
-        public BatchOpInput toInput(String defaultReason) {
+        public BatchOpInput toInput(@Nullable String defaultReason) {
             return new BatchOpInput.Save(entity, fields == null ? null : fields.toInput(), reasonOr(defaultReason), id,
                     expectedVersion, milestone, milestoneId);
         }
@@ -66,7 +68,7 @@ public sealed interface BatchOp {
             @JsonProperty("rules_waived_reason") String rulesWaivedReason) implements BatchOp {
 
         @Override
-        public BatchOpInput toInput(String defaultReason) {
+        public BatchOpInput toInput(@Nullable String defaultReason) {
             return new BatchOpInput.Transition(entity, id, expectedVersion, to, reasonOr(defaultReason), evidenceUri,
                     evidenceSha256, mergedInto, attachmentId, verificationWaivedReason, testsWaivedReason,
                     rulesWaivedReason);
@@ -85,7 +87,7 @@ public sealed interface BatchOp {
             @JsonProperty("rules_waived_reason") String rulesWaivedReason) implements BatchOp {
 
         @Override
-        public BatchOpInput toInput(String defaultReason) {
+        public BatchOpInput toInput(@Nullable String defaultReason) {
             return new BatchOpInput.RecordDeliverable(targetEntity, targetId, kind, deliverableRef,
                     reasonOr(defaultReason), location, summary, checkRef, checkResult, checkedAt, markDone, attachmentId,
                     verificationWaivedReason, testsWaivedReason, rulesWaivedReason);
@@ -103,7 +105,7 @@ public sealed interface BatchOp {
             @JsonProperty("attachment_ids") List<String> attachmentIds) implements BatchOp {
 
         @Override
-        public BatchOpInput toInput(String defaultReason) {
+        public BatchOpInput toInput(@Nullable String defaultReason) {
             return new BatchOpInput.RecordVerification(projectId, VerificationTarget.inputs(targets), methodSummary,
                     VerificationItem.inputs(items), result, reasonOr(defaultReason), performedAt, environment,
                     attachmentIds);
@@ -121,7 +123,7 @@ public sealed interface BatchOp {
             @JsonProperty("reason") String reason) implements BatchOp {
 
         @Override
-        public BatchOpInput toInput(String defaultReason) {
+        public BatchOpInput toInput(@Nullable String defaultReason) {
             return new BatchOpInput.TestScope(projectId, entity, id, action, milestoneId, milestone, mode, kind, pattern,
                     selectorNo, reasonOr(defaultReason));
         }
@@ -130,14 +132,14 @@ public sealed interface BatchOp {
     /** A waiver of a test case asked for or taken back. */
     record TestWaiver(@JsonProperty("project_id") String projectId,
             @JsonProperty("action") String action,
-            @JsonProperty("milestone_id") String milestoneId, @JsonProperty("milestone") String milestone,
-            @JsonProperty("case_id") String caseId, @JsonProperty("test_ref") String testRef,
+            @JsonProperty("milestone_id") @Nullable String milestoneId, @JsonProperty("milestone") @Nullable String milestone,
+            @JsonProperty("case_id") @Nullable String caseId, @JsonProperty("test_ref") @Nullable String testRef,
             @JsonProperty("kind") String kind,
-            @JsonProperty("waiver_id") String waiverId, @JsonProperty("expected_version") Long expectedVersion,
-            @JsonProperty("reason") String reason) implements BatchOp {
+            @JsonProperty("waiver_id") @Nullable String waiverId, @JsonProperty("expected_version") @Nullable Long expectedVersion,
+            @JsonProperty("reason") @Nullable String reason) implements BatchOp {
 
         @Override
-        public BatchOpInput toInput(String defaultReason) {
+        public BatchOpInput toInput(@Nullable String defaultReason) {
             return new BatchOpInput.TestWaiver(projectId, action, milestoneId, milestone, caseId, testRef, kind,
                     waiverId, expectedVersion, reasonOr(defaultReason));
         }
@@ -145,21 +147,21 @@ public sealed interface BatchOp {
 
     /** A single test case created or updated inside a batch ({@code ledger_test_case_save}). */
     record TestCaseSave(@JsonProperty("project_id") String projectId,
-            @JsonProperty("id") String id, @JsonProperty("expected_version") Long expectedVersion,
+            @JsonProperty("id") @Nullable String id, @JsonProperty("expected_version") @Nullable Long expectedVersion,
             @JsonProperty("kind") @CommonCode(group = org.veridger.domain.rule.CodeGroup.TEST_CASE_KIND) String kind, @JsonProperty("title") String title,
-            @JsonProperty("purpose") String purpose, @JsonProperty("preconditions") String preconditions,
-            @JsonProperty("steps") String steps, @JsonProperty("expected_result") String expectedResult,
+            @JsonProperty("purpose") String purpose, @JsonProperty("preconditions") @Nullable String preconditions,
+            @JsonProperty("steps") @Nullable String steps, @JsonProperty("expected_result") @Nullable String expectedResult,
             @JsonProperty("priority") @Choice(from = org.veridger.domain.rule.TestCasePriority.class) String priority,
-            @JsonProperty("test_ref") String testRef,
-            @JsonProperty("framework") String framework, @JsonProperty("source_path") String sourcePath,
-            @JsonProperty("tags") List<String> tags,
-            @JsonProperty("state") @Choice(from = org.veridger.domain.rule.TestCaseState.class) String state,
-            @JsonProperty("milestone_ids") List<String> milestoneIds,
-            @JsonProperty("milestones") List<String> milestones,
-            @JsonProperty("reason") String reason) implements BatchOp {
+            @JsonProperty("test_ref") @Nullable String testRef,
+            @JsonProperty("framework") @Nullable String framework, @JsonProperty("source_path") @Nullable String sourcePath,
+            @JsonProperty("tags") @Nullable List<String> tags,
+            @JsonProperty("state") @Choice(from = org.veridger.domain.rule.TestCaseState.class) @Nullable String state,
+            @JsonProperty("milestone_ids") @Nullable List<String> milestoneIds,
+            @JsonProperty("milestones") @Nullable List<String> milestones,
+            @JsonProperty("reason") @Nullable String reason) implements BatchOp {
 
         @Override
-        public BatchOpInput toInput(String defaultReason) {
+        public BatchOpInput toInput(@Nullable String defaultReason) {
             return new BatchOpInput.TestCaseSave(projectId, id, expectedVersion, kind, title, purpose, preconditions,
                     steps, expectedResult, priority, testRef, framework, sourcePath, tags, state, milestoneIds,
                     milestones, reasonOr(defaultReason));
@@ -172,26 +174,27 @@ public sealed interface BatchOp {
             @JsonProperty("attachment_id") String attachmentId) implements BatchOp {
 
         @Override
-        public BatchOpInput toInput(String defaultReason) {
+        public BatchOpInput toInput(@Nullable String defaultReason) {
             return new BatchOpInput.RecordCase(issueId, observation, reasonOr(defaultReason), evidence, sourceQuote,
                     observedAt, attachmentId);
         }
     }
 
     record Link(@JsonProperty("kind") String kind, @JsonProperty("a") String a, @JsonProperty("b") String b,
-            @JsonProperty("reason") String reason, @JsonProperty("remove") Boolean remove) implements BatchOp {
+            @JsonProperty("reason") @Nullable String reason, @JsonProperty("remove") @Nullable Boolean remove)
+            implements BatchOp {
 
         @Override
-        public BatchOpInput toInput(String defaultReason) {
+        public BatchOpInput toInput(@Nullable String defaultReason) {
             return new BatchOpInput.Link(kind, a, b, reasonOr(defaultReason), remove);
         }
     }
 
-    record Correct(@JsonProperty("history_id") Long historyId, @JsonProperty("reason") String reason,
-            @JsonProperty("attachment_id") String attachmentId) implements BatchOp {
+    record Correct(@JsonProperty("history_id") Long historyId, @JsonProperty("reason") @Nullable String reason,
+            @JsonProperty("attachment_id") @Nullable String attachmentId) implements BatchOp {
 
         @Override
-        public BatchOpInput toInput(String defaultReason) {
+        public BatchOpInput toInput(@Nullable String defaultReason) {
             return new BatchOpInput.Correct(historyId, reasonOr(defaultReason), attachmentId);
         }
     }
@@ -207,7 +210,7 @@ public sealed interface BatchOp {
             @JsonProperty("move_to") String moveTo) implements BatchOp {
 
         @Override
-        public BatchOpInput toInput(String defaultReason) {
+        public BatchOpInput toInput(@Nullable String defaultReason) {
             return new BatchOpInput.Milestone(projectId, name, reasonOr(defaultReason), create, milestoneId,
                     description, linkItems, unlinkItems, moveBeforeId, moveAfterId, moveTo);
         }

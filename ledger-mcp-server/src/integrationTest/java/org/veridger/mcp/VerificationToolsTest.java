@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -95,8 +96,9 @@ class VerificationToolsTest {
         assertThat(one.environment()).isEqualTo("local bench");
         assertThat(one.retracted()).isFalse();
         ReadOutputs.Issue detail = session.ok("ledger_issue", Args.of().with("id", issue), ReadOutputs.Issue.class);
-        assertThat(detail.verification().status()).isEqualTo("PASSED");
-        assertThat(detail.verification().latest().id()).isEqualTo(recorded.id());
+        VerificationOutputs.State verification = Objects.requireNonNull(detail.verification());
+        assertThat(verification.status()).isEqualTo("PASSED");
+        assertThat(Objects.requireNonNull(verification.latest()).id()).isEqualTo(recorded.id());
         JsonNode projects = session.ok("ledger_projects", Args.of().with("project", scenario.projectId()), JsonNode.class);
         assertThat(projects.get("items").get(0).get("verification_required").asBoolean()).isTrue();
     }
@@ -130,7 +132,7 @@ class VerificationToolsTest {
             assertThat(row.historyId()).isEqualTo(done.historyId());
         });
         ReadOutputs.Task detail = session.ok("ledger_task", Args.of().with("id", task), ReadOutputs.Task.class);
-        assertThat(detail.verification().waivers()).singleElement().satisfies(waiver -> {
+        assertThat(Objects.requireNonNull(detail.verification()).waivers()).singleElement().satisfies(waiver -> {
             assertThat(waiver.reason()).isEqualTo("No bench this week.");
             assertThat(waiver.historyId()).isEqualTo(done.historyId());
             assertThat(waiver.toState()).isEqualTo("COMPLETED");
@@ -173,10 +175,11 @@ class VerificationToolsTest {
         VerificationOutputs.Page latest = session.ok("ledger_verifications", Args.of().with("project", scenario.projectId())
                 .with("latest_only", true), VerificationOutputs.Page.class);
         assertThat(latest.items()).isEmpty();
-        assertThat(one.retraction().reason()).isEqualTo(Scenario.REASON);
+        assertThat(Objects.requireNonNull(one.retraction()).reason()).isEqualTo(Scenario.REASON);
         ReadOutputs.Issue detail = session.ok("ledger_issue", Args.of().with("id", issue), ReadOutputs.Issue.class);
-        assertThat(detail.verification().status()).isEqualTo("NONE");
-        assertThat(detail.verification().recent()).singleElement()
+        VerificationOutputs.State verification = Objects.requireNonNull(detail.verification());
+        assertThat(verification.status()).isEqualTo("NONE");
+        assertThat(verification.recent()).singleElement()
                 .satisfies(summary -> assertThat(summary.retracted()).isTrue());
     }
 

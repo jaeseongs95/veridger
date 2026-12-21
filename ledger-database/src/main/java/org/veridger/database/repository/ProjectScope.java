@@ -5,6 +5,7 @@ package org.veridger.database.repository;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The project scope of a list query: a chosen project, an allow-list of the projects the caller may read, both, or
@@ -16,12 +17,12 @@ final class ProjectScope {
     }
 
     /** Whether the scope lets no row through: an empty allow-list, or a chosen project outside the allow-list. */
-    static <T> boolean excludesAll(T project, Set<T> allowed) {
+    static <T> boolean excludesAll(@Nullable T project, @Nullable Set<T> allowed) {
         return allowed != null && (allowed.isEmpty() || (project != null && !allowed.contains(project)));
     }
 
     /** Whether the query spans the allow-list (no chosen project), so that it runs once per chunk of it. */
-    static <T> boolean spansAllowed(T project, Set<T> allowed) {
+    static <T> boolean spansAllowed(@Nullable T project, @Nullable Set<T> allowed) {
         return project == null && allowed != null;
     }
 

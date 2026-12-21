@@ -13,6 +13,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
@@ -141,7 +142,7 @@ public class RulesExportCommand implements Command {
         }
     }
 
-    private static String parseLangOption(String raw) {
+    private static String parseLangOption(@Nullable String raw) {
         if (raw == null) {
             return WorkRuleMarkdown.LANG_EN;
         }

@@ -17,10 +17,12 @@ import static org.mockito.Mockito.when;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.TestScreens.CaseDetailResult;
 import org.veridger.application.admin.TestScreens.CaseListRequest;
@@ -122,16 +124,16 @@ class TestScreensBoundaryTest {
                 ingests, standings, cursors, pageSessions, consoleTests);
     }
 
-    private static ProjectView enabledProject(String id) {
-        return new ProjectView(id, "ACME", "Acme", "Acme", true, 1L, true, Map.of(), true, true);
+    private static ProjectView enabledProject() {
+        return new ProjectView("P1", "ACME", "Acme", "Acme", true, 1L, true, Map.of(), true, true);
     }
 
-    private static ProjectView disabledProject(String id) {
-        return new ProjectView(id, "DIS", "Dis", "Dis", true, 1L, true, Map.of(), false, false);
+    private static ProjectView disabledProject() {
+        return new ProjectView("P_DIS", "DIS", "Dis", "Dis", true, 1L, true, Map.of(), false, false);
     }
 
     private static TestCaseRepository.Case tc(String id, String project, String kind, long no, String title,
-            String testRef, String tags, String priorId, TestCaseState state) {
+            @Nullable String testRef, @Nullable String tags, @Nullable String priorId, TestCaseState state) {
         return new TestCaseRepository.Case(id, project, kind, no, no, title, "Purpose of " + title, null, null, null,
                 TestCasePriority.P2, testRef, testRef == null ? null : "h" + no,
                 testRef == null ? "title:" + no : testRef, "junit5", "src/A.java", tags, priorId, state, 1L,
@@ -150,11 +152,11 @@ class TestScreensBoundaryTest {
         assertThat(h.screens.runs(new RunListRequest(null, null, null, null, 10, null)).testsEnabled()).isFalse();
         assertThat(h.screens.newCaseForm(null).attributes().get("testsEnabled")).isEqualTo(false);
 
-        when(h.choices.projects()).thenReturn(List.of(disabledProject("P_DIS")));
+        when(h.choices.projects()).thenReturn(List.of(disabledProject()));
         assertThat(h.screens.cases(new CaseListRequest(null, null, null, null, null, null, null, 10, null))
                 .testsEnabled()).isFalse();
 
-        when(h.choices.projects()).thenReturn(List.of(disabledProject("P_DIS"), enabledProject("P1")));
+        when(h.choices.projects()).thenReturn(List.of(disabledProject(), enabledProject()));
         when(h.cases.frameworks("P1")).thenReturn(List.of("junit5"));
         // Query too long (> 200), invalid case state, and invalid priority throw ValidationException.
         assertThatThrownBy(() -> h.screens.cases(
@@ -231,7 +233,8 @@ class TestScreensBoundaryTest {
         assertThat(direct.redirectToId()).isNull();
         assertThat(direct.page()).isNotNull();
         assertThat(direct.page().attributes()).containsEntry("caseUnbackfilled", true);
-        assertThat(((TestScreens.CaseItemView) direct.page().attributes().get("testCase")).unbackfilled()).isTrue();
+        assertThat(((TestScreens.CaseItemView) Objects.requireNonNull(direct.page().attributes().get("testCase")))
+                .unbackfilled()).isTrue();
 
         // Mixed partial backfill list marks only unbackfilled rows.
         when(h.cases.casePage(eq("P1"), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), eq(0L), eq(11)))
@@ -245,7 +248,7 @@ class TestScreensBoundaryTest {
                         org.assertj.core.groups.Tuple.tuple("ACME-TC-000003", true));
 
         // Mutations on unbackfilled rows fail explicitly with SCHEMA_PENDING without calling consoleTests.
-        AtomicReference<Supplier<PageModel>> unusedFailure = new AtomicReference<>();
+        AtomicReference<@Nullable Supplier<PageModel>> unusedFailure = new AtomicReference<>();
         EditCaseForm unmigratedEdit = new EditCaseForm("P1", "ACME-TC-000003", 1L, "t", "p", null, null, null,
                 null, null, null, null, null, "ACTIVE", "r", "op-unmig-1");
         assertThatThrownBy(() -> h.screens.editCase(OWNER, unmigratedEdit, unusedFailure::set))
@@ -293,17 +296,19 @@ class TestScreensBoundaryTest {
         when(h.milestoneRepo.names(any())).thenReturn(Map.of("M1", "v1"));
         CaseDetailResult detailResult = h.screens.caseDetail(" ACME-TC-UNIT-0002 ", 1, null);
         assertThat(detailResult.redirectToId()).isNull();
-        assertThat(detailResult.page().attributes()).containsKeys("aliases", "resultsPage", "scopeOwners", "editForm");
+        assertThat(Objects.requireNonNull(detailResult.page()).attributes())
+                .containsKeys("aliases", "resultsPage", "scopeOwners", "editForm");
 
         // caseDetail with zero results & zero milestones skips milestoneRepo.names.
         when(h.runs.caseResultsPage("P1", "ACME-TC-UNIT-0002", Long.MAX_VALUE, 11)).thenReturn(List.of());
-        assertThat(h.screens.caseDetail("ACME-TC-UNIT-0002", 10, null).page().attributes()).containsKey("testCase");
+        assertThat(Objects.requireNonNull(h.screens.caseDetail("ACME-TC-UNIT-0002", 10, null).page()).attributes())
+                .containsKey("testCase");
 
         // createCase, editCase, and changeCaseMilestone register failure callbacks and pass exact title/purpose to ConsoleTestService.
         when(h.consoleTests.createCase(eq(OWNER), any()))
                 .thenReturn(new TestCaseSaveResult(WriteStatus.COMMITTED, "P1", "ACME-TC-MANUAL-0003", "MANUAL", "Title",
                         "ACTIVE", 1L, List.of("M1"), 10L, "owner", "owner"));
-        AtomicReference<Supplier<PageModel>> failureRef = new AtomicReference<>();
+        AtomicReference<@Nullable Supplier<PageModel>> failureRef = new AtomicReference<>();
         NewCaseForm form = new NewCaseForm("P1", "MANUAL", "Title", "Purpose", null, null, null, "P2", null, null,
                 null, "smoke", List.of("M1"), "op-create-1");
         assertThat(h.screens.createCase(OWNER, form, failureRef::set)).isEqualTo("ACME-TC-MANUAL-0003");
@@ -313,7 +318,7 @@ class TestScreensBoundaryTest {
         assertThat(createCaptor.getValue().title()).isEqualTo("Title");
         assertThat(createCaptor.getValue().purpose()).isEqualTo("Purpose");
         assertThat(createCaptor.getValue().operationKey()).isEqualTo("op-create-1");
-        assertThat(failureRef.get().get().attributes().get("caseForm")).isEqualTo(form);
+        assertThat(Objects.requireNonNull(failureRef.get()).get().attributes().get("caseForm")).isEqualTo(form);
 
         when(h.consoleTests.editCase(eq(OWNER), any()))
                 .thenReturn(new TestCaseSaveResult(WriteStatus.COMMITTED, "P1", "ACME-TC-UNIT-0002", "UNIT", "Updated",
@@ -328,11 +333,11 @@ class TestScreensBoundaryTest {
         assertThat(editCaptor.getValue().title()).isEqualTo("Updated");
         assertThat(editCaptor.getValue().purpose()).isEqualTo("New purpose");
         assertThat(editCaptor.getValue().operationKey()).isEqualTo("op-edit-1");
-        assertThat(failureRef.get().get().attributes().get("editFormFailed")).isEqualTo(true);
+        assertThat(Objects.requireNonNull(failureRef.get()).get().attributes().get("editFormFailed")).isEqualTo(true);
 
         h.screens.changeCaseMilestone(OWNER, "ACME-TC-UNIT-0002", "M1", false, "op-link-1", failureRef::set);
         verify(h.consoleTests).changeCaseMilestone(OWNER, "ACME-TC-UNIT-0002", "M1", false, "op-link-1");
-        assertThat(failureRef.get().get().attributes().get("editFormFailed")).isEqualTo(false);
+        assertThat(Objects.requireNonNull(failureRef.get()).get().attributes().get("editFormFailed")).isEqualTo(false);
 
         // Migrated pre-v17 prior_id resolves to the canonical v17 id for edits and milestone links.
         EditCaseForm priorEdit = new EditCaseForm("P1", "ACME-TC-000002", 1L, "Updated", "New purpose", null, null,
@@ -346,7 +351,7 @@ class TestScreensBoundaryTest {
     @Test
     void waiversDecideWaiverBulkLinkCarryOverAndCursorInstantValidationCoverAllBranches() {
         Harness h = harness();
-        when(h.choices.projects()).thenReturn(List.of(enabledProject("P1")));
+        when(h.choices.projects()).thenReturn(List.of(enabledProject()));
         when(h.milestones.list("P1", true)).thenReturn(List.of(
                 new MilestoneService.Milestone("M1", "1.0", null, MilestoneStatus.ACTIVE, 1)));
 
@@ -372,7 +377,7 @@ class TestScreensBoundaryTest {
 
         ListView<WaiverItemView> wv = h.screens.waivers(new WaiversListRequest("P1", "M_UNKNOWN", "REQUESTED", 1, null));
         assertThat(wv.page().truncated()).isTrue();
-        MilestoneSummaryView summary = (MilestoneSummaryView) wv.data().get("milestoneSummary");
+        MilestoneSummaryView summary = (MilestoneSummaryView) Objects.requireNonNull(wv.data().get("milestoneSummary"));
         assertThat(summary.milestoneId()).isEqualTo("M_UNKNOWN");
         assertThat(summary.milestoneName()).isEqualTo("M_UNKNOWN");
         assertThat(summary.hasCases()).isTrue();
@@ -396,7 +401,8 @@ class TestScreensBoundaryTest {
 
         // Malformed waiver cursor sortKey (empty & non-ISO) throws CURSOR_DAMAGED!
         PageCursor validCur = PageCursor.decode(wv.page().nextCursor(), PageCursor.Kind.TESTS);
-        String prefix = validCur.sortKey().substring(0, validCur.sortKey().indexOf(':') + 1);
+        String sortKey = Objects.requireNonNull(validCur.sortKey());
+        String prefix = sortKey.substring(0, sortKey.indexOf(':') + 1);
         String blankInstantCursor = new PageCursor(PageCursor.Kind.TESTS, prefix, wId1).encode();
         String badInstantCursor = new PageCursor(PageCursor.Kind.TESTS, prefix + "not-an-instant", wId1).encode();
         assertThatThrownBy(() -> h.screens.waivers(new WaiversListRequest("P1", "M_UNKNOWN", "REQUESTED", 1,
@@ -415,13 +421,13 @@ class TestScreensBoundaryTest {
         when(h.waivers.find(wId1)).thenReturn(Optional.of(w1));
         when(h.waivers.waiverPage(eq("P1"), any(), isNull(), isNull(), isNull(), eq(51))).thenReturn(List.of(w1, w2));
 
-        AtomicReference<Supplier<ListView<WaiverItemView>>> waiverFail = new AtomicReference<>();
+        AtomicReference<@Nullable Supplier<ListView<WaiverItemView>>> waiverFail = new AtomicReference<>();
         // Lowercase/trimmed waiver decision input returns canonical applied state from TransitionResult.to().
         WaiverDecisionForm wfLowercase = new WaiverDecisionForm(wId1, " approved ", 0L, "ok", "op-123", "P1", "M1");
         var appliedOutcome = h.screens.decideWaiver(OWNER, wfLowercase, 50, waiverFail::set);
         assertThat(appliedOutcome.milestoneId()).isEqualTo("M1");
         assertThat(appliedOutcome.decision()).isEqualTo("APPROVED");
-        ListView<WaiverItemView> reRendered = waiverFail.get().get();
+        ListView<WaiverItemView> reRendered = Objects.requireNonNull(waiverFail.get()).get();
         assertThat(reRendered.data()).containsEntry("failedWaiverId", wId1);
         assertThat(reRendered.page().items().getFirst().operationKey()).isEqualTo("op-123");
 
@@ -432,7 +438,8 @@ class TestScreensBoundaryTest {
                     assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_BE_CHARS_RANGE);
                 });
         verify(h.consoleTests, never()).decideWaiver(any(), eq("   "), any(), any(), any(), any());
-        assertThat(waiverFail.get().get().page().items().getFirst().operationKey()).isNotBlank().isNotEqualTo("   ");
+        assertThat(Objects.requireNonNull(waiverFail.get()).get().page().items().getFirst().operationKey())
+                .isNotBlank().isNotEqualTo("   ");
 
         // Cross-project / unknown returnMilestoneId is stripped so decideWaiver never redirects to another project's milestone
         WaiverDecisionForm wfForeignMs = new WaiverDecisionForm(wId1, "APPROVED", 0L, "ok", "op-foreign", "P1", "M_FOREIGN");
@@ -443,35 +450,39 @@ class TestScreensBoundaryTest {
                 .thenReturn(new BulkLinkResult("P1", "M1", 3, 1));
         assertThat(h.screens.bulkLinkActiveCases(OWNER, "P1", "M1", "op-bulk-1", 50, waiverFail::set).linkedCount())
                 .isEqualTo(3);
-        assertThat(waiverFail.get().get().testsEnabled()).isTrue();
-        assertThat(waiverFail.get().get().data()).containsEntry("bulkLinkOperationKey", "op-bulk-1");
+        assertThat(Objects.requireNonNull(waiverFail.get()).get().testsEnabled()).isTrue();
+        assertThat(Objects.requireNonNull(waiverFail.get()).get().data())
+                .containsEntry("bulkLinkOperationKey", "op-bulk-1");
         assertThatThrownBy(() -> h.screens.bulkLinkActiveCases(OWNER, "P1", "M1", "   ", 50, waiverFail::set))
                 .isInstanceOfSatisfying(ValidationException.class, e -> {
                     assertThat(e.issues().getFirst().path()).isEqualTo("operationKey");
                     assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_BE_CHARS_RANGE);
                 });
-        assertThat(waiverFail.get().get().data().get("bulkLinkOperationKey").toString())
+        assertThat(Objects.requireNonNull(Objects.requireNonNull(waiverFail.get()).get().data()
+                .get("bulkLinkOperationKey")).toString())
                 .isNotBlank().isNotEqualTo("   ");
 
         when(h.consoleTests.carryOverCases(OWNER, "P1", "M0", "M1", "op-carry-1"))
                 .thenReturn(new BulkLinkResult("P1", "M1", 2, 0));
         assertThat(h.screens.carryOverCases(OWNER, "P1", "M0", "M1", "op-carry-1", 50, waiverFail::set).linkedCount())
                 .isEqualTo(2);
-        assertThat(waiverFail.get().get().testsEnabled()).isTrue();
-        assertThat(waiverFail.get().get().data()).containsEntry("carryOverOperationKey", "op-carry-1");
+        assertThat(Objects.requireNonNull(waiverFail.get()).get().testsEnabled()).isTrue();
+        assertThat(Objects.requireNonNull(waiverFail.get()).get().data())
+                .containsEntry("carryOverOperationKey", "op-carry-1");
         assertThatThrownBy(() -> h.screens.carryOverCases(OWNER, "P1", "M0", "M1", "   ", 50, waiverFail::set))
                 .isInstanceOfSatisfying(ValidationException.class, e -> {
                     assertThat(e.issues().getFirst().path()).isEqualTo("operationKey");
                     assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_BE_CHARS_RANGE);
                 });
-        assertThat(waiverFail.get().get().data().get("carryOverOperationKey").toString())
+        assertThat(Objects.requireNonNull(Objects.requireNonNull(waiverFail.get()).get().data()
+                .get("carryOverOperationKey")).toString())
                 .isNotBlank().isNotEqualTo("   ");
     }
 
     @Test
     void runsAndRunDetailCoverPaginationFallbacksAndNullGuards() {
         Harness h = harness();
-        when(h.choices.projects()).thenReturn(List.of(enabledProject("P1")));
+        when(h.choices.projects()).thenReturn(List.of(enabledProject()));
 
         // runs: unknown milestone fallback, truncated page, FAILED_IMPORT ingest error + CI gate exclusion.
         TestRunRepository.Run failRun = new TestRunRepository.Run("ACME-TR-0001", "P1", "M_X", 1, "rk1",
@@ -508,8 +519,8 @@ class TestScreensBoundaryTest {
     @Test
     void untruncatedViewsNavStatesAndBlankFiltersCoverRemainingBranches() {
         Harness h = harness();
-        ProjectView p1 = enabledProject("P1");
-        ProjectView pDis = disabledProject("P_DIS");
+        ProjectView p1 = enabledProject();
+        ProjectView pDis = disabledProject();
         when(h.choices.projects()).thenReturn(List.of(p1, pDis));
         when(h.cases.frameworks("P1")).thenReturn(List.of("junit5"));
         when(h.milestones.list("P1", true)).thenReturn(List.of(
@@ -538,7 +549,7 @@ class TestScreensBoundaryTest {
         when(h.waivers.ofCase("P_DIS", "ACME-TC-UNIT-0011", 50)).thenReturn(List.of());
         when(h.runs.caseResultsPage("P_DIS", "ACME-TC-UNIT-0011", Long.MAX_VALUE, 11)).thenReturn(List.of());
         when(h.milestoneRepo.names(any())).thenReturn(Map.of("M1", "1.0"));
-        PageModel disDetail = h.screens.caseDetail("ACME-TC-UNIT-0011", 10, null).page();
+        PageModel disDetail = Objects.requireNonNull(h.screens.caseDetail("ACME-TC-UNIT-0011", 10, null).page());
         assertThat(disDetail.attributes().get("testsDisabledNotice")).isEqualTo(true);
 
         // waivers() with blank milestoneId/waiverState, empty summary (hasCases=false), and populated summary (hasMoreUnmet=false).
@@ -551,12 +562,14 @@ class TestScreensBoundaryTest {
                 new TestStandings.MilestoneCoverage(false, 0, 0, 0, 0, 0, 0, List.of(), false));
         when(h.waivers.waiverPage("P1", "M1", null, null, null, 11)).thenReturn(List.of());
         ListView<WaiverItemView> emptyMsWaivers = h.screens.waivers(new WaiversListRequest("P1", "M1", null, 10, null));
-        assertThat(((MilestoneSummaryView) emptyMsWaivers.data().get("milestoneSummary")).hasCases()).isFalse();
+        assertThat(((MilestoneSummaryView) Objects.requireNonNull(emptyMsWaivers.data().get("milestoneSummary")))
+                .hasCases()).isFalse();
 
         when(h.standings.milestoneCoverage("P1", "M1", 10)).thenReturn(
                 new TestStandings.MilestoneCoverage(true, 5, 5, 0, 0, 0, 0, List.of(), false));
         ListView<WaiverItemView> metMsWaivers = h.screens.waivers(new WaiversListRequest("P1", "M1", null, 10, null));
-        MilestoneSummaryView metSummary = (MilestoneSummaryView) metMsWaivers.data().get("milestoneSummary");
+        MilestoneSummaryView metSummary = (MilestoneSummaryView) Objects.requireNonNull(
+                metMsWaivers.data().get("milestoneSummary"));
         assertThat(metSummary.hasCases()).isTrue();
         assertThat(metSummary.members()).isEqualTo(5);
         assertThat(metSummary.met()).isEqualTo(5);
@@ -585,7 +598,7 @@ class TestScreensBoundaryTest {
         when(h.runs.shardsOf("ACME-TR-0010")).thenReturn(List.of());
         when(h.runs.resultPage("ACME-TR-0010", "", false, null, null, 11)).thenReturn(List.of());
         PageModel emptyRd = h.screens.runDetail(new RunDetailRequest("ACME-TR-0010", false, "   ", "   ", 10, null));
-        assertThat(((RunItemView) emptyRd.attributes().get("run")).ingestError()).isNull();
+        assertThat(((RunItemView) Objects.requireNonNull(emptyRd.attributes().get("run"))).ingestError()).isNull();
 
         when(h.ingests.ofRun("ACME-TR-0010")).thenReturn(Optional.of(new TestIngestRepository.Ingest("ing-warn", "P1", "M1",
                 "ACME-TR-0010", "sha", 10, TestIngestFormat.JUNIT_XML, "1", TestIngestState.FAILED, 1L, "warn",
@@ -594,16 +607,16 @@ class TestScreensBoundaryTest {
                 new TestRunRepository.Result("ACME-TC-UNIT-0010", 1, TestOutcome.PASS, false, 1, 5L, null)));
         when(h.cases.cases(List.of("ACME-TC-UNIT-0010"))).thenReturn(Map.of("ACME-TC-UNIT-0010", nullTagCase));
         PageModel popRd = h.screens.runDetail(new RunDetailRequest("ACME-TR-0010", false, null, null, 10, null));
-        assertThat(((RunItemView) popRd.attributes().get("run")).ingestError()).isNotNull();
+        assertThat(((RunItemView) Objects.requireNonNull(popRd.attributes().get("run"))).ingestError()).isNotNull();
     }
 
     @Test
     void selectProjectHonorsActiveDefaultProjectOverAlphabeticalOrder() {
         Harness h = harness();
         ProjectView aProj = new ProjectView("A_PROJ", "AP", "Alpha", "Alpha", true, 1L, true, Map.of(), true, true,
-                0L, null, null, false);
+                0L, null, "NONE", false);
         ProjectView zProjDefault = new ProjectView("Z_PROJ", "ZP", "Zeta", "Zeta", true, 1L, true, Map.of(), true, true,
-                0L, null, null, true);
+                0L, null, "NONE", true);
         when(h.choices.projects()).thenReturn(List.of(aProj, zProjDefault));
         when(h.cases.frameworks("Z_PROJ")).thenReturn(List.of());
         when(h.cases.casePage(eq("Z_PROJ"), any(), any(), any(), any(), any(), any(), anyLong(), eq(11)))
@@ -615,7 +628,7 @@ class TestScreensBoundaryTest {
 
         // When the default project has tests disabled, select the first active tests-enabled project while keeping default first in dropdown
         ProjectView zDisabledDefault = new ProjectView("Z_PROJ", "ZP", "Zeta", "Zeta", true, 1L, true, Map.of(), false,
-                false, 0L, null, null, true);
+                false, 0L, null, "NONE", true);
         when(h.choices.projects()).thenReturn(List.of(aProj, zDisabledDefault));
         when(h.cases.frameworks("A_PROJ")).thenReturn(List.of());
         when(h.cases.casePage(eq("A_PROJ"), any(), any(), any(), any(), any(), any(), anyLong(), eq(11)))

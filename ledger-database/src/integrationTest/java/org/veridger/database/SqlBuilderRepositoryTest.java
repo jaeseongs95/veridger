@@ -57,10 +57,10 @@ class SqlBuilderRepositoryTest {
         seed = new Seed(ctx);
     }
 
-    private void history(HistoryEntity entity, String entityId, long second) {
+    private void history(String entityId, long second) {
         IdAllocator ids = ctx.bean(IdAllocator.class);
         ctx.tx(() -> ctx.bean(HistoryRepository.class).insert(new HistoryEntry(ids.next(Counter.HISTORY),
-                T0.plusSeconds(second), AuthorId.of("claude:alice"), "ledger_author", ActorAssurance.DECLARED, entity,
+                T0.plusSeconds(second), AuthorId.of("claude:alice"), "ledger_author", ActorAssurance.DECLARED, HistoryEntity.ISSUE,
                 entityId, HistoryOp.EDIT, null, null, JsonDocument.EMPTY_OBJECT, null, "a reason of enough length",
                 null, null, null, new OperationKey(UUID.randomUUID().toString()), null, null)));
     }
@@ -81,7 +81,7 @@ class SqlBuilderRepositoryTest {
             seed.spec(project, i, "spec " + i, T0.plusSeconds(i));
             seed.task(project, i, "task " + i);
             seed.criterion(project, project.code().value() + "-C-" + i, "r", "c" + i);
-            history(HistoryEntity.ISSUE, first.id().value(), i);
+            history(first.id().value(), i);
         }
         ctx.spy().clear();
         HistoryQueryRepository.Filter ofTheIssue = new HistoryQueryRepository.Filter(List.of(), null, null,
@@ -118,7 +118,7 @@ class SqlBuilderRepositoryTest {
         Project project = seed.project();
         Issue issue = seed.issue(project, 1, "alpha", T0);
         for (int i = 1; i <= 3; i++) {
-            history(HistoryEntity.ISSUE, issue.id().value(), i);
+            history(issue.id().value(), i);
         }
         ctx.spy().clear();
         HistoryQueryRepository queries = ctx.bean(HistoryQueryRepository.class);

@@ -4,6 +4,7 @@ package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
 
 import java.security.Provider;
 import java.security.Security;
@@ -30,7 +31,7 @@ class SignedAttestationVerifierProviderTest {
     @DisplayName("OCV-22: without an Ed25519 provider the attestation verifier is not made (IllegalStateException: This JDK has no Ed25519 key pair generator); with the provider back it is")
     void noVerifierWithoutEd25519() {
         // the construction reads no key; the repository is used by the checks only
-        HostKeyStateRepository keys = null;
+        HostKeyStateRepository keys = mock(HostKeyStateRepository.class);
         AttestationProperties properties = new AttestationProperties(Duration.ofMinutes(5));
         Provider[] before = Security.getProviders();
         Provider[] ed25519 = Security.getProviders("KeyPairGenerator.Ed25519");

@@ -10,8 +10,10 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.database.time.UtcTime;
@@ -31,11 +33,12 @@ import org.veridger.domain.workrule.WorkRuleSetState;
 @Repository
 public class WorkRuleReadRepository {
 
-    public record HeadRow(String projectId, long revNo, String sha256, long version) {
+    public record HeadRow(String projectId, long revNo, @Nullable String sha256, long version) {
     }
 
-    public record SetRow(String setCode, WorkRuleSetKind kind, String projectId, String name, boolean allProjects,
-            long nextRuleNo, long nextProposalNo, long draftRev, WorkRuleSetState state, long version) {
+    public record SetRow(String setCode, WorkRuleSetKind kind, @Nullable String projectId, String name,
+            boolean allProjects, long nextRuleNo, long nextProposalNo, long draftRev, WorkRuleSetState state,
+            long version) {
     }
 
     public record LinkedSetRow(String projectId, String setCode, int sortOrder) {
@@ -45,8 +48,9 @@ public class WorkRuleReadRepository {
     }
 
     public record RuleVerRow(String ruleId, String setCode, long verNo, WorkRuleLevel level, WorkRuleRole role,
-            String kindCode, String adrRef, String sourceQuote, String overridesRuleId, int sortOrder,
-            List<WorkRulePhase> phases, String title, String body, String createdBy, Instant createdAt) {
+            String kindCode, @Nullable String adrRef, @Nullable String sourceQuote, @Nullable String overridesRuleId,
+            int sortOrder, List<WorkRulePhase> phases, String title, String body, String createdBy,
+            Instant createdAt) {
 
         public RuleVerRow {
             phases = List.copyOf(phases);
@@ -60,10 +64,11 @@ public class WorkRuleReadRepository {
     public record RevSetRow(String projectId, long revNo, int pos, String setCode, long setRevNo, String setSha256) {
     }
 
-    public record DraftRow(String ruleId, String setCode, String refRuleId, WorkRuleDraftAction action,
-            WorkRuleLevel level, WorkRuleRole role, String kindCode, String adrRef, String sourceQuote,
-            String overridesRuleId, int sortOrder, String title, String body, List<WorkRulePhase> phases,
-            String originAuthor, String originProposalId, long version) {
+    public record DraftRow(String ruleId, String setCode, @Nullable String refRuleId, WorkRuleDraftAction action,
+            WorkRuleLevel level, WorkRuleRole role, String kindCode, @Nullable String adrRef,
+            @Nullable String sourceQuote, @Nullable String overridesRuleId, int sortOrder, String title, String body,
+            List<WorkRulePhase> phases, @Nullable String originAuthor, @Nullable String originProposalId,
+            long version) {
 
         public DraftRow {
             phases = List.copyOf(phases);
@@ -71,10 +76,12 @@ public class WorkRuleReadRepository {
     }
 
     public record ProposalRow(String proposalId, String projectId, String setCode, WorkRuleDraftAction action,
-            String targetRuleId, Long baseVerNo, WorkRuleLevel level, WorkRuleRole role, String kindCode,
-            String adrRef, String sourceQuote, String overridesRuleId, String title, String body,
-            List<WorkRulePhase> phases, String reason, WorkRuleProposalState state, String proposedBy,
-            Instant proposedAt, String decidedBy, Instant decidedAt, String decisionReason, long version) {
+            @Nullable String targetRuleId, @Nullable Long baseVerNo, @Nullable WorkRuleLevel level,
+            @Nullable WorkRuleRole role, @Nullable String kindCode, @Nullable String adrRef,
+            @Nullable String sourceQuote, @Nullable String overridesRuleId, @Nullable String title,
+            @Nullable String body, @Nullable List<WorkRulePhase> phases, String reason, WorkRuleProposalState state,
+            String proposedBy, Instant proposedAt, @Nullable String decidedBy, @Nullable Instant decidedAt,
+            @Nullable String decisionReason, long version) {
 
         public ProposalRow {
             phases = phases == null ? List.of() : List.copyOf(phases);
@@ -103,14 +110,14 @@ public class WorkRuleReadRepository {
     public Optional<HeadRow> findHead(String projectId) {
         return jdbc.sql("SELECT project_id, rev_no, sha256, version FROM project_rules_head WHERE project_id = :project")
                 .param("project", projectId)
-                .query((rs, n) -> headRow(rs))
+                .query((rs, _) -> headRow(rs))
                 .optional();
     }
 
     public Map<String, HeadRow> findAllHeads() {
         Map<String, HeadRow> out = new LinkedHashMap<>();
         jdbc.sql("SELECT project_id, rev_no, sha256, version FROM project_rules_head ORDER BY project_id")
-                .query((rs, n) -> headRow(rs)).list()
+                .query((rs, _) -> headRow(rs)).list()
                 .forEach(row -> out.put(row.projectId(), row));
         return out;
     }
@@ -122,7 +129,7 @@ public class WorkRuleReadRepository {
         return jdbc.sql("SELECT project_id, rev_no, pos, set_code, set_rev_no, set_sha256 "
                 + "FROM project_rules_rev_set WHERE project_id = :project AND rev_no = :rev ORDER BY pos")
                 .param("project", projectId).param("rev", revNo)
-                .query((rs, n) -> new RevSetRow(rs.getString("project_id"), rs.getLong("rev_no"),
+                .query((rs, _) -> new RevSetRow(rs.getString("project_id"), rs.getLong("rev_no"),
                         rs.getInt("pos"), rs.getString("set_code"), rs.getLong("set_rev_no"),
                         rs.getString("set_sha256")))
                 .list();
@@ -155,7 +162,7 @@ public class WorkRuleReadRepository {
                 + "WHERE s.project_id = :project AND s.rev_no = :rev "
                 + "ORDER BY s.pos, v.sort_order, v.rule_id")
                 .param("project", projectId).param("rev", revNo)
-                .query((rs, n) -> rawRuleVer(rs)).list();
+                .query((rs, _) -> rawRuleVer(rs)).list();
         return attachPhases(raw);
     }
 
@@ -169,7 +176,7 @@ public class WorkRuleReadRepository {
                 + "JOIN work_rule_ver v ON v.rule_id = i.rule_id AND v.ver_no = i.ver_no "
                 + "WHERE i.set_code = :code AND i.rev_no = :rev ORDER BY v.sort_order, v.rule_id")
                 .param("code", setCode).param("rev", revNo)
-                .query((rs, n) -> rawRuleVer(rs)).list();
+                .query((rs, _) -> rawRuleVer(rs)).list();
         return attachPhases(raw);
     }
 
@@ -179,11 +186,11 @@ public class WorkRuleReadRepository {
                         + "FROM work_rule_rev WHERE set_code = :code ORDER BY rev_no DESC",
                 ":row_count");
         return jdbc.sql(sql).param("code", setCode).param("row_count", 1)
-                .query((rs, n) -> setRevRow(rs)).optional();
+                .query((rs, _) -> setRevRow(rs)).optional();
     }
 
     /** Latest published revision per set code for the given set codes, fetched in bounded {@code IN} chunks. */
-    public Map<String, SetRevRow> latestSetRevs(Collection<String> setCodes) {
+    public Map<String, SetRevRow> latestSetRevs(@Nullable Collection<String> setCodes) {
         Map<String, SetRevRow> out = new LinkedHashMap<>();
         if (setCodes == null || setCodes.isEmpty()) {
             return out;
@@ -193,7 +200,7 @@ public class WorkRuleReadRepository {
                     + "FROM work_rule_rev r WHERE r.set_code IN (:codes) "
                     + "AND r.rev_no = (SELECT MAX(r2.rev_no) FROM work_rule_rev r2 WHERE r2.set_code = r.set_code)")
                     .param("codes", chunk)
-                    .query((rs, n) -> setRevRow(rs)).list()
+                    .query((rs, _) -> setRevRow(rs)).list()
                     .forEach(row -> out.put(row.setCode(), row));
         }
         return out;
@@ -203,25 +210,25 @@ public class WorkRuleReadRepository {
         return jdbc.sql("SELECT set_code, rev_no, sha256, published_by, published_at, reason, delegated "
                 + "FROM work_rule_rev WHERE set_code = :code AND rev_no = :rev")
                 .param("code", setCode).param("rev", revNo)
-                .query((rs, n) -> setRevRow(rs)).optional();
+                .query((rs, _) -> setRevRow(rs)).optional();
     }
 
     public List<SetRevRow> setRevisions(String setCode) {
         return jdbc.sql("SELECT set_code, rev_no, sha256, published_by, published_at, reason, delegated "
                 + "FROM work_rule_rev WHERE set_code = :code ORDER BY rev_no DESC")
                 .param("code", setCode)
-                .query((rs, n) -> setRevRow(rs)).list();
+                .query((rs, _) -> setRevRow(rs)).list();
     }
 
     public Optional<SetRow> findSet(String setCode) {
         return jdbc.sql("SELECT set_code, kind, project_id, name, all_projects, next_rule_no, next_proposal_no, "
                 + "draft_rev, state, version FROM work_rule_set WHERE set_code = :code")
                 .param("code", setCode)
-                .query((rs, n) -> setRow(rs)).optional();
+                .query((rs, _) -> setRow(rs)).optional();
     }
 
     /** Batch lookup of rule sets by code in bounded {@code IN} chunks. */
-    public Map<String, SetRow> findSets(Collection<String> setCodes) {
+    public Map<String, SetRow> findSets(@Nullable Collection<String> setCodes) {
         Map<String, SetRow> out = new LinkedHashMap<>();
         if (setCodes == null || setCodes.isEmpty()) {
             return out;
@@ -230,7 +237,7 @@ public class WorkRuleReadRepository {
             jdbc.sql("SELECT set_code, kind, project_id, name, all_projects, next_rule_no, next_proposal_no, "
                     + "draft_rev, state, version FROM work_rule_set WHERE set_code IN (:codes)")
                     .param("codes", chunk)
-                    .query((rs, n) -> setRow(rs)).list()
+                    .query((rs, _) -> setRow(rs)).list()
                     .forEach(row -> out.put(row.setCode(), row));
         }
         return out;
@@ -241,20 +248,20 @@ public class WorkRuleReadRepository {
                 + "draft_rev, state, version FROM work_rule_set WHERE kind = :kind AND project_id = :project")
                 .param("kind", WorkRuleSetKind.PROJECT.token())
                 .param("project", projectId)
-                .query((rs, n) -> setRow(rs)).optional();
+                .query((rs, _) -> setRow(rs)).optional();
     }
 
     public List<SetRow> listSets() {
         return jdbc.sql("SELECT set_code, kind, project_id, name, all_projects, next_rule_no, next_proposal_no, "
                 + "draft_rev, state, version FROM work_rule_set ORDER BY set_code")
-                .query((rs, n) -> setRow(rs)).list();
+                .query((rs, _) -> setRow(rs)).list();
     }
 
     public List<SetRow> listSharedSets() {
         return jdbc.sql("SELECT set_code, kind, project_id, name, all_projects, next_rule_no, next_proposal_no, "
                 + "draft_rev, state, version FROM work_rule_set WHERE kind = :kind ORDER BY set_code")
                 .param("kind", WorkRuleSetKind.SHARED.token())
-                .query((rs, n) -> setRow(rs)).list();
+                .query((rs, _) -> setRow(rs)).list();
     }
 
     public List<SetRow> listAllProjectsSets() {
@@ -263,14 +270,14 @@ public class WorkRuleReadRepository {
                 + "WHERE kind = :kind AND all_projects = 1 AND state = :state ORDER BY set_code")
                 .param("kind", WorkRuleSetKind.SHARED.token())
                 .param("state", WorkRuleSetState.ACTIVE.token())
-                .query((rs, n) -> setRow(rs)).list();
+                .query((rs, _) -> setRow(rs)).list();
     }
 
     public List<LinkedSetRow> linkedSetsOfProject(String projectId) {
         return jdbc.sql("SELECT project_id, set_code, sort_order FROM work_rule_set_project "
                 + "WHERE project_id = :project ORDER BY sort_order, set_code")
                 .param("project", projectId)
-                .query((rs, n) -> new LinkedSetRow(rs.getString("project_id"), rs.getString("set_code"),
+                .query((rs, _) -> new LinkedSetRow(rs.getString("project_id"), rs.getString("set_code"),
                         rs.getInt("sort_order")))
                 .list();
     }
@@ -279,13 +286,13 @@ public class WorkRuleReadRepository {
         return jdbc.sql("SELECT project_id, set_code, sort_order FROM work_rule_set_project "
                 + "WHERE set_code = :code ORDER BY project_id")
                 .param("code", setCode)
-                .query((rs, n) -> new LinkedSetRow(rs.getString("project_id"), rs.getString("set_code"),
+                .query((rs, _) -> new LinkedSetRow(rs.getString("project_id"), rs.getString("set_code"),
                         rs.getInt("sort_order")))
                 .list();
     }
 
     /** Linked project counts per shared set code, grouped in bounded {@code IN} chunks. */
-    public Map<String, Integer> linkedProjectCountsOfSets(Collection<String> setCodes) {
+    public Map<String, Integer> linkedProjectCountsOfSets(@Nullable Collection<String> setCodes) {
         Map<String, Integer> out = new LinkedHashMap<>();
         if (setCodes == null || setCodes.isEmpty()) {
             return out;
@@ -294,14 +301,14 @@ public class WorkRuleReadRepository {
             jdbc.sql("SELECT set_code, COUNT(*) AS n FROM work_rule_set_project "
                     + "WHERE set_code IN (:codes) GROUP BY set_code")
                     .param("codes", chunk)
-                    .query((rs, n) -> Map.entry(rs.getString("set_code"), rs.getInt("n"))).list()
+                    .query((rs, _) -> Map.entry(rs.getString("set_code"), rs.getInt("n"))).list()
                     .forEach(entry -> out.put(entry.getKey(), entry.getValue()));
         }
         return out;
     }
 
     public List<String> allProjectIds() {
-        return jdbc.sql("SELECT id FROM project ORDER BY id").query(String.class).list();
+        return jdbc.sql("SELECT id FROM project ORDER BY id").query((rs, _) -> rs.getString(1)).list();
     }
 
     public List<DraftRow> draftsOfSet(String setCode) {
@@ -310,7 +317,7 @@ public class WorkRuleReadRepository {
                 + "origin_proposal_id, version FROM work_rule_draft WHERE set_code = :code "
                 + "ORDER BY sort_order, rule_id")
                 .param("code", setCode)
-                .query((rs, n) -> draftRow(rs)).list();
+                .query((rs, _) -> draftRow(rs)).list();
     }
 
     public Optional<DraftRow> findDraft(String ruleId) {
@@ -318,17 +325,17 @@ public class WorkRuleReadRepository {
                 + "source_quote, overrides_rule_id, sort_order, title, body, phases, origin_author, "
                 + "origin_proposal_id, version FROM work_rule_draft WHERE rule_id = :id")
                 .param("id", ruleId)
-                .query((rs, n) -> draftRow(rs)).optional();
+                .query((rs, _) -> draftRow(rs)).optional();
     }
 
     public Optional<RuleRow> findRule(String ruleId) {
         return jdbc.sql("SELECT rule_id, set_code, ver_no, state, version FROM work_rule WHERE rule_id = :id")
                 .param("id", ruleId)
-                .query((rs, n) -> ruleRow(rs)).optional();
+                .query((rs, _) -> ruleRow(rs)).optional();
     }
 
     /** Batch lookup of rules by ID in bounded {@code IN} chunks. */
-    public Map<String, RuleRow> findRules(Collection<String> ruleIds) {
+    public Map<String, RuleRow> findRules(@Nullable Collection<String> ruleIds) {
         Map<String, RuleRow> out = new LinkedHashMap<>();
         if (ruleIds == null || ruleIds.isEmpty()) {
             return out;
@@ -336,14 +343,14 @@ public class WorkRuleReadRepository {
         for (List<String> chunk : InLists.chunks(ruleIds)) {
             jdbc.sql("SELECT rule_id, set_code, ver_no, state, version FROM work_rule WHERE rule_id IN (:ids)")
                     .param("ids", chunk)
-                    .query((rs, n) -> ruleRow(rs)).list()
+                    .query((rs, _) -> ruleRow(rs)).list()
                     .forEach(row -> out.put(row.ruleId(), row));
         }
         return out;
     }
 
     /** Batch lookup of the current version ({@code work_rule.ver_no}) for each rule ID in bounded {@code IN} chunks. */
-    public Map<String, RuleVerRow> findLatestRuleVers(Collection<String> ruleIds) {
+    public Map<String, RuleVerRow> findLatestRuleVers(@Nullable Collection<String> ruleIds) {
         Map<String, RuleVerRow> out = new LinkedHashMap<>();
         if (ruleIds == null || ruleIds.isEmpty()) {
             return out;
@@ -355,7 +362,7 @@ public class WorkRuleReadRepository {
                     + "v.created_at FROM work_rule r JOIN work_rule_ver v ON v.rule_id = r.rule_id AND v.ver_no = r.ver_no "
                     + "WHERE r.rule_id IN (:ids)")
                     .param("ids", chunk)
-                    .query((rs, n) -> rawRuleVer(rs)).list());
+                    .query((rs, _) -> rawRuleVer(rs)).list());
         }
         for (RuleVerRow row : attachPhases(raw)) {
             out.put(row.ruleId(), row);
@@ -367,7 +374,7 @@ public class WorkRuleReadRepository {
         return jdbc.sql("SELECT rule_id, set_code, ver_no, state, version FROM work_rule "
                 + "WHERE set_code = :code ORDER BY rule_id")
                 .param("code", setCode)
-                .query((rs, n) -> ruleRow(rs)).list();
+                .query((rs, _) -> ruleRow(rs)).list();
     }
 
     public Optional<RuleVerRow> findRuleVer(String ruleId, long verNo) {
@@ -376,7 +383,7 @@ public class WorkRuleReadRepository {
                 + "v.created_at FROM work_rule_ver v JOIN work_rule r ON r.rule_id = v.rule_id "
                 + "WHERE v.rule_id = :id AND v.ver_no = :ver")
                 .param("id", ruleId).param("ver", verNo)
-                .query((rs, n) -> rawRuleVer(rs)).list();
+                .query((rs, _) -> rawRuleVer(rs)).list();
         List<RuleVerRow> attached = attachPhases(raw);
         return attached.isEmpty() ? Optional.empty() : Optional.of(attached.getFirst());
     }
@@ -387,7 +394,7 @@ public class WorkRuleReadRepository {
                 + "v.created_at FROM work_rule r JOIN work_rule_ver v ON v.rule_id = r.rule_id AND v.ver_no = r.ver_no "
                 + "WHERE r.rule_id = :id")
                 .param("id", ruleId)
-                .query((rs, n) -> rawRuleVer(rs)).list();
+                .query((rs, _) -> rawRuleVer(rs)).list();
         List<RuleVerRow> attached = attachPhases(raw);
         return attached.isEmpty() ? Optional.empty() : Optional.of(attached.getFirst());
     }
@@ -398,41 +405,41 @@ public class WorkRuleReadRepository {
                 + "proposed_by, proposed_at, decided_by, decided_at, decision_reason, version FROM work_rule_proposal "
                 + "WHERE proposal_id = :id")
                 .param("id", proposalId)
-                .query((rs, n) -> proposalRow(rs)).optional();
+                .query((rs, _) -> proposalRow(rs)).optional();
     }
 
-    public List<ProposalRow> proposalsOfSet(String setCode, WorkRuleProposalState state) {
+    public List<ProposalRow> proposalsOfSet(String setCode, @Nullable WorkRuleProposalState state) {
         if (state == null) {
             return jdbc.sql("SELECT proposal_id, project_id, set_code, action, target_rule_id, base_ver_no, level, "
                     + "role, kind_code, adr_ref, source_quote, overrides_rule_id, title, body, phases, reason, state, "
                     + "proposed_by, proposed_at, decided_by, decided_at, decision_reason, version "
                     + "FROM work_rule_proposal WHERE set_code = :code ORDER BY proposed_at DESC, proposal_id DESC")
                     .param("code", setCode)
-                    .query((rs, n) -> proposalRow(rs)).list();
+                    .query((rs, _) -> proposalRow(rs)).list();
         }
         return jdbc.sql("SELECT proposal_id, project_id, set_code, action, target_rule_id, base_ver_no, level, role, "
                 + "kind_code, adr_ref, source_quote, overrides_rule_id, title, body, phases, reason, state, "
                 + "proposed_by, proposed_at, decided_by, decided_at, decision_reason, version FROM work_rule_proposal "
                 + "WHERE set_code = :code AND state = :state ORDER BY proposed_at DESC, proposal_id DESC")
                 .param("code", setCode).param("state", state.name())
-                .query((rs, n) -> proposalRow(rs)).list();
+                .query((rs, _) -> proposalRow(rs)).list();
     }
 
-    public List<ProposalRow> proposalsOfProject(String projectId, WorkRuleProposalState state) {
+    public List<ProposalRow> proposalsOfProject(String projectId, @Nullable WorkRuleProposalState state) {
         if (state == null) {
             return jdbc.sql("SELECT proposal_id, project_id, set_code, action, target_rule_id, base_ver_no, level, "
                     + "role, kind_code, adr_ref, source_quote, overrides_rule_id, title, body, phases, reason, state, "
                     + "proposed_by, proposed_at, decided_by, decided_at, decision_reason, version "
                     + "FROM work_rule_proposal WHERE project_id = :project ORDER BY proposed_at DESC, proposal_id DESC")
                     .param("project", projectId)
-                    .query((rs, n) -> proposalRow(rs)).list();
+                    .query((rs, _) -> proposalRow(rs)).list();
         }
         return jdbc.sql("SELECT proposal_id, project_id, set_code, action, target_rule_id, base_ver_no, level, role, "
                 + "kind_code, adr_ref, source_quote, overrides_rule_id, title, body, phases, reason, state, "
                 + "proposed_by, proposed_at, decided_by, decided_at, decision_reason, version FROM work_rule_proposal "
                 + "WHERE project_id = :project AND state = :state ORDER BY proposed_at DESC, proposal_id DESC")
                 .param("project", projectId).param("state", state.name())
-                .query((rs, n) -> proposalRow(rs)).list();
+                .query((rs, _) -> proposalRow(rs)).list();
     }
 
     public boolean hasAck(String projectId, String authorId, long revNo) {
@@ -447,15 +454,16 @@ public class WorkRuleReadRepository {
         return java.util.Set.copyOf(jdbc.sql("SELECT DISTINCT author_id FROM work_rule_ack "
                 + "WHERE project_id = :project AND rev_no = :rev")
                 .param("project", projectId).param("rev", revNo)
-                .query(String.class).list());
+                .query((rs, _) -> rs.getString(1)).list());
     }
 
     public Optional<AckRow> findAck(String projectId, String authorId, long revNo) {
         return jdbc.sql("SELECT project_id, author_id, rev_no, sha256, acked_at FROM work_rule_ack "
                 + "WHERE project_id = :project AND author_id = :author AND rev_no = :rev")
                 .param("project", projectId).param("author", authorId).param("rev", revNo)
-                .query((rs, n) -> new AckRow(rs.getString("project_id"), rs.getString("author_id"),
-                        rs.getLong("rev_no"), rs.getString("sha256"), UtcTime.read(rs, "acked_at")))
+                .query((rs, _) -> new AckRow(rs.getString("project_id"), rs.getString("author_id"),
+                        rs.getLong("rev_no"), rs.getString("sha256"),
+                        Objects.requireNonNull(UtcTime.read(rs, "acked_at"))))
                 .optional();
     }
 
@@ -467,7 +475,7 @@ public class WorkRuleReadRepository {
         return max.map(OptionalLong::of).orElseGet(OptionalLong::empty);
     }
 
-    public Map<String, Long> latestAckRevsForAuthor(Collection<String> projectIds, String authorId) {
+    public Map<String, Long> latestAckRevsForAuthor(@Nullable Collection<String> projectIds, String authorId) {
         Map<String, Long> out = new LinkedHashMap<>();
         if (projectIds == null || projectIds.isEmpty()) {
             return out;
@@ -476,7 +484,7 @@ public class WorkRuleReadRepository {
             jdbc.sql("SELECT project_id, MAX(rev_no) AS max_rev FROM work_rule_ack "
                     + "WHERE author_id = :author AND project_id IN (:projects) GROUP BY project_id")
                     .param("author", authorId).param("projects", chunk)
-                    .query((rs, n) -> Map.entry(rs.getString("project_id"), rs.getLong("max_rev")))
+                    .query((rs, _) -> Map.entry(rs.getString("project_id"), rs.getLong("max_rev")))
                     .list()
                     .forEach(entry -> out.put(entry.getKey(), entry.getValue()));
         }
@@ -490,8 +498,9 @@ public class WorkRuleReadRepository {
                 + "WHERE b.project_id = a.project_id AND b.author_id = a.author_id) "
                 + "ORDER BY a.acked_at DESC, a.author_id")
                 .param("project", projectId)
-                .query((rs, n) -> new AckRow(rs.getString("project_id"), rs.getString("author_id"),
-                        rs.getLong("rev_no"), rs.getString("sha256"), UtcTime.read(rs, "acked_at")))
+                .query((rs, _) -> new AckRow(rs.getString("project_id"), rs.getString("author_id"),
+                        rs.getLong("rev_no"), rs.getString("sha256"),
+                        Objects.requireNonNull(UtcTime.read(rs, "acked_at"))))
                 .list();
     }
 
@@ -500,19 +509,19 @@ public class WorkRuleReadRepository {
                 + "missing_rules, reason, waived_by, waived_at FROM work_rule_waiver "
                 + "WHERE target_entity = :entity AND target_id = :target ORDER BY history_id DESC")
                 .param("entity", entity.name()).param("target", targetId)
-                .query((rs, n) -> waiverRow(rs)).list();
+                .query((rs, _) -> waiverRow(rs)).list();
     }
 
     public Optional<WaiverRow> findWaiver(long historyId) {
         return jdbc.sql("SELECT history_id, project_id, target_entity, target_id, to_state, rules_rev, "
                 + "missing_rules, reason, waived_by, waived_at FROM work_rule_waiver WHERE history_id = :id")
                 .param("id", historyId)
-                .query((rs, n) -> waiverRow(rs)).optional();
+                .query((rs, _) -> waiverRow(rs)).optional();
     }
 
     private record RawRuleVer(String setCode, String ruleId, long verNo, WorkRuleLevel level, WorkRuleRole role,
-            String kindCode, String adrRef, String sourceQuote, String overridesRuleId, int sortOrder,
-            String title, String body, String createdBy, Instant createdAt) {
+            String kindCode, @Nullable String adrRef, @Nullable String sourceQuote, @Nullable String overridesRuleId,
+            int sortOrder, String title, String body, String createdBy, Instant createdAt) {
     }
 
     private List<RuleVerRow> attachPhases(List<RawRuleVer> raw) {
@@ -524,10 +533,10 @@ public class WorkRuleReadRepository {
         for (List<String> chunk : InLists.chunks(ruleIds)) {
             jdbc.sql("SELECT rule_id, ver_no, phase FROM work_rule_ver_phase WHERE rule_id IN (:ids)")
                     .param("ids", chunk)
-                    .query((rs, n) -> Map.entry(rs.getString("rule_id") + "#" + rs.getLong("ver_no"),
+                    .query((rs, _) -> Map.entry(rs.getString("rule_id") + "#" + rs.getLong("ver_no"),
                             WorkRulePhase.valueOf(rs.getString("phase"))))
                     .list()
-                    .forEach(entry -> byKey.computeIfAbsent(entry.getKey(), k -> new ArrayList<>())
+                    .forEach(entry -> byKey.computeIfAbsent(entry.getKey(), _ -> new ArrayList<>())
                             .add(entry.getValue()));
         }
         List<RuleVerRow> out = new ArrayList<>(raw.size());
@@ -563,12 +572,14 @@ public class WorkRuleReadRepository {
                 WorkRuleLevel.valueOf(rs.getString("level")), WorkRuleRole.valueOf(rs.getString("role")),
                 rs.getString("kind_code"), rs.getString("adr_ref"), rs.getString("source_quote"),
                 rs.getString("overrides_rule_id"), rs.getInt("sort_order"), rs.getString("title"),
-                rs.getString("body"), rs.getString("created_by"), UtcTime.read(rs, "created_at"));
+                rs.getString("body"), rs.getString("created_by"),
+                Objects.requireNonNull(UtcTime.read(rs, "created_at")));
     }
 
     private static SetRevRow setRevRow(ResultSet rs) throws SQLException {
         return new SetRevRow(rs.getString("set_code"), rs.getLong("rev_no"), rs.getString("sha256"),
-                rs.getString("published_by"), UtcTime.read(rs, "published_at"), rs.getString("reason"),
+                rs.getString("published_by"), Objects.requireNonNull(UtcTime.read(rs, "published_at")),
+                rs.getString("reason"),
                 rs.getInt("delegated") != 0);
     }
 
@@ -595,7 +606,8 @@ public class WorkRuleReadRepository {
                 rs.getString("overrides_rule_id"), rs.getString("title"), rs.getString("body"),
                 phasesText == null ? List.of() : WorkRulePhase.decode(phasesText),
                 rs.getString("reason"), WorkRuleProposalState.valueOf(rs.getString("state")),
-                rs.getString("proposed_by"), UtcTime.read(rs, "proposed_at"), rs.getString("decided_by"),
+                rs.getString("proposed_by"), Objects.requireNonNull(UtcTime.read(rs, "proposed_at")),
+                rs.getString("decided_by"),
                 UtcTime.read(rs, "decided_at"), rs.getString("decision_reason"), rs.getLong("version"));
     }
 
@@ -603,6 +615,7 @@ public class WorkRuleReadRepository {
         return new WaiverRow(rs.getLong("history_id"), rs.getString("project_id"),
                 DeliverableTarget.valueOf(rs.getString("target_entity")), rs.getString("target_id"),
                 rs.getString("to_state"), rs.getLong("rules_rev"), rs.getString("missing_rules"),
-                rs.getString("reason"), rs.getString("waived_by"), UtcTime.read(rs, "waived_at"));
+                rs.getString("reason"), rs.getString("waived_by"),
+                Objects.requireNonNull(UtcTime.read(rs, "waived_at")));
     }
 }

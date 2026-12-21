@@ -111,7 +111,7 @@ class WriteContextAndBatchBufferTest {
             long historyId = ctx.appendHistory(writer,
                     HistoryWriter.Entry.of(HistoryEntity.ISSUE, issue.id(), HistoryOp.EDIT, ChangeSet.empty()));
             assertThat(historyId).isPositive();
-            return null;
+            return Boolean.TRUE;
         }));
     }
 
@@ -212,7 +212,7 @@ class WriteContextAndBatchBufferTest {
             long slot = ctx.appendHistory(writer,
                     HistoryWriter.Entry.of(HistoryEntity.ISSUE, issueId.value(), HistoryOp.EDIT, ChangeSet.empty()));
             assertThat(slot).isNegative();
-            return null;
+            return Boolean.TRUE;
         }));
 
         // Pre-pinned project succeeds inside batch

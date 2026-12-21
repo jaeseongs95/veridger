@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -126,7 +127,8 @@ class HookRoundTripTest {
         assertThat(session.failed("ledger_issue_save", stamped.with("title", "other content")).code())
                 .isEqualTo("ATTESTATION_BINDING_MISMATCH");
         Args other = hooked(mapper, work, keys, "ledger_issue_save", hostId,
-                Calls.IssueSave.create(scenario.projectId(), "other content", null).withOperationKey(call.operationKey()));
+                Calls.IssueSave.create(scenario.projectId(), "other content", null)
+                        .withOperationKey(Objects.requireNonNull(call.operationKey())));
         assertThat(session.failed("ledger_issue_save", other).code()).isEqualTo("OPERATION_CONFLICT");
 
         // 5. anti-spoofing: a model-supplied _hostAttestation is denied by the hook before reaching the server

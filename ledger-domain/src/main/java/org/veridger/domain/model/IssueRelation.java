@@ -3,6 +3,7 @@
 package org.veridger.domain.model;
 
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.CodeDirection;
@@ -23,7 +24,7 @@ import org.springframework.data.relational.core.mapping.Table;
  */
 @Table("issue_relation")
 public record IssueRelation(IssueId a, IssueId b, @Column("kind") CodeValue relation,
-        @CreatedBy @InsertOnlyProperty ActorId createdBy) implements Link {
+        @CreatedBy @InsertOnlyProperty @Nullable ActorId createdBy) implements Link {
 
     public IssueRelation {
         Objects.requireNonNull(a);
@@ -35,7 +36,7 @@ public record IssueRelation(IssueId a, IssueId b, @Column("kind") CodeValue rela
     }
 
     public static IssueRelation between(IssueId a, IssueId b, CodeValue relation, CodeDirection direction,
-            ActorId createdBy) {
+            @Nullable ActorId createdBy) {
         Pair pair = Pair.of(a, b, direction);
         return new IssueRelation(pair.first(), pair.second(), relation, createdBy);
     }

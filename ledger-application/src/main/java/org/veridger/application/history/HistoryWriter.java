@@ -5,6 +5,8 @@ package org.veridger.application.history;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.application.write.WriteContext;
 import org.veridger.database.repository.Counter;
@@ -25,15 +27,16 @@ import org.springframework.stereotype.Component;
 public class HistoryWriter {
 
     /** What one history row says; the author, login, time, reason and operation key come from the write context. */
-    public record Entry(HistoryEntity entity, String entityId, HistoryOp op, String fromState, String toState,
-            ChangeSet changes, Snapshot before, Evidence evidence, Long correctsId, String attachmentId,
-            String ownerKey, String projectId) {
+    public record Entry(HistoryEntity entity, String entityId, HistoryOp op, @Nullable String fromState,
+            @Nullable String toState, ChangeSet changes, @Nullable Snapshot before, Evidence evidence,
+            @Nullable Long correctsId, @Nullable String attachmentId, @Nullable String ownerKey,
+            @Nullable String projectId) {
 
         public static Entry of(HistoryEntity entity, String entityId, HistoryOp op, ChangeSet changes) {
             return new Entry(entity, entityId, op, null, null, changes, null, Evidence.NONE, null, null, null, null);
         }
 
-        public Entry withBefore(Snapshot snapshot) {
+        public Entry withBefore(@Nullable Snapshot snapshot) {
             return new Entry(entity, entityId, op, fromState, toState, changes, snapshot, evidence, correctsId,
                     attachmentId, ownerKey, projectId);
         }
@@ -43,7 +46,7 @@ public class HistoryWriter {
                     attachmentId, ownerKey, projectId);
         }
 
-        public Entry withStates(String from, String to) {
+        public Entry withStates(@Nullable String from, @Nullable String to) {
             return new Entry(entity, entityId, op, from, to, changes, before, evidence, correctsId, attachmentId,
                     ownerKey, projectId);
         }
@@ -54,7 +57,7 @@ public class HistoryWriter {
         }
 
         /** The row points to this attachment (a plain id, no foreign key); the write has checked it, null means none. */
-        public Entry withAttachment(String id) {
+        public Entry withAttachment(@Nullable String id) {
             return new Entry(entity, entityId, op, fromState, toState, changes, before, evidence, correctsId, id,
                     ownerKey, projectId);
         }
@@ -64,7 +67,7 @@ public class HistoryWriter {
          * deliverable): the write names it from its command and nothing reads it from the key; null means that the row is of
          * an entity itself.
          */
-        public Entry withOwner(String id) {
+        public Entry withOwner(@Nullable String id) {
             return new Entry(entity, entityId, op, fromState, toState, changes, before, evidence, correctsId,
                     attachmentId, id, projectId);
         }
@@ -73,7 +76,7 @@ public class HistoryWriter {
          * The owning project id of the entity this row records, populated directly when already loaded in the write;
          * null when unknown.
          */
-        public Entry withProject(String projectId) {
+        public Entry withProject(@Nullable String projectId) {
             return new Entry(entity, entityId, op, fromState, toState, changes, before, evidence, correctsId,
                     attachmentId, ownerKey, projectId);
         }
@@ -125,6 +128,6 @@ public class HistoryWriter {
                 entry.before() == null ? null : json.write(entry.before()), context.reason().text(),
                 entry.evidence().uri(), entry.evidence().sha256(), entry.correctsId(), context.operationKey(), null,
                 entry.attachmentId(), entry.ownerKey(), entry.projectId());
-        return history.insert(row).id();
+        return Objects.requireNonNull(history.insert(row).id());
     }
 }

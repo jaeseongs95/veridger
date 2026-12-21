@@ -12,7 +12,6 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -81,10 +80,7 @@ class DatabaseAuditRegressionTest {
         String pid = project.id().value();
         String code = project.code().value();
         String msId = "ms-" + UUID.randomUUID().toString().substring(0, 8);
-        ctx.tx(() -> {
-            ctx.bean(MilestoneRepository.class).insert(pid, msId, "1.0", "first");
-            return null;
-        });
+        ctx.txVoid(() -> ctx.bean(MilestoneRepository.class).insert(pid, msId, "1.0", "first"));
         Issue issue = seed.issue(project, 1, "completed issue", T0);
 
         TestCaseRepository cases = ctx.bean(TestCaseRepository.class);
@@ -100,7 +96,7 @@ class DatabaseAuditRegressionTest {
         String caseId = code + "-TC-UNIT-0001";
         long[] seqs = new long[2];
 
-        LedgerTestContext.as(Seed.ALICE, () -> ctx.tx(() -> {
+        LedgerTestContext.asVoid(Seed.ALICE, () -> ctx.txVoid(() -> {
             // Resolve the issue at T0 + 10s
             issues.save(issue.transitioned(IssueStatus.RESOLVED, null, T0.plusSeconds(10)));
             history.insert(new HistoryEntry(ids.next(Counter.HISTORY), T0.plusSeconds(10), Seed.ALICE,
@@ -146,7 +142,6 @@ class DatabaseAuditRegressionTest {
             runs.insertResults(ciPass.id(), passRes);
             runs.publish(ciPass, seq2, 1, 0, 0, 0, 0, T0.plusSeconds(30));
             runs.applyResults(pid, msId, ciPass, passRes, seq2, T0.plusSeconds(30));
-            return null;
         }));
 
         // With test_ci_gate='N', CI PASS does NOT overwrite local FAIL
@@ -155,48 +150,35 @@ class DatabaseAuditRegressionTest {
                 .containsExactly(issue.id().value());
 
         // Switching test_ci_gate='Y' makes CI PASS count -> alert clears
-        ctx.tx(() -> {
-            attrs.replace(pid, ProjectAttrDef.TEST_CI_GATE,
-                    List.of(ProjectAttrValue.ofText(ProjectAttrDef.TEST_CI_GATE, "Y")), AuthorId.OWNER, T0.plusSeconds(35));
-            return null;
-        });
+        ctx.txVoid(() -> attrs.replace(pid, ProjectAttrDef.TEST_CI_GATE,
+                List.of(ProjectAttrValue.ofText(ProjectAttrDef.TEST_CI_GATE, "Y")), AuthorId.OWNER, T0.plusSeconds(35)));
         assertThat(attention.page(project.id(), AttentionKind.RESOLVED_THEN_FAILED, MaxRows.of(10), null).rows())
                 .isEmpty();
 
         // Back to test_ci_gate='N' -> alert returns; adding APPROVED waiver hides it
-        ctx.tx(() -> {
-            attrs.replace(pid, ProjectAttrDef.TEST_CI_GATE,
-                    List.of(ProjectAttrValue.ofText(ProjectAttrDef.TEST_CI_GATE, "N")), AuthorId.OWNER, T0.plusSeconds(36));
-            return null;
-        });
+        ctx.txVoid(() -> attrs.replace(pid, ProjectAttrDef.TEST_CI_GATE,
+                List.of(ProjectAttrValue.ofText(ProjectAttrDef.TEST_CI_GATE, "N")), AuthorId.OWNER, T0.plusSeconds(36)));
         assertThat(attention.page(project.id(), AttentionKind.RESOLVED_THEN_FAILED, MaxRows.of(10), null).rows())
                 .extracting(AttentionQueryRepository.Item::id)
                 .containsExactly(issue.id().value());
 
         // Relinking at linked_seq == localFail.publish_seq (> 0) hides the alert under strict non_ci_publish_seq > linked_seq
         assertThat(seqs[0]).isPositive();
-        ctx.tx(() -> {
-            cases.updateMilestoneLink(pid, caseId, msId, false, seqs[0], Seed.ALICE.value(), T0.plusSeconds(37));
-            return null;
-        });
+        ctx.txVoid(() -> cases.updateMilestoneLink(pid, caseId, msId, false, seqs[0], Seed.ALICE.value(), T0.plusSeconds(37)));
         assertThat(attention.page(project.id(), AttentionKind.RESOLVED_THEN_FAILED, MaxRows.of(10), null).rows())
                 .isEmpty();
-        ctx.tx(() -> {
-            cases.updateMilestoneLink(pid, caseId, msId, false, 0L, Seed.ALICE.value(), T0.plusSeconds(38));
-            return null;
-        });
+        ctx.txVoid(() -> cases.updateMilestoneLink(pid, caseId, msId, false, 0L, Seed.ALICE.value(), T0.plusSeconds(38)));
         assertThat(attention.page(project.id(), AttentionKind.RESOLVED_THEN_FAILED, MaxRows.of(10), null).rows())
                 .extracting(AttentionQueryRepository.Item::id)
                 .containsExactly(issue.id().value());
 
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             String currWaiverId = "w-curr-" + code;
             waivers.insert(new TestWaiverRepository.Waiver(currWaiverId, pid, msId, caseId,
                     TestWaiverKind.FAIL, "current waiver", TestWaiverState.REQUESTED, Seed.ALICE.value(),
                     T0.plusSeconds(40), null, null, null, 0));
             assertThat(waivers.decide(currWaiverId, 0L, TestWaiverState.APPROVED, AuthorId.OWNER.value(),
                     T0.plusSeconds(41), "approved")).isTrue();
-            return null;
         });
         assertThat(attention.page(project.id(), AttentionKind.RESOLVED_THEN_FAILED, MaxRows.of(10), null).rows())
                 .isEmpty();
@@ -209,10 +191,7 @@ class DatabaseAuditRegressionTest {
         String pid = project.id().value();
         String code = project.code().value();
         String msId = "ms-" + UUID.randomUUID().toString().substring(0, 8);
-        ctx.tx(() -> {
-            ctx.bean(MilestoneRepository.class).insert(pid, msId, "1.0", "first");
-            return null;
-        });
+        ctx.txVoid(() -> ctx.bean(MilestoneRepository.class).insert(pid, msId, "1.0", "first"));
         Issue issue = seed.issue(project, 1, "completed issue", T0);
         Task task = seed.task(project, 1, "completed task");
 
@@ -229,7 +208,7 @@ class DatabaseAuditRegressionTest {
         String caseId = code + "-TC-UNIT-0001";
         long[] seqs = new long[2];
 
-        LedgerTestContext.as(Seed.ALICE, () -> ctx.tx(() -> {
+        LedgerTestContext.asVoid(Seed.ALICE, () -> ctx.txVoid(() -> {
             issues.save(issue.transitioned(IssueStatus.RESOLVED, null, T0.plusSeconds(10)));
             history.insert(new HistoryEntry(ids.next(Counter.HISTORY), T0.plusSeconds(10), Seed.ALICE,
                     Channel.AUTHOR.login(), ActorAssurance.DECLARED, HistoryEntity.ISSUE, issue.id().value(),
@@ -284,7 +263,6 @@ class DatabaseAuditRegressionTest {
             runs.insertResults(ciFail.id(), failRes);
             runs.publish(ciFail, seq2, 0, 1, 0, 0, 0, T0.plusSeconds(30));
             runs.applyResults(pid, msId, ciFail, failRes, seq2, T0.plusSeconds(30));
-            return null;
         }));
 
         // Default test_ci_gate='N': post-completion CI FAIL must NOT trigger false positives
@@ -294,11 +272,8 @@ class DatabaseAuditRegressionTest {
                 .isEmpty();
 
         // Enabling test_ci_gate='Y': CI FAIL must surface for both issue and task
-        ctx.tx(() -> {
-            attrs.replace(pid, ProjectAttrDef.TEST_CI_GATE,
-                    List.of(ProjectAttrValue.ofText(ProjectAttrDef.TEST_CI_GATE, "Y")), AuthorId.OWNER, T0.plusSeconds(35));
-            return null;
-        });
+        ctx.txVoid(() -> attrs.replace(pid, ProjectAttrDef.TEST_CI_GATE,
+                List.of(ProjectAttrValue.ofText(ProjectAttrDef.TEST_CI_GATE, "Y")), AuthorId.OWNER, T0.plusSeconds(35)));
         assertThat(attention.page(project.id(), AttentionKind.RESOLVED_THEN_FAILED, MaxRows.of(10), null).rows())
                 .extracting(AttentionQueryRepository.Item::id)
                 .containsExactly(issue.id().value());
@@ -308,25 +283,16 @@ class DatabaseAuditRegressionTest {
 
         // Relinking at linked_seq == ciFail.publish_seq (> 0) hides the CI failure under strict publish_seq > linked_seq
         assertThat(seqs[1]).isPositive();
-        ctx.tx(() -> {
-            cases.updateMilestoneLink(pid, caseId, msId, false, seqs[1], Seed.ALICE.value(), T0.plusSeconds(35));
-            return null;
-        });
+        ctx.txVoid(() -> cases.updateMilestoneLink(pid, caseId, msId, false, seqs[1], Seed.ALICE.value(), T0.plusSeconds(35)));
         assertThat(attention.page(project.id(), AttentionKind.RESOLVED_THEN_FAILED, MaxRows.of(10), null).rows())
                 .isEmpty();
         assertThat(attention.page(project.id(), AttentionKind.DONE_THEN_FAILED, MaxRows.of(10), null).rows())
                 .isEmpty();
-        ctx.tx(() -> {
-            cases.updateMilestoneLink(pid, caseId, msId, false, 0L, Seed.ALICE.value(), T0.plusSeconds(35));
-            return null;
-        });
+        ctx.txVoid(() -> cases.updateMilestoneLink(pid, caseId, msId, false, 0L, Seed.ALICE.value(), T0.plusSeconds(35)));
 
         // Switching back to test_ci_gate='N': CI-only failure alerts disappear again
-        ctx.tx(() -> {
-            attrs.replace(pid, ProjectAttrDef.TEST_CI_GATE,
-                    List.of(ProjectAttrValue.ofText(ProjectAttrDef.TEST_CI_GATE, "N")), AuthorId.OWNER, T0.plusSeconds(36));
-            return null;
-        });
+        ctx.txVoid(() -> attrs.replace(pid, ProjectAttrDef.TEST_CI_GATE,
+                List.of(ProjectAttrValue.ofText(ProjectAttrDef.TEST_CI_GATE, "N")), AuthorId.OWNER, T0.plusSeconds(36)));
         assertThat(attention.page(project.id(), AttentionKind.RESOLVED_THEN_FAILED, MaxRows.of(10), null).rows())
                 .isEmpty();
         assertThat(attention.page(project.id(), AttentionKind.DONE_THEN_FAILED, MaxRows.of(10), null).rows())
@@ -383,7 +349,7 @@ class DatabaseAuditRegressionTest {
         String setCode = "SHR" + p1.code().value();
         String ruleId = setCode + "-WR-0001";
 
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             wrWrite.insertNamespace(setCode, WorkRuleSetKind.SHARED);
             wrWrite.insertSet(setCode, WorkRuleSetKind.SHARED, null, "Shared Set", false);
             wrWrite.insertSetLink(p1.id().value(), setCode, 1);
@@ -409,7 +375,6 @@ class DatabaseAuditRegressionTest {
                     List.of(ProjectAttrValue.ofCode(ProjectAttrDef.KIND, CodeGroup.PROJECT_KIND,
                             CodeValue.of("software"), true)),
                     AuthorId.OWNER, T0);
-            return null;
         });
 
         assertThat(wrRead.findRules(List.of())).isEmpty();

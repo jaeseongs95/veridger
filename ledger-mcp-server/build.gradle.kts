@@ -66,6 +66,7 @@ dependencies {
 
 val veridgerVersion = project.version.toString()
 val generateVersionProperties = tasks.register<WriteProperties>("generateVersionProperties") {
+    description = "Generate application.properties carrying the project version for Spring AI MCP server."
     destinationFile.set(layout.buildDirectory.file("generated/version/application.properties"))
     property("spring.ai.mcp.server.version", veridgerVersion)
 }

@@ -18,6 +18,7 @@ import java.util.Locale;
 import java.util.Properties;
 import java.util.ResourceBundle;
 import java.util.Set;
+import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -152,13 +153,13 @@ class MessagesTest {
         assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED);
         assertThat(e.args()).containsExactly("ops");
         assertThat(e.issues()).hasSize(1);
-        assertThat(e.issues().get(0).reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS);
-        assertThat(e.issues().get(0).reasonArgs()).containsExactly("1", "100");
-        assertThat(e.issues().get(0).allowed()).isEmpty();
+        assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS);
+        assertThat(e.issues().getFirst().reasonArgs()).containsExactly("1", "100");
+        assertThat(e.issues().getFirst().allowed()).isEmpty();
         ValidationException closed = ValidationException.invalid("kind", ValidationReason.UNKNOWN_VALUE,
                 List.of("a", "b"), "x");
-        assertThat(closed.issues().get(0).allowed()).containsExactly("a", "b");
-        assertThat(closed.issues().get(0).reasonArgs()).containsExactly("x");
+        assertThat(closed.issues().getFirst().allowed()).containsExactly("a", "b");
+        assertThat(closed.issues().getFirst().reasonArgs()).containsExactly("x");
     }
 
     @Test
@@ -186,7 +187,7 @@ class MessagesTest {
                     "ledger_transition", "ledger_correct", "ledger_batch");
             assertThat(reason).as(locale.toString()).contains("ledger_review", "ledger_review_correct");
             assertThat(error + reason).as(locale.toString()).doesNotContain("channel").doesNotContain("채널");
-            assertThat(TOOL.matcher(error + " " + reason).results().map(match -> match.group()).distinct().toList())
+            assertThat(TOOL.matcher(error + " " + reason).results().map(MatchResult::group).distinct().toList())
                     .as(locale.toString()).isNotEmpty().contains("ledger_review", "ledger_review_correct")
                     .isSubsetOf(ToolContract.WRITE);
         }

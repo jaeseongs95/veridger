@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The kind of a test case taken from the path of its source file: the file {@value #FILE_NAME} at the root of the project
@@ -150,7 +151,7 @@ public final class TestKindMap {
      * @throws IllegalArgumentException when the declared kind is not upper case letters, digits and {@code _} starting with
      *         a letter (at most 32), the rule that the JavaScript and pytest adapters apply to a declared kind
      */
-    public String resolve(String declaredKind, String relativePath) {
+    public String resolve(@Nullable String declaredKind, @Nullable String relativePath) {
         if (declaredKind != null && !declaredKind.isBlank()) {
             return ManifestFormat.normalizeCaseKind(declaredKind);
         }
@@ -161,7 +162,7 @@ public final class TestKindMap {
      * The kind of the first rule whose glob matches {@code relativePath} ({@code \} read as {@code /}, a leading {@code ./}
      * dropped), or {@value #FALLBACK_KIND}; a null path matches no rule.
      */
-    public String kindOf(String relativePath) {
+    public String kindOf(@Nullable String relativePath) {
         if (relativePath == null) {
             return FALLBACK_KIND;
         }

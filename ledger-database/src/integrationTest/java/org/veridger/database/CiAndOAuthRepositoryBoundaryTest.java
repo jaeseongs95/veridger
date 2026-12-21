@@ -85,10 +85,8 @@ class CiAndOAuthRepositoryBoundaryTest {
 
     private ProjectId createProject(String suffix) {
         ProjectId pid = ProjectId.of("CI_" + suffix);
-        LedgerTestContext.as(AuthorId.OWNER, () -> ctx.tx(() -> {
-            projects.insert(Project.open(pid, ProjectCode.of("C" + suffix), "Project " + suffix));
-            return null;
-        }));
+        LedgerTestContext.asVoid(AuthorId.OWNER, () -> ctx.txVoid(() ->
+                projects.insert(Project.open(pid, ProjectCode.of("C" + suffix), "Project " + suffix))));
         return pid;
     }
 
@@ -104,10 +102,7 @@ class CiAndOAuthRepositoryBoundaryTest {
 
         PolicyRow row = new PolicyRow(policyId, pid.value(), "Main CI", issuer, "veridger:demo", "repo:acme/*",
                 JsonDocument.of("[]"), 0, 1, "ref", "sha", OidcTrustState.ACTIVE, 0L, "owner", START, "owner", START);
-        ctx.tx(() -> {
-            trusts.insert(row);
-            return null;
-        });
+        ctx.txVoid(() -> trusts.insert(row));
 
         assertThat(trusts.hasActivePolicyForIssuer(issuer)).isTrue();
         assertThat(trusts.hasActivePrivateJwksPolicyForIssuer(issuer)).isTrue();
@@ -138,8 +133,10 @@ class CiAndOAuthRepositoryBoundaryTest {
         assertThat(ctx.tx(() -> jtis.consume(policyId, jtiExpired, START.plusSeconds(10), START))).isFalse();
         assertThat(ctx.tx(() -> jtis.consume(policyId, jtiLive, START.plusSeconds(600), START))).isTrue();
         // a replay leaves the transaction usable: the read after it, in the same transaction, answers
-        assertThat(ctx.tx(() -> jtis.consume(policyId, jtiLive, START.plusSeconds(600), START) ? null
-                : trusts.findById(policyId).orElseThrow().id())).isEqualTo(policyId);
+        assertThat(ctx.tx(() -> {
+            assertThat(jtis.consume(policyId, jtiLive, START.plusSeconds(600), START)).isFalse();
+            return trusts.findById(policyId).orElseThrow().id();
+        })).isEqualTo(policyId);
         assertThat(ctx.tx(() -> jtis.pruneExpired(START.plusSeconds(60), 0))).isZero();
         assertThat(ctx.tx(() -> jtis.pruneExpired(START.plusSeconds(60), 10))).isEqualTo(1);
 
@@ -150,10 +147,9 @@ class CiAndOAuthRepositoryBoundaryTest {
                 CiExchangeToken.UPLOAD_ONLY, "sub1", "refs/heads/main", "abc", START, START.plusSeconds(30), null);
         CiExchangeToken ex2 = new CiExchangeToken(exId2, policyId, pid.value(), Sha256.ofText("t2-" + exId2).hex(),
                 CiExchangeToken.UPLOAD_AND_SYNC, "sub2", null, null, START, START.plusSeconds(3600), null);
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             exchanges.insert(ex1);
             exchanges.insert(ex2);
-            return null;
         });
         assertThat(exchanges.findById(exId1)).contains(ex1);
         assertThat(exchanges.findByTokenHash(ex1.tokenHash())).contains(ex1);
@@ -167,10 +163,7 @@ class CiAndOAuthRepositoryBoundaryTest {
         CiToken ciTok = new CiToken(ctId, pid.value(), null, "nightly", "vdu_12345678",
                 Sha256.ofText("vdu-" + ctId).hex(), CiToken.UPLOAD_SCOPE, "owner", START, START.plusSeconds(300),
                 null, null, null);
-        ctx.tx(() -> {
-            ciTokens.insert(ciTok);
-            return null;
-        });
+        ctx.txVoid(() -> ciTokens.insert(ciTok));
         assertThat(ctx.tx(() -> ciTokens.touchLastUsed(ctId, START.plusSeconds(10)))).isTrue();
         assertThat(ctx.tx(() -> ciTokens.touchLastUsed(ctId, START.plusSeconds(500)))).isFalse();
         assertThat(ctx.tx(() -> ciTokens.revoke(ctId, START.plusSeconds(20), "owner"))).isTrue();
@@ -185,7 +178,7 @@ class CiAndOAuthRepositoryBoundaryTest {
         String cidRevDcr = "oc_rev_" + UUID.randomUUID().toString().substring(0, 8);
         String cidManual = "oc_man_" + UUID.randomUUID().toString().substring(0, 8);
 
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             clients.insert(new ClientRow(cidLiveDcr, null, "Unused Live DCR",
                     JsonDocument.of("[\"http://127.0.0.1:8080/cb\"]"), OAuthRegistrationKind.DCR,
                     OAuthClientAuthMethod.NONE, START, "dcr:anonymous", null, null));
@@ -195,7 +188,6 @@ class CiAndOAuthRepositoryBoundaryTest {
             clients.insert(new ClientRow(cidManual, null, "Manual Client",
                     JsonDocument.of("[\"http://127.0.0.1:8080/cb\"]"), OAuthRegistrationKind.MANUAL,
                     OAuthClientAuthMethod.NONE, START, "owner", null, null));
-            return null;
         });
 
         // deleteUnusedDynamicImmediate: batchSize <= 0 returns 0; positive batch deletes both live and revoked unused DCR clients
@@ -207,11 +199,10 @@ class CiAndOAuthRepositoryBoundaryTest {
 
         // Pending consent consume replay & batchSize <= 0 guard
         String consentId = "ocn_" + UUID.randomUUID().toString().substring(0, 12);
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             pendingConsents.insert(new OAuthPendingConsent(consentId, cidManual, "passkey:owner",
                     "http://127.0.0.1:8080/cb", "st", "challenge", "https://mcp.example/mcp", "mcp:tools",
                     START, START.plusSeconds(600), null));
-            return null;
         });
         assertThat(ctx.tx(() -> pendingConsents.consume(consentId, "passkey:owner", START.plusSeconds(10)))).isTrue();
         assertThat(ctx.tx(() -> pendingConsents.consume(consentId, "passkey:owner", START.plusSeconds(15)))).isFalse();
@@ -221,13 +212,12 @@ class CiAndOAuthRepositoryBoundaryTest {
         // OAuthTokenRepository.familyPageFiltered with projectId filter (both liveOnly=false and liveOnly=true) + revokeAllLiveFamilies
         AuthorId author = AuthorId.of("oauth:f" + UUID.randomUUID().toString().replace("-", "").substring(0, 10));
         String famId = "fam_" + UUID.randomUUID().toString().substring(0, 10);
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             sessions.insert(author, 1L, null, true, null);
             long grantId = ids.next(Counter.SESSION_GRANT);
             grants.insert(SessionGrant.issue(grantId, author, pid, Scope.READ, AuthorId.OWNER, START, null, "test", 1L));
             oauthTokens.insertFamily(new OAuthTokenFamily(famId, cidManual, author, "owner",
                     "https://mcp.example/mcp", "mcp:tools", START, START, START.plusSeconds(3600), null, null, null));
-            return null;
         });
 
         List<OAuthTokenFamily> byProjectAll = oauthTokens.familyPageFiltered(

@@ -1280,12 +1280,12 @@
   }
 
   /* Danger badges */
-  .badge-DISPUTED, .badge-BLOCKED, .badge-NOT_MET, .badge-DOWN, .badge-FAIL, .badge-FAILED, .badge-failed {
+  .badge-DISPUTED, .badge-BLOCKED, .badge-NOT_MET, .badge-DOWN, .badge-FAIL, .badge-failed {
     background: var(--danger-bg);
     border-color: var(--danger-border);
     color: var(--danger-text);
   }
-  .badge-DISPUTED::before, .badge-BLOCKED::before, .badge-NOT_MET::before, .badge-DOWN::before, .badge-FAIL::before, .badge-FAILED::before, .badge-failed::before {
+  .badge-DISPUTED::before, .badge-BLOCKED::before, .badge-NOT_MET::before, .badge-DOWN::before, .badge-FAIL::before, .badge-failed::before {
     background: var(--danger-dot);
   }
 

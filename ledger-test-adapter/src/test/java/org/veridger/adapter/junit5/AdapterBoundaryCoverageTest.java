@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -282,7 +283,9 @@ class AdapterBoundaryCoverageTest {
         disabled.executionSkipped(containerId, "off");
         disabled.executionFinished(containerId, org.junit.platform.engine.TestExecutionResult.successful());
         disabled.testPlanExecutionFinished(plan);
-        assertThat(Files.list(tmp).filter(p -> p.getFileName().toString().endsWith(".ndjson"))).isEmpty();
+        try (Stream<Path> entries = Files.list(tmp)) {
+            assertThat(entries.filter(p -> p.getFileName().toString().endsWith(".ndjson"))).isEmpty();
+        }
 
         // 2. Method-sourced container aborted records SKIP; blank manifestOut exercises blank-path cleanup branch
         Path resOnly = tmp.resolve("container-abort-results.ndjson");

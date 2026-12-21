@@ -13,6 +13,7 @@ import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.zip.GZIPOutputStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -94,7 +95,7 @@ class TestFileReadersTest {
     void surefire() throws IOException {
         List<ResultLine> results = merged(SUREFIRE);
 
-        assertThat(results).extracting(r -> r.testRef().value()).containsExactly("org.example.CartTest.addsItem",
+        assertThat(results).extracting(r -> Objects.requireNonNull(r.testRef()).value()).containsExactly("org.example.CartTest.addsItem",
                 "org.example.CartTest.removesItem", "org.example.CartTest.totals", "org.example.CartTest.slow");
         assertThat(results.get(0)).satisfies(r -> {
             assertThat(r.outcome()).isEqualTo(TestOutcome.PASS);
@@ -115,14 +116,14 @@ class TestFileReadersTest {
             assertThat(r.message()).isEqualTo("total was 0");
         });
         assertThat(results.get(3).outcome()).isEqualTo(TestOutcome.SKIP);
-        assertThat(results).allSatisfy(r -> assertThat(String.valueOf(r.message())).doesNotContain(SECRET, "CartTest.java"));
+        assertThat(results).allSatisfy(r -> assertThat(Objects.toString(r.message(), "")).doesNotContain(SECRET, "CartTest.java"));
     }
 
     @Test
     @DisplayName("TCM-ING-02 Gradle, jest-junit and pytest XML become the same results: a case written twice is one retry, the jest name is the key alone, a pytest rerun counts")
     void otherReporters() throws IOException {
         List<ResultLine> gradle = merged(GRADLE);
-        assertThat(gradle).extracting(r -> r.testRef().value()).containsExactly("org.example.CartTest.addsItem()",
+        assertThat(gradle).extracting(r -> Objects.requireNonNull(r.testRef()).value()).containsExactly("org.example.CartTest.addsItem()",
                 "org.example.CartTest.removesItem()", "org.example.CartTest.totals()");
         assertThat(gradle.get(1)).satisfies(r -> {
             assertThat(r.outcome()).isEqualTo(TestOutcome.PASS);
@@ -133,12 +134,12 @@ class TestFileReadersTest {
         assertThat(gradle.get(2).outcome()).isEqualTo(TestOutcome.FAIL);
 
         List<ResultLine> jest = merged(JEST);
-        assertThat(jest).extracting(r -> r.testRef().value()).containsExactly("Cart adds an item", "Cart totals", "Cart later");
+        assertThat(jest).extracting(r -> Objects.requireNonNull(r.testRef()).value()).containsExactly("Cart adds an item", "Cart totals", "Cart later");
         assertThat(jest).extracting(ResultLine::outcome).containsExactly(TestOutcome.PASS, TestOutcome.FAIL, TestOutcome.SKIP);
         assertThat(jest.get(1).message()).isEqualTo("Error: expect(received).toBe(expected)");
 
         List<ResultLine> pytest = merged(PYTEST);
-        assertThat(pytest).extracting(r -> r.testRef().value()).containsExactly("tests.test_cart.test_add[1-2]",
+        assertThat(pytest).extracting(r -> Objects.requireNonNull(r.testRef()).value()).containsExactly("tests.test_cart.test_add[1-2]",
                 "tests.test_cart.test_total", "tests.test_cart.test_db");
         assertThat(pytest.get(1)).satisfies(r -> {
             assertThat(r.flaky()).isTrue();
@@ -336,7 +337,7 @@ class TestFileReadersTest {
             assertThat(c.disabled()).isTrue();
         });
         assertThat(records.get(2)).isInstanceOfSatisfying(ResultLine.class, r -> {
-            assertThat(r.testRef().value()).isEqualTo("a");
+            assertThat(Objects.requireNonNull(r.testRef()).value()).isEqualTo("a");
             assertThat(r.caseId()).isNull();
             assertThat(r.message()).isEqualTo("see [id]");
             assertThat(r.line()).isEqualTo(4);
@@ -377,7 +378,7 @@ class TestFileReadersTest {
 
     private static IngestFormatException manifestRefusal(byte[] bytes) {
         try {
-            TestNdjsonReader.read(new ByteArrayInputStream(bytes), record -> {
+            TestNdjsonReader.read(new ByteArrayInputStream(bytes), _ -> {
             });
         } catch (IngestFormatException refused) {
             assertThat(refused.getMessage()).doesNotContain("\"");

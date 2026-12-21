@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -183,9 +184,10 @@ class WorkRuleRepositoryBoundaryTest {
                         JsonDocument.EMPTY_OBJECT, JsonDocument.EMPTY_OBJECT, "Completion transition with waiver",
                         null, null, null, OperationKey.parse(UUID.randomUUID().toString()),
                         null, null, null, projectId)));
-        ackRepo.insertWaiver(histEntry.id(), projectId, DeliverableTarget.TASK, setCode + "-T-0001", "COMPLETED", 1L,
+        long entryId = Objects.requireNonNull(histEntry.id(), "histEntry.id");
+        ackRepo.insertWaiver(entryId, projectId, DeliverableTarget.TASK, setCode + "-T-0001", "COMPLETED", 1L,
                 draftId + "@v1", "Waived for repository boundary test", "claude:s1", NOW);
-        WaiverRow waiver = read.findWaiver(histEntry.id()).orElseThrow();
+        WaiverRow waiver = read.findWaiver(entryId).orElseThrow();
         assertThat(waiver.targetId()).isEqualTo(setCode + "-T-0001");
         assertThat(waiver.missingRules()).isEqualTo(draftId + "@v1");
         assertThat(read.waiversOfTarget(DeliverableTarget.TASK, setCode + "-T-0001")).hasSize(1);

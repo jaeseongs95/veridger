@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
@@ -114,7 +115,7 @@ class TestOperationsBoundaryTest {
         return p;
     }
 
-    private static TestCaseRepository.Case tc(String id, String testRef, TestCaseState state) {
+    private static TestCaseRepository.Case tc(String id, @Nullable String testRef, TestCaseState state) {
         return new TestCaseRepository.Case(id, "P1", "UNIT", 1L, 1L, "Title " + id, "Purpose " + id, null, null, null,
                 TestCasePriority.P2, testRef, testRef == null ? null : Sha256.ofText(testRef).hex(),
                 testRef == null ? "title:" + id : Sha256.ofText(testRef).hex(), "junit5", null, null, null, state, 1L,
@@ -147,15 +148,15 @@ class TestOperationsBoundaryTest {
         TestStandings standings = mock(TestStandings.class);
         HistoryWriter history = mock(HistoryWriter.class);
         TestIngestRepository ingests = mock(TestIngestRepository.class);
-        java.util.concurrent.atomic.AtomicReference<TestIngestStore> storeRef = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicReference<@Nullable TestIngestStore> storeRef = new java.util.concurrent.atomic.AtomicReference<>();
         ObjectProvider<TestIngestStore> store = new ObjectProvider<>() {
             @Override
-            public TestIngestStore getIfAvailable() {
+            public @Nullable TestIngestStore getIfAvailable() {
                 return storeRef.get();
             }
 
             @Override
-            public TestIngestStore getIfUnique() {
+            public @Nullable TestIngestStore getIfUnique() {
                 return storeRef.get();
             }
         };

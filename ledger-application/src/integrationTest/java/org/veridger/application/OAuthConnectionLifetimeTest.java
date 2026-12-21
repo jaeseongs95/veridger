@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -88,7 +89,8 @@ class OAuthConnectionLifetimeTest {
 
         Instant keptAt = issuedAt.plus(Duration.ofMinutes(10));
         clock.set(keptAt);
-        TokenOutcome.Issued kept = (TokenOutcome.Issued) OAuthFlows.refresh(s, clientId, first.refreshToken(), null);
+        TokenOutcome.Issued kept = (TokenOutcome.Issued) OAuthFlows.refresh(s, clientId,
+                Objects.requireNonNull(first.refreshToken()), null);
         assertThat(kept.refreshToken()).isNotBlank();
         assertThat(familyExpiry(s, family)).as("a refresh that keeps offline_access").isEqualTo(issuedAt.plus(REFRESH));
 
@@ -121,8 +123,8 @@ class OAuthConnectionLifetimeTest {
         String family = familyOf(tokens, first);
 
         clock.set(issuedAt.plus(REFRESH).minus(Duration.ofMinutes(5)));
-        TokenOutcome.Issued narrowed = (TokenOutcome.Issued) OAuthFlows.refresh(s, clientId, first.refreshToken(),
-                "mcp:tools");
+        TokenOutcome.Issued narrowed = (TokenOutcome.Issued) OAuthFlows.refresh(s, clientId,
+                Objects.requireNonNull(first.refreshToken()), "mcp:tools");
         assertThat(narrowed.refreshToken()).isNull();
         assertThat(familyExpiry(s, family)).isEqualTo(issuedAt.plus(REFRESH));
         clock.set(issuedAt.plus(REFRESH));

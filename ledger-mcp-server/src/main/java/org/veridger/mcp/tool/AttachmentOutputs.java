@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.List;
 import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.AttachmentFlow;
 import org.veridger.application.attachment.UploadCommands;
 import org.veridger.mcp.upload.AttachmentDownloadTickets;
@@ -40,7 +41,7 @@ public final class AttachmentOutputs {
             @JsonProperty("files") List<BegunFile> files,
             @JsonProperty("maxChunkBytes") long maxChunkBytes,
             @JsonProperty("expiresAt") Instant expiresAt,
-            @JsonProperty("transferUrl") String transferUrl) {
+            @JsonProperty("transferUrl") @Nullable String transferUrl) {
     }
 
     /** What {@code artifact_chunk} answers: the number of the chunk and the plain bytes the upload holds now. */
@@ -72,18 +73,18 @@ public final class AttachmentOutputs {
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Status(
             @JsonProperty("kind") String kind,
-            @JsonProperty("uploadId") String uploadId,
-            @JsonProperty("attachmentId") String attachmentId,
-            @JsonProperty("seq") Integer seq,
+            @JsonProperty("uploadId") @Nullable String uploadId,
+            @JsonProperty("attachmentId") @Nullable String attachmentId,
+            @JsonProperty("seq") @Nullable Integer seq,
             @JsonProperty("state") String state,
-            @JsonProperty("fileName") String fileName,
-            @JsonProperty("mediaType") String mediaType,
-            @JsonProperty("size") Long size,
-            @JsonProperty("sha256") String sha256,
-            @JsonProperty("expiresAt") Instant expiresAt,
-            @JsonProperty("received") Long received,
-            @JsonProperty("sequence") Long sequence,
-            @JsonProperty("files") List<KeptFile> files) {
+            @JsonProperty("fileName") @Nullable String fileName,
+            @JsonProperty("mediaType") @Nullable String mediaType,
+            @JsonProperty("size") @Nullable Long size,
+            @JsonProperty("sha256") @Nullable String sha256,
+            @JsonProperty("expiresAt") @Nullable Instant expiresAt,
+            @JsonProperty("received") @Nullable Long received,
+            @JsonProperty("sequence") @Nullable Long sequence,
+            @JsonProperty("files") @Nullable List<KeptFile> files) {
     }
 
     /**
@@ -100,7 +101,7 @@ public final class AttachmentOutputs {
             @JsonProperty("sha256") String sha256,
             @JsonProperty("downloadTicket") String downloadTicket,
             @JsonProperty("expiresAt") Instant expiresAt,
-            @JsonProperty("transferUrl") String transferUrl) {
+            @JsonProperty("transferUrl") @Nullable String transferUrl) {
         @Override
         public String toString() {
             return "Download[attachmentId=" + attachmentId + ", seq=" + seq + ", expiresAt=" + expiresAt + "]";
@@ -121,7 +122,7 @@ public final class AttachmentOutputs {
     }
 
     public static Begun of(UploadCommands.Begun begun, Function<UploadCommands.BegunFile, String> uploadTickets,
-            String transferUrl) {
+            @Nullable String transferUrl) {
         return new Begun(
                 begun.attachmentId(),
                 begun.files().stream().map(f -> new BegunFile(f.seq(), f.uploadId(), uploadTickets.apply(f))).toList(),
@@ -134,14 +135,15 @@ public final class AttachmentOutputs {
      * The answer of {@code artifact_begin}: one upload ticket per file, signed for the author that owns the upload, and the address
      * of this server for the transfer (null when the server does not know it).
      */
-    public static Begun begun(UploadCommands.Begun begun, AttachmentUploadTickets uploads, String transferUrl) {
+    public static Begun begun(UploadCommands.Begun begun, AttachmentUploadTickets uploads,
+            @Nullable String transferUrl) {
         return of(begun, file -> uploads.issue(begun.owner(), begun.attachmentId(), file.uploadId(), file.size(),
                 file.sha256(), begun.expiresAt()).value(), transferUrl);
     }
 
     /** The answer of {@code artifact_read}: the facts of the file, a download ticket for the reader and the address of this server. */
     public static Download download(AttachmentFlow.DownloadMetadata metadata, String attachmentId,
-            AttachmentDownloadTickets downloads, String transferUrl) {
+            AttachmentDownloadTickets downloads, @Nullable String transferUrl) {
         var file = metadata.file();
         var ticket = downloads.issue(metadata.reader().value(), attachmentId, file.seq());
         return new Download(attachmentId, file.seq(), file.fileName(), file.mediaType(), file.size(), file.sha256(),

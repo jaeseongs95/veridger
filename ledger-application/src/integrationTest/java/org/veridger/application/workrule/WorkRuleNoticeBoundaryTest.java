@@ -112,25 +112,25 @@ class WorkRuleNoticeBoundaryTest {
         // Null / RulesAckResult / non-session author -> always empty
         assertThat(noticeService.forWrite(null, List.of(p1))).isEmpty();
         assertThat(noticeService.forWrite(
-                new RulesAckResult(WriteStatus.COMMITTED, p1, 1L, "sha", true, hid, author, null),
+                new RulesAckResult(WriteStatus.COMMITTED, p1, 1L, "sha", true, hid, author, "ledger_author"),
                 List.of(p1))).isEmpty();
         assertThat(noticeService.forWrite(
-                new SaveResult(WriteStatus.COMMITTED, "task", saved.id(), 1L, hid, AuthorId.OWNER.value(), null),
+                new SaveResult(WriteStatus.COMMITTED, "task", saved.id(), 1L, hid, AuthorId.OWNER.value(), "ledger_author"),
                 List.of(p1))).isEmpty();
         assertThat(noticeService.forWrite(
-                new SaveResult(WriteStatus.COMMITTED, "task", saved.id(), 1L, hid, null, null),
+                new SaveResult(WriteStatus.COMMITTED, "task", saved.id(), 1L, hid, null, "ledger_author"),
                 List.of(p1))).isEmpty();
 
         // All history-backed WriteResult variants resolve project from history_id
         List<WriteResult> historyBacked = List.of(
                 saved,
                 new TransitionResult(WriteStatus.COMMITTED, "task", saved.id(), "PLANNED", "ACTIVE", 2L, hid, author,
-                        null, null),
+                        "ledger_author", null),
                 new RecordDeliverableResult(WriteStatus.COMMITTED, "task", saved.id(), 1L, "ACTIVE", author, 2L, hid,
-                        null, author, null),
-                new RecordCaseResult(WriteStatus.COMMITTED, "issue", "X-I-0001", 1L, "X-I-0001", hid, author, null),
-                new LinkResult(WriteStatus.COMMITTED, "link", "X", false, hid, author, null),
-                new CorrectResult(WriteStatus.COMMITTED, hid, hid, author, null));
+                        null, author, "ledger_author"),
+                new RecordCaseResult(WriteStatus.COMMITTED, "issue", "X-I-0001", 1L, "X-I-0001", hid, author, "ledger_author"),
+                new LinkResult(WriteStatus.COMMITTED, "link", "X", false, hid, author, "ledger_author"),
+                new CorrectResult(WriteStatus.COMMITTED, hid, hid, author, "ledger_author"));
         for (WriteResult wr : historyBacked) {
             assertThat(noticeService.forWrite(wr, null))
                     .extracting(RuleNotice::projectId, RuleNotice::rev)
@@ -139,24 +139,24 @@ class WorkRuleNoticeBoundaryTest {
 
         // All direct project_id-carrying WriteResult variants
         List<WriteResult> directProject = List.of(
-                new AdrResult(WriteStatus.COMMITTED, "adr", "A-1", p1, 1L, "PROPOSED", List.of(), hid, author, null),
-                new RecordVerificationResult(WriteStatus.COMMITTED, "V-1", p1, "PASS", List.of(), hid, author, null),
+                new AdrResult(WriteStatus.COMMITTED, "adr", "A-1", p1, 1L, "PROPOSED", List.of(), hid, author, "ledger_author"),
+                new RecordVerificationResult(WriteStatus.COMMITTED, "V-1", p1, "PASS", List.of(), hid, author, "ledger_author"),
                 new TestCaseSaveResult(WriteStatus.COMMITTED, p1, "P-TC-UNIT-0001", "UNIT", "Title", "ACTIVE", 1L,
-                        List.of("M1"), hid, author, null),
-                new TestSyncResult(WriteStatus.COMMITTED, p1, List.of("M1"), 1, 1, 0, 1, 0, 0, 0, hid, author, null,
-                        null),
+                        List.of("M1"), hid, author, "ledger_author"),
+                new TestSyncResult(WriteStatus.COMMITTED, p1, List.of("M1"), 1, 1, 0, 1, 0, 0, 0, hid, author,
+                        "ledger_author", null),
                 new TestResultsResult(WriteStatus.COMMITTED, p1, "M1", "RUN1", "k", false, 1, 0, 0, 0, 0, 1, 1,
-                        0, hid, author, null, "COMPLETE", null),
+                        0, hid, author, "ledger_author", "COMPLETE", null),
                 new TestScopeResult(WriteStatus.COMMITTED, p1, "task", saved.id(), "M1", "ADD", 1, 1, 0, hid, author,
-                        null),
-                new TestWaiverResult(WriteStatus.COMMITTED, p1, "M1", "W1", "C1", "ACTIVE", 1L, hid, author, null),
+                        "ledger_author"),
+                new TestWaiverResult(WriteStatus.COMMITTED, p1, "M1", "W1", "C1", "ACTIVE", 1L, hid, author, "ledger_author"),
                 new MilestoneResult(p1, "M1", "v1", true, 1L, 0, 0, author, Scenario.REASON),
                 new RuleProposeResult(WriteStatus.COMMITTED, s.code() + "-P-0001", p1, s.code(), "ADD", hid, author,
-                        null),
+                        "ledger_author"),
                 new RuleDecideResult(WriteStatus.COMMITTED, s.code() + "-P-0001", p1, s.code(), "ACCEPTED", 1L, hid,
-                        author, null),
+                        author, "ledger_author"),
                 new RulesPublishResult(WriteStatus.COMMITTED, p1, s.code(), 1L, "sha", 1L, "sha", List.of(), author,
-                        null));
+                        "ledger_author"));
         for (WriteResult wr : directProject) {
             assertThat(noticeService.forWrite(wr, null))
                     .extracting(RuleNotice::projectId, RuleNotice::rev)
@@ -165,12 +165,12 @@ class WorkRuleNoticeBoundaryTest {
 
         // Blank/null projectId in direct-project result produces no notice unless extraProjects supplies one
         AdrResult blankProj = new AdrResult(WriteStatus.COMMITTED, "adr", "A-1", "   ", 1L, "PROPOSED", List.of(), hid,
-                author, null);
+                author, "ledger_author");
         assertThat(noticeService.forWrite(blankProj, Arrays.asList(null, "  ", project2)))
                 .extracting(RuleNotice::projectId)
                 .containsExactly(project2);
         AdrResult nullProj = new AdrResult(WriteStatus.COMMITTED, "adr", "A-1", null, 1L, "PROPOSED", List.of(), hid,
-                author, null);
+                author, "ledger_author");
         assertThat(noticeService.forWrite(nullProj, null)).isEmpty();
 
         // forBatch boundaries: null, empty, non-session author, multi-item + RulesAckResult + extraProjects
@@ -186,7 +186,7 @@ class WorkRuleNoticeBoundaryTest {
                 List.of(p1))).isEmpty();
 
         BatchResult mixedBatch = new BatchResult(WriteStatus.COMMITTED, 3, List.of(
-                new RulesAckResult(WriteStatus.COMMITTED, p1, 1L, "sha", true, hid, author, null),
+                new RulesAckResult(WriteStatus.COMMITTED, p1, 1L, "sha", true, hid, author, "ledger_author"),
                 saved,
                 new MilestoneResult(p1, "M1", "v1", false, 1L, 0, 0, author, "r")));
         assertThat(noticeService.forBatch(mixedBatch, Arrays.asList(null, "  ", project2)))

@@ -3,6 +3,7 @@
 package org.veridger.application.json;
 
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.value.JsonDocument;
@@ -56,7 +57,7 @@ public final class LedgerJson {
      *
      * @param row the row as an operator finds it, such as {@code history row 42}
      */
-    public <T> T readStored(String text, Class<T> type, String row) {
+    public <T> T readStored(@Nullable String text, Class<T> type, String row) {
         T value;
         try {
             value = text == null ? null : mapper.readValue(text, type);
@@ -69,7 +70,7 @@ public final class LedgerJson {
         return value;
     }
 
-    private static InfrastructureException unreadable(String row, Throwable cause) {
+    private static InfrastructureException unreadable(String row, @Nullable Throwable cause) {
         return new InfrastructureException(InfrastructureCode.INTEGRITY_VIOLATION, List.of("unreadable stored JSON: " + row),
                 cause);
     }

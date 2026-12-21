@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -116,7 +117,7 @@ class TestAdapterBoundaryTest {
     private static final class SimpleDescriptor extends AbstractTestDescriptor {
         private final Type type;
 
-        SimpleDescriptor(UniqueId id, String displayName, Type type, TestSource source) {
+        SimpleDescriptor(UniqueId id, String displayName, Type type, @Nullable TestSource source) {
             super(id, displayName, source);
             this.type = type;
         }
@@ -288,7 +289,7 @@ class TestAdapterBoundaryTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> VeridgerNdjsonMerger.parseJsonObject("{\"a\":123", 1))
                 .isInstanceOf(IllegalArgumentException.class);
-        Map<String, Object> parsedNums = VeridgerNdjsonMerger.parseJsonObject(
+        Map<String, @Nullable Object> parsedNums = VeridgerNdjsonMerger.parseJsonObject(
                 "{\"neg\":-5,\"exp1\":1e2,\"exp2\":1E+2,\"frac\":1.5}", 1);
         assertThat(parsedNums.get("neg")).isEqualTo(-5L);
         assertThat(parsedNums.get("exp1")).isEqualTo(100.0);

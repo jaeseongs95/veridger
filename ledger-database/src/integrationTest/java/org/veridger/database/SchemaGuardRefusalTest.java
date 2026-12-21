@@ -39,8 +39,8 @@ import org.veridger.testing.database.TestSchemaServices;
 class SchemaGuardRefusalTest {
 
     private static final Instant T0 = Instant.parse("2026-11-05T10:00:00Z");
-    private static final String ONE = "CREATE TABLE t_one (id INTEGER NOT NULL, note VARCHAR(50), "
-            + "CONSTRAINT pk_t_one PRIMARY KEY (id));\n";
+    private static final String ONE = "CREATE TABLE code_revision (id INTEGER NOT NULL, revision BIGINT NOT NULL, "
+            + "CONSTRAINT pk_code_revision PRIMARY KEY (id));\n";
     private static final String TWO = "CREATE TABLE t_two (id INTEGER NOT NULL, CONSTRAINT pk_t_two PRIMARY KEY (id));\n";
     private static final String THREE = "CREATE TABLE t_three (id INTEGER NOT NULL, "
             + "CONSTRAINT pk_t_three PRIMARY KEY (id));\n";
@@ -78,7 +78,7 @@ class SchemaGuardRefusalTest {
 
     private List<String> tables() {
         return JdbcClient.create(pool).sql("SELECT table_name FROM information_schema.tables WHERE table_schema = :schema "
-                + "ORDER BY table_name").param("schema", schema).query(String.class).list();
+                + "ORDER BY table_name").param("schema", schema).query((rs, _) -> rs.getString(1)).list();
     }
 
     /** Starts the application on the schema files of {@code dir}; the cases expect the start to fail. */
@@ -91,7 +91,7 @@ class SchemaGuardRefusalTest {
     void sch010_pendingFileRefusesTheStartAndWritesNothing() {
         Path two = files(Map.of("V1__one.sql", ONE, "V2__two.sql", TWO));
         migrator(two).migrate();
-        JdbcClient.create(pool).sql("INSERT INTO t_one (id, note) VALUES (1, 'kept')").update();
+        JdbcClient.create(pool).sql("INSERT INTO code_revision (id, revision) VALUES (1, 42)").update();
         List<Row> historyBefore = history();
         List<String> tablesBefore = tables();
         Path three = files(Map.of("V1__one.sql", ONE, "V2__two.sql", TWO, "V3__three.sql", THREE));
@@ -101,9 +101,9 @@ class SchemaGuardRefusalTest {
 
         assertThat(history()).isEqualTo(historyBefore);
         assertThat(tables()).isEqualTo(tablesBefore).doesNotContain("t_three");
-        assertThat(JdbcClient.create(pool).sql("SELECT note FROM t_one WHERE id = 1").query(String.class).single())
-                .isEqualTo("kept");
-        assertThat(JdbcClient.create(pool).sql("SELECT COUNT(*) FROM t_one").query(Integer.class).single()).isEqualTo(1);
+        assertThat(JdbcClient.create(pool).sql("SELECT revision FROM code_revision WHERE id = 1").query(Long.class).single())
+                .isEqualTo(42L);
+        assertThat(JdbcClient.create(pool).sql("SELECT COUNT(*) FROM code_revision").query(Integer.class).single()).isEqualTo(1);
     }
 
     @DisplayName("SCH-010: a FAILED row makes the start fail with SCHEMA_RECORDED_FAILED; the refused start changes neither the history nor the tables")

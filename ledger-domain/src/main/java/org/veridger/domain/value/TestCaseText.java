@@ -4,8 +4,10 @@ package org.veridger.domain.value;
 
 import java.text.Normalizer;
 import java.util.List;
+import java.util.Objects;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.TestCasePriority;
@@ -44,7 +46,7 @@ public final class TestCaseText {
     }
 
     /** Validates a required uppercase {@code TEST_CASE_KIND} code. */
-    public static String requiredKindCode(String raw, String field) {
+    public static String requiredKindCode(@Nullable String raw, String field) {
         if (raw == null) {
             throw ValidationException.invalid(field, ValidationReason.REQUIRED);
         }
@@ -59,22 +61,22 @@ public final class TestCaseText {
     }
 
     /** Validates a required single-line title (1..300 code points, NFC, no control/bidi/newline characters). */
-    public static String requiredTitle(String raw, String field) {
-        return checkSingleLine(raw, field, MAX_TITLE, true);
+    public static String requiredTitle(@Nullable String raw, String field) {
+        return Objects.requireNonNull(checkSingleLine(raw, field, MAX_TITLE, true));
     }
 
     /** Validates a required multi-line purpose (1..2000 code points, LF/NFC, no disallowed control/bidi chars). */
-    public static String requiredPurpose(String raw, String field) {
-        return checkMultiLine(raw, field, MAX_PURPOSE, true);
+    public static String requiredPurpose(@Nullable String raw, String field) {
+        return Objects.requireNonNull(checkMultiLine(raw, field, MAX_PURPOSE, true));
     }
 
     /** Validates an optional multi-line QA field ({@code preconditions}, {@code steps}, {@code expected_result}). */
-    public static String optionalMultiLine(String raw, String field, int max) {
+    public static @Nullable String optionalMultiLine(@Nullable String raw, String field, int max) {
         return checkMultiLine(raw, field, max, false);
     }
 
     /** Validates an optional single-line text field ({@code framework}, {@code source_path}). */
-    public static String optionalSingleLine(String raw, String field, int max) {
+    public static @Nullable String optionalSingleLine(@Nullable String raw, String field, int max) {
         return checkSingleLine(raw, field, max, false);
     }
 
@@ -82,7 +84,7 @@ public final class TestCaseText {
      * Parses an optional test case priority: the exact token {@code P1}, {@code P2} or {@code P3} once its invisible edges are
      * stripped, {@code null} when it has no visible glyph. The one rule of a save, a sync, a manifest file and a catalog filter.
      */
-    public static TestCasePriority optionalPriority(String raw, String field) {
+    public static @Nullable TestCasePriority optionalPriority(@Nullable String raw, String field) {
         String value = VisibleText.text(field, raw, false, true);
         return value == null ? null : Tokens.parse(field, value, TestCasePriority.values());
     }
@@ -95,7 +97,7 @@ public final class TestCaseText {
      *
      * @param path the field of the tags, for the errors ({@code path[i]} names one tag)
      */
-    public static String tags(String path, List<String> input) {
+    public static @Nullable String tags(String path, @Nullable List<@Nullable String> input) {
         if (input == null || input.isEmpty()) {
             return null;
         }
@@ -118,7 +120,7 @@ public final class TestCaseText {
     }
 
     /** Validates an optional automated runner reference ({@code test_ref}); blank returns {@code null}. */
-    public static TestCaseKey optionalTestRef(String raw, String field) {
+    public static @Nullable TestCaseKey optionalTestRef(@Nullable String raw, String field) {
         if (!VisibleText.hasVisibleGlyph(raw)) {
             return null;
         }
@@ -131,7 +133,7 @@ public final class TestCaseText {
     }
 
     /** Portable NOT NULL {@code test_ref_key}: the SHA-256 hash when {@code test_ref} is present, else {@link #manualRefKey}. */
-    public static String refKey(String caseId, String testRefHash) {
+    public static String refKey(String caseId, @Nullable String testRefHash) {
         return testRefHash != null ? testRefHash : manualRefKey(caseId);
     }
 
@@ -139,7 +141,7 @@ public final class TestCaseText {
      * Produces a valid single-line title of at most {@value #MAX_TITLE} code points from arbitrary pre-v17 text
      * (replacing line breaks/tabs with single spaces and stripping disallowed control characters).
      */
-    public static String clipTitle(String raw) {
+    public static String clipTitle(@Nullable String raw) {
         if (raw == null) {
             return "";
         }
@@ -163,7 +165,7 @@ public final class TestCaseText {
      * Sanitizes pre-v17 text into a valid multi-line purpose of at most {@value #MAX_PURPOSE} code points
      * (normalizing line endings and stripping disallowed control/bidi characters).
      */
-    public static String clipPurpose(String raw) {
+    public static String clipPurpose(@Nullable String raw) {
         if (raw == null) {
             return "";
         }
@@ -182,15 +184,16 @@ public final class TestCaseText {
         return VisibleText.hasVisibleGlyph(clipped) ? clipped : "";
     }
 
-    private static String checkSingleLine(String raw, String field, int max, boolean required) {
+    private static @Nullable String checkSingleLine(@Nullable String raw, String field, int max, boolean required) {
         return check(raw, field, max, required, false);
     }
 
-    private static String checkMultiLine(String raw, String field, int max, boolean required) {
+    private static @Nullable String checkMultiLine(@Nullable String raw, String field, int max, boolean required) {
         return check(raw, field, max, required, true);
     }
 
-    private static String check(String raw, String field, int max, boolean required, boolean multiLine) {
+    private static @Nullable String check(@Nullable String raw, String field, int max, boolean required,
+            boolean multiLine) {
         if (raw == null) {
             if (required) {
                 throw ValidationException.invalid(field, ValidationReason.REQUIRED);

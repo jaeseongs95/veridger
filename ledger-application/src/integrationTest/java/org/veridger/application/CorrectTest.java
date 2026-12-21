@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Stream;
@@ -123,9 +124,9 @@ class CorrectTest {
     @DisplayName("SVC-COR-04: a verification is corrected through the reviewer channel only")
     void cor04_verification(Scenario s) {
         SaveResult i = s.verifiedIssue("i");
-        long verification = s.history(HistoryEntity.ISSUE, i.id()).stream()
+        long verification = Objects.requireNonNull(s.history(HistoryEntity.ISSUE, i.id()).stream()
                 .filter(h -> h.op() == HistoryOp.TRANSITION && "VERIFIED".equals(h.toState())).findFirst()
-                .orElseThrow().id();
+                .orElseThrow().id());
         Expect.fails(() -> correct(s, verification), TrustCode.VERIFY_NEEDS_REVIEWER_LOGIN);
         CorrectResult result = s.bean(ReviewService.class).reviewCorrect(Scenario.REVIEWER, new CorrectCommand(
                 Scenario.uuid(), verification, Scenario.REASON));
@@ -215,9 +216,9 @@ class CorrectTest {
     @DisplayName("REM-009: chained correction of a verification still requires reviewer channel and verify scope")
     void rem009_chainedCorrectionOfVerificationRequiresReviewerAndVerifyScope(Scenario s) {
         SaveResult i = s.verifiedIssue("i");
-        long verification = s.history(HistoryEntity.ISSUE, i.id()).stream()
+        long verification = Objects.requireNonNull(s.history(HistoryEntity.ISSUE, i.id()).stream()
                 .filter(h -> h.op() == HistoryOp.TRANSITION && "VERIFIED".equals(h.toState())).findFirst()
-                .orElseThrow().id();
+                .orElseThrow().id());
         long firstCorrection = s.bean(ReviewService.class).reviewCorrect(Scenario.REVIEWER,
                 new CorrectCommand(Scenario.uuid(), verification, Scenario.REASON)).historyId();
 

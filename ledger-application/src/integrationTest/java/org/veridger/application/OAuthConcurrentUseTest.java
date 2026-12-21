@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
@@ -124,7 +125,7 @@ class OAuthConcurrentUseTest {
                 .param("hash", Sha256.ofText(code).hex()).query(String.class).single()).isEqualTo(family.familyId());
         TokenOutcome.Issued issued = (TokenOutcome.Issued) won;
         assertThat(accepted(s, issued.accessToken())).as("the access token of the replayed code").isFalse();
-        assertThat(OAuthFlows.refresh(s, clientId, issued.refreshToken(), null))
+        assertThat(OAuthFlows.refresh(s, clientId, Objects.requireNonNull(issued.refreshToken()), null))
                 .isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT));
     }
 
@@ -136,15 +137,16 @@ class OAuthConcurrentUseTest {
         String code = OAuthFlows.approvedCode(s, OAuthFlows.query(clientId, REDIRECT, null));
         TokenOutcome.Issued start = (TokenOutcome.Issued) OAuthFlows.exchange(s, clientId, code, REDIRECT,
                 OAuthFlows.VERIFIER, null);
+        String startRefresh = Objects.requireNonNull(start.refreshToken());
         String familyId = familiesOf(s, clientId).getFirst().familyId();
 
         HeldTransaction<Integer> tokenRow = holdRow(s,
                 "SELECT token_hash FROM oauth_refresh_token WHERE token_hash = :id FOR UPDATE",
-                Sha256.ofText(start.refreshToken()).hex());
+                Sha256.ofText(startRefresh).hex());
         int holder = tokenRow.awaitHeld();
-        Future<TokenOutcome> first = Parallel.start(() -> OAuthFlows.refresh(s, clientId, start.refreshToken(), null));
+        Future<TokenOutcome> first = Parallel.start(() -> OAuthFlows.refresh(s, clientId, startRefresh, null));
         int firstPid = waiterFor(s, holder);
-        Future<TokenOutcome> second = Parallel.start(() -> OAuthFlows.refresh(s, clientId, start.refreshToken(),
+        Future<TokenOutcome> second = Parallel.start(() -> OAuthFlows.refresh(s, clientId, startRefresh,
                 null));
         awaitWaitingFor(s, second, firstPid);
         tokenRow.release();
@@ -159,7 +161,7 @@ class OAuthConcurrentUseTest {
         TokenOutcome.Issued rotated = (TokenOutcome.Issued) won;
         assertThat(accepted(s, rotated.accessToken())).isFalse();
         assertThat(accepted(s, start.accessToken())).isFalse();
-        assertThat(OAuthFlows.refresh(s, clientId, rotated.refreshToken(), null))
+        assertThat(OAuthFlows.refresh(s, clientId, Objects.requireNonNull(rotated.refreshToken()), null))
                 .isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT));
     }
 
@@ -171,15 +173,16 @@ class OAuthConcurrentUseTest {
         String code = OAuthFlows.approvedCode(s, OAuthFlows.query(clientId, REDIRECT, null));
         TokenOutcome.Issued start = (TokenOutcome.Issued) OAuthFlows.exchange(s, clientId, code, REDIRECT,
                 OAuthFlows.VERIFIER, null);
+        String startRefresh = Objects.requireNonNull(start.refreshToken());
         String familyId = familiesOf(s, clientId).getFirst().familyId();
 
         HeldTransaction<Integer> familyRow = holdRow(s,
                 "SELECT family_id FROM oauth_token_family WHERE family_id = :id FOR UPDATE", familyId);
         int holder = familyRow.awaitHeld();
-        Future<RevokeOutcome> revocation = Parallel.start(() -> revoke(s, clientId, start.refreshToken()));
+        Future<RevokeOutcome> revocation = Parallel.start(() -> revoke(s, clientId, startRefresh));
         int revoking = waiterFor(s, holder);
         // the refresh rotates the token (its row is free) and then waits for the family row behind the revocation
-        Future<TokenOutcome> refresh = Parallel.start(() -> OAuthFlows.refresh(s, clientId, start.refreshToken(),
+        Future<TokenOutcome> refresh = Parallel.start(() -> OAuthFlows.refresh(s, clientId, startRefresh,
                 null));
         awaitWaitingFor(s, refresh, revoking);
         familyRow.release();
@@ -201,15 +204,16 @@ class OAuthConcurrentUseTest {
         String code = OAuthFlows.approvedCode(s, OAuthFlows.query(clientId, REDIRECT, null));
         TokenOutcome.Issued start = (TokenOutcome.Issued) OAuthFlows.exchange(s, clientId, code, REDIRECT,
                 OAuthFlows.VERIFIER, null);
+        String startRefresh = Objects.requireNonNull(start.refreshToken());
         String familyId = familiesOf(s, clientId).getFirst().familyId();
 
         HeldTransaction<Integer> familyRow = holdRow(s,
                 "SELECT family_id FROM oauth_token_family WHERE family_id = :id FOR UPDATE", familyId);
         int holder = familyRow.awaitHeld();
-        Future<TokenOutcome> refresh = Parallel.start(() -> OAuthFlows.refresh(s, clientId, start.refreshToken(),
+        Future<TokenOutcome> refresh = Parallel.start(() -> OAuthFlows.refresh(s, clientId, startRefresh,
                 null));
         int refreshing = waiterFor(s, holder);
-        Future<RevokeOutcome> revocation = Parallel.start(() -> revoke(s, clientId, start.refreshToken()));
+        Future<RevokeOutcome> revocation = Parallel.start(() -> revoke(s, clientId, startRefresh));
         awaitWaitingFor(s, revocation, refreshing);
         familyRow.release();
 
@@ -220,7 +224,7 @@ class OAuthConcurrentUseTest {
         assertThat(family.revocationReason()).isEqualTo(OAuthRevocationReason.TOKEN_REVOKED);
         TokenOutcome.Issued issued = (TokenOutcome.Issued) refreshed;
         assertThat(accepted(s, issued.accessToken())).isFalse();
-        assertThat(OAuthFlows.refresh(s, clientId, issued.refreshToken(), null))
+        assertThat(OAuthFlows.refresh(s, clientId, Objects.requireNonNull(issued.refreshToken()), null))
                 .isEqualTo(new TokenOutcome.Rejected(OAuthProtocolError.INVALID_GRANT));
         assertThat(s.bean(OAuthTokenRepository.class).findFamily(familyId).orElseThrow().revocationReason())
                 .as("a refused refresh of a revoked family changes nothing").isEqualTo(OAuthRevocationReason.TOKEN_REVOKED);

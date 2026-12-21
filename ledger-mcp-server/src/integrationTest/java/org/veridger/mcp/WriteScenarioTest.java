@@ -5,6 +5,7 @@ package org.veridger.mcp;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -282,7 +283,7 @@ class WriteScenarioTest {
                         new BatchResults.Entry(null, "issue_task", secondIssue + "|" + task, null, 0L,
                                 null, null, null, null, null, null, null, null, null, null, null,
                                 null, false, null));
-        advance(batch.results().getLast().historyId());
+        advance(Objects.requireNonNull(batch.results().getLast().historyId()));
     }
 
     @Test

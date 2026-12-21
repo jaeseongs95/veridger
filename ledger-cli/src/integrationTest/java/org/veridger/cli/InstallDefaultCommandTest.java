@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -48,7 +49,7 @@ class InstallDefaultCommandTest {
 
         assertThat(result.exitCode()).isZero();
         assertThat(output.info()).isEqualTo(value);
-        assertThat(result.context().containsBean("dataSource")).isFalse();
+        assertThat(Objects.requireNonNull(result.context()).containsBean("dataSource")).isFalse();
     }
 
     static Stream<Arguments> refusals() {

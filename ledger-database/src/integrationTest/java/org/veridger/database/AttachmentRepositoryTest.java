@@ -57,10 +57,9 @@ class AttachmentRepositoryTest {
         UploadStaging row0 = staging(up0, bundleId, 0, "op-bundle", StorageKey.of("1".repeat(32)));
         UploadStaging row1 = staging(up1, bundleId, 1, "op-bundle", StorageKey.of("2".repeat(32)));
 
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             uploads.insert(row0);
             uploads.insert(row1);
-            return null;
         });
 
         assertThat(uploads.findByOwnerAndOperationKey(AUTHOR.value(), "op-bundle")).containsExactly(row0, row1);
@@ -71,10 +70,7 @@ class AttachmentRepositoryTest {
         Instant extended = T0.plusSeconds(700);
         Instant updated = T0.plusSeconds(100);
         assertThat(ctx.tx(() -> uploads.advance(up0, 0L, 128L, 100L, SHA_B, extended, updated))).isTrue();
-        ctx.tx(() -> {
-            uploads.extendBundle(bundleId, extended, updated);
-            return null;
-        });
+        ctx.txVoid(() -> uploads.extendBundle(bundleId, extended, updated));
 
         assertThat(uploads.findById(up1)).hasValueSatisfying(r -> assertThat(r.expiresAt()).isEqualTo(extended));
         assertThat(uploads.advance(up0, 0L, 128L, 100L, SHA_B, extended, updated))
@@ -83,10 +79,8 @@ class AttachmentRepositoryTest {
         // Duplicate (owner, operation_key, seq) violates uniqueness
         UploadStaging dup = staging("aaaaaaaa-0000-0000-0000-000000000012", "aaaaaaaa-0000-0000-0000-000000000099",
                 0, "op-bundle", StorageKey.of("3".repeat(32)));
-        assertThatThrownBy(() -> ctx.tx(() -> {
-            uploads.insert(dup);
-            return null;
-        })).isInstanceOf(DuplicateKeyException.class);
+        assertThatThrownBy(() -> ctx.txVoid(() -> uploads.insert(dup)))
+                .isInstanceOf(DuplicateKeyException.class);
     }
 
     /**
@@ -106,13 +100,12 @@ class AttachmentRepositoryTest {
             AttachmentStorage second = new AttachmentStorage(attachmentId, 0, 1, StorageKey.of("5".repeat(32)), "key-b",
                     T0.plusSeconds(30));
 
-            ctx.tx(() -> {
+            ctx.txVoid(() -> {
                 attachments.insert(new Attachment(attachmentId, AUTHOR, T0));
                 files.insert(new AttachmentFile(attachmentId, 0, "report.md", "text/markdown", 120L, SHA_A));
                 files.insert(new AttachmentFile(attachmentId, 1, "log.txt", "text/plain", 80L, SHA_B));
                 storages.insert(first);
                 storages.insert(new AttachmentStorage(attachmentId, 1, 0, StorageKey.of("6".repeat(32)), "key-a", T0));
-                return null;
             });
 
             assertThat(files.ofAttachment(attachmentId)).hasSize(2);
@@ -120,10 +113,7 @@ class AttachmentRepositoryTest {
             assertThat(storages.current(attachmentId, 0)).contains(first);
             assertThat(storages.currentFilesOfKey("key-a")).isEqualTo(2L);
 
-            ctx.tx(() -> {
-                storages.insert(second);
-                return null;
-            });
+            ctx.txVoid(() -> storages.insert(second));
 
             assertThat(storages.current(attachmentId, 0)).contains(second);
             assertThat(storages.highestRev(attachmentId, 0)).isEqualTo(1);
@@ -142,18 +132,15 @@ class AttachmentRepositoryTest {
     void ata033_theSecondRekeyOfTheSameFileEndsWithThePrimaryKeyViolation(LedgerTestContext ctx) {
         AttachmentStorageRepository storages = ctx.bean(AttachmentStorageRepository.class);
         String attachmentId = "bbbbbbbb-0000-0000-0000-000000000003";
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             storages.insert(new AttachmentStorage(attachmentId, 0, 0, StorageKey.of("7".repeat(32)), "key-a", T0));
             storages.insert(new AttachmentStorage(attachmentId, 0, 1, StorageKey.of("8".repeat(32)), "key-b",
                     T0.plusSeconds(1)));
-            return null;
         });
         AttachmentStorage loser = new AttachmentStorage(attachmentId, 0, 1, StorageKey.of("9".repeat(32)), "key-c",
                 T0.plusSeconds(2));
-        assertThatThrownBy(() -> ctx.tx(() -> {
-            storages.insert(loser);
-            return null;
-        })).isInstanceOf(DuplicateKeyException.class);
+        assertThatThrownBy(() -> ctx.txVoid(() -> storages.insert(loser)))
+                .isInstanceOf(DuplicateKeyException.class);
         assertThat(storages.current(attachmentId, 0)).hasValueSatisfying(
                 current -> assertThat(current.storageKey()).isEqualTo(StorageKey.of("8".repeat(32))));
     }
@@ -165,28 +152,17 @@ class AttachmentRepositoryTest {
         UploadStagingRepository uploads = ctx.bean(UploadStagingRepository.class);
         QuotaCounters start = uploads.quotaCounters();
 
-        ctx.tx(() -> {
-            uploads.addStagingBytes(300L);
-            return null;
-        });
+        ctx.txVoid(() -> uploads.addStagingBytes(300L));
         assertThat(uploads.quotaCounters()).isEqualTo(new QuotaCounters(start.stagingBytes() + 300L, start.keptBytes()));
-        ctx.tx(() -> {
-            uploads.moveStagingToKept(200L);
-            return null;
-        });
+        ctx.txVoid(() -> uploads.moveStagingToKept(200L));
         QuotaCounters moved = new QuotaCounters(start.stagingBytes() + 100L, start.keptBytes() + 200L);
         assertThat(uploads.quotaCounters()).isEqualTo(moved);
 
-        assertThatThrownBy(() -> ctx.tx(() -> {
-            uploads.addStagingBytes(-(start.stagingBytes() + 101L));
-            return null;
-        })).as("a counter below zero is refused by the CHECK of the schema").isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> ctx.txVoid(() -> uploads.addStagingBytes(-(start.stagingBytes() + 101L))))
+                .as("a counter below zero is refused by the CHECK of the schema").isInstanceOf(DataIntegrityViolationException.class);
         assertThat(uploads.quotaCounters()).as("and the refused change left nothing behind").isEqualTo(moved);
 
-        ctx.tx(() -> {
-            uploads.setQuotaCounters(start);
-            return null;
-        });
+        ctx.txVoid(() -> uploads.setQuotaCounters(start));
         assertThat(uploads.quotaCounters()).isEqualTo(start);
     }
 
@@ -202,7 +178,7 @@ class AttachmentRepositoryTest {
         AttachmentStorageRepository storages = ctx.bean(AttachmentStorageRepository.class);
         String before = "dddddddc-ffff-ffff-ffff-ffffffffffff";
         String[] ids = new String[4];
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             for (int i = 0; i < ids.length; i++) {
                 ids[i] = "dddddddd-0000-0000-0000-00000000000" + (i + 1);
                 attachments.insert(new Attachment(ids[i], AUTHOR, T0.plusSeconds(100 - i)));
@@ -216,7 +192,6 @@ class AttachmentRepositoryTest {
             // the second file of the third bundle was rekeyed twice: its current copy is revision 2
             storages.insert(new AttachmentStorage(ids[2], 1, 1, StorageKey.of("de".repeat(16)), "key-b", T0.plusSeconds(1)));
             storages.insert(new AttachmentStorage(ids[2], 1, 2, StorageKey.of("df".repeat(16)), "key-c", T0.plusSeconds(2)));
-            return null;
         });
 
         assertThat(attachments.pageAfter(before, 3)).extracting(Attachment::id).containsExactly(ids[0], ids[1], ids[2]);
@@ -271,13 +246,12 @@ class AttachmentRepositoryTest {
         UploadStaging staged = staging("eeeeeeee-0000-0000-0000-000000000010",
                 "eeeeeeee-0000-0000-0000-000000000002", 0, "batch-op", stagingKey);
 
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             storages.insert(rev0);
             storages.insert(rev1);
             storages.insert(gapRev0);
             storages.insert(gapRev2);
             uploads.insert(staged);
-            return null;
         });
 
         assertThat(storages.heldStorageKeys(null)).isEmpty();

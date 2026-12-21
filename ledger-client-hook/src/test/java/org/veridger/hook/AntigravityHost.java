@@ -19,7 +19,7 @@ final class AntigravityHost implements HostScenario {
     record Call(String name, Object args) {}
 
     /** The host event; a null {@code conversationId} is left out, the sub-agent id is there to be ignored. */
-    record Event(Call toolCall, JsonNode conversationId, String agent_id) {}
+    record Event(Call toolCall, @Nullable JsonNode conversationId, String agent_id) {}
 
     /** The {@code args} of a {@code call_mcp_tool} call; null components are left out (a missing field). */
     record Envelope(@Nullable Object ServerName, Object ToolName, Object Arguments, @Nullable Object extra) {}

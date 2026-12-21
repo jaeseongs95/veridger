@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Properties;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -44,7 +45,7 @@ class CliHelpTest {
     }
 
     /** The lines that {@link CliHelp#answer} gave, or null when it answered nothing. */
-    private static List<String> answer(CliHelp.Program program, String... args) {
+    private static @Nullable List<String> answer(CliHelp.Program program, String... args) {
         List<String> printed = new ArrayList<>();
         boolean answered = CliHelp.answer(args, program, printed::add);
         assertThat(answered).as("answered").isEqualTo(!printed.isEmpty());

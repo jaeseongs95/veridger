@@ -21,8 +21,10 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.FailurePage;
@@ -70,7 +72,7 @@ class OAuthConsoleScreenTest {
     /** The console's side of {@link FailurePage}: keeps the page the service registered. */
     private static final class Registered implements FailurePage<PageModel> {
 
-        private Supplier<PageModel> page;
+        private @Nullable Supplier<PageModel> page;
 
         @Override
         public void show(Supplier<PageModel> page) {
@@ -78,7 +80,7 @@ class OAuthConsoleScreenTest {
         }
 
         PageModel read() {
-            return page.get();
+            return Objects.requireNonNull(page).get();
         }
     }
 
@@ -102,7 +104,7 @@ class OAuthConsoleScreenTest {
         PageModel page = screens.consolePage(RESOURCE, new ConsoleQuery(true, CreatedCursor.encode(clientPlace), false,
                 "not a cursor", 2), CEILING);
 
-        Map<String, Object> model = page.attributes();
+        Map<String, @Nullable Object> model = page.attributes();
         assertThat(model.get("clients")).isEqualTo(List.of(live));
         assertThat(model).containsEntry("clientTotal", 7L).containsEntry("liveClientCount", 3L)
                 .containsEntry("clientNextCursor", CreatedCursor.encode(next)).containsEntry("familyNextCursor", null)
@@ -162,17 +164,19 @@ class OAuthConsoleScreenTest {
                     assertThat(invalid.issues().getFirst().reason()).isEqualTo(ValidationReason.OAUTH_REDIRECT_URI_INVALID);
                     assertThat(invalid.issues().getFirst().reasonArgs()).containsExactly("2, 4, 5");
                 });
-        Map<String, Object> refused = failure.read().attributes();
-        assertThat(((ManualClientInput) refused.get("manualClientForm")).redirectUrisText())
+        Map<String, @Nullable Object> refused = failure.read().attributes();
+        assertThat(((ManualClientInput) Objects.requireNonNull(refused.get("manualClientForm"))).redirectUrisText())
                 .startsWith("https://ok.example/cb");
         assertThat(refused).as("the refused page shows the ceiling of this server").containsEntry("yamlCeiling", CEILING);
         verify(fixture.settings).resolveEffective(CEILING);
         verify(admin, never()).registerManualClient(any(), any());
 
         when(admin.registerManualClient(any(), any())).thenReturn(new RegisteredClient(client("oc_new", null), "ocs_x"));
-        assertThat(screens.createManualClient(new ManualClientInput("Desk", "https://ok.example/cb\n"
-                + "https://oauth-redirect.googleusercontent.com/r/*\n"
-                + "http://127.0.0.1:9/cb", " client_secret_post "), CEILING, RESOURCE, ConsoleQuery.NONE, OWNER, new Registered())
+        assertThat(screens.createManualClient(new ManualClientInput("Desk", """
+                https://ok.example/cb
+                https://oauth-redirect.googleusercontent.com/r/*
+                http://127.0.0.1:9/cb""", " client_secret_post "), CEILING, RESOURCE, ConsoleQuery.NONE, OWNER,
+                new Registered())
                 .clientSecret()).isEqualTo("ocs_x");
     }
 
@@ -258,10 +262,10 @@ class OAuthConsoleScreenTest {
         when(admin.findClient("oc_1")).thenReturn(Optional.of(client("oc_1", null)));
         when(admin.findClient("oc_missing")).thenReturn(Optional.empty());
 
-        for (String typed : new String[] {null, "", "Client", "client oc_1", "Client oc_1x"}) {
+        for (String typed : new @Nullable String[] {null, "", "Client", "client oc_1", "Client oc_1x"}) {
             Registered failure = new Registered();
             assertThatThrownBy(() -> screens.revokeClient("oc_1", typed, CEILING, RESOURCE, ConsoleQuery.NONE, OWNER, failure))
-                    .as(String.valueOf(typed))
+                    .as("%s", typed)
                     .isInstanceOfSatisfying(ValidationException.class, invalid -> {
                         assertThat(invalid.issues().getFirst().path()).isEqualTo("confirmName");
                         assertThat(invalid.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_MATCH);
@@ -325,7 +329,7 @@ class OAuthConsoleScreenTest {
         when(sessions.of(any())).thenReturn(List.of());
     }
 
-    private static OAuthClient client(String id, Instant revokedAt) {
+    private static OAuthClient client(String id, @Nullable Instant revokedAt) {
         return new OAuthClient(id, null, "Client " + id, List.of("https://ok.example/cb"), OAuthRegistrationKind.MANUAL,
                 OAuthClientAuthMethod.NONE, NOW.minusSeconds(3600), "passkey:owner", revokedAt,
                 revokedAt == null ? null : "passkey:owner");

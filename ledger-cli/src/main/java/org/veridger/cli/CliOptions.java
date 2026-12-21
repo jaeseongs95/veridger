@@ -4,13 +4,15 @@ package org.veridger.cli;
 
 import java.util.List;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.springframework.boot.ApplicationArguments;
 
 /**
  * Reads the options of a command in the form Spring Boot's own parser understands, {@code --name=value}
- * (https://docs.spring.io/spring-boot/reference/features/external-config.html; the values come from
- * {@code getOptionValues} of
- * https://docs.spring.io/spring-boot/api/java/org/springframework/boot/ApplicationArguments.html). A value is never
+ * (<a href="https://docs.spring.io/spring-boot/reference/features/external-config.html">Spring Boot external config</a>;
+ * the values come from {@code getOptionValues} of
+ * <a href="https://docs.spring.io/spring-boot/api/java/org/springframework/boot/ApplicationArguments.html">ApplicationArguments</a>).
+ * A value is never
  * written as a second word, because Boot reads that as a non-option argument. The runner has already refused every option
  * a command does not declare.
  */
@@ -39,7 +41,7 @@ public final class CliOptions {
      * @throws UsageException MISSING_OPTION_VALUE for {@code --name} or {@code --name=} (no value), TOO_MANY_ARGUMENTS
      *         for the option given twice
      */
-    public static String valueOrNull(ApplicationArguments arguments, String name) {
+    public static @Nullable String valueOrNull(ApplicationArguments arguments, String name) {
         List<String> values = arguments.getOptionValues(name);
         if (values == null) {
             return null;
@@ -59,7 +61,7 @@ public final class CliOptions {
      * @throws UsageException INVALID_OPTION_VALUE when the value is not a number (the {@link NumberFormatException} is the
      *         cause; the message names no value)
      */
-    public static Integer integerOrNull(ApplicationArguments arguments, String name) {
+    public static @Nullable Integer integerOrNull(ApplicationArguments arguments, String name) {
         String text = valueOrNull(arguments, name);
         if (text == null) {
             return null;

@@ -61,7 +61,7 @@
             <td class="col-p1" role="cell">
               <span class="cell-label" th:text="#{common.status}">Status</span>
               <span th:class="${s.state().name() == 'ACTIVE'} ? 'badge badge-ACTIVE' : 'badge badge-INACTIVE'"
-                    th:text="#{${'rules.setState.' + s.state().name()}}">Active</span>
+                    th:text="${@labels.ruleSetState(s.state().name())}">Active</span>
             </td>
             <td class="col-p2" role="cell">
               <span class="cell-label" th:text="#{rules.sets.scope}">Scope</span>

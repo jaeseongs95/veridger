@@ -10,6 +10,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.schema.GrantApplier;
 
 /**
@@ -55,9 +56,9 @@ public record DeployParameters(
         @Min(value = DeployForms.FIRST_UNPRIVILEGED_PORT, message = DeployOptions.ADMIN_PORT)
         @Max(value = DeployForms.LAST_PORT, message = DeployOptions.ADMIN_PORT) int adminPort,
         @Size(max = DeployForms.MAX_HOST, message = DeployOptions.MCP_HOST)
-        @Pattern(regexp = DeployForms.HOST, message = DeployOptions.MCP_HOST) String mcpHost,
+        @Pattern(regexp = DeployForms.HOST, message = DeployOptions.MCP_HOST) @Nullable String mcpHost,
         @Size(max = DeployForms.MAX_HOST, message = DeployOptions.ADMIN_HOST)
-        @Pattern(regexp = DeployForms.HOST, message = DeployOptions.ADMIN_HOST) String adminHost) {
+        @Pattern(regexp = DeployForms.HOST, message = DeployOptions.ADMIN_HOST) @Nullable String adminHost) {
 
     @AssertTrue(message = DeployOptions.APP_ACCOUNT)
     public boolean isAppAccountPlain() {

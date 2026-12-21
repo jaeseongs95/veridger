@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Instant;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -28,14 +29,14 @@ class OAuthAccessTokenClaimsTest {
 
     private static final long NOW = Instant.parse("2026-11-05T10:00:00Z").getEpochSecond();
 
-    private static String claims(String iss, String aud, String sub, String cid, String fam, String scope, long iat,
-            long exp) {
+    private static String claims(String iss, String aud, String sub, @Nullable String cid, @Nullable String fam,
+            @Nullable String scope, long iat, long exp) {
         return "{" + member("iss", iss) + member("aud", aud) + member("sub", sub) + member("cid", cid)
                 + member("fam", fam) + member("scope", scope) + "\"iat\":" + iat + ",\"exp\":" + exp
                 + ",\"jti\":\"j-1\"}";
     }
 
-    private static String member(String name, String value) {
+    private static String member(String name, @Nullable String value) {
         return value == null ? "" : "\"" + name + "\":\"" + value + "\",";
     }
 

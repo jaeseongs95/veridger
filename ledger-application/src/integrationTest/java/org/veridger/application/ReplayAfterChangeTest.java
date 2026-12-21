@@ -51,7 +51,7 @@ class ReplayAfterChangeTest {
     }
 
     private static long historyRows(Scenario s, String taskId) {
-        return s.count("SELECT COUNT(*) FROM history WHERE entity = 'TASK' AND entity_id = ?", taskId);
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE entity = 'TASK' AND entity_id = ?").param(taskId).query(Long.class).single();
     }
 
     @Test

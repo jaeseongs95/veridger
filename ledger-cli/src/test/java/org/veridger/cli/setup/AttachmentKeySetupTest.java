@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -207,7 +208,7 @@ class AttachmentKeySetupTest {
     @MethodSource("existingYamlForms")
     @DisplayName("write appends a separate YAML document so YamlPropertySourceLoader parses null/blank keys, flow mappings, and document-end markers cleanly")
     void writeAppendsValidYamlDocumentForTrickyExistingForms(String label, String existingYaml,
-            String expectedSignIn, @TempDir Path temp) throws IOException {
+            @Nullable String expectedSignIn, @TempDir Path temp) throws IOException {
         Path etc = Files.createDirectory(temp.resolve("etc-" + label));
         Path local = etc.resolve(AttachmentKeySetup.LOCAL_FILE);
         Files.writeString(local, existingYaml, UTF_8);

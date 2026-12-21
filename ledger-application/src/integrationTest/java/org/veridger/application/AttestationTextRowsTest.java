@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.ResourceBundle;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.gate.SignedAttestationVerifier;
@@ -65,7 +66,7 @@ class AttestationTextRowsTest {
         for (String noAuthor : List.of("claude", "user:someone", "claude:bad id", "no-colon", "Claude:abc")) {
             requireRefusedWithoutEcho(verifier, noAuthor, TrustCode.AUTHOR_ID_FORMAT);
         }
-        for (String missing : new String[] {null, "", "   ", "\t"}) {
+        for (@Nullable String missing : new @Nullable String[] {null, "", "   ", "\t"}) {
             Expect.fails(() -> verifier.verifyForWrite(missing, CALL, KEY), TrustCode.HOST_ATTESTATION_REQUIRED);
         }
     }
@@ -125,7 +126,7 @@ class AttestationTextRowsTest {
             assertThat(failure.args()).isEmpty();
             assertThat(Expect.message(failure)).doesNotContain(text);
         }
-        assertThat(s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId())).isZero();
+        assertThat(s.issueCountInProject()).isZero();
 
         assertThat(Arrays.stream(TrustCode.values()).map(Enum::name)).doesNotContain("ATTESTATION_VERSION_UNSUPPORTED");
         for (Locale locale : new Locale[] {Locale.ROOT, Locale.KOREAN}) {

@@ -24,7 +24,7 @@ public final class ToolDescriptionInspector {
     }
 
     public static void main(String[] args) throws IOException {
-        if (args.length != 1 || args[0] == null || args[0].isBlank()) {
+        if (args.length != 1 || args[0].isBlank()) {
             throw new IllegalArgumentException(
                     "Provide exactly one MCP tool name (e.g. ./gradlew :ledger-mcp-server:inspectToolDescription -Ptool=ledger_stats)");
         }

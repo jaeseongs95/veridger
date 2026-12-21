@@ -10,8 +10,10 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.read.DetailService;
@@ -71,7 +73,7 @@ class DetailBatchTest {
                 new LinkCommand(Scenario.uuid(), kind, a, b, Scenario.REASON, null));
     }
 
-    private static void observe(Scenario s, String issue, String observation, String observedAt) {
+    private static void observe(Scenario s, String issue, String observation, @Nullable String observedAt) {
         s.bean(RecordCaseService.class).recordCase(Scenario.AUTHOR, new RecordCaseCommand(Scenario.uuid(), issue,
                 observation, Scenario.REASON, null, null, observedAt));
     }
@@ -81,8 +83,8 @@ class DetailBatchTest {
                 s.projectId(), name, Scenario.REASON, true, null, items, null)));
     }
 
-    private static SaveResult childSpec(Scenario s, String title, String parent) {
-        var fields = s.specFields(title);
+    private static SaveResult childSpec(Scenario s, String parent) {
+        var fields = s.specFields("sp2");
         fields.put("parent_id", parent);
         return s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("spec", null, fields));
     }
@@ -96,7 +98,7 @@ class DetailBatchTest {
         SaveResult t1 = s.newTask("t1");
         SaveResult t2 = s.newTask("t2");
         SaveResult sp1 = s.newSpec("sp1");
-        SaveResult sp2 = childSpec(s, "sp2", sp1.id());
+        SaveResult sp2 = childSpec(s, sp1.id());
         SaveResult c1 = s.newCriterion("1", "m", "c1");
         SaveResult c2 = s.newCriterion("2", "m", "c2");
         link(s, "issue_task", i1.id(), t1.id());
@@ -283,20 +285,23 @@ class DetailBatchTest {
                 .details(items(s, many.id(), imports.id(), oneImport.id()));
 
         IssueDetail dMany = details.issues().getFirst();
-        List<Long> newestFive = s.history(HistoryEntity.ISSUE, many.id()).stream().map(HistoryEntry::id)
-                .sorted(Comparator.reverseOrder()).limit(5).toList();
+        List<Long> allIds = new ArrayList<>();
+        for (HistoryEntry entry : s.history(HistoryEntity.ISSUE, many.id())) {
+            allIds.add(Objects.requireNonNull(entry.id()));
+        }
+        List<Long> newestFive = allIds.stream().sorted(Comparator.reverseOrder()).limit(5).toList();
         assertThat(dMany.recentChanges()).extracting(DetailService.ChangeSummary::id).containsExactlyElementsOf(newestFive);
-        assertThat(dMany.lastChange().op()).isEqualTo("EDIT");
+        assertThat(Objects.requireNonNull(dMany.lastChange()).op()).isEqualTo("EDIT");
         IssueDetail dImports = details.issues().get(1);
         assertThat(dImports.recentChanges()).extracting(DetailService.ChangeSummary::id)
                 .containsExactlyElementsOf(importIds.reversed());
         assertThat(dImports.recentChanges()).extracting(DetailService.ChangeSummary::op).containsOnly("IMPORT");
-        assertThat(dImports.lastChange().op()).isEqualTo("CREATE");
+        assertThat(Objects.requireNonNull(dImports.lastChange()).op()).isEqualTo("CREATE");
         IssueDetail dOne = details.issues().get(2);
         assertThat(dOne.recentChanges()).extracting(DetailService.ChangeSummary::op).containsExactly("IMPORT",
                 "CREATE");
         assertThat(dOne.recentChanges().getFirst().id()).isEqualTo(singleImport);
-        assertThat(dOne.lastChange().op()).isEqualTo("CREATE");
+        assertThat(Objects.requireNonNull(dOne.lastChange()).op()).isEqualTo("CREATE");
     }
 
     private static long importRow(Scenario s, String issue, String key, int minute) {

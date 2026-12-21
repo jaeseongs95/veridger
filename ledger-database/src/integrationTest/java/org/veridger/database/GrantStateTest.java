@@ -11,6 +11,7 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -55,16 +56,16 @@ class GrantStateTest {
         ids = ctx.bean(IdAllocator.class);
     }
 
-    private SessionGrant grant(Project project, AuthorId author, Scope scope, Instant expiresAt) {
+    private SessionGrant grant(Project project, AuthorId author, Scope scope, @Nullable Instant expiresAt) {
         return ctx.tx(() -> store.insert(SessionGrant.issue(ids.next(Counter.SESSION_GRANT), author, project.id(),
                 scope, AuthorId.OWNER, GRANTED, expiresAt, null)));
     }
 
     /** One grant, one question: does the check admit the asker. */
-    private record Admission(String name, Instant expiresAt, Scope asked, AuthorId asker,
+    private record Admission(String name, @Nullable Instant expiresAt, Scope asked, AuthorId asker,
             boolean otherProject, boolean admitted) {
         /** The last-use stamp the grant must carry afterwards: the clock value when admitted, otherwise none. */
-        Instant stamp() {
+        @Nullable Instant stamp() {
             return admitted ? NOW : null;
         }
 
@@ -163,7 +164,7 @@ class GrantStateTest {
         CountDownLatch used = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         AtomicInteger holderPid = new AtomicInteger();
-        Future<Boolean> writer = Parallel.start(() -> tx.execute(status -> {
+        Future<Boolean> writer = Parallel.start(() -> tx.execute(_ -> {
             boolean ok = grants.markUsed(Seed.ALICE, project.id(), Scope.ISSUE, NOW);
             holderPid.set(LockWaits.backendPid(jdbc));
             used.countDown();
@@ -171,7 +172,7 @@ class GrantStateTest {
             return ok;
         }));
         assertThat(used.await(10, TimeUnit.SECONDS)).isTrue();
-        Future<Boolean> revoker = Parallel.start(() -> tx.execute(status -> grants.revoke(grant.id(), NOW)));
+        Future<Boolean> revoker = Parallel.start(() -> tx.execute(_ -> grants.revoke(grant.id(), NOW)));
         LockWaits.awaitWaitingFor(jdbc, holderPid.get());
         release.countDown();
         assertThat(writer.get(10, TimeUnit.SECONDS)).isTrue();

@@ -9,6 +9,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The answer to a command line that asks for help or for the version, given by the main method before the application starts:
@@ -41,7 +42,7 @@ public final class CliHelp {
      * @param commands its commands, in the order of the usage text
      * @param basenames the base names of its bundles, in the order of {@code spring.messages.basename}
      */
-    public record Program(String name, String version, List<? extends CommandName> commands, List<String> basenames) {
+    public record Program(String name, @Nullable String version, List<? extends CommandName> commands, List<String> basenames) {
 
         public Program {
             commands = List.copyOf(commands);

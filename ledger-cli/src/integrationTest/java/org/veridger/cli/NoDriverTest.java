@@ -5,6 +5,7 @@ package org.veridger.cli;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.file.Path;
+import java.util.Objects;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
@@ -70,7 +71,8 @@ class NoDriverTest {
         assertThat(result.code()).contains(ErrorCode.DRIVER_NOT_CONFIGURED);
         assertThat(captured.getAll()).contains("driver-register").doesNotContain("Hikari");
         // the components of the database configuration are imported (their names are class names), so ask by type
-        assertThat(result.context().getBeanFactory().getBeanNamesForType(CliLedger.class)).isEmpty();
-        assertThat(result.context().containsBean("dataSource")).isFalse();
+        var context = Objects.requireNonNull(result.context());
+        assertThat(context.getBeanFactory().getBeanNamesForType(CliLedger.class)).isEmpty();
+        assertThat(context.containsBean("dataSource")).isFalse();
     }
 }

@@ -83,7 +83,7 @@ class IssueMergeGuardImplTest {
     void aGuardChangesNothing() {
         String rows = "SELECT id || ':' || status || ':' || version FROM issue WHERE id IN (:ids) ORDER BY id";
         List<String> ids = issues.values().stream().map(IssueId::value).toList();
-        List<String> before = jdbc.sql(rows).param("ids", ids).query(String.class).list();
+        List<String> before = jdbc.sql(rows).param("ids", ids).query((rs, _) -> rs.getString(1)).list();
 
         guarded(guard::pinRow);
         guarded(guard::guardMergeTarget);

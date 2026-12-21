@@ -5,6 +5,7 @@ package org.veridger.domain.value;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.domain.error.ValidationException;
@@ -17,7 +18,7 @@ import org.veridger.domain.rule.Scope;
 /** MSO-20: the id of a milestone as a caller gives it. */
 class MilestoneIdsTest {
 
-    private static ValidationIssue refusal(String field, String raw) {
+    private static ValidationIssue refusal(String field, @Nullable String raw) {
         return catchThrowableOfType(ValidationException.class, () -> MilestoneIds.required(field, raw)).issues()
                 .getFirst();
     }
@@ -63,9 +64,11 @@ class MilestoneIdsTest {
         ValidationIssue tab = refusal(MilestoneIds.FIELD, "\t");
         assertThat(tab.reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
         assertThat(tab.reasonArgs()).containsExactly("U+0009");
-        assertThat(refusal(MilestoneIds.FIELD, "\u3164\u3164").reason()).isEqualTo(ValidationReason.REQUIRED);
-        assertThat(refusal(MilestoneIds.FIELD, "\u00A0\u2800").reason()).isEqualTo(ValidationReason.REQUIRED);
-        assertThat(MilestoneIds.optional("\u3164")).isNull();
+        String hangulFiller = Character.toString(0x3164);
+        String brailleBlank = Character.toString(0x2800);
+        assertThat(refusal(MilestoneIds.FIELD, hangulFiller + hangulFiller).reason()).isEqualTo(ValidationReason.REQUIRED);
+        assertThat(refusal(MilestoneIds.FIELD, "\u00A0" + brailleBlank).reason()).isEqualTo(ValidationReason.REQUIRED);
+        assertThat(MilestoneIds.optional(hangulFiller)).isNull();
         assertThat(catchThrowableOfType(ValidationException.class, () -> MilestoneIds.optional("\u202E")).issues()
                 .getFirst().reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
     }

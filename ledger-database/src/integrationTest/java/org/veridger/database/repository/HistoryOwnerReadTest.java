@@ -7,9 +7,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -48,8 +50,8 @@ class HistoryOwnerReadTest {
 
     private static final Instant T0 = LedgerTestContext.START;
 
-    private static HistoryEntry insert(LedgerTestContext ctx, HistoryEntity entity, String key, String ownerKey,
-            String attachmentId) {
+    private static HistoryEntry insert(LedgerTestContext ctx, HistoryEntity entity, String key, @Nullable String ownerKey,
+            @Nullable String attachmentId) {
         IdAllocator ids = ctx.bean(IdAllocator.class);
         return ctx.tx(() -> ctx.bean(HistoryRepository.class).insert(new HistoryEntry(ids.next(Counter.HISTORY), T0,
                 Seed.ALICE, Channel.AUTHOR.login(), ActorAssurance.DECLARED, entity, key, HistoryOp.LINK, null, null,
@@ -57,14 +59,17 @@ class HistoryOwnerReadTest {
                 new OperationKey(UUID.randomUUID().toString()), null, attachmentId, ownerKey, null)));
     }
 
+    private static long historyId(HistoryEntry entry) {
+        return Objects.requireNonNull(entry.id(), "inserted history id");
+    }
+
     /** A milestone of {@code project} with the spec {@code spec} as its item. */
     private static String specMilestone(LedgerTestContext ctx, Project project, String spec) {
         MilestoneRepository milestones = ctx.bean(MilestoneRepository.class);
         String id = "ms-" + UUID.randomUUID().toString().substring(0, 8);
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             milestones.insert(project.id().value(), id, "r-" + id, null);
             milestones.linkItem(project.id().value(), HistoryEntity.SPEC, spec, id);
-            return null;
         });
         return id;
     }
@@ -78,7 +83,7 @@ class HistoryOwnerReadTest {
 
     /** The rows among {@code rows} that the list of one project returns, with the milestone filter when it is given. */
     private static List<Long> ofProject(HistoryQueryRepository history, List<Long> rows, Project project,
-            String milestoneId) {
+            @Nullable String milestoneId) {
         return history.positions(new Filter(rows, null, null, null, null, project.id(), null, null, null, null),
                 MaxRows.DEFAULT, DateQuery.NONE, null, milestoneId).rows().stream().map(Position::id).toList();
     }
@@ -115,8 +120,9 @@ class HistoryOwnerReadTest {
         HistoryEntry ownedSpecLink = insert(ctx, HistoryEntity.SPEC_TASK, decoySpec + "|T", decoySpec, null);
         HistoryEntry ownedCriterionLink = insert(ctx, HistoryEntity.CRITERION_LINK, decoyCriterion + "|T",
                 decoyCriterion, null);
-        List<Long> withoutOwner = List.of(specLink.id(), criterionLink.id());
-        List<Long> all = List.of(specLink.id(), criterionLink.id(), ownedSpecLink.id(), ownedCriterionLink.id());
+        List<Long> withoutOwner = List.of(historyId(specLink), historyId(criterionLink));
+        List<Long> all = List.of(historyId(specLink), historyId(criterionLink), historyId(ownedSpecLink),
+                historyId(ownedCriterionLink));
         HistoryQueryRepository history = ctx.bean(HistoryQueryRepository.class);
 
         assertThat(readable(history, all, p2)).as("a reader of the project of the decoys only")
@@ -135,8 +141,8 @@ class HistoryOwnerReadTest {
 
         PageMeta meta = history.pageMeta(all);
         assertThat(meta.projects()).doesNotContainKeys(specLink.id(), criterionLink.id())
-                .containsEntry(ownedSpecLink.id(), p2.id().value())
-                .containsEntry(ownedCriterionLink.id(), p2.id().value());
+                .containsEntry(historyId(ownedSpecLink), p2.id().value())
+                .containsEntry(historyId(ownedCriterionLink), p2.id().value());
         assertThat(meta.milestones()).doesNotContainKeys(specLink.id(), criterionLink.id())
                 .containsKeys(ownedSpecLink.id(), ownedCriterionLink.id());
 
@@ -165,22 +171,21 @@ class HistoryOwnerReadTest {
             HistoryEntry ambiguous = insert(own, HistoryEntity.SPEC_TASK, decoySpec + "|" + code + "-T", null, null);
             HistoryEntry unique = insert(own, HistoryEntity.SPEC_TASK, spec + "|" + code + "-U", null, null);
             JdbcClient jdbc = own.bean(JdbcClient.class);
-            own.tx(() -> {
+            own.txVoid(() -> {
                 HistoryOwnerKeyFill.statements().forEach(statement -> jdbc.sql(statement).update());
                 HistoryProjectIdFill.statements().forEach(statement -> jdbc.sql(statement).update());
-                return null;
             });
 
             HistoryRepository rows = own.bean(HistoryRepository.class);
-            HistoryEntry filled = rows.findById(unique.id()).orElseThrow();
+            HistoryEntry filled = rows.findById(historyId(unique)).orElseThrow();
             assertThat(filled.ownerKey()).isEqualTo(spec);
             assertThat(filled.projectId()).isEqualTo(p1.id().value());
-            HistoryEntry left = rows.findById(ambiguous.id()).orElseThrow();
+            HistoryEntry left = rows.findById(historyId(ambiguous)).orElseThrow();
             assertThat(left.ownerKey()).as("two specs can own it").isNull();
             assertThat(left.projectId()).isNull();
 
             HistoryQueryRepository history = own.bean(HistoryQueryRepository.class);
-            List<Long> both = List.of(ambiguous.id(), unique.id());
+            List<Long> both = List.of(historyId(ambiguous), historyId(unique));
             assertThat(readable(history, both, p1)).containsExactly(unique.id());
             assertThat(readable(history, both, p2)).as("not given to the longest id that prefixes the key").isEmpty();
             assertThat(ofProject(history, both, p2, null)).isEmpty();

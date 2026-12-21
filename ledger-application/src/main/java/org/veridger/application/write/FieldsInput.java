@@ -5,6 +5,7 @@ package org.veridger.application.write;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.json.PatchText;
 import org.veridger.domain.value.Patch;
 import tools.jackson.databind.annotation.JsonDeserialize;
@@ -36,80 +37,95 @@ public record FieldsInput(
         @JsonProperty("milestone_id") @JsonDeserialize(using = PatchText.class) Patch<String> milestoneId) {
 
     /** The fields without a milestone id (the milestone, if any, is named by its name). */
-    public FieldsInput(Patch<String> projectId, Patch<String> parentId, Patch<String> title, Patch<String> category,
-            Patch<String> severity, Patch<String> symptom, Patch<String> rootCause, Patch<String> summary,
-            Patch<String> acceptanceCriteria, Patch<String> priority, Patch<String> ownerActorId, Patch<String> purpose,
-            Patch<String> successCondition, Patch<String> originRef, Patch<String> originQuote, Patch<String> milestone,
-            Patch<String> goalLabel, Patch<String> code, Patch<String> criterionText) {
+    public FieldsInput(@Nullable Patch<String> projectId, @Nullable Patch<String> parentId,
+            @Nullable Patch<String> title, @Nullable Patch<String> category, @Nullable Patch<String> severity,
+            @Nullable Patch<String> symptom, @Nullable Patch<String> rootCause, @Nullable Patch<String> summary,
+            @Nullable Patch<String> acceptanceCriteria, @Nullable Patch<String> priority,
+            @Nullable Patch<String> ownerActorId, @Nullable Patch<String> purpose,
+            @Nullable Patch<String> successCondition, @Nullable Patch<String> originRef,
+            @Nullable Patch<String> originQuote, @Nullable Patch<String> milestone,
+            @Nullable Patch<String> goalLabel, @Nullable Patch<String> code, @Nullable Patch<String> criterionText) {
         this(projectId, parentId, title, category, severity, symptom, rootCause, summary, acceptanceCriteria, priority,
                 ownerActorId, purpose, successCondition, originRef, originQuote, milestone, goalLabel, code, criterionText,
                 null);
     }
 
-    public FieldsInput {
-        projectId = orAbsent(projectId);
-        parentId = orAbsent(parentId);
-        title = orAbsent(title);
-        category = orAbsent(category);
-        severity = orAbsent(severity);
-        symptom = orAbsent(symptom);
-        rootCause = orAbsent(rootCause);
-        summary = orAbsent(summary);
-        acceptanceCriteria = orAbsent(acceptanceCriteria);
-        priority = orAbsent(priority);
-        ownerActorId = orAbsent(ownerActorId);
-        purpose = orAbsent(purpose);
-        successCondition = orAbsent(successCondition);
-        originRef = orAbsent(originRef);
-        originQuote = orAbsent(originQuote);
-        milestone = orAbsent(milestone);
-        goalLabel = orAbsent(goalLabel);
-        code = orAbsent(code);
-        criterionText = orAbsent(criterionText);
-        milestoneId = orAbsent(milestoneId);
+    public FieldsInput(@Nullable Patch<String> projectId, @Nullable Patch<String> parentId,
+            @Nullable Patch<String> title, @Nullable Patch<String> category, @Nullable Patch<String> severity,
+            @Nullable Patch<String> symptom, @Nullable Patch<String> rootCause, @Nullable Patch<String> summary,
+            @Nullable Patch<String> acceptanceCriteria, @Nullable Patch<String> priority,
+            @Nullable Patch<String> ownerActorId, @Nullable Patch<String> purpose,
+            @Nullable Patch<String> successCondition, @Nullable Patch<String> originRef,
+            @Nullable Patch<String> originQuote, @Nullable Patch<String> milestone,
+            @Nullable Patch<String> goalLabel, @Nullable Patch<String> code, @Nullable Patch<String> criterionText,
+            @Nullable Patch<String> milestoneId) {
+        this.projectId = orAbsent(projectId);
+        this.parentId = orAbsent(parentId);
+        this.title = orAbsent(title);
+        this.category = orAbsent(category);
+        this.severity = orAbsent(severity);
+        this.symptom = orAbsent(symptom);
+        this.rootCause = orAbsent(rootCause);
+        this.summary = orAbsent(summary);
+        this.acceptanceCriteria = orAbsent(acceptanceCriteria);
+        this.priority = orAbsent(priority);
+        this.ownerActorId = orAbsent(ownerActorId);
+        this.purpose = orAbsent(purpose);
+        this.successCondition = orAbsent(successCondition);
+        this.originRef = orAbsent(originRef);
+        this.originQuote = orAbsent(originQuote);
+        this.milestone = orAbsent(milestone);
+        this.goalLabel = orAbsent(goalLabel);
+        this.code = orAbsent(code);
+        this.criterionText = orAbsent(criterionText);
+        this.milestoneId = orAbsent(milestoneId);
     }
 
-    private static Patch<String> orAbsent(Patch<String> patch) {
+    private static Patch<String> orAbsent(@Nullable Patch<String> patch) {
         return patch == null ? Patch.absent() : patch;
     }
 
     /** A text of a flat tool as a patch: a text (an empty one clears an optional field) is set, no text is not mentioned. */
-    public static Patch<String> text(String value) {
+    public static Patch<String> text(@Nullable String value) {
         return value == null ? Patch.absent() : Patch.set(value);
     }
 
     /** The fields of {@code ledger_issue_save}. */
-    public static FieldsInput issue(String projectId, String title, String category, String severity, String symptom,
-            String rootCause, String ownerActorId) {
+    public static FieldsInput issue(@Nullable String projectId, @Nullable String title, @Nullable String category,
+            @Nullable String severity, @Nullable String symptom, @Nullable String rootCause,
+            @Nullable String ownerActorId) {
         return new FieldsInput(text(projectId), null, text(title), text(category), text(severity), text(symptom),
                 text(rootCause), null, null, null, text(ownerActorId), null, null, null, null, null, null, null, null);
     }
 
     /** The fields of {@code ledger_spec_save}. */
-    public static FieldsInput spec(String projectId, String parentId, String title, String summary,
-            String acceptanceCriteria, String priority, String ownerActorId, String originRef, String originQuote) {
+    public static FieldsInput spec(@Nullable String projectId, @Nullable String parentId, @Nullable String title,
+            @Nullable String summary, @Nullable String acceptanceCriteria, @Nullable String priority,
+            @Nullable String ownerActorId, @Nullable String originRef, @Nullable String originQuote) {
         return new FieldsInput(text(projectId), text(parentId), text(title), null, null, null, null, text(summary),
                 text(acceptanceCriteria), text(priority), text(ownerActorId), null, null, text(originRef),
                 text(originQuote), null, null, null, null);
     }
 
     /** The fields of {@code ledger_task_save}. */
-    public static FieldsInput task(String projectId, String title, String purpose, String successCondition,
-            String ownerActorId, String originRef, String originQuote) {
+    public static FieldsInput task(@Nullable String projectId, @Nullable String title, @Nullable String purpose,
+            @Nullable String successCondition, @Nullable String ownerActorId, @Nullable String originRef,
+            @Nullable String originQuote) {
         return new FieldsInput(text(projectId), null, text(title), null, null, null, null, null, null, null,
                 text(ownerActorId), text(purpose), text(successCondition), text(originRef), text(originQuote), null,
                 null, null, null);
     }
 
     /** The fields of {@code ledger_criterion_save}. */
-    public static FieldsInput criterion(String projectId, String milestone, String goalLabel, String code,
-            String criterionText) {
+    public static FieldsInput criterion(@Nullable String projectId, @Nullable String milestone,
+            @Nullable String goalLabel, @Nullable String code, @Nullable String criterionText) {
         return criterion(projectId, milestone, null, goalLabel, code, criterionText);
     }
 
     /** The fields of {@code ledger_criterion_save}, with the milestone named by its name, its id, or both. */
-    public static FieldsInput criterion(String projectId, String milestone, String milestoneId, String goalLabel,
-            String code, String criterionText) {
+    public static FieldsInput criterion(@Nullable String projectId, @Nullable String milestone,
+            @Nullable String milestoneId, @Nullable String goalLabel, @Nullable String code,
+            @Nullable String criterionText) {
         return new FieldsInput(text(projectId), null, null, null, null, null, null, null, null, null, null, null, null,
                 null, null, text(milestone), text(goalLabel), text(code), text(criterionText), text(milestoneId));
     }

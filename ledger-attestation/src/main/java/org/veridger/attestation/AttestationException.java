@@ -3,6 +3,7 @@
 package org.veridger.attestation;
 
 import java.io.Serial;
+import org.jspecify.annotations.Nullable;
 
 /**
  * An attestation or a public key that cannot be used. The reason says which check failed; the message never carries
@@ -32,7 +33,7 @@ public final class AttestationException extends RuntimeException {
 
     private final Reason reason;
 
-    public AttestationException(Reason reason, Throwable cause) {
+    public AttestationException(Reason reason, @Nullable Throwable cause) {
         super(reason.name(), cause);
         this.reason = reason;
     }

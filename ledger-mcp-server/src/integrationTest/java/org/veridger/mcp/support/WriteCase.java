@@ -4,6 +4,7 @@ package org.veridger.mcp.support;
 
 import java.util.List;
 import java.util.function.BiFunction;
+import org.jspecify.annotations.Nullable;
 import org.veridger.mcp.support.Calls.Fields;
 import org.veridger.mcp.tool.AdrOutputs;
 import org.veridger.mcp.tool.WorkRuleOutputs;
@@ -12,7 +13,8 @@ import org.veridger.mcp.tool.WriteOutputs;
 /**
  * One write (or signed-read) tool with a valid call against {@link Seed} rows when attested.
  */
-public record WriteCase(String tool, Class<?> output, String actor, BiFunction<Seed, String, Object> arguments) {
+public record WriteCase(String tool, Class<?> output, String actor,
+        BiFunction<Seed, @Nullable String, Object> arguments) {
 
     @Override
     public String toString() {

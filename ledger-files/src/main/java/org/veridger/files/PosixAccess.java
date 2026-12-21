@@ -14,6 +14,8 @@ import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.UserPrincipal;
 import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
+import org.jspecify.annotations.NullUnmarked;
 
 /**
  * The owner, the group and the mode of a path on a file system with POSIX permissions ({@link FileKind#POSIX}): what an installer
@@ -36,7 +38,7 @@ public final class PosixAccess {
      * @throws FileSystemException when {@code path} is a symbolic link
      * @throws IOException when the file system has no POSIX permissions
      */
-    public static void give(Path path, String mode, UserPrincipal owner, GroupPrincipal group) throws IOException {
+    public static void give(Path path, String mode, @Nullable UserPrincipal owner, @Nullable GroupPrincipal group) throws IOException {
         PosixFileAttributeView view = requireView(path);
         PosixFileAttributes attributes = view.readAttributes();
         if (attributes.isSymbolicLink() || attributes.isOther()) {
@@ -87,10 +89,15 @@ public final class PosixAccess {
 
     /** The POSIX view of {@code path} itself, or an {@code IOException} where the file system has none (as {@link AclAccess}). */
     private static PosixFileAttributeView requireView(Path path) throws IOException {
-        PosixFileAttributeView view = Files.getFileAttributeView(path, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+        PosixFileAttributeView view = findView(path);
         if (view == null) {
             throw new IOException("the owner, group and mode of the path cannot be accessed: the file system has no POSIX permissions");
         }
         return view;
+    }
+
+    @NullUnmarked
+    private static @Nullable PosixFileAttributeView findView(Path path) {
+        return Files.getFileAttributeView(path, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
     }
 }

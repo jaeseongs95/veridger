@@ -5,6 +5,7 @@ package org.veridger.application.write;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.Patch;
 import org.veridger.domain.value.Sha256;
@@ -112,7 +113,7 @@ final class BatchDigest {
                 .with("link_items", milestoneItems(input.linkItems())).with("unlink_items", milestoneItems(input.unlinkItems()));
     }
 
-    private static CanonicalPayload.Fields milestoneItems(BatchOpInput.MilestoneItems items) {
+    private static CanonicalPayload.@Nullable Fields milestoneItems(BatchOpInput.@Nullable MilestoneItems items) {
         if (items == null) {
             return null;
         }
@@ -123,13 +124,13 @@ final class BatchDigest {
         return fields;
     }
 
-    private static CanonicalPayload.Items ids(List<String> ids) {
+    private static CanonicalPayload.@Nullable Items ids(@Nullable List<@Nullable String> ids) {
         return ids == null ? null : new CanonicalPayload.Items(ids.stream()
                 .<CanonicalPayload>map(id -> id == null ? new CanonicalPayload.Items(List.of())
                         : new CanonicalPayload.Text(id)).toList());
     }
 
-    private static CanonicalPayload fields(FieldsInput input) {
+    private static @Nullable CanonicalPayload fields(@Nullable FieldsInput input) {
         if (input == null) {
             return null;
         }
@@ -142,7 +143,7 @@ final class BatchDigest {
         return fields;
     }
 
-    private static String text(Object value) {
+    private static @Nullable String text(@Nullable Object value) {
         return value == null ? null : value.toString();
     }
 }

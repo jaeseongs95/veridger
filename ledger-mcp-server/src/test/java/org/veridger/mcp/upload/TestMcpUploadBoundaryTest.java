@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.veridger.application.attachment.AttachmentTransferProperties;
@@ -51,8 +52,9 @@ class TestMcpUploadBoundaryTest {
                 "ACME-TR-0001", "rk", false, 0, 0, 0, 0, 0, 0, 0, 0, 1L, "codex:a", "a",
                 TestRunState.OPEN.name(), openUpload);
         var openOut = answers.answer(openRun);
-        assertThat(openOut.upload().ticket()).isNotNull();
-        assertThat(openOut.upload().transferUrl()).isNull();
+        var openOutUpload = Objects.requireNonNull(openOut.upload());
+        assertThat(openOutUpload.ticket()).isNotNull();
+        assertThat(openOutUpload.transferUrl()).isNull();
 
         // Null stagedUntil, expired stagedUntil, and non-OPEN run -> no ticket issued.
         WriteResult.TestResultsResult.Upload nullUntil = new WriteResult.TestResultsResult.Upload("ing-1", 10L, SHA,
@@ -66,7 +68,7 @@ class TestMcpUploadBoundaryTest {
                         false, 0, 0, 0, 0, 0, 0, 0, 0, 1L, "codex:a", "a", TestRunState.OPEN.name(), nullUntil),
                 new WriteResult.TestResultsResult(WriteStatus.COMMITTED, "P1", "M1", "ACME-TR-0001", "rk",
                         false, 0, 0, 0, 0, 0, 0, 0, 0, 1L, "codex:a", "a", TestRunState.OPEN.name(), expired))) {
-            assertThat(answers.answer(res).upload().ticket()).isNull();
+            assertThat(Objects.requireNonNull(answers.answer(res).upload()).ticket()).isNull();
         }
 
         // Sync result with non-STAGED upload and null upload.

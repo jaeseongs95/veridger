@@ -1,18 +1,20 @@
 -- SPDX-License-Identifier: AGPL-3.0-or-later
 
--- V43: attribute columns of a common code and the attributes of a project.
+-- V43: attribute columns for common codes and project attributes.
 --
--- atrb01 .. atrb10 are values that describe a common code itself; the group of the code declares what some of them mean (the
--- program checks and reads only those), any other slot is free text of at most 200 characters. The existing codes have none.
+-- Columns atrb01 to atrb10 describe a common code itself.
+-- The code group defines the meaning of selected slots, and the program checks and reads only those.
+-- Every other slot is free text of at most 200 characters. Existing codes have none set.
 --
--- The attributes of a project are data, not columns of project: project_attr_def defines an attribute (its type, the code group
--- of a code attribute, how many values, a default) and project_attr holds the values of each project. A new attribute is a new
--- row of project_attr_def, so it needs no change of the schema. A project without a stored value has the default of the
--- definition, so every project that exists before this file keeps test cases off.
+-- Project attributes are stored as data rather than columns of project.
+-- project_attr_def defines each attribute (type, code group for code attributes, value count, and default).
+-- project_attr holds the values for each project.
+-- Adding an attribute inserts a row into project_attr_def without changing the schema.
+-- A project without a stored value uses the definition default, so existing projects keep test cases disabled.
 --
--- The three system attributes are installed here; created_at is empty for a definition that the schema installs.
+-- The three system attributes are installed here. created_at is empty for definitions installed by the schema.
 --
--- PROJECT_KIND is the code list of the kinds of project; its atrb01 (Y/N) suggests turning test cases on when the kind is chosen.
+-- PROJECT_KIND lists project kinds. Its atrb01 value (Y/N) suggests enabling test cases when that kind is chosen.
 
 ALTER TABLE common_code ADD COLUMN atrb01 VARCHAR(200);
 ALTER TABLE common_code ADD COLUMN atrb02 VARCHAR(200);

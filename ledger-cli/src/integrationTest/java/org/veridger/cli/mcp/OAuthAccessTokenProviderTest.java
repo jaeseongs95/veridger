@@ -46,6 +46,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -1001,7 +1002,7 @@ class OAuthAccessTokenProviderTest {
         return cache;
     }
 
-    private static OAuthTokenCache.Entry cached(StubOAuthServer server, String tokenEndpoint, String refreshToken,
+    private static OAuthTokenCache.Entry cached(StubOAuthServer server, @Nullable String tokenEndpoint, @Nullable String refreshToken,
             long expiresAt) {
         String resource = server.origin();
         return new OAuthTokenCache.Entry(server.origin() + "/mcp", resource, resource, "client-cached",
@@ -1359,7 +1360,7 @@ class OAuthAccessTokenProviderTest {
         assertThat(authorization.get("code_challenge")).isEqualTo(expected);
     }
 
-    private static String token(String accessToken, String refreshToken, long expiresInSeconds) {
+    private static String token(String accessToken, @Nullable String refreshToken, long expiresInSeconds) {
         String refresh = refreshToken == null ? "" : ",\"refresh_token\":\"" + refreshToken + "\"";
         return "{\"access_token\":\"" + accessToken + "\",\"token_type\":\"Bearer\",\"expires_in\":"
                 + expiresInSeconds + refresh + "}";
@@ -1369,7 +1370,7 @@ class OAuthAccessTokenProviderTest {
         return QueryParameters.parse(query);
     }
 
-    private record Redirect(int status, String location) {
+    private record Redirect(int status, @Nullable String location) {
     }
 
     private record TokenResponse(int status, String body) {
@@ -1381,8 +1382,8 @@ class OAuthAccessTokenProviderTest {
         private final List<String> registrationRequests = new CopyOnWriteArrayList<>();
         private final List<Map<String, String>> tokenRequests = new CopyOnWriteArrayList<>();
         private final ConcurrentLinkedQueue<TokenResponse> tokenResponses = new ConcurrentLinkedQueue<>();
-        private final List<String> scopesSupported;
-        private volatile String resourceOverride;
+        private final @Nullable List<String> scopesSupported;
+        private volatile @Nullable String resourceOverride;
         private volatile long tokenDelayMillis;
         private final AtomicInteger clientSequence = new AtomicInteger();
         private final Map<String, TokenResponse> overrides = new java.util.concurrent.ConcurrentHashMap<>();
@@ -1393,7 +1394,7 @@ class OAuthAccessTokenProviderTest {
             this(null);
         }
 
-        private StubOAuthServer(List<String> scopesSupported) throws IOException {
+        private StubOAuthServer(@Nullable List<String> scopesSupported) throws IOException {
             this.scopesSupported = scopesSupported;
             server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             server.createContext("/", this::handle);
@@ -1418,7 +1419,7 @@ class OAuthAccessTokenProviderTest {
         }
 
         /** Answers {@code path} with a redirect of this status to {@code location} (no {@code Location} header when null). */
-        void redirect(String path, int status, String location) {
+        void redirect(String path, int status, @Nullable String location) {
             redirects.put(path, new Redirect(status, location));
         }
 

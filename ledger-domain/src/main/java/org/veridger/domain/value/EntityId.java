@@ -3,7 +3,9 @@
 package org.veridger.domain.value;
 
 import java.util.Locale;
+import java.util.Objects;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
@@ -32,11 +34,12 @@ public record EntityId(String value) {
      */
     public static final int MAX_KEY_LENGTH = 3 * MAX_LENGTH;
 
-    public EntityId {
+    public EntityId(@Nullable String value) {
         requireValid("id", value);
+        this.value = Objects.requireNonNull(value);
     }
 
-    public static EntityId of(String value) {
+    public static EntityId of(@Nullable String value) {
         return new EntityId(value);
     }
 
@@ -45,7 +48,7 @@ public record EntityId(String value) {
         return id.toUpperCase(Locale.ROOT);
     }
 
-    static boolean isValid(String value) {
+    static boolean isValid(@Nullable String value) {
         return value != null && PATTERN.matcher(value).matches();
     }
 
@@ -53,7 +56,7 @@ public record EntityId(String value) {
         return ValidationException.invalid(path, ValidationReason.MUST_BE_ID, Integer.toString(MAX_LENGTH));
     }
 
-    static void requireValid(String path, String value) {
+    static void requireValid(String path, @Nullable String value) {
         if (!isValid(value)) {
             throw malformed(path);
         }

@@ -5,8 +5,10 @@ package org.veridger.cli.tests;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import org.jspecify.annotations.Nullable;
 import org.veridger.adapter.junit5.TestKindMap;
 import org.veridger.application.tests.ingest.TestRecord.CaseLine;
 import org.veridger.domain.rule.TestCasePriority;
@@ -19,17 +21,17 @@ import org.veridger.domain.value.VisibleText;
  */
 record ScannedTestCase(
         SourceScanLanguage language,
-        String explicitKind,
+        @Nullable String explicitKind,
         String rawTestRef,
         String framework,
-        String title,
-        String purpose,
-        String preconditions,
-        String steps,
-        String expectedResult,
-        String priority,
+        @Nullable String title,
+        @Nullable String purpose,
+        @Nullable String preconditions,
+        @Nullable String steps,
+        @Nullable String expectedResult,
+        @Nullable String priority,
         String relativePath,
-        List<String> tags,
+        @Nullable List<String> tags,
         boolean disabled) {
 
     static final int MAX_PATH_CHARS = TestCaseText.MAX_PATH;
@@ -55,7 +57,7 @@ record ScannedTestCase(
             return token;
         }
 
-        static SourceScanLanguage parse(String raw) {
+        static @Nullable SourceScanLanguage parse(@Nullable String raw) {
             if (raw == null || raw.isBlank()) {
                 return null;
             }
@@ -74,7 +76,7 @@ record ScannedTestCase(
     }
 
     /** Converts this statically scanned case into a validated Veridger test manifest v2 {@link CaseLine}. */
-    CaseLine toCaseLine(String frameworkOverride, TestKindMap kinds, long lineNumber) {
+    CaseLine toCaseLine(@Nullable String frameworkOverride, TestKindMap kinds, long lineNumber) {
         TestCaseKey ref = TestCaseKey.of(rawTestRef, "test_ref");
         String effectiveFramework = frameworkOverride != null ? frameworkOverride : framework;
         String safePath = sanitizePath(relativePath);
@@ -83,7 +85,8 @@ record ScannedTestCase(
         String rawTitle = title == null || title.isBlank() ? ref.value() : title;
         String safeTitle = sanitizeSingleLineProse(rawTitle, TestCaseText.MAX_TITLE);
         if (safeTitle == null) {
-            safeTitle = sanitizeSingleLineProse(ref.value(), TestCaseText.MAX_TITLE);
+            String refTitle = sanitizeSingleLineProse(ref.value(), TestCaseText.MAX_TITLE);
+            safeTitle = refTitle != null ? refTitle : ref.value();
         }
         String rawPurpose = purpose != null && !purpose.isBlank() ? purpose : safeTitle;
         String safePurpose = sanitizeMultiLineProse(rawPurpose, TestCaseText.MAX_PURPOSE);
@@ -108,7 +111,7 @@ record ScannedTestCase(
      *
      * @return the text, or null when no visible character is left
      */
-    static String sanitizeSingleLineProse(String raw, int maxCodePoints) {
+    static @Nullable String sanitizeSingleLineProse(@Nullable String raw, int maxCodePoints) {
         if (raw == null) {
             return null;
         }
@@ -116,7 +119,7 @@ record ScannedTestCase(
     }
 
     /** As {@link #sanitizeSingleLineProse}, keeping LF (CR LF and CR become LF) and TAB. */
-    static String sanitizeMultiLineProse(String raw, int maxCodePoints) {
+    static @Nullable String sanitizeMultiLineProse(@Nullable String raw, int maxCodePoints) {
         if (raw == null) {
             return null;
         }
@@ -124,13 +127,13 @@ record ScannedTestCase(
     }
 
     /** NFC, the disallowed characters dropped, trimmed, clipped to {@code maxCodePoints} and trimmed again; null when blank. */
-    private static String clean(String raw, boolean multiLine, int maxCodePoints) {
+    private static @Nullable String clean(String raw, boolean multiLine, int maxCodePoints) {
         String trimmed = VisibleText.stripEdges(stripControlling(VisibleText.normalize(raw, multiLine), multiLine));
         String clipped = VisibleText.stripEdges(clipCodePoints(trimmed, maxCodePoints));
         return VisibleText.hasVisibleGlyph(clipped) ? clipped : null;
     }
 
-    static String sanitizePath(String raw) {
+    static @Nullable String sanitizePath(@Nullable String raw) {
         if (raw == null) {
             return null;
         }
@@ -139,14 +142,14 @@ record ScannedTestCase(
             normalized = normalized.substring(2);
         }
         String cleaned = VisibleText.stripEdges(stripControlling(
-                VisibleText.normalize(TestCaseKey.withoutLedgerIds(normalized), false), false));
+                VisibleText.normalize(Objects.requireNonNull(TestCaseKey.withoutLedgerIds(normalized)), false), false));
         if (!VisibleText.hasVisibleGlyph(cleaned) || cleaned.codePointCount(0, cleaned.length()) > MAX_PATH_CHARS) {
             return null;
         }
         return cleaned;
     }
 
-    static List<String> normalizeTags(List<String> rawTags) {
+    static List<String> normalizeTags(@Nullable List<@Nullable String> rawTags) {
         if (rawTags == null || rawTags.isEmpty()) {
             return List.of();
         }

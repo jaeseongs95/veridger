@@ -11,6 +11,7 @@
 <!--/*@thymesVar id="deletePresetForm" type="org.veridger.admin.console.GrantsController.DeletePresetForm"*/-->
 <!--/*@thymesVar id="deleteSessionForm" type="org.veridger.admin.console.GrantsController.DeleteSessionForm"*/-->
 <!--/*@thymesVar id="editClientForm" type="org.veridger.admin.console.OAuthClientsController.EditClientForm"*/-->
+<!--/*@thymesVar id="editForm" type="java.lang.Object"*/-->
 <!--/*@thymesVar id="editFormFailed" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="enrolling" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="failedWaiverId" type="java.lang.String"*/-->
@@ -221,7 +222,7 @@
            th:attr="aria-label=#{nav.location}">
         <a th:if="${active != 'overview'}" th:href="@{/}" th:text="#{nav.overview}">Overview</a>
         <span th:if="${active != 'overview'}" class="breadcrumb-sep" aria-hidden="true">/</span>
-        <span aria-current="page" th:text="#{${'nav.' + active}}">Overview</span>
+        <span aria-current="page" th:text="${@labels.nav(active)}">Overview</span>
       </nav>
       <span class="session-pill" th:if="${#bools.isTrue(enrolling)}" th:text="#{nav.enrollingBadge}">Enrollment session</span>
     </div>
@@ -471,7 +472,7 @@
     <li th:each="m : ${linkedMilestones}">
       <span>
         <a th:href="@{/milestones/workspace(milestoneId=${m.id()},project=${projectId},kind=${kind})}" th:text="${m.name()}">Milestone</a>
-        <span th:if="${m.status().name() != 'ACTIVE'}" class="badge" th:text="#{${'milestones.status.' + m.status().name()}}">Closed</span>
+        <span th:if="${m.status().name() != 'ACTIVE'}" class="badge" th:text="${@labels.milestoneStatus(m.status().name())}">Closed</span>
       </span>
       <form method="post" th:action="@{${actionPath}}" data-spa-anchor="project-milestones">
         <input type="hidden" name="id" th:value="${itemId}">

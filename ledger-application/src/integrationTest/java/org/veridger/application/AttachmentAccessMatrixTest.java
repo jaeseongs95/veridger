@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -60,7 +61,7 @@ class AttachmentAccessMatrixTest {
         return new Linked(Scenario.AUTHOR, attachment);
     }
 
-    private static Linked transition(Scenario s, String entity, String id, String to, String evidence) {
+    private static Linked transition(Scenario s, String entity, String id, String to, @Nullable String evidence) {
         String attachment = upload(s, Scenario.AUTHOR);
         s.bean(TransitionService.class).transition(Scenario.AUTHOR,
                 new TransitionCommand(Scenario.uuid(), entity, id, 1L, to, Scenario.REASON, evidence, null, null, attachment));

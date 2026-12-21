@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -18,17 +19,28 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record SchemaView(Object type, Map<String, SchemaView> properties, List<String> required,
-        Object additionalProperties, String description, @JsonProperty("enum") List<String> allowed,
-        SchemaView items, List<SchemaView> anyOf, @JsonProperty("$defs") Map<String, SchemaView> defs,
-        @JsonProperty("$ref") String ref, @JsonProperty("const") Object constant, List<SchemaView> allOf) {
+        @Nullable Object additionalProperties, @Nullable String description, @JsonProperty("enum") List<String> allowed,
+        @Nullable SchemaView items, List<SchemaView> anyOf, @JsonProperty("$defs") Map<String, SchemaView> defs,
+        @JsonProperty("$ref") @Nullable String ref, @JsonProperty("const") @Nullable Object constant,
+        List<SchemaView> allOf) {
 
-    public SchemaView {
-        properties = properties == null ? Map.of() : Map.copyOf(properties);
-        required = required == null ? List.of() : List.copyOf(required);
-        allowed = allowed == null ? List.of() : List.copyOf(allowed);
-        anyOf = anyOf == null ? List.of() : List.copyOf(anyOf);
-        allOf = allOf == null ? List.of() : List.copyOf(allOf);
-        defs = defs == null ? Map.of() : Map.copyOf(defs);
+    public SchemaView(Object type, @Nullable Map<String, SchemaView> properties, @Nullable List<String> required,
+            @Nullable Object additionalProperties, @Nullable String description,
+            @Nullable List<String> allowed, @Nullable SchemaView items, @Nullable List<SchemaView> anyOf,
+            @Nullable Map<String, SchemaView> defs, @Nullable String ref, @Nullable Object constant,
+            @Nullable List<SchemaView> allOf) {
+        this.type = type;
+        this.properties = properties == null ? Map.of() : Map.copyOf(properties);
+        this.required = required == null ? List.of() : List.copyOf(required);
+        this.additionalProperties = additionalProperties;
+        this.description = description;
+        this.allowed = allowed == null ? List.of() : List.copyOf(allowed);
+        this.items = items;
+        this.anyOf = anyOf == null ? List.of() : List.copyOf(anyOf);
+        this.defs = defs == null ? Map.of() : Map.copyOf(defs);
+        this.ref = ref;
+        this.constant = constant;
+        this.allOf = allOf == null ? List.of() : List.copyOf(allOf);
     }
 
     /** Reads the schema the SDK holds as a map. */

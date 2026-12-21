@@ -26,6 +26,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.attestation.AttestationException;
 import org.veridger.attestation.Ed25519Jws;
@@ -57,7 +58,7 @@ public class OAuthKeyStore {
     }
 
     /** Result of preparing disk keys, optionally naming a newly generated key requested for rotation. */
-    public record PreparedKeys(List<LoadedKey> keys, String newlyGeneratedKeyId) {
+    public record PreparedKeys(List<LoadedKey> keys, @Nullable String newlyGeneratedKeyId) {
     }
 
     /** Active signing key material held in memory for EdDSA JWT issuance. */
@@ -68,7 +69,7 @@ public class OAuthKeyStore {
     public record JwkKey(String kty, String crv, String use, String alg, String kid, String x) {
     }
 
-    private record Snapshot(String activeKeyId, Map<String, SigningMaterial> byId) {
+    private record Snapshot(@Nullable String activeKeyId, Map<String, SigningMaterial> byId) {
     }
 
     private final AtomicReference<Snapshot> snapshot = new AtomicReference<>(new Snapshot(null, Map.of()));
@@ -139,12 +140,13 @@ public class OAuthKeyStore {
     /** Returns the active signing material for minting EdDSA access tokens. */
     public SigningMaterial requireActiveSigningMaterial() {
         Snapshot current = snapshot.get();
-        if (current.activeKeyId() == null) {
+        String activeKeyId = current.activeKeyId();
+        if (activeKeyId == null) {
             throw new InfrastructureException(InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE, List.of("oauth-active-key"));
         }
-        SigningMaterial material = current.byId().get(current.activeKeyId());
+        SigningMaterial material = current.byId().get(activeKeyId);
         if (material == null) {
-            throw new InfrastructureException(InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE, List.of(current.activeKeyId()));
+            throw new InfrastructureException(InfrastructureCode.OAUTH_SIGNING_KEY_UNUSABLE, List.of(activeKeyId));
         }
         return material;
     }
@@ -222,7 +224,7 @@ public class OAuthKeyStore {
         }
     }
 
-    private static BasicFileAttributes readAttributesIfPresent(Path path) throws IOException {
+    private static @Nullable BasicFileAttributes readAttributesIfPresent(Path path) throws IOException {
         try {
             return Files.readAttributes(path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
         } catch (NoSuchFileException missing) {
@@ -311,7 +313,7 @@ public class OAuthKeyStore {
             FileProtection protection = protectionOf(directory);
             Path temp = Files.createTempFile(directory, "oauth-key-", ".tmp", protection.fileAttributes());
             try {
-                protection.settle(temp, false).ifPresent(exposure -> {
+                protection.settle(temp, false).ifPresent(_ -> {
                     throw unsafe("newly created oauth key file is exposed");
                 });
                 Files.writeString(temp, content, StandardCharsets.UTF_8);

@@ -58,8 +58,9 @@ public class CommonCodeService {
      * {@code atrb10} in slot order (fewer than ten leave the rest out): {@code null} keeps the slot of an existing code, a blank
      * value clears it; without the list every slot is kept. The slots that the group declares are checked by their format.
      */
-    public record CodeCommand(String group, String code, String nameKo, String nameEn, String descriptionKo,
-            String descriptionEn, Integer sortOrder, String state, String direction,
+    public record CodeCommand(@Nullable String group, @Nullable String code, @Nullable String nameKo, @Nullable String nameEn,
+            @Nullable String descriptionKo, @Nullable String descriptionEn, @Nullable Integer sortOrder,
+            @Nullable String state, @Nullable String direction,
             @Nullable List<@Nullable String> attributes) {
 
         public CodeCommand {
@@ -72,14 +73,16 @@ public class CommonCodeService {
         }
 
         /** A command that does not name attributes. */
-        public CodeCommand(String group, String code, String nameKo, String nameEn, String descriptionKo,
-                String descriptionEn, Integer sortOrder, String state, String direction) {
+        public CodeCommand(@Nullable String group, @Nullable String code, @Nullable String nameKo, @Nullable String nameEn,
+                @Nullable String descriptionKo, @Nullable String descriptionEn, @Nullable Integer sortOrder,
+                @Nullable String state, @Nullable String direction) {
             this(group, code, nameKo, nameEn, descriptionKo, descriptionEn, sortOrder, state, direction, null);
         }
 
         /** A command that does not name a direction. */
-        public CodeCommand(String group, String code, String nameKo, String nameEn, String descriptionKo,
-                String descriptionEn, Integer sortOrder, String state) {
+        public CodeCommand(@Nullable String group, @Nullable String code, @Nullable String nameKo, @Nullable String nameEn,
+                @Nullable String descriptionKo, @Nullable String descriptionEn, @Nullable Integer sortOrder,
+                @Nullable String state) {
             this(group, code, nameKo, nameEn, descriptionKo, descriptionEn, sortOrder, state, null, null);
         }
     }

@@ -21,10 +21,10 @@ class ProjectCodeTest {
             assertThat(ProjectCode.of(ok).value()).isEqualTo(ok);
         }
         for (String bad : List.of("A" + "B".repeat(32), "e2e", "1AB", "A-B", "", " A")) {
-            Expect.invalid(() -> ProjectCode.of(bad));
+            Expect.assertInvalid(() -> ProjectCode.of(bad));
         }
         assertThat(ProjectId.of("e2e").value()).isEqualTo("e2e");
-        Expect.invalid(() -> ProjectId.of("a b"));
-        Expect.invalid(() -> ProjectId.of("x".repeat(65)));
+        Expect.assertInvalid(() -> ProjectId.of("a b"));
+        Expect.assertInvalid(() -> ProjectId.of("x".repeat(65)));
     }
 }

@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.ci.CiCaller;
 import org.veridger.application.gate.GateSession;
 import org.veridger.application.gate.Lookup;
@@ -82,7 +83,7 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
      * Runs the write for {@code actor} (the raw host attestation, possibly absent) through {@code channel}. Must be
      * called inside a transaction.
      */
-    public final R run(String actor, Channel channel, C command) {
+    public final R run(@Nullable String actor, Channel channel, C command) {
         return run(actor, command.operationKey(), channel, command);
     }
 
@@ -91,7 +92,7 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
      * to {@code boundOperationKey}, the operation key of the whole batch, while the operation has a key of its own
      * (derived from the key of the batch and its position).
      */
-    public final R run(String actor, String boundOperationKey, Channel channel, C command) {
+    public final R run(@Nullable String actor, String boundOperationKey, Channel channel, C command) {
         return run(actor, boundOperationKey, channel, command, null);
     }
 
@@ -99,8 +100,9 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
      * Package-private entry for {@link BatchService}: passes {@code batch} through {@link WriteContext} so locks and
      * deferred counter/history flushes obey the global canonical lock order across all operations in the batch.
      */
-    final R run(String actor, String boundOperationKey, Channel channel, C command, BatchBuffer batch) {
-        AtomicReference<ReceiptService.LoadedReceipt> preloadedReceipt = new AtomicReference<>();
+    final R run(@Nullable String actor, String boundOperationKey, Channel channel, C command,
+            @Nullable BatchBuffer batch) {
+        AtomicReference<ReceiptService.@Nullable LoadedReceipt> preloadedReceipt = new AtomicReference<>();
         GateSession session = gate.open(actor, boundOperationKey, channel, resolve(command, channel),
                 (author, now) -> {
                     ReceiptService.LoadedReceipt found = receipts.find(author, command.operationKey());
@@ -131,7 +133,8 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
         return execute(GateSession.ci(caller), command, null, null);
     }
 
-    private R execute(GateSession session, C command, BatchBuffer batch, ReceiptService.LoadedReceipt loaded) {
+    private R execute(GateSession session, C command, @Nullable BatchBuffer batch,
+            ReceiptService.@Nullable LoadedReceipt loaded) {
         return session.bind(() -> {
             Reason reason = Reason.of(command.reason());
             OperationKey operationKey = OperationKey.parse(command.operationKey());
@@ -151,7 +154,7 @@ public abstract class WriteOperation<C extends WriteCommand, R extends WriteResu
                     }
                     yield replayed.response();
                 }
-                case ReceiptService.Reservation.Reserved<R> reserved -> {
+                case ReceiptService.Reservation.Reserved<R> _ -> {
                     R result = prepared.execute().apply(
                             new WriteContext(session, reason, operationKey, batch, enforceRulesAck()));
                     if (batch == null) {

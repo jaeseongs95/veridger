@@ -157,7 +157,7 @@ class TestsCliCommandsBoundaryTest {
     }
 
     @Test
-    void testsConvertCommandRefusesUnreadableInvalidTargetsAndUnwritableOutput() throws Exception {
+    void testsConvertCommandRefusesUnreadableInvalidTargetsAndUnwritableOutput() {
         CliMessages messages = cliMessages();
         XmlCaseMerger merger = new XmlCaseMerger();
         assertThatThrownBy(() -> TestsConvertCommand.read(tmp.resolve("missing.xml"), merger, messages))
@@ -213,7 +213,7 @@ class TestsCliCommandsBoundaryTest {
         // tests-upload --ci validation errors: --sync + (--run-key | --environment | --out),
         // --sync with XML (WRONG_FORMAT), --sync with result line (NOT_MANIFEST), --sync with empty header (NO_CASES),
         // --sync with missing file (UNREADABLE), and --ci single file with --out.
-        try (TransferTestServer server = TransferTestServer.start(req -> Reply.json(401, "{\"code\":\"DENIED\"}"))) {
+        try (TransferTestServer server = TransferTestServer.start(_ -> Reply.json(401, "{\"code\":\"DENIED\"}"))) {
             String url = "--url=" + server.url();
             for (String conflictingOpt : List.of("--run-key=rk", "--environment=ci", "--out=" + tmp.resolve("o.ndjson"))) {
                 Outcome badSync = cli.withEnvironment(Map.of("VERIDGER_CI_TOKEN", "vdu_tok"))

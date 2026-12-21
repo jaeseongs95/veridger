@@ -34,8 +34,8 @@ class AttachmentBudgetTest {
         AttachmentFlow flow = s.bean(AttachmentFlow.class);
         List<byte[]> bodies = List.of(Uploads.body(KIB, 11), Uploads.body(KIB, 12), Uploads.body(KIB, 13));
         List<String> kept = bodies.stream().map(body -> Uploads.upload(flow, actor, body, 512).attachmentId()).toList();
-        long files = s.count("SELECT COUNT(*) FROM attachment_file");
-        long rows = s.count("SELECT COUNT(*) FROM attachment");
+        long files = s.ctx().jdbc().sql("SELECT COUNT(*) FROM attachment_file").query(Long.class).single();
+        long rows = s.ctx().jdbc().sql("SELECT COUNT(*) FROM attachment").query(Long.class).single();
         assertThat(rows).isEqualTo(3);
 
         LedgerException refused = Expect.failure(() -> flow.begin(actor, Uploads.begin(Uploads.body(2 * KIB, 14))),
@@ -43,9 +43,9 @@ class AttachmentBudgetTest {
 
         assertThat(refused.args()).anyMatch(arg -> arg.contains("kept attachments"));
         assertThat(refused.details().get("limit")).as("ATA-040: the detail names the limit").containsExactly("attachment-budget");
-        assertThat(s.count("SELECT COUNT(*) FROM upload_staging WHERE owner = ? AND state = 'STAGING'", actor)).as("no row").isZero();
-        assertThat(s.count("SELECT COUNT(*) FROM attachment")).as("nothing is deleted").isEqualTo(rows);
-        assertThat(s.count("SELECT COUNT(*) FROM attachment_file")).isEqualTo(files);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM upload_staging WHERE owner = ? AND state = 'STAGING'").param(actor).query(Long.class).single()).as("no row").isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM attachment").query(Long.class).single()).as("nothing is deleted").isEqualTo(rows);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM attachment_file").query(Long.class).single()).isEqualTo(files);
         for (int i = 0; i < kept.size(); i++) {
             assertThat(Uploads.readAll(flow, actor, kept.get(i), 300)).as("kept attachment %d still reads", i).isEqualTo(bodies.get(i));
         }

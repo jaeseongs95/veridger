@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.util.Objects;
 import java.util.PropertyResourceBundle;
 import java.util.ResourceBundle;
 import org.junit.jupiter.api.DisplayName;
@@ -23,7 +24,7 @@ class AttachmentDescriptionsTest {
 
     private static ResourceBundle messages(String path) throws IOException {
         try (InputStream stream = AttachmentDescriptionsTest.class.getResourceAsStream(path)) {
-            return new PropertyResourceBundle(stream);
+            return new PropertyResourceBundle(Objects.requireNonNull(stream));
         }
     }
 

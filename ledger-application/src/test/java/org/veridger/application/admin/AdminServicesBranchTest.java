@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DuplicateKeyException;
@@ -69,8 +70,6 @@ import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.AuthorId;
-import org.veridger.domain.value.CodeValue;
-import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
@@ -301,7 +300,7 @@ class AdminServicesBranchTest {
         verify(grants, org.mockito.Mockito.times(2)).countSessions(SessionListFilter.ALL);
     }
 
-    private static GrantScreens.Narrowing narrowing(int limit, String cursor) {
+    private static GrantScreens.Narrowing narrowing(int limit, @Nullable String cursor) {
         return new GrantScreens.Narrowing(null, null, null, null, null, null, limit, cursor, null);
     }
 
@@ -456,7 +455,7 @@ class AdminServicesBranchTest {
                 mock(ProjectAttributeService.class),
                 mock(org.veridger.application.tests.TestStandings.class),
                 mock(org.veridger.application.workrule.WorkRuleReadService.class));
-        java.util.List<String> recoveredTabs = new java.util.ArrayList<>();
+        java.util.List<@Nullable String> recoveredTabs = new java.util.ArrayList<>();
         FailurePage<PageModel> captureTab = supplier -> recoveredTabs.add((String) supplier.get().attributes().get("statusTab"));
         assertThat(msScreens.changeStatus("p1", "mid-1", "ACTIVE", false, null, OWNER, captureTab).unchangedCount())
                 .isEqualTo(1);

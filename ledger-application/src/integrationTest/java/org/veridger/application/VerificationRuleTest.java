@@ -8,8 +8,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -86,14 +88,14 @@ class VerificationRuleTest {
         if (kind == HistoryEntity.ISSUE) {
             String id = s.newIssue("verified work").id();
             s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR,
-                    deliverable(s, "issue", id, 'a', false, null)));
+                    deliverable("issue", id, 'a', false, null)));
             return id;
         }
         return s.newTask("verified task").id();
     }
 
-    static RecordDeliverableCommand deliverable(Scenario s, String entity, String id, char ref, Boolean markDone,
-            String waiver) {
+    static RecordDeliverableCommand deliverable(String entity, String id, char ref, @Nullable Boolean markDone,
+            @Nullable String waiver) {
         return new RecordDeliverableCommand(Scenario.uuid(), entity, id, "code_change", Scenario.ref(ref), Scenario.REASON,
                 "repo/e2e", "Deliverable for " + id, null, null, null, markDone, null, waiver);
     }
@@ -111,14 +113,14 @@ class VerificationRuleTest {
     }
 
     /** Completes the target through {@code path}; answers the history id of the completion. */
-    static long complete(Scenario s, Path path, HistoryEntity kind, String id, String waiver) {
+    static long complete(Scenario s, Path path, HistoryEntity kind, String id, @Nullable String waiver) {
         String attachment = s.archivedAttachment(Scenario.AUTHOR);
         return switch (path) {
             case TRANSITION -> s.bean(TransitionService.class).transition(Scenario.AUTHOR,
                     new TransitionCommand(Scenario.uuid(), kind.token(), id, version(s, kind, id), done(kind),
                             Scenario.REASON, Scenario.EVIDENCE, null, null, attachment, waiver)).historyId();
             case DELIVERABLE -> s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                    s.withEvidence(Scenario.AUTHOR, deliverable(s, kind.token(), id, 'b', null, waiver)))
+                    s.withEvidence(Scenario.AUTHOR, deliverable(kind.token(), id, 'b', null, waiver)))
                     .transitionHistoryId();
             case BATCH_TRANSITION -> ((TransitionResult) s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
                     List.of(new BatchOpInput.Transition(kind.token(), id, version(s, kind, id), done(kind),
@@ -139,8 +141,8 @@ class VerificationRuleTest {
         return new ItemInput(what, "ran it", "it works", "it works", outcome);
     }
 
-    static RecordVerificationCommand verification(Scenario s, String result, List<TargetInput> targets,
-            List<ItemInput> items) {
+    static RecordVerificationCommand verification(Scenario s, String result, @Nullable List<@Nullable TargetInput> targets,
+            @Nullable List<@Nullable ItemInput> items) {
         return new RecordVerificationCommand(Scenario.uuid(), s.projectId(), targets, "Ran the checks of the change.", items,
                 result, Scenario.REASON, null, "local workstation", null);
     }
@@ -156,7 +158,7 @@ class VerificationRuleTest {
     }
 
     static long waivers(Scenario s, String id) {
-        return s.count("SELECT COUNT(*) FROM verification_waiver WHERE target_id = ?", id);
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM verification_waiver WHERE target_id = ?").param(id).query(Long.class).single();
     }
 
     static VerificationRepository repo(Scenario s) {
@@ -172,8 +174,8 @@ class VerificationRuleTest {
         s.requireVerification();
         String id = target(s, kind);
         long version = version(s, kind, id);
-        long deliverables = s.count("SELECT COUNT(*) FROM deliverable WHERE target_id = ?", id);
-        long history = s.count("SELECT COUNT(*) FROM history WHERE entity_id = ?", id);
+        long deliverables = s.ctx().jdbc().sql("SELECT COUNT(*) FROM deliverable WHERE target_id = ?").param(id).query(Long.class).single();
+        long history = s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE entity_id = ?").param(id).query(Long.class).single();
 
         LedgerException failure = Expect.failure(() -> complete(s, path, kind, id, null),
                 TransitionCode.VERIFICATION_REQUIRED);
@@ -185,8 +187,8 @@ class VerificationRuleTest {
                 .contains("mark_done=false");
         assertThat(version(s, kind, id)).isEqualTo(version);
         assertThat(state(s, kind, id)).isNotEqualTo(done(kind));
-        assertThat(s.count("SELECT COUNT(*) FROM deliverable WHERE target_id = ?", id)).isEqualTo(deliverables);
-        assertThat(s.count("SELECT COUNT(*) FROM history WHERE entity_id = ?", id)).isEqualTo(history);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM deliverable WHERE target_id = ?").param(id).query(Long.class).single()).isEqualTo(deliverables);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE entity_id = ?").param(id).query(Long.class).single()).isEqualTo(history);
         assertThat(waivers(s, id)).isZero();
     }
 
@@ -279,14 +281,14 @@ class VerificationRuleTest {
         String id = target(s, HistoryEntity.ISSUE);
         String failed = verify(s, "FAIL", HistoryEntity.ISSUE, id).id();
         RecordVerificationResult passed = verify(s, "PASS", HistoryEntity.ISSUE, id);
-        retract(s, Scenario.AUTHOR, passed);
+        retract(s, Scenario.AUTHOR, passed.historyId());
 
         LedgerException failure = Expect.failure(() -> complete(s, Path.TRANSITION, HistoryEntity.ISSUE, id, null),
                 TransitionCode.VERIFICATION_REQUIRED);
         assertThat(failure.args()).containsExactly("issue", id, "LATEST_FAILED", failed);
 
         String other = target(s, HistoryEntity.ISSUE);
-        retract(s, Scenario.AUTHOR, verify(s, "PASS", HistoryEntity.ISSUE, other));
+        retract(s, Scenario.AUTHOR, verify(s, "PASS", HistoryEntity.ISSUE, other).historyId());
         assertThat(Expect.failure(() -> complete(s, Path.TRANSITION, HistoryEntity.ISSUE, other, null),
                 TransitionCode.VERIFICATION_REQUIRED).args()).containsExactly("issue", other, "NONE", "-");
     }
@@ -343,14 +345,14 @@ class VerificationRuleTest {
         ProjectService projects = s.bean(ProjectService.class);
         projects.setVerificationRequired(project, true, TestOwners.OWNER);
         assertThat(projects.verificationRequired(project)).isTrue();
-        long audits = s.count("SELECT COUNT(*) FROM owner_audit WHERE subject = ?", project);
+        long audits = s.ownerAuditCountForSubject(project);
 
         projects.setVerificationRequired(project, true, TestOwners.OWNER);
-        assertThat(s.count("SELECT COUNT(*) FROM owner_audit WHERE subject = ?", project)).isEqualTo(audits);
+        assertThat(s.ownerAuditCountForSubject(project)).isEqualTo(audits);
         projects.setVerificationRequired(project, false, TestOwners.OWNER);
         assertThat(projects.verificationRequired(project)).isFalse();
-        assertThat(s.count("SELECT COUNT(*) FROM owner_audit WHERE subject = ? AND operation = 'PROJECT_EDITED' "
-                + "AND detail = 'verification_required=false'", project)).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE subject = ? AND operation = 'PROJECT_EDITED' "
+                + "AND detail = 'verification_required=false'").param(project).query(Long.class).single()).isEqualTo(1);
         Expect.fails(() -> projects.setVerificationRequired("no-such-project", true, TestOwners.OWNER),
                 LookupCode.NOT_FOUND);
 
@@ -366,12 +368,12 @@ class VerificationRuleTest {
         String id = s.newIssue("deliverable only").id();
 
         Expect.fails(() -> s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                s.withEvidence(Scenario.AUTHOR, deliverable(s, "issue", id, 'c', null, null))),
+                s.withEvidence(Scenario.AUTHOR, deliverable("issue", id, 'c', null, null))),
                 TransitionCode.VERIFICATION_REQUIRED);
-        assertThat(s.count("SELECT COUNT(*) FROM deliverable WHERE target_id = ?", id)).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM deliverable WHERE target_id = ?").param(id).query(Long.class).single()).isZero();
 
         var recorded = s.bean(RecordDeliverableService.class).recordDeliverable(Scenario.AUTHOR,
-                s.withEvidence(Scenario.AUTHOR, deliverable(s, "issue", id, 'c', false, null)));
+                s.withEvidence(Scenario.AUTHOR, deliverable("issue", id, 'c', false, null)));
         assertThat(recorded.targetState()).isEqualTo("OPEN");
         assertThat(s.issue(id).status().name()).isEqualTo("OPEN");
         assertThat(s.history(HistoryEntity.ISSUE, id)).noneMatch(row -> row.op() == HistoryOp.TRANSITION);
@@ -408,7 +410,7 @@ class VerificationRuleTest {
         s.requireVerification();
         String task = target(s, HistoryEntity.TASK);
         verify(s, "PASS", HistoryEntity.TASK, task);
-        long records = s.count("SELECT COUNT(*) FROM verification WHERE project_id = ?", s.projectId());
+        long records = s.verificationCountInProject();
 
         LedgerException failure = Expect.failure(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
                 List.of(new BatchOpInput.RecordVerification(s.projectId(), List.of(new TargetInput("task", task)),
@@ -419,7 +421,7 @@ class VerificationRuleTest {
                 TransitionCode.VERIFICATION_REQUIRED);
 
         assertThat(failure.args().get(2)).isEqualTo("LATEST_FAILED");
-        assertThat(s.count("SELECT COUNT(*) FROM verification WHERE project_id = ?", s.projectId())).isEqualTo(records);
+        assertThat(s.verificationCountInProject()).isEqualTo(records);
         assertThat(s.task(task).state().name()).isEqualTo("PLANNED");
     }
 
@@ -442,7 +444,7 @@ class VerificationRuleTest {
                 s.projectId(), List.of(new TargetInput("task", task)), "Checked it.", Arrays.asList(item("a", "PASS"), null),
                 "PASS", Scenario.REASON, null, null, null))), ValidationCode.VALIDATION_FAILED);
 
-        assertThat(s.count("SELECT COUNT(*) FROM verification WHERE project_id = ?", s.projectId())).isZero();
+        assertThat(s.verificationCountInProject()).isZero();
     }
 
     @Test
@@ -513,36 +515,36 @@ class VerificationRuleTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("invalidRecords")
     @DisplayName("VER-15: a record that contradicts itself or has too few or too many items or targets is refused before anything is written")
-    void invalidRecordsAreRefused(String name, String result, List<TargetInput> targets, List<ItemInput> items, String path,
-            ValidationReason reason, Scenario s) {
+    void invalidRecordsAreRefused(String name, String result, @Nullable List<@Nullable TargetInput> targets,
+            @Nullable List<@Nullable ItemInput> items, String path, ValidationReason reason, Scenario s) {
         String issue = s.newIssue("i").id();
-        List<TargetInput> given = targets == null ? List.of(new TargetInput("issue", issue)) : targets;
+        List<@Nullable TargetInput> given = targets == null ? List.of(new TargetInput("issue", issue)) : targets;
 
         LedgerException failure = Expect.failure(() -> s.bean(RecordVerificationService.class)
                 .recordVerification(Scenario.AUTHOR, verification(s, result, given, items)), ValidationCode.VALIDATION_FAILED);
 
         assertThat(Expect.firstIssue(failure).path()).isEqualTo(path);
         assertThat(Expect.firstIssue(failure).reason()).isEqualTo(reason);
-        assertThat(s.count("SELECT COUNT(*) FROM verification WHERE project_id = ?", s.projectId())).isZero();
+        assertThat(s.verificationCountInProject()).isZero();
     }
 
     static Stream<Arguments> malformedParts() {
         List<String> many = IntStream.rangeClosed(1, 21).mapToObj(i -> "attachment-" + i).toList();
         return Stream.of(
-                part("no target list", issue -> null, null, "targets", ValidationReason.MUST_HOLD_ITEMS),
-                part("an empty target", issue -> Collections.singletonList(null), null, "targets[0]",
+                part("no target list", _ -> null, "targets", ValidationReason.MUST_HOLD_ITEMS),
+                part("an empty target", _ -> Collections.singletonList(null), "targets[0]",
                         ValidationReason.REQUIRED),
-                part("a target with a blank id", issue -> List.of(new TargetInput("issue", " ")), null, "targets[0].id",
+                part("a target with a blank id", _ -> List.of(new TargetInput("issue", " ")), "targets[0].id",
                         ValidationReason.REQUIRED),
-                part("a target without an id", issue -> List.of(new TargetInput("task", null)), null, "targets[0].id",
+                part("a target without an id", _ -> List.of(new TargetInput("task", null)), "targets[0].id",
                         ValidationReason.REQUIRED),
-                part("a malformed issue id", issue -> List.of(new TargetInput("issue", "not-an-id")), null,
+                part("a malformed issue id", _ -> List.of(new TargetInput("issue", "not-an-id")),
                         "targets[0].id", ValidationReason.MUST_MATCH),
-                part("a malformed specification id", issue -> List.of(new TargetInput("spec", "not an id")), null,
+                part("a malformed specification id", _ -> List.of(new TargetInput("spec", "not an id")),
                         "targets[0].id", ValidationReason.MUST_MATCH),
-                part("a malformed task id", issue -> List.of(new TargetInput("task", "not an id")), null,
+                part("a malformed task id", _ -> List.of(new TargetInput("task", "not an id")),
                         "targets[0].id", ValidationReason.MUST_MATCH),
-                part("no item list", (List<ItemInput>) null, null, "items", ValidationReason.MUST_HOLD_ITEMS),
+                part("no item list", null, null, "items", ValidationReason.MUST_HOLD_ITEMS),
                 part("an empty item", Collections.singletonList(null), null, "items[0]", ValidationReason.REQUIRED),
                 part("a too long item", List.of(new ItemInput("w".repeat(2001), null, null, null, "PASS")), null,
                         "items[0].what", ValidationReason.MUST_BE_AT_MOST_CHARS),
@@ -555,22 +557,26 @@ class VerificationRuleTest {
                         ValidationReason.LISTED_TWICE));
     }
 
-    private static Arguments part(String name, java.util.function.Function<String, List<TargetInput>> targets,
-            List<String> attachments, String path, ValidationReason reason) {
-        return Arguments.of(name, targets, List.of(item("a", "PASS")), attachments, path, reason);
+    private static Arguments part(String name,
+            java.util.function.Function<String, @Nullable List<@Nullable TargetInput>> targets,
+            String path, ValidationReason reason) {
+        return Arguments.of(name, targets, List.of(item("a", "PASS")), null, path, reason);
     }
 
-    private static Arguments part(String name, List<ItemInput> items, List<String> attachments, String path,
-            ValidationReason reason) {
-        java.util.function.Function<String, List<TargetInput>> onIssue = issue -> List.of(new TargetInput("issue", issue));
+    private static Arguments part(String name, @Nullable List<@Nullable ItemInput> items,
+            @Nullable List<@Nullable String> attachments, String path, ValidationReason reason) {
+        java.util.function.Function<String, @Nullable List<@Nullable TargetInput>> onIssue = issue -> List.of(
+                new TargetInput("issue", issue));
         return Arguments.of(name, onIssue, items, attachments, path, reason);
     }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("malformedParts")
     @DisplayName("VER-15: a missing, blank, malformed, too long or repeated part of a record (target, item, evidence) is refused under its own path before anything is written")
-    void malformedPartsAreRefused(String name, java.util.function.Function<String, List<TargetInput>> targets,
-            List<ItemInput> items, List<String> attachments, String path, ValidationReason reason, Scenario s) {
+    void malformedPartsAreRefused(String name,
+            java.util.function.Function<String, @Nullable List<@Nullable TargetInput>> targets,
+            @Nullable List<@Nullable ItemInput> items, @Nullable List<@Nullable String> attachments, String path,
+            ValidationReason reason, Scenario s) {
         String issue = s.newIssue("i").id();
 
         LedgerException failure = Expect.failure(() -> s.bean(RecordVerificationService.class).recordVerification(
@@ -580,7 +586,7 @@ class VerificationRuleTest {
 
         assertThat(Expect.firstIssue(failure).path()).isEqualTo(path);
         assertThat(Expect.firstIssue(failure).reason()).isEqualTo(reason);
-        assertThat(s.count("SELECT COUNT(*) FROM verification WHERE project_id = ?", s.projectId())).isZero();
+        assertThat(s.verificationCountInProject()).isZero();
     }
 
     @Test
@@ -593,9 +599,8 @@ class VerificationRuleTest {
                         "Read the proof against the manuscript.", List.of(item("the proof", "PASS")), "PASS",
                         Scenario.REASON, " ", null, List.of()));
 
-        assertThat(s.count("SELECT COUNT(*) FROM verification WHERE id = ? AND performed_at = recorded_at",
-                recorded.id())).isOne();
-        assertThat(s.count("SELECT COUNT(*) FROM verification_evidence WHERE verification_id = ?", recorded.id())).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM verification WHERE id = ? AND performed_at = recorded_at").param(recorded.id()).query(Long.class).single()).isOne();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM verification_evidence WHERE verification_id = ?").param(recorded.id()).query(Long.class).single()).isZero();
     }
 
     @Test
@@ -642,7 +647,7 @@ class VerificationRuleTest {
                 ValidationCode.VALIDATION_FAILED)).reason()).isEqualTo(ValidationReason.MUST_NOT_BE_IN_FUTURE);
         Expect.fails(() -> service.recordVerification(Scenario.ISSUE_ONLY, verification(s, "PASS",
                 List.of(new TargetInput("issue", issue)), List.of(item("a", "PASS")))), TrustCode.SESSION_NOT_GRANTED);
-        assertThat(s.count("SELECT COUNT(*) FROM verification WHERE project_id = ?", s.projectId())).isZero();
+        assertThat(s.verificationCountInProject()).isZero();
     }
 
     private static java.util.Map<String, String> withProject(java.util.Map<String, String> fields, String project) {
@@ -665,13 +670,13 @@ class VerificationRuleTest {
                 command.operationKey(), command.projectId(), command.targets(), command.methodSummary(),
                 List.of(new ItemInput("a", "ran it", "it works", "it fails", "PASS")), command.result(), command.reason(),
                 null, command.environment(), null)), ConflictCode.OPERATION_CONFLICT);
-        assertThat(s.count("SELECT COUNT(*) FROM verification WHERE project_id = ?", s.projectId())).isEqualTo(1);
+        assertThat(s.verificationCountInProject()).isEqualTo(1);
     }
 
     // ---- retraction ----
 
-    static void retract(Scenario s, String actor, RecordVerificationResult record) {
-        s.bean(CorrectService.class).correct(actor, new CorrectCommand(Scenario.uuid(), record.historyId(),
+    static void retract(Scenario s, String actor, long historyId) {
+        s.bean(CorrectService.class).correct(actor, new CorrectCommand(Scenario.uuid(), historyId,
                 "Recorded against the wrong issue by mistake."));
     }
 
@@ -680,18 +685,19 @@ class VerificationRuleTest {
     void retraction(Scenario s) {
         String issue = s.newIssue("i").id();
         RecordVerificationResult record = verify(s, "PASS", HistoryEntity.ISSUE, issue);
-        Expect.fails(() -> retract(s, Scenario.ISSUE_ONLY, record), TrustCode.SESSION_NOT_GRANTED);
+        Expect.fails(() -> retract(s, Scenario.ISSUE_ONLY, record.historyId()), TrustCode.SESSION_NOT_GRANTED);
 
         var correction = s.bean(CorrectService.class).correct(Scenario.AUTHOR, new CorrectCommand(Scenario.uuid(),
                 record.historyId(), "Recorded against the wrong issue by mistake."));
 
         VerificationReadService.Detail detail = s.bean(VerificationReadService.class).detail(record.id());
-        assertThat(detail.retraction().historyId()).isEqualTo(correction.historyId());
-        assertThat(detail.retraction().reason()).isEqualTo("Recorded against the wrong issue by mistake.");
-        assertThat(detail.retraction().retractedBy()).isEqualTo(Scenario.AUTHOR);
+        VerificationReadService.RetractionView retraction = Objects.requireNonNull(detail.retraction());
+        assertThat(retraction.historyId()).isEqualTo(correction.historyId());
+        assertThat(retraction.reason()).isEqualTo("Recorded against the wrong issue by mistake.");
+        assertThat(retraction.retractedBy()).isEqualTo(Scenario.AUTHOR);
         assertThat(s.historyRow(correction.historyId()).op()).isEqualTo(HistoryOp.CORRECT);
         assertThat(s.changes(correction.historyId()).entries().get("retracted").after()).isEqualTo("true");
-        Expect.fails(() -> retract(s, Scenario.AUTHOR, record), TransitionCode.NOTHING_CHANGES);
+        Expect.fails(() -> retract(s, Scenario.AUTHOR, record.historyId()), TransitionCode.NOTHING_CHANGES);
         Expect.fails(() -> s.bean(CorrectService.class).correct(Scenario.AUTHOR, new CorrectCommand(Scenario.uuid(),
                 correction.historyId(), Scenario.REASON)), TransitionCode.NOTHING_CHANGES);
     }
@@ -749,15 +755,16 @@ class VerificationRuleTest {
         VerificationReadService.Detail detail = reads.detail(recorded.id());
         assertThat(detail.methodSummary()).isEqualTo(method);
         assertThat(detail.environment()).isEqualTo(environment);
-        assertThat(detail.items()).extracting(VerificationReadService.ItemView::what)
-                .containsExactlyElementsOf(items.stream().map(ItemInput::what).toList());
+        assertThat(detail.items().stream().map(VerificationReadService.ItemView::what).toList())
+                .containsExactlyElementsOf(items.stream().<String>map(i -> Objects.requireNonNull(i.what())).toList());
         assertThat(detail.items()).extracting(VerificationReadService.ItemView::actual)
                 .containsExactlyElementsOf(items.stream().map(ItemInput::actual).toList());
         VerificationReadService.ForTarget state = reads.forTarget(HistoryEntity.TASK, task, s.projectId(), 5);
-        assertThat(state.latest().id()).isEqualTo(recorded.id());
+        VerificationReadService.Summary latest = Objects.requireNonNull(state.latest());
+        assertThat(latest.id()).isEqualTo(recorded.id());
         assertThat(state.status()).isEqualTo(failed ? "LATEST_FAILED" : "PASSED");
-        assertThat(state.latest().items()).isEqualTo(items.size());
-        assertThat(state.latest().failed()).isEqualTo(failed ? 1 : 0);
+        assertThat(latest.items()).isEqualTo(items.size());
+        assertThat(latest.failed()).isEqualTo(failed ? 1 : 0);
     }
 
     // ---- reads ----
@@ -774,11 +781,11 @@ class VerificationRuleTest {
         RecordVerificationResult failed = verify(s, "FAIL", HistoryEntity.ISSUE, b);
         s.ctx().clock().set(s.ctx().clock().instant().plusSeconds(60));
         RecordVerificationResult retracted = verify(s, "PASS", HistoryEntity.ISSUE, b);
-        retract(s, Scenario.AUTHOR, retracted);
+        retract(s, Scenario.AUTHOR, retracted.historyId());
         s.ctx().clock().set(s.ctx().clock().instant().plusSeconds(60));
         long waived = complete(s, Path.TRANSITION, HistoryEntity.ISSUE, b, WAIVER);
 
-        VerificationReadService.ListPage all = reads.list(query(s.projectId(), null, null, null, null, null));
+        VerificationReadService.ListPage all = reads.list(query(s.projectId(), null, null, null, null));
         assertThat(all.rows()).extracting(r -> r.id() == null ? "W" + r.historyId() : r.id())
                 .containsExactly("W" + waived, retracted.id(), failed.id(), passed.id());
         assertThat(all.passed()).isEqualTo(1);
@@ -790,14 +797,14 @@ class VerificationRuleTest {
         assertThat(all.rows().get(1).retracted()).isTrue();
         assertThat(all.rows().get(3).targets()).extracting(VerificationReadService.TargetView::id).containsExactly(a);
 
-        assertThat(ids(reads.list(query(s.projectId(), null, null, "PASS", null, null)))).containsExactly(passed.id());
-        assertThat(ids(reads.list(query(s.projectId(), null, null, "FAIL", null, null)))).containsExactly(failed.id());
-        assertThat(ids(reads.list(query(s.projectId(), null, null, "RETRACTED", null, null))))
+        assertThat(ids(reads.list(query(s.projectId(), null, null, "PASS", null)))).containsExactly(passed.id());
+        assertThat(ids(reads.list(query(s.projectId(), null, null, "FAIL", null)))).containsExactly(failed.id());
+        assertThat(ids(reads.list(query(s.projectId(), null, null, "RETRACTED", null))))
                 .containsExactly(retracted.id());
-        assertThat(reads.list(query(s.projectId(), null, null, "WAIVED", null, null)).rows()).hasSize(1);
-        assertThat(ids(reads.list(query(s.projectId(), a, null, null, null, null)))).containsExactly(passed.id());
-        assertThat(reads.list(query(s.projectId(), null, "issue", null, null, null)).rows()).hasSize(3);
-        assertThat(reads.list(query(s.projectId(), null, "task", null, Scenario.AUTHOR, null)).rows()).hasSize(1);
+        assertThat(reads.list(query(s.projectId(), null, null, "WAIVED", null)).rows()).hasSize(1);
+        assertThat(ids(reads.list(query(s.projectId(), a, null, null, null)))).containsExactly(passed.id());
+        assertThat(reads.list(query(s.projectId(), null, "issue", null, null)).rows()).hasSize(3);
+        assertThat(reads.list(query(s.projectId(), null, "task", null, Scenario.AUTHOR)).rows()).hasSize(1);
         assertThat(reads.list(new VerificationReadService.Query(s.projectId(), null, null, null, null,
                 "2999-01-01T00:00:00Z", null, null, null)).rows()).isEmpty();
         assertThat(reads.list(new VerificationReadService.Query(s.projectId(), null, null, null, null, null,
@@ -816,9 +823,9 @@ class VerificationRuleTest {
                 1, null)).nextCursor();
         Expect.fails(() -> reads.list(new VerificationReadService.Query(s.projectId(), null, null, "PASS", null, null,
                 null, 1, firstCursor)), ValidationCode.VALIDATION_FAILED);
-        Expect.fails(() -> reads.list(query("no-such-project", null, null, null, null, null)), LookupCode.NOT_FOUND);
+        Expect.fails(() -> reads.list(query("no-such-project", null, null, null, null)), LookupCode.NOT_FOUND);
         // a blank project reads every project: the target narrows the list
-        assertThat(ids(reads.list(query(" ", a, null, null, null, null)))).containsExactly(passed.id());
+        assertThat(ids(reads.list(query(" ", a, null, null, null)))).containsExactly(passed.id());
     }
 
     @ParameterizedTest(name = "position {0} / {1}")
@@ -848,12 +855,12 @@ class VerificationRuleTest {
                 Arguments.of("253402300800000000V", "X-VER-0001"));
     }
 
-    private static VerificationReadService.Query query(String project, String target, String kind, String show,
-            String actor, Integer max) {
-        return new VerificationReadService.Query(project, target, kind, show, actor, null, null, max, null);
+    private static VerificationReadService.Query query(@Nullable String project, @Nullable String target,
+            @Nullable String kind, @Nullable String show, @Nullable String actor) {
+        return new VerificationReadService.Query(project, target, kind, show, actor, null, null, null, null);
     }
 
-    private static List<String> ids(VerificationReadService.ListPage page) {
+    private static List<@Nullable String> ids(VerificationReadService.ListPage page) {
         return page.rows().stream().map(VerificationReadService.Row::id).toList();
     }
 
@@ -874,13 +881,13 @@ class VerificationRuleTest {
         for (int i = 0; i < 5; i++) {
             ids.add(verify(s, "PASS", HistoryEntity.TASK, task).id());
         }
-        retract(s, Scenario.AUTHOR, new RecordVerificationResult(null, ids.getLast(), s.projectId(), "PASS", List.of(task),
-                s.history(HistoryEntity.VERIFICATION, ids.getLast()).getFirst().id(), Scenario.AUTHOR, null));
+        retract(s, Scenario.AUTHOR,
+                Objects.requireNonNull(s.history(HistoryEntity.VERIFICATION, ids.getLast()).getFirst().id()));
         complete(s, Path.TRANSITION, HistoryEntity.TASK, task, null);
 
         VerificationReadService.ForTarget state = reads.forTarget(HistoryEntity.TASK, task, s.projectId(), 4);
         assertThat(state.status()).isEqualTo("PASSED");
-        assertThat(state.latest().id()).isEqualTo(ids.get(3));
+        assertThat(Objects.requireNonNull(state.latest()).id()).isEqualTo(ids.get(3));
         List<String> newest = new ArrayList<>(ids.subList(1, 5));
         Collections.reverse(newest);
         assertThat(state.recent()).extracting(VerificationReadService.Summary::id).containsExactlyElementsOf(newest);
@@ -895,7 +902,7 @@ class VerificationRuleTest {
                 .containsExactly(org.assertj.core.groups.Tuple.tuple(waivedRow, WAIVER, "COMPLETED"));
 
         VerificationReadService.ForTarget older = reads.forTarget(HistoryEntity.TASK, task, s.projectId(), 1);
-        assertThat(older.latest().id()).isEqualTo(ids.get(3));
+        assertThat(Objects.requireNonNull(older.latest()).id()).isEqualTo(ids.get(3));
         assertThat(older.recent()).extracting(VerificationReadService.Summary::id).containsExactly(ids.get(4));
     }
 
@@ -928,7 +935,7 @@ class VerificationRuleTest {
                 TransitionCode.VERIFICATION_REQUIRED);
         assertThat(deliverableFailure.args()).containsExactly("task", taskForDeliverable, "NONE", "-");
         assertThat(s.task(taskForDeliverable).state().name()).isEqualTo("PLANNED");
-        assertThat(s.count("SELECT COUNT(*) FROM deliverable WHERE target_id = ?", taskForDeliverable)).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM deliverable WHERE target_id = ?").param(taskForDeliverable).query(Long.class).single()).isZero();
         assertThat(repo(s).retraction(taskPass.id())).isEmpty();
 
         // 3. Retracting a latest FAIL record after an earlier PASS allows completion in the same batch atomically
@@ -981,7 +988,7 @@ class VerificationRuleTest {
         assertThat(transFail.args()).containsExactly("task", movedTask, "LATEST_FAILED", newerFail.id());
 
         LedgerException delivFail = Expect.failure(() -> s.bean(RecordDeliverableService.class).recordDeliverable(
-                Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, deliverable(s, "task", movedTask, 'm', null, null))),
+                Scenario.AUTHOR, s.withEvidence(Scenario.AUTHOR, deliverable("task", movedTask, 'm', null, null))),
                 TransitionCode.VERIFICATION_REQUIRED);
         assertThat(delivFail.args()).containsExactly("task", movedTask, "LATEST_FAILED", newerFail.id());
 
@@ -989,7 +996,7 @@ class VerificationRuleTest {
         VerificationReadService reads = s.bean(VerificationReadService.class);
         VerificationReadService.ForTarget state = reads.forTarget(HistoryEntity.TASK, movedTask, other, 5);
         assertThat(state.status()).isEqualTo("LATEST_FAILED");
-        assertThat(state.latest().id()).isEqualTo(newerFail.id());
+        assertThat(Objects.requireNonNull(state.latest()).id()).isEqualTo(newerFail.id());
         assertThat(state.recent()).extracting(VerificationReadService.Summary::id)
                 .containsExactly(newerFail.id(), oldPass.id());
 
@@ -1002,7 +1009,7 @@ class VerificationRuleTest {
         assertThat(latestSource.rows()).isEmpty();
 
         // 4. Retracting newerFail restores oldPass as latest standing record and allows completion
-        retract(s, Scenario.AUTHOR, newerFail);
+        retract(s, Scenario.AUTHOR, newerFail.historyId());
         s.bean(TransitionService.class).transition(Scenario.AUTHOR,
                 new TransitionCommand(Scenario.uuid(), "task", movedTask, s.task(movedTask).version(), "COMPLETED",
                         Scenario.REASON, Scenario.EVIDENCE, null, null, s.archivedAttachment(Scenario.AUTHOR), null));
@@ -1036,7 +1043,7 @@ class VerificationRuleTest {
         VerificationReadService reads = s.bean(VerificationReadService.class);
         VerificationReadService.ForTarget specState = reads.forTarget(HistoryEntity.SPEC, movedSpec, other, 5);
         assertThat(specState.status()).isEqualTo("LATEST_FAILED");
-        assertThat(specState.latest().id()).isEqualTo(specFail.id());
+        assertThat(Objects.requireNonNull(specState.latest()).id()).isEqualTo(specFail.id());
         assertThat(specState.recent()).extracting(VerificationReadService.Summary::id)
                 .containsExactly(specFail.id(), specPass.id());
         assertThat(ids(reads.list(new VerificationReadService.Query(

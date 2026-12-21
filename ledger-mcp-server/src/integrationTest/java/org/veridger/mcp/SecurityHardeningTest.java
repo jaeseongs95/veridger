@@ -168,9 +168,7 @@ class SecurityHardeningTest {
             }
         } finally {
             for (String session : opened) {
-                if (session != null) {
-                    http.delete("/mcp", BEARER, Header.session(session));
-                }
+                http.delete("/mcp", BEARER, Header.session(session));
             }
         }
     }

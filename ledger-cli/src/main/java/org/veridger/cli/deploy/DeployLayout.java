@@ -5,6 +5,7 @@ package org.veridger.cli.deploy;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Pattern;
 import java.util.Locale;
+import org.jspecify.annotations.Nullable;
 import org.veridger.cli.secret.SecretFolder;
 
 /**
@@ -32,7 +33,7 @@ import org.veridger.cli.secret.SecretFolder;
  */
 public record DeployLayout(Platform platform,
         @Pattern(regexp = DeployForms.NAME, message = DeployOptions.NAME) String name, String lib, String etc, String data,
-        String logs) {
+        @Nullable String logs) {
 
     /**
      * The operating system families an installation is rendered for; the one thing a render option decides, and only its name.
@@ -54,13 +55,13 @@ public record DeployLayout(Platform platform,
     /**
      * The one service account on Windows: the predefined local account LocalService, which "has minimum privileges on the
      * local computer and presents anonymous credentials on the network"
-     * (https://learn.microsoft.com/en-us/windows/win32/services/localservice-account). It is no person's account, it needs no
+     * (<a href="https://learn.microsoft.com/en-us/windows/win32/services/localservice-account">Microsoft Learn: LocalService Account</a>). It is no person's account, it needs no
      * password, and the installer can create nothing else without a PowerShell script or {@code net user} (see
      * {@code deploy/install.cmd}). It is shared by every instance of the host and by every other service that runs as it.
      *
      * <p>This is the name that the service control manager takes for the account in {@code sc.exe config obj=} (what
      * {@code CreateService} documents for {@code lpServiceStartName}: "If this parameter is NT AUTHORITY\LocalService,
-     * CreateService uses the LocalService account", https://learn.microsoft.com/en-us/windows/win32/api/winsvc/nf-winsvc-createservicew),
+     * CreateService uses the LocalService account", <a href="https://learn.microsoft.com/en-us/windows/win32/api/winsvc/nf-winsvc-createservicew">CreateServiceW</a>),
      * which is the same in every language of Windows; no SID form is documented there. It is an argument of the service manager and not
      * an account that the product looks up: the file system finds the account by its SID ({@link org.veridger.files.WellKnownAccount#SERVICE}).
      */

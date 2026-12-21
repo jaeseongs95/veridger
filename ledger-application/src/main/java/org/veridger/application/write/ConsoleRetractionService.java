@@ -4,6 +4,7 @@ package org.veridger.application.write;
 
 import java.util.List;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.write.WriteResult.CorrectResult;
 import org.veridger.database.repository.VerificationRepository;
 import org.veridger.domain.error.LookupCode;
@@ -36,7 +37,8 @@ public class ConsoleRetractionService {
      * @throws LookupException NOT_FOUND when there is no such record
      * @throws org.veridger.domain.error.TransitionException NOTHING_CHANGES when it is retracted already
      */
-    public CorrectResult retract(OwnerIdentity owner, String operationKey, String verificationId, String reason) {
+    public CorrectResult retract(OwnerIdentity owner, String operationKey, String verificationId,
+            @Nullable String reason) {
         Objects.requireNonNull(owner);
         String id = VerificationId.of(verificationId).value();
         long created = verifications.creation(id).orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND,

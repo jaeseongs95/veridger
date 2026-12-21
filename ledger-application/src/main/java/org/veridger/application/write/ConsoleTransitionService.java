@@ -8,6 +8,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.OwnerAuditWriter;
 import org.veridger.application.workrule.WorkRuleModels.RuleCheckStatus;
 import org.veridger.application.write.WriteResult.TransitionResult;
@@ -62,7 +63,7 @@ public class ConsoleTransitionService {
      * {@code ACTIVE} for the others; it is null while the record holds no verdict.
      */
     public record Choices(String entity, String id, String state, long version, List<String> targets,
-            String reopen) {
+            @Nullable String reopen) {
     }
 
     private final TransitionOperation operation;
@@ -160,7 +161,7 @@ public class ConsoleTransitionService {
     private Choices specChoices(String id, SpecStatus status, long version) {
         return new Choices(HistoryEntity.SPEC.token(), id, status.name(), version,
                 targets(SpecStatus.values(), status, HistoryEntity.SPEC, id, SpecStatus.COMPLETED, SpecStatus.VERIFIED,
-                        to -> true),
+                        _ -> true),
                 status.verification() ? SpecStatus.ACTIVE.name() : null);
     }
 
@@ -195,8 +196,8 @@ public class ConsoleTransitionService {
      *
      * @param version the {@code version} the form was rendered with: a move of a record that changed since is refused
      */
-    public TransitionResult change(OwnerIdentity owner, String operationKey, String entity, String id, Long version,
-            String to, String reason) {
+    public TransitionResult change(OwnerIdentity owner, String operationKey, String entity, String id,
+            @Nullable Long version, @Nullable String to, @Nullable String reason) {
         return change(owner, operationKey, entity, id, version, to, reason, null);
     }
 
@@ -205,8 +206,9 @@ public class ConsoleTransitionService {
      * has no passing verification record in a project that requires one ({@link VerificationGate}): the same rule as for an
      * agent, so the console refuses such a completion without it and records it with it.
      */
-    public TransitionResult change(OwnerIdentity owner, String operationKey, String entity, String id, Long version,
-            String to, String reason, String verificationWaivedReason) {
+    public TransitionResult change(OwnerIdentity owner, String operationKey, String entity, String id,
+            @Nullable Long version, @Nullable String to, @Nullable String reason,
+            @Nullable String verificationWaivedReason) {
         return change(owner, operationKey, entity, id, version, to, reason, verificationWaivedReason, null);
     }
 
@@ -214,8 +216,9 @@ public class ConsoleTransitionService {
      * As {@link #change(OwnerIdentity, String, String, String, Long, String, String, String)}, with the waiver reason of a
      * completion whose test scope is not met in a project whose test gate is on ({@link TestGate}).
      */
-    public TransitionResult change(OwnerIdentity owner, String operationKey, String entity, String id, Long version,
-            String to, String reason, String verificationWaivedReason, String testsWaivedReason) {
+    public TransitionResult change(OwnerIdentity owner, String operationKey, String entity, String id,
+            @Nullable Long version, @Nullable String to, @Nullable String reason,
+            @Nullable String verificationWaivedReason, @Nullable String testsWaivedReason) {
         Objects.requireNonNull(owner);
         if (to == null || to.isBlank()) {
             throw ValidationException.invalid("to", ValidationReason.REQUIRED);
@@ -238,7 +241,7 @@ public class ConsoleTransitionService {
         return result;
     }
 
-    private RuleCheckStatus checkWarningBeforeConsoleCompletion(String entity, String id, String to) {
+    private @Nullable RuleCheckStatus checkWarningBeforeConsoleCompletion(String entity, String id, String to) {
         Optional<HistoryEntity> kindOpt = Tokens.find(entity, STATEFUL);
         if (kindOpt.isEmpty()) {
             return null;
@@ -257,7 +260,7 @@ public class ConsoleTransitionService {
         return null;
     }
 
-    private static LookupException notFound(HistoryEntity kind, String id) {
+    private static LookupException notFound(HistoryEntity kind, @Nullable String id) {
         return new LookupException(LookupCode.NOT_FOUND, List.of(kind.token(), Optional.ofNullable(id).orElse("")));
     }
 }

@@ -11,6 +11,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.IntStream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -65,18 +66,17 @@ class SessionListQueryTest {
         return "lst" + SEQUENCE.incrementAndGet();
     }
 
-    private void session(String author, long number, String alias, boolean deleted) {
-        ctx.tx(() -> {
+    private void session(String author, long number, @Nullable String alias, boolean deleted) {
+        ctx.txVoid(() -> {
             sessions.insert(AuthorId.of(author), number, alias, true, null);
             if (deleted) {
                 sessions.end(new LedgerSession(author, number, alias, LedgerSession.Flag.YES, LedgerSession.Flag.NO, 0,
                         null), true);
             }
-            return null;
         });
     }
 
-    private SessionGrant grant(Project project, String author, Scope scope, Instant expiresAt) {
+    private SessionGrant grant(Project project, String author, Scope scope, @Nullable Instant expiresAt) {
         return ctx.tx(() -> store.insert(SessionGrant.issue(ids.next(Counter.SESSION_GRANT), AuthorId.of(author),
                 project.id(), scope, AuthorId.OWNER, GRANTED, expiresAt, null)));
     }
@@ -88,7 +88,7 @@ class SessionListQueryTest {
         return found;
     }
 
-    private List<String> page(SessionFilter filter, SessionKey after, int limit) {
+    private List<String> page(SessionFilter filter, @Nullable SessionKey after, int limit) {
         return sessions.listedPage(filter, NOW, SessionSort.ALIAS, after, limit).stream()
                 .map(row -> row.session().author()).toList();
     }

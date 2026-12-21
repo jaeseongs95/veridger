@@ -12,12 +12,14 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.veridger.application.read.Cursors;
 import org.veridger.application.read.DetailService;
 import org.veridger.application.read.HistoryService;
@@ -71,7 +73,7 @@ class PrinciplesTest {
 
     private static final String IMPORTED_AUTHOR = "claude:old";
 
-    private static void importedTransition(Scenario s, String taskId, String from, String to) {
+    private static void importedTransition(Scenario s, String taskId, @Nullable String from, String to) {
         IdAllocator ids = s.bean(IdAllocator.class);
         s.ctx().tx(() -> s.bean(HistoryRepository.class).insert(new HistoryEntry(ids.next(Counter.HISTORY),
                 Instant.parse("2027-01-01T00:00:00Z"), new ImportedActorId(IMPORTED_AUTHOR), "ledger_author",
@@ -120,12 +122,12 @@ class PrinciplesTest {
         SaveService save = s.bean(SaveService.class);
         String free = s.code() + "-T-" + "9".repeat(19);
         assertThat(save.save(Scenario.AUTHOR, s.create("task", free, s.taskFields("long"))).id()).isEqualTo(free);
-        assertThat(s.count("SELECT next_task_no FROM project WHERE id = ?", s.projectId())).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT next_task_no FROM project WHERE id = ?").param(s.projectId()).query(Long.class).single()).isZero();
 
         String issued = s.code() + "-T-123456789012345678";
         Expect.fails(() -> save.save(Scenario.AUTHOR, s.create("task", issued, s.taskFields("max"))),
                 ValidationCode.ID_NUMBER_AHEAD);
-        assertThat(s.count("SELECT next_task_no FROM project WHERE id = ?", s.projectId())).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT next_task_no FROM project WHERE id = ?").param(s.projectId()).query(Long.class).single()).isZero();
         assertThat(s.newTask("automatic").id()).isEqualTo(s.taskId(1));
     }
 
@@ -236,10 +238,9 @@ class PrinciplesTest {
     @DisplayName("SVC-PRN-11: finishing a receipt that was never reserved is an INTEGRITY_VIOLATION of the infrastructure, not an IllegalStateException")
     void prn11_receiptIntegrity(Scenario s) {
         ReceiptService receipts = s.bean(ReceiptService.class);
-        Expect.fails(() -> s.ctx().tx(() -> {
-            receipts.finish(new OperationKey(UUID.randomUUID().toString()), AuthorId.of(Scenario.AUTHOR), Map.of());
-            return null;
-        }), InfrastructureCode.INTEGRITY_VIOLATION);
+        Expect.fails(() -> s.bean(TransactionTemplate.class).executeWithoutResult(_ ->
+            receipts.finish(new OperationKey(UUID.randomUUID().toString()), AuthorId.of(Scenario.AUTHOR), Map.of())
+        ), InfrastructureCode.INTEGRITY_VIOLATION);
     }
 
     @Test

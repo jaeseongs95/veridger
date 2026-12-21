@@ -7,7 +7,9 @@ import static org.assertj.core.api.Assertions.entry;
 
 import java.time.Instant;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -23,30 +25,49 @@ class MilestoneEvidenceRepositoryTest {
 
     private static final Instant T0 = Instant.parse("2026-12-10T09:00:00.123456Z");
 
-    private static LedgerTestContext ctx;
-    private static JdbcClient jdbc;
-    private static MilestoneEvidenceRepository evidence;
+    private static @Nullable LedgerTestContext ctx;
+    private static @Nullable JdbcClient jdbc;
+    private static @Nullable MilestoneEvidenceRepository evidence;
     private static long nextHistoryId = 1;
+
+    private static LedgerTestContext openContext() {
+        LedgerTestContext current = ctx;
+        if (current == null) {
+            throw new IllegalStateException("ctx");
+        }
+        return current;
+    }
+
+    private static JdbcClient jdbc() {
+        return Objects.requireNonNull(jdbc, "jdbc");
+    }
+
+    private static MilestoneEvidenceRepository evidence() {
+        return Objects.requireNonNull(evidence, "evidence");
+    }
 
     @BeforeAll
     static void openDatabase() {
-        ctx = LedgerTestContext.create();
-        jdbc = ctx.bean(JdbcClient.class);
-        evidence = ctx.bean(MilestoneEvidenceRepository.class);
+        LedgerTestContext created = LedgerTestContext.create();
+        ctx = created;
+        jdbc = created.bean(JdbcClient.class);
+        evidence = created.bean(MilestoneEvidenceRepository.class);
     }
 
     @AfterAll
     static void closeDatabase() {
-        ctx.close();
+        if (ctx != null) {
+            ctx.close();
+        }
     }
 
     private static Project project() {
-        return new Seed(ctx).project();
+        return new Seed(openContext()).project();
     }
 
     private static long history(String project, String entity, String entityId, String op, String changes, Instant at) {
         long id = 900_000 + nextHistoryId++;
-        jdbc.sql("""
+        jdbc().sql("""
                 INSERT INTO history (id, occurred_at, author_id, login, actor_assurance, entity, entity_id, op, changes, reason,
                                      operation_key, project_id)
                 VALUES (:id, :at, 'user:owner', 'ledger_admin', 'DECLARED', :entity, :entityId, :op, :changes,
@@ -57,13 +78,13 @@ class MilestoneEvidenceRepositoryTest {
         return id;
     }
 
-    private static String receipt(String operation, String response, Instant at) {
+    private static String receipt(String operation, String response) {
         String key = UUID.randomUUID().toString();
-        jdbc.sql("""
+        jdbc().sql("""
                 INSERT INTO request_receipt (operation_key, operation, payload_sha256, author_id, login, response, created_at)
                 VALUES (:key, :operation, :sha, 'claude:test', 'ledger_author', :response, :at)
                 """).param("key", key).param("operation", operation).param("sha", "a".repeat(64))
-                .param("response", response).param("at", UtcTime.toDb(at)).update();
+                .param("response", response).param("at", UtcTime.toDb(T0)).update();
         return key;
     }
 
@@ -71,11 +92,11 @@ class MilestoneEvidenceRepositoryTest {
     @DisplayName("the stored answers of a batch that name a milestone are read with their author, key and time; other answers and "
             + "other operations are not")
     void theBatchAnswersThatNameAMilestoneAreRead() {
-        String key = receipt("BATCH", "{\"results\":[{\"milestone_id\":\"m1\"}]}", T0);
-        receipt("BATCH", "{\"results\":[{\"id\":\"P1-I-0001\"}]}", T0);
-        receipt("SAVE", "{\"milestone_id\":\"m2\"}", T0);
+        String key = receipt("BATCH", "{\"results\":[{\"milestone_id\":\"m1\"}]}");
+        receipt("BATCH", "{\"results\":[{\"id\":\"P1-I-0001\"}]}");
+        receipt("SAVE", "{\"milestone_id\":\"m2\"}");
 
-        assertThat(evidence.milestoneReceipts()).containsExactly(
+        assertThat(evidence().milestoneReceipts()).containsExactly(
                 new MilestoneEvidenceRepository.Receipt("claude:test", key, "{\"results\":[{\"milestone_id\":\"m1\"}]}",
                         T0));
     }
@@ -93,7 +114,7 @@ class MilestoneEvidenceRepositoryTest {
         history(project, "MILESTONE", "m1", "CREATE", "{\"milestone\":[null,\"1.0\"]}", T0);
         history(other, "ISSUE", "Q-I-1", "CREATE", "{\"milestone\":[null,\"1.0\"]}", T0);
 
-        assertThat(evidence.mentions(project)).containsExactlyInAnyOrder(
+        assertThat(evidence().mentions(project)).containsExactlyInAnyOrder(
                 new MilestoneEvidenceRepository.Mention(issue, "ISSUE", "P-I-1", "CREATE", "{\"milestone\":[null,\"1.0\"]}",
                         T0),
                 new MilestoneEvidenceRepository.Mention(criterion, "CRITERION", "P-C-1", "LINK",
@@ -109,7 +130,7 @@ class MilestoneEvidenceRepositoryTest {
         history(project, "MILESTONE", "m2", "EDIT", "{}", T0);
         history(project().id().value(), "MILESTONE", "m3", "CREATE", "{}", T0);
 
-        assertThat(evidence.creations(project)).containsExactly(entry("m1", T0));
+        assertThat(evidence().creations(project)).containsExactly(entry("m1", T0));
     }
 
     @Test
@@ -117,16 +138,16 @@ class MilestoneEvidenceRepositoryTest {
     void theCriteriaOfAProjectAreReadWithTheirMilestone() {
         String project = project().id().value();
         String milestone = project + "|1.0";
-        jdbc.sql("INSERT INTO milestone (id, project_id, name, sort_order, status) VALUES (:id, :project, '1.0', 1, 'ACTIVE')")
+        jdbc().sql("INSERT INTO milestone (id, project_id, name, sort_order, status) VALUES (:id, :project, '1.0', 1, 'ACTIVE')")
                 .param("id", milestone).param("project", project).update();
         for (String criterion : new String[] {project + "-C-1", project + "-C-2"}) {
-            jdbc.sql("INSERT INTO milestone_criterion (id, id_key, project_id, milestone_id, code, state, version, created_by) "
+            jdbc().sql("INSERT INTO milestone_criterion (id, id_key, project_id, milestone_id, code, state, version, created_by) "
                     + "VALUES (:id, :id, :project, :milestone, :code, 'UNKNOWN', 1, 'user:owner')").param("id", criterion)
                     .param("project", project).param("milestone", milestone).param("code", criterion).update();
         }
 
-        assertThat(evidence.criterionMilestones(project))
+        assertThat(evidence().criterionMilestones(project))
                 .containsExactlyInAnyOrderEntriesOf(Map.of(project + "-C-1", milestone, project + "-C-2", milestone));
-        assertThat(evidence.criterionMilestones(project().id().value())).isEmpty();
+        assertThat(evidence().criterionMilestones(project().id().value())).isEmpty();
     }
 }

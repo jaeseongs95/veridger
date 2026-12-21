@@ -10,7 +10,7 @@ import tools.jackson.databind.JsonNode;
 abstract class FlatHost implements HostScenario {
 
     /** The host event; a null {@code session_id} is left out, the sub-agent id is there to be ignored. */
-    record Event(JsonNode session_id, String agent_id, String tool_name, Object tool_input) {}
+    record Event(@Nullable JsonNode session_id, String agent_id, String tool_name, Object tool_input) {}
 
     /** The {@code hookSpecificOutput} of an answer; null components are not written. */
     record Specific(String hookEventName, @Nullable String permissionDecision, @Nullable String permissionDecisionReason,

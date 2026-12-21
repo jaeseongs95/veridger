@@ -118,13 +118,7 @@ class DetailBatchRepositoryTest {
         IssueCase c2 = observe(i1.id(), "on one");
         IssueCase c3 = observe(i2.id(), "again on two");
         observe(i3.id(), "on three");
-        spy.clear();
-
-        assertThat(issues.findByIdIn(List.of(i1.id(), i3.id()))).extracting(Issue::id)
-                .containsExactlyInAnyOrder(i1.id(), i3.id());
-        assertThat(spy.statements()).hasSize(1);
-        assertThat(issues.findByIdIn(List.of(i2.id(), IssueId.of(project.code(), 99)))).extracting(Issue::id)
-                .containsExactly(i2.id());
+        assertIssuesByIdIn(project, i1, i2, i3);
 
         spy.clear();
         assertThat(cases.findByIssueIdInOrderById(List.of(i1.id(), i2.id()))).extracting(IssueCase::id)
@@ -147,13 +141,7 @@ class DetailBatchRepositoryTest {
         Task t2 = seed.task(project, 2, "two");
         Criterion c1 = seed.criterion(project, project.code().value() + "-C1", "1.0", "a");
         Criterion c2 = seed.criterion(project, project.code().value() + "-C2", "1.0", "b");
-        spy.clear();
-
-        assertThat(issues.findByIdIn(List.of(i1.id(), i3.id()))).extracting(Issue::id)
-                .containsExactlyInAnyOrder(i1.id(), i3.id());
-        assertThat(spy.statements()).hasSize(1);
-        assertThat(issues.findByIdIn(List.of(i2.id(), IssueId.of(project.code(), 99)))).extracting(Issue::id)
-                .containsExactly(i2.id());
+        assertIssuesByIdIn(project, i1, i2, i3);
         assertThat(specs.findByIdIn(List.of(s2.id()))).extracting(Spec::id).containsExactly(s2.id());
         assertThat(specs.findByIdIn(List.of(s1.id(), s2.id()))).hasSize(2);
         assertThat(tasks.findByIdIn(List.of(t1.id(), t2.id()))).extracting(Task::id)
@@ -170,9 +158,9 @@ class DetailBatchRepositoryTest {
         Issue i1 = seed.issue(project, 1, "one", START);
         Issue i2 = seed.issue(project, 2, "two", START);
         Spec spec = seed.spec(project, 1, "spec", START);
-        Deliverable d1 = deliverable(DeliverableTarget.ISSUE, i1.id().value(), "a");
-        Deliverable d2 = deliverable(DeliverableTarget.ISSUE, i2.id().value(), "b");
-        Deliverable d3 = deliverable(DeliverableTarget.ISSUE, i1.id().value(), "c");
+        Deliverable d1 = issueDeliverable(i1.id().value(), "a");
+        Deliverable d2 = issueDeliverable(i2.id().value(), "b");
+        Deliverable d3 = issueDeliverable(i1.id().value(), "c");
         specDeliverable(spec);
         IssueCase c1 = observe(i2.id(), "on two");
         IssueCase c2 = observe(i1.id(), "on one");
@@ -189,8 +177,17 @@ class DetailBatchRepositoryTest {
                 .containsOnly(i1.id());
     }
 
-    private Deliverable deliverable(DeliverableTarget target, String id, String ref) {
-        return deliverables.insert(Deliverable.record(ids.next(Counter.DELIVERABLE), target, id,
+    private void assertIssuesByIdIn(Project project, Issue i1, Issue i2, Issue i3) {
+        spy.clear();
+        assertThat(issues.findByIdIn(List.of(i1.id(), i3.id()))).extracting(Issue::id)
+                .containsExactlyInAnyOrder(i1.id(), i3.id());
+        assertThat(spy.statements()).hasSize(1);
+        assertThat(issues.findByIdIn(List.of(i2.id(), IssueId.of(project.code(), 99)))).extracting(Issue::id)
+                .containsExactly(i2.id());
+    }
+
+    private Deliverable issueDeliverable(String id, String ref) {
+        return deliverables.insert(Deliverable.record(ids.next(Counter.DELIVERABLE), DeliverableTarget.ISSUE, id,
                 CodeValue.of("CODE_PATCH"), "commit:" + ref.repeat(40), "main", "summary", "run-1",
                 CheckResult.PASSED, Instant.parse("2026-11-05T10:01:00Z"), null, Seed.ALICE, START));
     }

@@ -2,6 +2,7 @@
 
 package org.veridger.domain.value;
 
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 
@@ -11,9 +12,10 @@ import org.veridger.domain.error.ValidationReason;
  */
 public record ImportedActorId(String value) implements ActorId {
 
-    public ImportedActorId {
+    public ImportedActorId(@Nullable String value) {
         if (value == null || value.isBlank() || value.length() > 200) {
             throw ValidationException.invalid("actor_id", ValidationReason.IMPORTED_ACTOR_ID_LENGTH, "1", "200");
         }
+        this.value = value;
     }
 }

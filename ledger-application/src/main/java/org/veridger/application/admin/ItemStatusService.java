@@ -4,6 +4,7 @@ package org.veridger.application.admin;
 
 import java.util.List;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.workrule.WorkRuleModels.MissingRule;
 import org.veridger.application.workrule.WorkRuleModels.RuleCheckStatus;
 import org.veridger.application.write.ConsoleTransitionService;
@@ -29,27 +30,29 @@ public class ItemStatusService {
      * whether the test gate holds completion ({@code testsBlocked}, with unmet/member counts and head plan revision).
      */
     public record Choices(String entity, String id, String state, long version, List<String> targets,
-            String reopen, String completion, String verificationGap, boolean testsBlocked, int testsUnmet,
-            int testsMembers, String testsMilestoneId) {
+            @Nullable String reopen, @Nullable String completion, @Nullable String verificationGap,
+            boolean testsBlocked, int testsUnmet, int testsMembers, @Nullable String testsMilestoneId) {
 
-        public Choices(String entity, String id, String state, long version, List<String> targets, String reopen) {
+        public Choices(String entity, String id, String state, long version, List<String> targets,
+                @Nullable String reopen) {
             this(entity, id, state, version, targets, reopen, null, null, false, 0, 0, null);
         }
 
-        public Choices(String entity, String id, String state, long version, List<String> targets, String reopen,
-                String completion, String verificationGap) {
+        public Choices(String entity, String id, String state, long version, List<String> targets,
+                @Nullable String reopen, @Nullable String completion, @Nullable String verificationGap) {
             this(entity, id, state, version, targets, reopen, completion, verificationGap, false, 0, 0, null);
         }
 
         /** These choices with the verification state of the record: a gap is kept only when the completion is offered. */
-        public Choices withVerification(String completionState, String gap) {
+        public Choices withVerification(@Nullable String completionState, @Nullable String gap) {
             boolean offered = completionState != null && targets.contains(completionState);
             return new Choices(entity, id, state, version, targets, reopen, offered ? completionState : null,
                     offered ? gap : null, testsBlocked, testsUnmet, testsMembers, testsMilestoneId);
         }
 
         /** These choices with the test gate state of the record: kept only when the completion is offered and blocked. */
-        public Choices withTests(String completionState, boolean blocked, int unmet, int members, String milestoneId) {
+        public Choices withTests(@Nullable String completionState, boolean blocked, int unmet, int members,
+                @Nullable String milestoneId) {
             boolean offered = completionState != null && targets.contains(completionState);
             if (!offered || !blocked) {
                 return this;
@@ -91,8 +94,8 @@ public class ItemStatusService {
      *
      * @param version the version the form was rendered with
      */
-    public void change(OwnerIdentity owner, String operationKey, String entity, String id, Long version, String to,
-            String reason, String verificationWaivedReason) {
+    public void change(OwnerIdentity owner, String operationKey, String entity, String id, @Nullable Long version,
+            @Nullable String to, @Nullable String reason, @Nullable String verificationWaivedReason) {
         change(owner, operationKey, entity, id, version, to, reason, verificationWaivedReason, null);
     }
 
@@ -101,8 +104,9 @@ public class ItemStatusService {
      *
      * @param version the version the form was rendered with
      */
-    public void change(OwnerIdentity owner, String operationKey, String entity, String id, Long version, String to,
-            String reason, String verificationWaivedReason, String testsWaivedReason) {
+    public void change(OwnerIdentity owner, String operationKey, String entity, String id, @Nullable Long version,
+            @Nullable String to, @Nullable String reason, @Nullable String verificationWaivedReason,
+            @Nullable String testsWaivedReason) {
         transitions.change(owner, operationKey, entity, id, version, to, reason, verificationWaivedReason,
                 testsWaivedReason);
     }
@@ -112,7 +116,8 @@ public class ItemStatusService {
      * completion (non-blocking warning for the console UI; already audited as {@code RULE_GATE_OVERRIDE}).
      */
     public List<MissingRule> changeWithRuleWarning(OwnerIdentity owner, String operationKey, String entity, String id,
-            Long version, String to, String reason, String verificationWaivedReason) {
+            @Nullable Long version, @Nullable String to, @Nullable String reason,
+            @Nullable String verificationWaivedReason) {
         return changeWithRuleWarning(owner, operationKey, entity, id, version, to, reason, verificationWaivedReason,
                 null);
     }
@@ -122,7 +127,9 @@ public class ItemStatusService {
      * unchecked {@code CHECK}-mode rules that were bypassed on completion.
      */
     public List<MissingRule> changeWithRuleWarning(OwnerIdentity owner, String operationKey, String entity, String id,
-            Long version, String to, String reason, String verificationWaivedReason, String testsWaivedReason) {
+            @Nullable Long version, @Nullable String to, @Nullable String reason,
+            @Nullable String verificationWaivedReason,
+            @Nullable String testsWaivedReason) {
         boolean completing = (Objects.equals(HistoryEntity.ISSUE.token(), entity)
                 && Objects.equals(IssueStatus.RESOLVED.name(), to))
                 || (Objects.equals(HistoryEntity.TASK.token(), entity)

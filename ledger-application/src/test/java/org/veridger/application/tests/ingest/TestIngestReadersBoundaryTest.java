@@ -30,15 +30,16 @@ class TestIngestReadersBoundaryTest {
     @Test
     void testNdjsonReaderEnforcesHeaderLimitsFieldTypesTagsEncodingAndLineBounds() throws Exception {
         // Empty / whitespace-only stream -> NO_HEADER.
-        assertThatThrownBy(() -> TestNdjsonReader.read(utf8("   \n\t\n"), r -> { }))
+        assertThatThrownBy(() -> TestNdjsonReader.read(utf8("   \n\t\n"), _ -> { }))
                 .isInstanceOfSatisfying(IngestFormatException.class,
                         e -> assertThat(e.problem()).isEqualTo(IngestProblem.NO_HEADER));
 
         // File without trailing newline reads cleanly and exercises Lines.eof == true.
         List<TestRecord> noTrailingNl = new ArrayList<>();
-        String noNlBody = "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"   \",\"extra_float\":1.5,\"extra_int\":42,\"extra_null\":null}\n"
-                + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"pkg.A.t1()\",\"title\":\"Adds item\",\"purpose\":\"Verifies add\",\"priority\":\"P1\",\"disabled\":false}\n"
-                + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"pkg.A.t1()\",\"outcome\":\"PASS\",\"flaky\":true}";
+        String noNlBody = """
+                {"format_version":2,"kind":"header","tool":"   ","extra_float":1.5,"extra_int":42,"extra_null":null}
+                {"format_version":2,"kind":"case","case_kind":"UNIT","test_ref":"pkg.A.t1()","title":"Adds item","purpose":"Verifies add","priority":"P1","disabled":false}
+                {"format_version":2,"kind":"result","test_ref":"pkg.A.t1()","outcome":"PASS","flaky":true}""";
         assertThat(TestNdjsonReader.read(utf8(noNlBody), noTrailingNl::add)).isEqualTo(2);
         ResultLine flakyDefault = (ResultLine) noTrailingNl.getLast();
         assertThat(flakyDefault.flaky()).isTrue();
@@ -46,11 +47,11 @@ class TestIngestReadersBoundaryTest {
 
         // Non-BOM 0xEF bytes fail JSON parsing cleanly.
         byte[] efNotBom = new byte[] { (byte) 0xEF, (byte) 0x80, (byte) 0x80 };
-        assertThatThrownBy(() -> TestNdjsonReader.read(new ByteArrayInputStream(efNotBom), r -> { }))
+        assertThatThrownBy(() -> TestNdjsonReader.read(new ByteArrayInputStream(efNotBom), _ -> { }))
                 .isInstanceOfSatisfying(IngestFormatException.class,
                         e -> assertThat(e.problem()).isEqualTo(IngestProblem.BAD_JSON));
         byte[] efBbNotBf = new byte[] { (byte) 0xEF, (byte) 0xBB, (byte) 0xB1 };
-        assertThatThrownBy(() -> TestNdjsonReader.read(new ByteArrayInputStream(efBbNotBf), r -> { }))
+        assertThatThrownBy(() -> TestNdjsonReader.read(new ByteArrayInputStream(efBbNotBf), _ -> { }))
                 .isInstanceOfSatisfying(IngestFormatException.class,
                         e -> assertThat(e.problem()).isEqualTo(IngestProblem.BAD_JSON));
 
@@ -78,7 +79,7 @@ class TestIngestReadersBoundaryTest {
                 HEADER + "{\"format_version\":2,\"kind\":\"12345678901234567\"}\n",
                 "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"" + "x".repeat(101) + "\"}\n");
         for (String payload : badLines) {
-            assertThatThrownBy(() -> TestNdjsonReader.read(utf8(payload), r -> { }))
+            assertThatThrownBy(() -> TestNdjsonReader.read(utf8(payload), _ -> { }))
                     .as("payload: %s", payload)
                     .isInstanceOfSatisfying(IngestFormatException.class,
                             e -> assertThat(e.problem()).isEqualTo(IngestProblem.BAD_FIELD));
@@ -86,7 +87,7 @@ class TestIngestReadersBoundaryTest {
 
         // Malformed case_id on result line -> BAD_KEY.
         assertThatThrownBy(() -> TestNdjsonReader.read(utf8(
-                HEADER + "{\"format_version\":2,\"kind\":\"result\",\"case_id\":\"BAD-ID\",\"outcome\":\"PASS\"}\n"), r -> { }))
+                HEADER + "{\"format_version\":2,\"kind\":\"result\",\"case_id\":\"BAD-ID\",\"outcome\":\"PASS\"}\n"), _ -> { }))
                 .isInstanceOfSatisfying(IngestFormatException.class,
                         e -> assertThat(e.problem()).isEqualTo(IngestProblem.BAD_KEY));
 
@@ -100,24 +101,24 @@ class TestIngestReadersBoundaryTest {
             manyTags.append("\"t").append(i).append('"');
         }
         manyTags.append("]}\n");
-        assertThatThrownBy(() -> TestNdjsonReader.read(utf8(manyTags.toString()), r -> { }))
+        assertThatThrownBy(() -> TestNdjsonReader.read(utf8(manyTags.toString()), _ -> { }))
                 .isInstanceOfSatisfying(IngestFormatException.class,
                         e -> assertThat(e.problem()).isEqualTo(IngestProblem.BAD_FIELD));
 
         // Broken JSON syntax -> BAD_JSON.
-        assertThatThrownBy(() -> TestNdjsonReader.read(utf8("{broken\n"), r -> { }))
+        assertThatThrownBy(() -> TestNdjsonReader.read(utf8("{broken\n"), _ -> { }))
                 .isInstanceOfSatisfying(IngestFormatException.class,
                         e -> assertThat(e.problem()).isEqualTo(IngestProblem.BAD_JSON));
 
         // Line exceeding MAX_LINE_BYTES -> LINE_TOO_LONG.
         String oversizedLine = "{\"format_version\":2,\"kind\":\"header\",\"tool\":\""
                 + "a".repeat(IngestLimits.MAX_LINE_BYTES) + "\"}\n";
-        assertThatThrownBy(() -> TestNdjsonReader.read(utf8(oversizedLine), r -> { }))
+        assertThatThrownBy(() -> TestNdjsonReader.read(utf8(oversizedLine), _ -> { }))
                 .isInstanceOfSatisfying(IngestFormatException.class,
                         e -> assertThat(e.problem()).isEqualTo(IngestProblem.LINE_TOO_LONG));
 
         // Exceeding MAX_CASES -> TOO_MANY_CASES (streamed without large memory allocation).
-        InputStream tooManyCases = new InputStream() {
+        try (InputStream tooManyCases = new InputStream() {
             private final byte[] headerBytes = HEADER.getBytes(StandardCharsets.UTF_8);
             private byte[] current = headerBytes;
             private int pos;
@@ -135,14 +136,15 @@ class TestIngestReadersBoundaryTest {
                 }
                 return current[pos++] & 0xff;
             }
-        };
-        assertThatThrownBy(() -> TestNdjsonReader.read(tooManyCases, r -> { }))
-                .isInstanceOfSatisfying(IngestFormatException.class,
-                        e -> assertThat(e.problem()).isEqualTo(IngestProblem.TOO_MANY_CASES));
+        }) {
+            assertThatThrownBy(() -> TestNdjsonReader.read(tooManyCases, _ -> { }))
+                    .isInstanceOfSatisfying(IngestFormatException.class,
+                            e -> assertThat(e.problem()).isEqualTo(IngestProblem.TOO_MANY_CASES));
+        }
     }
 
     @Test
-    void junitXmlReaderCoversOutcomePrecedenceRetriesInvalidEncodingAndHelperBoundaries() {
+    void junitXmlReaderCoversOutcomePrecedenceRetriesInvalidEncodingAndHelperBoundaries() throws IOException {
         // Outcome precedence: skipped < failure < error, plus reverse order error then failure, plus duplicate messages/retries.
         String xml = "<testsuite name=\"s\">"
                 + "<testcase classname=\"A\" name=\"escalates\" time=\"1,234.567\" file=\"" + "p".repeat(1001) + "\">"
@@ -161,10 +163,10 @@ class TestIngestReadersBoundaryTest {
                 + "</testsuite>";
         List<XmlCase> cases = new ArrayList<>();
         assertThat(JUnitXmlReader.read(utf8(xml), cases::add)).isEqualTo(6);
-        assertThat(cases.get(0).outcome()).isEqualTo(TestOutcome.ERROR);
-        assertThat(cases.get(0).durationMs()).isEqualTo(1_234_567L);
-        assertThat(cases.get(0).failedAttempts()).isEqualTo(2);
-        assertThat(cases.get(0).message()).isEqualTo("skip-msg");
+        assertThat(cases.getFirst().outcome()).isEqualTo(TestOutcome.ERROR);
+        assertThat(cases.getFirst().durationMs()).isEqualTo(1_234_567L);
+        assertThat(cases.getFirst().failedAttempts()).isEqualTo(2);
+        assertThat(cases.getFirst().message()).isEqualTo("skip-msg");
         assertThat(cases.get(1).outcome()).isEqualTo(TestOutcome.ERROR);
         assertThat(cases.get(1).durationMs()).isNull();
         assertThat(cases.get(2).key().value()).isEqualTo("A");
@@ -176,29 +178,30 @@ class TestIngestReadersBoundaryTest {
         assertThat(cases.get(5).durationMs()).isNull();
 
         // Missing or blank testcase name -> BAD_FIELD.
-        assertThatThrownBy(() -> JUnitXmlReader.read(utf8("<testsuite><testcase classname=\"A\"/></testsuite>"), c -> { }))
+        assertThatThrownBy(() -> JUnitXmlReader.read(utf8("<testsuite><testcase classname=\"A\"/></testsuite>"), _ -> { }))
                 .isInstanceOfSatisfying(IngestFormatException.class,
                         e -> assertThat(e.problem()).isEqualTo(IngestProblem.BAD_FIELD));
-        assertThatThrownBy(() -> JUnitXmlReader.read(utf8("<testsuite><testcase name=\"   \"/></testsuite>"), c -> { }))
+        assertThatThrownBy(() -> JUnitXmlReader.read(utf8("<testsuite><testcase name=\"   \"/></testsuite>"), _ -> { }))
                 .isInstanceOfSatisfying(IngestFormatException.class,
                         e -> assertThat(e.problem()).isEqualTo(IngestProblem.BAD_FIELD));
 
         // Malformed UTF-8 bytes in XML -> BAD_ENCODING.
         byte[] badUtf8Xml = new byte[] { '<', 't', 'e', 's', 't', 's', 'u', 'i', 't', 'e', '>', (byte) 0xFF, (byte) 0xFE };
-        assertThatThrownBy(() -> JUnitXmlReader.read(new ByteArrayInputStream(badUtf8Xml), c -> { }))
+        assertThatThrownBy(() -> JUnitXmlReader.read(new ByteArrayInputStream(badUtf8Xml), _ -> { }))
                 .isInstanceOfSatisfying(IngestFormatException.class,
                         e -> assertThat(e.problem()).isEqualTo(IngestProblem.BAD_ENCODING));
 
         // Underlying stream throwing IngestFormatException is unwrapped verbatim by refusal().
-        InputStream throwingIngest = new InputStream() {
+        try (InputStream throwingIngest = new InputStream() {
             @Override
             public int read() {
                 throw new IngestFormatException(IngestProblem.EXPANDS_TOO_MUCH, 7);
             }
-        };
-        assertThatThrownBy(() -> JUnitXmlReader.read(throwingIngest, c -> { }))
-                .isInstanceOfSatisfying(IngestFormatException.class,
-                        e -> assertThat(e.problem()).isEqualTo(IngestProblem.EXPANDS_TOO_MUCH));
+        }) {
+            assertThatThrownBy(() -> JUnitXmlReader.read(throwingIngest, _ -> { }))
+                    .isInstanceOfSatisfying(IngestFormatException.class,
+                            e -> assertThat(e.problem()).isEqualTo(IngestProblem.EXPANDS_TOO_MUCH));
+        }
 
         // Static helper edge cases + entity reference + failing-on-create IOException + wrapped IngestFormatException.
         assertThat(JUnitXmlReader.firstLine("  \n\t\n")).isNull();
@@ -206,20 +209,21 @@ class TestIngestReadersBoundaryTest {
         assertThat(JUnitXmlReader.clipped("abcdef", 3)).isEqualTo("abc");
         assertThat(JUnitXmlReader.millis("   ")).isNull();
         assertThatThrownBy(() -> JUnitXmlReader.read(
-                utf8("<testsuite><testcase classname='a' name='b'>&custom;</testcase></testsuite>"), c -> {
+                utf8("<testsuite><testcase classname='a' name='b'>&custom;</testcase></testsuite>"), _ -> {
                 }))
                 .isInstanceOfSatisfying(IngestFormatException.class,
                         e -> assertThat(e.problem()).isEqualTo(IngestProblem.MALFORMED_XML));
-        InputStream failingOnCreate = new InputStream() {
+        try (InputStream failingOnCreate = new InputStream() {
             @Override
             public int read() throws IOException {
                 throw new IOException("simulated read failure");
             }
-        };
-        assertThatThrownBy(() -> JUnitXmlReader.read(failingOnCreate, c -> {
-        }))
-                .isInstanceOfSatisfying(IngestFormatException.class,
-                        e -> assertThat(e.problem()).isEqualTo(IngestProblem.MALFORMED_XML));
+        }) {
+            assertThatThrownBy(() -> JUnitXmlReader.read(failingOnCreate, _ -> {
+            }))
+                    .isInstanceOfSatisfying(IngestFormatException.class,
+                            e -> assertThat(e.problem()).isEqualTo(IngestProblem.MALFORMED_XML));
+        }
     }
 
     @Test
@@ -275,9 +279,11 @@ class TestIngestReadersBoundaryTest {
             assertThat(opened.syntax()).isEqualTo(TestFileSyntax.JUNIT_XML);
             assertThat(opened.content().read()).isEqualTo('<');
             assertThat(opened.content().skip(2)).isEqualTo(2L);
+            int drained = 0;
             while (opened.content().read() != -1) {
-                // drain to EOF to cover read() == -1 branch
+                drained++;
             }
+            assertThat(drained).isPositive();
         }
     }
 

@@ -15,7 +15,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.LongSupplier;
-import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.junit.platform.engine.TestExecutionResult;
 import org.junit.platform.engine.support.descriptor.MethodSource;
 import org.junit.platform.launcher.TestExecutionListener;
@@ -76,25 +76,28 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
         };
 
         /** The value named by {@code property}, else by {@code environmentVariable}; null when neither is set. */
-        String value(String property, String environmentVariable);
+        @Nullable String value(String property, String environmentVariable);
     }
 
     /** Immutable configuration for one listener session. */
-    public record Config(String manifestOut, String resultsOut, Path projectRoot, String framework, String toolName,
-            String toolVersion, List<String> sourceRoots) {
+    public record Config(@Nullable String manifestOut, @Nullable String resultsOut, Path projectRoot,
+            String framework, String toolName, String toolVersion, List<String> sourceRoots) {
 
-        public Config {
-            manifestOut = blankToNull(manifestOut);
-            resultsOut = blankToNull(resultsOut);
-            projectRoot = projectRoot == null ? Path.of("").toAbsolutePath().normalize()
+        public Config(@Nullable String manifestOut, @Nullable String resultsOut, @Nullable Path projectRoot,
+                @Nullable String framework, @Nullable String toolName, @Nullable String toolVersion,
+                @Nullable List<String> sourceRoots) {
+            this.manifestOut = blankToNull(manifestOut);
+            this.resultsOut = blankToNull(resultsOut);
+            this.projectRoot = projectRoot == null ? Path.of("").toAbsolutePath().normalize()
                     : projectRoot.toAbsolutePath().normalize();
             String fw = blankToNull(framework);
-            framework = ManifestFormat.sanitizeFramework(fw == null ? DEFAULT_FRAMEWORK : fw);
+            this.framework = Objects.requireNonNullElse(
+                    ManifestFormat.sanitizeFramework(fw == null ? DEFAULT_FRAMEWORK : fw), DEFAULT_FRAMEWORK);
             String tool = blankToNull(toolName);
-            toolName = tool == null ? DEFAULT_TOOL_NAME : tool;
+            this.toolName = tool == null ? DEFAULT_TOOL_NAME : tool;
             String ver = blankToNull(toolVersion);
-            toolVersion = ver == null ? ManifestFormat.DEFAULT_TOOL_VERSION : ver;
-            sourceRoots = sourceRoots == null ? List.of() : List.copyOf(sourceRoots);
+            this.toolVersion = ver == null ? ManifestFormat.DEFAULT_TOOL_VERSION : ver;
+            this.sourceRoots = sourceRoots == null ? List.of() : List.copyOf(sourceRoots);
         }
 
         /** The configuration that {@code settings} hold. */
@@ -115,17 +118,17 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
             return manifestOut != null || resultsOut != null;
         }
 
-        boolean sameOutputs(Config other) {
+        boolean sameOutputs(@Nullable Config other) {
             return other != null
                     && Objects.equals(manifestOut, other.manifestOut)
                     && Objects.equals(resultsOut, other.resultsOut);
         }
 
-        private static String setting(Settings settings, String property, String envVar) {
+        private static @Nullable String setting(Settings settings, String property, String envVar) {
             return blankToNull(settings.value(property, envVar));
         }
 
-        private static String blankToNull(String raw) {
+        private static @Nullable String blankToNull(@Nullable String raw) {
             if (raw == null) {
                 return null;
             }
@@ -134,7 +137,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
         }
     }
 
-    private final Config fixedConfig;
+    private final @Nullable Config fixedConfig;
     private final Settings settings;
     private final LongSupplier nanoClock;
     private final int maxCases;
@@ -145,12 +148,12 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     /** The unique ids of the tests that have a result in the current test plan. */
     private final Set<String> recordedIdsInCurrentPlan = new HashSet<>();
 
-    private volatile Config activeConfig;
-    private volatile RuntimeException fatalError;
-    private String lastManifestOut;
-    private String lastResultsOut;
-    private JUnitKeyBuilder keyBuilder;
-    private TestPlan currentPlan;
+    private volatile @Nullable Config activeConfig;
+    private volatile @Nullable RuntimeException fatalError;
+    private @Nullable String lastManifestOut;
+    private @Nullable String lastResultsOut;
+    private @Nullable JUnitKeyBuilder keyBuilder;
+    private @Nullable TestPlan currentPlan;
 
     /** Default no-arg constructor for {@link java.util.ServiceLoader}: the settings are the system properties and the environment. */
     public VeridgerTestExecutionListener() {
@@ -171,7 +174,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
         this(null, Objects.requireNonNull(settings, "settings are required"), nanoClock, maxCases);
     }
 
-    private VeridgerTestExecutionListener(Config config, Settings settings, LongSupplier nanoClock, int maxCases) {
+    private VeridgerTestExecutionListener(@Nullable Config config, Settings settings, LongSupplier nanoClock, int maxCases) {
         this.fixedConfig = config;
         this.settings = settings;
         this.nanoClock = Objects.requireNonNull(nanoClock, "nanoClock is required");
@@ -182,13 +185,14 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     }
 
     @Override
-    public void testPlanExecutionStarted(@NonNull TestPlan testPlan) {
+    public void testPlanExecutionStarted(TestPlan testPlan) {
         synchronized (lock) {
-            String rawManifest = fixedConfig != null
-                    ? fixedConfig.manifestOut()
+            Config fixed = fixedConfig;
+            String rawManifest = fixed != null
+                    ? fixed.manifestOut()
                     : Config.setting(settings, PROP_MANIFEST_OUT, ENV_MANIFEST_OUT);
-            String rawResults = fixedConfig != null
-                    ? fixedConfig.resultsOut()
+            String rawResults = fixed != null
+                    ? fixed.resultsOut()
                     : Config.setting(settings, PROP_RESULTS_OUT, ENV_RESULTS_OUT);
             if (rawManifest == null && rawResults == null) {
                 activeConfig = null;
@@ -212,7 +216,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
 
             Config resolved;
             try {
-                resolved = fixedConfig != null ? fixedConfig : Config.from(settings);
+                resolved = fixed != null ? fixed : Config.from(settings);
             } catch (RuntimeException invalidConfig) {
                 recordFatalLocked(invalidConfig, rawManifest, rawResults);
                 throw invalidConfig;
@@ -228,7 +232,8 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
                 recordFatalLocked(noKindMap, rawManifest, rawResults);
                 throw noKindMap;
             }
-            keyBuilder = new JUnitKeyBuilder(resolved.projectRoot(), resolved.sourceRoots(), kinds);
+            JUnitKeyBuilder builder = new JUnitKeyBuilder(resolved.projectRoot(), resolved.sourceRoots(), kinds);
+            keyBuilder = builder;
             currentPlan = testPlan;
             recordedIdsInCurrentPlan.clear();
             startNanosByUniqueId.clear();
@@ -238,10 +243,12 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
                 for (TestIdentifier root : testPlan.getRoots()) {
                     for (TestIdentifier descendant : testPlan.getDescendants(root)) {
                         if (descendant.isTest()) {
-                            registerCaseLocked(descendant, keyBuilder.isDisabledInSource(descendant, testPlan));
+                            registerCaseLocked(resolved, builder, testPlan, descendant,
+                                    builder.isDisabledInSource(descendant, testPlan));
                         } else if (descendant.isContainer() && hasMethodSource(descendant)
-                                && testDescendantsOf(descendant).isEmpty()) {
-                            registerCaseLocked(descendant, keyBuilder.isDisabledInSource(descendant, testPlan));
+                                && testDescendantsOf(testPlan, descendant).isEmpty()) {
+                            registerCaseLocked(resolved, builder, testPlan, descendant,
+                                    builder.isDisabledInSource(descendant, testPlan));
                         }
                     }
                 }
@@ -253,16 +260,20 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     }
 
     @Override
-    public void dynamicTestRegistered(@NonNull TestIdentifier testIdentifier) {
+    public void dynamicTestRegistered(TestIdentifier testIdentifier) {
         synchronized (lock) {
-            if (activeConfig == null || fatalError != null) {
+            Config config = activeConfig;
+            JUnitKeyBuilder builder = keyBuilder;
+            TestPlan plan = currentPlan;
+            if (config == null || fatalError != null || builder == null || plan == null) {
                 return;
             }
             if (testIdentifier.isTest()) {
                 try {
-                    registerCaseLocked(testIdentifier, keyBuilder.isDisabledInSource(testIdentifier, currentPlan));
+                    registerCaseLocked(config, builder, plan, testIdentifier,
+                            builder.isDisabledInSource(testIdentifier, plan));
                 } catch (RuntimeException failed) {
-                    recordFatalLocked(failed, activeConfig.manifestOut(), activeConfig.resultsOut());
+                    recordFatalLocked(failed, config.manifestOut(), config.resultsOut());
                     throw failed;
                 }
             }
@@ -270,7 +281,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     }
 
     @Override
-    public void executionStarted(@NonNull TestIdentifier testIdentifier) {
+    public void executionStarted(TestIdentifier testIdentifier) {
         if (activeConfig == null || fatalError != null) {
             return;
         }
@@ -280,64 +291,71 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     }
 
     @Override
-    public void executionSkipped(@NonNull TestIdentifier testIdentifier, @NonNull String reason) {
+    public void executionSkipped(TestIdentifier testIdentifier, String reason) {
         synchronized (lock) {
-            if (activeConfig == null || fatalError != null) {
+            Config config = activeConfig;
+            JUnitKeyBuilder builder = keyBuilder;
+            TestPlan plan = currentPlan;
+            if (config == null || fatalError != null || builder == null || plan == null) {
                 return;
             }
             try {
                 if (testIdentifier.isTest()) {
-                    boolean disabled = keyBuilder.isDisabledInSource(testIdentifier, currentPlan);
-                    String testRef = registerCaseLocked(testIdentifier, disabled);
-                    recordAttemptLocked(testIdentifier, testRef, ManifestFormat.Outcome.SKIP, null, reason);
+                    boolean disabled = builder.isDisabledInSource(testIdentifier, plan);
+                    String testRef = registerCaseLocked(config, builder, plan, testIdentifier, disabled);
+                    recordAttemptLocked(builder, testIdentifier, testRef, ManifestFormat.Outcome.SKIP, null, reason);
                     return;
                 }
-                if (testIdentifier.isContainer() && currentPlan != null) {
-                    recordSkippedContainerLocked(testIdentifier, reason);
+                if (testIdentifier.isContainer()) {
+                    recordSkippedContainerLocked(config, builder, plan, testIdentifier, reason);
                 }
             } catch (RuntimeException failed) {
-                recordFatalLocked(failed, activeConfig.manifestOut(), activeConfig.resultsOut());
+                recordFatalLocked(failed, config.manifestOut(), config.resultsOut());
                 throw failed;
             }
         }
     }
 
-    private void recordSkippedContainerLocked(TestIdentifier container, String reason) {
-        boolean containerDisabled = keyBuilder.isDisabledInSource(container, currentPlan);
-        List<TestIdentifier> testDescendants = testDescendantsOf(container);
+    private void recordSkippedContainerLocked(Config config, JUnitKeyBuilder builder, TestPlan plan,
+            TestIdentifier container, String reason) {
+        boolean containerDisabled = builder.isDisabledInSource(container, plan);
+        List<TestIdentifier> testDescendants = testDescendantsOf(plan, container);
         if (!testDescendants.isEmpty()) {
             for (TestIdentifier desc : testDescendants) {
-                boolean disabled = containerDisabled || keyBuilder.isDisabledInSource(desc, currentPlan);
-                recordIfUnrecordedLocked(desc, disabled, ManifestFormat.Outcome.SKIP, reason);
+                boolean disabled = containerDisabled || builder.isDisabledInSource(desc, plan);
+                recordIfUnrecordedLocked(config, builder, plan, desc, disabled, ManifestFormat.Outcome.SKIP, reason);
             }
         } else if (hasMethodSource(container)) {
-            recordIfUnrecordedLocked(container, containerDisabled, ManifestFormat.Outcome.SKIP, reason);
+            recordIfUnrecordedLocked(config, builder, plan, container, containerDisabled,
+                    ManifestFormat.Outcome.SKIP, reason);
         }
     }
 
     @Override
-    public void executionFinished(@NonNull TestIdentifier testIdentifier,
-            @NonNull TestExecutionResult testExecutionResult) {
+    public void executionFinished(TestIdentifier testIdentifier, TestExecutionResult testExecutionResult) {
         Long durationMs = elapsedMillis(testIdentifier);
         synchronized (lock) {
-            if (activeConfig == null || fatalError != null) {
+            Config config = activeConfig;
+            JUnitKeyBuilder builder = keyBuilder;
+            TestPlan plan = currentPlan;
+            if (config == null || fatalError != null || builder == null || plan == null) {
                 return;
             }
             try {
                 if (testIdentifier.isTest()) {
-                    recordFinishedTestLocked(testIdentifier, testExecutionResult, durationMs);
-                } else if (testIdentifier.isContainer() && currentPlan != null
+                    recordFinishedTestLocked(config, builder, plan, testIdentifier, testExecutionResult, durationMs);
+                } else if (testIdentifier.isContainer()
                         && testExecutionResult.getStatus() != TestExecutionResult.Status.SUCCESSFUL) {
-                    recordFailedContainerLocked(testIdentifier, testExecutionResult);
+                    recordFailedContainerLocked(config, builder, plan, testIdentifier, testExecutionResult);
                 }
             } catch (RuntimeException failed) {
-                recordFatalLocked(failed, activeConfig.manifestOut(), activeConfig.resultsOut());
+                recordFatalLocked(failed, config.manifestOut(), config.resultsOut());
                 throw failed;
             }
         }
     }
 
-    private Long elapsedMillis(TestIdentifier testIdentifier) {
+    private @Nullable Long elapsedMillis(TestIdentifier testIdentifier) {
         if (!testIdentifier.isTest()) {
             return null;
         }
@@ -349,28 +367,32 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
         return elapsedNanos <= 0L ? 0L : elapsedNanos / 1_000_000L;
     }
 
-    private void recordFinishedTestLocked(TestIdentifier id, TestExecutionResult result, Long durationMs) {
-        boolean disabled = keyBuilder.isDisabledInSource(id, currentPlan);
-        String testRef = registerCaseLocked(id, disabled);
+    private void recordFinishedTestLocked(Config config, JUnitKeyBuilder builder, TestPlan plan,
+            TestIdentifier id, TestExecutionResult result, @Nullable Long durationMs) {
+        boolean disabled = builder.isDisabledInSource(id, plan);
+        String testRef = registerCaseLocked(config, builder, plan, id, disabled);
         ManifestFormat.Outcome outcome = mapOutcome(result);
         String message = outcome == ManifestFormat.Outcome.PASS
                 ? null
                 : extractMessage(result.getThrowable().orElse(null));
-        recordAttemptLocked(id, testRef, outcome, durationMs, message);
+        recordAttemptLocked(builder, id, testRef, outcome, durationMs, message);
     }
 
-    private void recordFailedContainerLocked(TestIdentifier container, TestExecutionResult result) {
+    private void recordFailedContainerLocked(Config config, JUnitKeyBuilder builder, TestPlan plan,
+            TestIdentifier container, TestExecutionResult result) {
         ManifestFormat.Outcome fallbackOutcome = result.getStatus() == TestExecutionResult.Status.ABORTED
                 ? ManifestFormat.Outcome.SKIP
                 : ManifestFormat.Outcome.ERROR;
         String message = extractMessage(result.getThrowable().orElse(null));
-        List<TestIdentifier> descendants = testDescendantsOf(container);
+        List<TestIdentifier> descendants = testDescendantsOf(plan, container);
         if (!descendants.isEmpty()) {
             for (TestIdentifier desc : descendants) {
-                recordIfUnrecordedLocked(desc, keyBuilder.isDisabledInSource(desc, currentPlan), fallbackOutcome, message);
+                recordIfUnrecordedLocked(config, builder, plan, desc,
+                        builder.isDisabledInSource(desc, plan), fallbackOutcome, message);
             }
         } else if (hasMethodSource(container)) {
-            recordIfUnrecordedLocked(container, keyBuilder.isDisabledInSource(container, currentPlan), fallbackOutcome, message);
+            recordIfUnrecordedLocked(config, builder, plan, container,
+                    builder.isDisabledInSource(container, plan), fallbackOutcome, message);
         }
     }
 
@@ -379,17 +401,17 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
      * one is a matter of that test, never of its {@code test_ref}: a test that never ran gets the outcome of its container
      * even when another test with the same {@code test_ref} passed.
      */
-    private void recordIfUnrecordedLocked(TestIdentifier id, boolean disabled, ManifestFormat.Outcome outcome,
-            String message) {
-        String testRef = registerCaseLocked(id, disabled);
+    private void recordIfUnrecordedLocked(Config config, JUnitKeyBuilder builder, TestPlan plan,
+            TestIdentifier id, boolean disabled, ManifestFormat.Outcome outcome, @Nullable String message) {
+        String testRef = registerCaseLocked(config, builder, plan, id, disabled);
         if (!recordedIdsInCurrentPlan.contains(id.getUniqueId())) {
-            recordAttemptLocked(id, testRef, outcome, null, message);
+            recordAttemptLocked(builder, id, testRef, outcome, null, message);
         }
     }
 
-    private List<TestIdentifier> testDescendantsOf(TestIdentifier container) {
+    private static List<TestIdentifier> testDescendantsOf(TestPlan plan, TestIdentifier container) {
         List<TestIdentifier> list = new ArrayList<>();
-        for (TestIdentifier desc : currentPlan.getDescendants(container)) {
+        for (TestIdentifier desc : plan.getDescendants(container)) {
             if (desc.isTest()) {
                 list.add(desc);
             }
@@ -398,15 +420,15 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     }
 
     @Override
-    public void testPlanExecutionFinished(@NonNull TestPlan testPlan) {
+    public void testPlanExecutionFinished(TestPlan testPlan) {
         synchronized (lock) {
-            if (fatalError == null && activeConfig == null) {
+            Config configToWrite = activeConfig;
+            if (fatalError == null && configToWrite == null) {
                 return;
             }
-            Config configToWrite = activeConfig;
             List<String> manifestLines = null;
             List<String> resultLines = null;
-            if (fatalError == null) {
+            if (fatalError == null && configToWrite != null) {
                 try {
                     manifestLines = configToWrite.manifestOut() == null ? null : manifestLinesLocked(configToWrite);
                     resultLines = configToWrite.resultsOut() == null ? null : resultLinesLocked(configToWrite);
@@ -427,7 +449,9 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
                         + " (NDJSON outputs were cleared to prevent stale or partial results)");
                 throw recordedFatal;
             }
-            writeOutputs(configToWrite, manifestLines, resultLines);
+            if (configToWrite != null) {
+                writeOutputs(configToWrite, manifestLines, resultLines);
+            }
         }
     }
 
@@ -449,13 +473,16 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
         return lines;
     }
 
-    private static void writeOutputs(Config configToWrite, List<String> manifestLines, List<String> resultLines) {
+    private static void writeOutputs(Config configToWrite, @Nullable List<String> manifestLines,
+            @Nullable List<String> resultLines) {
         try {
-            if (manifestLines != null) {
-                SafeFileWriter.writeLinesAtomically(configToWrite.manifestOut(), manifestLines);
+            String manifestOut = configToWrite.manifestOut();
+            if (manifestLines != null && manifestOut != null) {
+                SafeFileWriter.writeLinesAtomically(manifestOut, manifestLines);
             }
-            if (resultLines != null) {
-                SafeFileWriter.writeLinesAtomically(configToWrite.resultsOut(), resultLines);
+            String resultsOut = configToWrite.resultsOut();
+            if (resultLines != null && resultsOut != null) {
+                SafeFileWriter.writeLinesAtomically(resultsOut, resultLines);
             }
         } catch (IOException failed) {
             clearOutputsAttachingSuppressed(failed, configToWrite.manifestOut(), configToWrite.resultsOut());
@@ -465,7 +492,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
         }
     }
 
-    private void recordFatalLocked(RuntimeException err, String manifestOut, String resultsOut) {
+    private void recordFatalLocked(RuntimeException err, @Nullable String manifestOut, @Nullable String resultsOut) {
         if (fatalError == null) {
             fatalError = err;
         }
@@ -480,8 +507,8 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
      * Clears the outputs of an earlier run before a test plan writes new ones. An output that cannot be cleared is
      * reported and left to the plan: its write replaces the file, and a plan that fails clears it again.
      */
-    private static void clearStaleOutputs(String manifestOut, String resultsOut) {
-        for (String path : new String[] { manifestOut, resultsOut }) {
+    private static void clearStaleOutputs(@Nullable String manifestOut, @Nullable String resultsOut) {
+        for (String path : new @Nullable String[] { manifestOut, resultsOut }) {
             try {
                 SafeFileWriter.clearStaleOutput(path);
             } catch (IOException cleanupFailed) {
@@ -492,8 +519,9 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
     }
 
     /** Clears the outputs after a fatal adapter error; an output that cannot be cleared is attached to {@code fatal}. */
-    private static void clearOutputsOnFatal(RuntimeException fatal, String manifestOut, String resultsOut) {
-        for (String path : new String[] { manifestOut, resultsOut }) {
+    private static void clearOutputsOnFatal(RuntimeException fatal, @Nullable String manifestOut,
+            @Nullable String resultsOut) {
+        for (String path : new @Nullable String[] { manifestOut, resultsOut }) {
             try {
                 SafeFileWriter.clearStaleOutput(path);
             } catch (IOException cleanupFailed) {
@@ -504,8 +532,9 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
         }
     }
 
-    private static void clearOutputsAttachingSuppressed(IOException primary, String manifestOut, String resultsOut) {
-        for (String path : new String[] { manifestOut, resultsOut }) {
+    private static void clearOutputsAttachingSuppressed(IOException primary, @Nullable String manifestOut,
+            @Nullable String resultsOut) {
+        for (String path : new @Nullable String[] { manifestOut, resultsOut }) {
             try {
                 SafeFileWriter.clearStaleOutput(path);
             } catch (IOException cleanupFailed) {
@@ -514,15 +543,16 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
         }
     }
 
-    private String registerCaseLocked(TestIdentifier identifier, boolean disabled) {
-        String testRef = keyBuilder.keyOf(identifier);
+    private String registerCaseLocked(Config config, JUnitKeyBuilder builder, TestPlan plan,
+            TestIdentifier identifier, boolean disabled) {
+        String testRef = builder.keyOf(identifier);
         ManifestFormat.CaseEntry existing = casesByRef.get(testRef);
         if (existing == null) {
             if (casesByRef.size() >= maxCases) {
                 throw new IllegalStateException("test case count exceeds limit " + maxCases);
             }
-            ManifestFormat.CaseEntry entry = keyBuilder.buildCaseEntry(
-                    identifier, currentPlan, activeConfig.framework(), disabled);
+            ManifestFormat.CaseEntry entry = builder.buildCaseEntry(
+                    identifier, plan, config.framework(), disabled);
             casesByRef.put(testRef, entry);
         } else if (disabled && !existing.disabled()) {
             casesByRef.put(testRef, new ManifestFormat.CaseEntry(
@@ -542,8 +572,8 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
         return testRef;
     }
 
-    private void recordAttemptLocked(TestIdentifier id, String testRef, ManifestFormat.Outcome outcome, Long durationMs,
-            String message) {
+    private void recordAttemptLocked(JUnitKeyBuilder builder, TestIdentifier id, String testRef,
+            ManifestFormat.Outcome outcome, @Nullable Long durationMs, @Nullable String message) {
         ManifestFormat.ResultFold fold = foldsByRef.get(testRef);
         if (fold == null) {
             if (foldsByRef.size() >= maxCases) {
@@ -552,7 +582,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
             fold = new ManifestFormat.ResultFold(testRef);
             foldsByRef.put(testRef, fold);
         }
-        fold.addInvocationAttempt(keyBuilder.invocationBucket(id), outcome, durationMs, message);
+        fold.addInvocationAttempt(builder.invocationBucket(id), outcome, durationMs, message);
         recordedIdsInCurrentPlan.add(id.getUniqueId());
     }
 
@@ -577,7 +607,7 @@ public final class VeridgerTestExecutionListener implements TestExecutionListene
         }
     }
 
-    private static String extractMessage(Throwable throwable) {
+    private static @Nullable String extractMessage(@Nullable Throwable throwable) {
         if (throwable == null) {
             return null;
         }

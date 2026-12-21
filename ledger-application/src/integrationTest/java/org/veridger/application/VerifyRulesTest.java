@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
@@ -47,7 +49,7 @@ import org.veridger.domain.value.CriterionId;
 @LedgerServiceTest
 class VerifyRulesTest {
 
-    private record State(long version, String status, String owner, long deliverables, long history,
+    private record State(long version, String status, @Nullable String owner, long deliverables, long history,
             long historyCounter) {
     }
 
@@ -55,19 +57,19 @@ class VerifyRulesTest {
         var issue = s.issue(issueId);
         return new State(issue.version(), issue.status().name(),
                 issue.ownerActorId() == null ? null : issue.ownerActorId().value(),
-                s.count("SELECT COUNT(*) FROM deliverable WHERE target_entity = 'ISSUE' AND target_id = ?", issueId),
-                s.count("SELECT COUNT(*) FROM history WHERE entity_id LIKE ?", issueId + "%"),
-                s.count("SELECT issued_no FROM id_counter WHERE name = 'HISTORY'"));
+                s.issueDeliverableCount(issueId),
+                s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE entity_id LIKE ?").param(issueId + "%").query(Long.class).single(),
+                s.historyIssuedNo());
     }
 
     private static RecordDeliverableCommand deliverable(String targetEntity, String targetId, String ref,
-            String checkRef, String checkResult, Boolean mark) {
+            @Nullable String checkRef, @Nullable String checkResult, @Nullable Boolean mark) {
         return new RecordDeliverableCommand(Scenario.uuid(), targetEntity, targetId, "code_change", ref,
                 Scenario.REASON, "repo/e2e", "summary", checkRef, checkResult, null, mark);
     }
 
-    private static RecordDeliverableCommand deliverable(String issue, String ref, String checkRef, String checkResult,
-            Boolean mark) {
+    private static RecordDeliverableCommand deliverable(String issue, String ref, @Nullable String checkRef,
+            @Nullable String checkResult, @Nullable Boolean mark) {
         return deliverable("issue", issue, ref, checkRef, checkResult, mark);
     }
 
@@ -205,7 +207,7 @@ class VerifyRulesTest {
     void vrf006_batch(Scenario s) {
         SaveResult i = s.verifiedIssue("i");
         State before = state(s, i.id());
-        long issues = s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId());
+        long issues = s.issueCountInProject();
         LedgerException e = Expect.failure(() -> s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
                 List.of(new BatchOpInput.Save("issue", Fields.of(s.issueFields("new")), Scenario.REASON, null, null),
                         new BatchOpInput.RecordDeliverable("issue", i.id(), "code_change", Scenario.ref('b'),
@@ -213,7 +215,7 @@ class VerifyRulesTest {
                 TransitionCode.VERIFIED_ENTITY);
         assertThat(e.details()).containsEntry("op_index", List.of("2"))
                 .containsEntry("op", List.of("record_deliverable"));
-        assertThat(s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId())).isEqualTo(issues);
+        assertThat(s.issueCountInProject()).isEqualTo(issues);
         assertThat(state(s, i.id())).isEqualTo(before);
     }
 
@@ -392,7 +394,7 @@ class VerifyRulesTest {
         s.bean(RecordDeliverableService.class).recordDeliverable(other,
                 s.withEvidence(other, deliverable(resolved.id(), Scenario.ref('c'), "ci-1", "passed", null)));
         for (SaveResult i : List.of(open, resolved)) {
-            assertThat(s.issue(i.id()).severity().value()).isEqualTo("UNRATED");
+            assertThat(Objects.requireNonNull(s.issue(i.id()).severity()).value()).isEqualTo("UNRATED");
         }
         Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
                 s.edit("issue", open.id(), s.issue(open.id()).version(), Map.of("title", "changed"))),
@@ -428,7 +430,7 @@ class VerifyRulesTest {
         assertThat(review(s, independent, "issue", toVerified.id(), s.issue(toVerified.id()).version(), "VERIFIED").to())
                 .isEqualTo("VERIFIED");
         for (SaveResult i : List.of(toResolved, toVerified, notAnIssue, disputed, merged)) {
-            assertThat(s.issue(i.id()).severity().value()).as(i.id()).isEqualTo("UNRATED");
+            assertThat(Objects.requireNonNull(s.issue(i.id()).severity()).value()).as(i.id()).isEqualTo("UNRATED");
         }
         assertThat(s.issue(merged.id()).status()).isEqualTo(IssueStatus.MERGED);
         Expect.fails(() -> s.bean(SaveService.class).save(Scenario.AUTHOR,
@@ -454,8 +456,7 @@ class VerifyRulesTest {
             }
         }
         if (outcomes.get(1).succeeded()) {
-            assertThat(s.count("SELECT COUNT(*) FROM deliverable WHERE target_entity = 'ISSUE' AND target_id = ?",
-                    i.id())).isEqualTo(1);
+            assertThat(s.issueDeliverableCount(i.id())).isEqualTo(1);
         }
     }
 
@@ -474,7 +475,7 @@ class VerifyRulesTest {
                 new RecordCaseCommand(Scenario.uuid(), target.id(), "reopened case after verify",
                         Scenario.REASON, null, null, null)),
                 TransitionCode.VERIFIED_ENTITY);
-        assertThat(s.count("SELECT COUNT(*) FROM issue_case WHERE issue_id = ?", target.id())).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue_case WHERE issue_id = ?").param(target.id()).query(Long.class).single()).isZero();
 
         assertThat(review(s, reviewer, "issue", target.id(), 3, "OPEN").to()).isEqualTo("OPEN");
         assertThat(MergeFixture.merge(s, source.id(), 1, target.id()).to()).isEqualTo("MERGED");

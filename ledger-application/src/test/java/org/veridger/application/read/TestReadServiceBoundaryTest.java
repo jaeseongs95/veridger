@@ -12,8 +12,10 @@ import static org.mockito.Mockito.when;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.read.TestReadService.Query;
 import org.veridger.application.read.TestReadService.View;
@@ -65,8 +67,8 @@ class TestReadServiceBoundaryTest {
         return new Harness(service, projects, milestones, cases, runs, standings, scopes, waivers, lookup);
     }
 
-    private static TestCaseRepository.Case tc(String id, String project, long no, String title, String testRef,
-            String tags, String priorId) {
+    private static TestCaseRepository.Case tc(String id, String project, long no, String title,
+            @Nullable String testRef, @Nullable String tags, @Nullable String priorId) {
         return new TestCaseRepository.Case(id, project, "UNIT", no, no, title, "Purpose " + no, null, null, null,
                 TestCasePriority.P2, testRef, testRef == null ? null : "h" + no,
                 testRef == null ? "title:" + no : testRef, "junit5", null, tags, priorId, TestCaseState.ACTIVE, 1L,
@@ -101,8 +103,9 @@ class TestReadServiceBoundaryTest {
         View catBlankContains = h.service.read(new Query("P1", null, null, null, "   ", "   ", null, 10, null));
         assertThat(catBlankContains.view()).isEqualTo("catalog");
         assertThat(catBlankContains.tally()).isNull();
-        assertThat(catBlankContains.cases().get(0).tags()).isEmpty();
-        assertThat(catBlankContains.cases().get(1).tags()).containsExactly("alpha", "beta", "gamma");
+        var blankContainsCases = Objects.requireNonNull(catBlankContains.cases());
+        assertThat(blankContainsCases.get(0).tags()).isEmpty();
+        assertThat(blankContainsCases.get(1).tags()).containsExactly("alpha", "beta", "gamma");
 
         // Default view selects RUN when id is a TR- run ID and CASE when id is a TC- case ID.
         TestRunRepository.Run rDefault = new TestRunRepository.Run("ACME-TR-0001", "P1", "M1", 1, "rk-1", "sha", "ci",
@@ -111,13 +114,13 @@ class TestReadServiceBoundaryTest {
         when(h.runs.resultPage("ACME-TR-0001", "", false, 11)).thenReturn(List.of());
         View runByDefault = h.service.read(new Query("P1", null, null, null, "ACME-TR-0001", null, null, 10, null));
         assertThat(runByDefault.view()).isEqualTo("run");
-        assertThat(runByDefault.run().id()).isEqualTo("ACME-TR-0001");
+        assertThat(Objects.requireNonNull(runByDefault.run()).id()).isEqualTo("ACME-TR-0001");
 
         when(h.cases.findCase("P1", "ACME-TC-UNIT-0002")).thenReturn(Optional.of(cMultiTag));
         when(h.cases.caseMilestones("P1", "ACME-TC-UNIT-0002")).thenReturn(List.of());
         View caseByDefault = h.service.read(new Query("P1", null, null, null, "ACME-TC-UNIT-0002", null, null, 10, null));
         assertThat(caseByDefault.view()).isEqualTo("case");
-        assertThat(caseByDefault.testCase().tags()).containsExactly("alpha", "beta", "gamma");
+        assertThat(Objects.requireNonNull(caseByDefault.testCase()).tags()).containsExactly("alpha", "beta", "gamma");
 
         // Catalog filtered by milestone + kind/state/priority computes tally and returns linked milestone ids.
         when(h.cases.casePage("P1", "M1", "UNIT", TestCaseState.ACTIVE, TestCasePriority.P2, null, "pkg", 0L, 11))
@@ -133,8 +136,8 @@ class TestReadServiceBoundaryTest {
         View catFiltered = h.service.read(new Query("P1", null, "1.0", "catalog", null, "UNIT", "active", "P2",
                 "pkg", null, 10, null));
         assertThat(catFiltered.milestoneId()).isEqualTo("M1");
-        assertThat(catFiltered.tally().met()).isEqualTo(1);
-        assertThat(catFiltered.cases().getFirst().milestoneIds()).containsExactly("M1");
+        assertThat(Objects.requireNonNull(catFiltered.tally()).met()).isEqualTo(1);
+        assertThat(Objects.requireNonNull(catFiltered.cases()).getFirst().milestoneIds()).containsExactly("M1");
         // The priority filter follows the rule of a save and a sync: invisible edges are stripped, the token is exact
         View catPadded = h.service.read(new Query("P1", null, "1.0", "catalog", null, "UNIT", "active", " P2\u00A0",
                 "pkg", null, 10, null));
@@ -160,11 +163,11 @@ class TestReadServiceBoundaryTest {
         when(h.cases.caseMilestones("P1", "ACME-TC-UNIT-0001")).thenReturn(List.of());
         View caseById = h.service.read(new Query("P1", null, null, null, " ACME-TC-UNIT-0001 ", null, null, 10, null));
         assertThat(caseById.view()).isEqualTo("case");
-        assertThat(caseById.testCase().id()).isEqualTo("ACME-TC-UNIT-0001");
+        assertThat(Objects.requireNonNull(caseById.testCase()).id()).isEqualTo("ACME-TC-UNIT-0001");
 
         when(h.cases.findByPriorId("ACME-TC-000001")).thenReturn(Optional.of(c1));
         View caseByPrior = h.service.read(new Query("P1", null, null, "case", "ACME-TC-000001", null, null, 10, null));
-        assertThat(caseByPrior.testCase().id()).isEqualTo("ACME-TC-UNIT-0001");
+        assertThat(Objects.requireNonNull(caseByPrior.testCase()).id()).isEqualTo("ACME-TC-UNIT-0001");
 
         TestCaseRepository.Case otherProjCase = tc("OTHER-TC-UNIT-0001", "P2", 1, "Other", "pkg.O.t1()", null,
                 "OTHER-TC-000001");
@@ -249,7 +252,7 @@ class TestReadServiceBoundaryTest {
         View gapsPage1 = h.service.read(new Query("P1", "M1", null, "gaps", null, null, null, 1, null));
         assertThat(gapsPage1.truncated()).isTrue();
         View gapsPage2 = h.service.read(new Query("P1", "M1", null, "gaps", null, null, null, 1, gapsPage1.nextCursor()));
-        assertThat(gapsPage2.gaps()).singleElement();
+        assertThat(gapsPage2.gaps()).hasSize(1);
 
         TestWaiverRepository.Waiver w1 = new TestWaiverRepository.Waiver("00000000-0000-0000-0000-000000000001",
                 "P1", "M1", "ACME-TC-UNIT-0001", TestWaiverKind.FLAKY, "r",

@@ -51,7 +51,7 @@ class OAuthRevokeOnceTest {
         String cascaded = family(s, clientId, "oauth:once-b");
 
         admin.revokeTokenFamily(single, OWNER);
-        assertThat(s.count("SELECT COUNT(*) FROM oauth_token_family WHERE family_id = ? AND revocation_reason = 'OWNER_REVOKED'", single))
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM oauth_token_family WHERE family_id = ? AND revocation_reason = 'OWNER_REVOKED'").param(single).query(Long.class).single())
                 .isEqualTo(1);
         assertThat(audits(s, "OAUTH_GRANT_REVOKED", "oauth:once-a|" + clientId)).isEqualTo(1);
         Expect.fails(() -> admin.revokeTokenFamily(single, OWNER), LookupCode.NOT_FOUND);
@@ -128,6 +128,6 @@ class OAuthRevokeOnceTest {
     }
 
     private static long audits(Scenario s, String operation, String subject) {
-        return s.count("SELECT COUNT(*) FROM owner_audit WHERE operation = ? AND subject = ?", operation, subject);
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = ? AND subject = ?").param(operation).param(subject).query(Long.class).single();
     }
 }

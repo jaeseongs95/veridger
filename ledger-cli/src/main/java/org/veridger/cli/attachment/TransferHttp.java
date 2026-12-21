@@ -23,7 +23,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
-import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.veridger.attestation.ProductVersion;
@@ -123,7 +123,7 @@ final class TransferHttp {
         }
 
         @Override
-        public @NonNull String toString() {
+        public String toString() {
             return "Chunk[" + idField + "=" + id + ", sequence=" + sequence + ", bytes=" + data.length + "]";
         }
     }
@@ -172,7 +172,7 @@ final class TransferHttp {
         return HttpRequest.newBuilder(uri).header(CLIENT_VERSION_HEADER, ProductVersion.current().text());
     }
 
-    static boolean validTicket(String ticket) {
+    static boolean validTicket(@Nullable String ticket) {
         return ticket != null && ticket.length() <= MAX_TICKET_LENGTH && TICKET.matcher(ticket).matches();
     }
 

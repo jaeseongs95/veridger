@@ -5,6 +5,7 @@ package org.veridger.mcp.reflection;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The path of a place of a tool's input schema: property names separated by dots, an array item is the name followed
@@ -18,7 +19,7 @@ public final class SlotPath {
     }
 
     /** One step of a path: the property, whether it is the item of an array, and the variant it selects, if any. */
-    public record Segment(String name, boolean item, String typeKey, String typeName) {
+    public record Segment(String name, boolean item, @Nullable String typeKey, @Nullable String typeName) {
 
         /** Whether this step keeps only the variant of the union that its type key names. */
         public boolean selectsVariant() {
@@ -56,7 +57,7 @@ public final class SlotPath {
     }
 
     /** Whether the value of the step is the variant that it selects: always true for a step that selects none. */
-    static boolean selects(Segment segment, String typeName) {
+    static boolean selects(Segment segment, @Nullable String typeName) {
         return !segment.selectsVariant() || Objects.equals(segment.typeName(), typeName);
     }
 }

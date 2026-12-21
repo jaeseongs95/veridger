@@ -25,7 +25,6 @@ import java.util.EnumSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 
@@ -174,7 +173,7 @@ class SecretStoreTest {
     private static ProcessUser users(UserPrincipal... principals) {
         Iterator<UserPrincipal> remaining = List.of(principals).iterator();
         UserPrincipal[] last = new UserPrincipal[1];
-        return fileSystem -> {
+        return _ -> {
             if (remaining.hasNext()) {
                 last[0] = remaining.next();
             }
@@ -182,8 +181,8 @@ class SecretStoreTest {
         };
     }
 
-    private static UserPrincipal named(String name) throws IOException {
-        return FileSystems.getDefault().getUserPrincipalLookupService().lookupPrincipalByName(name);
+    private static UserPrincipal rootPrincipal() throws IOException {
+        return FileSystems.getDefault().getUserPrincipalLookupService().lookupPrincipalByName("root");
     }
 
     @Test
@@ -203,7 +202,7 @@ class SecretStoreTest {
     void sec013_usesDirectoryAndFileOfAnotherOwner() throws IOException {
         Path directory = tmp.resolve("secrets");
         Path file = store(directory).store(NAME, "old".toCharArray());
-        UserPrincipal root = named("root");
+        UserPrincipal root = rootPrincipal();
         assumeThat(root).isNotEqualTo(Files.getOwner(directory));
 
         assertThatCode(() -> store(directory, users(root)).check(NAME)).doesNotThrowAnyException();
@@ -215,7 +214,7 @@ class SecretStoreTest {
 
     @Test
     @DisplayName("SEC-014 a missing parent directory is refused naming the parent and is not created")
-    void sec014_refusesMissingParent() throws IOException {
+    void sec014_refusesMissingParent() {
         Path parent = tmp.resolve("etc").resolve("veridger");
         Path directory = parent.resolve("secrets");
         assumeThat(directory.getFileSystem().supportedFileAttributeViews()).containsAnyOf("posix", "acl");

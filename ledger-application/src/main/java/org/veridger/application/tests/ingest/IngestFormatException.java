@@ -4,6 +4,7 @@ package org.veridger.application.tests.ingest;
 
 import java.io.Serial;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A file of test results or a test manifest was refused: the problem, the line (0 when the file as a whole is refused) and,
@@ -17,14 +18,14 @@ public final class IngestFormatException extends RuntimeException {
 
     private final IngestProblem problem;
     private final long line;
-    private final String field;
+    private final @Nullable String field;
 
     public IngestFormatException(IngestProblem problem, long line) {
         this(problem, line, null);
     }
 
     /** @param field the name of a field of the format (a constant of this package), never a name read from the file */
-    public IngestFormatException(IngestProblem problem, long line, String field) {
+    public IngestFormatException(IngestProblem problem, long line, @Nullable String field) {
         super(problem + " at line " + line + (field == null ? "" : " (" + field + ")"), null, false, false);
         this.problem = problem;
         this.line = line;

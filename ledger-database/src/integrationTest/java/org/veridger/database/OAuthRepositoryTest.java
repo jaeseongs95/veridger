@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -62,10 +63,7 @@ class OAuthRepositoryTest {
         String kid = UUID.randomUUID().toString().replace("-", "");
         OAuthSigningKey active = new OAuthSigningKey(kid, "MCowBQYDK2VwAyEAb2sj2aOS6oB3cJZE5jcZO8BmfMJoX1qwJsXzxaczA1o=",
                 OAuthKeyState.ACTIVE, START, null);
-        ctx.tx(() -> {
-            signingKeys.insert(active);
-            return null;
-        });
+        ctx.txVoid(() -> signingKeys.insert(active));
 
         assertThat(signingKeys.findByKeyId(kid)).contains(active);
         assertThat(signingKeys.findVerifyingOrdered()).extracting(OAuthSigningKey::keyId).contains(kid);
@@ -86,10 +84,7 @@ class OAuthRepositoryTest {
         String clientId = "cid-" + UUID.randomUUID();
         ClientRow client = new ClientRow(clientId, null, "Remote MCP", JsonDocument.of("[\"http://127.0.0.1:8080/cb\"]"),
                 OAuthRegistrationKind.DCR, OAuthClientAuthMethod.NONE, START, "dcr:anonymous", null, null);
-        ctx.tx(() -> {
-            clients.insert(client);
-            return null;
-        });
+        ctx.txVoid(() -> clients.insert(client));
         assertThat(clients.findByClientId(clientId)).contains(client);
         assertThat(clients.findAllOrdered()).extracting(ClientRow::clientId).contains(clientId);
 
@@ -173,7 +168,7 @@ class OAuthRepositoryTest {
         AuthorId author = AuthorId.of("oauth:c-" + UUID.randomUUID().toString().substring(0, 8));
         String capped = UUID.randomUUID().toString();
         String other = UUID.randomUUID().toString();
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             clients.insert(new ClientRow(clientId, null, "Capped", JsonDocument.of("[\"http://127.0.0.1:8080/cb\"]"),
                     OAuthRegistrationKind.DCR, OAuthClientAuthMethod.NONE, START, "dcr:anonymous", null, null));
             for (String familyId : List.of(capped, other)) {
@@ -181,20 +176,13 @@ class OAuthRepositoryTest {
                         "mcp:tools offline_access", "passkey:owner", START, START, START.plusSeconds(3600), null, null,
                         null));
             }
-            return null;
         });
 
-        ctx.tx(() -> {
-            tokens.capFamilyExpiry(capped, START.plusSeconds(900));
-            return null;
-        });
+        ctx.txVoid(() -> tokens.capFamilyExpiry(capped, START.plusSeconds(900)));
         assertThat(tokens.findFamily(capped).orElseThrow().expiresAt()).isEqualTo(START.plusSeconds(900));
         assertThat(tokens.findFamily(other).orElseThrow().expiresAt()).isEqualTo(START.plusSeconds(3600));
 
-        ctx.tx(() -> {
-            tokens.capFamilyExpiry(capped, START.plusSeconds(1800));
-            return null;
-        });
+        ctx.txVoid(() -> tokens.capFamilyExpiry(capped, START.plusSeconds(1800)));
         assertThat(tokens.findFamily(capped).orElseThrow().expiresAt()).as("a later instant does not extend it")
                 .isEqualTo(START.plusSeconds(900));
     }
@@ -210,12 +198,11 @@ class OAuthRepositoryTest {
                 "mcp:tools offline_access", "passkey:owner", START, START, START.plusSeconds(3600),
                 START.plusSeconds(60), "passkey:owner", OAuthRevocationReason.TOKEN_REVOKED);
         OAuthRefreshToken token = new OAuthRefreshToken(tokenHash, familyId, START, START.plusSeconds(30));
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             clients.insert(new ClientRow(clientId, null, "Reads", JsonDocument.of("[\"http://127.0.0.1:8080/cb\"]"),
                     OAuthRegistrationKind.DCR, OAuthClientAuthMethod.NONE, START, "dcr:anonymous", null, null));
             tokens.insertFamily(revoked);
             tokens.insertRefreshToken(token);
-            return null;
         });
 
         assertThat(tokens.findFamily(familyId)).contains(revoked);
@@ -246,7 +233,7 @@ class OAuthRepositoryTest {
         String unused = UUID.randomUUID().toString();
         String revoked = UUID.randomUUID().toString();
         String expired = UUID.randomUUID().toString();
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             clients.insert(new ClientRow(clientId, null, "Unused", JsonDocument.of("[\"http://127.0.0.1:8080/cb\"]"),
                     OAuthRegistrationKind.DCR, OAuthClientAuthMethod.NONE, START, "dcr:anonymous", null, null));
             tokens.insertFamily(family(none, clientId, author, far.plusSeconds(1), null));
@@ -258,7 +245,6 @@ class OAuthRepositoryTest {
                     START, START.plusSeconds(10)));
             tokens.insertRefreshToken(new OAuthRefreshToken(Sha256.ofText("unused-" + UUID.randomUUID()).hex(), unused,
                     START, null));
-            return null;
         });
 
         assertThat(tokens.hasUnrotatedRefreshToken(unused)).isTrue();
@@ -276,18 +262,17 @@ class OAuthRepositoryTest {
     void authCodeClientStateAllowsUpTo4096CharsAndRejects4097() {
         String clientId = "cid-state-" + UUID.randomUUID();
         AuthorId author = AuthorId.of("oauth:st-" + UUID.randomUUID().toString().substring(0, 8));
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             clients.insert(new ClientRow(clientId, null, "Long State Client",
                     JsonDocument.of("[\"http://127.0.0.1:8080/cb\"]"),
                     OAuthRegistrationKind.DCR, OAuthClientAuthMethod.NONE, START, "dcr:anonymous", null, null));
-            return null;
         });
 
         String state1500 = "a".repeat(1500);
         String handoff1500 = Sha256.ofText("h1500-" + UUID.randomUUID()).hex();
         String state4096 = "b".repeat(4096);
         String handoff4096 = Sha256.ofText("h4096-" + UUID.randomUUID()).hex();
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             authCodes.insertHandoff(new OAuthAuthCode(ids.next(Counter.OAUTH_AUTH_CODE), handoff1500, null, clientId,
                     author, "passkey:owner", "http://127.0.0.1:8080/cb", state1500, "challenge-1500",
                     "https://mcp.example.test/mcp", "mcp:tools", START, START.plusSeconds(60), null,
@@ -296,19 +281,17 @@ class OAuthRepositoryTest {
                     author, "passkey:owner", "http://127.0.0.1:8080/cb", state4096, "challenge-4096",
                     "https://mcp.example.test/mcp", "mcp:tools", START, START.plusSeconds(60), null,
                     START.plusSeconds(120), null, null));
-            return null;
         });
         assertThat(authCodes.findByHandoffHash(handoff1500).orElseThrow().clientState()).isEqualTo(state1500);
         assertThat(authCodes.findByHandoffHash(handoff4096).orElseThrow().clientState()).isEqualTo(state4096);
 
         String state4097 = "c".repeat(4097);
         String handoff4097 = Sha256.ofText("h4097-" + UUID.randomUUID()).hex();
-        assertThatThrownBy(() -> ctx.tx(() -> {
+        assertThatThrownBy(() -> ctx.txVoid(() -> {
             authCodes.insertHandoff(new OAuthAuthCode(ids.next(Counter.OAUTH_AUTH_CODE), handoff4097, null, clientId,
                     author, "passkey:owner", "http://127.0.0.1:8080/cb", state4097, "challenge-4097",
                     "https://mcp.example.test/mcp", "mcp:tools", START, START.plusSeconds(60), null,
                     START.plusSeconds(120), null, null));
-            return null;
         })).isInstanceOf(org.springframework.dao.DataIntegrityViolationException.class);
     }
 
@@ -331,11 +314,10 @@ class OAuthRepositoryTest {
                 OAuthRegistrationKind.MANUAL, OAuthClientAuthMethod.NONE, START, "passkey:owner",
                 START.plusSeconds(30), "passkey:owner");
 
-        ctx.tx(() -> {
+        ctx.txVoid(() -> {
             clients.insert(manual);
             clients.insert(dcr);
             clients.insert(revokedManual);
-            return null;
         });
 
         JsonDocument updatedRedirects = JsonDocument.of("[\"https://oauth-redirect.googleusercontent.com/r/*\"]");
@@ -363,7 +345,7 @@ class OAuthRepositoryTest {
     }
 
     private static OAuthTokenFamily family(String familyId, String clientId, AuthorId author, Instant expiresAt,
-            Instant revokedAt) {
+            @Nullable Instant revokedAt) {
         return new OAuthTokenFamily(familyId, clientId, author, "https://mcp.example.test/mcp",
                 "mcp:tools offline_access", "passkey:owner", START, START, expiresAt, revokedAt, revokedAt == null ? null : "passkey:owner",
                 revokedAt == null ? null : OAuthRevocationReason.OWNER_REVOKED);

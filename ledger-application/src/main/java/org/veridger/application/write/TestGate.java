@@ -7,10 +7,12 @@ import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.function.LongConsumer;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.tests.TestStandings;
@@ -47,7 +49,7 @@ public class TestGate {
      * Where a completion stands: whether the gate holds it ({@code required}), the milestone its scope targets, and the
      * counts of the scope.
      */
-    public record Status(boolean required, String milestoneId, TestTally tally) {
+    public record Status(boolean required, @Nullable String milestoneId, TestTally tally) {
 
         static final Status NOT_REQUIRED = new Status(false, null, TestTally.EMPTY);
 
@@ -124,7 +126,8 @@ public class TestGate {
      * completion the gate covers or the gate does not hold the issue or task; otherwise returns the status to record
      * with the waiver of the call, or refuses the completion when the scope is not met and there is no waiver reason.
      */
-    Status waiverOf(HistoryEntity entity, String id, ProjectId project, LifecycleState to, String waiverReason) {
+    @Nullable Status waiverOf(HistoryEntity entity, String id, ProjectId project, LifecycleState to,
+            @Nullable String waiverReason) {
         if (!VerificationGate.covers(entity, to)) {
             return null;
         }
@@ -134,9 +137,10 @@ public class TestGate {
         }
         if (waiverReason == null) {
             TestTally t = status.tally();
+            String milestoneId = Objects.requireNonNull(status.milestoneId());
             Map<String, List<String>> details = new LinkedHashMap<>();
             details.put("target", List.of(entity.token(), id));
-            details.put("milestone_id", List.of(status.milestoneId()));
+            details.put("milestone_id", List.of(milestoneId));
             details.put("members", List.of(String.valueOf(t.members())));
             details.put("not_run", List.of(String.valueOf(t.notRun())));
             details.put("fail", List.of(String.valueOf(t.failed())));
@@ -145,7 +149,7 @@ public class TestGate {
             details.put("unstable", List.of(String.valueOf(t.unstable())));
             String summary = t.members() == 0 ? "members=0" : t.unmetSummary();
             throw new TransitionException(TransitionCode.TESTS_INCOMPLETE, List.of(entity.token(), id, summary,
-                    status.milestoneId()), details);
+                    milestoneId), details);
         }
         return status;
     }
@@ -159,12 +163,14 @@ public class TestGate {
         Instant now = clock.instant();
         String by = ctx.author().value();
         TestTally t = status.tally();
+        String milestoneId = Objects.requireNonNull(status.milestoneId());
         DeliverableTarget kind = DeliverableTarget.of(entity);
         LongConsumer write = realId -> waivers.insert(new TestCompletionWaiverRepository.Waiver(realId,
-                project.value(), kind, id, toState, status.milestoneId(), t.members(), t.notRun(),
+                project.value(), kind, id, toState, milestoneId, t.members(), t.notRun(),
                 t.failed(), t.errored(), t.skipped(), t.unstable(), reason, by, now));
-        if (ctx.isBatched()) {
-            ctx.batch().afterHistory(historyId, write);
+        BatchBuffer batch = ctx.batch();
+        if (batch != null) {
+            batch.afterHistory(historyId, write);
         } else {
             write.accept(historyId);
         }

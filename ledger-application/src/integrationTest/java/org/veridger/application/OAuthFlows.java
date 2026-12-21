@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.oauth.OAuthAdminService;
 import org.veridger.application.oauth.OAuthAdminService.DcrOutcome;
 import org.veridger.application.oauth.OAuthAdminService.DcrRequest;
@@ -71,7 +72,7 @@ final class OAuthFlows {
     }
 
     /** The authorization query of a client for the PKCE verifier {@link #VERIFIER}. */
-    static AuthorizeQuery query(String clientId, String redirectUri, String scope) {
+    static AuthorizeQuery query(String clientId, String redirectUri, @Nullable String scope) {
         return new AuthorizeQuery(clientId, redirectUri, "code", "state-1", challenge(VERIFIER), "S256", null,
                 scope, RESOURCE_URI);
     }
@@ -86,19 +87,19 @@ final class OAuthFlows {
 
     /** Exchanges an authorization code as the public client {@code clientId}. */
     static TokenOutcome exchange(Scenario s, String clientId, String code, String redirectUri, String verifier,
-            String scope) {
+            @Nullable String scope) {
         return s.bean(OAuthTokenService.class).exchange(new TokenRequest("authorization_code", code, redirectUri,
                 verifier, null, null, scope, new ClientCredentials(null, clientId, null), POLICY));
     }
 
     /** Exchanges a refresh token as the public client {@code clientId}. */
-    static TokenOutcome refresh(Scenario s, String clientId, String refreshToken, String scope) {
+    static TokenOutcome refresh(Scenario s, String clientId, String refreshToken, @Nullable String scope) {
         return s.bean(OAuthTokenService.class).exchange(new TokenRequest("refresh_token", null, null, null,
                 refreshToken, null, scope, new ClientCredentials(null, clientId, null), POLICY));
     }
 
     /** The whole flow for one public client: registration, consent and code exchange. */
-    static TokenOutcome.Issued issued(Scenario s, String redirectUri, String scope) {
+    static TokenOutcome.Issued issued(Scenario s, String redirectUri, @Nullable String scope) {
         String clientId = publicClient(s, redirectUri);
         String code = approvedCode(s, query(clientId, redirectUri, scope));
         return (TokenOutcome.Issued) exchange(s, clientId, code, redirectUri, VERIFIER, null);

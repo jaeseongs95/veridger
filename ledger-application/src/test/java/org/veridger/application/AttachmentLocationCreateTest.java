@@ -13,7 +13,6 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
@@ -21,7 +20,6 @@ import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Duration;
 import java.util.List;
-import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -37,7 +35,6 @@ import org.veridger.database.repository.AttachmentLocationRepository;
 import org.veridger.database.repository.UploadStagingRepository;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.OwnerIdentity;
-import org.veridger.files.FileKind;
 import org.springframework.util.unit.DataSize;
 
 /**
@@ -172,7 +169,7 @@ class AttachmentLocationCreateTest {
 
     @Test
     @DisplayName("the list of the screen offers the places it made again and nothing else; a place that is chosen from the list is checked as by its name")
-    void createdPathsAndSelectByPath() throws IOException {
+    void createdPathsAndSelectByPath() {
         Path other = work.resolve("elsewhere");
         when(repository.registered()).thenReturn(List.of(place("a").toString(), other.toString(), "bad\u0000path",
                 place("b").resolve("deeper").toString()));

@@ -11,6 +11,7 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.veridger.cli.CliOptions;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
@@ -91,14 +92,14 @@ final class DeployInputReader {
         return parameters;
     }
 
-    private static String require(String value) {
+    private static String require(@Nullable String value) {
         if (value == null) {
             throw new UsageException(ErrorCode.MISSING_ARGUMENT);
         }
         return value;
     }
 
-    private static int number(String text, int fallback, String option) {
+    private static int number(@Nullable String text, int fallback, String option) {
         if (text == null) {
             return fallback;
         }

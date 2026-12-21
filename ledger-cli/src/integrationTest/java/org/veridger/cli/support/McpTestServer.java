@@ -51,7 +51,7 @@ public final class McpTestServer implements AutoCloseable {
         return start(baseDirectory, bearer, specification -> {
             for (String name : toolNames) {
                 Tool tool = Tool.builder(name, Map.of("type", "object")).description("test tool " + name).build();
-                specification.toolCall(tool, (exchange, request) -> CallToolResult.builder().addTextContent("ok").build());
+                specification.toolCall(tool, (_, _) -> CallToolResult.builder().addTextContent("ok").build());
             }
         });
     }

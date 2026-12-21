@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -19,12 +20,12 @@ import org.veridger.cli.FailureException;
 
 /**
  * SEC-023: {@code --stdin} gives a secret without a terminal, the way {@code docker login --password-stdin} does
- * (https://docs.docker.com/reference/cli/docker/login/#password-stdin): the first line of standard input, nothing from the
+ * (<a href="https://docs.docker.com/reference/cli/docker/login/#password-stdin">docker login --password-stdin</a>): the first line of standard input, nothing from the
  * command line or the environment. The reader takes that line only, so the next line stays for the next command.
  */
 class StdinSecretInputTest {
 
-    private static char[] read(String text) {
+    private static char @Nullable [] read(String text) {
         return new StdinSecretInput(new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8))).read("never shown");
     }
 
@@ -88,19 +89,19 @@ class StdinSecretInputTest {
 
     @Test
     @DisplayName("SEC-023 a stream that fails is STDIN_FAILED naming the kind of failure and never the text")
-    void sec023_aFailingStreamIsRefused() {
-        InputStream broken = new InputStream() {
+    void sec023_aFailingStreamIsRefused() throws IOException {
+        try (InputStream broken = new InputStream() {
 
             @Override
             public int read() throws IOException {
                 throw new IOException("the secret-looking text of the failure");
             }
-        };
-
-        assertThatThrownBy(() -> new StdinSecretInput(broken).read("p")).isInstanceOfSatisfying(FailureException.class, e -> {
-            assertThat(e.code()).isEqualTo(ErrorCode.STDIN_FAILED);
-            assertThat(e.arguments()).containsExactly("IOException");
-            assertThat(Arrays.toString(e.arguments().toArray())).doesNotContain("secret-looking");
-        });
+        }) {
+            assertThatThrownBy(() -> new StdinSecretInput(broken).read("p")).isInstanceOfSatisfying(FailureException.class, e -> {
+                assertThat(e.code()).isEqualTo(ErrorCode.STDIN_FAILED);
+                assertThat(e.arguments()).containsExactly("IOException");
+                assertThat(Arrays.toString(e.arguments().toArray())).doesNotContain("secret-looking");
+            });
+        }
     }
 }

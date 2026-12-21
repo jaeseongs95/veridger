@@ -14,6 +14,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -109,7 +110,7 @@ class TestIngestCoreTest {
 
     /** Stages the file under the run key and sends it whole in one chunk; answers the ingest id. */
     private static String staged(Scenario s, String actor, String runKey, byte[] bytes) {
-        String ingestId = stage(s, actor, runKey, bytes).upload().ingestId();
+        String ingestId = Objects.requireNonNull(stage(s, actor, runKey, bytes).upload()).ingestId();
         send(s, actor, ingestId, 0, bytes);
         return ingestId;
     }
@@ -127,7 +128,7 @@ class TestIngestCoreTest {
 
         TestResultsResult begun = stage(s, actor, "ci-1", bytes);
         assertThat(begun.state()).isEqualTo("OPEN");
-        assertThat(begun.upload().state()).isEqualTo("STAGED");
+        assertThat(Objects.requireNonNull(begun.upload()).state()).isEqualTo("STAGED");
         assertThat(begun.upload().size()).isEqualTo(bytes.length);
         assertThat(begun.upload().sha256()).isEqualTo(Sha256.ofBytes(bytes).hex());
         assertThat(begun.upload().received()).isZero();
@@ -145,7 +146,7 @@ class TestIngestCoreTest {
         Progress done = send(s, actor, ingestId, 1, rest);
         assertThat(done.received()).isEqualTo(bytes.length);
         assertThat(done.chunks()).isEqualTo(2);
-        assertThat(s.count("SELECT COUNT(*) FROM test_ingest_file WHERE ingest_id = ?", ingestId)).isEqualTo(2);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_ingest_file WHERE ingest_id = ?").param(ingestId).query(Long.class).single()).isEqualTo(2);
 
         TestResultsResult published = publish(s, actor, ingestId);
         assertThat(published.state()).isEqualTo("PUBLISHED");
@@ -158,7 +159,7 @@ class TestIngestCoreTest {
         assertThat(published.unmet()).isEqualTo(2);
         assertThat(published.historyId()).isNotNull();
         assertThat(state(s, "test_ingest", ingestId)).isEqualTo("PARSED");
-        assertThat(s.count("SELECT COUNT(*) FROM test_result WHERE run_id = ?", begun.runId())).isEqualTo(2);
+        assertThat(s.testResultCountForRun(begun.runId())).isEqualTo(2);
 
         TestResultsResult replayed = publish(s, actor, ingestId);
         assertThat(replayed.replayed()).isTrue();
@@ -166,11 +167,11 @@ class TestIngestCoreTest {
         TestResultsResult sameKey = stage(s, actor, "ci-1", bytes);
         assertThat(sameKey.replayed()).isTrue();
         assertThat(sameKey.runId()).isEqualTo(begun.runId());
-        assertThat(sameKey.upload().state()).isEqualTo("PARSED");
+        assertThat(Objects.requireNonNull(sameKey.upload()).state()).isEqualTo("PARSED");
         var other = Expect.failure(() -> stage(s, actor, "ci-1", file(result("acme::one", "FAIL"))),
                 ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(other).reason()).isEqualTo(ValidationReason.TEST_RUN_KEY_REUSED);
-        assertThat(s.count("SELECT COUNT(*) FROM test_run WHERE project_id = ?", s.projectId())).isEqualTo(1);
+        assertThat(s.testRunCountInProject()).isEqualTo(1);
     }
 
     @Test
@@ -179,7 +180,7 @@ class TestIngestCoreTest {
         enable(s, "acme::one");
         String actor = s.actorWith("test_upload");
         byte[] bytes = file(result("acme::one", "PASS"));
-        String ingestId = stage(s, actor, "ci-2", bytes).upload().ingestId();
+        String ingestId = Objects.requireNonNull(stage(s, actor, "ci-2", bytes).upload()).ingestId();
         send(s, actor, ingestId, 0, Arrays.copyOfRange(bytes, 0, 10));
 
         Expect.fails(() -> publish(s, actor, ingestId), ConflictCode.ARTIFACT_INCOMPLETE);
@@ -219,9 +220,9 @@ class TestIngestCoreTest {
         assertThat(state(s, "test_ingest", ingestId)).isEqualTo("FAILED");
         assertThat(s.ctx().jdbc().sql("SELECT error_text FROM test_ingest WHERE id = ?").param(ingestId)
                 .query(String.class).single()).isEqualTo("NOT_IN_PLAN");
-        assertThat(s.count("SELECT COUNT(*) FROM test_ingest WHERE id = ? AND error_line = 3", ingestId)).isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM test_result WHERE run_id = ?", runId)).isZero();
-        assertThat(s.count("SELECT COUNT(*) FROM test_case_state WHERE project_id = ?", s.projectId())).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_ingest WHERE id = ? AND error_line = 3").param(ingestId).query(Long.class).single()).isEqualTo(1);
+        assertThat(s.testResultCountForRun(runId)).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_case_state WHERE project_id = ?").param(s.projectId()).query(Long.class).single()).isZero();
         // publishing the refused file again answers its state, not a second reading
         var again = Expect.failure(() -> publish(s, actor, ingestId), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(again).reason()).isEqualTo(ValidationReason.TEST_INGEST_STATE);
@@ -237,10 +238,10 @@ class TestIngestCoreTest {
         // bytes that are not the declared file: the chunks match their own hashes, the whole does not
         byte[] declared = file(result("acme::one", "PASS"));
         byte[] sent = file(result("acme::one", "FAIL"));
-        String mismatch = s.bean(TestResultsFlow.class).record(actor, new TestResultsCommand(UUID.randomUUID().toString(),
+        String mismatch = Objects.requireNonNull(s.bean(TestResultsFlow.class).record(actor, new TestResultsCommand(UUID.randomUUID().toString(),
                 s.projectId(), null, MILESTONE, "ci-5", "linux", null,
                 new UploadInput((long) sent.length, Sha256.ofBytes(declared).hex(), "TEST_NDJSON"), null,
-                Scenario.REASON)).upload().ingestId();
+                Scenario.REASON)).upload()).ingestId();
         send(s, actor, mismatch, 0, sent);
         var hash = Expect.failure(() -> publish(s, actor, mismatch), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(hash).reasonArgs()).first().isEqualTo("HASH_MISMATCH");
@@ -288,7 +289,7 @@ class TestIngestCoreTest {
 
     @Test
     @DisplayName("TCM-UPL-05: the reaper deletes the bytes of a file left staged past abandon-after and gives its run up, and the bytes of a read file after its retention; the rows stay with their SHA-256 and outcome")
-    void theReaperPurgesFilesLeftBehind(Scenario s) throws Exception {
+    void theReaperPurgesFilesLeftBehind(Scenario s) {
         enable(s, "acme::one");
         String actor = s.actorWith("test_upload");
         TestIngestRepository ingests = s.bean(TestIngestRepository.class);
@@ -296,11 +297,11 @@ class TestIngestCoreTest {
         TestIngestReaper reaper = s.bean(TestIngestReaper.class);
         byte[] bytes = file(result("acme::one", "PASS"));
 
-        String left = stage(s, actor, "ci-7", bytes).upload().ingestId();
+        String left = Objects.requireNonNull(stage(s, actor, "ci-7", bytes).upload()).ingestId();
         send(s, actor, left, 0, Arrays.copyOfRange(bytes, 0, 20));
         List<TestIngestStore.Stored> leftChunks = ingests.chunks(left).stream()
                 .map(c -> new TestIngestStore.Stored(c.storageKey(), c.keyId())).toList();
-        String runId = ingests.find(left).orElseThrow().runId();
+        String runId = Objects.requireNonNull(ingests.find(left).orElseThrow().runId());
 
         s.ctx().clock().set(TestClock.START.plus(Duration.ofHours(23)));
         reaper.reap();
@@ -338,20 +339,20 @@ class TestIngestCoreTest {
         byte[] bytes = file(result("acme::one", "PASS"));
         try {
             TestResultsResult begun = stage(s, actor, "ci-9", bytes);
-            Instant until = begun.upload().stagedUntil();
+            Instant until = Objects.requireNonNull(Objects.requireNonNull(begun.upload()).stagedUntil());
             assertThat(until).isEqualTo(s.ctx().clock().instant().plus(Duration.ofHours(24)));
             String ingestId = begun.upload().ingestId();
             send(s, actor, ingestId, 0, Arrays.copyOfRange(bytes, 0, 20));
 
             s.ctx().clock().set(s.ctx().clock().instant().plus(Duration.ofHours(23)));
-            assertThat(stage(s, actor, "ci-9", bytes).upload().stagedUntil()).isEqualTo(until);
+            assertThat(Objects.requireNonNull(stage(s, actor, "ci-9", bytes).upload()).stagedUntil()).isEqualTo(until);
 
             s.ctx().clock().set(until);
             int files = store.list().size();
             Expect.fails(() -> send(s, actor, ingestId, 1, Arrays.copyOfRange(bytes, 20, bytes.length)),
                     ConflictCode.ARTIFACT_EXPIRED);
             assertThat(store.list()).hasSize(files);
-            assertThat(s.count("SELECT COUNT(*) FROM test_ingest_file WHERE ingest_id = ?", ingestId)).isEqualTo(1);
+            assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_ingest_file WHERE ingest_id = ?").param(ingestId).query(Long.class).single()).isEqualTo(1);
             s.ctx().clock().set(until.minusSeconds(1));
             send(s, actor, ingestId, 1, Arrays.copyOfRange(bytes, 20, bytes.length));
             s.ctx().clock().set(until);
@@ -439,8 +440,8 @@ class TestIngestCoreTest {
         Expect.fails(() -> publish(s, actor, ingestId), ConflictCode.CONCURRENT_MODIFICATION);
         assertThat(state(s, "test_run", runId)).isEqualTo("ABANDONED");
         assertThat(state(s, "test_ingest", ingestId)).isEqualTo("FAILED");
-        assertThat(s.count("SELECT COUNT(*) FROM test_run_shard WHERE run_id = ?", runId)).isEqualTo(2);
-        assertThat(s.count("SELECT COUNT(*) FROM test_result WHERE run_id = ? AND outcome = 'FAIL'", runId)).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_run_shard WHERE run_id = ?").param(runId).query(Long.class).single()).isEqualTo(2);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_result WHERE run_id = ? AND outcome = 'FAIL'").param(runId).query(Long.class).single()).isEqualTo(1);
         var spent = Expect.failure(() -> stage(s, actor, "ci-11", bytes), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(spent).reason()).isEqualTo(ValidationReason.TEST_RUN_KEY_REUSED);
         assertThat(Expect.firstIssue(spent).reasonArgs()).containsExactly(runId);
@@ -473,8 +474,8 @@ class TestIngestCoreTest {
             assertThat(s.bean(TestIngestReaper.class).reap()).isPositive();
             assertThat(state(s, "test_run", runId)).isEqualTo("ABANDONED");
             assertThat(state(s, "test_ingest", ingestId)).isEqualTo("PURGED");
-            assertThat(s.count("SELECT COUNT(*) FROM test_run_shard WHERE run_id = ?", runId)).isEqualTo(1);
-            assertThat(s.count("SELECT COUNT(*) FROM test_result WHERE run_id = ?", runId)).isEqualTo(1);
+            assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_run_shard WHERE run_id = ?").param(runId).query(Long.class).single()).isEqualTo(1);
+            assertThat(s.testResultCountForRun(runId)).isEqualTo(1);
             var spent = Expect.failure(() -> stage(s, actor, "ci-13", bytes), ValidationCode.VALIDATION_FAILED);
             assertThat(Expect.firstIssue(spent).reason()).isEqualTo(ValidationReason.TEST_RUN_KEY_REUSED);
 
@@ -532,6 +533,6 @@ class TestIngestCoreTest {
         assertThat(Expect.firstIssue(err).reasonArgs()).containsExactly("KEY_TWICE", "3");
         assertThat(state(s, "test_run", runId)).isEqualTo("FAILED_IMPORT");
         assertThat(state(s, "test_ingest", ingestId)).isEqualTo("FAILED");
-        assertThat(s.count("SELECT COUNT(*) FROM test_result WHERE run_id = ?", runId)).isZero();
+        assertThat(s.testResultCountForRun(runId)).isZero();
     }
 }

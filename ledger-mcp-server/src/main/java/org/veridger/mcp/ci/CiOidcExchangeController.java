@@ -5,6 +5,7 @@ package org.veridger.mcp.ci;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.time.Instant;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -25,9 +26,9 @@ public class CiOidcExchangeController {
     private static final String BEARER_PREFIX = "Bearer ";
 
     public record ExchangeRequest(
-            @JsonProperty("project_id") String projectId,
-            @JsonProperty("token") String token,
-            @JsonProperty("ttl_seconds") Integer ttlSeconds) {
+            @JsonProperty("project_id") @Nullable String projectId,
+            @JsonProperty("token") @Nullable String token,
+            @JsonProperty("ttl_seconds") @Nullable Integer ttlSeconds) {
     }
 
     public record ExchangeResponse(
@@ -49,7 +50,7 @@ public class CiOidcExchangeController {
             consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<ExchangeResponse> exchange(
             @RequestHeader(value = HttpHeaders.AUTHORIZATION, required = false) String authorization,
-            @RequestBody ExchangeRequest request) {
+            @RequestBody @Nullable ExchangeRequest request) {
         String rawJwt = extractBearer(authorization);
         if (rawJwt == null && request != null) {
             rawJwt = request.token();
@@ -64,7 +65,7 @@ public class CiOidcExchangeController {
                         result.expiresAt(), result.projectId(), result.scopes()));
     }
 
-    static String extractBearer(String authorization) {
+    static @Nullable String extractBearer(@Nullable String authorization) {
         if (authorization == null) {
             return null;
         }

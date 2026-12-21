@@ -5,10 +5,11 @@ package org.veridger.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import org.veridger.testing.TestOwners;
 
-import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -38,7 +39,7 @@ import org.veridger.domain.rule.HistoryOp;
 @LedgerServiceTest
 class LinkTest {
 
-    private LinkResult link(Scenario s, String kind, String a, String b, Boolean remove) {
+    private LinkResult link(Scenario s, String kind, String a, String b, @Nullable Boolean remove) {
         return s.bean(LinkService.class).link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(), kind, a, b,
                 Scenario.REASON, remove));
     }
@@ -55,7 +56,8 @@ class LinkTest {
         HistoryEntry row = s.historyRow(first.historyId());
         assertThat(row.op()).isEqualTo(HistoryOp.LINK);
         assertThat(row.beforeData()).isNull();
-        assertThat(s.changes(row.id()).entries()).containsExactly(Map.entry("kind", new Change(null, "same_family")));
+        assertThat(s.changes(Objects.requireNonNull(row.id())).entries())
+                .containsExactly(Map.entry("kind", new Change(null, "same_family")));
     }
 
     @Test
@@ -65,12 +67,10 @@ class LinkTest {
         SaveResult i2 = s.newIssue("two");
         LinkResult first = link(s, "caused_by", i2.id(), i1.id(), null);
         assertThat(first.id()).isEqualTo(i2.id() + "|" + i1.id() + "|caused_by");
-        assertThat(s.count("SELECT COUNT(*) FROM issue_relation WHERE a = ? AND b = ? AND kind = 'caused_by'",
-                i2.id(), i1.id())).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue_relation WHERE a = ? AND b = ? AND kind = 'caused_by'").param(i2.id()).param(i1.id()).query(Long.class).single()).isEqualTo(1);
         LinkResult other = link(s, "caused_by", i1.id(), i2.id(), null);
         assertThat(other.id()).isEqualTo(i1.id() + "|" + i2.id() + "|caused_by");
-        assertThat(s.count("SELECT COUNT(*) FROM issue_relation WHERE kind = 'caused_by' AND a IN (?, ?)", i1.id(),
-                i2.id())).isEqualTo(2);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue_relation WHERE kind = 'caused_by' AND a IN (?, ?)").param(i1.id()).param(i2.id()).query(Long.class).single()).isEqualTo(2);
         Expect.fails(() -> link(s, "caused_by", i2.id(), i1.id(), null), TransitionCode.NOTHING_CHANGES);
         assertThat(s.historyRow(first.historyId()).entityId()).isEqualTo(first.id());
         LinkResult blocks = link(s, "blocks", i2.id(), i1.id(), null);
@@ -84,16 +84,14 @@ class LinkTest {
         SaveResult i2 = s.newIssue("two");
         link(s, "caused_by", i2.id(), i1.id(), null);
         Expect.fails(() -> link(s, "caused_by", i1.id(), i2.id(), true), TransitionCode.NOTHING_CHANGES);
-        assertThat(s.count("SELECT COUNT(*) FROM issue_relation WHERE kind = 'caused_by' AND a IN (?, ?)", i1.id(),
-                i2.id())).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue_relation WHERE kind = 'caused_by' AND a IN (?, ?)").param(i1.id()).param(i2.id()).query(Long.class).single()).isEqualTo(1);
         LinkResult removed = link(s, "caused_by", i2.id(), i1.id(), true);
         assertThat(removed.removed()).isTrue();
         assertThat(removed.id()).isEqualTo(i2.id() + "|" + i1.id() + "|caused_by");
         HistoryEntry row = s.historyRow(removed.historyId());
         assertThat(row.op()).isEqualTo(HistoryOp.UNLINK);
         assertThat(row.beforeData()).isNotNull();
-        assertThat(s.count("SELECT COUNT(*) FROM issue_relation WHERE kind = 'caused_by' AND a IN (?, ?)", i1.id(),
-                i2.id())).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue_relation WHERE kind = 'caused_by' AND a IN (?, ?)").param(i1.id()).param(i2.id()).query(Long.class).single()).isZero();
     }
 
     @ParameterizedTest
@@ -105,11 +103,9 @@ class LinkTest {
         LinkResult first = link(s, kind, i2.id(), i1.id(), null);
         assertThat(first.id()).isEqualTo(i1.id() + "|" + i2.id() + "|" + kind);
         Expect.fails(() -> link(s, kind, i1.id(), i2.id(), null), TransitionCode.NOTHING_CHANGES);
-        assertThat(s.count("SELECT COUNT(*) FROM issue_relation WHERE a = ? AND b = ? AND kind = ?", i1.id(), i2.id(),
-                kind)).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue_relation WHERE a = ? AND b = ? AND kind = ?").param(i1.id()).param(i2.id()).param(kind).query(Long.class).single()).isEqualTo(1);
         assertThat(link(s, kind, i2.id(), i1.id(), true).removed()).isTrue();
-        assertThat(s.count("SELECT COUNT(*) FROM issue_relation WHERE kind = ? AND a IN (?, ?)", kind, i1.id(),
-                i2.id())).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue_relation WHERE kind = ? AND a IN (?, ?)").param(kind).param(i1.id()).param(i2.id()).query(Long.class).single()).isZero();
     }
 
     @Test
@@ -221,7 +217,7 @@ class LinkTest {
         HistoryEntry row = s.historyRow(removed.historyId());
         assertThat(row.op()).isEqualTo(HistoryOp.UNLINK);
         assertThat(row.beforeData()).isNotNull();
-        assertThat(s.count("SELECT COUNT(*) FROM issue_task WHERE issue_id = ?", i.id())).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue_task WHERE issue_id = ?").param(i.id()).query(Long.class).single()).isZero();
         Expect.fails(() -> link(s, "issue_task", i.id(), t.id(), true), TransitionCode.NOTHING_CHANGES);
     }
 
@@ -309,6 +305,6 @@ class LinkTest {
         s.bean(SaveService.class).save(Scenario.AUTHOR, s.create("task", t2, s.taskFields("two")));
         link(s, "criterion_task", c1, t1, null);
         link(s, "criterion_task", c2, t2, null);
-        assertThat(s.count("SELECT COUNT(*) FROM criterion_link WHERE criterion_id IN (?, ?)", c1, c2)).isEqualTo(2);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM criterion_link WHERE criterion_id IN (?, ?)").param(c1).param(c2).query(Long.class).single()).isEqualTo(2);
     }
 }

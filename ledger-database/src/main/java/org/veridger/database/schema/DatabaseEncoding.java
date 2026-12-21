@@ -8,6 +8,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.repository.SqlBuilder;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
@@ -39,7 +40,7 @@ public final class DatabaseEncoding {
      *         {@link SqlBuilder#ENCODING_PROBE_CODE_POINTS} or the value is not the probe text; the
      *         argument names what the database answered
      */
-    public static void requireUtf8(long length, String value) {
+    public static void requireUtf8(long length, @Nullable String value) {
         boolean lengthRight = length == SqlBuilder.ENCODING_PROBE_CODE_POINTS;
         boolean valueRight = SqlBuilder.ENCODING_PROBE_TEXT.equals(value);
         if (!lengthRight || !valueRight) {
@@ -66,7 +67,7 @@ public final class DatabaseEncoding {
     }
 
     /** The first {@link SQLException} in the chain of causes (starting with {@code failure} itself), null if there is none. */
-    private static SQLException firstSqlException(Throwable failure) {
+    private static @Nullable SQLException firstSqlException(Throwable failure) {
         Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         for (Throwable link = failure; link != null && seen.add(link); link = link.getCause()) {
             if (link instanceof SQLException sql) {
@@ -77,7 +78,7 @@ public final class DatabaseEncoding {
     }
 
     /** The first SQLSTATE that is not null of {@code main} and its next exceptions, null if there is none. */
-    private static String firstState(SQLException main) {
+    private static @Nullable String firstState(SQLException main) {
         Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
         for (SQLException next = main; next != null && seen.add(next); next = next.getNextException()) {
             if (next.getSQLState() != null) {

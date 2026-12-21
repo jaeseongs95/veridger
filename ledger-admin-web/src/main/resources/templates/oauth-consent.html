@@ -21,7 +21,7 @@
   <section class="card" aria-labelledby="oauth-client-summary-heading">
     <div class="card-header">
       <h2 id="oauth-client-summary-heading" th:text="${client.clientName()}">MCP Client</h2>
-      <span class="badge" th:text="#{${'oauth.regKind.' + client.registrationKind().name()}}">DCR</span>
+      <span class="badge" th:text="${@labels.oauthRegKind(client.registrationKind().name())}">DCR</span>
     </div>
     <th:block th:replace="~{oauth-entry :: requestFacts}"></th:block>
   </section>
@@ -111,10 +111,10 @@
                            th:value="${p.id() + ':' + s.token()}"
                            th:checked="${consentForm.hasProjectScope(p.id(), s.token())}">
                     <span class="scope-chip-head">
-                      <span class="scope-chip-title" th:text="#{${'grants.scope.' + s.token()}}">Create issues</span>
+                      <span class="scope-chip-title" th:text="${@labels.scope(s.token())}">Create issues</span>
                       <span class="scope-chip-code" th:text="${s.token()}">issue_create</span>
                     </span>
-                    <span class="scope-chip-desc" th:text="#{${'grants.scope.desc.' + s.token()}}">Register new issues</span>
+                    <span class="scope-chip-desc" th:text="${@labels.scopeDesc(s.token())}">Register new issues</span>
                   </label>
                 </div>
               </div>

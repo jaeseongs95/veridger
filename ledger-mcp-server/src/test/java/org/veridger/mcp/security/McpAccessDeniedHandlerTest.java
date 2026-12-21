@@ -9,6 +9,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
 import java.util.ArrayList;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -38,7 +39,8 @@ class McpAccessDeniedHandlerTest {
         SecurityContextHolder.clearContext();
     }
 
-    private int answer(HttpServletRequest request, Authentication auth, AccessDeniedException denied) throws Exception {
+    private int answer(HttpServletRequest request, @Nullable Authentication auth, AccessDeniedException denied)
+            throws Exception {
         challenged.clear();
         SecurityContextHolder.clearContext();
         if (auth != null) {

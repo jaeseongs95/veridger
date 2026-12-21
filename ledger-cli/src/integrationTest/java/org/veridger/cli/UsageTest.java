@@ -97,7 +97,7 @@ class UsageTest {
         Properties korean = bundle("messages_ko.properties");
         for (String key : korean.stringPropertyNames()) {
             if (key.startsWith("usage.")) {
-                assertThat(korean.getProperty(key)).as(key).doesNotContainPattern("\\]\\p{L}");
+                assertThat(korean.getProperty(key)).as(key).doesNotContainPattern("]\\p{L}");
             }
         }
     }

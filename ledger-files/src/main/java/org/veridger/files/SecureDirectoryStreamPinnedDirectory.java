@@ -207,16 +207,16 @@ final class SecureDirectoryStreamPinnedDirectory implements PinnedDirectory {
         deletePlainIfPresent(child, attrs.isDirectory());
     }
 
-    private boolean deletePlainIfPresent(Path child, boolean directory) throws IOException {
+    private void deletePlainIfPresent(Path child, boolean directory) throws IOException {
         try {
             if (directory) {
                 stream.deleteDirectory(child);
             } else {
                 stream.deleteFile(child);
             }
-            return true;
         } catch (NoSuchFileException absent) {
-            return false;
+            // Entry vanished between inspection and deletion; re-verify the pinned directory handle still matches.
+            verifyUnchanged();
         }
     }
 

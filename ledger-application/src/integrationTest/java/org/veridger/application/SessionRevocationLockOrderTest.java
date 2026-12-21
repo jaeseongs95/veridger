@@ -6,11 +6,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -114,8 +117,14 @@ class SessionRevocationLockOrderTest {
     }
 
     private static List<String> audit(Scenario s, String operation) {
-        return s.ctx().jdbc().sql("SELECT COALESCE(detail, '') FROM owner_audit WHERE operation = :operation ORDER BY id")
+        List<@Nullable String> rows = s.ctx().jdbc()
+                .sql("SELECT COALESCE(detail, '') FROM owner_audit WHERE operation = :operation ORDER BY id")
                 .param("operation", operation).query(String.class).list();
+        List<String> out = new ArrayList<>(rows.size());
+        for (String row : rows) {
+            out.add(Objects.requireNonNull(row));
+        }
+        return out;
     }
 
     private static long auditCounter(Scenario s) {
@@ -215,9 +224,9 @@ class SessionRevocationLockOrderTest {
         IssuedSession issued = familyFor(s, revocation);
         int before = audit(s, revocation.operation()).size();
         long counter = auditCounter(s);
-        HeldTransaction<Void> signOut = HeldTransaction.start(s.ctx(), () -> {
+        HeldTransaction<Boolean> signOut = HeldTransaction.start(s.ctx(), () -> {
             s.bean(AdminSessionService.class).revokeOnLogout(issued.familyId(), null);
-            return null;
+            return Boolean.TRUE;
         });
         int holder = signOut.awaitHeld();
         Future<Object> revoking = Parallel.start(() -> revocation.run().apply(s).apply(issued));

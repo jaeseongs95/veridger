@@ -4,6 +4,7 @@ package org.veridger.domain.rule;
 
 import java.util.Arrays;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.Token;
@@ -51,19 +52,19 @@ public enum Scope implements Token {
 
     private final String token;
 
-    private final Scope bundledScope;
+    private final @Nullable Scope bundledScope;
 
     Scope(String token) {
         this(token, null);
     }
 
-    Scope(String token, Scope bundledScope) {
+    Scope(String token, @Nullable Scope bundledScope) {
         this.token = token;
         this.bundledScope = bundledScope;
     }
 
     /** Older grants cover the same actions they covered before the split. */
-    public Scope bundledScope() {
+    public @Nullable Scope bundledScope() {
         return bundledScope;
     }
 

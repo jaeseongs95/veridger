@@ -84,7 +84,7 @@ class SchemaSettingsSourceTest {
     @Test
     @DisplayName("RUN-005 no source, setting, document or installer of the repository names the setting of the long text type or the old placeholder")
     void run005_noSettingForTheLongTextType() throws IOException {
-        assertThat(filesMatching(LONG_TEXT_SETTING, file -> true)).as("files that still name a removed setting").isEmpty();
+        assertThat(filesMatching(LONG_TEXT_SETTING, _ -> true)).as("files that still name a removed setting").isEmpty();
     }
 
     @Test
@@ -102,7 +102,7 @@ class SchemaSettingsSourceTest {
     @Test
     @DisplayName("RUN-018 the runners never wait for each other themselves: no setting or constant of a wait for a peer anywhere, and no sleep in the schema code")
     void run018_theDatabaseWaitsNotTheRunner() throws IOException {
-        assertThat(filesMatching(PEER_WAIT, file -> true)).as("files that still name the wait for another runner").isEmpty();
+        assertThat(filesMatching(PEER_WAIT, _ -> true)).as("files that still name the wait for another runner").isEmpty();
         assertThat(filesMatching(SLEEP, file -> file.startsWith("ledger-database/src/main/java/org/veridger/database/schema/")))
                 .as("files of the schema code that sleep").isEmpty();
     }

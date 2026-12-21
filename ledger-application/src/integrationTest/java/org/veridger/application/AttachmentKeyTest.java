@@ -127,7 +127,7 @@ class AttachmentKeyTest {
         assertThat(read).isEqualTo(body);
         assertThat(Uploads.sha(read)).as("the same plain SHA-256").isEqualTo(finished.files().getFirst().sha256());
         assertThat(Files.readAllBytes(Uploads.fileOf(ctx, before.storageKey()))).as("the old file is not touched").isEqualTo(oldBytes);
-        assertThat(s.count("SELECT COUNT(*) FROM owner_audit WHERE operation = 'ATTACHMENT_REKEY' AND subject = ?", id[0])).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'ATTACHMENT_REKEY' AND subject = ?").param(id[0]).query(Long.class).single()).isEqualTo(1);
         assertThat(ctx.jdbc().sql("SELECT detail FROM owner_audit WHERE operation = 'ATTACHMENT_REKEY' AND subject = ?").param(id[0])
                 .query(String.class).single()).as("the audit row names the key id and no storage key")
                 .doesNotContain(before.storageKey().hex()).doesNotContain(after.storageKey().hex());
@@ -177,7 +177,7 @@ class AttachmentKeyTest {
         now.removeAll(strays);
         assertThat(now).as("the new file is a file without a row").hasSize(1);
         StorageKey stray = now.iterator().next();
-        assertThat(s.count("SELECT COUNT(*) FROM owner_audit WHERE operation = 'ATTACHMENT_REKEY' AND subject = ?", id[0])).isZero();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE operation = 'ATTACHMENT_REKEY' AND subject = ?").param(id[0]).query(Long.class).single()).isZero();
 
         // the check moves it away once it is older than the grace (the file's age is the time of its last write)
         Files.setLastModifiedTime(Uploads.fileOf(ctx, stray), FileTime.from(TestClock.START.minus(GRACE).minusSeconds(60)));

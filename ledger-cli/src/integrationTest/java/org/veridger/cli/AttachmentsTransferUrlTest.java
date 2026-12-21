@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -49,7 +50,7 @@ class AttachmentsTransferUrlTest {
 
     // ------------------------------------------------------------------ the download plan of artifact_read
 
-    private Path plan(String transferUrl) throws Exception {
+    private Path plan(@Nullable String transferUrl) throws Exception {
         Map<String, Object> plan = new java.util.LinkedHashMap<>(Map.of("attachmentId", UUID.randomUUID().toString(), "seq", 0,
                 "fileName", "evidence.txt", "downloadTicket", DOWNLOAD_TICKET, "size", BODY.length, "sha256",
                 Sha256.ofBytes(BODY).hex()));
@@ -62,7 +63,7 @@ class AttachmentsTransferUrlTest {
     @Test
     @DisplayName("attachments-download without --url goes to the transferUrl of the plan, and with --url goes to that and never asks the transferUrl")
     void downloadUsesTheAddressOfThePlan(Cli cli) throws Exception {
-        try (TransferTestServer server = TransferTestServer.start(request -> Reply.of(200, BODY))) {
+        try (TransferTestServer server = TransferTestServer.start(_ -> Reply.of(200, BODY))) {
             // the plan names the server of the test (plain http, which a loopback address may use)
             Path target = tmp.resolve("by-plan.txt");
             assertThat(run(cli, new RecordingOutput(), "attachments-download", "--plan=" + plan(server.url()), "--out=" + target)
@@ -83,7 +84,7 @@ class AttachmentsTransferUrlTest {
     @Test
     @DisplayName("a transferUrl of the plan that --url would refuse (plain http of another host, user information, a query) is ATTACHMENTS_TRANSFER_URL_INVALID; nothing is sent and no file appears; --url still wins")
     void downloadRefusesAForeignPlainAddress(Cli cli) throws Exception {
-        try (TransferTestServer server = TransferTestServer.start(request -> Reply.of(200, BODY))) {
+        try (TransferTestServer server = TransferTestServer.start(_ -> Reply.of(200, BODY))) {
             for (String address : List.of("http://example.test", "http://10.0.0.5:8765", "https://user:secret@example.test",
                     "https://example.test?a=b", "ftp://example.test")) {
                 Path target = tmp.resolve("refused.txt");
@@ -111,7 +112,7 @@ class AttachmentsTransferUrlTest {
         Outcome blank = run(cli, new RecordingOutput(), "attachments-download", "--plan=" + plan(""), "--out=" + target);
         assertThat(blank.refusal().orElseThrow().arguments()).anyMatch(argument -> argument.startsWith("http://127.0.0.1:"));
         assertThat(target).doesNotExist();
-        try (TransferTestServer server = TransferTestServer.start(request -> Reply.of(200, BODY))) {
+        try (TransferTestServer server = TransferTestServer.start(_ -> Reply.of(200, BODY))) {
             assertThat(run(cli, new RecordingOutput(), "attachments-download", "--plan=" + plan(null), "--out=" + target,
                     "--url=" + server.url()).exitCode()).isZero();
         }
@@ -141,7 +142,7 @@ class AttachmentsTransferUrlTest {
         }
     }
 
-    private Path stagingFor(OneFileServer fake, String transferUrl) throws Exception {
+    private Path stagingFor(OneFileServer fake, @Nullable String transferUrl) throws Exception {
         Map<String, Object> staging = new java.util.LinkedHashMap<>();
         staging.put("attachmentId", fake.attachmentId);
         staging.put("files", List.of(Map.of("seq", 0, "uploadId", fake.uploadId, "uploadTicket", UPLOAD_TICKET)));

@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.ChoiceLists.ProjectChoice;
@@ -69,52 +70,76 @@ public class TestScreens {
     private static final int UNMET_PREVIEW_LIMIT = 10;
 
     /** Request parameters for {@code GET /tests}. */
-    public record CaseListRequest(String project, String milestoneId, String kind, String state, String priority,
-            String framework, String q, int limit, String cursor) {
+    public record CaseListRequest(@Nullable String project, @Nullable String milestoneId, @Nullable String kind,
+            @Nullable String state, @Nullable String priority, @Nullable String framework, @Nullable String q,
+            int limit, @Nullable String cursor) {
     }
 
     /** Request parameters for {@code GET /tests/waivers}. */
-    public record WaiversListRequest(String project, String milestoneId, String waiverState, int limit,
-            String waiverCursor) {
+    public record WaiversListRequest(@Nullable String project, @Nullable String milestoneId,
+            @Nullable String waiverState, int limit, @Nullable String waiverCursor) {
     }
 
     /** Request parameters for {@code GET /tests/runs}. */
-    public record RunListRequest(String project, String milestoneId, String state, String source, int limit,
-            String cursor) {
+    public record RunListRequest(@Nullable String project, @Nullable String milestoneId, @Nullable String state,
+            @Nullable String source, int limit, @Nullable String cursor) {
     }
 
     /** Request parameters for {@code GET /tests/runs/{id}}. */
-    public record RunDetailRequest(String id, boolean unmetOnly, String outcome, String q, int limit, String cursor) {
+    public record RunDetailRequest(@Nullable String id, boolean unmetOnly, @Nullable String outcome,
+            @Nullable String q, int limit, @Nullable String cursor) {
     }
 
     /** Submitted form values for {@code POST /tests}. */
-    public record NewCaseForm(String project, String kind, String title, String purpose, String preconditions,
-            String steps, String expectedResult, String priority, String testRef, String framework, String sourcePath,
-            String tags, List<String> milestoneIds, String operationKey) {
+    public record NewCaseForm(@Nullable String project, @Nullable String kind, @Nullable String title,
+            @Nullable String purpose, @Nullable String preconditions, @Nullable String steps,
+            @Nullable String expectedResult, @Nullable String priority, @Nullable String testRef,
+            @Nullable String framework, @Nullable String sourcePath, @Nullable String tags,
+            List<String> milestoneIds, @Nullable String operationKey) {
 
-        public NewCaseForm {
-            milestoneIds = milestoneIds == null ? List.of() : List.copyOf(milestoneIds);
+        public NewCaseForm(@Nullable String project, @Nullable String kind, @Nullable String title,
+                @Nullable String purpose, @Nullable String preconditions, @Nullable String steps,
+                @Nullable String expectedResult, @Nullable String priority, @Nullable String testRef,
+                @Nullable String framework, @Nullable String sourcePath, @Nullable String tags,
+                @Nullable List<String> milestoneIds, @Nullable String operationKey) {
+            this.project = project;
+            this.kind = kind;
+            this.title = title;
+            this.purpose = purpose;
+            this.preconditions = preconditions;
+            this.steps = steps;
+            this.expectedResult = expectedResult;
+            this.priority = priority;
+            this.testRef = testRef;
+            this.framework = framework;
+            this.sourcePath = sourcePath;
+            this.tags = tags;
+            this.milestoneIds = milestoneIds == null ? List.of() : List.copyOf(milestoneIds);
+            this.operationKey = operationKey;
         }
 
         /** The same form with another operation key: the one its page shows again after a refusal. */
-        NewCaseForm withOperationKey(String key) {
+        NewCaseForm withOperationKey(@Nullable String key) {
             return new NewCaseForm(project, kind, title, purpose, preconditions, steps, expectedResult, priority,
                     testRef, framework, sourcePath, tags, milestoneIds, key);
         }
     }
 
     /** Submitted form values for {@code POST /tests/{id}/edit}. */
-    public record EditCaseForm(String projectId, String id, Long expectedVersion, String title, String purpose,
-            String preconditions, String steps, String expectedResult, String priority, String testRef, String framework,
-            String sourcePath, String tags, String state, String reason, String operationKey) {
+    public record EditCaseForm(@Nullable String projectId, @Nullable String id, @Nullable Long expectedVersion,
+            @Nullable String title, @Nullable String purpose, @Nullable String preconditions,
+            @Nullable String steps, @Nullable String expectedResult, @Nullable String priority,
+            @Nullable String testRef, @Nullable String framework, @Nullable String sourcePath,
+            @Nullable String tags, @Nullable String state, @Nullable String reason, @Nullable String operationKey) {
     }
 
     /** Submitted form values for {@code POST /tests/waivers/{id}/decision}. */
-    public record WaiverDecisionForm(String waiverId, String decision, Long expectedVersion, String reason,
-            String operationKey, String returnProject, String returnMilestoneId) {
+    public record WaiverDecisionForm(@Nullable String waiverId, @Nullable String decision,
+            @Nullable Long expectedVersion, @Nullable String reason, @Nullable String operationKey,
+            @Nullable String returnProject, @Nullable String returnMilestoneId) {
 
         /** The same form with another operation key: the one its page shows again after a refusal. */
-        WaiverDecisionForm withOperationKey(String key) {
+        WaiverDecisionForm withOperationKey(@Nullable String key) {
             return new WaiverDecisionForm(waiverId, decision, expectedVersion, reason, key, returnProject,
                     returnMilestoneId);
         }
@@ -125,11 +150,11 @@ public class TestScreens {
     }
 
     /** Outcome returned after deciding a waiver so the controller redirects back to {@code /tests/waivers}. */
-    public record WaiverDecisionOutcome(String projectId, String milestoneId, String decision) {
+    public record WaiverDecisionOutcome(@Nullable String projectId, @Nullable String milestoneId, String decision) {
     }
 
     /** Result of resolving {@code GET /tests/{id}}: either a page model or a 302 redirect target for a pre-v17 id. */
-    public record CaseDetailResult(PageModel page, String redirectToId) {
+    public record CaseDetailResult(@Nullable PageModel page, @Nullable String redirectToId) {
     }
 
     /** One milestone chip linked to a case. */
@@ -138,8 +163,10 @@ public class TestScreens {
 
     /** One catalog case row (used in both list and detail views). */
     public record CaseItemView(String id, String projectId, String kindCode, long caseNo, String title, String purpose,
-            String preconditions, String steps, String expectedResult, String priority, String testRef, String framework,
-            String sourcePath, List<String> tags, String priorId, boolean unbackfilled, boolean manualCase, String state, long version,
+            @Nullable String preconditions, @Nullable String steps, @Nullable String expectedResult,
+            @Nullable String priority, @Nullable String testRef, @Nullable String framework,
+            @Nullable String sourcePath, List<String> tags, @Nullable String priorId, boolean unbackfilled,
+            boolean manualCase, String state, long version,
             List<CaseMilestoneView> milestones, String createdBy, Instant createdAt, String updatedBy,
             Instant updatedAt) {
     }
@@ -155,18 +182,20 @@ public class TestScreens {
 
     /** One published result row on a case detail page. */
     public record CaseResultView(String runId, long runNo, String milestoneId, String milestoneName,
-            String outcome, boolean flaky, int attempts, Long durationMs, String message, Instant runAt) {
+            String outcome, boolean flaky, int attempts, @Nullable Long durationMs, @Nullable String message,
+            Instant runAt) {
     }
 
     /** One case waiver row. */
     public record WaiverItemView(String id, String projectId, String milestoneId, String milestoneName, String caseId,
-            String caseTitle, String testRef, String kind, String state, String reason, String requestedBy,
-            Instant requestedAt, String decidedBy, Instant decidedAt, String decideReason, long version,
-            boolean awaitingDecision, String operationKey) {
+            String caseTitle, @Nullable String testRef, String kind, String state, String reason, String requestedBy,
+            Instant requestedAt, @Nullable String decidedBy, @Nullable Instant decidedAt,
+            @Nullable String decideReason, long version, boolean awaitingDecision, @Nullable String operationKey) {
     }
 
     /** One unmet case shown in the milestone coverage summary. */
-    public record UnmetCaseView(String caseId, String kindCode, String title, String testRef, String standing) {
+    public record UnmetCaseView(String caseId, String kindCode, String title, @Nullable String testRef,
+            String standing) {
     }
 
     /** Current milestone coverage summary shown on {@code /tests/waivers}. */
@@ -175,14 +204,17 @@ public class TestScreens {
     }
 
     /** Upload/parse failure details attached to a {@code FAILED_IMPORT} test run. */
-    public record IngestErrorView(String ingestId, String format, String state, Long errorLine, String errorText) {
+    public record IngestErrorView(String ingestId, String format, String state, @Nullable Long errorLine,
+            @Nullable String errorText) {
     }
 
     /** One test run row. */
     public record RunItemView(String id, long runNo, String milestoneId, String milestoneName,
-            String runKey, String environment, String source, String ciSubject, String ciRef, String ciCommit,
+            String runKey, @Nullable String environment, String source, @Nullable String ciSubject,
+            @Nullable String ciRef, @Nullable String ciCommit,
             int expectedShards, String state, int pass, int fail, int error, int skip, int flaky, String createdBy,
-            Instant createdAt, Instant publishedAt, IngestErrorView ingestError, boolean ciGateExcluded) {
+            Instant createdAt, @Nullable Instant publishedAt, @Nullable IngestErrorView ingestError,
+            boolean ciGateExcluded) {
     }
 
     /** One recorded shard on a run detail page. */
@@ -190,29 +222,34 @@ public class TestScreens {
     }
 
     /** One test result row on a run detail page. */
-    public record RunResultView(String caseId, String kindCode, String title, String testRef, int shardNo,
-            String outcome, boolean flaky, int attempts, Long durationMs, String message) {
+    public record RunResultView(String caseId, @Nullable String kindCode, String title, @Nullable String testRef,
+            int shardNo, String outcome, boolean flaky, int attempts, @Nullable Long durationMs,
+            @Nullable String message) {
     }
 
     /** Screen result wrapper for a list view whose paging links are built by {@code TestPages}. */
-    public record ListView<T>(ProjectChoice choice, boolean testsEnabled, Map<String, Object> data, Page<T> page,
-            List<LedgerSession> sessions) {
+    public record ListView<T>(ProjectChoice choice, boolean testsEnabled, Map<String, @Nullable Object> data,
+            Page<T> page, List<LedgerSession> sessions) {
     }
 
-    private record CasesFilterKey(String kind, String project, String milestoneId, String caseKind, String state,
-            String priority, String framework, String q) {
+    private record CasesFilterKey(String kind, String project, @Nullable String milestoneId,
+            @Nullable String caseKind, @Nullable String state, @Nullable String priority, @Nullable String framework,
+            @Nullable String q) {
     }
 
     private record CaseResultsFilterKey(String kind, String caseId) {
     }
 
-    private record WaiversFilterKey(String kind, String project, String milestoneId, String state) {
+    private record WaiversFilterKey(String kind, String project, @Nullable String milestoneId,
+            @Nullable String state) {
     }
 
-    private record RunsFilterKey(String kind, String project, String milestoneId, String state, String source) {
+    private record RunsFilterKey(String kind, String project, @Nullable String milestoneId, @Nullable String state,
+            @Nullable String source) {
     }
 
-    private record RunResultsFilterKey(String kind, String runId, boolean unmetOnly, String outcome, String q) {
+    private record RunResultsFilterKey(String kind, String runId, boolean unmetOnly, @Nullable String outcome,
+            @Nullable String q) {
     }
 
     private final ChoiceLists choices;
@@ -253,7 +290,7 @@ public class TestScreens {
     public ListView<CaseItemView> cases(CaseListRequest req) {
         ProjectChoice choice = selectProject(req.project());
         boolean enabled = isTestsEnabled(choice);
-        Map<String, Object> data = new LinkedHashMap<>();
+        Map<String, @Nullable Object> data = new LinkedHashMap<>();
         putNav(data, choice, enabled);
         if (!enabled || choice.selected() == null) {
             return new ListView<>(choice, false, data, new Page<>(List.of(), false, null), List.of());
@@ -295,7 +332,7 @@ public class TestScreens {
 
     /** Single test case detail ({@code GET /tests/{id}}); redirects 302 to the canonical v17 id if queried by pre-v17 {@code prior_id}. */
     @Transactional(readOnly = true)
-    public CaseDetailResult caseDetail(String id, int limit, String cursor) {
+    public CaseDetailResult caseDetail(@Nullable String id, int limit, @Nullable String cursor) {
         String raw = id == null ? null : id.strip();
         if (TestCaseId.isPreV17Format(raw)) {
             Optional<TestCaseRepository.Case> migrated = caseRepo.findByPriorId(raw);
@@ -324,8 +361,8 @@ public class TestScreens {
     }
 
     /** Links or unlinks a single case and milestone from the detail page sidebar. */
-    public String changeCaseMilestone(OwnerIdentity owner, String caseId, String milestoneId, boolean remove,
-            String operationKey, FailurePage<PageModel> failure) {
+    public String changeCaseMilestone(OwnerIdentity owner, @Nullable String caseId, String milestoneId,
+            boolean remove, @Nullable String operationKey, FailurePage<PageModel> failure) {
         String canonical = resolveMutableCaseId(caseId);
         failure.show(() -> caseDetailModel(canonical, DETAIL_LIST_LIMIT, null, null));
         consoleTests.changeCaseMilestone(owner, canonical, milestoneId, remove,
@@ -334,7 +371,7 @@ public class TestScreens {
     }
 
     /** Resolves a canonical v17 case id or a migrated pre-v17 prior id, refusing unbackfilled rows explicitly. */
-    private String resolveMutableCaseId(String rawId) {
+    private String resolveMutableCaseId(@Nullable String rawId) {
         String raw = rawId == null ? null : rawId.strip();
         if (TestCaseId.isPreV17Format(raw)) {
             Optional<TestCaseRepository.Case> found = caseRepo.findByPriorId(raw);
@@ -351,7 +388,8 @@ public class TestScreens {
         return TestCaseId.of(raw).value();
     }
 
-    private PageModel caseDetailModel(String canonical, int limit, String cursor, EditCaseForm failedEdit) {
+    private PageModel caseDetailModel(String canonical, int limit, @Nullable String cursor,
+            @Nullable EditCaseForm failedEdit) {
         TestCaseRepository.Case found = caseRepo.findCase(canonical)
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("test_case", canonical)));
         String project = found.projectId();
@@ -414,7 +452,7 @@ public class TestScreens {
         Map<String, String> unlinkKeys = new LinkedHashMap<>();
         rawMilestones.forEach(m -> unlinkKeys.put(m.milestoneId(), FormOperationKey.fresh()));
 
-        Map<String, Object> model = new LinkedHashMap<>();
+        Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("testCase", caseView);
         model.put("caseUnbackfilled", caseView.unbackfilled());
         model.put("editForm", editForm);
@@ -440,7 +478,7 @@ public class TestScreens {
 
     /** New test case form ({@code GET /tests/new}). */
     @Transactional(readOnly = true)
-    public PageModel newCaseForm(String requestedProject) {
+    public PageModel newCaseForm(@Nullable String requestedProject) {
         return newCaseFormModel(requestedProject, null);
     }
 
@@ -454,14 +492,14 @@ public class TestScreens {
                 form.testRef(), form.framework(), form.sourcePath(), form.tags(), form.milestoneIds(), key)).id();
     }
 
-    private PageModel newCaseFormModel(String requestedProject, NewCaseForm submitted) {
+    private PageModel newCaseFormModel(@Nullable String requestedProject, @Nullable NewCaseForm submitted) {
         ProjectChoice choice = selectProject(requestedProject);
         boolean enabled = isTestsEnabled(choice);
         List<ProjectView> enabledProjects = choice.projects().stream().filter(ProjectView::testsEnabled).toList();
         List<MilestoneService.Milestone> activeMilestones = enabled && choice.selected() != null
                 ? milestones.list(choice.selected(), false).reversed() : List.of();
         List<CodeView> kinds = choices.codes(CodeGroup.TEST_CASE_KIND);
-        Map<String, Object> model = new LinkedHashMap<>();
+        Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("choice", choice);
         model.put("enabledProjects", enabledProjects);
         model.put("testsEnabled", enabled);
@@ -511,7 +549,7 @@ public class TestScreens {
 
     /** Bulk links all active project cases to a milestone from {@code /tests/waivers}. */
     public BulkLinkView bulkLinkActiveCases(OwnerIdentity owner, String projectId, String milestoneId,
-            String operationKey, int limit, FailurePage<ListView<WaiverItemView>> failure) {
+            @Nullable String operationKey, int limit, FailurePage<ListView<WaiverItemView>> failure) {
         failure.show(() -> waiversView(new WaiversListRequest(projectId, milestoneId, null, limit, null), null, null,
                 FormOperationKey.forForm(operationKey), null));
         BulkLinkResult result = consoleTests.bulkLinkActiveCases(owner, projectId, milestoneId,
@@ -521,7 +559,8 @@ public class TestScreens {
 
     /** Carries over active enabled cases from another milestone from {@code /tests/waivers}. */
     public BulkLinkView carryOverCases(OwnerIdentity owner, String projectId, String fromMilestoneId,
-            String toMilestoneId, String operationKey, int limit, FailurePage<ListView<WaiverItemView>> failure) {
+            String toMilestoneId, @Nullable String operationKey, int limit,
+            FailurePage<ListView<WaiverItemView>> failure) {
         failure.show(() -> waiversView(new WaiversListRequest(projectId, toMilestoneId, null, limit, null), null, null,
                 null, FormOperationKey.forForm(operationKey)));
         BulkLinkResult result = consoleTests.carryOverCases(owner, projectId, fromMilestoneId, toMilestoneId,
@@ -529,11 +568,12 @@ public class TestScreens {
         return new BulkLinkView(result.projectId(), result.milestoneId(), result.linkedCount(), result.skippedCount());
     }
 
-    private ListView<WaiverItemView> waiversView(WaiversListRequest req, String failedWaiverId,
-            WaiverDecisionForm failedWaiverForm, String failedBulkLinkOpKey, String failedCarryOverOpKey) {
+    private ListView<WaiverItemView> waiversView(WaiversListRequest req, @Nullable String failedWaiverId,
+            @Nullable WaiverDecisionForm failedWaiverForm, @Nullable String failedBulkLinkOpKey,
+            @Nullable String failedCarryOverOpKey) {
         ProjectChoice choice = selectProject(req.project());
         boolean enabled = isTestsEnabled(choice);
-        Map<String, Object> data = new LinkedHashMap<>();
+        Map<String, @Nullable Object> data = new LinkedHashMap<>();
         putNav(data, choice, enabled);
         if (!enabled || choice.selected() == null) {
             return new ListView<>(choice, false, data, new Page<>(List.of(), false, null), List.of());
@@ -600,7 +640,7 @@ public class TestScreens {
     public ListView<RunItemView> runs(RunListRequest req) {
         ProjectChoice choice = selectProject(req.project());
         boolean enabled = isTestsEnabled(choice);
-        Map<String, Object> data = new LinkedHashMap<>();
+        Map<String, @Nullable Object> data = new LinkedHashMap<>();
         putNav(data, choice, enabled);
         if (!enabled || choice.selected() == null) {
             return new ListView<>(choice, false, data, new Page<>(List.of(), false, null), List.of());
@@ -673,7 +713,7 @@ public class TestScreens {
                     r.outcome().name(), r.flaky(), r.attempts(), r.durationMs(), r.message());
         }).toList();
 
-        Map<String, Object> model = new LinkedHashMap<>();
+        Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("run", runView);
         model.put("projectId", run.projectId());
         model.put("projectName", choices.projectName(run.projectId()));
@@ -696,7 +736,7 @@ public class TestScreens {
                 cov.notRun(), cov.waived(), cov.unmet(), preview, cov.hasMore());
     }
 
-    private ProjectChoice selectProject(String requested) {
+    private ProjectChoice selectProject(@Nullable String requested) {
         List<ProjectView> all = ChoiceLists.orderDefaultFirst(choices.projects());
         if (requested != null && !requested.isBlank()) {
             return ChoiceLists.activeOf(all, requested.strip());
@@ -717,13 +757,13 @@ public class TestScreens {
         return attrs.definition("test_ci_gate").isPresent() && !attrs.flag("test_ci_gate");
     }
 
-    private void putNav(Map<String, Object> model, ProjectChoice choice, boolean enabled) {
+    private void putNav(Map<String, @Nullable Object> model, ProjectChoice choice, boolean enabled) {
         model.put("showTestTabs", enabled);
         model.put("testsNavProject", choice.selected());
         model.put("testsDisabledNotice", !enabled && choice.selected() != null);
     }
 
-    private void putNavForProject(Map<String, Object> model, String project) {
+    private void putNavForProject(Map<String, @Nullable Object> model, String project) {
         boolean enabled = attributes.of(project).testsEnabled();
         model.put("showTestTabs", enabled);
         model.put("testsNavProject", project);
@@ -748,7 +788,7 @@ public class TestScreens {
     }
 
     private static WaiverItemView waiverView(TestWaiverRepository.Waiver w, Map<String, String> milestoneNames,
-            String caseId, String caseTitle, String testRef, String operationKey) {
+            String caseId, String caseTitle, @Nullable String testRef, @Nullable String operationKey) {
         return new WaiverItemView(w.id(), w.projectId(), w.milestoneId(),
                 milestoneNames.getOrDefault(w.milestoneId(), w.milestoneId()), caseId, caseTitle, testRef,
                 w.kind().name(), w.state().name(), w.reason(), w.requestedBy(), w.requestedAt(), w.decidedBy(),
@@ -756,7 +796,7 @@ public class TestScreens {
     }
 
     private static RunItemView runView(TestRunRepository.Run r, Map<String, String> milestoneNames,
-            TestIngestRepository.Ingest ingest, boolean ciGateOff) {
+            TestIngestRepository.@Nullable Ingest ingest, boolean ciGateOff) {
         IngestErrorView error = ingest != null && (r.state() == TestRunState.FAILED_IMPORT || ingest.errorText() != null)
                 ? new IngestErrorView(ingest.id(), ingest.format().name(), ingest.state().name(), ingest.errorLine(),
                         ingest.errorText())
@@ -769,7 +809,7 @@ public class TestScreens {
                 r.publishedAt(), error, excluded);
     }
 
-    private static String cleanQuery(String raw) {
+    private static @Nullable String cleanQuery(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
         }
@@ -781,7 +821,7 @@ public class TestScreens {
         return value;
     }
 
-    private static String cleanOptional(String raw, int maxLen) {
+    private static @Nullable String cleanOptional(@Nullable String raw, int maxLen) {
         if (raw == null || raw.isBlank()) {
             return null;
         }
@@ -789,56 +829,56 @@ public class TestScreens {
         return value.length() > maxLen ? value.substring(0, maxLen) : value;
     }
 
-    private static String parseKindFilter(String raw) {
+    private static @Nullable String parseKindFilter(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
         }
         return TestCaseText.requiredKindCode(raw, "kind");
     }
 
-    private static TestCaseState parseCaseState(String raw) {
+    private static @Nullable TestCaseState parseCaseState(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
         }
         return TestCaseState.parse("state", raw);
     }
 
-    private static TestCasePriority parsePriority(String raw) {
+    private static @Nullable TestCasePriority parsePriority(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
         }
         return Tokens.parse("priority", raw, TestCasePriority.values());
     }
 
-    private static TestWaiverState parseWaiverState(String raw) {
+    private static @Nullable TestWaiverState parseWaiverState(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
         }
         return Tokens.parse("waiverState", raw, TestWaiverState.values());
     }
 
-    private static TestRunState parseRunState(String raw) {
+    private static @Nullable TestRunState parseRunState(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
         }
         return Tokens.parse("state", raw, TestRunState.values());
     }
 
-    private static TestRunSource parseRunSource(String raw) {
+    private static @Nullable TestRunSource parseRunSource(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
         }
         return Tokens.parse("source", raw, TestRunSource.values());
     }
 
-    private static TestOutcome parseOutcome(String raw) {
+    private static @Nullable TestOutcome parseOutcome(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
         }
         return Tokens.parse("outcome", raw, TestOutcome.values());
     }
 
-    private static Instant parseCursorInstant(String raw) {
+    private static Instant parseCursorInstant(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             throw ValidationException.invalid("cursor", ValidationReason.CURSOR_DAMAGED);
         }

@@ -11,7 +11,9 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -31,14 +33,15 @@ public class TestRunRepository {
 
     /** One run. */
     public record Run(String id, String projectId, String milestoneId, long runNo, String runKey,
-            String paramsSha256, String environment, TestRunSource source, String ciSubject, String ciRef, String ciCommit,
-            int expectedShards, TestRunState state, Long publishSeq, int pass, int fail, int error, int skip, int flaky,
-            String createdBy, Instant createdAt, Instant publishedAt, long version) {
+            String paramsSha256, @Nullable String environment, TestRunSource source, @Nullable String ciSubject,
+            @Nullable String ciRef, @Nullable String ciCommit, int expectedShards, TestRunState state,
+            @Nullable Long publishSeq, int pass, int fail, int error, int skip, int flaky, String createdBy,
+            Instant createdAt, @Nullable Instant publishedAt, long version) {
     }
 
     /** One result of a run. */
-    public record Result(String caseId, int shardNo, TestOutcome outcome, boolean flaky, int attempts, Long durationMs,
-            String message) {
+    public record Result(String caseId, int shardNo, TestOutcome outcome, boolean flaky, int attempts,
+            @Nullable Long durationMs, @Nullable String message) {
     }
 
     /** Where a case of a milestone stands: its latest published result and the publication that wrote it. */
@@ -128,7 +131,7 @@ public class TestRunRepository {
     }
 
     /** The runs of a milestone, newest first, before {@code beforeNo} ({@link Long#MAX_VALUE}: from the newest). */
-    public List<Run> runPage(String project, String milestone, long beforeNo, int limit) {
+    public List<Run> runPage(String project, @Nullable String milestone, long beforeNo, int limit) {
         return runPage(project, milestone, null, null, beforeNo, limit);
     }
 
@@ -136,8 +139,8 @@ public class TestRunRepository {
      * Runs of a project (optionally filtered by milestone, state, and source), newest first, before {@code beforeNo}
      * ({@link Long#MAX_VALUE} for the first page), at most {@code limit}.
      */
-    public List<Run> runPage(String project, String milestone, TestRunState state, TestRunSource source, long beforeNo,
-            int limit) {
+    public List<Run> runPage(String project, @Nullable String milestone, @Nullable TestRunState state,
+            @Nullable TestRunSource source, long beforeNo, int limit) {
         StringBuilder sql = new StringBuilder("SELECT " + RUN_COLUMNS + " FROM test_run WHERE project_id = :project "
                 + "AND run_no < :before");
         if (milestone != null) {
@@ -166,6 +169,7 @@ public class TestRunRepository {
 
     /** Writes a run as it begins. */
     public void insertRun(Run r) {
+        Instant publishedAt = r.publishedAt();
         jdbc.sql("INSERT INTO test_run (" + RUN_COLUMNS + ") VALUES (:id, :project, :milestone, :no, :key, :params, "
                 + ":environment, :source, :subject, :ref, :commitSha, :shards, :state, :seq, :pass, :fail, :error, :skip, "
                 + ":flaky, :by, :at, :published, :version)")
@@ -177,7 +181,7 @@ public class TestRunRepository {
                 .param("seq", r.publishSeq(), Types.BIGINT).param("pass", r.pass()).param("fail", r.fail())
                 .param("error", r.error()).param("skip", r.skip()).param("flaky", r.flaky()).param("by", r.createdBy())
                 .param("at", UtcTime.toDb(r.createdAt()))
-                .param("published", r.publishedAt() == null ? null : UtcTime.toDb(r.publishedAt()), Types.TIMESTAMP)
+                .param("published", publishedAt == null ? null : UtcTime.toDb(publishedAt), Types.TIMESTAMP)
                 .param("version", r.version()).update();
     }
 
@@ -208,10 +212,11 @@ public class TestRunRepository {
                     ps.setString(4, r.outcome().name());
                     ps.setInt(5, r.flaky() ? 1 : 0);
                     ps.setInt(6, r.attempts());
-                    if (r.durationMs() == null) {
+                    Long durationMs = r.durationMs();
+                    if (durationMs == null) {
                         ps.setNull(7, Types.BIGINT);
                     } else {
-                        ps.setLong(7, r.durationMs());
+                        ps.setLong(7, durationMs);
                     }
                     ps.setString(8, r.message());
                 });
@@ -233,8 +238,8 @@ public class TestRunRepository {
      * Results of a run in case-id order after {@code afterCase}, optionally filtered to non-PASS ({@code unmetOnly}), a
      * single {@code outcome}, or a substring ({@code containsText}) matching case id, title, or {@code test_ref}.
      */
-    public List<Result> resultPage(String runId, String afterCase, boolean unmetOnly, TestOutcome outcome,
-            String containsText, int limit) {
+    public List<Result> resultPage(String runId, String afterCase, boolean unmetOnly, @Nullable TestOutcome outcome,
+            @Nullable String containsText, int limit) {
         StringBuilder sql = new StringBuilder(
                 "SELECT r.case_id, r.shard_no, r.outcome, r.flaky_flag, r.attempts, r.duration_ms, r.message "
                         + "FROM test_result r");
@@ -292,7 +297,7 @@ public class TestRunRepository {
         List<Result> inserts = results.stream().filter(r -> !current.containsKey(r.caseId())).toList();
         List<Result> updates = results.stream()
                 .filter(r -> current.containsKey(r.caseId()) && current.get(r.caseId()) < publishSeq).toList();
-        java.time.LocalDateTime when = UtcTime.toDb(at);
+        java.time.LocalDateTime when = Objects.requireNonNull(UtcTime.toDb(at));
         boolean nonCi = run.source() != TestRunSource.CI;
         if (nonCi) {
             batchJdbc.batchUpdate("INSERT INTO test_case_state (project_id, milestone_id, case_id, outcome, "
@@ -378,14 +383,13 @@ public class TestRunRepository {
     public Tally tally(String runId) {
         int[] counts = new int[5];
         jdbc.sql("SELECT outcome, flaky_flag, COUNT(*) FROM test_result WHERE run_id = :run GROUP BY outcome, flaky_flag")
-                .param("run", runId).query((rs, _) -> {
+                .param("run", runId).query(rs -> {
                     int count = rs.getInt(3);
                     counts[TestOutcome.valueOf(rs.getString(1)).ordinal()] += count;
                     if (rs.getInt(2) == 1) {
                         counts[4] += count;
                     }
-                    return null;
-                }).list();
+                });
         return new Tally(counts[TestOutcome.PASS.ordinal()], counts[TestOutcome.FAIL.ordinal()],
                 counts[TestOutcome.ERROR.ordinal()], counts[TestOutcome.SKIP.ordinal()], counts[4]);
     }
@@ -408,7 +412,7 @@ public class TestRunRepository {
     }
 
     /** Reopens a refused or abandoned run with no shards. */
-    public boolean reopen(Run read, String paramsSha256, String environment) {
+    public boolean reopen(Run read, String paramsSha256, @Nullable String environment) {
         if (read.state() != TestRunState.FAILED_IMPORT && read.state() != TestRunState.ABANDONED) {
             throw new IllegalArgumentException("only a refused or abandoned run opens again: " + read.id());
         }
@@ -424,7 +428,7 @@ public class TestRunRepository {
      * ({@code EXISTS test_case_milestone}), preventing orphaned state rows if a case was unlinked mid-upload.
      */
     public void applyRun(String project, String milestone, Run run, long publishSeq, Instant at) {
-        java.time.LocalDateTime when = UtcTime.toDb(at);
+        java.time.LocalDateTime when = Objects.requireNonNull(UtcTime.toDb(at));
         boolean nonCi = run.source() != TestRunSource.CI;
         int added;
         if (nonCi) {
@@ -685,7 +689,8 @@ public class TestRunRepository {
                 rs.getString("ci_ref"), rs.getString("ci_commit"), rs.getInt("expected_shards"),
                 TestRunState.valueOf(rs.getString("state")), publishSeq, rs.getInt("pass_count"), rs.getInt("fail_count"),
                 rs.getInt("error_count"), rs.getInt("skip_count"), rs.getInt("flaky_count"), rs.getString("created_by"),
-                UtcTime.read(rs, "created_at"), UtcTime.read(rs, "published_at"), rs.getLong("version"));
+                Objects.requireNonNull(UtcTime.read(rs, "created_at")), UtcTime.read(rs, "published_at"),
+                rs.getLong("version"));
     }
 
     private static Result resultRow(ResultSet rs, int n) throws SQLException {
@@ -698,7 +703,7 @@ public class TestRunRepository {
     private static CaseState stateRow(ResultSet rs, int n) throws SQLException {
         return new CaseState(rs.getString("case_id"),
                 TestOutcome.valueOf(rs.getString("outcome")), rs.getInt("flaky_flag") == 1, rs.getString("last_run_id"),
-                rs.getLong("publish_seq"), UtcTime.read(rs, "result_at"));
+                rs.getLong("publish_seq"), Objects.requireNonNull(UtcTime.read(rs, "result_at")));
     }
 
     private static Summary summaryRow(ResultSet rs, int n) throws SQLException {

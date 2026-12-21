@@ -72,7 +72,7 @@ class WorkflowActionPinsTest {
             for (String value : externalUses(workflow)) {
                 Matcher matcher = PINNED.matcher(value);
                 if (matcher.matches()) {
-                    commits.computeIfAbsent(matcher.group(1), key -> new TreeSet<>()).add(matcher.group(2));
+                    commits.computeIfAbsent(matcher.group(1), _ -> new TreeSet<>()).add(matcher.group(2));
                 }
             }
         }
@@ -194,7 +194,7 @@ class WorkflowActionPinsTest {
                 """;
 
         assertThat(commitsByRepository(List.of(first))).containsOnlyKeys("actions/checkout", "gradle/actions")
-                .allSatisfy((repository, shas) -> assertThat(shas).hasSize(1));
+                .allSatisfy((_, shas) -> assertThat(shas).hasSize(1));
         assertThat(commitsByRepository(List.of(first, second))).containsEntry("actions/checkout",
                 Set.of("08c6903cd8c0fde910a37f88322edcfb5dd907a8", "93cb6efe18208431cddfb8368fd83d5badbf9bfd"));
         assertThat(commitsByRepository(List.of())).isEmpty();

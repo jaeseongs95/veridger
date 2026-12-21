@@ -21,6 +21,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -85,15 +86,15 @@ class TestResultRowsTest {
     private static final String REF_E = "pkg.E.e()";
 
     /** One result as a person writes it, sent inline or as a line of a file. */
-    private record Given(String caseId, String ref, TestOutcome outcome, boolean flaky, int attempts, Long durationMs,
-            String message) {
+    private record Given(@Nullable String caseId, @Nullable String ref, TestOutcome outcome, boolean flaky,
+            int attempts, @Nullable Long durationMs, @Nullable String message) {
 
         static Given byId(String caseId, TestOutcome outcome) {
             return new Given(caseId, null, outcome, false, 1, null, null);
         }
 
-        static Given byRef(String ref, TestOutcome outcome) {
-            return new Given(null, ref, outcome, false, 1, null, null);
+        static Given byRef(String ref) {
+            return new Given(null, ref, TestOutcome.PASS, false, 1, null, null);
         }
 
         ResultInput inline() {
@@ -149,7 +150,7 @@ class TestResultRowsTest {
         when(standings.refreshSummary("P1", "M1")).thenReturn(TestTally.EMPTY);
     }
 
-    private static TestCaseRepository.Case tc(String id, String project, String testRef, TestCaseState state) {
+    private static TestCaseRepository.Case tc(String id, String project, @Nullable String testRef, TestCaseState state) {
         String hash = testRef == null ? null : Sha256.ofText(testRef).hex();
         return new TestCaseRepository.Case(id, project, "UNIT", 1L, 1L, "Title " + id, "Purpose " + id, null, null, null,
                 TestCasePriority.P2, testRef, hash, testRef == null ? "title:" + id : hash, "junit5", null, null, null,
@@ -161,8 +162,7 @@ class TestResultRowsTest {
     }
 
     private static ObjectProvider<TestIngestStore> noStore() {
-        ObjectProvider<TestIngestStore> none = mock();
-        return none;
+        return mock();
     }
 
     private static WriteContext ctx() {
@@ -170,7 +170,7 @@ class TestResultRowsTest {
                 OperationKey.parse(UUID.randomUUID().toString()));
     }
 
-    private static TestResultsCommand command(List<Given> given, String environment) {
+    private static TestResultsCommand command(List<Given> given, @Nullable String environment) {
         return new TestResultsCommand("op", "P1", "M1", null, null, environment,
                 given.stream().map(Given::inline).toList(), "results of the parity test");
     }
@@ -181,8 +181,8 @@ class TestResultRowsTest {
     }
 
     /** The rows the inline path writes for {@code given}. */
-    private List<TestRunRepository.Result> inlineRows(List<Given> given, String environment) {
-        inline.prepare(command(given, environment)).execute().apply(ctx());
+    private List<TestRunRepository.Result> inlineRows(List<Given> given) {
+        inline.prepare(command(given, "linux-ci")).execute().apply(ctx());
         ArgumentCaptor<List<TestRunRepository.Result>> written = ArgumentCaptor.captor();
         verify(runs).insertResults(eq("ACME-TR-0001"), written.capture());
         return written.getValue();
@@ -196,7 +196,7 @@ class TestResultRowsTest {
                 new Given(null, REF_A, TestOutcome.PASS, true, 3, 5L, "retried"));
 
         List<TestRunRepository.Result> fromFile = file.resolve(openRun, lines(given));
-        List<TestRunRepository.Result> fromInline = inlineRows(given, "linux-ci");
+        List<TestRunRepository.Result> fromInline = inlineRows(given);
 
         assertThat(fromFile).containsExactly(
                 new TestRunRepository.Result(A, 1, TestOutcome.PASS, true, 3, 5L, "retried"),
@@ -208,11 +208,11 @@ class TestResultRowsTest {
         return Stream.of(
                 Arguments.of("a case id of another project", Given.byId(OTHER, TestOutcome.PASS), IngestProblem.NOT_IN_PLAN,
                         ValidationReason.TEST_CASE_NOT_IN_MILESTONE, "results[1]"),
-                Arguments.of("a retired case", Given.byRef(REF_D, TestOutcome.PASS), IngestProblem.NOT_IN_PLAN,
+                Arguments.of("a retired case", Given.byRef(REF_D), IngestProblem.NOT_IN_PLAN,
                         ValidationReason.TEST_CASE_NOT_IN_MILESTONE, "results[1]"),
-                Arguments.of("a case not linked to the milestone", Given.byRef(REF_E, TestOutcome.PASS),
+                Arguments.of("a case not linked to the milestone", Given.byRef(REF_E),
                         IngestProblem.NOT_IN_PLAN, ValidationReason.TEST_CASE_NOT_IN_MILESTONE, "results[1]"),
-                Arguments.of("a test_ref of no case", Given.byRef("pkg.Z.z()", TestOutcome.PASS), IngestProblem.NOT_IN_PLAN,
+                Arguments.of("a test_ref of no case", Given.byRef("pkg.Z.z()"), IngestProblem.NOT_IN_PLAN,
                         ValidationReason.TEST_CASE_NOT_IN_MILESTONE, "results[1]"),
                 Arguments.of("the case of an earlier result, named by id after its test_ref", Given.byId(A, TestOutcome.FAIL),
                         IngestProblem.KEY_TWICE, ValidationReason.LISTED_TWICE, "results"));
@@ -223,7 +223,7 @@ class TestResultRowsTest {
     @DisplayName("TRR-02: a result that one way refuses the other way refuses too, at the same result: the file with its problem at the line, inline with its reason at its place in results; nothing is written")
     void aResultRefusedOneWayIsRefusedTheOtherWay(String what, Given bad, IngestProblem problem, ValidationReason reason,
             String path) {
-        List<Given> given = List.of(Given.byRef(REF_A, TestOutcome.PASS), bad);
+        List<Given> given = List.of(Given.byRef(REF_A), bad);
 
         assertThatThrownBy(() -> file.resolve(openRun, lines(given)))
                 .isInstanceOfSatisfying(IngestFormatException.class, refusal -> {
@@ -256,7 +256,7 @@ class TestResultRowsTest {
                 TestOutcome.SKIP, false, 1, 0L, null)), null))
                 .isEqualTo("3aaacaf91a6e29869685fa54b6013b45764139b3a2d4e43029e664e0de5ee923");
 
-        inlineRows(given, "linux-ci");
+        inlineRows(given);
         ArgumentCaptor<TestRunRepository.Run> run = ArgumentCaptor.captor();
         verify(runs).insertRun(run.capture());
         assertThat(run.getValue().paramsSha256()).isEqualTo(stored);

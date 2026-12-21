@@ -53,7 +53,7 @@ class OAuthTokenCacheBoundaryTest {
 
     private Path home;
     private Path directory;
-    private final ProcessUser ownerOfHome = fileSystem -> Files.getOwner(home);
+    private final ProcessUser ownerOfHome = _ -> Files.getOwner(home);
 
     @BeforeEach
     void prepareHome() throws IOException {
@@ -62,7 +62,7 @@ class OAuthTokenCacheBoundaryTest {
     }
 
     private OAuthTokenCache plainCache() {
-        return cache(JsonMapper.builder().build(), protection -> new FileProtection.Unprotected());
+        return cache(JsonMapper.builder().build(), _ -> new FileProtection.Unprotected());
     }
 
     private OAuthTokenCache cache(JsonMapper mapper, UnaryOperator<FileProtection> protectionOf) {
@@ -106,7 +106,7 @@ class OAuthTokenCacheBoundaryTest {
             OAuthTokenCache cache = new OAuthTokenCache(JsonMapper.builder().build(), new SystemProcessUser(),
                     zip.getPath("/home/.veridger/oauth"));
 
-            assertThatThrownBy(() -> cache.lock(RESOURCE, RESOURCE, ISSUER))
+            assertThatThrownBy(() -> lockExpectingFailure(cache))
                     .isInstanceOf(IOException.class)
                     .hasMessageContaining("protection is unavailable");
         }
@@ -201,7 +201,7 @@ class OAuthTokenCacheBoundaryTest {
 
         JsonMapper entryFailing = mock(JsonMapper.class);
         when(entryFailing.writeValueAsBytes(any())).thenThrow(serializationError);
-        OAuthTokenCache failOnEntry = cache(entryFailing, protection -> new FileProtection.Unprotected());
+        OAuthTokenCache failOnEntry = cache(entryFailing, _ -> new FileProtection.Unprotected());
 
         try (OAuthTokenCache.Locked locked = failOnEntry.lock(RESOURCE, RESOURCE, ISSUER)) {
             assertThatThrownBy(() -> locked.write(entry("client-1", "access-1")))
@@ -221,7 +221,7 @@ class OAuthTokenCacheBoundaryTest {
             }
             throw serializationError;
         });
-        OAuthTokenCache failOnIndex = cache(indexFailing, protection -> new FileProtection.Unprotected());
+        OAuthTokenCache failOnIndex = cache(indexFailing, _ -> new FileProtection.Unprotected());
 
         try (OAuthTokenCache.Locked locked = failOnIndex.lock(RESOURCE, RESOURCE, ISSUER)) {
             assertThatThrownBy(() -> locked.write(entry("client-1", "access-1")))
@@ -262,13 +262,12 @@ class OAuthTokenCacheBoundaryTest {
         FileProtection plain = new FileProtection.Unprotected();
         FileProtection.Exposure exposure = new FileProtection.Exposure.PosixMode("rw-r-----");
 
-        UnaryOperator<FileProtection> racingLock = protection -> mock(FileProtection.Unprotected.class, invocation -> {
+        UnaryOperator<FileProtection> racingLock = _ -> mock(FileProtection.Unprotected.class, invocation -> {
             if ("fileAttributes".equals(invocation.getMethod().getName())) {
                 try (Stream<Path> existing = Files.list(directory)) {
                     boolean hasLock = existing.anyMatch(path -> path.getFileName().toString().startsWith("lock-"));
                     if (!hasLock) {
-                        Path lockPath = directory.resolve("lock-" + sha256(RESOURCE + "\0" + RESOURCE + "\0" + ISSUER)
-                                + ".lck");
+                        Path lockPath = directory.resolve("lock-" + lockKeyHash() + ".lck");
                         Files.createFile(lockPath);
                     }
                 }
@@ -284,7 +283,7 @@ class OAuthTokenCacheBoundaryTest {
             Files.delete(file);
         }
 
-        UnaryOperator<FileProtection> unsettledLock = protection -> mock(FileProtection.Unprotected.class, invocation -> {
+        UnaryOperator<FileProtection> unsettledLock = _ -> mock(FileProtection.Unprotected.class, invocation -> {
             if ("settle".equals(invocation.getMethod().getName())) {
                 Path target = invocation.getArgument(0);
                 if (target.getFileName().toString().startsWith("lock-")) {
@@ -293,12 +292,13 @@ class OAuthTokenCacheBoundaryTest {
             }
             return invocation.getMethod().invoke(plain, invocation.getArguments());
         });
-        assertThatThrownBy(() -> cache(JsonMapper.builder().build(), unsettledLock).lock(RESOURCE, RESOURCE, ISSUER))
+        OAuthTokenCache unsettledCache = cache(JsonMapper.builder().build(), unsettledLock);
+        assertThatThrownBy(() -> lockExpectingFailure(unsettledCache))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("lock is not private");
 
         AtomicInteger lockChecks = new AtomicInteger();
-        UnaryOperator<FileProtection> exposedOnSecondCheck = protection -> mock(FileProtection.Unprotected.class,
+        UnaryOperator<FileProtection> exposedOnSecondCheck = _ -> mock(FileProtection.Unprotected.class,
                 invocation -> {
                     if ("openExposure".equals(invocation.getMethod().getName())) {
                         Path target = invocation.getArgument(0);
@@ -309,8 +309,8 @@ class OAuthTokenCacheBoundaryTest {
                     }
                     return invocation.getMethod().invoke(plain, invocation.getArguments());
                 });
-        assertThatThrownBy(() -> cache(JsonMapper.builder().build(), exposedOnSecondCheck)
-                .lock(RESOURCE, RESOURCE, ISSUER))
+        OAuthTokenCache exposedCache = cache(JsonMapper.builder().build(), exposedOnSecondCheck);
+        assertThatThrownBy(() -> lockExpectingFailure(exposedCache))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("outside the current account");
     }
@@ -321,7 +321,7 @@ class OAuthTokenCacheBoundaryTest {
         FileProtection plain = new FileProtection.Unprotected();
         FileProtection.Exposure exposure = new FileProtection.Exposure.PosixMode("rw-r-----");
 
-        UnaryOperator<FileProtection> unsettledTemp = protection -> mock(FileProtection.Unprotected.class, invocation -> {
+        UnaryOperator<FileProtection> unsettledTemp = _ -> mock(FileProtection.Unprotected.class, invocation -> {
             if ("settle".equals(invocation.getMethod().getName())) {
                 Path target = invocation.getArgument(0);
                 if (target.getFileName().toString().startsWith(".oauth-")) {
@@ -353,7 +353,7 @@ class OAuthTokenCacheBoundaryTest {
         }
 
         AtomicBoolean failAfterMove = new AtomicBoolean(false);
-        UnaryOperator<FileProtection> exposedAfterMove = protection -> mock(FileProtection.Unprotected.class,
+        UnaryOperator<FileProtection> exposedAfterMove = _ -> mock(FileProtection.Unprotected.class,
                 invocation -> {
                     if ("openExposure".equals(invocation.getMethod().getName())) {
                         Path target = invocation.getArgument(0);
@@ -382,7 +382,7 @@ class OAuthTokenCacheBoundaryTest {
         AclAccess.set(home, ServicePrincipalAcl.ownerOnly(actualOwner, true));
 
         FileProtection.Acl realAcl = new FileProtection.Acl(actualOwner);
-        UnaryOperator<FileProtection> unsettledParent = protection -> mock(FileProtection.Acl.class, invocation -> {
+        UnaryOperator<FileProtection> unsettledParent = _ -> mock(FileProtection.Acl.class, invocation -> {
             if ("settle".equals(invocation.getMethod().getName())) {
                 Path target = invocation.getArgument(0);
                 if (".veridger".equals(target.getFileName().toString())) {
@@ -391,7 +391,8 @@ class OAuthTokenCacheBoundaryTest {
             }
             return invocation.getMethod().invoke(realAcl, invocation.getArguments());
         });
-        assertThatThrownBy(() -> cache(JsonMapper.builder().build(), unsettledParent).lock(RESOURCE, RESOURCE, ISSUER))
+        OAuthTokenCache unsettledParentCache = cache(JsonMapper.builder().build(), unsettledParent);
+        assertThatThrownBy(() -> lockExpectingFailure(unsettledParentCache))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("directory is not private");
 
@@ -407,9 +408,9 @@ class OAuthTokenCacheBoundaryTest {
                 ? actualOwner.getName()
                 : "NOBODY\\" + account.name();
         OAuthTokenCache foreignCacheOwner = new OAuthTokenCache(JsonMapper.builder().build(),
-                fileSystem -> stranger, foreignOauth, trustActualAsSystem,
-                protection -> new FileProtection.Acl(stranger));
-        assertThatThrownBy(() -> foreignCacheOwner.lock(RESOURCE, RESOURCE, ISSUER))
+                _ -> stranger, foreignOauth, trustActualAsSystem,
+                _ -> new FileProtection.Acl(stranger));
+        assertThatThrownBy(() -> lockExpectingFailure(foreignCacheOwner))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("not a private directory");
 
@@ -422,16 +423,23 @@ class OAuthTokenCacheBoundaryTest {
 
         OAuthTokenCache writableHomeCache = new OAuthTokenCache(JsonMapper.builder().build(), ownerOfHome,
                 writableHome.resolve(".veridger").resolve("oauth"), WellKnownAccounts.host(),
-                protection -> new FileProtection.Acl(actualOwner));
-        assertThatThrownBy(() -> writableHomeCache.lock(RESOURCE, RESOURCE, ISSUER))
+                _ -> new FileProtection.Acl(actualOwner));
+        assertThatThrownBy(() -> lockExpectingFailure(writableHomeCache))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("lets another account change it");
     }
 
-    private static String sha256(String value) {
+    /** Locks where the cache must refuse; a lock that it gives after all is released again. */
+    private static void lockExpectingFailure(OAuthTokenCache cache) throws IOException {
+        try (var _ = cache.lock(RESOURCE, RESOURCE, ISSUER)) {
+            throw new AssertionError("the cache was locked instead of refused");
+        }
+    }
+
+    private static String lockKeyHash() {
         try {
             return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
-                    .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+                    .digest((RESOURCE + "\0" + RESOURCE + "\0" + ISSUER).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
         } catch (java.security.NoSuchAlgorithmException impossible) {
             throw new IllegalStateException(impossible);
         }

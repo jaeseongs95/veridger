@@ -10,6 +10,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.VisibleText;
 
@@ -23,9 +24,9 @@ import org.veridger.domain.value.VisibleText;
 public record GrantPreset(
         String id,
         String name,
-        String description,
+        @Nullable String description,
         List<Scope> scopes,
-        Integer defaultExpiryDays,
+        @Nullable Integer defaultExpiryDays,
         long version,
         Instant createdAt,
         Instant updatedAt) {
@@ -63,7 +64,7 @@ public record GrantPreset(
      * to single ASCII spaces, trims edges, and lowercases with {@link Locale#ROOT}. The name it is given has passed the one
      * policy of human-entered text ({@link VisibleText#text}), so it holds no control or format character to collapse.
      */
-    public static String normalizeNameKey(String rawName) {
+    public static String normalizeNameKey(@Nullable String rawName) {
         if (rawName == null) {
             return "";
         }

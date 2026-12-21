@@ -4,6 +4,7 @@ package org.veridger.mcp.upload;
 
 import java.io.IOException;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.attachment.ConditionalOnAttachments;
 import org.veridger.application.write.TestIngestFlow;
 import org.veridger.domain.value.AuthorId;
@@ -63,7 +64,7 @@ public class TestIngestChunkController {
         return Progress.of(flow.progress(AuthorId.of(claims.author()), ingestId, claims.ciCredentialId()));
     }
 
-    private TestIngestTickets.Claims authorize(String ticket, String ingestId) {
+    private TestIngestTickets.Claims authorize(@Nullable String ticket, String ingestId) {
         return tickets.verify(ticket).filter(claims -> Objects.equals(claims.ingestId(), ingestId))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN));
     }

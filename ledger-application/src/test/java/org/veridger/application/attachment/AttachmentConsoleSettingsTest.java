@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
@@ -24,7 +25,7 @@ class AttachmentConsoleSettingsTest {
 
     private static final Path ROOT = Path.of("attachments").toAbsolutePath();
 
-    private static <T> ObjectProvider<T> provider(Class<T> type, T bean) {
+    private static <T> ObjectProvider<T> provider(Class<T> type, @Nullable T bean) {
         DefaultListableBeanFactory factory = new DefaultListableBeanFactory();
         if (bean != null) {
             factory.registerSingleton(type.getSimpleName(), bean);
@@ -32,7 +33,8 @@ class AttachmentConsoleSettingsTest {
         return factory.getBeanProvider(type);
     }
 
-    private static AttachmentConsole console(AttachmentLocations locations, AttachmentUploadPolicy policy) {
+    private static AttachmentConsole console(@Nullable AttachmentLocations locations,
+            @Nullable AttachmentUploadPolicy policy) {
         return new AttachmentConsole(mock(AttachmentPanels.class), provider(AttachmentLocations.class, locations),
                 provider(AttachmentUploadPolicy.class, policy), mock(PageSessions.class));
     }
@@ -59,7 +61,7 @@ class AttachmentConsoleSettingsTest {
             + "configured; it never has a check result")
     void atd08_settingsModel() {
         String made = ROOT.resolve("locations").resolve("made").toString();
-        Map<String, Object> both = console(locations(made), policy(512)).settings().attributes();
+        Map<String, @Nullable Object> both = console(locations(made), policy(512)).settings().attributes();
 
         assertThat(both).containsEntry("configured", true).containsEntry("storagePath", made)
                 .containsEntry("storagePaths", List.of(made, ROOT.toString(), ROOT.resolveSibling("alternate").toString()))
@@ -67,13 +69,13 @@ class AttachmentConsoleSettingsTest {
                 .containsEntry("manifestLimit", 512).containsEntry("minManifestLimit", 16)
                 .containsEntry("maxManifestLimit", 10_240).doesNotContainKey("health");
 
-        Map<String, Object> storageOnly = console(locations(ROOT.toString()), null).settings().attributes();
+        Map<String, @Nullable Object> storageOnly = console(locations(ROOT.toString()), null).settings().attributes();
         assertThat(storageOnly).containsEntry("configured", true).containsKey("storagePath")
                 .doesNotContainKeys("manifestLimit", "minManifestLimit", "maxManifestLimit");
         assertThat(storageOnly.get("storagePaths")).asInstanceOf(org.assertj.core.api.InstanceOfAssertFactories.LIST)
                 .first().isEqualTo(ROOT.toString());
 
-        Map<String, Object> policyOnly = console(null, policy(256)).settings().attributes();
+        Map<String, @Nullable Object> policyOnly = console(null, policy(256)).settings().attributes();
         assertThat(policyOnly).containsEntry("configured", true).containsEntry("manifestLimit", 256)
                 .doesNotContainKeys("storagePath", "storagePaths", "locationsPrefix");
 

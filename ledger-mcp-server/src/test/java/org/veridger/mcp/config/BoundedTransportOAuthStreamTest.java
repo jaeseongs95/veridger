@@ -15,7 +15,6 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
-import io.modelcontextprotocol.json.TypeRef;
 import io.modelcontextprotocol.spec.HttpHeaders;
 import io.modelcontextprotocol.spec.McpSchema;
 import io.modelcontextprotocol.spec.McpStreamableServerSession;
@@ -28,12 +27,14 @@ import java.time.ZoneOffset;
 import java.util.ArrayDeque;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Queue;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -83,7 +84,7 @@ class BoundedTransportOAuthStreamTest {
         }
     }
 
-    private static void actAs(String family) {
+    private static void actAs(@Nullable String family) {
         if (family == null) {
             SecurityContextHolder.clearContext();
             return;
@@ -93,11 +94,11 @@ class BoundedTransportOAuthStreamTest {
     }
 
     /** Opens a session as the caller of {@code family} (null: the static token) and its listening stream. */
-    private void openListening(McpStreamableServerSession session, String family, int id) throws Exception {
+    private void openListening(McpStreamableServerSession session, @Nullable String family, int id) throws Exception {
         actAs(family);
         ServerResponse initResponse = dispatch(initRequest(id));
         assertThat(initResponse.statusCode()).isEqualTo(HttpStatus.OK);
-        String issuedId = initResponse.headers().getFirst(HttpHeaders.MCP_SESSION_ID);
+        String issuedId = Objects.requireNonNull(initResponse.headers().getFirst(HttpHeaders.MCP_SESSION_ID));
         MockHttpServletRequest get = new MockHttpServletRequest(HttpMethod.GET.name(), "/mcp");
         get.addHeader("Accept", MediaType.TEXT_EVENT_STREAM_VALUE);
         get.addHeader(HttpHeaders.MCP_SESSION_ID, issuedId);
@@ -160,7 +161,7 @@ class BoundedTransportOAuthStreamTest {
         openListening(session, "fam-gone", 1);
 
         verify(session, timeout(10_000)).releaseListeningStream();
-        verify(session, never()).sendRequest(eq("ping"), isNull(), ArgumentMatchers.<TypeRef<Object>>any());
+        verify(session, never()).sendRequest(eq("ping"), isNull(), ArgumentMatchers.any());
     }
 
     @Test
@@ -251,10 +252,10 @@ class BoundedTransportOAuthStreamTest {
         actAsCaller("fam-old");
         ServerResponse initResponse = dispatch(initRequest(1));
         assertThat(initResponse.statusCode()).isEqualTo(HttpStatus.OK);
-        String issuedId = initResponse.headers().getFirst(HttpHeaders.MCP_SESSION_ID);
+        String issuedId = Objects.requireNonNull(initResponse.headers().getFirst(HttpHeaders.MCP_SESSION_ID));
         getListening(issuedId);
         SecurityContextHolder.clearContext();
-        FutureTask<Void> reopen = new FutureTask<>(() -> {
+        FutureTask<@Nullable Void> reopen = new FutureTask<>(() -> {
             try {
                 actAsCaller("fam-new");
                 getListening(issuedId);
@@ -325,7 +326,7 @@ class BoundedTransportOAuthStreamTest {
             return null;
         }).when(session).releaseListeningStream();
         when(session.sendNotification(anyString(), any())).thenReturn(Mono.empty());
-        when(session.sendRequest(eq("ping"), isNull(), ArgumentMatchers.<TypeRef<Object>>any()))
+        when(session.sendRequest(eq("ping"), isNull(), ArgumentMatchers.any()))
                 .thenReturn(Mono.empty());
         return session;
     }

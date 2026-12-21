@@ -3,6 +3,7 @@
 package org.veridger.database.repository;
 
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.ActorId;
 import org.veridger.domain.value.JsonDocument;
 import org.veridger.domain.value.OperationKey;
@@ -44,7 +45,7 @@ public class ReceiptCompletionRepository {
      * finished ({@code null} when every receipt updated exactly one row). The PostgreSQL driver reports the update count of
      * each row; any other count ({@code Statement.SUCCESS_NO_INFO} included) or a count list of another length is a failure.
      */
-    public OperationKey finishAll(List<FinishedReceipt> items) {
+    public @Nullable OperationKey finishAll(List<FinishedReceipt> items) {
         if (items.isEmpty()) {
             return null;
         }

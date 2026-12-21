@@ -12,6 +12,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.admin.ChoiceLists.ProjectChoice;
 import org.veridger.application.admin.GrantService.GrantCommand;
 import org.veridger.application.admin.GrantService.RevokeCommand;
@@ -60,16 +61,26 @@ public class GrantScreens {
      * @param cursor the cursor of the page ({@link SessionCursor}), or null for the first page
      * @param session the author of the selected session, or null
      */
-    public record Narrowing(String q, String host, String project, List<String> scopes, SessionListStatus status,
-            SessionListSort sort, int limit, String cursor, String session) {
+    public record Narrowing(@Nullable String q, @Nullable String host, @Nullable String project,
+            @Nullable List<String> scopes, SessionListStatus status, SessionListSort sort, int limit,
+            @Nullable String cursor, @Nullable String session) {
 
         /** The list without a narrowing, on its first page, in alias order, without a selected session. */
         public static final Narrowing NONE = new Narrowing(null, null, null, null, SessionListStatus.ANY,
                 SessionListSort.ALIAS, DEFAULT_LIMIT, null, null);
 
-        public Narrowing {
-            status = status == null ? SessionListStatus.ANY : status;
-            sort = sort == null ? SessionListSort.ALIAS : sort;
+        public Narrowing(@Nullable String q, @Nullable String host, @Nullable String project,
+                @Nullable List<String> scopes, @Nullable SessionListStatus status, @Nullable SessionListSort sort,
+                int limit, @Nullable String cursor, @Nullable String session) {
+            this.q = q;
+            this.host = host;
+            this.project = project;
+            this.scopes = scopes;
+            this.status = status == null ? SessionListStatus.ANY : status;
+            this.sort = sort == null ? SessionListSort.ALIAS : sort;
+            this.limit = limit;
+            this.cursor = cursor;
+            this.session = session;
         }
     }
 
@@ -90,14 +101,15 @@ public class GrantScreens {
      *        for their names
      */
     public record Access(ProjectChoice choice, List<ProjectView> allProjects, Map<String, String> projectNames,
-            List<ListedSession> page, String nextCursor, List<SessionGrant> live, Map<String, Integer> hostCounts,
-            int matchingCount, int grantedCount, List<ListedSession> selection, List<LedgerSession> sessions,
-            List<GrantPreset> presets) {
+            List<ListedSession> page, @Nullable String nextCursor, List<SessionGrant> live,
+            Map<String, Integer> hostCounts, int matchingCount, int grantedCount, List<ListedSession> selection,
+            List<LedgerSession> sessions, List<GrantPreset> presets) {
 
         /** Backward-compatible view without custom presets. */
         public Access(ProjectChoice choice, List<ProjectView> allProjects, Map<String, String> projectNames,
-                List<ListedSession> page, String nextCursor, List<SessionGrant> live, Map<String, Integer> hostCounts,
-                int matchingCount, int grantedCount, List<ListedSession> selection, List<LedgerSession> sessions) {
+                List<ListedSession> page, @Nullable String nextCursor, List<SessionGrant> live,
+                Map<String, Integer> hostCounts, int matchingCount, int grantedCount, List<ListedSession> selection,
+                List<LedgerSession> sessions) {
             this(choice, allProjects, projectNames, page, nextCursor, live, hostCounts, matchingCount, grantedCount,
                     selection, sessions, List.of());
         }
@@ -133,14 +145,15 @@ public class GrantScreens {
      * Issues grants to the session of the author as the owner; a name names the session, a blank one keeps the name the
      * session has (or leaves it without one).
      */
-    public void grant(GrantCommand command, String alias, Narrowing shown, OwnerIdentity actor,
+    public void grant(GrantCommand command, @Nullable String alias, Narrowing shown, OwnerIdentity actor,
             FailurePage<Access> failure) {
         failure.show(() -> access(shown, command.author()));
         aliases.grant(command, alias, actor);
     }
 
     /** Gives the session of the author another name as the owner. */
-    public void rename(String author, String alias, Narrowing shown, OwnerIdentity actor, FailurePage<Access> failure) {
+    public void rename(@Nullable String author, @Nullable String alias, Narrowing shown, OwnerIdentity actor,
+            FailurePage<Access> failure) {
         failure.show(() -> access(shown, author));
         aliases.rename(author, alias, actor);
     }
@@ -161,8 +174,8 @@ public class GrantScreens {
      * Deletes the generation of the session as the owner, once {@code confirmName} is the name of the session as the list shows
      * it (its alias, or its author where it has none); any other text refuses the deletion and changes nothing.
      */
-    public void deleteSession(String author, long sessionNo, String confirmName, Narrowing shown, OwnerIdentity actor,
-            FailurePage<Access> failure) {
+    public void deleteSession(@Nullable String author, long sessionNo, @Nullable String confirmName, Narrowing shown,
+            OwnerIdentity actor, FailurePage<Access> failure) {
         failure.show(() -> access(shown, author));
         String name = nameOf(author);
         if (confirmName == null || !Objects.equals(confirmName.strip(), name)) {
@@ -192,20 +205,19 @@ public class GrantScreens {
     }
 
     /** The name the list shows for the session of the author: its alias, or the author where it has none. */
-    private String nameOf(String author) {
+    private @Nullable String nameOf(@Nullable String author) {
         if (author == null) {
             return null;
         }
-        String alias = aliases.sessionsFor(List.of(author)).stream().filter(row -> Objects.equals(author, row.author()))
+        return aliases.sessionsFor(List.of(author)).stream().filter(row -> Objects.equals(author, row.author()))
                 .max(Comparator.comparingLong(LedgerSession::number)).map(LedgerSession::alias).orElse(author);
-        return alias;
     }
 
     /**
      * Reads one page of the sessions and what the page shows beside it. {@code formAuthor} is the session a form that is shown
      * again names (null when there is none), read for its display name too.
      */
-    private Access access(Narrowing narrowing, String formAuthor) {
+    private Access access(Narrowing narrowing, @Nullable String formAuthor) {
         List<ProjectView> allProjects = choices.orderedProjects();
         ProjectChoice choice = ChoiceLists.activeOf(allProjects, null);
         Map<String, String> projectNames = projectNames(allProjects);
@@ -255,7 +267,7 @@ public class GrantScreens {
     }
 
     /** The stored names of the scopes a grant holds for the tokens: a token is held by its own grant or by its bundle. */
-    private static List<String> grantScopes(List<String> tokens) {
+    private static @Nullable List<String> grantScopes(List<String> tokens) {
         Set<String> names = new LinkedHashSet<>();
         for (Scope candidate : Scope.assignable()) {
             if (tokens.contains(candidate.token())) {

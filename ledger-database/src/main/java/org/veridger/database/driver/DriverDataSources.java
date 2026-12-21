@@ -40,7 +40,7 @@ public final class DriverDataSources {
      *               {@code Connection.setSchema} ({@code HikariConfig.setSchema}), which on PostgreSQL is
      *               {@code SET SESSION search_path} and takes a schema that is not there yet; PostgreSQL's documentation says
      *               "The first schema in the search path that exists is the default location for creating new objects"
-     *               (https://www.postgresql.org/docs/current/ddl-schemas.html). A DBMS that refuses a schema that does not
+     *               (<a href="https://www.postgresql.org/docs/current/ddl-schemas.html">https://www.postgresql.org/docs/current/ddl-schemas.html</a>). A DBMS that refuses a schema that does not
      *               exist needs the schema made before the first run (not verified here: the tests run on PostgreSQL only).
      */
     public static HikariDataSource create(RegisteredDriver registered, LedgerJdbcProperties properties,

@@ -24,11 +24,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.ApplicationArguments;
@@ -90,6 +92,8 @@ public class TestsScanCommand implements Command {
     static final java.time.Duration DISCOVERY_TIME = java.time.Duration.ofMinutes(5);
     static final int MAX_WALK_DEPTH = 64;
     private static final int PREVIEW_KEYS = 5;
+    private static final List<String> CI_ONLY_OPTIONS = List.of(
+            PROJECT, MILESTONE, MILESTONE_ID, OIDC, OIDC_TOKEN_FILE, URL, OPERATION_KEY);
     private static final Pattern FRAMEWORK_NAME = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,31}");
 
     private static final Set<String> DEFAULT_SKIPPED_DIRS = Set.of(
@@ -155,7 +159,7 @@ public class TestsScanCommand implements Command {
         }
         boolean ci = CliOptions.flag(arguments, CI);
         if (!ci) {
-            reject(arguments, PROJECT, MILESTONE, MILESTONE_ID, OIDC, OIDC_TOKEN_FILE, URL, OPERATION_KEY);
+            rejectCiOptions(arguments);
         }
 
         String framework = CliOptions.valueOrNull(arguments, FRAMEWORK);
@@ -207,7 +211,7 @@ public class TestsScanCommand implements Command {
         if (ci) {
             if (scanned.cases.isEmpty()) {
                 throw new FailureException(ErrorCode.TESTS_FILE_INVALID, operands.getFirst(),
-                        messages.get("tests.problem." + IngestProblem.NO_CASES.name()), "0");
+                        messages.get(TestsConvertCommand.problemKey(IngestProblem.NO_CASES)), "0");
             }
             Path tempDir = null;
             Path tempFile = null;
@@ -223,8 +227,8 @@ public class TestsScanCommand implements Command {
                     uploadFile = tempFile;
                 }
                 String response = ciClient.upload(new CiUploadClient.Request(uploadFile,
-                        TestIngestFormat.MANIFEST_NDJSON.name(), projectId, milestone, milestoneId,
-                        null, null, true, oidc, oidcTokenFile, url, operationKey));
+                        TestIngestFormat.MANIFEST_NDJSON.name(), Objects.requireNonNull(projectId), milestone,
+                        milestoneId, null, null, true, oidc, oidcTokenFile, url, Objects.requireNonNull(operationKey)));
                 output.info(response);
             } catch (IOException io) {
                 // only the private temporary folder throws here: a manifest written to --out reports its own failure
@@ -243,7 +247,7 @@ public class TestsScanCommand implements Command {
     }
 
     private ScanOutcome scanInputs(List<String> operands, Path projectRoot, Set<SourceScanLanguage> languages,
-            List<PathMatcher> excludes, String frameworkOverride, TestKindMap kinds) {
+            List<PathMatcher> excludes, @Nullable String frameworkOverride, TestKindMap kinds) {
         List<FileToScan> files = collectSourceFiles(operands, projectRoot, languages, excludes);
         if (files.isEmpty()) {
             throw new UsageException(ErrorCode.TESTS_NO_FILES, String.join(", ", operands));
@@ -260,7 +264,7 @@ public class TestsScanCommand implements Command {
                 attrs = Files.readAttributes(item.path, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
             } catch (IOException unreadable) {
                 throw new FailureException(ErrorCode.TESTS_FILE_INVALID, unreadable, item.path.toString(),
-                        messages.get("tests.problem." + IngestProblem.UNREADABLE.name()), "0");
+                        messages.get(TestsConvertCommand.problemKey(IngestProblem.UNREADABLE)), "0");
             }
             if (PathGuards.isLinkOrReparse(attrs) || !attrs.isRegularFile()) {
                 continue;
@@ -281,10 +285,10 @@ public class TestsScanCommand implements Command {
                         .decode(ByteBuffer.wrap(PathGuards.readPlainFile(item.path, MAX_FILE_BYTES))).toString();
             } catch (CharacterCodingException notUtf8) {
                 throw new FailureException(ErrorCode.TESTS_FILE_INVALID, notUtf8, item.path.toString(),
-                        messages.get("tests.problem." + IngestProblem.BAD_ENCODING.name()), "0");
+                        messages.get(TestsConvertCommand.problemKey(IngestProblem.BAD_ENCODING)), "0");
             } catch (IOException unreadable) {
                 throw new FailureException(ErrorCode.TESTS_FILE_INVALID, unreadable, item.path.toString(),
-                        messages.get("tests.problem." + IngestProblem.UNREADABLE.name()), "0");
+                        messages.get(TestsConvertCommand.problemKey(IngestProblem.UNREADABLE)), "0");
             }
             for (ScannedTestCase raw : JavaSourceTestScanner.scan(source, relativize(item.path, projectRoot))) {
                 CaseLine line;
@@ -292,7 +296,7 @@ public class TestsScanCommand implements Command {
                     line = raw.toCaseLine(frameworkOverride, kinds, byKey.size() + 2L);
                 } catch (ValidationException | IllegalArgumentException invalid) {
                     throw new FailureException(ErrorCode.TESTS_FILE_INVALID, invalid, item.path.toString(),
-                            messages.get("tests.problem." + IngestProblem.BAD_KEY.name()), "0");
+                            messages.get(TestsConvertCommand.problemKey(IngestProblem.BAD_KEY)), "0");
                 }
                 merge(byKey, byLanguage, line, SourceScanLanguage.JAVA, item.path);
             }
@@ -313,7 +317,7 @@ public class TestsScanCommand implements Command {
         if (existing == null) {
             if (byKey.size() >= maxCases) {
                 throw new FailureException(ErrorCode.TESTS_FILE_INVALID, source.toString(),
-                        messages.get("tests.problem." + IngestProblem.TOO_MANY_CASES.name()), "0");
+                        messages.get(TestsConvertCommand.problemKey(IngestProblem.TOO_MANY_CASES)), "0");
             }
             byKey.put(refKey, line);
             byLanguage.merge(language, 1, Integer::sum);
@@ -330,7 +334,7 @@ public class TestsScanCommand implements Command {
             validatedTags = ScannedTestCase.normalizeTags(new ArrayList<>(mergedTags));
         } catch (ValidationException | IllegalArgumentException invalid) {
             throw new FailureException(ErrorCode.TESTS_FILE_INVALID, invalid, source.toString(),
-                    messages.get("tests.problem." + IngestProblem.BAD_FIELD.name()), "0");
+                    messages.get(TestsConvertCommand.problemKey(IngestProblem.BAD_FIELD)), "0");
         }
         byKey.put(refKey, new CaseLine(existing.caseKind(), existing.testRef(), existing.title(), existing.purpose(),
                 existing.preconditions(), existing.steps(), existing.expectedResult(), existing.priority(),
@@ -356,7 +360,7 @@ public class TestsScanCommand implements Command {
             }
             if (attrs.isRegularFile()) {
                 SourceScanLanguage lang = detectLanguageForExplicitFile(path, languages);
-                if (lang != null && !isExcluded(path, projectRoot, excludes)) {
+                if (lang != null && passesExcludes(path, projectRoot, excludes)) {
                     found.putIfAbsent(path, lang);
                 }
             } else if (attrs.isDirectory()) {
@@ -383,7 +387,7 @@ public class TestsScanCommand implements Command {
             List<PathMatcher> excludes, Map<Path, SourceScanLanguage> found, int depth) {
         if (depth > MAX_WALK_DEPTH) {
             throw new FailureException(ErrorCode.TESTS_FILE_INVALID, dir.toString(),
-                    messages.get("tests.problem." + IngestProblem.UNREADABLE.name()), "0");
+                    messages.get(TestsConvertCommand.problemKey(IngestProblem.UNREADABLE)), "0");
         }
         for (Path child : sortedEntries(dir)) {
             BasicFileAttributes attrs;
@@ -397,7 +401,7 @@ public class TestsScanCommand implements Command {
             }
             String fileName = child.getFileName().toString();
             if (attrs.isDirectory()) {
-                if (!DEFAULT_SKIPPED_DIRS.contains(fileName) && !isExcluded(child, projectRoot, excludes)) {
+                if (!DEFAULT_SKIPPED_DIRS.contains(fileName) && passesExcludes(child, projectRoot, excludes)) {
                     walkDirectory(child, projectRoot, languages, excludes, found, depth + 1);
                     if (found.size() > maxFiles) {
                         return;
@@ -405,7 +409,7 @@ public class TestsScanCommand implements Command {
                 }
             } else if (attrs.isRegularFile()) {
                 SourceScanLanguage lang = detectLanguageForWalkedFile(fileName, languages);
-                if (lang != null && !isExcluded(child, projectRoot, excludes)) {
+                if (lang != null && passesExcludes(child, projectRoot, excludes)) {
                     found.putIfAbsent(child.toAbsolutePath().normalize(), lang);
                     if (found.size() > maxFiles) {
                         return;
@@ -426,10 +430,10 @@ public class TestsScanCommand implements Command {
 
     private FailureException unreadableFolder(Path dir, IOException unreadable) {
         return new FailureException(ErrorCode.TESTS_FILE_INVALID, unreadable, dir.toString(),
-                messages.get("tests.problem." + IngestProblem.UNREADABLE.name()), "0");
+                messages.get(TestsConvertCommand.problemKey(IngestProblem.UNREADABLE)), "0");
     }
 
-    private static SourceScanLanguage detectLanguageForExplicitFile(Path path, Set<SourceScanLanguage> allowed) {
+    private static @Nullable SourceScanLanguage detectLanguageForExplicitFile(Path path, Set<SourceScanLanguage> allowed) {
         String name = path.getFileName().toString().toLowerCase(Locale.ROOT);
         if (name.endsWith(".java")) {
             return allowed.contains(SourceScanLanguage.JAVA) ? SourceScanLanguage.JAVA : null;
@@ -445,7 +449,7 @@ public class TestsScanCommand implements Command {
         return null;
     }
 
-    private static SourceScanLanguage detectLanguageForWalkedFile(String fileName, Set<SourceScanLanguage> allowed) {
+    private static @Nullable SourceScanLanguage detectLanguageForWalkedFile(String fileName, Set<SourceScanLanguage> allowed) {
         String lower = fileName.toLowerCase(Locale.ROOT);
         if (lower.endsWith(".java")) {
             return allowed.contains(SourceScanLanguage.JAVA) ? SourceScanLanguage.JAVA : null;
@@ -472,21 +476,21 @@ public class TestsScanCommand implements Command {
         return false;
     }
 
-    private static boolean isExcluded(Path path, Path projectRoot, List<PathMatcher> excludes) {
+    private static boolean passesExcludes(Path path, Path projectRoot, List<PathMatcher> excludes) {
         if (excludes.isEmpty()) {
-            return false;
+            return true;
         }
         Path normalized = path.toAbsolutePath().normalize();
         Path rel = normalized.startsWith(projectRoot) ? projectRoot.relativize(normalized) : normalized.getFileName();
         for (PathMatcher matcher : excludes) {
             if (matcher.matches(rel) || matcher.matches(normalized.getFileName())) {
-                return true;
+                return false;
             }
         }
-        return false;
+        return true;
     }
 
-    private static Set<SourceScanLanguage> parseLanguages(String raw) {
+    private static Set<SourceScanLanguage> parseLanguages(@Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             return EnumSet.allOf(SourceScanLanguage.class);
         }
@@ -504,7 +508,7 @@ public class TestsScanCommand implements Command {
         return set;
     }
 
-    private static List<PathMatcher> parseExcludes(List<String> rawValues) {
+    private static List<PathMatcher> parseExcludes(@Nullable List<@Nullable String> rawValues) {
         if (rawValues == null || rawValues.isEmpty()) {
             return List.of();
         }
@@ -522,7 +526,7 @@ public class TestsScanCommand implements Command {
         return List.copyOf(matchers);
     }
 
-    private static Path resolveRoot(String rawRoot) {
+    private static Path resolveRoot(@Nullable String rawRoot) {
         if (rawRoot == null) {
             return Path.of("").toAbsolutePath().normalize();
         }
@@ -542,7 +546,7 @@ public class TestsScanCommand implements Command {
         try {
             return PathGuards.userPath(raw).toAbsolutePath();
         } catch (InvalidPathException refused) {
-            throw new UsageException(code, refused, String.valueOf(raw));
+            throw new UsageException(code, refused, raw);
         }
     }
 
@@ -635,15 +639,15 @@ public class TestsScanCommand implements Command {
         }
     }
 
-    private static void reject(ApplicationArguments arguments, String... forbidden) {
-        for (String name : forbidden) {
+    private static void rejectCiOptions(ApplicationArguments arguments) {
+        for (String name : CI_ONLY_OPTIONS) {
             if (arguments.containsOption(name)) {
                 throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
             }
         }
     }
 
-    static void deleteQuietly(Path path) {
+    static void deleteQuietly(@Nullable Path path) {
         if (path == null) {
             return;
         }
@@ -658,7 +662,7 @@ public class TestsScanCommand implements Command {
     private record ScanOutcome(int filesScanned, int skippedLargeFiles, List<CaseLine> cases,
             Map<SourceScanLanguage, Integer> byLanguage) {
 
-        Summary toSummary(Path out) {
+        Summary toSummary(@Nullable Path out) {
             int disabled = 0;
             for (CaseLine c : cases) {
                 if (c.disabled()) {
@@ -680,6 +684,6 @@ public class TestsScanCommand implements Command {
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     record Summary(int files, int skippedLargeFiles, int cases, int disabled, Map<String, Integer> byLanguage,
-                   List<String> firstTestRefs, String out) {
+                   List<String> firstTestRefs, @Nullable String out) {
     }
 }

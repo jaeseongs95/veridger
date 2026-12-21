@@ -17,7 +17,7 @@ import org.veridger.cli.FailureException;
  * The folders of the secret directory, one per use, and the one place that says which secret belongs in which (least
  * privilege: a process puts only the folders it needs into its Spring {@code Environment}, so the MCP server never holds the
  * secrets of the admin web and the other way round). Spring Boot makes the names of the folders and files under a
- * configuration tree the name of the property (https://docs.spring.io/spring-boot/reference/features/external-config.html,
+ * configuration tree the name of the property (<a href="https://docs.spring.io/spring-boot/reference/features/external-config.html">Spring Boot external config</a>,
  * "Configuration Trees"), so each folder is imported as a tree of its own ({@code optional:configtree:<secrets>/<folder>/}) and
  * the secret directory itself is never imported.
  *
@@ -147,7 +147,7 @@ public enum SecretFolder {
      * <ul>
      * <li>a parameter is named {@code password} (any case, blanks around the name ignored; the name is compared exactly, so
      *     {@code passwordFile} and {@code passfile} are no password): the parameters of the form {@code ?name=value&name=value}
-     *     (PostgreSQL, https://jdbc.postgresql.org/documentation/use/ "Connecting to the Database": {@code ?user=fred&password=secret}) and
+     *     (PostgreSQL, <a href="https://jdbc.postgresql.org/documentation/use/">PostgreSQL JDBC documentation</a> "Connecting to the Database": {@code ?user=fred&password=secret}) and
      *     of the form {@code ;name=value;name=value} (SQL Server, {@code ;user=...;password=...}, and Derby and H2 in the same
      *     form) are both read, the name is read after URL decoding;
      * <li>the part after {@code //} up to the next {@code /}, {@code ?} or {@code ;} has user information with a password,

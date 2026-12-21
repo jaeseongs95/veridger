@@ -7,7 +7,9 @@ import java.sql.SQLException;
 import java.sql.Types;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.database.time.UtcTime;
@@ -21,7 +23,7 @@ public class OidcTrustRepository {
     /** Raw database row of {@code test_oidc_trust}; claim rules JSON is parsed by the application layer. */
     public record PolicyRow(String id, String projectId, String label, String issuer, String audience,
             String subjectPattern, JsonDocument claimRulesJson, int allowSyncFlag, int allowPrivateJwksFlag,
-            String refClaim, String commitClaim, OidcTrustState state, long version, String createdBy,
+            @Nullable String refClaim, @Nullable String commitClaim, OidcTrustState state, long version, String createdBy,
             Instant createdAt, String updatedBy, Instant updatedAt) {
     }
 
@@ -106,7 +108,7 @@ public class OidcTrustRepository {
 
     public List<PolicyRow> listByProject(String projectId) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM test_oidc_trust WHERE project_id = :projectId "
-                + "ORDER BY created_at DESC, id ASC")
+                + "ORDER BY created_at DESC, id")
                 .param("projectId", projectId)
                 .query(OidcTrustRepository::readRow)
                 .list();
@@ -114,7 +116,7 @@ public class OidcTrustRepository {
 
     public List<PolicyRow> listActiveByProjectAndIssuer(String projectId, String issuer) {
         return jdbc.sql("SELECT " + COLUMNS + " FROM test_oidc_trust WHERE project_id = :projectId "
-                + "AND issuer = :issuer AND state = :active ORDER BY id ASC")
+                + "AND issuer = :issuer AND state = :active ORDER BY id")
                 .param("projectId", projectId)
                 .param("issuer", issuer)
                 .param("active", OidcTrustState.ACTIVE.name())
@@ -163,8 +165,8 @@ public class OidcTrustRepository {
                 OidcTrustState.valueOf(rs.getString("state")),
                 rs.getLong("version"),
                 rs.getString("created_by"),
-                UtcTime.read(rs, "created_at"),
+                Objects.requireNonNull(UtcTime.read(rs, "created_at")),
                 rs.getString("updated_by"),
-                UtcTime.read(rs, "updated_at"));
+                Objects.requireNonNull(UtcTime.read(rs, "updated_at")));
     }
 }

@@ -2,12 +2,14 @@
 
 package org.veridger.cli.deploy;
 
+import org.jspecify.annotations.Nullable;
+
 /**
  * The systemd unit of a service (the Linux way to run it). The units follow "Installing Spring Boot Applications"
- * (https://docs.spring.io/spring-boot/how-to/deployment/installing.html): a unit in {@code /etc/systemd/system}, a user that
+ * (<a href="https://docs.spring.io/spring-boot/how-to/deployment/installing.html">Spring Boot installing</a>): a unit in {@code /etc/systemd/system}, a user that
  * is not root, {@code SuccessExitStatus=143} (the exit status of a Java process that ends on SIGTERM), enabled with
  * {@code systemctl enable}. The sandbox is systemd.exec(5)
- * (https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html): {@code ProtectSystem=strict} makes the whole
+ * (<a href="https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html">systemd.exec(5)</a>): {@code ProtectSystem=strict} makes the whole
  * file system read-only for the service except the paths of {@code ReadWritePaths=}; {@code CapabilityBoundingSet=} with no
  * value drops every capability; {@code UMask=0077} makes what the service creates owner-only. {@code MemoryDenyWriteExecute}
  * is not set because the JIT compiler of the JVM needs memory that is writable and executable. Both units run as the one
@@ -22,7 +24,7 @@ final class SystemdUnits {
      * @param after         the units this one starts after
      * @param readWritePath the one path the service may write, or null (the whole file system is read-only for it)
      */
-    static String unit(DeployParameters p, Service service, String after, String readWritePath) {
+    static String unit(DeployParameters p, Service service, String after, @Nullable String readWritePath) {
         StringBuilder unit = new StringBuilder();
         Text.line(unit, Text.GENERATED);
         Text.line(unit, "# Follows \"Installing Spring Boot Applications\" (systemd service) and systemd.exec(5) (sandboxing).");

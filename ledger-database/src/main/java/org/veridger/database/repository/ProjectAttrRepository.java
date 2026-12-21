@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.TreeMap;
+import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.model.ProjectAttrDef;
 import org.veridger.domain.model.ProjectAttrValue;
@@ -46,12 +47,12 @@ public class ProjectAttrRepository {
     /** Every definition, in the order of display (sort order, then name). */
     public List<ProjectAttrDef> definitions() {
         return jdbc.sql("SELECT " + DEF_COLUMNS + " FROM project_attr_def ORDER BY sort_order, attr_name")
-                .query((rs, n) -> readDef(rs)).list();
+                .query((rs, _) -> readDef(rs)).list();
     }
 
     public Optional<ProjectAttrDef> findDefinition(String name) {
         return jdbc.sql("SELECT " + DEF_COLUMNS + " FROM project_attr_def WHERE attr_name = :name")
-                .param("name", name).query((rs, n) -> readDef(rs)).optional();
+                .param("name", name).query((rs, _) -> readDef(rs)).optional();
     }
 
     public void insertDefinition(ProjectAttrDef def) {
@@ -109,16 +110,16 @@ public class ProjectAttrRepository {
      * The number of projects by the main code of a code attribute, and under {@code null} the number of projects that have no
      * main code of it. Every project counts once.
      */
-    public Map<String, Long> countByMainCode(String attr) {
+    public Map<@Nullable String, Long> countByMainCode(String attr) {
         return countByMainCode(attr, null);
     }
 
     /**
      * Same as {@link #countByMainCode(String)}, narrowed to {@code allowedProjects} when non-null (empty yields zero).
      */
-    public Map<String, Long> countByMainCode(String attr, Collection<ProjectId> allowedProjects) {
+    public Map<@Nullable String, Long> countByMainCode(String attr, @Nullable Collection<ProjectId> allowedProjects) {
         if (allowedProjects == null) {
-            Map<String, Long> counts = new LinkedHashMap<>();
+            Map<@Nullable String, Long> counts = new LinkedHashMap<>();
             jdbc.sql("""
                     SELECT a.val_code AS code, COUNT(*) AS n FROM project p
                       JOIN project_attr a ON a.project_id = p.id AND a.attr_name = :attr AND a.main_flag = 1
@@ -133,7 +134,7 @@ public class ProjectAttrRepository {
             counts.put(null, without);
             return counts;
         }
-        Map<String, Long> counts = new LinkedHashMap<>();
+        Map<@Nullable String, Long> counts = new LinkedHashMap<>();
         if (allowedProjects.isEmpty()) {
             counts.put(null, 0L);
             return counts;
@@ -164,7 +165,7 @@ public class ProjectAttrRepository {
     public List<ProjectAttrValue> values(String projectId) {
         return jdbc.sql("SELECT " + VALUE_COLUMNS + " FROM project_attr WHERE project_id = :project "
                 + "ORDER BY attr_name, main_flag DESC, val_key").param("project", projectId)
-                .query((rs, n) -> readValue(rs)).list();
+                .query((rs, _) -> readValue(rs)).list();
     }
 
     /** The stored values of every project, by project id (projects without values are absent). */
@@ -172,7 +173,7 @@ public class ProjectAttrRepository {
         Map<String, List<ProjectAttrValue>> byProject = new LinkedHashMap<>();
         jdbc.sql("SELECT " + VALUE_COLUMNS + " FROM project_attr ORDER BY project_id, attr_name, main_flag DESC, val_key")
                 .query(rs -> {
-                    byProject.computeIfAbsent(rs.getString("project_id"), k -> new ArrayList<>()).add(readValue(rs));
+                    byProject.computeIfAbsent(rs.getString("project_id"), _ -> new ArrayList<>()).add(readValue(rs));
                 });
         return byProject;
     }
@@ -182,13 +183,15 @@ public class ProjectAttrRepository {
         jdbc.sql("DELETE FROM project_attr WHERE project_id = :project AND attr_name = :attr")
                 .param("project", projectId).param("attr", attr).update();
         for (ProjectAttrValue value : values) {
+            CodeGroup group = value.group();
+            CodeValue code = value.code();
             jdbc.sql("INSERT INTO project_attr (" + VALUE_COLUMNS + ", created_by, created_at) VALUES (:project, :attr, "
                     + ":key, :group, :code, :text, :main, :createdBy, :createdAt)")
                     .param("project", projectId)
                     .param("attr", attr)
                     .param("key", value.key())
-                    .param("group", value.group() == null ? null : value.group().name())
-                    .param("code", value.code() == null ? null : value.code().value())
+                    .param("group", group == null ? null : group.name())
+                    .param("code", code == null ? null : code.value())
                     .param("text", value.text())
                     .param("main", value.mainFlag())
                     .param("createdBy", actor.value())
@@ -198,11 +201,12 @@ public class ProjectAttrRepository {
     }
 
     private static JdbcClient.StatementSpec defParams(JdbcClient.StatementSpec spec, ProjectAttrDef def) {
+        CodeGroup codeGroup = def.codeGroup();
         return spec.param("name", def.name())
                 .param("nameKo", def.nameKo())
                 .param("nameEn", def.nameEn())
                 .param("type", def.type().name())
-                .param("codeGroup", def.codeGroup() == null ? null : def.codeGroup().name())
+                .param("codeGroup", codeGroup == null ? null : codeGroup.name())
                 .param("multi", def.multiUse())
                 .param("main", def.mainUse())
                 .param("required", def.requiredFlag())
@@ -221,7 +225,8 @@ public class ProjectAttrRepository {
                 rs.getInt("multi_use"), rs.getInt("main_use"), rs.getInt("required_flag"),
                 rs.getInt("system_flag"), rs.getInt("max_count"), rs.getString("default_val"),
                 rs.getString("show_when"), rs.getInt("sort_order"), CodeState.valueOf(rs.getString("state")),
-                rs.getLong("version"), ActorId.ofStored(rs.getString("created_by")), UtcTime.read(rs, "created_at"));
+                rs.getLong("version"), ActorId.ofStored(rs.getString("created_by")),
+                UtcTime.read(rs, "created_at"));
     }
 
     private static ProjectAttrValue readValue(ResultSet rs) throws SQLException {

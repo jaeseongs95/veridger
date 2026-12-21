@@ -4,6 +4,7 @@ package org.veridger.mcp.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Objects;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -84,7 +85,8 @@ class TransferTicketCsrfTest {
         };
         counting.addHeader(HEADER, "ticket-1");
         assertThat(run(counting)).isEqualTo(new Outcome(200, true));
-        assertThat(handler.resolveCsrfTokenValue(request("POST", "ticket-1"), repository.loadToken(request("POST", "ticket-1"))))
+        assertThat(handler.resolveCsrfTokenValue(request("POST", "ticket-1"),
+                Objects.requireNonNull(repository.loadToken(request("POST", "ticket-1")))))
                 .isEqualTo("ticket-1");
     }
 
@@ -99,7 +101,7 @@ class TransferTicketCsrfTest {
     @Test
     @DisplayName("the repository holds nothing: the expected token is the valid ticket of the request, nothing is saved, and a token that is made for a request without a ticket is random and never equal")
     void theRepositoryIsStateless() {
-        CsrfToken loaded = repository.loadToken(request("POST", "ticket-1"));
+        CsrfToken loaded = Objects.requireNonNull(repository.loadToken(request("POST", "ticket-1")));
         assertThat(loaded.getToken()).isEqualTo("ticket-1");
         assertThat(loaded.getHeaderName()).isEqualTo(HEADER);
         assertThat(loaded.getParameterName()).isEqualTo("_csrf");

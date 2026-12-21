@@ -14,6 +14,8 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.mcp.server.common.autoconfigure.properties.McpServerStreamableHttpProperties;
@@ -88,7 +90,7 @@ class OAuthEndpointPolicyTest {
      * it, so no unchecked generic mock is needed.
      */
     private static ObjectProvider<McpServerStreamableHttpProperties> provider(
-            McpServerStreamableHttpProperties streamable) {
+            @Nullable McpServerStreamableHttpProperties streamable) {
         StaticListableBeanFactory factory = new StaticListableBeanFactory();
         if (streamable != null) {
             factory.addBean("streamable", streamable);
@@ -97,7 +99,7 @@ class OAuthEndpointPolicyTest {
     }
 
     /** No streamable settings bean when the endpoint is null, otherwise the real settings with that endpoint set. */
-    private static ObjectProvider<McpServerStreamableHttpProperties> endpoint(String mcpEndpoint) {
+    private static ObjectProvider<McpServerStreamableHttpProperties> endpoint(@Nullable String mcpEndpoint) {
         if (mcpEndpoint == null) {
             return provider(null);
         }
@@ -139,7 +141,7 @@ class OAuthEndpointPolicyTest {
         assertThat(dcr.jwksUri()).isEqualTo("https://ledger.example/.well-known/jwks.json");
         assertThat(dcr.protectedResourceMetadataUrl())
                 .isEqualTo("https://ledger.example/.well-known/oauth-protected-resource");
-        assertThat(dcr.tokenPolicy().issuer()).isEqualTo("https://ledger.example");
+        assertThat(Objects.requireNonNull(dcr.tokenPolicy()).issuer()).isEqualTo("https://ledger.example");
     }
 
     @Test

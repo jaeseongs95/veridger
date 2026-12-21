@@ -7,6 +7,7 @@ import java.sql.SQLException;
 import java.sql.Types;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -94,7 +95,7 @@ public class OAuthPendingConsentRepository {
         List<String> ids = jdbc.sql(selectSql)
                 .param("now", UtcTime.toDb(now))
                 .param("row_count", batchSize)
-                .query(String.class)
+                .query((rs, _) -> rs.getString(1))
                 .list();
         int deleted = 0;
         for (List<String> chunk : InLists.chunks(ids)) {
@@ -115,8 +116,8 @@ public class OAuthPendingConsentRepository {
                 rs.getString("code_challenge"),
                 rs.getString("resource_uri"),
                 rs.getString("granted_scopes"),
-                UtcTime.read(rs, "created_at"),
-                UtcTime.read(rs, "expires_at"),
+                Objects.requireNonNull(UtcTime.read(rs, "created_at")),
+                Objects.requireNonNull(UtcTime.read(rs, "expires_at")),
                 UtcTime.read(rs, "consumed_at"));
     }
 }

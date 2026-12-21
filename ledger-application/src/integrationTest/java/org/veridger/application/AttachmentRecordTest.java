@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -54,7 +55,7 @@ class AttachmentRecordTest {
     private static final Instant WHEN = Instant.parse("2026-11-05T09:00:00Z");
 
     private interface Call {
-        Object run(String attachmentId, String operationKey);
+        Object run(@Nullable String attachmentId, String operationKey);
     }
 
     private record Prepared(String issueId, Call call) {
@@ -76,17 +77,18 @@ class AttachmentRecordTest {
         return new Case(name, Scenario.REVIEWER, Scenario.AUTHOR, prepare);
     }
 
-    private static TransitionCommand dispute(String issueId, String attachmentId, String operationKey) {
+    private static TransitionCommand dispute(String issueId, @Nullable String attachmentId, String operationKey) {
         return new TransitionCommand(operationKey, "issue", issueId, 1L, "DISPUTED", Scenario.REASON,
                 Scenario.EVIDENCE, null, null, attachmentId);
     }
 
-    private static RecordDeliverableCommand deliverable(String issueId, String attachmentId, String operationKey) {
+    private static RecordDeliverableCommand deliverable(String issueId, @Nullable String attachmentId,
+            String operationKey) {
         return new RecordDeliverableCommand(operationKey, "issue", issueId, "code_change", Scenario.ref('a'),
                 Scenario.REASON, "repo/e2e", "Deliverable summary", null, null, null, null, attachmentId);
     }
 
-    private static RecordCaseCommand observe(String issueId, String attachmentId, String operationKey) {
+    private static RecordCaseCommand observe(String issueId, @Nullable String attachmentId, String operationKey) {
         return new RecordCaseCommand(operationKey, issueId, "seen", Scenario.REASON, null, null, null, attachmentId);
     }
 
@@ -156,7 +158,7 @@ class AttachmentRecordTest {
         Attachment row = new Attachment(id, AuthorId.of(author), WHEN);
         s.ctx().tx(() -> {
             s.bean(AttachmentRepository.class).insert(row);
-            return null;
+            return Boolean.TRUE;
         });
         return id;
     }
@@ -167,7 +169,7 @@ class AttachmentRecordTest {
             case RecordDeliverableResult r -> r.historyId();
             case WriteResult.RecordCaseResult r -> r.historyId();
             case WriteResult.CorrectResult r -> r.historyId();
-            case WriteResult.MilestoneResult r -> throw new AssertionError("milestone changes do not attach evidence");
+            case WriteResult.MilestoneResult _ -> throw new AssertionError("milestone changes do not attach evidence");
             case BatchResult r -> historyId(r.results().getFirst());
             default -> throw new IllegalStateException("not a write result: " + result);
         };
@@ -178,31 +180,27 @@ class AttachmentRecordTest {
     }
 
     private static long receipts(Scenario s, String operationKey) {
-        return s.count("SELECT COUNT(*) FROM request_receipt WHERE operation_key IN (?, ?)", operationKey,
-                derived(operationKey));
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM request_receipt WHERE operation_key IN (?, ?)").param(operationKey).param(derived(operationKey)).query(Long.class).single();
     }
 
     private static long historyRows(Scenario s, String operationKey) {
-        return s.count("SELECT COUNT(*) FROM history WHERE operation_key IN (?, ?)", operationKey,
-                derived(operationKey));
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE operation_key IN (?, ?)").param(operationKey).param(derived(operationKey)).query(Long.class).single();
     }
 
     private static long historyOf(Scenario s, String issueId) {
-        return s.count("SELECT COUNT(*) FROM history WHERE entity_id = ? OR entity_id LIKE ? OR entity_id LIKE ?",
-                issueId, "issue:" + issueId + "@%", issueId + "|%");
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE entity_id = ? OR entity_id LIKE ? OR entity_id LIKE ?").param(issueId).param("issue:" + issueId + "@%").param(issueId + "|%").query(Long.class).single();
     }
 
     private static long referencing(Scenario s, String attachmentId) {
-        return s.count("SELECT COUNT(*) FROM history WHERE attachment_id = ?", attachmentId);
+        return s.ctx().jdbc().sql("SELECT COUNT(*) FROM history WHERE attachment_id = ?").param(attachmentId).query(Long.class).single();
     }
 
     private record State(long version, long deliverables, long cases, long history) {
 
         static State of(Scenario s, String issueId) {
             return new State(s.issue(issueId).version(),
-                    s.count("SELECT COUNT(*) FROM deliverable WHERE target_entity = 'ISSUE' AND target_id = ?",
-                            issueId),
-                    s.count("SELECT COUNT(*) FROM issue_case WHERE issue_id = ?", issueId),
+                    s.issueDeliverableCount(issueId),
+                    s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue_case WHERE issue_id = ?").param(issueId).query(Long.class).single(),
                     historyOf(s, issueId));
         }
     }

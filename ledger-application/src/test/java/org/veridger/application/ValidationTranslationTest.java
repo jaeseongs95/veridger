@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
+import jakarta.validation.ValidatorFactory;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import java.util.Set;
@@ -31,8 +32,10 @@ import org.veridger.domain.model.BatchOpKind;
 class ValidationTranslationTest {
 
     /** A validator that needs no expression language: the message templates are never read, only their keys. */
-    private static final Validator VALIDATOR = Validation.byDefaultProvider().configure()
-            .messageInterpolator(new ParameterMessageInterpolator()).buildValidatorFactory().getValidator();
+    private static ValidatorFactory newValidatorFactory() {
+        return Validation.byDefaultProvider().configure()
+                .messageInterpolator(new ParameterMessageInterpolator()).buildValidatorFactory();
+    }
 
     record Probe(@Size(max = 3, message = "{reason.MUST_BE_AT_MOST_CHARS}") String maxRows,
             @NotNull(message = "{reason.REQUIRED}") String title) {
@@ -41,9 +44,12 @@ class ValidationTranslationTest {
     @Test
     @DisplayName("SVC-PRN-13: the path of a violation is the property in snake case, the issues are in the order of the paths, the first names the failure, the arguments are the constraint attributes")
     void prn13_translation() {
-        var violations = VALIDATOR.validate(new Probe("abcd", null));
-
-        ValidationException failure = new ViolationTranslator().translate(violations);
+        final ValidationException failure;
+        try (ValidatorFactory factory = newValidatorFactory()) {
+            Validator validator = factory.getValidator();
+            var violations = validator.validate(new Probe("abcd", null));
+            failure = new ViolationTranslator().translate(violations);
+        }
 
         assertThat(failure.code()).isEqualTo(ValidationCode.VALIDATION_FAILED);
         assertThat(failure.args()).containsExactly("max_rows");
@@ -57,9 +63,12 @@ class ValidationTranslationTest {
     @Test
     @DisplayName("SVC-PRN-13: with a prefix the paths are those of the element of a request (ops[2].max_rows)")
     void prn13_prefix() {
-        var violations = VALIDATOR.validate(new Probe("abcd", null));
-
-        ValidationException failure = new ViolationTranslator("ops[2]").translate(violations);
+        final ValidationException failure;
+        try (ValidatorFactory factory = newValidatorFactory()) {
+            Validator validator = factory.getValidator();
+            var violations = validator.validate(new Probe("abcd", null));
+            failure = new ViolationTranslator("ops[2]").translate(violations);
+        }
 
         assertThat(failure.args()).containsExactly("ops[2].max_rows");
         assertThat(failure.issues()).extracting(ValidationIssue::path).containsExactly("ops[2].max_rows", "ops[2].title");
@@ -87,7 +96,10 @@ class ValidationTranslationTest {
                     null, null, null, null, null, null, null, null, null);
         };
 
-        ValidationException failure = new ViolationTranslator("ops[0]").translate(VALIDATOR.validate(empty));
+        final ValidationException failure;
+        try (ValidatorFactory factory = newValidatorFactory()) {
+            failure = new ViolationTranslator("ops[0]").translate(factory.getValidator().validate(empty));
+        }
 
         Set<String> keys = failure.issues().stream().map(issue -> issue.path().substring("ops[0].".length()))
                 .collect(Collectors.toSet());

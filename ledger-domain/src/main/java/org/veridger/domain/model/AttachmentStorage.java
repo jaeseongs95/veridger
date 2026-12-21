@@ -3,6 +3,7 @@
 package org.veridger.domain.model;
 
 import java.time.Instant;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.StorageKey;
 
 /**
@@ -16,7 +17,7 @@ public record AttachmentStorage(
         StorageKey storageKey,
         String keyId,
         Instant createdAt,
-        String storageDirectory) {
+        @Nullable String storageDirectory) {
 
     public AttachmentStorage(String attachmentId, int seq, int rev, StorageKey storageKey, String keyId,
             Instant createdAt) {

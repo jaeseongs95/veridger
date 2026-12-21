@@ -12,10 +12,13 @@ import org.jspecify.annotations.Nullable;
  * {@code ledger_batch(op="test_case_save")}. On edit, {@code null} leaves a field unchanged and an empty string clears
  * an optional field; {@code kind} is immutable after creation and {@code title}/{@code purpose} cannot be cleared.
  */
-public record TestCaseSaveCommand(String operationKey, String projectId, String id, Long expectedVersion, String kind,
-        String title, String purpose, String preconditions, String steps, String expectedResult, String priority,
-        String testRef, String framework, String sourcePath, List<@Nullable String> tags, String state,
-        List<@Nullable String> milestoneIds, List<@Nullable String> milestones, String reason) implements WriteCommand {
+public record TestCaseSaveCommand(String operationKey, String projectId, @Nullable String id,
+        @Nullable Long expectedVersion, @Nullable String kind, @Nullable String title, @Nullable String purpose,
+        @Nullable String preconditions, @Nullable String steps, @Nullable String expectedResult,
+        @Nullable String priority, @Nullable String testRef, @Nullable String framework, @Nullable String sourcePath,
+        @Nullable List<@Nullable String> tags, @Nullable String state,
+        @Nullable List<@Nullable String> milestoneIds, @Nullable List<@Nullable String> milestones, String reason)
+        implements WriteCommand {
 
     public static final int MAX_MILESTONES = 50;
 

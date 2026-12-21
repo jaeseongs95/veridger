@@ -172,7 +172,7 @@ class WriteOpsBoundaryTest {
                 "ing-1", "P1", "m-1", "run-1", "a".repeat(64), 10L, TestIngestFormat.JUNIT_XML, "1",
                 TestIngestState.STAGED, null, null, AUTHOR.value(), T0, T0.plusSeconds(60));
 
-        assertThatThrownBy(() -> IngestFileReader.read(store, List.of(chunk), ingest, opened -> {
+        assertThatThrownBy(() -> IngestFileReader.read(store, List.of(chunk), ingest, _ -> {
         })).isInstanceOf(UncheckedIOException.class)
                 .hasCauseInstanceOf(IOException.class);
     }

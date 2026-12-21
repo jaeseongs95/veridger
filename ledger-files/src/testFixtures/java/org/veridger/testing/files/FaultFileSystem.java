@@ -46,6 +46,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The default file system of the host with faults put in where a test asks for them: an operation on a path fails with
@@ -72,8 +73,8 @@ public final class FaultFileSystem extends FileSystem {
     private Predicate<Path> exposed = _ -> false;
     private Predicate<Path> others = _ -> false;
     private Predicate<Path> nonDirectories = _ -> false;
-    private BiFunction<Path, LinkOption[], Path> realPathOverride;
-    private Function<String, IOException> lookupFailure = _ -> null;
+    private @Nullable BiFunction<Path, LinkOption[], @Nullable Path> realPathOverride;
+    private Function<String, @Nullable IOException> lookupFailure = _ -> null;
     private final List<String> calls = new ArrayList<>();
     private final List<AsynchronousFileChannel> asynchronousChannels = new CopyOnWriteArrayList<>();
 
@@ -84,6 +85,10 @@ public final class FaultFileSystem extends FileSystem {
 
     /** The same path on this file system. */
     public Path wrap(Path realPath) {
+        return new FaultPath(this, realPath);
+    }
+
+    private @Nullable Path wrapOrNull(@Nullable Path realPath) {
         return realPath == null ? null : new FaultPath(this, realPath);
     }
 
@@ -123,7 +128,7 @@ public final class FaultFileSystem extends FileSystem {
     }
 
     /** Overrides {@link Path#toRealPath(LinkOption...)} when the function returns a non-null path. */
-    public FaultFileSystem realPaths(BiFunction<Path, LinkOption[], Path> override) {
+    public FaultFileSystem realPaths(BiFunction<Path, LinkOption[], @Nullable Path> override) {
         this.realPathOverride = override;
         return this;
     }
@@ -135,7 +140,7 @@ public final class FaultFileSystem extends FileSystem {
     }
 
     /** An account lookup by a name fails with the exception the function answers (null: the lookup is done). */
-    public FaultFileSystem lookups(Function<String, IOException> failure) {
+    public FaultFileSystem lookups(Function<String, @Nullable IOException> failure) {
         this.lookupFailure = failure;
         return this;
     }
@@ -673,18 +678,18 @@ public final class FaultFileSystem extends FileSystem {
         }
 
         @Override
-        public Path getRoot() {
-            return fs.wrap(delegate.getRoot());
+        public @Nullable Path getRoot() {
+            return fs.wrapOrNull(delegate.getRoot());
         }
 
         @Override
-        public Path getFileName() {
-            return fs.wrap(delegate.getFileName());
+        public @Nullable Path getFileName() {
+            return fs.wrapOrNull(delegate.getFileName());
         }
 
         @Override
-        public Path getParent() {
-            return fs.wrap(delegate.getParent());
+        public @Nullable Path getParent() {
+            return fs.wrapOrNull(delegate.getParent());
         }
 
         @Override
@@ -744,8 +749,9 @@ public final class FaultFileSystem extends FileSystem {
 
         @Override
         public Path toRealPath(LinkOption... options) throws IOException {
-            if (fs.realPathOverride != null) {
-                Path overridden = fs.realPathOverride.apply(delegate, options);
+            BiFunction<Path, LinkOption[], @Nullable Path> override = fs.realPathOverride;
+            if (override != null) {
+                Path overridden = override.apply(delegate, options);
                 if (overridden != null) {
                     return fs.wrap(overridden);
                 }

@@ -93,7 +93,8 @@ class WorkRuleTextTest {
     @DisplayName("work rule texts follow the visible-text policy: a title and a set name are one visible line, no field holds "
             + "a control or bidirectional character")
     void theTextsFollowTheVisibleTextPolicy() {
-        assertThatThrownBy(() -> WorkRuleText.requiredTitle("\u3164"))
+        String hangulFiller = Character.toString(0x3164);
+        assertThatThrownBy(() -> WorkRuleText.requiredTitle(hangulFiller))
                 .isInstanceOfSatisfying(ValidationException.class, e -> assertThat(e.issues().getFirst().reason())
                         .isEqualTo(ValidationReason.REQUIRED));
         for (String title : List.of("x\n### OTHER-R-0001 (v1): forged", "a\u202Eb", "a\tb")) {
@@ -107,9 +108,9 @@ class WorkRuleTextTest {
         assertThatThrownBy(() -> WorkRuleText.optionalSourceQuote("q\u0007")).isInstanceOf(ValidationException.class);
         assertThatThrownBy(() -> WorkRuleText.requiredReason("reason", "a long enough\u202E reason"))
                 .isInstanceOf(ValidationException.class);
-        assertThat(WorkRuleText.requiredTitle("\u3164 Test first \u3000")).isEqualTo("Test first");
+        assertThat(WorkRuleText.requiredTitle(hangulFiller + " Test first \u3000")).isEqualTo("Test first");
         assertThat(WorkRuleText.requiredBody("line 1\r\n\tline 2")).isEqualTo("line 1\n\tline 2");
-        assertThat(WorkRuleText.optionalSourceQuote("\u3164")).isNull();
+        assertThat(WorkRuleText.optionalSourceQuote(hangulFiller)).isNull();
     }
 
     @Test
@@ -129,12 +130,13 @@ class WorkRuleTextTest {
         assertThatThrownBy(() -> WorkRuleText.requiredBody("\u000Bbody"))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertSingleReason(e, "body", ValidationReason.CONTAINS_CONTROL_CHAR));
-        assertThat(WorkRuleText.requiredTitle("Cafe\u0301")).isEqualTo("Caf\u00E9");
-        assertThat(WorkRuleText.optionalWaivedReason("\u3164\u3000")).isNull();
-        assertThatThrownBy(() -> WorkRuleText.optionalWaivedReason("\u3164".repeat(12) + "\u202E"))
+        String hangulFiller = Character.toString(0x3164);
+        assertThat(WorkRuleText.requiredTitle("Cafe\u0301")).isEqualTo("Café");
+        assertThat(WorkRuleText.optionalWaivedReason(hangulFiller + "\u3000")).isNull();
+        assertThatThrownBy(() -> WorkRuleText.optionalWaivedReason(hangulFiller.repeat(12) + "\u202E"))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertSingleReason(e, "rules_waived_reason", ValidationReason.CONTAINS_CONTROL_CHAR));
-        assertThatThrownBy(() -> WorkRuleText.requiredReason("rules_waived_reason", "\u3164".repeat(12)))
+        assertThatThrownBy(() -> WorkRuleText.requiredReason("rules_waived_reason", hangulFiller.repeat(12)))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertSingleReason(e, "rules_waived_reason", ValidationReason.MUST_BE_CHARS_RANGE));
     }

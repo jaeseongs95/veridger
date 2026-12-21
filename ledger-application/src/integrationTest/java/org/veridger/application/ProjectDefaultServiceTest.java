@@ -17,6 +17,7 @@ import static org.mockito.Mockito.when;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
@@ -111,11 +112,11 @@ class ProjectDefaultServiceTest {
                 .satisfies(ex -> assertThat(((ConflictException) ex).code()).isEqualTo(ConflictCode.CONCURRENT_MODIFICATION));
 
         // Designate p2 as default -> version bumps, audit recorded, ChoiceLists puts p2 first and selects p2 by default
-        long auditsBefore = s.count("SELECT COUNT(*) FROM owner_audit WHERE subject = ? AND detail = 'default=true'", p2);
+        long auditsBefore = s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE subject = ? AND detail = 'default=true'").param(p2).query(Long.class).single();
         projects.setDefault(new DefaultCommand(p2, true, v2), TestOwners.OWNER);
         long v2After = versionOf(catalog, p2);
         assertThat(v2After).isEqualTo(v2 + 1);
-        assertThat(s.count("SELECT COUNT(*) FROM owner_audit WHERE subject = ? AND detail = 'default=true'", p2))
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE subject = ? AND detail = 'default=true'").param(p2).query(Long.class).single())
                 .isEqualTo(auditsBefore + 1);
         assertThat(choices.defaultProjectId()).isEqualTo(p2);
 
@@ -139,7 +140,7 @@ class ProjectDefaultServiceTest {
         // Idempotent no-op: setting default=true again does not bump version or add audit row
         projects.setDefault(new DefaultCommand(p2, true, v2After), TestOwners.OWNER);
         assertThat(versionOf(catalog, p2)).isEqualTo(v2After);
-        assertThat(s.count("SELECT COUNT(*) FROM owner_audit WHERE subject = ? AND detail = 'default=true'", p2))
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM owner_audit WHERE subject = ? AND detail = 'default=true'").param(p2).query(Long.class).single())
                 .isEqualTo(auditsBefore + 1);
 
         // Switch default from p2 to p1
@@ -327,21 +328,21 @@ class ProjectDefaultServiceTest {
         long v2Fresh = versionOf(catalog, p2);
         CyclicBarrier b2 = new CyclicBarrier(2);
         try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
-            List<Future<Void>> futures = new ArrayList<>();
+            List<Future<Boolean>> futures = new ArrayList<>();
             futures.add(pool.submit(() -> {
                 b2.await();
                 projects.setDefault(new DefaultCommand(p1, true, v1Fresh), TestOwners.OWNER);
-                return null;
+                return Boolean.TRUE;
             }));
             futures.add(pool.submit(() -> {
                 b2.await();
                 projects.setDefault(new DefaultCommand(p2, true, v2Fresh), TestOwners.OWNER);
-                return null;
+                return Boolean.TRUE;
             }));
-            for (Future<Void> f : futures) {
+            for (Future<Boolean> f : futures) {
                 f.get();
             }
-            String winner = choices.defaultProjectId();
+            String winner = Objects.requireNonNull(choices.defaultProjectId());
             assertThat(winner).isIn(p1, p2);
             projects.setDefault(new DefaultCommand(winner, false, versionOf(catalog, winner)), TestOwners.OWNER);
         }

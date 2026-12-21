@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.ai.mcp.annotation.McpTool;
@@ -72,7 +73,7 @@ class ToolBindingEdgeTest {
     }
 
     public static final class NonRecordVariant implements TaggedVariant {
-        public String note;
+        public @Nullable String note;
     }
 
     public static class ExtendedChoiceAdapter {
@@ -155,7 +156,7 @@ class ToolBindingEdgeTest {
         }
 
         @McpTool(name = "sample_optional", description = "Tool with only optional parameter.")
-        public String optionalOnly(@McpToolParam(required = false) String note) {
+        public String optionalOnly(@McpToolParam(required = false) @Nullable String note) {
             return note == null ? "none" : note;
         }
 
@@ -239,14 +240,13 @@ class ToolBindingEdgeTest {
                     });
                 });
 
-        List<Object> withNull = Arrays.asList(Map.of("label", "first", "count", 1), null);
+        List<@Nullable Object> withNull = Arrays.asList(Map.of("label", "first", "count", 1), null);
         assertThatThrownBy(() -> main.call(Map.of("title", "ok", "items", withNull)))
-                .isInstanceOfSatisfying(ValidationException.class, ex -> {
-                    assertThat(ex.issues()).singleElement().satisfies(issue -> {
+                .isInstanceOfSatisfying(ValidationException.class, ex ->
+                        assertThat(ex.issues()).singleElement().satisfies(issue -> {
                         assertThat(issue.path()).isEqualTo("items[1]");
                         assertThat(issue.reason()).isEqualTo(ValidationReason.REQUIRED);
-                    });
-                });
+                    }));
     }
 
     @Test

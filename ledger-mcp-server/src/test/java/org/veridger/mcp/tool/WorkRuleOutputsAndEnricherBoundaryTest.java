@@ -13,7 +13,9 @@ import static org.mockito.Mockito.when;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.workrule.WorkRuleModels;
@@ -32,7 +34,7 @@ import org.veridger.domain.workrule.WorkRuleRole;
  */
 class WorkRuleOutputsAndEnricherBoundaryTest {
 
-    private record CustomNoticeable(List<WorkRuleOutputs.RuleNotice> notices)
+    private record CustomNoticeable(@Nullable List<WorkRuleOutputs.RuleNotice> notices)
             implements WorkRuleOutputs.Noticeable<CustomNoticeable> {
 
         @Override
@@ -94,7 +96,7 @@ class WorkRuleOutputsAndEnricherBoundaryTest {
                         List.of(new WorkRuleModels.RuleChangePair("S-R-0001", 1L, 2L, itemV2)), List.of()),
                 null);
         WorkRuleOutputs.Rules mappedRules = WorkRuleOutputs.rules(snap);
-        assertThat(mappedRules.changes().changed()).singleElement().satisfies(pair -> {
+        assertThat(Objects.requireNonNull(mappedRules.changes()).changed()).singleElement().satisfies(pair -> {
             assertThat(pair.id()).isEqualTo("S-R-0001");
             assertThat(pair.fromVerNo()).isEqualTo(1L);
             assertThat(pair.toVerNo()).isEqualTo(2L);
@@ -191,7 +193,7 @@ class WorkRuleOutputsAndEnricherBoundaryTest {
                 new WriteOutputs.TestResultsRecorded(WriteStatus.COMMITTED, "p1", "M1", "RUN1", "k", false, 1, 0,
                         0, 0, 0, 1, 1, 0, 20L, author, null, "COMPLETE", null, null),
                 new AdrOutputs.AdrSaved(WriteStatus.COMMITTED, "E-ADR-0001", "p1", "PROPOSED", 1L, List.of(), 20L,
-                        author, null, null),
+                        author, author, null),
                 new WorkRuleOutputs.RuleDecided(WriteStatus.COMMITTED, "E-P-0001", "p1", "E", "ACCEPTED", 1L, 21L,
                         author, null, null),
                 new WorkRuleOutputs.RulesPublished(WriteStatus.COMMITTED, "p1", "E", 1L, "sha", 1L, "sha", List.of(),

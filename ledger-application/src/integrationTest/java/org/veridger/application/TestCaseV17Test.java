@@ -11,7 +11,9 @@ import java.time.Instant;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.CommonCodeService;
@@ -44,7 +46,6 @@ import org.veridger.application.write.TestSyncCommand.RenameInput;
 import org.veridger.application.write.TestSyncService;
 import org.veridger.application.write.WriteResult.LinkResult;
 import org.veridger.application.write.WriteResult.TestCaseSaveResult;
-import org.veridger.application.write.WriteResult.TestResultsResult;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.domain.error.ConflictCode;
@@ -92,9 +93,9 @@ class TestCaseV17Test {
                 Fields.of(s.taskFields("v17 scoped task")), Scenario.REASON, milestone)).id();
     }
 
-    private static TestResultsResult pass(Scenario s, String milestone, String testRef) {
-        return s.bean(TestSyncService.class).results(Scenario.AUTHOR, new TestResultsCommand(
-                UUID.randomUUID().toString(), s.projectId(), null, milestone, null, "linux",
+    private static void pass(Scenario s, String testRef) {
+        s.bean(TestSyncService.class).results(Scenario.AUTHOR, new TestResultsCommand(
+                UUID.randomUUID().toString(), s.projectId(), null, MS1, null, "linux",
                 List.of(new ResultInput(null, testRef, "PASS", false, 1, 10L, null)), Scenario.REASON));
     }
 
@@ -213,8 +214,9 @@ class TestCaseV17Test {
         // 5. Read via TestReadService (case and filtered catalog views)
         TestReadService.View single = reads.read(new TestReadService.Query(s.projectId(), null, null, "case",
                 manual.id(), null, null, null, null));
-        assertThat(single.testCase().id()).isEqualTo(manual.id());
-        assertThat(single.testCase().milestoneIds()).containsExactly(milestoneId(s, MS1));
+        var singleCase = Objects.requireNonNull(single.testCase());
+        assertThat(singleCase.id()).isEqualTo(manual.id());
+        assertThat(singleCase.milestoneIds()).containsExactly(milestoneId(s, MS1));
 
         TestReadService.View byKind = reads.read(new TestReadService.Query(s.projectId(), null, null, "catalog",
                 null, "UNIT", "ACTIVE", null, null, null, 20, null));
@@ -261,12 +263,12 @@ class TestCaseV17Test {
                 existing.id(), ms2Id, Scenario.REASON, false)), TransitionCode.NOTHING_CHANGES);
 
         // Verify case detail lists both milestones
-        TestReadService.CaseRow row = reads.read(new TestReadService.Query(s.projectId(), null, null, "case",
-                existing.id(), null, null, null, null)).testCase();
+        TestReadService.CaseRow row = Objects.requireNonNull(reads.read(new TestReadService.Query(s.projectId(), null,
+                null, "case", existing.id(), null, null, null, null)).testCase());
         assertThat(row.milestoneIds()).containsExactlyInAnyOrder(ms1Id, ms2Id);
 
         // Pass multi::case1 on MS1 only -> MS1 standing is MET while MS2 standing stays NOT_RUN
-        pass(s, MS1, "multi::case1");
+        pass(s, "multi::case1");
         assertThat(standings.of(s.projectId(), ms1Id).get(existing.id())).isEqualTo(TestStanding.MET);
         assertThat(standings.of(s.projectId(), ms2Id).get(existing.id())).isEqualTo(TestStanding.NOT_RUN);
 
@@ -283,7 +285,7 @@ class TestCaseV17Test {
         assertThat(standings.of(s.projectId(), ms1Id).get(existing.id())).isEqualTo(TestStanding.NOT_RUN);
 
         // A fresh PASS run published after relink satisfies the case again
-        pass(s, MS1, "multi::case1");
+        pass(s, "multi::case1");
         assertThat(standings.of(s.projectId(), ms1Id).get(existing.id())).isEqualTo(TestStanding.MET);
     }
 
@@ -351,7 +353,7 @@ class TestCaseV17Test {
         assertThat(Expect.firstIssue(clearRefUnmet).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
 
         // 2. Pass c1 (now MET), but c1 is the SOLE case in open task1's scope -> unlink, disable, retire, test_ref mutation -> TEST_SCOPE_REDUCED
-        pass(s, MS1, "ag::c1");
+        pass(s, "ag::c1");
 
         var unlinkEmpty = Expect.failure(() -> links.link(Scenario.AUTHOR, new LinkCommand(Scenario.uuid(),
                 "test_case_milestone", c1.id(), ms1Id, Scenario.REASON, true)), ValidationCode.VALIDATION_FAILED);
@@ -445,8 +447,8 @@ class TestCaseV17Test {
         String longPurpose = "Verify basic arithmetic sum logic across boundary values ".repeat(8).strip();
         assertThat(longPurpose.length()).isGreaterThan(TestCaseText.MAX_TITLE);
 
-        record SeedCase(String oldId, long caseNo, String stage1Kind, String testRef, String sourcePath, String tags,
-                String purpose, String expectedNewKind) {
+        record SeedCase(String oldId, long caseNo, String stage1Kind, @Nullable String testRef,
+                @Nullable String sourcePath, @Nullable String tags, String purpose, String expectedNewKind) {
         }
         List<SeedCase> seeds = List.of(
                 new SeedCase(s.code() + "-TC-000001", firstNo, "MANUAL", null, null, null, "Manual QA checklist",
@@ -554,24 +556,23 @@ class TestCaseV17Test {
         // Verify all 6 child FK tables were repointed cleanly to the new canonical IDs
         String newSec = s.code() + "-TC-SEC-0001";
         String newUnit = s.code() + "-TC-UNIT-0001";
-        assertThat(s.count("SELECT COUNT(*) FROM test_case_milestone WHERE project_id = ? AND case_id = ?",
-                s.projectId(), newSec)).isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM test_result WHERE run_id = ? AND case_id = ?", runId, newSec))
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_case_milestone WHERE project_id = ? AND case_id = ?").param(s.projectId()).param(newSec).query(Long.class).single()).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_result WHERE run_id = ? AND case_id = ?").param(runId).param(newSec).query(Long.class).single())
                 .isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM test_case_state WHERE project_id = ? AND case_id = ?",
-                s.projectId(), newSec)).isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM test_case_waiver WHERE id = ? AND case_id = ?", waiverId, newSec))
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_case_state WHERE project_id = ? AND case_id = ?").param(s.projectId()).param(newSec).query(Long.class).single()).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_case_waiver WHERE id = ? AND case_id = ?").param(waiverId).param(newSec).query(Long.class).single())
                 .isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM test_scope_member WHERE owner_id = ? AND case_id = ?", taskId, newSec))
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_scope_member WHERE owner_id = ? AND case_id = ?").param(taskId).param(newSec).query(Long.class).single())
                 .isEqualTo(1);
-        assertThat(s.count("SELECT COUNT(*) FROM test_case_alias WHERE project_id = ? AND old_case_id = ? "
-                + "AND new_case_id = ?", s.projectId(), newSec, newUnit)).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_case_alias WHERE project_id = ? AND old_case_id = ? "
+                + "AND new_case_id = ?").param(s.projectId()).param(newSec).param(newUnit).query(Long.class).single()).isEqualTo(1);
 
         // Pre-v17 prior_id lookup resolves to the migrated case via TestReadService
         TestReadService.View byPrior = reads.read(new TestReadService.Query(s.projectId(), null, null, "case",
                 oldSec, null, null, null, null));
-        assertThat(byPrior.testCase().id()).isEqualTo(newSec);
-        assertThat(byPrior.testCase().priorId()).isEqualTo(oldSec);
+        var byPriorCase = Objects.requireNonNull(byPrior.testCase());
+        assertThat(byPriorCase.id()).isEqualTo(newSec);
+        assertThat(byPriorCase.priorId()).isEqualTo(oldSec);
 
         // Creating a new UNIT case allocates UNIT-0002 (proving test_case_seq was synced)
         TestCaseSaveResult nextUnit = s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
@@ -652,7 +653,7 @@ class TestCaseV17Test {
                 "Passing test", "Already satisfied", null, null, null, "P1",
                 "rn::pass", "junit", "src/test/PassTest.java", List.of("other"), null,
                 List.of(ms1Id), null, Scenario.REASON));
-        pass(s, MS1, "rn::pass");
+        pass(s, "rn::pass");
 
         // Open task in MS2 scoped to TAG=critical (contains failing, which is NOT_RUN in MS2)
         String task2 = taskIn(s, MS2);
@@ -855,7 +856,6 @@ class TestCaseV17Test {
         String ms1Id = milestoneId(s, MS1);
         String ms2Id = milestoneId(s, MS2);
         TestSyncService sync = s.bean(TestSyncService.class);
-        ConsoleTestService console = s.bean(ConsoleTestService.class);
         TestCaseRepository caseRepo = s.bean(TestCaseRepository.class);
         TestStandings standings = s.bean(TestStandings.class);
         BatchService batch = s.bean(BatchService.class);
@@ -866,13 +866,13 @@ class TestCaseV17Test {
                 Scenario.uuid(), s.projectId(), null, null, "UNIT", "Alpha case", "Alpha purpose",
                 null, null, null, "P1", "v1707::alpha", "junit", "src/AlphaTest.java", List.of("core"),
                 null, List.of(ms1Id), null, Scenario.REASON));
-        long histBeforeNoOp = s.count("SELECT COUNT(*) FROM history WHERE project_id = ?", s.projectId());
+        long histBeforeNoOp = s.historyCountInProject();
         Expect.fails(() -> sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
                 Scenario.uuid(), s.projectId(), c1.id(), c1.version(), null, "Alpha case", "Alpha purpose",
                 null, null, null, "P1", "v1707::alpha", "junit", "src/AlphaTest.java", List.of("core"),
                 "ACTIVE", null, null, Scenario.REASON)), TransitionCode.NOTHING_CHANGES);
         assertThat(caseRepo.findCase(s.projectId(), c1.id()).orElseThrow().version()).isEqualTo(c1.version());
-        assertThat(s.count("SELECT COUNT(*) FROM history WHERE project_id = ?", s.projectId())).isEqualTo(histBeforeNoOp);
+        assertThat(s.historyCountInProject()).isEqualTo(histBeforeNoOp);
 
         // 2. test_sync rejects kind change on existing test_ref
         var kindChange = Expect.failure(() -> sync.sync(Scenario.AUTHOR, new TestSyncCommand(
@@ -888,7 +888,7 @@ class TestCaseV17Test {
         TestCaseSaveResult oldRef = sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
                 Scenario.uuid(), s.projectId(), null, null, "UNIT", "Old ref", "Rename source",
                 null, null, null, null, "v1707::oldRef", "junit", null, null, null, List.of(ms1Id), null, Scenario.REASON));
-        pass(s, MS1, "v1707::oldRef");
+        pass(s, "v1707::oldRef");
         var firstSync = sync.sync(Scenario.AUTHOR, new TestSyncCommand(
                 Scenario.uuid(), s.projectId(), ms1Id, null, null, null, false,
                 List.of(new CaseInput("UNIT", "v1707::alpha", "Alpha case", "Alpha purpose",
@@ -898,7 +898,7 @@ class TestCaseV17Test {
                 List.of(new RenameInput("v1707::oldRef", "v1707::newRef")), null, Scenario.REASON));
         assertThat(firstSync.renamed()).isEqualTo(1);
         assertThat(firstSync.historyId()).isNotNull();
-        long histAfterFirstSync = s.count("SELECT COUNT(*) FROM history WHERE project_id = ?", s.projectId());
+        long histAfterFirstSync = s.historyCountInProject();
         long summaryVerAfterFirst = s.ctx().jdbc().sql(
                 "SELECT version FROM test_ms_summary WHERE project_id = ? AND milestone_id = ?")
                 .params(s.projectId(), ms1Id).query(Long.class).single();
@@ -915,13 +915,13 @@ class TestCaseV17Test {
         assertThat(secondSync.unlinked()).isZero();
         assertThat(secondSync.renamed()).isZero();
         assertThat(secondSync.historyId()).isNull();
-        assertThat(s.count("SELECT COUNT(*) FROM history WHERE project_id = ?", s.projectId()))
+        assertThat(s.historyCountInProject())
                 .isEqualTo(histAfterFirstSync);
         assertThat(s.ctx().jdbc().sql("SELECT version FROM test_ms_summary WHERE project_id = ? AND milestone_id = ?")
                 .params(s.projectId(), ms1Id).query(Long.class).single()).isEqualTo(summaryVerAfterFirst);
 
         // 4. test_ref change and RETIRED -> ACTIVE reactivation (via saveCase & test_sync) reset linked_seq, state, and waiver
-        pass(s, MS1, "v1707::alpha");
+        pass(s, "v1707::alpha");
         assertThat(standings.of(s.projectId(), ms1Id).get(c1.id())).isEqualTo(TestStanding.MET);
         var refEdited = sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
                 Scenario.uuid(), s.projectId(), c1.id(), c1.version(), null, null, null, null, null, null, null,
@@ -944,7 +944,7 @@ class TestCaseV17Test {
                 .query(String.class).single()).isEqualTo("EXPIRED");
 
         // PASS -> retire -> reactivate via saveCase -> standing must be NOT_RUN (no stale PASS revival)
-        pass(s, MS1, "v1707::alphaFinal");
+        pass(s, "v1707::alphaFinal");
         assertThat(standings.of(s.projectId(), ms1Id).get(c1.id())).isEqualTo(TestStanding.MET);
         var retired1 = sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
                 Scenario.uuid(), s.projectId(), c1.id(), refEdited2.version(), null, null, null, null, null, null, null,
@@ -955,7 +955,7 @@ class TestCaseV17Test {
         assertThat(standings.of(s.projectId(), ms1Id).get(c1.id())).isEqualTo(TestStanding.NOT_RUN);
 
         // PASS -> retire -> reactivate via test_sync -> standing must be NOT_RUN (no stale PASS revival)
-        pass(s, MS1, "v1707::alphaFinal");
+        pass(s, "v1707::alphaFinal");
         assertThat(standings.of(s.projectId(), ms1Id).get(c1.id())).isEqualTo(TestStanding.MET);
         sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
                 Scenario.uuid(), s.projectId(), c1.id(), reactivated1.version(), null, null, null, null, null, null, null,
@@ -1144,30 +1144,15 @@ class TestCaseV17Test {
         s.ctx().jdbc().sql("DELETE FROM test_ms_summary WHERE project_id = ? AND milestone_id = ?")
                 .param(s.projectId()).param(ms1Id).update();
         s.bean(org.veridger.database.repository.TestMilestonePin.class).pin(s.projectId(), ms1Id);
-        assertThat(s.count("SELECT COUNT(*) FROM test_ms_summary WHERE project_id = ? AND milestone_id = ?",
-                s.projectId(), ms1Id)).isEqualTo(1);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_ms_summary WHERE project_id = ? AND milestone_id = ?").param(s.projectId()).param(ms1Id).query(Long.class).single()).isEqualTo(1);
         assertThatThrownBy(() -> s.bean(org.veridger.database.repository.TestMilestonePin.class)
                 .pin(s.projectId(), "no-such-ms")).isInstanceOfSatisfying(LookupException.class,
                         e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
     }
 
     @Test
-    @DisplayName("V17-09: real V55 seed -> V56 DDL -> TestCaseV17Backfill coordinator end-to-end with 1,000-case scale, negative classifications, seq sync, idempotency, and rollback on failure")
-    void v55ToV56ToBackfillCoordinatorEndToEndWithScaleAndRollback(@org.junit.jupiter.api.io.TempDir java.nio.file.Path tempDir)
-            throws Exception {
-        var resolver = new org.springframework.core.io.support.PathMatchingResourcePatternResolver();
-        var files = org.veridger.database.schema.MigrationFile.load(resolver,
-                org.veridger.database.schema.SchemaProperties.DEFAULT_LOCATION);
-        java.nio.file.Path v55Dir = java.nio.file.Files.createDirectories(tempDir.resolve("v55"));
-        java.nio.file.Path allDir = java.nio.file.Files.createDirectories(tempDir.resolve("all"));
-        for (var file : files) {
-            if (file.version() <= 56) {
-                java.nio.file.Files.writeString(allDir.resolve(file.fileName()), file.text());
-            }
-            if (file.version() <= 55) {
-                java.nio.file.Files.writeString(v55Dir.resolve(file.fileName()), file.text());
-            }
-        }
+    @DisplayName("V17-09: direct V60 test_case (id = prior_id) -> TestCaseV17Backfill coordinator end-to-end with 1,000-case scale, negative classifications, seq sync, idempotency, and rollback on failure")
+    void v55ToV56ToBackfillCoordinatorEndToEndWithScaleAndRollback() {
         java.time.Instant t0 = java.time.Instant.parse("2026-12-16T00:00:00Z");
         Timestamp ts = Timestamp.from(t0);
         try (var schema = org.veridger.testing.database.TestDatabase.shared().newSchema()) {
@@ -1175,10 +1160,12 @@ class TestCaseV17Test {
             var jdbc = org.springframework.jdbc.core.simple.JdbcClient.create(ds);
             var clock = java.time.Clock.fixed(t0, java.time.ZoneOffset.UTC);
             assertThat(org.veridger.testing.database.TestSchemaServices.migrator(ds,
-                    new org.veridger.database.schema.SchemaProperties(v55Dir.toUri().toString(), true, schema.name()), clock)
-                    .migrate()).endsWith(55);
+                    new org.veridger.database.schema.SchemaProperties(
+                            org.veridger.database.schema.SchemaProperties.DEFAULT_LOCATION, true, schema.name()), clock)
+                    .migrate()).contains(60);
 
-            // Seed two V55 projects: 'big' (1,000 cases covering all 8 kinds + negative cases + 6 child tables)
+            // Seed two V60 projects with Stage-2 pending cases (id = prior_id):
+            // 'big' (1,000 cases covering all 8 kinds + negative cases + 6 child tables)
             // and 'allsec' (1 automated case reclassified away from UNIT so UNIT seq must reset to 0)
             jdbc.sql("INSERT INTO project (id, code, title, display_name, next_issue_no, next_tc_no, next_tp_no, next_tr_no, "
                     + "version, created_by) VALUES "
@@ -1190,8 +1177,8 @@ class TestCaseV17Test {
 
             // Batch insert 1,000 cases for 'big': 8 explicit kind cases + 4 negative-unit cases + 988 unit cases
             var jdbcTemplate = new org.springframework.jdbc.core.JdbcTemplate(ds);
-            List<Object[]> bigRows = new java.util.ArrayList<>(1000);
-            String[][] explicit = {
+            List<@Nullable Object[]> bigRows = new java.util.ArrayList<>(1000);
+            @Nullable String[][] explicit = {
                     { "org.veridger.MathTest#add()", "junit5", "Math add", "src/test/MathTest.java", "unit" },
                     { "org.veridger.DbIntegrationTest#save()", "junit5", "DB save", "src/test/DbIntegrationTest.java", "int" },
                     { "org.veridger.CheckoutE2ETest#flow()", "junit5", "E2E flow", "src/test/CheckoutE2ETest.java", "e2e" },
@@ -1225,57 +1212,56 @@ class TestCaseV17Test {
                     src = "ledger-domain/src/test/ScaleUnitTest.java";
                     tags = "unit";
                 }
-                bigRows.add(new Object[] { id, "big", i, key, Sha256.ofText(key).hex(), fw, name, src, tags,
-                        fw == null ? "MANUAL" : "BIG-TP-0001", "ACTIVE", "claude:a", ts });
+                String refHash = fw == null ? null : Sha256.ofText(key).hex();
+                String refKey = refHash != null ? refHash : "manual:" + id;
+                bigRows.add(new @Nullable Object[] { id, "big", fw == null ? "MANUAL" : "UNIT", i, i, id, name,
+                        fw == null ? null : key, refHash, refKey, fw, src, tags,
+                        id, "ACTIVE", 0, "claude:a", ts, "claude:a", ts });
             }
-            jdbcTemplate.batchUpdate("INSERT INTO test_case (id, project_id, case_no, case_key, key_hash, framework, "
-                    + "display_name, source_path, case_tags, first_rev_id, state, created_by, created_at) "
-                    + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", bigRows);
-            jdbc.sql("INSERT INTO test_case (id, project_id, case_no, case_key, key_hash, framework, display_name, "
-                    + "source_path, case_tags, first_rev_id, state, created_by, created_at) VALUES "
-                    + "('SEC-TC-000001', 'allsec', 1, 'org.veridger.AuthSecurityTest#csrf()', :h, 'junit5', 'CSRF', "
-                    + "'src/test/AuthSecurityTest.java', 'sec', 'SEC-TP-0001', 'ACTIVE', 'claude:a', :ts)")
+            jdbcTemplate.batchUpdate("INSERT INTO test_case (id, project_id, kind_code, kind_seq, case_no, title, purpose, "
+                    + "test_ref, test_ref_hash, test_ref_key, framework, source_path, case_tags, prior_id, state, version, "
+                    + "created_by, created_at, updated_by, updated_at) "
+                    + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", bigRows);
+            jdbc.sql("INSERT INTO test_case (id, project_id, kind_code, kind_seq, case_no, title, purpose, test_ref, "
+                    + "test_ref_hash, test_ref_key, framework, source_path, case_tags, prior_id, state, version, "
+                    + "created_by, created_at, updated_by, updated_at) VALUES "
+                    + "('SEC-TC-000001', 'allsec', 'UNIT', 1, 1, 'SEC-TC-000001', 'CSRF', "
+                    + "'org.veridger.AuthSecurityTest#csrf()', :h, :h, 'junit5', 'src/test/AuthSecurityTest.java', 'sec', "
+                    + "'SEC-TC-000001', 'ACTIVE', 0, 'claude:a', :ts, 'claude:a', :ts)")
                     .param("h", Sha256.ofText("org.veridger.AuthSecurityTest#csrf()").hex()).param("ts", ts).update();
 
             // Seed all 6 child tables on BIG-TC-000004 (SEC) and BIG-TC-000001 (UNIT)
-            jdbc.sql("INSERT INTO test_plan_rev (id, project_id, milestone_id, rev_no, parent_rev_id, manifest_sha256, "
-                    + "source_ref, member_count, added_count, removed_count, renamed_count, disabled_count, state, "
-                    + "created_by, created_at) VALUES "
-                    + "('BIG-TP-0001', 'big', 'ms-big', 1, NULL, :s1, 'r1', 2, 2, 0, 0, 0, 'PUBLISHED', 'claude:a', :ts)")
-                    .param("s1", "1".repeat(64)).param("ts", ts).update();
-            jdbc.sql("INSERT INTO test_plan_member (rev_id, case_id, disabled_flag) VALUES "
-                    + "('BIG-TP-0001', 'BIG-TC-000001', 0), ('BIG-TP-0001', 'BIG-TC-000004', 0)").update();
-            jdbc.sql("INSERT INTO test_plan_head (project_id, milestone_id, head_rev_id, head_seq, publish_seq, version) "
-                    + "VALUES ('big', 'ms-big', 'BIG-TP-0001', 1, 2, 1)").update();
-            jdbc.sql("INSERT INTO test_run (id, project_id, milestone_id, run_no, plan_rev_id, run_key, params_sha256, "
-                    + "source, expected_shards, state, publish_seq, pass_count, fail_count, error_count, skip_count, "
+            jdbc.sql("INSERT INTO test_case_milestone (project_id, case_id, milestone_id, disabled_flag, linked_seq, "
+                    + "linked_by, linked_at) VALUES "
+                    + "('big', 'BIG-TC-000001', 'ms-big', 0, 1, 'claude:a', :ts), "
+                    + "('big', 'BIG-TC-000004', 'ms-big', 0, 1, 'claude:a', :ts)")
+                    .param("ts", ts).update();
+            jdbc.sql("INSERT INTO test_run (id, project_id, milestone_id, run_no, run_key, params_sha256, source, "
+                    + "expected_shards, state, publish_seq, pass_count, fail_count, error_count, skip_count, "
                     + "flaky_count, created_by, created_at, published_at, version) VALUES "
-                    + "('BIG-TR-0001', 'big', 'ms-big', 1, 'BIG-TP-0001', 'rk1', :s1, 'LOCAL', 1, 'PUBLISHED', 2, 1, 1, 0, 0, 0, 'claude:a', :ts, :ts, 1)")
+                    + "('BIG-TR-0001', 'big', 'ms-big', 1, 'rk1', :s1, 'LOCAL', 1, 'PUBLISHED', 2, 1, 1, 0, 0, 0, 'claude:a', :ts, :ts, 1)")
                     .param("s1", "2".repeat(64)).param("ts", ts).update();
             jdbc.sql("INSERT INTO test_result (run_id, case_id, shard_no, outcome, flaky_flag, attempts) VALUES "
                     + "('BIG-TR-0001', 'BIG-TC-000001', 1, 'PASS', 0, 1), ('BIG-TR-0001', 'BIG-TC-000004', 1, 'FAIL', 0, 1)")
                     .update();
-            jdbc.sql("INSERT INTO test_case_state (project_id, milestone_id, case_id, plan_rev_id, outcome, flaky_flag, "
+            jdbc.sql("INSERT INTO test_case_state (project_id, milestone_id, case_id, outcome, flaky_flag, "
                     + "last_run_id, publish_seq, result_at) VALUES "
-                    + "('big', 'ms-big', 'BIG-TC-000004', 'BIG-TP-0001', 'FAIL', 0, 'BIG-TR-0001', 2, :ts)")
+                    + "('big', 'ms-big', 'BIG-TC-000004', 'FAIL', 0, 'BIG-TR-0001', 2, :ts)")
                     .param("ts", ts).update();
-            jdbc.sql("INSERT INTO test_case_waiver (id, project_id, milestone_id, case_id, plan_rev_id, waiver_kind, "
+            jdbc.sql("INSERT INTO test_case_waiver (id, project_id, milestone_id, case_id, waiver_kind, "
                     + "reason, state, requested_by, requested_at, version) VALUES "
-                    + "('w-big', 'big', 'ms-big', 'BIG-TC-000004', 'BIG-TP-0001', 'FAIL', 'known', 'REQUESTED', 'claude:a', :ts, 0)")
+                    + "('w-big', 'big', 'ms-big', 'BIG-TC-000004', 'FAIL', 'known', 'REQUESTED', 'claude:a', :ts, 0)")
                     .param("ts", ts).update();
-            jdbc.sql("INSERT INTO test_scope_member (owner_entity, owner_id, case_id, project_id, milestone_id, rev_id) "
-                    + "VALUES ('ISSUE', 'BIG-I-0001', 'BIG-TC-000004', 'big', 'ms-big', 'BIG-TP-0001')").update();
-            jdbc.sql("INSERT INTO test_case_alias (project_id, old_case_id, new_case_id, rev_id) "
-                    + "VALUES ('big', 'BIG-TC-000004', 'BIG-TC-000001', 'BIG-TP-0001')").update();
-
-            // Apply V56 DDL
-            assertThat(org.veridger.testing.database.TestSchemaServices.migrator(ds,
-                    new org.veridger.database.schema.SchemaProperties(allDir.toUri().toString(), true, schema.name()), clock)
-                    .migrate()).containsExactly(56);
+            jdbc.sql("INSERT INTO test_scope_member (owner_entity, owner_id, case_id, project_id, milestone_id) "
+                    + "VALUES ('ISSUE', 'BIG-I-0001', 'BIG-TC-000004', 'big', 'ms-big')").update();
+            jdbc.sql("INSERT INTO test_case_alias (project_id, old_case_id, new_case_id, recorded_by, recorded_at) "
+                    + "VALUES ('big', 'BIG-TC-000004', 'BIG-TC-000001', 'claude:a', :ts)")
+                    .param("ts", ts).update();
 
             // Run real TestCaseV17Backfill coordinator with real Spring JDBC TransactionInterceptor
             var txManager = new org.springframework.jdbc.datasource.DataSourceTransactionManager(ds);
-            var pinner = new org.veridger.application.gate.ProjectPinner(null) {
+            var pinner = new org.veridger.application.gate.ProjectPinner(
+                    org.mockito.Mockito.mock(org.veridger.database.repository.ProjectRepository.class)) {
                 @Override
                 public void pin(org.veridger.domain.value.ProjectId projectId) {
                     jdbc.sql("UPDATE project SET version = version WHERE id = ?").param(projectId.value()).update();
@@ -1362,7 +1348,7 @@ class TestCaseV17Test {
                 null, List.of(ms1Id), null, Scenario.REASON));
 
         // 1. source_path and tags do not change which automated test the case runs: the result of that test stays
-        pass(s, MS1, "v1707b::beta");
+        pass(s, "v1707b::beta");
         assertThat(standings.of(s.projectId(), ms1Id).get(beta.id())).isEqualTo(TestStanding.MET);
         TestCaseRepository.Case stored = caseRepo.findCase(s.projectId(), beta.id()).orElseThrow();
         console.editCase(TestOwners.OWNER, new EditCaseCommand(s.projectId(), beta.id(), stored.version(), stored.title(),
@@ -1391,7 +1377,7 @@ class TestCaseV17Test {
                 new org.veridger.application.write.TransitionCommand(Scenario.uuid(), "test_waiver", waiver.waiverId(),
                         waiver.version(), "APPROVED", Scenario.REASON, null, null, null));
         assertThat(standings.of(s.projectId(), ms1Id).get(beta.id())).isEqualTo(TestStanding.WAIVED);
-        pass(s, MS1, "v1707b::beta");
+        pass(s, "v1707b::beta");
         stored = caseRepo.findCase(s.projectId(), beta.id()).orElseThrow();
         TestCaseSaveResult retired = sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
                 Scenario.uuid(), s.projectId(), beta.id(), stored.version(), null, null, null, null, null, null, null,

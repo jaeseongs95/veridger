@@ -8,7 +8,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
-import org.jspecify.annotations.NonNull;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
@@ -31,7 +30,7 @@ public class CliRunner implements ApplicationRunner {
 
     /**
      * The two options of Spring Boot itself that have no dot ({@code --debug}, {@code --trace}); see
-     * https://docs.spring.io/spring-boot/reference/features/logging.html (console output).
+     * <a href="https://docs.spring.io/spring-boot/reference/features/logging.html">Spring Boot logging</a> (console output).
      */
     private static final Set<String> BOOT_FLAGS = Set.of("debug", "trace");
 
@@ -70,7 +69,7 @@ public class CliRunner implements ApplicationRunner {
     }
 
     @Override
-    public void run(@NonNull ApplicationArguments arguments) {
+    public void run(ApplicationArguments arguments) {
         refuseSecrets(arguments);
         List<String> operands = arguments.getNonOptionArgs();
         if (operands.isEmpty()) {

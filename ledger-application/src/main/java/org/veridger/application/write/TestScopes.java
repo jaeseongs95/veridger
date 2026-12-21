@@ -14,6 +14,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.database.repository.EntityLookupRepository;
@@ -154,7 +155,7 @@ class TestScopes {
      * open issue/task scope in that milestone.
      */
     ScopeReduction checkSingleCaseReduction(String project, String milestone, TestCaseRepository.Case candidateAfter,
-            boolean stillEnabledInMilestone, TestStanding currentStanding) {
+            boolean stillEnabledInMilestone, @Nullable TestStanding currentStanding) {
         return checkSingleCaseReduction(project, milestone, candidateAfter, stillEnabledInMilestone, currentStanding,
                 false);
     }
@@ -165,7 +166,7 @@ class TestScopes {
      * open owners that still match {@code candidateAfter} are still checked against their own post-return standing.
      */
     ScopeReduction checkSingleCaseReduction(String project, String milestone, TestCaseRepository.Case candidateAfter,
-            boolean stillEnabledInMilestone, TestStanding currentStanding, boolean resetsState) {
+            boolean stillEnabledInMilestone, @Nullable TestStanding currentStanding, boolean resetsState) {
         List<TestScopeRepository.Owner> holders = scopes.ownersOfCaseInMilestone(project, milestone,
                 candidateAfter.id());
         if (holders.isEmpty()) {
@@ -302,7 +303,7 @@ class TestScopes {
         return out;
     }
 
-    private static Set<String> tags(String joined) {
+    private static Set<String> tags(@Nullable String joined) {
         return joined == null || joined.isEmpty() ? Set.of() : new HashSet<>(Arrays.asList(joined.split(",")));
     }
 }

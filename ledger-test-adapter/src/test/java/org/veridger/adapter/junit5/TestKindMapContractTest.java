@@ -15,6 +15,7 @@ import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.jspecify.annotations.Nullable;
 import org.veridger.testing.DirectoryLinks;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -94,19 +95,19 @@ class TestKindMapContractTest {
             assertThat(actual).as("%s (%s)", name, field).isEqualTo(expected);
         }
         for (JsonNode entry : caseText.get("tags")) {
-            List<String> input = expandVectorList(entry.get("tags"));
-            List<String> expected = expandVectorList(entry.get("expect"));
+            List<@Nullable String> input = expandVectorList(entry.get("tags"));
+            List<@Nullable String> expected = expandVectorList(entry.get("expect"));
             assertThat(ManifestFormat.normalizeTags(input)).as(entry.get("name").asString()).isEqualTo(expected);
         }
         for (JsonNode entry : caseText.get("invalidTags")) {
-            List<String> input = expandVectorList(entry.get("tags"));
+            List<@Nullable String> input = expandVectorList(entry.get("tags"));
             assertThatThrownBy(() -> ManifestFormat.normalizeTags(input))
                     .as(entry.get("why").asString())
                     .isInstanceOf(IllegalArgumentException.class);
         }
     }
 
-    private static String expandVectorText(JsonNode node) {
+    private static @Nullable String expandVectorText(JsonNode node) {
         if (node.isNull()) {
             return null;
         }
@@ -128,8 +129,8 @@ class TestKindMapContractTest {
         return sb.toString();
     }
 
-    private static List<String> expandVectorList(JsonNode array) {
-        List<String> out = new ArrayList<>(array.size());
+    private static List<@Nullable String> expandVectorList(JsonNode array) {
+        List<@Nullable String> out = new ArrayList<>(array.size());
         for (JsonNode item : array) {
             out.add(expandVectorText(item));
         }

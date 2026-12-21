@@ -20,7 +20,6 @@ import org.veridger.application.json.LedgerJson;
 import org.veridger.database.repository.CriterionRepository;
 import org.veridger.database.repository.CriterionVersionArchiveRepository;
 import org.veridger.database.repository.CriterionVersionArchiveRepository.LinkHistoryRow;
-import org.veridger.database.repository.CriterionVersionBackupRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
@@ -35,7 +34,7 @@ class CriterionVersionHistoryLinksTest {
     private final CriterionVersionArchiveRepository archive = mock(CriterionVersionArchiveRepository.class);
     private final OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
     private final CriterionVersionLinkService service = new CriterionVersionLinkService(archive,
-            mock(CriterionVersionBackupRepository.class), mock(CriterionRepository.class), mock(MilestoneRepository.class),
+            mock(CriterionRepository.class), mock(MilestoneRepository.class),
             mock(ProjectPinner.class), audit, new LedgerJson(JsonMapper.builder().build()),
             Clock.fixed(Instant.parse("2026-12-07T09:00:00Z"), ZoneOffset.UTC));
 

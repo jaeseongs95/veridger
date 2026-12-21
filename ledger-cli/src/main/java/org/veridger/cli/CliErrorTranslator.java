@@ -6,6 +6,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.function.Supplier;
 
+import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -15,7 +16,7 @@ import org.springframework.stereotype.Component;
 public class CliErrorTranslator {
 
     /** @param action what to do next (the usage text for a usage error), or null */
-    public record Report(ExitStatus status, String description, String action) {
+    public record Report(ExitStatus status, String description, @Nullable String action) {
     }
 
     private final CliMessages messages;
@@ -54,8 +55,8 @@ public class CliErrorTranslator {
         String description = messages.get(exception.code().messageKey(), exception.arguments().toArray(String[]::new));
         return switch (exception) {
             case UsageException usage -> new Report(ExitStatus.USAGE, description, usageText(usage));
-            case FailureException failure -> new Report(ExitStatus.FAILURE, description, null);
-            case OperatorStepException step -> new Report(ExitStatus.OPERATOR_STEP, description, null);
+            case FailureException _ -> new Report(ExitStatus.FAILURE, description, null);
+            case OperatorStepException _ -> new Report(ExitStatus.OPERATOR_STEP, description, null);
         };
     }
 

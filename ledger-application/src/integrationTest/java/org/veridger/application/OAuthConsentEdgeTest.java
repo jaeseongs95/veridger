@@ -12,6 +12,7 @@ import java.util.Locale;
 import javax.sql.DataSource;
 import java.util.Arrays;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -52,13 +53,13 @@ class OAuthConsentEdgeTest {
 
     private static final String REDIRECT = "https://client.example.test/cb";
 
-    private static AuthorizeQuery query(String clientId, String responseType, String state, String challenge,
-            String resource, String scope) {
+    private static AuthorizeQuery query(@Nullable String clientId, @Nullable String responseType,
+            @Nullable String state, @Nullable String challenge, @Nullable String resource, @Nullable String scope) {
         return new AuthorizeQuery(clientId, REDIRECT, responseType, state, challenge, "S256", resource, scope,
                 OAuthFlows.RESOURCE_URI);
     }
 
-    private static ValidationReason reason(Scenario s, AuthorizeQuery query) {
+    private static ValidationReason reason(Scenario s, @Nullable AuthorizeQuery query) {
         return Expect.firstIssue(Expect.failure(() -> s.bean(OAuthConsentService.class).validateAuthorizeRequest(query),
                 ValidationCode.VALIDATION_FAILED)).reason();
     }

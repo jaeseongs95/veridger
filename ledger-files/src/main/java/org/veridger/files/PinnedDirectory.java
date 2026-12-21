@@ -12,6 +12,7 @@ import java.nio.file.SecureDirectoryStream;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.List;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A directory handle pinned against path-swap, symbolic-link, and reparse-point replacement while operations execute
@@ -123,7 +124,7 @@ public sealed interface PinnedDirectory extends AutoCloseable
     /**
      * Validates that {@code name} is a single safe child segment inside a pinned directory and returns {@code name}.
      */
-    static String requireChildName(String name) {
+    static String requireChildName(@Nullable String name) {
         if (name == null || name.isBlank()) {
             throw new InvalidPathException(String.valueOf(name), "blank child name");
         }

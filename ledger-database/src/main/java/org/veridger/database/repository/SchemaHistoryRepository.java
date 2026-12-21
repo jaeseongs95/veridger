@@ -15,6 +15,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.springframework.dao.IncorrectResultSizeDataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.support.DatabaseMetaDataCallback;
@@ -82,7 +83,7 @@ public class SchemaHistoryRepository {
      * {@code schemaXhistory} too. The escape character is the one the driver reports
      * ({@code getSearchStringEscape}); a driver that reports none gets the name unchanged. A null stays null (no restriction).
      */
-    public static String exactPattern(DatabaseMetaData metaData, String name) throws SQLException {
+    public static @Nullable String exactPattern(DatabaseMetaData metaData, @Nullable String name) throws SQLException {
         String escape = metaData.getSearchStringEscape();
         if (name == null || escape == null || escape.isEmpty()) {
             return name;
@@ -154,7 +155,7 @@ public class SchemaHistoryRepository {
      * @param account the account name, as the database reports it
      * @param schema  the schema of the connection, or {@code null}
      */
-    public record Session(String account, String schema) {
+    public record Session(String account, @Nullable String schema) {
     }
 
     /** The account and the schema of a connection of this data source. */
@@ -185,19 +186,15 @@ public class SchemaHistoryRepository {
      * @throws org.springframework.dao.DataAccessException when the database refuses the read
      */
     public boolean holdsProject() {
-        return jdbc.sql(FIRST_PROJECT).query(String.class).list().stream().anyMatch(Objects::nonNull);
+        return jdbc.sql(FIRST_PROJECT).query((rs, _) -> rs.getString(1)).list().stream().anyMatch(Objects::nonNull);
     }
 
     public boolean tableExists() {
-        return tableExists(HISTORY_TABLE);
-    }
-
-    /** Whether the schema of the connection holds the table {@code table} (a plain name the caller fixes). */
-    private boolean tableExists(String table) {
         return inspect(dataSource, metaData -> {
             Connection connection = metaData.getConnection();
             try (ResultSet rs = metaData.getTables(connection.getCatalog(),
-                    exactPattern(metaData, connection.getSchema()), exactPattern(metaData, fold(metaData, table)), new String[] {"TABLE"})) {
+                    exactPattern(metaData, connection.getSchema()),
+                    exactPattern(metaData, fold(metaData, HISTORY_TABLE)), new String[] {"TABLE"})) {
                 return rs.next();
             }
         });
@@ -223,7 +220,7 @@ public class SchemaHistoryRepository {
     /**
      * The columns ({@code table.column}) of the tables of the schema of the connection whose collation is nondeterministic, which
      * may find two texts equal that differ in case or accents; in order. None when the schema does not exist yet.
-     * https://www.postgresql.org/docs/current/collation.html#COLLATION-NONDETERMINISTIC
+     * <a href="https://www.postgresql.org/docs/current/collation.html#COLLATION-NONDETERMINISTIC">https://www.postgresql.org/docs/current/collation.html#COLLATION-NONDETERMINISTIC</a>
      */
     public List<String> nondeterministicColumns() {
         return jdbc.sql("""
@@ -233,7 +230,7 @@ public class SchemaHistoryRepository {
                 WHERE c.relnamespace = (SELECT n.oid FROM pg_namespace n WHERE n.nspname = current_schema())
                   AND c.relkind IN ('r', 'p') AND a.attnum > 0 AND NOT a.attisdropped AND NOT co.collisdeterministic
                 ORDER BY 1
-                """).query(String.class).list();
+                """).query((rs, _) -> rs.getString(1)).list();
     }
 
     /**
@@ -243,15 +240,15 @@ public class SchemaHistoryRepository {
      */
     public boolean defaultCollationIsInexact() {
         return jdbc.sql("SELECT COUNT(*) FROM pg_database WHERE datname = current_database() "
-                + "AND ('ledger' = 'LEDGER' OR 'ledger' = 'l\u00e9dger')").query(Long.class).single() > 0;
+                + "AND ('ledger' = 'LEDGER' OR 'ledger' = 'lédger')").query(Long.class).single() > 0;
     }
 
     /** All attempts, by version and attempt. */
     public List<Row> rows() {
         List<Row> rows = new ArrayList<>(jdbc.sql(
                 "SELECT version, attempt, script, digest, applied_at, outcome FROM schema_history ORDER BY version, attempt")
-                .query((rs, n) -> new Row(rs.getInt("version"), rs.getInt("attempt"), rs.getString("script"),
-                        new Sha256(rs.getString("digest")), UtcTime.read(rs, "applied_at"),
+                .query((rs, _) -> new Row(rs.getInt("version"), rs.getInt("attempt"), rs.getString("script"),
+                        new Sha256(rs.getString("digest")), Objects.requireNonNull(UtcTime.read(rs, "applied_at")),
                         Outcome.valueOf(rs.getString("outcome"))))
                 .list());
         return List.copyOf(rows);

@@ -8,7 +8,9 @@ import java.util.EnumMap;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.veridger.database.repository.AttentionSql.ProjectScope;
@@ -47,17 +49,19 @@ public class AttentionQueryRepository {
         this.sqlBuilder = sqlBuilder;
     }
 
-    public KeysetPage<Item> page(ProjectId project, AttentionKind kind, MaxRows maxRows, Position after) {
+    public KeysetPage<Item> page(@Nullable ProjectId project, @Nullable AttentionKind kind, MaxRows maxRows,
+            @Nullable Position after) {
         return page(project, kind, null, maxRows, after);
     }
 
-    public KeysetPage<Item> page(ProjectId project, AttentionKind kind, String milestoneId, MaxRows maxRows,
-            Position after) {
+    public KeysetPage<Item> page(@Nullable ProjectId project, @Nullable AttentionKind kind,
+            @Nullable String milestoneId, MaxRows maxRows, @Nullable Position after) {
         return page(project, kind, milestoneId, maxRows, after, null);
     }
 
-    public KeysetPage<Item> page(ProjectId project, AttentionKind kind, String milestoneId, MaxRows maxRows,
-            Position after, Set<ProjectId> allowedProjects) {
+    public KeysetPage<Item> page(@Nullable ProjectId project, @Nullable AttentionKind kind,
+            @Nullable String milestoneId, MaxRows maxRows, @Nullable Position after,
+            @Nullable Set<ProjectId> allowedProjects) {
         boolean hasProject = project != null;
         boolean hasMilestone = milestoneId != null;
         if (hasMilestone && !hasProject) {
@@ -107,8 +111,9 @@ public class AttentionQueryRepository {
         return runPage(limitedSql, project, milestoneId, allowedProjects, branches.size(), maxRows, after, bindAfterId);
     }
 
-    private KeysetPage<Item> runPage(String limitedSql, ProjectId project, String milestoneId,
-            Set<ProjectId> allowedProjects, int occurrences, MaxRows maxRows, Position after, boolean bindAfterId) {
+    private KeysetPage<Item> runPage(String limitedSql, @Nullable ProjectId project, @Nullable String milestoneId,
+            @Nullable Set<ProjectId> allowedProjects, int occurrences, MaxRows maxRows, @Nullable Position after,
+            boolean bindAfterId) {
         int limit = maxRows.value() + 1;
         if (project == null && allowedProjects != null) {
             List<String> allowedIds = allowedProjects.stream().map(ProjectId::value).sorted().toList();
@@ -127,38 +132,41 @@ public class AttentionQueryRepository {
         return KeysetPage.of(fetchPage(limitedSql, limit, project, milestoneId, null, after, bindAfterId), maxRows.value());
     }
 
-    private List<Item> fetchPage(String limitedSql, int limit, ProjectId project, String milestoneId,
-            List<String> allowedChunk, Position after, boolean bindAfterId) {
+    private List<Item> fetchPage(String limitedSql, int limit, @Nullable ProjectId project,
+            @Nullable String milestoneId, @Nullable List<String> allowedChunk, @Nullable Position after,
+            boolean bindAfterId) {
         JdbcClient.StatementSpec spec = jdbc.sql(limitedSql).param("row_count", limit);
         spec = bindScope(spec, project, milestoneId, allowedChunk);
         if (bindAfterId) {
-            spec = spec.param("afterId", after.id());
+            spec = spec.param("afterId", Objects.requireNonNull(after, "after").id());
         }
-        return spec.query((rs, n) -> new Item(AttentionKind.valueOf(rs.getString("kind")),
+        return spec.query((rs, _) -> new Item(AttentionKind.valueOf(rs.getString("kind")),
                 rs.getString("id"), rs.getString("project_id"))).list();
     }
 
     /**
      * Counts each attention kind up to {@code cap} without hydrating rows or building cursors.
      */
-    public Map<AttentionKind, BoundedCount> counts(ProjectId project, int cap) {
+    public Map<AttentionKind, BoundedCount> counts(@Nullable ProjectId project, int cap) {
         return counts(project, cap, EnumSet.allOf(AttentionKind.class), null, null);
     }
 
     /** Counts only the requested {@code kinds} up to {@code cap} without hydrating rows or building cursors. */
-    public Map<AttentionKind, BoundedCount> counts(ProjectId project, int cap, Set<AttentionKind> kinds) {
+    public Map<AttentionKind, BoundedCount> counts(@Nullable ProjectId project, int cap,
+            @Nullable Set<AttentionKind> kinds) {
         return counts(project, cap, kinds, null, null);
     }
 
     /** Counts only the requested {@code kinds} up to {@code cap}, optionally filtered by milestone. */
-    public Map<AttentionKind, BoundedCount> counts(ProjectId project, int cap, Set<AttentionKind> kinds,
-            String milestoneId) {
+    public Map<AttentionKind, BoundedCount> counts(@Nullable ProjectId project, int cap,
+            @Nullable Set<AttentionKind> kinds, @Nullable String milestoneId) {
         return counts(project, cap, kinds, milestoneId, null);
     }
 
     /** Counts only the requested {@code kinds} up to {@code cap}, optionally narrowed to {@code allowedProjects}. */
-    public Map<AttentionKind, BoundedCount> counts(ProjectId project, int cap, Set<AttentionKind> kinds,
-            String milestoneId, Set<ProjectId> allowedProjects) {
+    public Map<AttentionKind, BoundedCount> counts(@Nullable ProjectId project, int cap,
+            @Nullable Set<AttentionKind> kinds, @Nullable String milestoneId,
+            @Nullable Set<ProjectId> allowedProjects) {
         if (cap < 1) {
             throw new IllegalArgumentException("cap must be at least 1");
         }
@@ -183,7 +191,7 @@ public class AttentionQueryRepository {
         ProjectScope scope = hasProject ? ProjectScope.SINGLE
                 : (allowedProjects != null ? ProjectScope.IN_SET : ProjectScope.ALL);
         List<List<String>> chunks = scope == ProjectScope.IN_SET
-                ? InLists.chunks(allowedProjects.stream().map(ProjectId::value).sorted().toList())
+                ? InLists.chunks(Objects.requireNonNull(allowedProjects).stream().map(ProjectId::value).sorted().toList())
                 : List.of();
         for (AttentionKind kind : AttentionKind.values()) {
             if (!kinds.contains(kind)) {
@@ -210,8 +218,8 @@ public class AttentionQueryRepository {
         return result;
     }
 
-    private static JdbcClient.StatementSpec bindScope(JdbcClient.StatementSpec spec, ProjectId project,
-            String milestoneId, List<String> allowedChunk) {
+    private static JdbcClient.StatementSpec bindScope(JdbcClient.StatementSpec spec, @Nullable ProjectId project,
+            @Nullable String milestoneId, @Nullable List<String> allowedChunk) {
         if (project != null) {
             spec = spec.param("project", project.value());
         } else if (allowedChunk != null) {

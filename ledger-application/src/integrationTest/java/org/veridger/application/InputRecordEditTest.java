@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.history.Change;
@@ -89,7 +90,7 @@ class InputRecordEditTest {
         assertThat(s.spec(spec.id()).priority()).isNull();
         assertThat(s.changes(cleared.historyId()).entries())
                 .containsOnly(Map.entry("priority", new Change("high", null)));
-        assertThat(s.historyRow(cleared.historyId()).beforeData().text()).contains("high");
+        assertThat(Objects.requireNonNull(s.historyRow(cleared.historyId()).beforeData()).text()).contains("high");
         // the keys that were left out keep their values
         assertThat(s.spec(spec.id()).originRef()).isEqualTo("https://origin.example/1");
         assertThat(s.spec(spec.id()).originQuote()).isEqualTo("quoted words");

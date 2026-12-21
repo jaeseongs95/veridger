@@ -42,7 +42,7 @@ class DeliverableTextLimitsServiceTest {
     void theTextsOfADeliverableHaveNoLimitBeyond300(Scenario s) {
         SaveResult issue = s.newIssue("limits");
         RecordDeliverableService service = s.bean(RecordDeliverableService.class);
-        long history = s.count("SELECT COUNT(*) FROM history");
+        long history = s.historyCount();
 
         LedgerException longRef = Expect.failure(() -> service.recordDeliverable(Scenario.AUTHOR,
                 s.withEvidence(Scenario.AUTHOR, command(issue.id(), "r".repeat(301), "repo/e2e"))),
@@ -53,7 +53,7 @@ class DeliverableTextLimitsServiceTest {
 
         assertRefusedAt(longRef, "deliverable_ref");
         assertRefusedAt(longLocation, "location");
-        assertThat(s.count("SELECT COUNT(*) FROM history")).isEqualTo(history);
+        assertThat(s.historyCount()).isEqualTo(history);
         assertThat(s.issue(issue.id()).status()).isEqualTo(IssueStatus.OPEN);
 
         assertThat(service.recordDeliverable(Scenario.AUTHOR,

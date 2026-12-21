@@ -18,6 +18,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -72,9 +73,9 @@ class AttachmentsUploadCommandsTest {
             this.declared = declared;
         }
 
-        void preload(int bytes, int chunks) {
+        void preload(int bytes) {
             received.write(declared, 0, bytes);
-            sequence.set(chunks);
+            sequence.set(1);
         }
     }
 
@@ -84,7 +85,7 @@ class AttachmentsUploadCommandsTest {
         final String attachmentId = UUID.randomUUID().toString();
         final Map<String, Upload> uploads = new ConcurrentHashMap<>();
         final List<Upload> order = new java.util.ArrayList<>();
-        volatile Function<Request, Reply> override = request -> null;
+        volatile Function<Request, @Nullable Reply> override = _ -> null;
 
         Upload stage(String ticket, String fileName, byte[] declared) {
             Upload upload = new Upload(ticket, fileName, declared);
@@ -160,7 +161,7 @@ class AttachmentsUploadCommandsTest {
         FakeServer fake = new FakeServer();
         Upload firstUpload = fake.stage(TICKET_A, one.getFileName().toString(), first);
         Upload secondUpload = fake.stage(TICKET_B, two.getFileName().toString(), second);
-        firstUpload.preload(4, 1);
+        firstUpload.preload(4);
         Path staging = staging(fake);
         try (TransferTestServer server = TransferTestServer.start(fake::handle)) {
             String[] send = {"attachments-upload", "send", "--file-list=" + list, "--staging=" + staging,
@@ -285,7 +286,7 @@ class AttachmentsUploadCommandsTest {
         assertThat(mapper.readTree(prepared.info()).path("sha256").asString()).isEqualTo(Sha256.ofBytes(body).hex());
         FakeServer fake = new FakeServer();
         Upload upload = fake.stage(TICKET_A, file.getFileName().toString(), body);
-        upload.preload(AttachmentProperties.CHUNK_BYTES, 1);
+        upload.preload(AttachmentProperties.CHUNK_BYTES);
 
         try (TransferTestServer server = TransferTestServer.start(fake::handle)) {
             RecordingOutput sent = new RecordingOutput();
@@ -308,7 +309,7 @@ class AttachmentsUploadCommandsTest {
         Path small = write("small.txt", hello);
         FakeServer fake = new FakeServer();
         Upload completed = fake.stage(TICKET_A, "small.txt", hello);
-        completed.preload(hello.length, 1);
+        completed.preload(hello.length);
         completed.state = "COMPLETED";
         Upload other = fake.stage(TICKET_B, "small.txt", "hello, but longer".getBytes(StandardCharsets.UTF_8));
 
@@ -418,15 +419,15 @@ class AttachmentsUploadCommandsTest {
         byte[] content = "payload".getBytes(StandardCharsets.UTF_8);
         Path data = write("data.bin", content);
         String gone;
-        try (TransferTestServer garbage = TransferTestServer.start(request -> Reply.json(200, "{not-json"))) {
+        try (TransferTestServer garbage = TransferTestServer.start(_ -> Reply.json(200, "{not-json"))) {
             assertThat(send(cli, new RecordingOutput(), data, UUID.randomUUID().toString(), TICKET_A, garbage.url())
                     .code()).contains(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
         }
-        try (TransferTestServer empty = TransferTestServer.start(request -> Reply.json(200, "null"))) {
+        try (TransferTestServer empty = TransferTestServer.start(_ -> Reply.json(200, "null"))) {
             assertThat(send(cli, new RecordingOutput(), data, UUID.randomUUID().toString(), TICKET_A, empty.url())
                     .code()).contains(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
         }
-        try (TransferTestServer closed = TransferTestServer.start(request -> Reply.of(200, new byte[0]))) {
+        try (TransferTestServer closed = TransferTestServer.start(_ -> Reply.of(200, new byte[0]))) {
             gone = closed.url();
         }
         assertThat(send(cli, new RecordingOutput(), data, UUID.randomUUID().toString(), TICKET_A, gone).code())
@@ -533,7 +534,7 @@ class AttachmentsUploadCommandsTest {
     void anAnswerThatIsTooLargeIsAFailedTransfer(Cli cli) throws Exception {
         Path data = write("data.bin", new byte[] {1});
         String huge = "{\"state\":\"" + "x".repeat(100_000) + "\"}";
-        try (TransferTestServer server = TransferTestServer.start(request -> Reply.json(200, huge))) {
+        try (TransferTestServer server = TransferTestServer.start(_ -> Reply.json(200, huge))) {
             assertThat(send(cli, new RecordingOutput(), data, UUID.randomUUID().toString(), TICKET_A, server.url())
                     .code()).contains(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
         }
@@ -553,7 +554,7 @@ class AttachmentsUploadCommandsTest {
         fake.override = request -> {
             if ("POST".equals(request.method()) && Objects.equals(first.id, request.field("uploadId"))
                     && first.sequence.get() == 0) {
-                truncate(shrinking, AttachmentProperties.CHUNK_BYTES);
+                truncate(shrinking);
             }
             if ("POST".equals(request.method()) && Objects.equals(second.id, request.field("uploadId"))) {
                 rewrite(rewritten, "SAME LENGTH, ONE CHUNK".getBytes(StandardCharsets.UTF_8));
@@ -571,9 +572,9 @@ class AttachmentsUploadCommandsTest {
         }
     }
 
-    private static void truncate(Path file, int length) {
+    private static void truncate(Path file) {
         try (var channel = java.nio.channels.FileChannel.open(file, java.nio.file.StandardOpenOption.WRITE)) {
-            channel.truncate(length);
+            channel.truncate(AttachmentProperties.CHUNK_BYTES);
         } catch (java.io.IOException failure) {
             throw new java.io.UncheckedIOException(failure);
         }
@@ -617,11 +618,11 @@ class AttachmentsUploadCommandsTest {
             assertThat(mapper.readValue(sent.info(), UploadClient.Sent.class).seq()).isZero();
 
             // COMPLETED without a count, and a status without a size
-            fake.override = request -> Reply.json(200, statusJson(Map.of("state", "COMPLETED")));
+            fake.override = _ -> Reply.json(200, statusJson(Map.of("state", "COMPLETED")));
             RecordingOutput completed = new RecordingOutput();
             assertThat(send(cli, completed, data, upload.id, TICKET_A, server.url()).exitCode()).isZero();
             assertThat(mapper.readValue(completed.info(), UploadClient.Sent.class).received()).isZero();
-            fake.override = request -> Reply.json(200, statusJson(Map.of("state", "STAGING")));
+            fake.override = _ -> Reply.json(200, statusJson(Map.of("state", "STAGING")));
             assertThat(send(cli, new RecordingOutput(), data, upload.id, TICKET_A, server.url()).code())
                     .contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
 
@@ -661,7 +662,7 @@ class AttachmentsUploadCommandsTest {
                 without(good, "sequence"));
 
         for (Map<String, Object> status : bad) {
-            try (TransferTestServer server = TransferTestServer.start(request -> Reply.json(200, statusJson(status)))) {
+            try (TransferTestServer server = TransferTestServer.start(_ -> Reply.json(200, statusJson(status)))) {
                 assertThat(run(cli, new RecordingOutput(), "attachments-upload", "send", "--file-list=" + list,
                         "--staging=" + staging, "--url=" + server.url()).code())
                         .contains(ErrorCode.ATTACHMENTS_FILE_INVALID);

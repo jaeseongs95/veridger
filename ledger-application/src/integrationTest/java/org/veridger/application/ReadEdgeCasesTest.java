@@ -10,6 +10,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -55,7 +56,7 @@ class ReadEdgeCasesTest {
 
     private static final String GROUP = "ISSUE_CATEGORY";
 
-    private static CodeCommand code(String code, int order, String state) {
+    private static CodeCommand code(String code, int order, @Nullable String state) {
         return new CodeCommand(GROUP, code, "이름 " + code, "Name " + code, null, null, order, state);
     }
 
@@ -100,7 +101,7 @@ class ReadEdgeCasesTest {
         return other;
     }
 
-    private static String save(Scenario s, String entity, String id, Map<String, String> fields, String project) {
+    private static String save(Scenario s, String entity, @Nullable String id, Map<String, String> fields, String project) {
         fields.put("project_id", project);
         if ("criterion".equals(entity)) {
             String ms = fields.get("milestone");
@@ -288,7 +289,7 @@ class ReadEdgeCasesTest {
                 : new BatchOpInput.MilestoneItems(null, null, List.of(id));
     }
 
-    private static List<Long> historyIds(Scenario s, String project, String version) {
+    private static List<Long> historyIds(Scenario s, String project, @Nullable String version) {
         return s.bean(HistoryService.class).history(new HistoryQuery(null, null, null, null, null, project, null, null,
                 null, null, null, 1000, null), DateRange.NONE, false, version).items().stream().map(HistoryView::id)
                 .toList();
@@ -391,7 +392,7 @@ class ReadEdgeCasesTest {
     @Test
     @DisplayName("a null in the list of history ids is VALIDATION_FAILED on ids, not an internal error")
     void aNullIdIsAValidationFailure(Scenario s) {
-        List<Long> ids = Arrays.asList(1L, null);
+        List<@Nullable Long> ids = Arrays.asList(1L, null);
 
         Throwable failure = catchThrowable(() -> s.bean(HistoryService.class).history(new HistoryQuery(ids, null, null,
                 null, null, null, null, null, null, null, null, 1000, null)));

@@ -4,6 +4,7 @@ package org.veridger.domain.model;
 
 import java.time.Instant;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.TextRule;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.relational.core.mapping.Table;
@@ -21,7 +22,8 @@ import org.springframework.data.relational.core.mapping.Table;
  */
 @Table("host_key")
 public record HostKey(@Id Long id, String label, String publicKey, String fingerprint, String registeredBy,
-        Instant registeredAt, Instant revokedAt, String note, String labelKey, String fingerprintKey) {
+        Instant registeredAt, @Nullable Instant revokedAt, @Nullable String note, String labelKey,
+        String fingerprintKey) {
 
     /** The longest label ({@code host_key.label} is 100 characters). */
     public static final int LABEL_MAX = 100;
@@ -37,7 +39,7 @@ public record HostKey(@Id Long id, String label, String publicKey, String finger
      * one, so that the owner's command that names a key by its fingerprint or its label never has to guess which it was
      * given.
      */
-    public static boolean isLabel(String text) {
+    public static boolean isLabel(@Nullable String text) {
         return text != null && LABEL_PATTERN.matcher(text).matches() && !FINGERPRINT_PATTERN.matcher(text.toLowerCase(java.util.Locale.ROOT)).matches();
     }
 
@@ -47,7 +49,7 @@ public record HostKey(@Id Long id, String label, String publicKey, String finger
 
     /** A new live key. */
     public static HostKey register(long id, String label, String publicKey, String fingerprint, String registeredBy,
-            Instant now, String note) {
+            Instant now, @Nullable String note) {
         return new HostKey(id, label, publicKey, fingerprint, registeredBy, now, null,
                 TextRule.GRANT_NOTE.optional(note), label, fingerprint);
     }

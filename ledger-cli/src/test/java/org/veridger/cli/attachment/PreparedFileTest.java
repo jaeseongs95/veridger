@@ -45,7 +45,7 @@ class PreparedFileTest {
 
     @Test
     @DisplayName("ATA-044: missing files and directories are rejected with ATTACHMENTS_FILE_INVALID")
-    void rejectsMissingAndDirectories() throws Exception {
+    void rejectsMissingAndDirectories() {
         Path missing = tmp.resolve("missing.txt");
         assertThatThrownBy(() -> PreparedFile.of(missing, null))
                 .isInstanceOf(UsageException.class)

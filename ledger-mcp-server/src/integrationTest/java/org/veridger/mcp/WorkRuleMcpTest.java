@@ -8,13 +8,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import io.modelcontextprotocol.spec.McpError;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 import io.modelcontextprotocol.spec.McpSchema.GetPromptRequest;
-import io.modelcontextprotocol.spec.McpSchema.GetPromptResult;
 import io.modelcontextprotocol.spec.McpSchema.Prompt;
 import io.modelcontextprotocol.spec.McpSchema.ReadResourceRequest;
-import io.modelcontextprotocol.spec.McpSchema.ReadResourceResult;
 import io.modelcontextprotocol.spec.McpSchema.ResourceTemplate;
-import io.modelcontextprotocol.spec.McpSchema.TextContent;
-import io.modelcontextprotocol.spec.McpSchema.TextResourceContents;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -23,6 +19,8 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.ProjectAttributeService;
@@ -202,19 +200,20 @@ class WorkRuleMcpTest {
 
         WorkRuleOutputs.Rules rules1 = session.ok("ledger_rules", Map.of("project", p1), WorkRuleOutputs.Rules.class);
         assertThat(rules1.rulesRev()).isEqualTo(1L);
+        String sha1 = Objects.requireNonNull(rules1.rulesSha256());
 
         // Unsigned ledger_rules_ack fails with HOST_ATTESTATION_REQUIRED + min_hook_version=<major>.0.0
         ToolError unsignedAck = session.failed("ledger_rules_ack",
-                Calls.RulesAck.of(p1, 1L, rules1.rulesSha256(), null));
+                Calls.RulesAck.of(p1, 1L, sha1, null));
         assertThat(unsignedAck.code()).isEqualTo("HOST_ATTESTATION_REQUIRED");
         assertThat(unsignedAck.details()).containsEntry("min_hook_version", List.of(WorkRuleText.MIN_HOOK_VERSION));
 
         // Mismatched rev/sha -> RULES_REV_MISMATCH with current_rev & rules_sha256
         ToolError mismatch = session.failed("ledger_rules_ack",
-                Calls.RulesAck.of(p1, 99L, rules1.rulesSha256(), Scenario.AUTHOR));
+                Calls.RulesAck.of(p1, 99L, sha1, Scenario.AUTHOR));
         assertThat(mismatch.code()).isEqualTo("RULES_REV_MISMATCH");
         assertThat(mismatch.details()).containsEntry("current_rev", List.of("1"))
-                .containsEntry("rules_sha256", List.of(rules1.rulesSha256()));
+                .containsEntry("rules_sha256", List.of(sha1));
 
         // Multi-project batch (p1 unacked with active rules, p2 at rev 0) -> rules_notice contains ONLY p1
         BatchResults multiBatch = session.ok("ledger_batch", Calls.Batch.of(Scenario.AUTHOR,
@@ -227,12 +226,12 @@ class WorkRuleMcpTest {
 
         // Acknowledge rev 1; idempotent across distinct operationKeys
         WorkRuleOutputs.RulesAcked ack1 = session.ok("ledger_rules_ack",
-                Calls.RulesAck.of(p1, 1L, rules1.rulesSha256(), Scenario.AUTHOR), WorkRuleOutputs.RulesAcked.class);
+                Calls.RulesAck.of(p1, 1L, sha1, Scenario.AUTHOR), WorkRuleOutputs.RulesAcked.class);
         assertThat(ack1.ackedRev()).isEqualTo(1L);
         assertThat(ack1.newlyRecorded()).isTrue();
 
         WorkRuleOutputs.RulesAcked ackAgain = session.ok("ledger_rules_ack",
-                Calls.RulesAck.of(p1, 1L, rules1.rulesSha256(), Scenario.AUTHOR), WorkRuleOutputs.RulesAcked.class);
+                Calls.RulesAck.of(p1, 1L, sha1, Scenario.AUTHOR), WorkRuleOutputs.RulesAcked.class);
         assertThat(ackAgain.ackedRev()).isEqualTo(1L);
         assertThat(ackAgain.newlyRecorded()).isFalse();
 
@@ -265,7 +264,7 @@ class WorkRuleMcpTest {
 
         // Ack rev 2, enable verification_required + rules_enforce=CHECK
         WorkRuleOutputs.Rules rules2 = session.ok("ledger_rules", Map.of("project", p1), WorkRuleOutputs.Rules.class);
-        session.ok("ledger_rules_ack", Calls.RulesAck.of(p1, 2L, rules2.rulesSha256(), Scenario.AUTHOR),
+        session.ok("ledger_rules_ack", Calls.RulesAck.of(p1, 2L, Objects.requireNonNull(rules2.rulesSha256()), Scenario.AUTHOR),
                 WorkRuleOutputs.RulesAcked.class);
         scenario.requireVerification();
         attrs.set(p1, List.of(new ProjectAttrInput("rules_enforce", List.of("CHECK"), null)), null, TestOwners.OWNER);
@@ -300,7 +299,7 @@ class WorkRuleMcpTest {
                 WriteOutputs.VerificationRecorded.class);
         ReadOutputs.Issue issueRead = session.ok("ledger_issue", new Calls.IdOnly(ackedSave.id()),
                 ReadOutputs.Issue.class);
-        assertThat(issueRead.verification().ruleChecks()).anySatisfy(rc -> {
+        assertThat(Objects.requireNonNull(issueRead.verification()).ruleChecks()).anySatisfy(rc -> {
             assertThat(rc.ruleId()).isEqualTo(mustRuleId);
             assertThat(rc.status()).isEqualTo("PASS");
             assertThat(rc.checkedVerNo()).isEqualTo(1L);
@@ -408,7 +407,7 @@ class WorkRuleMcpTest {
     private static void verifyIndependentCanonicalHashes(String projectId, JsonNode data) throws Exception {
         Map<String, List<JsonNode>> rulesBySet = new LinkedHashMap<>();
         for (JsonNode r : data.path("rules")) {
-            rulesBySet.computeIfAbsent(r.path("set").stringValue(), k -> new java.util.ArrayList<>()).add(r);
+            rulesBySet.computeIfAbsent(r.path("set").stringValue(), ignored -> new java.util.ArrayList<>()).add(r);
         }
 
         ByteArrayOutputStream projBuf = new ByteArrayOutputStream();
@@ -465,11 +464,11 @@ class WorkRuleMcpTest {
                 .isEqualTo(data.path("rules_sha256").stringValue());
     }
 
-    private static String nullableText(JsonNode node) {
+    private static @Nullable String nullableText(@Nullable JsonNode node) {
         return node == null || node.isMissingNode() || node.isNull() ? null : node.stringValue();
     }
 
-    private static void writeFrame(ByteArrayOutputStream out, String text) throws Exception {
+    private static void writeFrame(ByteArrayOutputStream out, @Nullable String text) throws Exception {
         if (text == null) {
             out.write('-');
             return;

@@ -1,8 +1,14 @@
--- Least-privilege grants for the application account, the one account of the MCP server, the admin web and the owner commands
--- of ledger-cli (operator step: `ledger-cli migrate --app-account=<account>` applies it through the DDL account, after the
--- schema and again after every upgrade). ${dml_account} is replaced by the account name. ANSI GRANT only. The account gets no DDL right, no UPDATE or
--- DELETE on history, attachment, attachment_file, attachment_storage, the verification tables, the written-once test tables (aliases, shards, results, completion waivers) and schema_history, no DELETE except on link tables, project_attr (the values of an attribute are replaced), test_case_milestone, test_case_state, the selectors and scope members of test cases, the stored chunks of a test upload, upload_staging, retention-pruned session and OAuth tables, and owner-managed grant preset tables, and only SELECT on
--- criterion_version_link (the archive of 12.x criterion links to other versions, written by the owner account).
+-- Least-privilege grants for the application account shared by the MCP server, the admin web, and ledger-cli owner commands.
+-- Operators apply this template with `ledger-cli migrate --app-account=<account>` through the DDL account after creating
+-- the schema and after every upgrade.
+-- ${dml_account} is replaced by the account name. Only ANSI GRANT statements are used.
+-- The account gets no DDL rights.
+-- It gets no UPDATE or DELETE on history, attachment, attachment_file, attachment_storage, the verification tables,
+-- the write-once test tables (aliases, shards, results, and completion waivers), or schema_history.
+-- It gets DELETE only on link tables, project_attr (attribute values are replaced), test_case_milestone, test_case_state,
+-- test case selectors and scope members, stored test upload chunks, upload_staging, retention-pruned session and OAuth
+-- tables, and owner-managed grant preset tables.
+-- It gets SELECT only on criterion_version_link (the 12.x criterion-link archive written by the owner account).
 
 GRANT SELECT, INSERT, UPDATE ON project TO ${dml_account};
 GRANT SELECT, INSERT, UPDATE ON milestone TO ${dml_account};

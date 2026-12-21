@@ -82,13 +82,15 @@ class HookAutostartFilesTest {
     void writesAndDeletesFiles() throws IOException {
         Path configDir = temp.resolve("config");
         Path homeDir = temp.resolve("home");
+        Path javaExe = Path.of("/usr/bin/java");
+        Path hookJar = Path.of("/opt/hook.jar");
         Path unit = HookAutostartFiles.writeSystemdUnit(
-                configDir, Path.of("/usr/bin/java"), HookInstallWorkflow.JVM_FLAGS, Path.of("/opt/hook.jar"));
+                configDir, javaExe, HookInstallWorkflow.JVM_FLAGS, hookJar);
         assertThat(Files.readString(unit, StandardCharsets.UTF_8)).contains("[Service]");
 
         Path plist = HookAutostartFiles.writeLaunchdPlist(
-                homeDir, HookAutostartFiles.AUTOSTART_LABEL, Path.of("/usr/bin/java"),
-                HookInstallWorkflow.JVM_FLAGS, Path.of("/opt/hook.jar"));
+                homeDir, HookAutostartFiles.AUTOSTART_LABEL, javaExe,
+                HookInstallWorkflow.JVM_FLAGS, hookJar);
         assertThat(Files.readString(plist, StandardCharsets.UTF_8)).contains("<plist version=\"1.0\">");
 
         HookAutostartFiles.deleteIfExists(unit);
@@ -109,16 +111,17 @@ class HookAutostartFilesTest {
         Path javawExe = javaBin.resolve("javaw.exe");
         Files.writeString(javaExe, "java", StandardCharsets.UTF_8);
         Files.writeString(javawExe, "javaw", StandardCharsets.UTF_8);
+        Path hookJar = Path.of("hook.jar");
 
         AutostartEntry schtasks = HookAutostartFiles.buildEntry(
                 SchedulerKind.SCHTASKS, javaExe, List.of("-Xlog:disable"),
-                Path.of("hook.jar"), temp, null);
+                hookJar, temp, null);
         assertThat(schtasks.name()).isEqualTo(HookAutostartFiles.AUTOSTART_NAME);
         assertThat(schtasks.command().getFirst()).isEqualTo(javawExe.toString());
 
         AutostartEntry launchd = HookAutostartFiles.buildEntry(
                 SchedulerKind.LAUNCHD, javaExe, List.of("-Xlog:disable"),
-                Path.of("hook.jar"), temp, temp.resolve("agent.plist"));
+                hookJar, temp, temp.resolve("agent.plist"));
         assertThat(launchd.name()).isEqualTo(HookAutostartFiles.AUTOSTART_LABEL);
         assertThat(launchd.command().getFirst()).isEqualTo(javaExe.toString());
         assertThat(launchd.definitionFile()).isEqualTo(temp.resolve("agent.plist"));

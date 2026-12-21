@@ -4,6 +4,7 @@ package org.veridger.domain.rule;
 
 import java.util.Arrays;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.Token;
 
 /**
@@ -33,7 +34,7 @@ public enum LinkKind implements Token {
     }
 
     /** The structural kind of a wire token; every non-structural token is treated as a RELATION_KIND code. */
-    public static LinkKind ofToken(String wireToken) {
+    public static LinkKind ofToken(@Nullable String wireToken) {
         return Arrays.stream(values())
                 .filter(kind -> kind != RELATION && Objects.equals(kind.token, wireToken))
                 .findFirst()

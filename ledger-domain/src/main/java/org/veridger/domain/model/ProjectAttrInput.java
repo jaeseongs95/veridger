@@ -7,6 +7,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.AttributeFormat;
@@ -18,10 +19,10 @@ import org.veridger.domain.value.TextRule;
  * code attribute (blank entries ignored) or the one value of any other attribute; an empty list clears the attribute. {@code main}
  * is the main code of an attribute that has one; without it the first code is main.
  */
-public record ProjectAttrInput(String attr, List<String> values, String main) {
+public record ProjectAttrInput(String attr, List<String> values, @Nullable String main) {
 
-    public ProjectAttrInput {
-        Objects.requireNonNull(attr, "attr");
+    public ProjectAttrInput(String attr, @Nullable List<@Nullable String> values, @Nullable String main) {
+        this.attr = Objects.requireNonNull(attr, "attr");
         List<String> kept = new ArrayList<>();
         if (values != null) {
             for (String value : values) {
@@ -30,12 +31,12 @@ public record ProjectAttrInput(String attr, List<String> values, String main) {
                 }
             }
         }
-        values = List.copyOf(kept);
-        main = main == null || main.isBlank() ? null : main.strip();
+        this.values = List.copyOf(kept);
+        this.main = main == null || main.isBlank() ? null : main.strip();
     }
 
     /** An input of one value, or of none when {@code value} is blank. */
-    public static ProjectAttrInput single(String attr, String value) {
+    public static ProjectAttrInput single(String attr, @Nullable String value) {
         return new ProjectAttrInput(attr, value == null ? List.of() : List.of(value), null);
     }
 
@@ -47,7 +48,8 @@ public record ProjectAttrInput(String attr, List<String> values, String main) {
      * @param current the rows the project holds now (a retired code that it holds may stay)
      * @throws ValidationException VALIDATION_FAILED on the attribute name when a value does not fit
      */
-    public List<ProjectAttrValue> rows(ProjectAttrDef def, CodeCatalog catalog, List<ProjectAttrValue> current) {
+    public List<ProjectAttrValue> rows(ProjectAttrDef def, @Nullable CodeCatalog catalog,
+            List<ProjectAttrValue> current) {
         String field = "attributes." + def.name();
         if (values.isEmpty()) {
             if (def.required()) {
@@ -66,7 +68,7 @@ public record ProjectAttrInput(String attr, List<String> values, String main) {
                 throw ValidationException.invalid(field + ".main", ValidationReason.EXISTS_ONLY_FOR, "multi_use");
             }
             String text = def.type() == AttributeFormat.TEXT ? textOf(field, values.getFirst())
-                    : def.type().normalize(field, values.getFirst());
+                    : Objects.requireNonNull(def.type().normalize(field, values.getFirst()));
             return List.of(ProjectAttrValue.ofText(def.name(), text));
         }
         Set<String> codes = new LinkedHashSet<>();
@@ -88,8 +90,9 @@ public record ProjectAttrInput(String attr, List<String> values, String main) {
         for (String value : codes) {
             CodeValue code = CodeValue.of(value);
             boolean held = current.stream().anyMatch(row -> Objects.equals(row.code(), code));
-            catalog.check(field, code, held ? code : null);
-            rows.add(ProjectAttrValue.ofCode(def.name(), def.codeGroup(), code, Objects.equals(value, mainCode)));
+            Objects.requireNonNull(catalog, "catalog").check(field, code, held ? code : null);
+            rows.add(ProjectAttrValue.ofCode(def.name(), Objects.requireNonNull(def.codeGroup()), code,
+                    Objects.equals(value, mainCode)));
         }
         return List.copyOf(rows);
     }

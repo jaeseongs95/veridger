@@ -11,6 +11,8 @@ import static org.mockito.Mockito.when;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -45,14 +47,14 @@ class ToolInputsTest {
             + "they have is kept, a missing entry and a missing fields object stay missing, an empty list is empty")
     void batchInputs() {
         SaveFields fields = titled("t");
-        List<BatchOp> ops = Arrays.asList(new BatchOp.Save("ISSUE", fields, null, "I-1", 3L, "1.0.0", "ms-1"), null,
+        List<@Nullable BatchOp> ops = Arrays.asList(new BatchOp.Save("ISSUE", fields, null, "I-1", 3L, "1.0.0", "ms-1"), null,
                 new BatchOp.Link("issue_task", "a", "b", "own reason", true), new BatchOp.Correct(9L, null, "att"),
                 new BatchOp.Save("TASK", null, null, null, null, null, null),
                 new BatchOp.TestWaiver("p1", "request", null, "M1", null, "a.Test#one", "FAIL", null, null, null),
                 new BatchOp.TestCaseSave("p1", null, null, "UNIT", "Title", "Purpose", null, null, null, "P1",
                         "a.Test#one", "junit", "src/T.java", List.of("fast"), null, List.of("ms-1"), null, null));
 
-        List<BatchOpInput> inputs = BatchOp.inputs(ops, "default");
+        List<@Nullable BatchOpInput> inputs = BatchOp.inputs(ops, "default");
 
         assertThat(inputs).containsExactly(
                 new BatchOpInput.Save("ISSUE", fields.toInput(), "default", "I-1", 3L, "1.0.0", "ms-1"), null,
@@ -63,7 +65,8 @@ class ToolInputsTest {
                         "default"),
                 new BatchOpInput.TestCaseSave("p1", null, null, "UNIT", "Title", "Purpose", null, null, null, "P1",
                         "a.Test#one", "junit", "src/T.java", List.of("fast"), null, List.of("ms-1"), null, "default"));
-        assertThat(((BatchOpInput.Save) inputs.getFirst()).fields().title()).isEqualTo(Patch.set("t"));
+        assertThat(Objects.requireNonNull(((BatchOpInput.Save) Objects.requireNonNull(inputs.getFirst())).fields())
+                .title()).isEqualTo(Patch.set("t"));
         assertThat(BatchOp.inputs(List.of(), "default")).isEmpty();
         assertThat(BatchOp.inputs(List.of(new BatchOp.Correct(1L, null, null)), null))
                 .containsExactly(new BatchOpInput.Correct(1L, null, null));

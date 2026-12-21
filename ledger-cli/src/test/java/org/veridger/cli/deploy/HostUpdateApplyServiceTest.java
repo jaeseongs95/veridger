@@ -34,6 +34,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -53,6 +54,7 @@ class HostUpdateApplyServiceTest {
     private static final byte[] NEW_MCP = "new-mcp-jar".getBytes(StandardCharsets.UTF_8);
     private static final byte[] NEW_ADMIN = "new-admin-jar".getBytes(StandardCharsets.UTF_8);
     private static final byte[] VALID_SIG = "valid-sig".getBytes(StandardCharsets.UTF_8);
+    private static final String MANIFEST_FLOOR_VERSION = "17.1.0";
 
     @Test
     @DisplayName("missing update directory or request.properties returns NO_REQUEST without writing status")
@@ -70,7 +72,7 @@ class HostUpdateApplyServiceTest {
     @DisplayName("held updater lock returns ALREADY_LOCKED and leaves request.properties untouched")
     void alreadyLockedLeavesRequest(@TempDir Path root) throws Exception {
         Fixture fixture = new Fixture(root, "17.0.2", true);
-        fixture.stageRelease("17.0.3", NEW_CLI, NEW_MCP, NEW_ADMIN);
+        fixture.stageRelease("17.0.3");
 
         Path lockPath = fixture.lib.resolve(HostUpdateApplyService.LOCK_FILE_NAME);
         try (FileChannel channel = FileChannel.open(lockPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
@@ -102,7 +104,7 @@ class HostUpdateApplyServiceTest {
     @DisplayName("existing recovery marker short-circuits to RECOVERY_REQUIRED without deleting marker")
     void existingRecoveryMarkerBlocksUpdate(@TempDir Path root) throws Exception {
         Fixture fixture = new Fixture(root, "17.0.2", true);
-        fixture.stageRelease("17.0.3", NEW_CLI, NEW_MCP, NEW_ADMIN);
+        fixture.stageRelease("17.0.3");
         Path marker = fixture.lib.resolve(HostUpdateApplyService.RECOVERY_MARKER_FILE);
         Files.writeString(marker, "target=17.0.3\n");
 
@@ -119,21 +121,21 @@ class HostUpdateApplyServiceTest {
     @DisplayName("downgrade and equal version are refused against .installed-version and JAR manifest floor")
     void refusesDowngradeAndUnreadableFloor(@TempDir Path root) throws Exception {
         Fixture same = new Fixture(root.resolve("same"), "17.0.3", true);
-        same.stageRelease("17.0.3", NEW_CLI, NEW_MCP, NEW_ADMIN);
+        same.stageRelease("17.0.3");
         assertThat(same.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.FAILED);
         assertThat(same.events).isEmpty();
 
         Fixture badFile = new Fixture(root.resolve("bad"), "corrupt", true);
-        badFile.stageRelease("17.0.3", NEW_CLI, NEW_MCP, NEW_ADMIN);
+        badFile.stageRelease("17.0.3");
         assertThat(badFile.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.FAILED);
         assertThat(badFile.events).isEmpty();
 
         Fixture manifestFloor = new Fixture(root.resolve("manifest"), null, true);
-        writeJarWithManifestVersion(manifestFloor.lib.resolve(DeployLayout.ADMIN_JAR), "17.1.0");
-        manifestFloor.stageRelease("17.0.9", NEW_CLI, NEW_MCP, NEW_ADMIN);
+        writeJarWithManifestVersion(manifestFloor.lib.resolve(DeployLayout.ADMIN_JAR));
+        manifestFloor.stageRelease("17.0.9");
         HostUpdateApplyResult result = manifestFloor.run();
         assertThat(result.outcome()).isEqualTo(HostUpdateApplyResult.Outcome.FAILED);
-        assertThat(result.detail()).contains("17.1.0");
+        assertThat(result.detail()).contains(MANIFEST_FLOOR_VERSION);
         assertThat(manifestFloor.events).isEmpty();
     }
 
@@ -154,7 +156,7 @@ class HostUpdateApplyServiceTest {
         assertThat(linkedRootFixture.events).isEmpty();
 
         Fixture linkedStaged = new Fixture(root.resolve("staged"), "17.0.2", true);
-        linkedStaged.stageRelease("17.0.3", NEW_CLI, NEW_MCP, NEW_ADMIN);
+        linkedStaged.stageRelease("17.0.3");
         Path outside = Files.createDirectories(root.resolve("outside"));
         Files.move(linkedStaged.stagedDir, root.resolve("moved-staged"));
         DirectoryLinks.createDirectoryLink(linkedStaged.stagedDir, outside);
@@ -168,26 +170,26 @@ class HostUpdateApplyServiceTest {
     @DisplayName("invalid signature, wrong release binding line, duplicate manifest entry, and hash mismatch fail before stop")
     void rejectsUntrustedManifestAndJars(@TempDir Path root) throws Exception {
         Fixture badSig = new Fixture(root.resolve("sig"), "17.0.2", true);
-        badSig.stageRelease("17.0.3", NEW_CLI, NEW_MCP, NEW_ADMIN);
+        badSig.stageRelease("17.0.3");
         doThrow(new IOException("bad signature")).when(badSig.verifier).verifyManifestSignature(any(), any());
         assertThat(badSig.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.FAILED);
         assertThat(badSig.events).isEmpty();
         assertThat(Files.readAllBytes(badSig.lib.resolve(DeployLayout.CLI_JAR))).isEqualTo(OLD_CLI);
 
         Fixture wrongTag = new Fixture(root.resolve("tag"), "17.0.2", true);
-        wrongTag.stageRelease("17.0.3", NEW_CLI, NEW_MCP, NEW_ADMIN, "# veridger-release v17.0.1\n", false);
+        wrongTag.stageRelease("17.0.3", "# veridger-release v17.0.1\n", false);
         assertThat(wrongTag.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.FAILED);
         assertThat(wrongTag.events).isEmpty();
 
         Fixture duplicate = new Fixture(root.resolve("dup"), "17.0.2", true);
-        duplicate.stageRelease("17.0.3", NEW_CLI, NEW_MCP, NEW_ADMIN, "# veridger-release v17.0.3\n", true);
+        duplicate.stageRelease("17.0.3", "# veridger-release v17.0.3\n", true);
         HostUpdateApplyResult dupResult = duplicate.run();
         assertThat(dupResult.outcome()).isEqualTo(HostUpdateApplyResult.Outcome.FAILED);
         assertThat(dupResult.detail()).contains("Duplicate");
         assertThat(duplicate.events).isEmpty();
 
         Fixture badHash = new Fixture(root.resolve("hash"), "17.0.2", true);
-        badHash.stageRelease("17.0.3", NEW_CLI, NEW_MCP, NEW_ADMIN);
+        badHash.stageRelease("17.0.3");
         Files.writeString(badHash.stagedDir.resolve(DeployLayout.MCP_JAR), "tampered");
         assertThat(badHash.run().outcome()).isEqualTo(HostUpdateApplyResult.Outcome.FAILED);
         assertThat(badHash.events).isEmpty();
@@ -198,7 +200,7 @@ class HostUpdateApplyServiceTest {
     @DisplayName("schema preflight failure stops before backing up or touching services")
     void preflightFailureAbortsCleanly(@TempDir Path root) throws Exception {
         Fixture fixture = new Fixture(root, "17.0.2", true);
-        fixture.stageRelease("17.0.3", NEW_CLI, NEW_MCP, NEW_ADMIN);
+        fixture.stageRelease("17.0.3");
         fixture.planFailure = new IOException("host-update: settings changed\nline2");
 
         HostUpdateApplyResult result = fixture.run();
@@ -213,7 +215,7 @@ class HostUpdateApplyServiceTest {
     @DisplayName("JARS_ONLY happy path swaps jars, records version and SUCCEEDED status, and cleans staged queue")
     void jarsOnlyHappyPath(@TempDir Path root) throws Exception {
         Fixture fixture = new Fixture(root, "17.0.2", true);
-        fixture.stageRelease("17.0.3", NEW_CLI, NEW_MCP, NEW_ADMIN);
+        fixture.stageRelease("17.0.3");
 
         HostUpdateApplyResult result = fixture.run();
 
@@ -240,7 +242,7 @@ class HostUpdateApplyServiceTest {
     void migrateHappyPath(@TempDir Path root) throws Exception {
         Fixture fixture = new Fixture(root, "17.0.2", true);
         fixture.plan = HostUpdateDatabaseOperations.Plan.MIGRATE;
-        fixture.stageRelease("17.0.3", NEW_CLI, NEW_MCP, NEW_ADMIN);
+        fixture.stageRelease("17.0.3");
 
         HostUpdateApplyResult result = fixture.run();
 
@@ -254,7 +256,7 @@ class HostUpdateApplyServiceTest {
     @DisplayName("slow startup past 30 simulated seconds succeeds without waiting in real time")
     void slowStartupWaitsPastThirtySeconds(@TempDir Path root) throws Exception {
         Fixture fixture = new Fixture(root, "17.0.2", true);
-        fixture.stageRelease("17.0.3", NEW_CLI, NEW_MCP, NEW_ADMIN);
+        fixture.stageRelease("17.0.3");
         fixture.mcpUpAtAttempt = 46;
 
         HostUpdateApplyResult result = fixture.run();
@@ -268,7 +270,7 @@ class HostUpdateApplyServiceTest {
     @DisplayName("health failure after JARS_ONLY swap rolls back jars and verifies previous services healthy")
     void healthFailureRollsBackJars(@TempDir Path root) throws Exception {
         Fixture fixture = new Fixture(root, "17.0.2", true);
-        fixture.stageRelease("17.0.3", NEW_CLI, NEW_MCP, NEW_ADMIN);
+        fixture.stageRelease("17.0.3");
         fixture.mcpUpAtAttempt = 999;
         fixture.mcpFailStateAtAttempt = 4;
         fixture.healthyAfterRollback = true;
@@ -291,7 +293,7 @@ class HostUpdateApplyServiceTest {
     void healthCeilingTriggersRollback(@TempDir Path root) throws Exception {
         Fixture fixture = new Fixture(root, "17.0.2", true);
         fixture.healthCeiling = Duration.ofSeconds(12);
-        fixture.stageRelease("17.0.3", NEW_CLI, NEW_MCP, NEW_ADMIN);
+        fixture.stageRelease("17.0.3");
         fixture.mcpUpAtAttempt = 999;
         fixture.healthyAfterRollback = true;
 
@@ -306,7 +308,7 @@ class HostUpdateApplyServiceTest {
     @DisplayName("AUTO_RESTART and restart count growth abort health wait immediately and roll back")
     void crashLoopAbortsImmediately(@TempDir Path root) throws Exception {
         Fixture autoRestart = new Fixture(root.resolve("auto"), "17.0.2", true);
-        autoRestart.stageRelease("17.0.3", NEW_CLI, NEW_MCP, NEW_ADMIN);
+        autoRestart.stageRelease("17.0.3");
         autoRestart.mcpUpAtAttempt = 999;
         autoRestart.mcpAutoRestartAtAttempt = 2;
         autoRestart.healthyAfterRollback = true;
@@ -316,7 +318,7 @@ class HostUpdateApplyServiceTest {
         assertThat(autoRestart.sleeps).isEqualTo(1);
 
         Fixture restartGrew = new Fixture(root.resolve("restarts"), "17.0.2", true);
-        restartGrew.stageRelease("17.0.3", NEW_CLI, NEW_MCP, NEW_ADMIN);
+        restartGrew.stageRelease("17.0.3");
         restartGrew.mcpUpAtAttempt = 999;
         restartGrew.mcpRestartGrowthAtAttempt = 3;
         restartGrew.healthyAfterRollback = true;
@@ -330,7 +332,7 @@ class HostUpdateApplyServiceTest {
     @DisplayName("failed recovery after rollback writes RECOVERY_REQUIRED")
     void rollbackRecoveryFailureMarksRecoveryRequired(@TempDir Path root) throws Exception {
         Fixture fixture = new Fixture(root, "17.0.2", true);
-        fixture.stageRelease("17.0.3", NEW_CLI, NEW_MCP, NEW_ADMIN);
+        fixture.stageRelease("17.0.3");
         fixture.mcpUpAtAttempt = 999;
         fixture.mcpFailStateAtAttempt = 1;
         fixture.healthyAfterRollback = false;
@@ -349,7 +351,7 @@ class HostUpdateApplyServiceTest {
         Fixture fixture = new Fixture(root, "17.0.2", true);
         fixture.plan = HostUpdateDatabaseOperations.Plan.MIGRATE;
         fixture.backupFailure = new IOException("pg_dump exited 1");
-        fixture.stageRelease("17.0.3", NEW_CLI, NEW_MCP, NEW_ADMIN);
+        fixture.stageRelease("17.0.3");
 
         HostUpdateApplyResult result = fixture.run();
 
@@ -366,7 +368,7 @@ class HostUpdateApplyServiceTest {
         Fixture fixture = new Fixture(root, "17.0.2", true);
         fixture.plan = HostUpdateDatabaseOperations.Plan.MIGRATE;
         fixture.migrateFailure = new IOException("migration sql failed");
-        fixture.stageRelease("17.0.3", NEW_CLI, NEW_MCP, NEW_ADMIN);
+        fixture.stageRelease("17.0.3");
 
         HostUpdateApplyResult result = fixture.run();
 
@@ -392,9 +394,9 @@ class HostUpdateApplyServiceTest {
 
         Duration healthCeiling = Duration.ofSeconds(600);
         HostUpdateDatabaseOperations.Plan plan = HostUpdateDatabaseOperations.Plan.JARS_ONLY;
-        IOException planFailure;
-        IOException backupFailure;
-        IOException migrateFailure;
+        @Nullable IOException planFailure;
+        @Nullable IOException backupFailure;
+        @Nullable IOException migrateFailure;
         int mcpUpAtAttempt = 1;
         int mcpFailStateAtAttempt;
         int mcpAutoRestartAtAttempt;
@@ -407,7 +409,7 @@ class HostUpdateApplyServiceTest {
 
         final HostUpdateApplyService service;
 
-        Fixture(Path root, String installedVersion, boolean createUpdateDirs) throws Exception {
+        Fixture(Path root, @Nullable String installedVersion, boolean createUpdateDirs) throws Exception {
             this.lib = Files.createDirectories(root.resolve("lib"));
             this.etc = Files.createDirectories(root.resolve("etc"));
             this.updDir = etc.resolve("update");
@@ -531,17 +533,17 @@ class HostUpdateApplyServiceTest {
                     Files::createDirectory, output);
         }
 
-        void stageRelease(String version, byte[] cli, byte[] mcp, byte[] admin) throws Exception {
-            stageRelease(version, cli, mcp, admin, "# veridger-release v" + version + "\n", false);
+        void stageRelease(String version) throws Exception {
+            stageRelease(version, "# veridger-release v" + version + "\n", false);
         }
 
-        void stageRelease(String version, byte[] cli, byte[] mcp, byte[] admin, String headerLine,
+        void stageRelease(String version, String headerLine,
                 boolean duplicateCli) throws Exception {
             Files.createDirectories(stagedDir);
             Map<String, byte[]> jars = new LinkedHashMap<>();
-            jars.put(DeployLayout.CLI_JAR, cli);
-            jars.put(DeployLayout.MCP_JAR, mcp);
-            jars.put(DeployLayout.ADMIN_JAR, admin);
+            jars.put(DeployLayout.CLI_JAR, NEW_CLI);
+            jars.put(DeployLayout.MCP_JAR, NEW_MCP);
+            jars.put(DeployLayout.ADMIN_JAR, NEW_ADMIN);
 
             StringBuilder request = new StringBuilder();
             request.append("targetVersion=").append(version).append('\n');
@@ -586,11 +588,11 @@ class HostUpdateApplyServiceTest {
         }
     }
 
-    private static void writeJarWithManifestVersion(Path jarPath, String version) throws IOException {
+    private static void writeJarWithManifestVersion(Path jarPath) throws IOException {
         try (OutputStream file = Files.newOutputStream(jarPath);
                 ZipOutputStream zip = new ZipOutputStream(file)) {
             zip.putNextEntry(new ZipEntry("META-INF/MANIFEST.MF"));
-            zip.write(("Manifest-Version: 1.0\r\nImplementation-Version: " + version + "\r\n")
+            zip.write(("Manifest-Version: 1.0\r\nImplementation-Version: " + MANIFEST_FLOOR_VERSION + "\r\n")
                     .getBytes(StandardCharsets.UTF_8));
             zip.closeEntry();
         }

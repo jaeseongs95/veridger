@@ -5,10 +5,13 @@ package org.veridger.application;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.stream.IntStream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.DriverAuditService;
@@ -40,8 +43,14 @@ class DriverAuditServiceTest {
     }
 
     private static List<String> audit(Scenario s, String subject) {
-        return s.ctx().jdbc().sql("SELECT operation || ' ' || actor || ' ' || COALESCE(detail, '') FROM owner_audit "
+        List<@Nullable String> rows = s.ctx().jdbc()
+                .sql("SELECT operation || ' ' || actor || ' ' || COALESCE(detail, '') FROM owner_audit "
                 + "WHERE subject = :subject ORDER BY id").param("subject", subject).query(String.class).list();
+        List<String> out = new ArrayList<>(rows.size());
+        for (String row : rows) {
+            out.add(Objects.requireNonNull(row));
+        }
+        return out;
     }
 
     @Test
@@ -104,7 +113,7 @@ class DriverAuditServiceTest {
 
         assertThat(audit(s, driver)).containsExactly(
                 "DRIVER_REGISTERED token:owner jar=/drivers/c.jar sha256=cc registered_at=2026-11-05T10:00:00Z");
-        assertThat(s.count("SELECT COUNT(*) FROM driver_audit_key")).isPositive();
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM driver_audit_key").query(Long.class).single()).isPositive();
         // another time of registration is another registration: its row is written
         assertThat(s.ctx().tx(() -> blind.recordIfMissing(OWNER, driver, known, WHEN.plusSeconds(1)))).isTrue();
         assertThat(audit(s, driver)).hasSize(2);
@@ -115,7 +124,7 @@ class DriverAuditServiceTest {
     void txf004_concurrentRunsWriteOneRow(Scenario s) {
         DriverAuditService service = s.bean(DriverAuditService.class);
         String driver = newDriverClass();
-        List<Callable<Boolean>> calls = IntStream.range(0, 8).<Callable<Boolean>>mapToObj(i -> () -> service
+        List<Callable<Boolean>> calls = IntStream.range(0, 8).<Callable<Boolean>>mapToObj(_ -> () -> service
                 .recordIfMissing(OWNER, driver, "jar=/drivers/d.jar sha256=dd", WHEN)).toList();
 
         List<Parallel.Outcome<Boolean>> outcomes = Parallel.all(calls);

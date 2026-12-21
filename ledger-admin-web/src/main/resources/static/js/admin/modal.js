@@ -358,7 +358,10 @@ function connectStickyBarRoom(signal) {
   bars.forEach((bar) => observer.observe(bar));
   signal.addEventListener("abort", () => {
     observer.disconnect();
-    bars.forEach((bar) => scrollerOfStickyBar(bar)?.style.removeProperty("--sticky-bar-room"));
+    bars.forEach((bar) => {
+      const scroller = scrollerOfStickyBar(bar);
+      if (scroller instanceof HTMLElement) { scroller.style.removeProperty("--sticky-bar-room"); }
+    });
     document.documentElement.style.removeProperty("--sticky-bar-room");
   }, { once: true });
 }
@@ -394,7 +397,7 @@ export function openWith(dialogId, data, returnFocus) {
   trigger.type = "button";
   trigger.hidden = true;
   trigger.dataset.modalOpen = dialogId;
-  Object.entries(data).forEach(([name, value]) => { trigger.dataset[name] = value; });
+  Object.entries(data).forEach(([name, value]) => { trigger.dataset[name] = String(value); });
   document.getElementById("main").appendChild(trigger);
   openFromTrigger(trigger);
   trigger.remove();

@@ -3,7 +3,10 @@
 package org.veridger.mcp.tool;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.write.TestSyncCommand;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.TestCasePriority;
@@ -27,11 +30,17 @@ public record TestCaseInput(
         @JsonProperty("disabled") Boolean disabled) {
 
     /** The cases as the application takes them; a missing entry stays missing (the operation refuses it with its place). */
-    public static List<TestSyncCommand.CaseInput> inputs(List<TestCaseInput> cases) {
-        return cases == null ? null : cases.stream()
-                .map(c -> c == null ? null : new TestSyncCommand.CaseInput(c.kind(), c.testRef(), c.title(),
-                        c.purpose(), c.preconditions(), c.steps(), c.expectedResult(), c.priority(), c.framework(),
-                        c.path(), c.tags(), c.disabled()))
-                .toList();
+    public static @Nullable List<TestSyncCommand.@Nullable CaseInput> inputs(
+            @Nullable List<@Nullable TestCaseInput> cases) {
+        if (cases == null) {
+            return null;
+        }
+        List<TestSyncCommand.@Nullable CaseInput> out = new ArrayList<>(cases.size());
+        for (@Nullable TestCaseInput c : cases) {
+            out.add(c == null ? null : new TestSyncCommand.CaseInput(c.kind(), c.testRef(), c.title(),
+                    c.purpose(), c.preconditions(), c.steps(), c.expectedResult(), c.priority(), c.framework(),
+                    c.path(), c.tags(), c.disabled()));
+        }
+        return Collections.unmodifiableList(out);
     }
 }

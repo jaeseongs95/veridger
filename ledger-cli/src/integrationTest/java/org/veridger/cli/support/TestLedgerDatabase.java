@@ -5,15 +5,16 @@ package org.veridger.cli.support;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
-import java.util.List;
-import java.util.Map;
+import java.util.Objects;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestSchema;
 import org.veridger.testplatform.database.ClonedDatabase;
 import org.veridger.testplatform.database.SchemaDataSource;
 import org.veridger.testplatform.database.TestDatabases;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
 
 /**
  * Local PostgreSQL instance used as the ledger database for a CLI test, in one of two forms:
@@ -23,21 +24,22 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * <li>{@link #empty()}: an empty schema of its own in the test database ({@link TestSchema}), for the tests of the migration and
  * of {@code setup} that build the tables themselves.</li>
  * </ul>
- * The test reads the rows the CLI wrote through {@link #rows}; column names are the lower-case names of PostgreSQL.
+ * The test reads and adjusts rows through {@link #jdbc()}; column names are the lower-case names of PostgreSQL.
  * {@link #close()} drops the database or the schema.
  */
 public final class TestLedgerDatabase implements AutoCloseable {
 
-    private final ClonedDatabase copy;
-    private final TestSchema schema;
+    private final @Nullable ClonedDatabase copy;
+    private final @Nullable TestSchema schema;
     private final DataSource dataSource;
-    private final JdbcTemplate jdbc;
+    private final JdbcClient jdbc;
 
-    private TestLedgerDatabase(ClonedDatabase copy, TestSchema schema) {
+    private TestLedgerDatabase(@Nullable ClonedDatabase copy, @Nullable TestSchema schema) {
         this.copy = copy;
         this.schema = schema;
-        this.dataSource = copy != null ? new SchemaDataSource(copy.owner(), copy.schema()) : schema.dataSource();
-        this.jdbc = new JdbcTemplate(dataSource);
+        this.dataSource = copy != null ? new SchemaDataSource(copy.owner(), Objects.requireNonNull(copy.schema()))
+                : Objects.requireNonNull(schema).dataSource();
+        this.jdbc = JdbcClient.create(dataSource);
     }
 
     /** A new database with the whole ledger schema, copied from the migrated template. */
@@ -57,7 +59,7 @@ public final class TestLedgerDatabase implements AutoCloseable {
 
     /** The name of the schema of the tables. */
     public String schemaName() {
-        return copy != null ? copy.schema() : schema.name();
+        return copy != null ? Objects.requireNonNull(copy.schema()) : Objects.requireNonNull(schema).name();
     }
 
     /** The JDBC URL of the database that holds the schema (a command that opens its own connection is given it). */
@@ -89,26 +91,38 @@ public final class TestLedgerDatabase implements AutoCloseable {
     public DataSource applicationDataSource(boolean letIn) {
         if (letIn) {
             if (copy != null) {
-                allowUsage(copy.schema(), appAccount());
+                allowUsage(Objects.requireNonNull(copy.schema()), appAccount());
             } else {
-                schema.allowUsage(appAccount());
+                Objects.requireNonNull(schema).allowUsage(appAccount());
             }
         }
-        return copy != null ? new SchemaDataSource(copy.app(), copy.schema())
-                : TestDatabase.scoped(TestDatabase.shared().appPool(), schema.name());
+        return copy != null ? new SchemaDataSource(copy.app(), Objects.requireNonNull(copy.schema()))
+                : TestDatabase.scoped(TestDatabase.shared().appPool(), Objects.requireNonNull(schema).name());
+    }
+
+    /** Revokes schema {@code USAGE} from {@code grantee} on this database or schema. */
+    public void revokeUsage(String grantee) {
+        changeUsage(schemaName(), grantee, false);
     }
 
     private void allowUsage(String targetSchema, String grantee) {
+        changeUsage(targetSchema, grantee, true);
+    }
+
+    private void changeUsage(String targetSchema, String grantee, boolean grant) {
+        String statement = grant
+                ? "DO $$ BEGIN EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I', "
+                        + "current_setting('ledger.schema'), current_setting('ledger.grantee')); END $$"
+                : "DO $$ BEGIN EXECUTE format('REVOKE USAGE ON SCHEMA %I FROM %I', "
+                        + "current_setting('ledger.schema'), current_setting('ledger.grantee')); END $$";
         try (Connection connection = dataSource.getConnection()) {
             boolean previous = connection.getAutoCommit();
             connection.setAutoCommit(false);
             try {
                 setConfig(connection, "ledger.schema", targetSchema);
                 setConfig(connection, "ledger.grantee", grantee.toLowerCase(java.util.Locale.ROOT));
-                try (PreparedStatement grant = connection.prepareStatement(
-                        "DO $$ BEGIN EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I', "
-                                + "current_setting('ledger.schema'), current_setting('ledger.grantee')); END $$")) {
-                    grant.execute();
+                try (PreparedStatement ddl = connection.prepareStatement(statement)) {
+                    ddl.execute();
                 }
                 connection.commit();
             } catch (SQLException failure) {
@@ -118,7 +132,8 @@ public final class TestLedgerDatabase implements AutoCloseable {
                 connection.setAutoCommit(previous);
             }
         } catch (SQLException failure) {
-            throw new IllegalStateException("failed to grant schema usage to " + grantee, failure);
+            throw new IllegalStateException(
+                    "failed to " + (grant ? "grant" : "revoke") + " schema usage for " + grantee, failure);
         }
     }
 
@@ -130,14 +145,9 @@ public final class TestLedgerDatabase implements AutoCloseable {
         }
     }
 
-    /** The rows of an ANSI query (the column names are the lower-case names of PostgreSQL). */
-    public List<Map<String, Object>> rows(String sql, Object... arguments) {
-        return jdbc.queryForList(sql, arguments);
-    }
-
-    /** Runs an ANSI DML statement (the test changes a row the product would never change) and returns the row count. */
-    public int update(String sql, Object... arguments) {
-        return jdbc.update(sql, arguments);
+    /** The owner-account {@link JdbcClient} scoped to this database or schema. */
+    public JdbcClient jdbc() {
+        return jdbc;
     }
 
     /** Drops the database or the schema with everything in it. */
@@ -146,7 +156,7 @@ public final class TestLedgerDatabase implements AutoCloseable {
         if (copy != null) {
             copy.close();
         } else {
-            schema.close();
+            Objects.requireNonNull(schema).close();
         }
     }
 }

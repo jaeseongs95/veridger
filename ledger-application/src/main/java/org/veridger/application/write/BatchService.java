@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.receipt.ReceiptService;
@@ -85,24 +86,27 @@ public class BatchService {
     public record Recorded(int count) {
     }
 
-    public BatchResult batch(String actor, String operationKey, List<BatchOpInput> ops) {
+    public BatchResult batch(@Nullable String actor, String operationKey, @Nullable List<@Nullable BatchOpInput> ops) {
         AuthorId author = gate.verifyAuthor(actor, operationKey);
         if (ops == null || ops.isEmpty() || ops.size() > BatchOpKind.MAX_OPS_PER_BATCH) {
             throw ValidationException.invalid("ops", ValidationReason.MUST_HOLD_ITEMS, "1",
                     String.valueOf(BatchOpKind.MAX_OPS_PER_BATCH));
         }
         OperationKey batchKey = OperationKey.parse(operationKey);
+        List<BatchOpInput> checkedOps = new ArrayList<>(ops.size());
         for (int i = 0; i < ops.size(); i++) {
-            if (ops.get(i) == null) {
+            BatchOpInput op = ops.get(i);
+            if (op == null) {
                 throw ValidationException.invalid("ops[" + i + "]", ValidationReason.REQUIRED);
             }
+            checkedOps.add(op);
         }
-        boolean first = receipts.reserve(batchKey, ReceiptOperation.BATCH, BatchDigest.of(ops), author, Channel.AUTHOR,
+        boolean first = receipts.reserve(batchKey, ReceiptOperation.BATCH, BatchDigest.of(checkedOps), author, Channel.AUTHOR,
                 Recorded.class) instanceof ReceiptService.Reservation.Reserved<Recorded>;
         if (!first) {
-            List<WriteResult> replayed = new ArrayList<>(ops.size());
-            for (int i = 0; i < ops.size(); i++) {
-                BatchOpInput op = ops.get(i);
+            List<WriteResult> replayed = new ArrayList<>(checkedOps.size());
+            for (int i = 0; i < checkedOps.size(); i++) {
+                BatchOpInput op = checkedOps.get(i);
                 String opKey = batchKey.derive(i).toString();
                 try {
                     requireKeys(op, i);
@@ -115,8 +119,8 @@ public class BatchService {
             return new BatchResult(WriteStatus.COMMITTED, replayed.size(), replayed);
         }
         // Validate required keys before acquiring any locks so invalid batches fail fast without locking rows
-        for (int i = 0; i < ops.size(); i++) {
-            BatchOpInput op = ops.get(i);
+        for (int i = 0; i < checkedOps.size(); i++) {
+            BatchOpInput op = checkedOps.get(i);
             try {
                 requireKeys(op, i);
             } catch (LedgerException failure) {
@@ -124,9 +128,9 @@ public class BatchService {
                         "op", List.of(kind(op).token())));
             }
         }
-        BatchBuffer batch = lockPlanner.acquireLocks(author, ops);
-        for (int i = 0; i < ops.size(); i++) {
-            BatchOpInput op = ops.get(i);
+        BatchBuffer batch = lockPlanner.acquireLocks(author, checkedOps);
+        for (int i = 0; i < checkedOps.size(); i++) {
+            BatchOpInput op = checkedOps.get(i);
             String opKey = batchKey.derive(i).toString();
             try {
                 run(author, actor, operationKey, op, opKey, batch);
@@ -152,22 +156,22 @@ public class BatchService {
 
     private static BatchOpKind kind(BatchOpInput op) {
         return switch (op) {
-            case BatchOpInput.Save s -> BatchOpKind.SAVE;
-            case BatchOpInput.Transition t -> BatchOpKind.TRANSITION;
-            case BatchOpInput.RecordDeliverable d -> BatchOpKind.RECORD_DELIVERABLE;
-            case BatchOpInput.RecordCase c -> BatchOpKind.RECORD_CASE;
-            case BatchOpInput.Link l -> BatchOpKind.LINK;
-            case BatchOpInput.Correct c -> BatchOpKind.CORRECT;
-            case BatchOpInput.Milestone m -> BatchOpKind.MILESTONE;
-            case BatchOpInput.RecordVerification v -> BatchOpKind.RECORD_VERIFICATION;
-            case BatchOpInput.TestScope t -> BatchOpKind.TEST_SCOPE;
-            case BatchOpInput.TestWaiver w -> BatchOpKind.TEST_WAIVER;
-            case BatchOpInput.TestCaseSave tc -> BatchOpKind.TEST_CASE_SAVE;
+            case BatchOpInput.Save _ -> BatchOpKind.SAVE;
+            case BatchOpInput.Transition _ -> BatchOpKind.TRANSITION;
+            case BatchOpInput.RecordDeliverable _ -> BatchOpKind.RECORD_DELIVERABLE;
+            case BatchOpInput.RecordCase _ -> BatchOpKind.RECORD_CASE;
+            case BatchOpInput.Link _ -> BatchOpKind.LINK;
+            case BatchOpInput.Correct _ -> BatchOpKind.CORRECT;
+            case BatchOpInput.Milestone _ -> BatchOpKind.MILESTONE;
+            case BatchOpInput.RecordVerification _ -> BatchOpKind.RECORD_VERIFICATION;
+            case BatchOpInput.TestScope _ -> BatchOpKind.TEST_SCOPE;
+            case BatchOpInput.TestWaiver _ -> BatchOpKind.TEST_WAIVER;
+            case BatchOpInput.TestCaseSave _ -> BatchOpKind.TEST_CASE_SAVE;
         };
     }
 
-    private WriteResult run(AuthorId author, String actor, String boundKey, BatchOpInput op, String id,
-            BatchBuffer batch) {
+    private WriteResult run(AuthorId author, @Nullable String actor, String boundKey, BatchOpInput op, String id,
+            @Nullable BatchBuffer batch) {
         return switch (op) {
             case BatchOpInput.Save s -> save.run(actor, boundKey, Channel.AUTHOR,
                     new SaveCommand(id, s.entity(), s.id(), s.expectedVersion(), s.fields(), s.reason(),

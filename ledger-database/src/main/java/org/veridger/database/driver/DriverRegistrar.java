@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.slf4j.Logger;
@@ -33,7 +34,7 @@ import org.slf4j.LoggerFactory;
  * files exist or why one is refused. The specific reason goes to the server log only.
  *
  * <p>Standard API: {@link Path#toRealPath} and {@link Path#startsWith}
- * (https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/file/Path.html).
+ * (<a href="https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/file/Path.html">https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/nio/file/Path.html</a>).
  */
 public final class DriverRegistrar {
 
@@ -55,7 +56,7 @@ public final class DriverRegistrar {
             "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9");
 
     private final DriverLoader loader;
-    private final String jdbcUrl;
+    private final @Nullable String jdbcUrl;
     private final Path allowedDirectory;
 
     /**
@@ -63,7 +64,7 @@ public final class DriverRegistrar {
      * @param jdbcUrl          the configured JDBC URL the driver has to accept (may be absent when none is configured)
      * @param allowedDirectory the one directory a driver jar must be in
      */
-    public DriverRegistrar(DriverLoader loader, String jdbcUrl, Path allowedDirectory) {
+    public DriverRegistrar(DriverLoader loader, @Nullable String jdbcUrl, Path allowedDirectory) {
         this.loader = loader;
         this.jdbcUrl = jdbcUrl;
         this.allowedDirectory = allowedDirectory;
@@ -76,7 +77,7 @@ public final class DriverRegistrar {
      *         {@link EmbeddedDatabaseRefusal#REASON} when the JDBC URL or the class names the embedded database H2, or with
      *         {@link #REFUSED_REASON} when the jar or the class cannot be used
      */
-    public DriverRegistration check(String jar, String className, Instant registeredAt) {
+    public DriverRegistration check(@Nullable String jar, @Nullable String className, Instant registeredAt) {
         // the embedded database is never the ledger database: decided before any file is looked at (and so before any code runs)
         EmbeddedDatabaseRefusal.require(jdbcUrl, className);
         if (jar == null || jar.isBlank()) {

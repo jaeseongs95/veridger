@@ -15,6 +15,7 @@ import java.security.interfaces.EdECPublicKey;
 import java.security.spec.EdECPoint;
 import java.security.spec.NamedParameterSpec;
 import java.util.Base64;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -73,7 +74,7 @@ class Ed25519JwsTest {
         assertThat(Ed25519Jws.looksLikeCompactJws("a.b.c")).isTrue();
         assertThat(Ed25519Jws.looksLikeCompactJws(longest)).isTrue();
         assertThat(Ed25519Jws.looksLikeCompactJws("a" + longest)).isFalse();
-        for (String other : new String[] {null, "", ".b.c", "a..c", "a.b.", "a.b.c.d", "a.b", "abc"}) {
+        for (@Nullable String other : new @Nullable String[] {null, "", ".b.c", "a..c", "a.b.", "a.b.c.d", "a.b", "abc"}) {
             assertThat(Ed25519Jws.looksLikeCompactJws(other)).as("%s", other).isFalse();
         }
     }
@@ -152,10 +153,10 @@ class Ed25519JwsTest {
         return Ed25519Jws.verify(Ed25519Jws.sign(header, payload, SIGNER.getPrivate()), ignored -> SIGNER.getPublic());
     }
 
-    private static EdECPublicKey publicKey(NamedParameterSpec params, byte[] encoded, EdECPoint point) {
+    private static EdECPublicKey publicKey(@Nullable NamedParameterSpec params, byte @Nullable [] encoded, EdECPoint point) {
         return new EdECPublicKey() {
             @Override
-            public NamedParameterSpec getParams() {
+            public @Nullable NamedParameterSpec getParams() {
                 return params;
             }
 
@@ -175,13 +176,13 @@ class Ed25519JwsTest {
             }
 
             @Override
-            public byte[] getEncoded() {
+            public byte @Nullable [] getEncoded() {
                 return encoded == null ? null : encoded.clone();
             }
         };
     }
 
-    private static PrivateKey privateKey(byte[] encoded) {
+    private static PrivateKey privateKey(byte @Nullable [] encoded) {
         return new PrivateKey() {
             @Override
             public String getAlgorithm() {
@@ -194,7 +195,7 @@ class Ed25519JwsTest {
             }
 
             @Override
-            public byte[] getEncoded() {
+            public byte @Nullable [] getEncoded() {
                 return encoded == null ? null : encoded.clone();
             }
         };

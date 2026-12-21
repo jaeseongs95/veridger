@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.jspecify.annotations.Nullable;
 import org.veridger.cli.tests.ScannedTestCase.SourceScanLanguage;
 import java.util.HashSet;
 
@@ -27,6 +28,10 @@ final class JavaSourceTestScanner {
     private static final Set<String> PARAM_MODIFIERS = Set.of("final");
     private static final Set<String> METHOD_SKIP_KEYWORDS = Set.of(
             "if", "for", "while", "switch", "catch", "synchronized", "return", "new", "throw", "assert", "super", "this");
+    private static final Map<String, String> TAG_ATTR_BY_ANNOTATION = Map.of(
+            "Tag", "value",
+            "VeridgerCase", "tags",
+            "Test", "groups");
 
     private enum TokKind { IDENT, STRING, PUNCT }
 
@@ -56,13 +61,13 @@ final class JavaSourceTestScanner {
     }
 
     private record TypeFrame(String binaryName, int bodyBraceDepth, boolean disabled, List<String> tags,
-            String kind, String priority) {
+            @Nullable String kind, @Nullable String priority) {
     }
 
     private JavaSourceTestScanner() {
     }
 
-    static List<ScannedTestCase> scan(String source, String relativePath) {
+    static List<ScannedTestCase> scan(@Nullable String source, String relativePath) {
         if (source == null || source.isEmpty()) {
             return List.of();
         }
@@ -228,7 +233,7 @@ final class JavaSourceTestScanner {
     }
 
     private static ScannedTestCase buildCase(TypeFrame enclosing, String methodName, String paramList,
-            List<AnnotationInfo> annotations, String javadoc, String framework, String relativePath) {
+            List<AnnotationInfo> annotations, @Nullable String javadoc, String framework, String relativePath) {
         String customKind = enclosing.kind;
         String customTestRef = null;
         String customTitle = null;
@@ -269,7 +274,7 @@ final class JavaSourceTestScanner {
                 preconditions, steps, expectedResult, priority, relativePath, tags, disabled);
     }
 
-    private static String firstString(AnnotationInfo ann, String attr, String fallback) {
+    private static @Nullable String firstString(AnnotationInfo ann, String attr, @Nullable String fallback) {
         List<String> vals = ann.stringValues.get(attr);
         if (vals != null && !vals.isEmpty() && !vals.getFirst().isBlank()) {
             return vals.getFirst();
@@ -313,23 +318,20 @@ final class JavaSourceTestScanner {
 
     private static void collectTags(List<AnnotationInfo> annotations, List<String> out) {
         for (AnnotationInfo ann : annotations) {
-            if ("Tag".equals(ann.simpleName)) {
-                addNonBlank(ann.stringValues.get("value"), out);
+            String attr = TAG_ATTR_BY_ANNOTATION.get(ann.simpleName);
+            if (attr != null) {
+                addNonBlank(ann.stringValues.get(attr), out);
             } else if ("Tags".equals(ann.simpleName)) {
                 for (AnnotationInfo child : ann.nested) {
                     if ("Tag".equals(child.simpleName)) {
                         addNonBlank(child.stringValues.get("value"), out);
                     }
                 }
-            } else if ("VeridgerCase".equals(ann.simpleName)) {
-                addNonBlank(ann.stringValues.get("tags"), out);
-            } else if ("Test".equals(ann.simpleName)) {
-                addNonBlank(ann.stringValues.get("groups"), out);
             }
         }
     }
 
-    private static void addNonBlank(List<String> values, List<String> out) {
+    private static void addNonBlank(@Nullable List<@Nullable String> values, List<String> out) {
         if (values == null) {
             return;
         }
@@ -345,23 +347,23 @@ final class JavaSourceTestScanner {
         int angleDepth = 0;
         for (int k = start; k < tokens.size(); k++) {
             Tok t = tokens.get(k);
-            if (t.kind == TokKind.PUNCT) {
-                if ("(".equals(t.text)) {
-                    parenDepth++;
-                } else if (")".equals(t.text)) {
-                    parenDepth = Math.max(0, parenDepth - 1);
-                } else if ("<".equals(t.text)) {
-                    angleDepth++;
-                } else if (">".equals(t.text)) {
-                    angleDepth = Math.max(0, angleDepth - 1);
-                } else if ("{".equals(t.text)) {
-                    if (parenDepth == 0 && angleDepth == 0) {
-                        return k;
+            if (t.kind == TokKind.PUNCT && t.text.length() == 1) {
+                switch (t.text.charAt(0)) {
+                    case '(' -> parenDepth++;
+                    case ')' -> parenDepth = Math.max(0, parenDepth - 1);
+                    case '<' -> angleDepth++;
+                    case '>' -> angleDepth = Math.max(0, angleDepth - 1);
+                    case '{' -> {
+                        if (parenDepth == 0 && angleDepth == 0) {
+                            return k;
+                        }
                     }
-                } else if (";".equals(t.text)) {
-                    if (parenDepth == 0 && angleDepth == 0) {
-                        return -1;
+                    case ';' -> {
+                        if (parenDepth == 0 && angleDepth == 0) {
+                            return -1;
+                        }
                     }
+                    default -> { }
                 }
             }
         }
@@ -398,15 +400,13 @@ final class JavaSourceTestScanner {
                 continue;
             }
             Tok t = tokens.get(k);
-            if (t.kind == TokKind.PUNCT) {
-                if ("<".equals(t.text)) {
-                    angleDepth++;
-                } else if (">".equals(t.text)) {
-                    angleDepth = Math.max(0, angleDepth - 1);
-                } else if ("(".equals(t.text)) {
-                    parenDepth++;
-                } else if (")".equals(t.text)) {
-                    parenDepth = Math.max(0, parenDepth - 1);
+            if (t.kind == TokKind.PUNCT && t.text.length() == 1) {
+                switch (t.text.charAt(0)) {
+                    case '<' -> angleDepth++;
+                    case '>' -> angleDepth = Math.max(0, angleDepth - 1);
+                    case '(' -> parenDepth++;
+                    case ')' -> parenDepth = Math.max(0, parenDepth - 1);
+                    default -> { }
                 }
             }
         }
@@ -462,7 +462,7 @@ final class JavaSourceTestScanner {
     private record ParsedAnnotation(AnnotationInfo info, int nextIndex) {
     }
 
-    private static ParsedAnnotation parseAnnotation(List<Tok> tokens, int atIndex, Map<String, String> constants) {
+    private static @Nullable ParsedAnnotation parseAnnotation(List<Tok> tokens, int atIndex, Map<String, String> constants) {
         int j = atIndex + 1;
         if (!isIdentAt(tokens, j)) {
             return null;
@@ -595,7 +595,7 @@ final class JavaSourceTestScanner {
      * The value of a concatenation of string literals and string constants of the file ({@code "a" + B + Outer.C}), or null when
      * a piece is anything else (a constant of another file, a method call, a number): the value is not known without compiling.
      */
-    private static String concatenation(List<Tok> tokens, int start, int endExclusive, Map<String, String> constants) {
+    private static @Nullable String concatenation(List<Tok> tokens, int start, int endExclusive, Map<String, String> constants) {
         StringBuilder concat = new StringBuilder();
         boolean expectPiece = true;
         int k = start;

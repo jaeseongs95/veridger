@@ -3,6 +3,7 @@
 package org.veridger.domain.workrule;
 
 import java.util.Locale;
+import org.jspecify.annotations.Nullable;
 import org.veridger.domain.value.Token;
 import org.veridger.domain.value.Tokens;
 
@@ -23,7 +24,7 @@ public enum WorkRuleFormat implements Token {
     }
 
     /** Parses a case-insensitive format token; {@code null} or blank defaults to {@link #JSON}. */
-    public static WorkRuleFormat parseOrDefault(String field, String raw) {
+    public static WorkRuleFormat parseOrDefault(String field, @Nullable String raw) {
         if (raw == null || raw.isBlank()) {
             return JSON;
         }
