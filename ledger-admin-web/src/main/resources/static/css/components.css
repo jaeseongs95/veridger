@@ -1952,7 +1952,8 @@
   .modal-body:has(.modal-footer) {
     padding-bottom: 0;
     /* the measured height of the sticky footer (modal.js); the height of one row of buttons until it is measured */
-    scroll-padding-bottom: calc(var(--sticky-bar-room, calc(var(--control-h) + var(--space-6))) + var(--space-2));
+    --sticky-bar-room: calc(var(--control-h) + var(--space-6));
+    scroll-padding-bottom: calc(var(--sticky-bar-room) + var(--space-2));
   }
 
   .modal-body > form {

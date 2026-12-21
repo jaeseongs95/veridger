@@ -13,7 +13,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * The view a test has of a Spring test context: the services and repositories as beans, the test clock, the SQL
  * recording of the data source, and a transaction of its own to run work in. The context itself comes from
- * Spring Boot's test support ({@link LedgerServiceTest}, or the runners of {@link LedgerTestRunners}); this
+ * Spring Boot's test support ({@link LedgerServiceTest}, or the runners of {@link org.veridger.apptest.LedgerTestRunners}); this
  * class assembles nothing. Every test works in its own project (see {@link Scenario}), so tests that share a
  * context do not collide.
  */

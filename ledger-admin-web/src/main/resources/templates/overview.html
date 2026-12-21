@@ -45,7 +45,7 @@
     </form>
   </div>
 
-  <section th:if="${overview.mcp().state().name() == 'DOWN'}" id="mcp-status"
+  <section th:if="${overview.mcp().state().name() == 'DOWN'}" th:id="'mcp-status'"
            class="alert alert-danger mcp-banner status-DOWN" role="alert" th:attr="aria-label=#{overview.mcp}">
     <div class="alert-title">
       <span th:text="#{overview.mcp}">MCP server</span>
@@ -210,7 +210,7 @@
     </section>
 
     <!-- Needs Attention Queue -->
-    <section id="attention" th:if="${#lists.isEmpty(console.attentionItems()) and #lists.isEmpty(console.activeAttentionCounts())}" class="calm-banner" role="status">
+    <section th:id="'attention'" th:if="${#lists.isEmpty(console.attentionItems()) and #lists.isEmpty(console.activeAttentionCounts())}" class="calm-banner" role="status">
       <span th:text="#{overview.attention.none}">All clear — nothing needs immediate action.</span>
       <span th:if="${console.criteriaCompleted() > 0}" class="calm-banner-sub">
         <span th:text="#{overview.attention.pendingCriteria(${console.criteriaCompleted()})}">Pending criteria</span>

@@ -25,7 +25,7 @@ import org.veridger.mcp.support.ToolNames;
  * and the description gate: the marker {@code [Veridger <version>]} in front of every tool description is the version of
  * the server, so a release that only moves the version of the build changes no line of the message bundles and fails no test
  * of the descriptions. The review of the descriptions is held by the SHA-256 fingerprints alone
- * ({@link ToolDescriptionFingerprintsTest}); the per-tool version declaration that a release used to move by hand for every tool
+ * ({@code ToolDescriptionFingerprintsTest}); the per-tool version declaration that a release used to move by hand for every tool
  * is gone and must not come back. The tests need no database.
  */
 class DescriptionVersionsTest {

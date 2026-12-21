@@ -33,7 +33,7 @@
     </form>
   </div>
 
-  <p th:if="${enrolling and !registered and !registrationOpen}" id="passkey-only-one" class="alert alert-warning" role="status" th:text="#{passkeys.onlyOne}">
+  <p th:if="${enrolling and !registered and !registrationOpen}" th:id="'passkey-only-one'" class="alert alert-warning" role="status" th:text="#{passkeys.onlyOne}">
     Only one passkey can be registered, and one is registered already.
   </p>
 

@@ -39,7 +39,7 @@ public final class DeployRenderer {
      * The sources of {@code spring.config.import} of a service, below the one directory of the installation: the settings
      * file the installer renders (required), the settings file of the service (required), the operator's own settings
      * ({@code local.yaml}, optional, never overwritten), the registration of the JDBC driver and the folders of the secrets that
-     * this service needs ({@link Service#secretFolders()}, each a configuration tree of its own; the secret directory itself is
+     * this service needs ({@code Service#secretFolders()}, each a configuration tree of its own; the secret directory itself is
      * never a tree, so a service never has the secrets of another in its {@code Environment}). Later sources win. The command
      * line tool imports the same sources without the file of a service and with the folders it needs itself (its
      * {@code application.properties}), so it sees what the services see of the settings.
