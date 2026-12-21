@@ -11,7 +11,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.TreeSet;
 import org.springframework.stereotype.Component;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.gate.Lookup;
@@ -164,7 +163,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
         TestCaseKey ref = TestCaseText.optionalTestRef(c.testRef(), "test_ref");
         String framework = TestCaseText.optionalSingleLine(c.framework(), "framework", TestCaseText.MAX_FRAMEWORK);
         String sourcePath = TestCaseText.optionalSingleLine(c.sourcePath(), "source_path", TestCaseText.MAX_PATH);
-        String tags = parseTags(c.tags());
+        String tags = TestCaseText.tags("tags", c.tags());
         int msTotal = (c.milestoneIds() == null ? 0 : c.milestoneIds().size())
                 + (c.milestones() == null ? 0 : c.milestones().size());
         if (msTotal > TestCaseSaveCommand.MAX_MILESTONES) {
@@ -249,7 +248,8 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
 
         TestCaseRepository.Case existing = cases.findCase(project.value(), caseId)
                 .orElseThrow(() -> Rows.notFound("test_case", caseId));
-        if (c.kind() != null && !c.kind().isBlank() && !Objects.equals(existing.kindCode(), c.kind().strip())) {
+        if (c.kind() != null && !c.kind().isBlank()
+                && !Objects.equals(existing.kindCode(), TestCaseText.requiredKindCode(c.kind(), "kind"))) {
             throw ValidationException.invalid("kind", ValidationReason.NOT_AN_EDITABLE_FIELD_OF, "test_case");
         }
         if (existing.version() != c.expectedVersion()) {
@@ -294,7 +294,7 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
                 : TestCaseText.optionalSingleLine(c.framework(), "framework", TestCaseText.MAX_FRAMEWORK);
         String sourcePath = c.sourcePath() == null ? existing.sourcePath()
                 : TestCaseText.optionalSingleLine(c.sourcePath(), "source_path", TestCaseText.MAX_PATH);
-        String tags = c.tags() == null ? existing.tags() : parseTags(c.tags());
+        String tags = c.tags() == null ? existing.tags() : TestCaseText.tags("tags", c.tags());
         TestCaseState state = c.state() == null || c.state().isBlank() ? existing.state()
                 : TestCaseState.parse("state", c.state());
 
@@ -445,32 +445,5 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
         CodeCatalog catalog = codes.catalog(CodeGroup.TEST_CASE_KIND);
         catalog.check("kind", CodeValue.of(code), null);
         return code;
-    }
-
-    private static String parseTags(List<String> input) {
-        if (input == null || input.isEmpty()) {
-            return null;
-        }
-        TreeSet<String> tags = new TreeSet<>();
-        for (int i = 0; i < input.size(); i++) {
-            String raw = input.get(i);
-            if (raw == null || raw.isBlank()) {
-                continue;
-            }
-            String tag = TestCaseKey.check(raw, "tags[" + i + "]");
-            if (tag.indexOf(',') >= 0) {
-                throw ValidationException.invalid("tags[" + i + "]", ValidationReason.MUST_MATCH, "[^,]+");
-            }
-            tags.add(tag);
-        }
-        if (tags.isEmpty()) {
-            return null;
-        }
-        String joined = String.join(",", tags);
-        if (joined.length() > TestCaseText.MAX_TAGS) {
-            throw ValidationException.invalid("tags", ValidationReason.MUST_BE_AT_MOST_CHARS,
-                    Integer.toString(TestCaseText.MAX_TAGS));
-        }
-        return joined;
     }
 }

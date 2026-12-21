@@ -281,7 +281,7 @@
           </thead>
           <tbody role="rowgroup">
             <tr th:each="item : ${console.attentionItems()}" role="row">
-              <td class="col-p1" role="cell"><span class="cell-label" th:text="#{col.kind}">Kind</span><span th:text="#{'attention.' + ${item.kind()}}">kind</span></td>
+              <td class="cell-kind col-p1" role="cell"><span class="cell-label" th:text="#{col.kind}">Kind</span><span th:text="#{'attention.' + ${item.kind()}}">kind</span></td>
               <td class="cell-title col-p1" role="cell">
                 <span class="cell-label" th:text="#{col.title}">Title</span>
                 <a th:with="page=${@links.itemPage(item.entity())}" th:href="@{${page}(id=${item.id()})}" th:title="${item.title()}"><th:block th:replace="~{fragments :: linkTextPreview(${item.title()}, 96)}"></th:block></a>

@@ -55,14 +55,15 @@ public class ConsoleTestService {
     }
 
     /** Links all active test cases of a project to an active milestone. */
-    public BulkLinkResult bulkLinkActiveCases(OwnerIdentity owner, String projectId, String milestoneId) {
-        return cases.bulkLinkActiveCases(owner, projectId, milestoneId);
+    public BulkLinkResult bulkLinkActiveCases(OwnerIdentity owner, String projectId, String milestoneId,
+            String operationKey) {
+        return cases.bulkLinkActiveCases(owner, projectId, milestoneId, operationKey);
     }
 
     /** Carries over active enabled test cases from one milestone to another active milestone. */
     public BulkLinkResult carryOverCases(OwnerIdentity owner, String projectId, String fromMilestoneId,
-            String toMilestoneId) {
-        return cases.carryOverCases(owner, projectId, fromMilestoneId, toMilestoneId);
+            String toMilestoneId, String operationKey) {
+        return cases.carryOverCases(owner, projectId, fromMilestoneId, toMilestoneId, operationKey);
     }
 
     private static void requireDecisionInputs(String decision, String reason) {

@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.veridger.application.admin.ProjectAttributeService;
@@ -125,6 +126,14 @@ class TestOperationsBoundaryTest {
         return new CaseInput("UNIT", "pkg.A.t1()", "Title", "Purpose", null, null, null, null, null, null, tags, false);
     }
 
+    private static void assertValidation(org.assertj.core.api.ThrowableAssert.ThrowingCallable call, String path,
+            ValidationReason reason) {
+        assertThatThrownBy(call).isInstanceOfSatisfying(ValidationException.class, e -> {
+            assertThat(e.issues().getFirst().path()).isEqualTo(path);
+            assertThat(e.issues().getFirst().reason()).isEqualTo(reason);
+        });
+    }
+
     @Test
     void testResultsOperationCoversUploadEntriesBeginReplayReopenAndPublishIngestErrors() {
         WriteGate gate = mock(WriteGate.class);
@@ -158,16 +167,16 @@ class TestOperationsBoundaryTest {
                 new TestResultRows(cases));
 
         // Static upload() validation bounds.
-        assertThatThrownBy(() -> TestResultsOperation.upload(new UploadInput(null, SHA, "JUNIT_XML")))
-                .isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> TestResultsOperation.upload(new UploadInput(0L, SHA, "JUNIT_XML")))
-                .isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> TestResultsOperation.upload(new UploadInput(IngestLimits.MAX_FILE_BYTES + 1, SHA, "JUNIT_XML")))
-                .isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> TestResultsOperation.upload(new UploadInput(10L, null, "JUNIT_XML")))
-                .isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> TestResultsOperation.upload(new UploadInput(10L, "not-sha", "JUNIT_XML")))
-                .isInstanceOf(ValidationException.class);
+        assertValidation(() -> TestResultsOperation.upload(new UploadInput(null, SHA, "JUNIT_XML")),
+                "upload.size", ValidationReason.OUT_OF_RANGE);
+        assertValidation(() -> TestResultsOperation.upload(new UploadInput(0L, SHA, "JUNIT_XML")),
+                "upload.size", ValidationReason.OUT_OF_RANGE);
+        assertValidation(() -> TestResultsOperation.upload(new UploadInput(IngestLimits.MAX_FILE_BYTES + 1, SHA, "JUNIT_XML")),
+                "upload.size", ValidationReason.OUT_OF_RANGE);
+        assertValidation(() -> TestResultsOperation.upload(new UploadInput(10L, null, "JUNIT_XML")),
+                "upload.sha256", ValidationReason.REQUIRED);
+        assertValidation(() -> TestResultsOperation.upload(new UploadInput(10L, "not-sha", "JUNIT_XML")),
+                "upload.sha256", ValidationReason.MUST_BE_LOWER_CASE_HEX);
 
         // source() covers CI, OAUTH, and LOCAL.
         assertThat(TestResultsOperation.source(AuthorId.of("ci:tok-1"))).isEqualTo(TestRunSource.CI);
@@ -175,21 +184,28 @@ class TestOperationsBoundaryTest {
         assertThat(TestResultsOperation.source(AUTHOR)).isEqualTo(TestRunSource.LOCAL);
 
         // prepare() entries validation: empty, > MAX_RESULTS, null item, bad attempts, negative duration, caseId vs testRef.
-        assertThatThrownBy(() -> op.prepare(new TestResultsCommand("op", "P1", "M1", null, null, null, List.of(), "r")))
-                .isInstanceOf(ValidationException.class);
+        assertValidation(() -> op.prepare(new TestResultsCommand("op", "P1", "M1", null, null, null, List.of(), "r")),
+                "results", ValidationReason.MUST_HOLD_ITEMS);
         List<ResultInput> tooMany = Collections.nCopies(TestResultsOperation.MAX_RESULTS + 1,
                 new ResultInput(null, "k", "PASS", false, 1, 1L, null));
-        assertThatThrownBy(() -> op.prepare(new TestResultsCommand("op", "P1", "M1", null, null, null, tooMany, "r")))
-                .isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> op.prepare(new TestResultsCommand("op", "P1", "M1", null, null, null,
-                Collections.singletonList(null), "r"))).isInstanceOf(ValidationException.class);
-        for (ResultInput bad : List.of(
-                new ResultInput(null, "k", "PASS", false, 0, 1L, null),
-                new ResultInput(null, "k", "PASS", false, 101, 1L, null),
-                new ResultInput(null, "k", "PASS", true, 1, 1L, null),
-                new ResultInput(null, "k", "PASS", false, 1, -1L, null))) {
-            assertThatThrownBy(() -> op.prepare(new TestResultsCommand("op", "P1", "M1", null, null, null, List.of(bad), "r")))
-                    .isInstanceOf(ValidationException.class);
+        assertValidation(() -> op.prepare(new TestResultsCommand("op", "P1", "M1", null, null, null, tooMany, "r")),
+                "results", ValidationReason.MUST_HOLD_ITEMS);
+        assertValidation(() -> op.prepare(new TestResultsCommand("op", "P1", "M1", null, null, null,
+                Collections.singletonList(null), "r")),
+                "results[0]", ValidationReason.REQUIRED);
+        record BadResult(ResultInput input, String path, ValidationReason reason) {
+        }
+        for (BadResult bad : List.of(
+                new BadResult(new ResultInput(null, "k", "PASS", false, 0, 1L, null),
+                        "results[0].attempts", ValidationReason.OUT_OF_RANGE),
+                new BadResult(new ResultInput(null, "k", "PASS", false, 101, 1L, null),
+                        "results[0].attempts", ValidationReason.OUT_OF_RANGE),
+                new BadResult(new ResultInput(null, "k", "PASS", true, 1, 1L, null),
+                        "results[0].attempts", ValidationReason.OUT_OF_RANGE),
+                new BadResult(new ResultInput(null, "k", "PASS", false, 1, -1L, null),
+                        "results[0].duration_ms", ValidationReason.OUT_OF_RANGE))) {
+            assertValidation(() -> op.prepare(new TestResultsCommand("op", "P1", "M1", null, null, null,
+                    List.of(bad.input()), "r")), bad.path(), bad.reason());
         }
         // a result names its case by case_id or by test_ref, never both and never neither: the rule of a file of results
         for (ResultInput twoWays : List.of(new ResultInput("ACME-TC-UNIT-0001", "pkg.A.t1()", "PASS", false, 1, 1L, null),
@@ -279,7 +295,8 @@ class TestOperationsBoundaryTest {
         when(runs.shards("ACME-TR-0002")).thenReturn(0);
         when(runs.reopen(failedRun, upDigest, null)).thenReturn(false);
         assertThatThrownBy(() -> prepBegin.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("the run changed under its project lock: ACME-TR-0002");
 
         // publishIngest errors: OPEN+STAGED, SEALED+FAILED, SEALED missing shards.
         var prepPub = op.prepare(new TestResultsCommand("op", "P1", "M1", null, null, null, null, null, "ing-pub", "r"));
@@ -305,7 +322,8 @@ class TestOperationsBoundaryTest {
         when(ingests.find("ing-pub")).thenReturn(Optional.of(stagedPub));
         when(runs.shards("ACME-TR-0002")).thenReturn(1);
         assertThatThrownBy(() -> prepPub.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
-                .isInstanceOf(IllegalStateException.class);
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("a sealed run lacks shards: ACME-TR-0002");
     }
 
     @Test
@@ -321,24 +339,41 @@ class TestOperationsBoundaryTest {
 
         String validUuid = UUID.randomUUID().toString();
         // prepare() rejections for REQUEST and WITHDRAW.
-        List<TestWaiverCommand> badCommands = List.of(
-                new TestWaiverCommand("op", "P1", null, "M1", null, null, "k", "FLAKY", null, null, "r"),
-                new TestWaiverCommand("op", "P1", "request", "M1", null, null, null, "FLAKY", null, null, "r"),
-                new TestWaiverCommand("op", "P1", "request", "M1", null, "ACME-TC-UNIT-0001", "k", "FLAKY", null, null, "r"),
-                new TestWaiverCommand("op", "P1", "request", "M1", null, "ACME-TC-UNIT-0001", null, "FLAKY", validUuid, null, "r"),
-                new TestWaiverCommand("op", "P1", "request", "M1", null, "ACME-TC-UNIT-0001", null, "FLAKY", null, 0L, "r"),
-                new TestWaiverCommand("op", "P1", "request", "M1", null, "ACME-TC-UNIT-0001", null, null, null, null, "r"),
-                new TestWaiverCommand("op", "P1", "request", "M1", null, "ACME-TC-UNIT-0001", null, "   ", null, null, "r"),
-                new TestWaiverCommand("op", "P1", "request", "M1", null, "ACME-TC-UNIT-0001", null, "FLAKY", null, null, "   "),
-                new TestWaiverCommand("op", "P1", "withdraw", null, null, null, null, null, null, 0L, "r"),
-                new TestWaiverCommand("op", "P1", "withdraw", null, null, null, null, null, "   ", 0L, "r"),
-                new TestWaiverCommand("op", "P1", "withdraw", null, null, null, null, null, "not-a-uuid", 0L, "r"),
-                new TestWaiverCommand("op", "P1", "withdraw", null, null, null, null, null, validUuid, null, "r"),
-                new TestWaiverCommand("op", "P1", "withdraw", null, null, "ACME-TC-UNIT-0001", null, null, validUuid, 0L, "r"),
-                new TestWaiverCommand("op", "P1", "withdraw", null, null, null, "k", null, validUuid, 0L, "r"),
-                new TestWaiverCommand("op", "P1", "withdraw", null, null, null, null, "FLAKY", validUuid, 0L, "r"));
-        for (TestWaiverCommand bad : badCommands) {
-            assertThatThrownBy(() -> op.prepare(bad)).isInstanceOf(ValidationException.class);
+        record BadWaiver(TestWaiverCommand cmd, String path, ValidationReason reason) {
+        }
+        List<BadWaiver> badCommands = List.of(
+                new BadWaiver(new TestWaiverCommand("op", "P1", null, "M1", null, null, "k", "FLAKY", null, null, "r"),
+                        "action", ValidationReason.UNKNOWN_VALUE),
+                new BadWaiver(new TestWaiverCommand("op", "P1", "request", "M1", null, null, null, "FLAKY", null, null, "r"),
+                        "case_id", ValidationReason.MUST_BE_EXACTLY_ONE_OF),
+                new BadWaiver(new TestWaiverCommand("op", "P1", "request", "M1", null, "ACME-TC-UNIT-0001", "k", "FLAKY", null, null, "r"),
+                        "case_id", ValidationReason.MUST_BE_EXACTLY_ONE_OF),
+                new BadWaiver(new TestWaiverCommand("op", "P1", "request", "M1", null, "ACME-TC-UNIT-0001", null, "FLAKY", validUuid, null, "r"),
+                        "waiver_id", ValidationReason.EXISTS_ONLY_FOR),
+                new BadWaiver(new TestWaiverCommand("op", "P1", "request", "M1", null, "ACME-TC-UNIT-0001", null, "FLAKY", null, 0L, "r"),
+                        "expected_version", ValidationReason.EXISTS_ONLY_FOR),
+                new BadWaiver(new TestWaiverCommand("op", "P1", "request", "M1", null, "ACME-TC-UNIT-0001", null, null, null, null, "r"),
+                        "kind", ValidationReason.REQUIRED),
+                new BadWaiver(new TestWaiverCommand("op", "P1", "request", "M1", null, "ACME-TC-UNIT-0001", null, "   ", null, null, "r"),
+                        "kind", ValidationReason.REQUIRED),
+                new BadWaiver(new TestWaiverCommand("op", "P1", "request", "M1", null, "ACME-TC-UNIT-0001", null, "FLAKY", null, null, "   "),
+                        "reason", ValidationReason.REQUIRED),
+                new BadWaiver(new TestWaiverCommand("op", "P1", "withdraw", null, null, null, null, null, null, 0L, "r"),
+                        "waiver_id", ValidationReason.REQUIRED),
+                new BadWaiver(new TestWaiverCommand("op", "P1", "withdraw", null, null, null, null, null, "   ", 0L, "r"),
+                        "waiver_id", ValidationReason.REQUIRED),
+                new BadWaiver(new TestWaiverCommand("op", "P1", "withdraw", null, null, null, null, null, "not-a-uuid", 0L, "r"),
+                        "waiver_id", ValidationReason.MUST_BE_UUID),
+                new BadWaiver(new TestWaiverCommand("op", "P1", "withdraw", null, null, null, null, null, validUuid, null, "r"),
+                        "expected_version", ValidationReason.REQUIRED),
+                new BadWaiver(new TestWaiverCommand("op", "P1", "withdraw", null, null, "ACME-TC-UNIT-0001", null, null, validUuid, 0L, "r"),
+                        "case_id", ValidationReason.EXISTS_ONLY_FOR),
+                new BadWaiver(new TestWaiverCommand("op", "P1", "withdraw", null, null, null, "k", null, validUuid, 0L, "r"),
+                        "test_ref", ValidationReason.EXISTS_ONLY_FOR),
+                new BadWaiver(new TestWaiverCommand("op", "P1", "withdraw", null, null, null, null, "FLAKY", validUuid, 0L, "r"),
+                        "kind", ValidationReason.EXISTS_ONLY_FOR));
+        for (BadWaiver bad : badCommands) {
+            assertValidation(() -> op.prepare(bad.cmd()), bad.path(), bad.reason());
         }
 
         // ask() by caseId: missing case, unlinked case, disabled member, standing waiver.
@@ -346,7 +381,11 @@ class TestOperationsBoundaryTest {
         var askById = op.prepare(new TestWaiverCommand("op", "P1", "request", "M1", null, "ACME-TC-UNIT-0001", null,
                 "FLAKY", null, null, "flaky in ci"));
         when(cases.findCase("P1", "ACME-TC-UNIT-0001")).thenReturn(Optional.empty());
-        assertThatThrownBy(() -> askById.execute().apply(ctx(AUTHOR, Channel.AUTHOR))).isInstanceOf(LookupException.class);
+        assertThatThrownBy(() -> askById.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
+                .isInstanceOfSatisfying(LookupException.class, e -> {
+                    assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND);
+                    assertThat(e.args()).containsExactly("test_case", "ACME-TC-UNIT-0001");
+                });
 
         TestCaseRepository.Case kase = tc("ACME-TC-UNIT-0001", "pkg.A.t1()", TestCaseState.ACTIVE);
         when(cases.findCase("P1", "ACME-TC-UNIT-0001")).thenReturn(Optional.of(kase));
@@ -376,7 +415,10 @@ class TestOperationsBoundaryTest {
         // withdraw() errors: invalid UUID preserves IllegalArgumentException cause, non-REQUESTED state, and decide() version conflict.
         assertThatThrownBy(() -> op.prepare(new TestWaiverCommand("op", "P1", "withdraw", null, null, null, null, null,
                 "not-a-uuid", 0L, "cancel")))
-                .isInstanceOf(ValidationException.class)
+                .isInstanceOfSatisfying(ValidationException.class, e -> {
+                    assertThat(e.issues().getFirst().path()).isEqualTo("waiver_id");
+                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_BE_UUID);
+                })
                 .hasCauseInstanceOf(IllegalArgumentException.class);
         var withdrawPrep = op.prepare(new TestWaiverCommand("op", "P1", "withdraw", null, null, null, null, null,
                 validUuid, 0L, "cancel"));
@@ -413,23 +455,39 @@ class TestOperationsBoundaryTest {
                 scoping, runs, milestonePin, standings, testGate, history, CLOCK);
 
         // prepare() & owner() validation errors.
-        List<TestScopeCommand> badScopeCmds = List.of(
-                new TestScopeCommand("op", "P1", null, "ACME-I-0001", "add", null, null, null, "KEY", "a", null, null),
-                new TestScopeCommand("op", "P1", "   ", "ACME-I-0001", "add", null, null, null, "KEY", "a", null, null),
-                new TestScopeCommand("op", "P1", "issue", null, "add", null, null, null, "KEY", "a", null, null),
-                new TestScopeCommand("op", "P1", "issue", "   ", "add", null, null, null, "KEY", "a", null, null),
-                new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", null, null, null, null, "KEY", "a", null, null),
-                new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "KEY", "a", 1, null),
-                new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, null, "a", null, null),
-                new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "   ", "a", null, null),
-                new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "KEY", "a".repeat(1001), null, null),
-                new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "remove", null, null, null, null, null, null, null),
-                new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "remove", null, null, null, null, null, 0, null),
-                new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "remove", null, null, null, null, "p", 1, null),
-                new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "remove", null, null, null, "KEY", null, 1, null),
-                new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "remove", null, null, "INCLUDE", null, null, 1, null));
-        for (TestScopeCommand bad : badScopeCmds) {
-            assertThatThrownBy(() -> op.prepare(bad)).isInstanceOf(ValidationException.class);
+        record BadScope(TestScopeCommand cmd, String path, ValidationReason reason) {
+        }
+        List<BadScope> badScopeCmds = List.of(
+                new BadScope(new TestScopeCommand("op", "P1", null, "ACME-I-0001", "add", null, null, null, "KEY", "a", null, null),
+                        "entity", ValidationReason.REQUIRED),
+                new BadScope(new TestScopeCommand("op", "P1", "   ", "ACME-I-0001", "add", null, null, null, "KEY", "a", null, null),
+                        "entity", ValidationReason.REQUIRED),
+                new BadScope(new TestScopeCommand("op", "P1", "issue", null, "add", null, null, null, "KEY", "a", null, null),
+                        "id", ValidationReason.REQUIRED),
+                new BadScope(new TestScopeCommand("op", "P1", "issue", "   ", "add", null, null, null, "KEY", "a", null, null),
+                        "id", ValidationReason.REQUIRED),
+                new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", null, null, null, null, "KEY", "a", null, null),
+                        "action", ValidationReason.UNKNOWN_VALUE),
+                new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "KEY", "a", 1, null),
+                        "selector_no", ValidationReason.EXISTS_ONLY_FOR),
+                new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, null, "a", null, null),
+                        "kind", ValidationReason.REQUIRED),
+                new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "   ", "a", null, null),
+                        "kind", ValidationReason.REQUIRED),
+                new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "add", null, null, null, "KEY", "a".repeat(1001), null, null),
+                        "pattern", ValidationReason.MUST_BE_AT_MOST_CHARS),
+                new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "remove", null, null, null, null, null, null, null),
+                        "selector_no", ValidationReason.REQUIRED),
+                new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "remove", null, null, null, null, null, 0, null),
+                        "selector_no", ValidationReason.MUST_BE_POSITIVE),
+                new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "remove", null, null, null, null, "p", 1, null),
+                        "pattern", ValidationReason.EXISTS_ONLY_FOR),
+                new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "remove", null, null, null, "KEY", null, 1, null),
+                        "kind", ValidationReason.EXISTS_ONLY_FOR),
+                new BadScope(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "remove", null, null, "INCLUDE", null, null, 1, null),
+                        "mode", ValidationReason.EXISTS_ONLY_FOR));
+        for (BadScope bad : badScopeCmds) {
+            assertValidation(() -> op.prepare(bad.cmd()), bad.path(), bad.reason());
         }
 
         // Wrong project -> TARGET_IN_OTHER_PROJECT.
@@ -480,7 +538,10 @@ class TestOperationsBoundaryTest {
         var rmMissing = op.prepare(new TestScopeCommand("op", "P1", "issue", "ACME-I-0001", "remove", "M1", null,
                 null, null, null, 99, null));
         assertThatThrownBy(() -> rmMissing.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
-                .isInstanceOf(LookupException.class);
+                .isInstanceOfSatisfying(LookupException.class, e -> {
+                    assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND);
+                    assertThat(e.args()).containsExactly("test_selector", "ACME-I-0001#99");
+                });
 
         // No milestone on item and none named -> TEST_SCOPE_MILESTONE with "-".
         when(milestoneRows.milestonesForItem("P1", HistoryEntity.ISSUE, "ACME-I-0001")).thenReturn(List.of());
@@ -572,20 +633,19 @@ class TestOperationsBoundaryTest {
         // 1. TestSyncOperation prepare & helper bounds.
         assertThatThrownBy(() -> syncOp.prepare(new TestSyncCommand("op", "P1", "M1", null, null, null, null, null,
                 null, null, "ing-1", null, "r")))
-                .isInstanceOf(IllegalStateException.class);
-        assertThatThrownBy(() -> syncOp.prepare(new TestSyncCommand("op", "P1", "M1", null, null, null, null,
-                List.of(), null, null, "r")))
-                .isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> syncOp.prepare(new TestSyncCommand("op", "P1", "M1", null, null, null, null,
-                Collections.singletonList(null), null, null, "r"))).isInstanceOf(ValidationException.class);
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessage("the cases of a manifest file are read before sync");
+        assertValidation(() -> syncOp.prepare(new TestSyncCommand("op", "P1", "M1", null, null, null, null,
+                List.of(), null, null, "r")), "cases", ValidationReason.MUST_HOLD_ITEMS);
+        assertValidation(() -> syncOp.prepare(new TestSyncCommand("op", "P1", "M1", null, null, null, null,
+                Collections.singletonList(null), null, null, "r")), "cases[0]", ValidationReason.REQUIRED);
         List<CaseInput> oneCase = List.of(caseInput(List.of()));
         List<RenameInput> tooManyRenames = Collections.nCopies(TestSyncOperation.MAX_RENAMES + 1,
                 new RenameInput("old", "pkg.A.t1()"));
-        assertThatThrownBy(() -> syncOp.prepare(new TestSyncCommand("op", "P1", "M1", null, null, null, null,
-                oneCase, tooManyRenames, null, "r")))
-                .isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> syncOp.prepare(new TestSyncCommand("op", "P1", "M1", null, null, null, null,
-                oneCase, Collections.singletonList(null), null, "r"))).isInstanceOf(ValidationException.class);
+        assertValidation(() -> syncOp.prepare(new TestSyncCommand("op", "P1", "M1", null, null, null, null,
+                oneCase, tooManyRenames, null, "r")), "renames", ValidationReason.MUST_HOLD_ITEMS);
+        assertValidation(() -> syncOp.prepare(new TestSyncCommand("op", "P1", "M1", null, null, null, null,
+                oneCase, Collections.singletonList(null), null, "r")), "renames[0]", ValidationReason.REQUIRED);
         assertThatThrownBy(() -> syncOp.prepare(new TestSyncCommand("op", "P1", "M1", null, null, null, null, oneCase,
                 List.of(new RenameInput("old", "pkg.A.t1()"), new RenameInput("old", "pkg.A.t1()")), null, "r")))
                 .isInstanceOfSatisfying(ValidationException.class, e -> {
@@ -604,14 +664,13 @@ class TestOperationsBoundaryTest {
                     assertThat(e.issues().getFirst().path()).isEqualTo("renames[1].from");
                     assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.LISTED_TWICE);
                 });
-        assertThatThrownBy(() -> syncOp.prepare(new TestSyncCommand("op", "P1", "M1", null, null, null, null,
-                List.of(caseInput(List.of("a,b"))), null, null, "r")))
-                .isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> syncOp.prepare(new TestSyncCommand("op", "P1", "M1", null, null, null, null,
-                List.of(caseInput(List.of("t".repeat(1001)))), null, null, "r")))
-                .isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> TestSyncOperation.limited("source_ref", "x".repeat(5), 3))
-                .isInstanceOf(ValidationException.class);
+        assertValidation(() -> syncOp.prepare(new TestSyncCommand("op", "P1", "M1", null, null, null, null,
+                List.of(caseInput(List.of("a,b"))), null, null, "r")), "cases[0].tags[0]", ValidationReason.MUST_MATCH);
+        assertValidation(() -> syncOp.prepare(new TestSyncCommand("op", "P1", "M1", null, null, null, null,
+                List.of(caseInput(List.of("t".repeat(1001)))), null, null, "r")), "cases[0].tags",
+                ValidationReason.MUST_BE_AT_MOST_CHARS);
+        assertValidation(() -> TestSyncOperation.limited("source_ref", "x".repeat(5), 3),
+                "source_ref", ValidationReason.MUST_BE_AT_MOST_CHARS);
         assertThat(TestSyncOperation.limited("source_ref", "   ", 10)).isNull();
 
         // unlink_missing without milestone -> EXISTS_ONLY_FOR.
@@ -658,21 +717,37 @@ class TestOperationsBoundaryTest {
         String wUuid = UUID.randomUUID().toString();
         assertThatThrownBy(() -> reviewOp.prepare(
                 new TransitionCommand("op", "test_waiver", "not-uuid", 0L, "APPROVED", "r", null, null, null)))
-                .isInstanceOf(ValidationException.class)
+                .isInstanceOfSatisfying(ValidationException.class, e -> {
+                    assertThat(e.issues().getFirst().path()).isEqualTo("id");
+                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_BE_UUID);
+                })
                 .hasCauseInstanceOf(IllegalArgumentException.class);
-        for (TransitionCommand bad : List.of(
-                new TransitionCommand("op", null, wUuid, 0L, "APPROVED", "r", null, null, null),
-                new TransitionCommand("op", "issue", "ACME-I-0001", 0L, "RESOLVED", "r", null, null, null),
-                new TransitionCommand("op", "test_plan", "ACME-TP-0001", 0L, "PUBLISHED", "r", null, null, null),
-                new TransitionCommand("op", "test_waiver", null, 0L, "APPROVED", "r", null, null, null),
-                new TransitionCommand("op", "test_waiver", "   ", 0L, "APPROVED", "r", null, null, null),
-                new TransitionCommand("op", "test_waiver", "not-uuid", 0L, "APPROVED", "r", null, null, null),
-                new TransitionCommand("op", "test_waiver", wUuid, null, "APPROVED", "r", null, null, null),
-                new TransitionCommand("op", "test_waiver", wUuid, 0L, null, "r", null, null, null),
-                new TransitionCommand("op", "test_waiver", wUuid, 0L, "   ", "r", null, null, null),
-                new TransitionCommand("op", "test_waiver", wUuid, 0L, "APPROVED", "r", null, null, "ACME-I-0001"),
-                new TransitionCommand("op", "test_waiver", wUuid, 0L, "APPROVED", "r", null, null, null, null, "waive"))) {
-            assertThatThrownBy(() -> reviewOp.prepare(bad)).isInstanceOf(ValidationException.class);
+        record BadReview(TransitionCommand cmd, String path, ValidationReason reason) {
+        }
+        for (BadReview bad : List.of(
+                new BadReview(new TransitionCommand("op", null, wUuid, 0L, "APPROVED", "r", null, null, null),
+                        "entity", ValidationReason.UNKNOWN_VALUE),
+                new BadReview(new TransitionCommand("op", "issue", "ACME-I-0001", 0L, "RESOLVED", "r", null, null, null),
+                        "entity", ValidationReason.UNKNOWN_VALUE),
+                new BadReview(new TransitionCommand("op", "test_plan", "ACME-TP-0001", 0L, "PUBLISHED", "r", null, null, null),
+                        "entity", ValidationReason.UNKNOWN_VALUE),
+                new BadReview(new TransitionCommand("op", "test_waiver", null, 0L, "APPROVED", "r", null, null, null),
+                        "id", ValidationReason.REQUIRED),
+                new BadReview(new TransitionCommand("op", "test_waiver", "   ", 0L, "APPROVED", "r", null, null, null),
+                        "id", ValidationReason.REQUIRED),
+                new BadReview(new TransitionCommand("op", "test_waiver", "not-uuid", 0L, "APPROVED", "r", null, null, null),
+                        "id", ValidationReason.MUST_BE_UUID),
+                new BadReview(new TransitionCommand("op", "test_waiver", wUuid, null, "APPROVED", "r", null, null, null),
+                        "expected_version", ValidationReason.REQUIRED),
+                new BadReview(new TransitionCommand("op", "test_waiver", wUuid, 0L, null, "r", null, null, null),
+                        "to", ValidationReason.REQUIRED),
+                new BadReview(new TransitionCommand("op", "test_waiver", wUuid, 0L, "   ", "r", null, null, null),
+                        "to", ValidationReason.REQUIRED),
+                new BadReview(new TransitionCommand("op", "test_waiver", wUuid, 0L, "APPROVED", "r", null, null, "ACME-I-0001"),
+                        "merged_into", ValidationReason.EXISTS_ONLY_FOR),
+                new BadReview(new TransitionCommand("op", "test_waiver", wUuid, 0L, "APPROVED", "r", null, null, null, null, "waive"),
+                        "verification_waived_reason", ValidationReason.EXISTS_ONLY_FOR))) {
+            assertValidation(() -> reviewOp.prepare(bad.cmd()), bad.path(), bad.reason());
         }
 
         // Author channel cannot review waiver -> VERIFY_NEEDS_REVIEWER_LOGIN.
@@ -765,9 +840,8 @@ class TestOperationsBoundaryTest {
         when(saveOp.runAsConsole(any())).thenReturn(createdRes);
         assertThat(consoleCases.create(ownerId, new CreateCaseCommand("P1", "MANUAL", "T1", "Purpose", null, null, null,
                 null, null, null, null, " , , ", List.of(), "op-create-1")).id()).isEqualTo("ACME-TC-MANUAL-0001");
-        assertThatThrownBy(() -> consoleCases.carryOverCases(ownerId, "P1", "M1", "M1"))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_DIFFER_FROM));
+        assertValidation(() -> consoleCases.carryOverCases(ownerId, "P1", "M1", "M1", "op-carry-1"),
+                "fromMilestoneId", ValidationReason.MUST_DIFFER_FROM);
 
         // TestMilestones requires either id or name.
         TestMilestones realMs = new TestMilestones(attrSvc, msRepo);
@@ -842,5 +916,20 @@ class TestOperationsBoundaryTest {
         assertThatThrownBy(() -> syncPrepared.execute().apply(ctx(AUTHOR, Channel.AUTHOR)))
                 .isInstanceOfSatisfying(ConflictException.class,
                         e -> assertThat(e.code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
+    }
+
+    @Test
+    @DisplayName("uploadDigest separates upload fields and null vs empty environment losslessly")
+    void uploadDigestPreventsDelimiterCollisions() {
+        TestResultsOperation.Upload ndjson = new TestResultsOperation.Upload(20L, Sha256.of(SHA),
+                TestIngestFormat.TEST_NDJSON);
+        TestResultsOperation.Upload junit = new TestResultsOperation.Upload(20L, Sha256.of(SHA),
+                TestIngestFormat.JUNIT_XML);
+        assertThat(TestResultsOperation.uploadDigest(ndjson, null))
+                .isNotEqualTo(TestResultsOperation.uploadDigest(ndjson, ""));
+        assertThat(TestResultsOperation.uploadDigest(ndjson, "ci\u0000extra\nenvironment\u0000v2"))
+                .isNotEqualTo(TestResultsOperation.uploadDigest(ndjson, "ci\u0000extra"));
+        assertThat(TestResultsOperation.uploadDigest(ndjson, "env"))
+                .isNotEqualTo(TestResultsOperation.uploadDigest(junit, "env"));
     }
 }

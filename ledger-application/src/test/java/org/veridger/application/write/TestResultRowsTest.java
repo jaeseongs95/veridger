@@ -241,12 +241,12 @@ class TestResultRowsTest {
     }
 
     @Test
-    @DisplayName("TRR-03: the digest of an inline run keeps the bytes of the runs stored before: the environment, then each result as named (case id or test_ref) in the order given; the run and its one shard carry it")
-    void theDigestOfAnInlineRunKeepsItsBytes() {
+    @DisplayName("TRR-03: the digest of an inline run length-prefixes the environment, count, and each result field in order; the run and its one shard carry it")
+    void theDigestOfAnInlineRunLengthPrefixesItsFields() {
         List<Given> given = List.of(
                 Given.byId(B, TestOutcome.FAIL),
                 new Given(null, REF_A, TestOutcome.PASS, true, 3, 5L, "retried"));
-        String stored = "9cfe92548a6c99263820db379a50e073c40238e373f57119dde1dcdd467ddd47";
+        String stored = "7e9737bb41e66a99ef00d2be16a03b185f84951f07ce8e9c917fbad408ef2ae9";
 
         assertThat(TestResultRows.runDigest(List.of(
                 new TestResultRows.Reported(B, null, TestOutcome.FAIL, false, 1, null, null),
@@ -254,7 +254,7 @@ class TestResultRowsTest {
                         "retried")), "linux-ci")).isEqualTo(stored);
         assertThat(TestResultRows.runDigest(List.of(new TestResultRows.Reported(null, TestCaseKey.of(REF_A, "test_ref"),
                 TestOutcome.SKIP, false, 1, 0L, null)), null))
-                .isEqualTo("efd9d266336cbfa9a42ecf37fc68ca6cdce2c1cfa1545091f9d26d8acb1209dd");
+                .isEqualTo("3aaacaf91a6e29869685fa54b6013b45764139b3a2d4e43029e664e0de5ee923");
 
         inlineRows(given, "linux-ci");
         ArgumentCaptor<TestRunRepository.Run> run = ArgumentCaptor.captor();
@@ -264,11 +264,43 @@ class TestResultRowsTest {
     }
 
     @Test
-    @DisplayName("TRR-04: the digest of a shard of a file keeps the bytes of the shards stored before: each row by case id in the order of the shard, without the environment")
-    void theDigestOfAShardKeepsItsBytes() {
+    @DisplayName("TRR-04: the digest of a shard of a file length-prefixes its row count and each row field by case id in order, without the environment")
+    void theDigestOfAShardLengthPrefixesItsFields() {
         assertThat(TestResultRows.shardDigest(List.of(
                 new TestRunRepository.Result(A, 1, TestOutcome.PASS, true, 3, 5L, "retried"),
                 new TestRunRepository.Result(B, 1, TestOutcome.FAIL, false, 1, null, null))))
-                .isEqualTo("e78ffc9ab44550d68dab9b70d87a7211cbcca46861e93ab95bb5d09851bdc194");
+                .isEqualTo("e8c868a23c3c71a34e5efb0c2d616c30aa5609a6df86a7a8f8a2b2a48eccf3df");
+    }
+
+    @Test
+    @DisplayName("TRR-05: length-prefixed run and shard digests separate embedded NUL, newline, and null vs empty fields")
+    void runAndShardDigestsPreventDelimiterCollisions() {
+        TestResultRows.Reported rowA = new TestResultRows.Reported(A, null, TestOutcome.PASS, false, 1, 2L, "ok");
+        TestResultRows.Reported rowB = new TestResultRows.Reported(B, null, TestOutcome.FAIL, true, 3, 4L, "bad");
+        String forgedEnv = "ci\n" + A + "\u0000PASS\u00000\u00001\u00002\u0000ok";
+        assertThat(TestResultRows.runDigest(List.of(rowB), forgedEnv))
+                .isNotEqualTo(TestResultRows.runDigest(List.of(rowA, rowB), "ci"));
+
+        TestResultRows.Reported splitMsg = new TestResultRows.Reported(A, null, TestOutcome.PASS, false, 1, 2L,
+                "ok\n" + B + "\u0000FAIL\u00001\u00003\u00004\u0000bad");
+        assertThat(TestResultRows.runDigest(List.of(splitMsg), "ci"))
+                .isNotEqualTo(TestResultRows.runDigest(List.of(rowA, rowB), "ci"));
+        assertThat(TestResultRows.runDigest(List.of(rowA), null))
+                .isNotEqualTo(TestResultRows.runDigest(List.of(rowA), ""));
+        assertThat(TestResultRows.runDigest(
+                List.of(new TestResultRows.Reported(A, null, TestOutcome.PASS, false, 1, null, null)), "ci"))
+                .isNotEqualTo(TestResultRows.runDigest(
+                        List.of(new TestResultRows.Reported(A, null, TestOutcome.PASS, false, 1, null, "")), "ci"));
+
+        TestRunRepository.Result shardA = new TestRunRepository.Result(A, 1, TestOutcome.PASS, false, 1, 2L,
+                "ok\n" + B + "\u0000FAIL\u00001\u00003\u00004\u0000bad");
+        TestRunRepository.Result shard1 = new TestRunRepository.Result(A, 1, TestOutcome.PASS, false, 1, 2L, "ok");
+        TestRunRepository.Result shard2 = new TestRunRepository.Result(B, 1, TestOutcome.FAIL, true, 3, 4L, "bad");
+        assertThat(TestResultRows.shardDigest(List.of(shardA)))
+                .isNotEqualTo(TestResultRows.shardDigest(List.of(shard1, shard2)));
+        assertThat(TestResultRows.shardDigest(
+                List.of(new TestRunRepository.Result(A, 1, TestOutcome.PASS, false, 1, null, null))))
+                .isNotEqualTo(TestResultRows.shardDigest(
+                        List.of(new TestRunRepository.Result(A, 1, TestOutcome.PASS, false, 1, null, ""))));
     }
 }

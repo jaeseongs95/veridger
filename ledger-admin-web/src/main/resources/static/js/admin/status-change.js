@@ -4,29 +4,7 @@
 // closes); a completion without a passing verification, a met test scope or acknowledged work rules is announced before it
 // is sent, with the waiver reasons it offers and a button named after it; a refused completion takes the focus.
 
-/** Guards the status change form of the page against a double submit. */
-function connectStatusForm(statusForm, signal) {
-  const statusSubmit = document.getElementById("status-submit");
-  const resetStatusForm = () => {
-    delete statusForm.dataset.submitting;
-    if (statusSubmit) {
-      statusSubmit.disabled = false;
-    }
-  };
-  statusForm.addEventListener("veridger:write-failed", resetStatusForm, { signal });
-  statusForm.closest("dialog")?.addEventListener("close", resetStatusForm, { signal });
-  statusForm.addEventListener("submit", (event) => {
-    if (statusForm.dataset.submitting === "true") {
-      event.preventDefault();
-      return;
-    }
-    statusForm.dataset.submitting = "true";
-    if (statusSubmit) {
-      statusSubmit.disabled = true;
-      if (statusSubmit.dataset.busyText) { statusSubmit.textContent = statusSubmit.dataset.busyText; }
-    }
-  }, { capture: true, signal });
-}
+import { sendOnce } from "./modal.js";
 
 function connectCompletionNotes(statusForm, statusTarget, signal) {
   const verificationNote = document.getElementById("status-verification-note");
@@ -74,7 +52,7 @@ function connectCompletionNotes(statusForm, statusTarget, signal) {
 /** Connects the status change form of the page. */
 export function connectStatusChange(signal) {
   const statusForm = document.getElementById("status-change-form");
-  if (statusForm) { connectStatusForm(statusForm, signal); }
+  if (statusForm) { sendOnce(statusForm, signal); }
   const statusTarget = document.getElementById("status-to");
   if (statusTarget) { connectCompletionNotes(statusForm, statusTarget, signal); }
   document.getElementById("status-verification-refused")?.focus();

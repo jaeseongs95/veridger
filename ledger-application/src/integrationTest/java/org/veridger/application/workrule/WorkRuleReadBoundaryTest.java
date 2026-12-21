@@ -103,6 +103,13 @@ class WorkRuleReadBoundaryTest {
         // Blank format/lang default cleanly
         assertThat(read.readRules(s.projectId(), "  ", "  ", null, null, "  ", "  ", List.of()).rules()).isEmpty();
 
+        // The language is read by the one parser of the export: Unicode white space around it is stripped, and an unknown
+        // language names the value without its white space
+        assertThat(read.renderMarkdown(s.projectId(), "\u3000ko\u2003")).contains("lang=ko").contains("# 작업 규칙: ");
+        assertThatThrownBy(() -> read.readRules(s.projectId(), null, null, null, null, "json", "\u3000fr ", null))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.issues().getFirst().reasonArgs()).containsExactly("fr"));
+
         // Markdown conflict with phase, role, sinceRev, and fields
         assertThatThrownBy(() -> read.readRules(s.projectId(), "GENERAL", null, null, null, "markdown", "en", null))
                 .isInstanceOfSatisfying(ValidationException.class,

@@ -295,16 +295,8 @@ public class PrivateFiles {
     private void settle(Path path) throws IOException {
         FileProtection protection = protection(path);
         protection.settle(path, true).ifPresent(exposure -> {
-            throw unsafe("newly created path is exposed: " + describe(exposure));
+            throw unsafe("newly created path is exposed: " + exposure.describe());
         });
-    }
-
-    private static String describe(FileProtection.Exposure exposure) {
-        return switch (exposure) {
-            case FileProtection.Exposure.EmptyAcl _ -> "an ACL without an entry";
-            case FileProtection.Exposure.PosixMode(var mode) -> mode;
-            case FileProtection.Exposure.AclPrincipal(var principal) -> "an ACL that allows " + principal;
-        };
     }
 
     /** The service account as a principal of the file system. */

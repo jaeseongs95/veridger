@@ -32,6 +32,10 @@
     margin: 0;
     padding: 0;
     display: grid;
+    /* a grid track is as wide as its longest word by default: a file name or a hash without spaces wraps instead */
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+    overflow-wrap: anywhere;
     gap: 0.35rem;
   }
 

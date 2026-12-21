@@ -61,6 +61,9 @@ import org.veridger.domain.workrule.WorkRuleText;
 @Transactional
 public class WorkRulePublishService {
 
+    private static final Runnable NO_REAUTH_CHECK = () -> {
+    };
+
     public record DelegatedPublishOutcome(PublishResult result, List<PublishedRuleVer> changedVersions,
             List<String> retiredRuleIds) {
     }
@@ -104,6 +107,16 @@ public class WorkRulePublishService {
      */
     public PublishResult publishAsOwner(String rawSetCode, String rawReason, Long expectedDraftRev,
             OwnerIdentity actor) {
+        return publishAsOwner(rawSetCode, rawReason, expectedDraftRev, actor, NO_REAUTH_CHECK);
+    }
+
+    /**
+     * Owner publish that runs {@code requireGlobalReauth} after acquiring {@code work_rule_lock -> work_rule_set} when
+     * the locked set targets {@code all_projects}, so a concurrent toggle cannot bypass step-up verification.
+     */
+    public PublishResult publishAsOwner(String rawSetCode, String rawReason, Long expectedDraftRev,
+            OwnerIdentity actor, Runnable requireGlobalReauth) {
+        Objects.requireNonNull(requireGlobalReauth, "requireGlobalReauth");
         WorkRuleSetCode code = WorkRuleSetCode.of(rawSetCode);
         String reason = WorkRuleText.requiredReason("reason", rawReason);
         mut.lockSentinel();
@@ -112,6 +125,9 @@ public class WorkRulePublishService {
         SetRow set = read.findSet(code.value()).orElseThrow();
         if (set.state() != WorkRuleSetState.ACTIVE) {
             throw ValidationException.invalid("set_code", ValidationReason.WORK_RULE_SET_CONSTRAINT, code.value());
+        }
+        if (set.allProjects()) {
+            requireGlobalReauth.run();
         }
         List<DraftRow> drafts = read.draftsOfSet(code.value());
         PublishPlan plan = planner.planPublish(set, drafts, true);

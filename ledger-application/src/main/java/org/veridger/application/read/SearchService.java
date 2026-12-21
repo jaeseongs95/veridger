@@ -6,9 +6,11 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Size;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Set;
 import org.veridger.database.repository.KeywordMatch;
 import org.veridger.database.repository.MilestoneRepository;
@@ -42,7 +44,8 @@ public class SearchService {
     public static final int MAX_KEYWORDS = 20;
     public static final int MAX_KEYWORD_CHARS = 200;
 
-    private static final List<String> ALLOWED_KINDS = List.of("issue", "spec", "task", "criterion", "adr");
+    private static final List<String> ALLOWED_KINDS = Arrays.stream(SearchQueryRepository.Kind.values())
+            .map(SearchService::kindToken).toList();
     private static final Set<String> ALL_STATES = collectStates();
 
     private static Set<String> collectStates() {
@@ -143,20 +146,10 @@ public class SearchService {
     }
 
     private static SearchQueryRepository.Kind parseKind(String path, String raw) {
-        if ("issue".equals(raw)) {
-            return SearchQueryRepository.Kind.ISSUE;
-        }
-        if ("spec".equals(raw)) {
-            return SearchQueryRepository.Kind.SPEC;
-        }
-        if ("task".equals(raw)) {
-            return SearchQueryRepository.Kind.TASK;
-        }
-        if ("criterion".equals(raw)) {
-            return SearchQueryRepository.Kind.CRITERION;
-        }
-        if ("adr".equals(raw)) {
-            return SearchQueryRepository.Kind.ADR;
+        for (SearchQueryRepository.Kind kind : SearchQueryRepository.Kind.values()) {
+            if (Objects.equals(kindToken(kind), raw)) {
+                return kind;
+            }
         }
         throw ValidationException.invalid(path, ValidationReason.UNKNOWN_VALUE, ALLOWED_KINDS, String.valueOf(raw));
     }

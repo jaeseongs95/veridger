@@ -78,7 +78,8 @@ class GrantAndDeliverableEdgeTest {
     void fup27_deleteNeedsANameAndASession() {
         GrantService grants = mock(GrantService.class);
         SessionAliasService aliases = mock(SessionAliasService.class);
-        GrantScreens screens = new GrantScreens(grants, aliases, mock(ChoiceLists.class), mock(PageSessions.class));
+        GrantScreens screens = new GrantScreens(grants, aliases, mock(ChoiceLists.class), mock(PageSessions.class),
+                mock(GrantPresetService.class));
         when(aliases.sessionsFor(List.of(AUTHOR.value()))).thenReturn(List.of());
 
         for (String author : new String[] {AUTHOR.value(), null}) {
@@ -100,7 +101,8 @@ class GrantAndDeliverableEdgeTest {
         GrantService grants = mock(GrantService.class);
         ChoiceLists choices = mock(ChoiceLists.class);
         PageSessions pageSessions = mock(PageSessions.class);
-        GrantScreens screens = new GrantScreens(grants, mock(SessionAliasService.class), choices, pageSessions);
+        GrantScreens screens = new GrantScreens(grants, mock(SessionAliasService.class), choices, pageSessions,
+                mock(GrantPresetService.class));
         when(choices.orderedProjects()).thenReturn(List.of());
         when(pageSessions.of(any())).thenReturn(List.of());
         when(grants.liveOf(any())).thenReturn(List.of());

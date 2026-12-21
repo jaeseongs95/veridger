@@ -2,12 +2,10 @@
 
 package org.veridger.application.admin;
 
-import java.text.Normalizer;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -156,32 +154,11 @@ public class GrantPresetService {
 
     private static ValidatedInput validateInput(String rawName, String rawDescription, List<String> rawScopes,
             Integer defaultExpiryDays) {
-        if (rawName == null || rawName.isBlank()) {
+        String name = VisibleText.text("name", rawName, false, true, GrantPreset.NAME_MAX);
+        if (name == null) {
             throw ValidationException.invalid("name", ValidationReason.REQUIRED);
         }
-        String nfcName = Normalizer.normalize(rawName, Normalizer.Form.NFC);
-        rejectDisallowedCodePoint("name", nfcName);
-        String name = GrantPreset.stripUnicodeWhitespace(nfcName);
-        if (name.isEmpty()) {
-            throw ValidationException.invalid("name", ValidationReason.REQUIRED);
-        }
-        if (name.length() > GrantPreset.NAME_MAX) {
-            throw ValidationException.invalid("name", ValidationReason.MUST_BE_AT_MOST_CHARS,
-                    Integer.toString(GrantPreset.NAME_MAX));
-        }
-        String description = null;
-        if (rawDescription != null && !rawDescription.isBlank()) {
-            String nfcDesc = Normalizer.normalize(rawDescription, Normalizer.Form.NFC);
-            rejectDisallowedCodePoint("description", nfcDesc);
-            String strippedDesc = GrantPreset.stripUnicodeWhitespace(nfcDesc);
-            if (!strippedDesc.isEmpty()) {
-                if (strippedDesc.length() > GrantPreset.DESCRIPTION_MAX) {
-                    throw ValidationException.invalid("description", ValidationReason.MUST_BE_AT_MOST_CHARS,
-                            Integer.toString(GrantPreset.DESCRIPTION_MAX));
-                }
-                description = strippedDesc;
-            }
-        }
+        String description = VisibleText.text("description", rawDescription, false, true, GrantPreset.DESCRIPTION_MAX);
         if (rawScopes == null || rawScopes.isEmpty()) {
             throw ValidationException.invalid("scopes", ValidationReason.MUST_NAME_A_SCOPE,
                     Tokens.allowed(Scope.assignable().toArray(Scope[]::new)));
@@ -197,22 +174,11 @@ public class GrantPresetService {
                     Integer.toString(GrantPreset.EXPIRY_DAYS_MIN), Integer.toString(GrantPreset.EXPIRY_DAYS_MAX));
         }
         String nameKey = GrantPreset.normalizeNameKey(name);
-        if (nameKey.isEmpty()) {
-            throw ValidationException.invalid("name", ValidationReason.REQUIRED);
-        }
-        if (nameKey.length() > GrantPreset.NAME_KEY_MAX) {
+        if (nameKey.codePointCount(0, nameKey.length()) > GrantPreset.NAME_KEY_MAX) {
             throw ValidationException.invalid("name", ValidationReason.MUST_BE_AT_MOST_CHARS,
-                    Integer.toString(GrantPreset.NAME_MAX));
+                    Integer.toString(GrantPreset.NAME_KEY_MAX));
         }
         return new ValidatedInput(name, nameKey, description, List.copyOf(parsed), defaultExpiryDays);
-    }
-
-    private static void rejectDisallowedCodePoint(String field, String text) {
-        OptionalInt disallowed = GrantPreset.firstDisallowedCodePoint(text);
-        if (disallowed.isPresent()) {
-            throw ValidationException.invalid(field, ValidationReason.CONTAINS_CONTROL_CHAR,
-                    VisibleText.codePointName(disallowed.getAsInt()));
-        }
     }
 
     private static String auditDetail(String name, List<Scope> scopes, Integer defaultExpiryDays) {

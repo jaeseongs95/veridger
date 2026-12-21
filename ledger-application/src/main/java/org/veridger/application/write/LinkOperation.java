@@ -310,15 +310,7 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
                 TaskId task = TaskId.of(b);
                 ProjectId projectHint = !remove && !ctx.isBatched() ? pinCriterionProjectHint(ctx, criterion) : null;
                 ProjectId taskProject = ctx.pinTask(rows, task);
-                ProjectId criterionProject = ctx.pinCriterion(rows, criterion);
-                if (!remove) {
-                    verifyPinnedCriterionProject(ctx, criterion, projectHint, criterionProject);
-                }
-                ctx.authorize(gate, List.of(new Target(taskProject, Scope.CRITERION_UPDATE),
-                        new Target(criterionProject, Scope.CRITERION_UPDATE)));
-                if (!remove) {
-                    requireActiveCriterionMilestone(rows.criterion(criterion));
-                }
+                ProjectId criterionProject = pinLinkedCriterion(ctx, criterion, projectHint, taskProject, remove);
                 yield new PreparedLink(CriterionLink.toTask(criterion, task, author), criterionProject);
             }
             case CRITERION_ISSUE -> {
@@ -327,15 +319,7 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
                 ProjectId projectHint = !remove && !ctx.isBatched() ? pinCriterionProjectHint(ctx, criterion) : null;
                 ctx.requirePinnedIssue(issue);
                 ProjectId issueProject = rows.issue(issue).projectId();
-                ProjectId criterionProject = ctx.pinCriterion(rows, criterion);
-                if (!remove) {
-                    verifyPinnedCriterionProject(ctx, criterion, projectHint, criterionProject);
-                }
-                ctx.authorize(gate, List.of(new Target(issueProject, Scope.CRITERION_UPDATE),
-                        new Target(criterionProject, Scope.CRITERION_UPDATE)));
-                if (!remove) {
-                    requireActiveCriterionMilestone(rows.criterion(criterion));
-                }
+                ProjectId criterionProject = pinLinkedCriterion(ctx, criterion, projectHint, issueProject, remove);
                 yield new PreparedLink(CriterionLink.toIssue(criterion, issue, author), criterionProject);
             }
             case CRITERION_SPEC -> {
@@ -343,15 +327,7 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
                 SpecId spec = SpecId.of(b);
                 ProjectId projectHint = !remove && !ctx.isBatched() ? pinCriterionProjectHint(ctx, criterion) : null;
                 ProjectId specProject = ctx.pinSpec(rows, spec);
-                ProjectId criterionProject = ctx.pinCriterion(rows, criterion);
-                if (!remove) {
-                    verifyPinnedCriterionProject(ctx, criterion, projectHint, criterionProject);
-                }
-                ctx.authorize(gate, List.of(new Target(specProject, Scope.CRITERION_UPDATE),
-                        new Target(criterionProject, Scope.CRITERION_UPDATE)));
-                if (!remove) {
-                    requireActiveCriterionMilestone(rows.criterion(criterion));
-                }
+                ProjectId criterionProject = pinLinkedCriterion(ctx, criterion, projectHint, specProject, remove);
                 yield new PreparedLink(CriterionLink.toSpec(criterion, spec, author), criterionProject);
             }
             case RELATION -> {
@@ -527,6 +503,24 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
         ProjectId hint = rows.criterion(criterion).projectId();
         ctx.pinProject(rows, hint);
         return hint;
+    }
+
+    /**
+     * Pins the criterion of a criterion link once its other end ({@code otherProject}) is pinned, authorizes both ends, and for a
+     * new link checks the pinned project against {@code hint} and requires the milestone of the criterion to be active.
+     */
+    private ProjectId pinLinkedCriterion(WriteContext ctx, CriterionId criterion, ProjectId hint, ProjectId otherProject,
+            boolean remove) {
+        ProjectId criterionProject = ctx.pinCriterion(rows, criterion);
+        if (!remove) {
+            verifyPinnedCriterionProject(ctx, criterion, hint, criterionProject);
+        }
+        ctx.authorize(gate, List.of(new Target(otherProject, Scope.CRITERION_UPDATE),
+                new Target(criterionProject, Scope.CRITERION_UPDATE)));
+        if (!remove) {
+            requireActiveCriterionMilestone(rows.criterion(criterion));
+        }
+        return criterionProject;
     }
 
     private void verifyPinnedCriterionProject(WriteContext ctx, CriterionId criterion, ProjectId hint,

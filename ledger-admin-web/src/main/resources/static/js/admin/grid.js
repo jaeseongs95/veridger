@@ -182,17 +182,31 @@ function isOneLineRow(style) {
 
 /**
  * Whether {@code el} is a row that no width can cut: a flex row that does not wrap and holds nothing but whole pieces
- * (buttons, badges), as the attachment actions do. A row that also holds text or a link may shrink that part instead.
+ * (buttons, badges), as the attachment actions do. A form that holds nothing but one such piece (the button of a write,
+ * with its hidden fields) is that piece. A row that also holds text or a link may shrink that part instead.
  */
 function isUnbreakableRow(el) {
   if (!isOneLineRow(getComputedStyle(el))) { return false; }
   let pieces = 0;
   for (const child of el.querySelectorAll(":scope > *")) {
     if (!isShown(child, getComputedStyle(child))) { continue; }
-    if (!child.matches(ATOMIC_SELECTOR)) { return false; }
+    if (!child.matches(ATOMIC_SELECTOR) && !isFormOfOnePiece(child)) { return false; }
     pieces += 1;
   }
   return pieces > 1;
+}
+
+/** Whether {@code el} is a form whose only shown child is a whole piece (a button, a badge). */
+function isFormOfOnePiece(el) {
+  if (el.tagName !== "FORM") { return false; }
+  const shown = Array.from(el.children).filter((child) => isShown(child, getComputedStyle(child)));
+  return shown.length === 1 && shown[0].matches(ATOMIC_SELECTOR);
+}
+
+/** The row a whole piece {@code el} sits in: its parent, or the parent of the form that holds nothing but it. */
+function rowOf(el) {
+  const parent = el.parentElement;
+  return parent && isFormOfOnePiece(parent) && parent.parentElement ? parent.parentElement : parent;
 }
 
 /**
@@ -208,7 +222,7 @@ function measureContent(cells, { action, token }) {
     const buttons = atomicElements(cell).map((el) => ({ el, width: oneLineWidth(el) })).filter((b) => b.width > 0);
     buttons.forEach(({ width }) => { content.whole = Math.max(content.whole, width); });
     // buttons in a flex row that does not wrap (the attachment actions) never part: the row is one piece no width cuts
-    new Set(buttons.map(({ el }) => el.parentElement).filter((p) => p !== cell && isUnbreakableRow(p)))
+    new Set(buttons.map(({ el }) => rowOf(el)).filter((p) => p !== cell && isUnbreakableRow(p)))
       .forEach((row) => { content.fixed = Math.max(content.fixed, oneLineWidth(row)); });
     if (action) {
       const group = cell.querySelector(ACTION_GROUP_SELECTOR);
@@ -564,6 +578,15 @@ function syncGridAria(host) {
   host.querySelectorAll(".tabulator-cell, .tabulator-responsive-collapse, .waiver-inline-note, .tabulator-placeholder > *").forEach((el) => {
     el.setAttribute("role", "cell");
   });
+  // a cell that was the header of its row (<th scope="row">) stays the header of its row, with the name the server gave it
+  host.querySelectorAll(".tabulator-cell").forEach((el) => {
+    const holder = el.querySelector(":scope > .vg-cell-content[data-vg-row-header]");
+    if (!holder) { return; }
+    el.setAttribute("role", "rowheader");
+    if (holder.dataset.vgRowLabel) {
+      el.setAttribute("aria-label", holder.dataset.vgRowLabel);
+    }
+  });
 }
 
 function hostWidth(record) {
@@ -637,6 +660,11 @@ function wrapCellDom(cellEl) {
   });
   holder.className = classes.join(" ");
   if (cellEl.title) { holder.title = cellEl.title; }
+  if (cellEl.tagName === "TH") {
+    holder.dataset.vgRowHeader = "true";
+    const label = cellEl.getAttribute("aria-label");
+    if (label) { holder.dataset.vgRowLabel = label; }
+  }
   while (cellEl.firstChild) {
     const child = cellEl.firstChild;
     if (child.nodeType === 1 && child.classList.contains("cell-label")) {
@@ -1060,7 +1088,7 @@ function buildAttentionRowData(item, includeProject) {
   // Column order matches overview.html:
   // 0: Kind, 1: Title (link), 2: ID (link), 3: Entity, 4: Owner, 5: Updated, [6: Project]
   const safeHref = isSafeInternalHref(item.itemHref) ? item.itemHref : "";
-  const nKind = linkOrText("vg-cell-content", "", item.kindLabel || item.kind || "");
+  const nKind = linkOrText("vg-cell-content cell-kind", "", item.kindLabel || item.kind || "");
   const nTitle = linkOrText("vg-cell-content cell-title", safeHref,
     safeHref ? (item.title || item.id || "") : (item.title || ""));
   const nId = linkOrText("vg-cell-content cell-id", safeHref, item.id || "");

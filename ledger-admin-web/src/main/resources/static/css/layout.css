@@ -111,8 +111,8 @@
   .sidebar .brand-mark {
     width: 36px;
     height: 36px;
-    background: #a9b6ff;
-    color: #1a2348;
+    background: var(--brand-mark-bg);
+    color: var(--brand-mark-text);
     border-radius: var(--radius-md);
   }
 
@@ -188,7 +188,7 @@
 
   .nav-list a[aria-current="page"] {
     background: var(--sidebar-active);
-    color: #ffffff;
+    color: var(--sidebar-text-strong);
     box-shadow: inset 3px 0 0 var(--sidebar-indicator);
     font-weight: var(--weight-bold);
   }
@@ -200,7 +200,7 @@
   .sidebar-backdrop {
     position: fixed;
     inset: 0;
-    background: rgba(15, 23, 42, 0.5);
+    background: var(--scrim);
     z-index: var(--z-backdrop);
   }
 
@@ -332,7 +332,7 @@
     padding-bottom: env(safe-area-inset-bottom, 0px);
     background: var(--bg-surface);
     border-top: 1px solid var(--border-subtle);
-    box-shadow: 0 -2px 10px rgba(15, 23, 42, 0.08);
+    box-shadow: var(--shadow-tabbar);
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
   }
@@ -390,7 +390,9 @@
   }
 
   html:has(.oauth-consent-actions) {
-    scroll-padding-bottom: calc(var(--control-h) + var(--space-12) + env(safe-area-inset-bottom, 0px));
+    /* the measured height of the sticky decision bar (modal.js); a guess of two rows until it is measured */
+    scroll-padding-bottom: calc(var(--sticky-bar-room, calc(var(--control-h) + var(--space-12))) + var(--space-2)
+      + env(safe-area-inset-bottom, 0px));
   }
 
   body.is-input-focused:has(.bottom-nav) {
@@ -594,13 +596,13 @@
   /* Hover states restricted to fine pointers */
   @media (hover: hover) and (pointer: fine) {
     .brand-link:hover {
-      color: #ffffff;
+      color: var(--sidebar-text-strong);
       text-decoration: none;
     }
 
     .nav-list a:hover {
       background: var(--sidebar-hover);
-      color: #ffffff;
+      color: var(--sidebar-text-strong);
       text-decoration: none;
     }
 
@@ -643,7 +645,8 @@
       padding-bottom: 0;
     }
 
-    :root:not([data-view-mode="mobile"]):has(.bottom-nav) {
+    /* the hidden tab bar takes no room; the decision bar of the consent page still does */
+    :root:not([data-view-mode="mobile"]):has(.bottom-nav):not(:has(.oauth-consent-actions)) {
       scroll-padding-bottom: 0;
     }
 

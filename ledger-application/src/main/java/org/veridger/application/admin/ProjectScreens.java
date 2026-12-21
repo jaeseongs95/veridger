@@ -23,7 +23,6 @@ import org.veridger.domain.rule.AttributeFormat;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.workrule.WorkRuleText;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
@@ -83,19 +82,13 @@ public class ProjectScreens {
     private final WorkRuleReadService workRules;
 
     public ProjectScreens(ChoiceLists choices, ProjectService projects, ProjectAttributeService attributes,
-            CommonCodeService codes, JsonMapper json) {
-        this(choices, projects, attributes, codes, json, null);
-    }
-
-    @Autowired
-    public ProjectScreens(ChoiceLists choices, ProjectService projects, ProjectAttributeService attributes,
             CommonCodeService codes, JsonMapper json, WorkRuleReadService workRules) {
-        this.choices = choices;
-        this.projects = projects;
-        this.attributes = attributes;
-        this.codes = codes;
-        this.json = json;
-        this.workRules = workRules;
+        this.choices = Objects.requireNonNull(choices, "choices");
+        this.projects = Objects.requireNonNull(projects, "projects");
+        this.attributes = Objects.requireNonNull(attributes, "attributes");
+        this.codes = Objects.requireNonNull(codes, "codes");
+        this.json = Objects.requireNonNull(json, "json");
+        this.workRules = Objects.requireNonNull(workRules, "workRules");
     }
 
     /**
@@ -205,10 +198,8 @@ public class ProjectScreens {
         stored.forEach((id, attrs) -> attrJson.put(id, json.writeValueAsString(storedValues(attrs))));
         model.put("projectAttrJson", attrJson);
         Map<String, Integer> unackedCounts = new LinkedHashMap<>();
-        if (workRules != null) {
-            for (ProjectView p : all) {
-                unackedCounts.put(p.id(), workRules.unackedAuthorCount(p.id()));
-            }
+        for (ProjectView p : all) {
+            unackedCounts.put(p.id(), workRules.unackedAuthorCount(p.id()));
         }
         model.put("projectUnackedCounts", unackedCounts);
         model.put("minWorkRuleHookVersion", WorkRuleText.MIN_HOOK_VERSION);

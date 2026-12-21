@@ -4,7 +4,7 @@
 // the name shown, compared once a Korean IME composition has ended; Enter while composing never sends the form), and the
 // reusable confirmation dialog of a form that carries data-confirm-title.
 
-import { isComposingKey } from "./dom.js";
+import { isComposingKey, onSettledInput } from "./dom.js";
 import { closeModal, openModal } from "./modal.js";
 
 /** Enables the confirm button of {@code form} only while the typed name equals the expected one. */
@@ -29,16 +29,13 @@ export function expectName(id, expected) {
 /** Connects a typed-name confirmation form (form[data-confirm-form]). */
 export function connectConfirmName(form) {
   const input = form.querySelector("[data-confirm-name]");
-  let composing = false;
-  input.addEventListener("compositionstart", () => { composing = true; });
-  input.addEventListener("compositionend", () => { composing = false; syncConfirmName(form); });
-  input.addEventListener("input", () => { if (!composing) { syncConfirmName(form); } });
+  const composing = onSettledInput(input, () => syncConfirmName(form));
   input.addEventListener("keydown", (event) => {
-    if (event.key === "Enter" && (composing || isComposingKey(event))) { event.preventDefault(); }
+    if (event.key === "Enter" && (composing() || isComposingKey(event))) { event.preventDefault(); }
   });
   form.addEventListener("submit", (event) => {
     syncConfirmName(form);
-    if (composing || form.querySelector("[data-confirm-submit]").disabled) { event.preventDefault(); }
+    if (composing() || form.querySelector("[data-confirm-submit]").disabled) { event.preventDefault(); }
   });
   syncConfirmName(form);
 }

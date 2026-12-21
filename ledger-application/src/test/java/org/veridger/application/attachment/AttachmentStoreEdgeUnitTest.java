@@ -69,6 +69,9 @@ class AttachmentStoreEdgeUnitTest {
                 .isNotEqualTo(diffData)
                 .isNotEqualTo("not-a-page");
         assertThat(a.toString()).contains("offset=10").contains("totalSize=100");
+        assertThat(new Page(new byte[] {83, 69, 67, 82, 69, 84}, 0L, 6L).toString())
+                .as("the text of a page names how many bytes it holds and never what they are")
+                .isEqualTo("Page[data=6 bytes, offset=0, totalSize=6]").doesNotContain("83");
 
         assertThat(AttachmentStore.encryptedBytesUpperBound(0L, 1)).isEqualTo(SegmentCipher.OVERHEAD);
         assertThat(AttachmentStore.encryptedBytesUpperBound(-5L, 0)).isEqualTo(SegmentCipher.OVERHEAD);

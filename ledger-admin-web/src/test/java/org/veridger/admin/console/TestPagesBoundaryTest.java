@@ -67,6 +67,14 @@ class TestPagesBoundaryTest {
         assertThat(testPages.textPreview("   ")).isEmpty();
         assertThat(testPages.textPreview("Line 1\n  Line 2")).isEqualTo("Line 1 Line 2");
         assertThat(testPages.textPreview("## **Bold** and `code` [link](https://example.com)")).isEqualTo("Bold and code link");
+        assertThat(testPages.textPreview("> Quote\n- Item\n1. First\n![alt](https://example.com/a.png) __u__ ~~s~~ *i* _j_ snake_case_id ``span``"))
+                .isEqualTo("Quote Item First alt u s i j snake_case_id span");
+        assertThat(testPages.textPreview("   **  ")).isEqualTo("**");
+        assertThat(testPages.textPreview("![a".repeat(2000))).startsWith("![a![a");
+        assertThat(testPages.textPreview("[a".repeat(2000))).startsWith("[a[a");
+        assertThat(testPages.textPreview("`".repeat(4000))).startsWith("`");
+        assertThat(testPages.textPreview("**a".repeat(2000))).startsWith("aaa");
+        assertThat(testPages.textPreview("*a".repeat(2000))).startsWith("*a");
         assertThat(testPages.textPreview("A".repeat(100))).isEqualTo("A".repeat(80) + "…");
         String emoji80 = "\uD83D\uDE00".repeat(80);
         String emoji81 = "\uD83D\uDE00".repeat(81);

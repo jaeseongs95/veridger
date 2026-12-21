@@ -232,18 +232,15 @@ class ProjectDefaultServiceTest {
     }
 
     @Test
-    @DisplayName("setDefault rejects misconfigured repository, treats 0-row clearIfMatches as an honest no-op, and batches milestoneNamesById")
+    @DisplayName("ProjectService refuses a missing default project repository, setDefault treats 0-row clearIfMatches as an "
+            + "honest no-op, and milestoneNamesById is batched")
     void setDefaultGuardsAndBatchedMilestoneLookup() {
         ProjectRepository projectRepo = mock(ProjectRepository.class);
         OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
-        ProjectService misconfigured = new ProjectService(projectRepo, mock(ProjectPinner.class), audit,
+        assertThatThrownBy(() -> new ProjectService(projectRepo, mock(ProjectPinner.class), audit,
                 mock(VerificationRepository.class), mock(ProjectAttributeService.class),
-                mock(WorkRuleEnforcementPolicy.class), mock(WorkRuleSetService.class));
-
-        assertThatThrownBy(() -> misconfigured.setDefault(new DefaultCommand("p1", true, 1L), TestOwners.OWNER))
-                .isInstanceOf(IllegalStateException.class);
-        verify(projectRepo, never()).touch(any(), anyLong());
-        verify(audit, never()).record(any(), any(), any(), any());
+                mock(WorkRuleEnforcementPolicy.class), mock(WorkRuleSetService.class), null))
+                .isInstanceOf(NullPointerException.class);
 
         // Concurrent clear where clearIfMatches returns false leaves project version and audit untouched
         DefaultProjectRepository defaultRepo = mock(DefaultProjectRepository.class);

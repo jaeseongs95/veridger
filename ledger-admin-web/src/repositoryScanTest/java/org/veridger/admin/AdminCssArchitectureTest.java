@@ -28,23 +28,26 @@ import org.junit.jupiter.api.Test;
  */
 class AdminCssArchitectureTest {
 
-    /** The badge classes that a template or script builds at run time ({@code badge-} and a token), so no text names them. */
-    private static final Set<String> VALID_DYNAMIC_BADGES = Set.of(
-            "badge-OPEN", "badge-IN_PROGRESS", "badge-RESOLVED", "badge-BLOCKED", "badge-DUPLICATE", "badge-WONT_FIX",
-            "badge-ACTIVE", "badge-COMPLETED", "badge-PLANNED", "badge-CANCELLED", "badge-INACTIVE", "badge-ARCHIVED",
-            "badge-CLOSED", "badge-RETIRED", "badge-DRAFT", "badge-PENDING", "badge-APPROVED", "badge-REJECTED",
-            "badge-WITHDRAWN", "badge-REQUESTED", "badge-PROPOSED", "badge-ACCEPTED", "badge-DEPRECATED",
-            "badge-P1", "badge-P2", "badge-P3", "badge-PASS", "badge-FAIL", "badge-ERROR", "badge-SKIP",
-            "badge-NA", "badge-MET", "badge-NOT_MET", "badge-PUBLISHED", "badge-FAILED", "badge-FAILED_IMPORT",
-            "badge-WARNING", "badge-REVOKED", "badge-EXPIRED", "badge-SUPERSEDED", "badge-CURRENT", "badge-host",
-            "badge-MUST", "badge-SHOULD", "badge-NEVER", "badge-PREFER", "badge-INFO",
-            "badge-EMPTY", "badge-MERGED", "badge-NOT_AN_ISSUE", "badge-NOT_CONFIGURED", "badge-READY_TO_CLOSE",
-            "badge-UNKNOWN", "badge-UP", "badge-VERIFIED", "badge-cancelled", "badge-failed", "badge-passed");
-
     private static final Path RESOURCES = Path.of("src", "main", "resources");
     private static final Path CSS_DIR = RESOURCES.resolve(Path.of("static", "css"));
     private static final Path JS_DIR = RESOURCES.resolve(Path.of("static", "js"));
     private static final Path TEMPLATES_DIR = RESOURCES.resolve("templates");
+
+    /**
+     * The main sources whose values a page can put after {@code badge-} or {@code status-} (a template builds
+     * {@code 'badge badge-' + state}): the constants of their enums and their quoted tokens.
+     */
+    private static final List<Path> TOKEN_SOURCES = List.of(
+            Path.of("..", "ledger-domain", "src", "main", "java"),
+            Path.of("..", "ledger-application", "src", "main", "java"),
+            Path.of("src", "main", "java"),
+            TEMPLATES_DIR,
+            JS_DIR.resolve("admin"));
+    private static final Set<String> DYNAMIC_PREFIXES = Set.of("badge-", "status-");
+    private static final Pattern SOURCE_COMMENT = Pattern.compile("/\\*(?s:.*?)\\*/|(?m)^\\s*//.*$");
+    private static final Pattern ENUM_BODY = Pattern.compile("\\benum\\s+\\w+[^{;]*\\{([^;}]*)");
+    private static final Pattern ENUM_CONSTANT = Pattern.compile("(?:^|,)\\s*([A-Z][A-Z0-9_]*)\\b");
+    private static final Pattern QUOTED_TOKEN = Pattern.compile("[\"']([A-Za-z][A-Za-z0-9_]*)[\"']");
 
     private static final List<String> LAYER_FILES = List.of(
             "tokens.css", "base.css", "layout.css", "components.css", "pages.css", "utilities.css");
@@ -331,17 +334,24 @@ class AdminCssArchitectureTest {
         assertThat(undefined).as("classes used in templates/JS without CSS definition").isEmpty();
         assertThat(unused).as("CSS classes unused by templates/JS").isEmpty();
 
-        // Component and page stylesheets must use design tokens rather than hardcoded hex colors
-        Pattern hexColor = Pattern.compile("#[0-9a-fA-F]{3,8}\\b");
+    }
+
+    @Test
+    @DisplayName("every style sheet but the tokens takes its colors, shadows and scrims from the design tokens: no hex color "
+            + "and no rgb() or hsl() value of its own, so that the dark theme changes them too")
+    void onlyTheTokensHoldColors() throws IOException {
+        Pattern color = Pattern.compile("#[0-9a-fA-F]{3,8}\\b|\\b(?:rgba?|hsla?)\\(");
         List<String> hardcodedColors = new ArrayList<>();
-        for (String name : List.of("components.css", "pages.css")) {
+        for (String name : LAYER_FILES.subList(1, LAYER_FILES.size())) {
             String css = stripComments(read(CSS_DIR.resolve(name)));
-            Matcher m = hexColor.matcher(css);
+            Matcher m = color.matcher(css);
             while (m.find()) {
-                hardcodedColors.add(name + ":" + m.group());
+                int lineStart = css.lastIndexOf('\n', m.start()) + 1;
+                int lineEnd = css.indexOf('\n', m.start());
+                hardcodedColors.add(name + ": " + css.substring(lineStart, lineEnd < 0 ? css.length() : lineEnd).strip());
             }
         }
-        assertThat(hardcodedColors).as("hardcoded hex colors in components.css/pages.css").isEmpty();
+        assertThat(hardcodedColors).isEmpty();
     }
 
     private static Set<String> extractTabulatorClasses(Path vendorBundle) throws IOException {
@@ -354,16 +364,75 @@ class AdminCssArchitectureTest {
         return classes;
     }
 
+    @Test
+    @DisplayName("a style for the current item of a class (aria-current, the forced-colors one included) names the value "
+            + "the templates give that class: a style for \"page\" on items marked \"true\" never applies")
+    void currentItemStylesNameTheValueTheTemplatesUse() throws IOException {
+        Pattern currentStyle = Pattern.compile("\\.([a-zA-Z0-9_-]+)\\[aria-current=\"([a-z]+)\"]");
+        Pattern tag = Pattern.compile("<[a-z]+\\b[^>]*>", Pattern.DOTALL);
+        List<String> templateTags = new ArrayList<>();
+        try (Stream<Path> templates = Files.list(TEMPLATES_DIR)) {
+            for (Path file : templates.filter(path -> path.toString().endsWith(".html")).toList()) {
+                tag.matcher(read(file)).results().forEach(found -> templateTags.add(found.group()));
+            }
+        }
+        Set<String> styles = new TreeSet<>();
+        for (String name : LAYER_FILES) {
+            currentStyle.matcher(stripComments(read(CSS_DIR.resolve(name)))).results()
+                    .forEach(found -> styles.add(found.group(1) + "=" + found.group(2)));
+        }
+        assertThat(styles).as("styles of current items").contains("count-pill=true", "tab-btn=page");
+        List<String> neverApplied = new ArrayList<>();
+        for (String style : styles) {
+            String cls = style.substring(0, style.indexOf('='));
+            String value = style.substring(style.indexOf('=') + 1);
+            Pattern hasClass = Pattern.compile("class=\"[^\"]*(?<![\\w-])" + Pattern.quote(cls) + "(?![\\w-])");
+            boolean marked = templateTags.stream().anyMatch(t -> hasClass.matcher(t).find()
+                    && (t.contains("aria-current=\"" + value + "\"") || t.matches("(?s).*aria-current=[^\"]*'" + value + "'.*")));
+            if (!marked) {
+                neverApplied.add("." + cls + "[aria-current=\"" + value + "\"]");
+            }
+        }
+        assertThat(neverApplied).isEmpty();
+    }
+
     /** The classes the style sheets define that no template or script uses, beside the badges of states and the grid. */
-    private static Set<String> unusedClasses(Set<String> defined, Set<String> used, Set<String> tabulatorClasses) {
+    private static Set<String> unusedClasses(Set<String> defined, Set<String> used, Set<String> tabulatorClasses)
+            throws IOException {
+        Set<String> producible = producibleTokens();
+        assertThat(producible).as("values the sources can produce").contains("OPEN", "VERIFIED", "passed", "UP");
         Set<String> unused = new TreeSet<>();
         for (String cls : defined) {
-            if (!used.contains(cls) && !VALID_DYNAMIC_BADGES.contains(cls) && !cls.startsWith("status-")
-                    && !tabulatorClasses.contains(cls)) {
+            if (!used.contains(cls) && !tabulatorClasses.contains(cls) && !isProducibleState(cls, producible)) {
                 unused.add(cls);
             }
         }
         return unused;
+    }
+
+    /** Whether {@code cls} is the class of a state ({@code badge-} or {@code status-} and a value the sources produce). */
+    private static boolean isProducibleState(String cls, Set<String> producible) {
+        return DYNAMIC_PREFIXES.stream().anyMatch(prefix -> cls.startsWith(prefix)
+                && producible.contains(cls.substring(prefix.length())));
+    }
+
+    /** The constants of the enums and the quoted tokens of {@link #TOKEN_SOURCES}, without their comments. */
+    private static Set<String> producibleTokens() throws IOException {
+        Set<String> tokens = new TreeSet<>();
+        for (Path root : TOKEN_SOURCES) {
+            assertThat(root).as("source root").isDirectory();
+            try (Stream<Path> files = Files.walk(root)) {
+                for (Path file : files.filter(path -> path.toString().matches(".*\\.(java|html|js)")).toList()) {
+                    String source = SOURCE_COMMENT.matcher(read(file)).replaceAll("");
+                    Matcher body = ENUM_BODY.matcher(source);
+                    while (body.find()) {
+                        ENUM_CONSTANT.matcher(body.group(1)).results().forEach(found -> tokens.add(found.group(1)));
+                    }
+                    QUOTED_TOKEN.matcher(source).results().forEach(found -> tokens.add(found.group(1)));
+                }
+            }
+        }
+        return tokens;
     }
 
     private static void verifyThemeContrast(String theme, Map<String, String> tokens, List<String> failures) {

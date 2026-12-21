@@ -96,6 +96,16 @@ class LoginPageUnitTest {
                 .isEqualTo("login.error.oidcNotOwner");
         assertThat(oidcPage.model("UNAUTHORIZED", reqLogoutVal).get("errorKey"))
                 .isEqualTo(AdminCode.UNAUTHORIZED.messageKey());
+        assertThat(oidcPage.model("AGENT_TOKEN_FORBIDDEN", reqLogoutVal).get("errorKey"))
+                .isEqualTo(AdminCode.AGENT_TOKEN_FORBIDDEN.messageKey());
+        assertThat(oidcPage.model("TOO_MANY_AUTH_FAILURES", reqLogoutVal).get("errorKey"))
+                .isEqualTo(AdminCode.TOO_MANY_AUTH_FAILURES.messageKey());
+        assertThat(oidcPage.model("PASSKEY_CODE_INVALID", reqLogoutVal).get("errorKey"))
+                .isEqualTo(AdminCode.PASSKEY_CODE_INVALID.messageKey());
+        assertThat(oidcPage.model("CSRF_REJECTED", reqLogoutVal).get("errorKey"))
+                .isEqualTo("login.error.generic");
+        assertThat(oidcPage.model("PASSKEY_NONE_REGISTERED", reqLogoutVal).get("errorKey"))
+                .isEqualTo("login.error.generic");
         assertThat(oidcPage.model("UNKNOWN_CODE", reqLogoutVal).get("errorKey"))
                 .isEqualTo("login.error.generic");
 

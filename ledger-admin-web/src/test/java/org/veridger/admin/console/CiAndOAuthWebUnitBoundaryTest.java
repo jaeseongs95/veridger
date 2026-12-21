@@ -3,6 +3,7 @@
 package org.veridger.admin.console;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -13,8 +14,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.function.UnaryOperator;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 import org.springframework.core.convert.ConversionService;
@@ -25,12 +28,16 @@ import org.veridger.admin.console.ProjectCiController.IssueTokenForm;
 import org.veridger.admin.console.ProjectCiController.RevokeTokenForm;
 import org.veridger.admin.console.ProjectCiController.TrustPolicyForm;
 import org.veridger.admin.console.ProjectCiController.TrustStateForm;
+import org.veridger.admin.reauth.StepUpReauthResolver;
 import org.veridger.application.admin.FailurePage;
 import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.StepUpState;
 import org.veridger.application.ci.ProjectCiScreens;
 import org.veridger.application.ci.ProjectCiScreens.CreatedCiToken;
+import org.veridger.application.oauth.OAuthScreens;
 import org.veridger.application.oauth.OAuthSettingService;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.OwnerIdentity;
 
 /**
@@ -43,6 +50,12 @@ class CiAndOAuthWebUnitBoundaryTest {
     private static final OwnerIdentity ACTOR = OwnerIdentity.of("passkey:owner");
     private static final StepUpState VERIFIED = StepUpState.verified(StepUpState.METHOD_PASSKEY, NOW, () -> true);
 
+    /** The console on the audit tab, at the audit cursor {@code auditAfter}. */
+    private static OAuthConsoleFilter auditCursor(String auditAfter) {
+        return new OAuthConsoleFilter(null, null, null, null, null, null, 25, "audit", null, null, null, null,
+                auditAfter);
+    }
+
     @Test
     @DisplayName("ProjectCiController delegates page, issueToken, revokeToken, saveTrustPolicy, and setTrustPolicyState with flash attributes")
     void projectCiControllerDelegation() {
@@ -50,7 +63,8 @@ class CiAndOAuthWebUnitBoundaryTest {
         OAuthUiProperties oauthProps = new OAuthUiProperties(true, "https://mcp.example/mcp");
         ProjectCiPages ciPages = new ProjectCiPages();
         Pages pages = mock(Pages.class);
-        ProjectCiController controller = new ProjectCiController(screens, oauthProps, ciPages, pages);
+        StepUpReauthResolver stepUps = mock(StepUpReauthResolver.class);
+        ProjectCiController controller = new ProjectCiController(screens, oauthProps, ciPages, pages, stepUps);
 
         PageModel emptyModel = PageModel.of(Map.of());
         when(screens.page("DEMO", "https://mcp.example/mcp")).thenReturn(emptyModel);
@@ -69,14 +83,14 @@ class CiAndOAuthWebUnitBoundaryTest {
         CreatedCiToken created = new CreatedCiToken("ct_1", "nightly", "vdu_12345678", null, "vdu_secret");
         when(screens.issueToken(eq("DEMO"), any(), eq("https://mcp.example/mcp"), eq(ACTOR), any())).thenReturn(created);
         RedirectAttributesModelMap issueFlash = new RedirectAttributesModelMap();
-        assertThat(controller.issueToken("DEMO", new IssueTokenForm("nightly", "", "30"), ACTOR, VERIFIED,
+        assertThat(controller.issueToken("DEMO", new IssueTokenForm("nightly", "", "30"), ACTOR,
                 new MockHttpServletRequest(), issueFlash)).isEqualTo("redirect:/projects/{id}/ci");
         assertThat(issueFlash.getAttribute("id")).isEqualTo("DEMO");
         assertThat(issueFlash.getFlashAttributes().get("flashKey")).isEqualTo("flash.ciTokenIssued");
 
         // POST revokeToken
         RedirectAttributesModelMap revokeFlash = new RedirectAttributesModelMap();
-        assertThat(controller.revokeToken("DEMO", new RevokeTokenForm("ct_1"), ACTOR, VERIFIED,
+        assertThat(controller.revokeToken("DEMO", new RevokeTokenForm("ct_1"), ACTOR,
                 new MockHttpServletRequest(), revokeFlash)).isEqualTo("redirect:/projects/{id}/ci");
         assertThat(revokeFlash.getAttribute("id")).isEqualTo("DEMO");
         assertThat(revokeFlash.getFlashAttributes().get("flashKey")).isEqualTo("flash.ciTokenRevoked");
@@ -101,13 +115,70 @@ class CiAndOAuthWebUnitBoundaryTest {
     }
 
     @Test
-    @DisplayName("OAuthConsoleFilter, OAuthPages, and OAuthCeiling cover invalid tab/cursor parsing, 2-arg page overload, null stepUp, and ceiling narrowing")
+    @DisplayName("the page of a refused CI or OAuth action reads the step-up state when it is rendered: an action that spent the "
+            + "proof and was refused after it shows the session as not verified, never the state the request started with")
+    void theRefusalPageShowsTheStepUpOfTheSessionAfterTheAction() {
+        Pages pages = mock(Pages.class);
+        StepUpReauthResolver stepUps = mock(StepUpReauthResolver.class);
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        // the action spent the proof: the session has none when the page is rendered
+        when(stepUps.resolve(request)).thenReturn(StepUpState.unverified(StepUpState.METHOD_PASSKEY));
+        PageModel screen = PageModel.of(Map.of());
+
+        ArgumentCaptor<UnaryOperator<PageModel>> ciPage = pageOf(pages, "project-ci");
+        new ProjectCiController(mock(ProjectCiScreens.class), new OAuthUiProperties(true, "https://mcp.example/mcp"),
+                new ProjectCiPages(), pages, stepUps).saveTrustPolicy("DEMO", new TrustPolicyForm("", "", "Main",
+                "https://idp.example", "veridger:demo", "repo:acme/*", "", false, false, null, null, "ACTIVE"), ACTOR,
+                VERIFIED, request, new RedirectAttributesModelMap());
+        assertThat(ciPage.getValue().apply(screen).attributes()).containsEntry("stepUpVerified", false);
+
+        ArgumentCaptor<UnaryOperator<PageModel>> oauthPage = pageOf(pages, "oauth");
+        new OAuthClientsController(mock(OAuthScreens.class), new OAuthUiProperties(true, "https://mcp.example/mcp"),
+                new OAuthCeiling(new OAuthUiProperties(true, "https://mcp.example/mcp"),
+                        new McpOAuthProperties(true, true, null, null)),
+                new OAuthPages(new OAuthUiProperties(true, "https://mcp.example/mcp")), pages, stepUps)
+                .updateSetting(new OAuthClientsController.SettingForm("RUNNING", null, null, null, null, null), ACTOR,
+                        VERIFIED, request, new RedirectAttributesModelMap());
+        assertThat(oauthPage.getValue().apply(screen).attributes()).containsEntry("stepUpVerified", false);
+    }
+
+    /** Captures the page that {@code pages} renders for a refusal of {@code view}. */
+    private static ArgumentCaptor<UnaryOperator<PageModel>> pageOf(Pages pages, String view) {
+        ArgumentCaptor<UnaryOperator<PageModel>> page = ArgumentCaptor.captor();
+        FailurePage<PageModel> none = _ -> {
+        };
+        when(pages.failure(any(), eq(view), any(), page.capture())).thenReturn(none);
+        return page;
+    }
+
+    @Test
+    @DisplayName("OAuthConsoleFilter, OAuthPages, and OAuthCeiling cover an unknown tab, the audit cursor (read, or refused "
+            + "when it is no id), an unverified step-up, and ceiling narrowing")
     void consoleFilterPagesAndCeilingBoundaries() {
-        // OAuthConsoleFilter: valid tab, unknown tab -> null, valid auditAfter, malformed auditAfter -> null
-        OAuthConsoleFilter unknownTabBadCursor = new OAuthConsoleFilter(null, null, null, null, null, null, 25,
-                "unknown-tab", null, null, null, null, "not-a-long");
-        assertThat(unknownTabBadCursor.normalizedTab()).isNull();
-        assertThat(unknownTabBadCursor.query().auditAfterId()).isNull();
+        // OAuthConsoleFilter: valid tab, unknown tab -> null, valid auditAfter, no auditAfter -> the first page; an
+        // auditAfter that is no id of an audit row is refused, never read as the first page
+        OAuthConsoleFilter unknownTabNoCursor = new OAuthConsoleFilter(null, null, null, null, null, null, 25,
+                "unknown-tab", null, null, null, null, "  ");
+        assertThat(unknownTabNoCursor.normalizedTab()).isNull();
+        assertThat(unknownTabNoCursor.query().auditAfterId()).isNull();
+        for (String cursor : List.of("not-a-long", "9223372036854775808", "1.5")) {
+            assertThatThrownBy(() -> auditCursor(cursor).query()).as(cursor)
+                    .isInstanceOfSatisfying(ValidationException.class, refused -> assertThat(refused.issues())
+                            .singleElement().satisfies(issue -> {
+                                assertThat(issue.path()).isEqualTo("auditAfter");
+                                assertThat(issue.reason()).isEqualTo(ValidationReason.NOT_AN_INTEGER);
+                            }))
+                    .hasCauseInstanceOf(NumberFormatException.class);
+        }
+        for (String cursor : List.of("0", "-1")) {
+            assertThatThrownBy(() -> auditCursor(cursor).query()).as(cursor)
+                    .isInstanceOfSatisfying(ValidationException.class, refused -> assertThat(refused.issues())
+                            .singleElement().satisfies(issue -> {
+                                assertThat(issue.path()).isEqualTo("auditAfter");
+                                assertThat(issue.reason()).isEqualTo(ValidationReason.OUT_OF_RANGE);
+                            }));
+        }
+        assertThat(auditCursor("1").query().auditAfterId()).isEqualTo(1L);
 
         OAuthConsoleFilter validTabGoodCursor = new OAuthConsoleFilter("all", null, null, "all", null, null, 25,
                 " ci ", null, null, null, null, " 42 ");

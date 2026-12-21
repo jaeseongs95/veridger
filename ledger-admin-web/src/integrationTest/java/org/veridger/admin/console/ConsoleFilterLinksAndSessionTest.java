@@ -7,9 +7,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
@@ -314,53 +317,84 @@ class ConsoleFilterLinksAndSessionTest {
         assertThat(links.isHttp("ftp://example.test/c")).isFalse();
         assertThat(links.isHttp("javascript:alert(1)")).isFalse();
 
-        assertThat(links.hasItemPage("issue")).isTrue();
-        assertThat(links.hasItemPage("spec")).isTrue();
-        assertThat(links.hasItemPage("task")).isTrue();
-        assertThat(links.hasItemPage("criterion")).isTrue();
-        assertThat(links.hasItemPage("deliverable")).isFalse();
+        // every kind of row: the five with a page of their own have one, every other kind has none
+        Set<HistoryEntity> withPage = EnumSet.of(HistoryEntity.ISSUE, HistoryEntity.SPEC, HistoryEntity.TASK,
+                HistoryEntity.CRITERION, HistoryEntity.ADR);
+        for (HistoryEntity entity : HistoryEntity.values()) {
+            assertThat(links.hasItemPage(entity.token())).as(entity.token()).isEqualTo(withPage.contains(entity));
+            if (!withPage.contains(entity)) {
+                assertThatThrownBy(() -> links.itemPage(entity.token())).as(entity.token())
+                        .isInstanceOf(IllegalArgumentException.class);
+            }
+        }
+        assertThat(links.itemPage("issue")).isEqualTo("/issues/{id}");
+        assertThat(links.itemPage("spec")).isEqualTo("/specs/detail");
+        assertThat(links.itemPage("task")).isEqualTo("/tasks/detail");
+        assertThat(links.itemPage("criterion")).isEqualTo("/criteria/detail");
+        assertThat(links.itemPage("adr")).isEqualTo("/adrs/{id}");
         assertThat(links.hasItemPage("unknown")).isFalse();
         assertThat(links.hasItemPage(null)).isFalse();
 
-        for (HistoryEntity entity : List.of(HistoryEntity.DELIVERABLE, HistoryEntity.ISSUE_TASK,
-                HistoryEntity.ISSUE_SPEC, HistoryEntity.SPEC_TASK, HistoryEntity.ISSUE_RELATION,
-                HistoryEntity.CRITERION_LINK, HistoryEntity.ISSUE_CASE)) {
-            assertThatThrownBy(() -> links.itemPage(entity.token())).isInstanceOf(IllegalArgumentException.class);
-        }
-
-        // historyItemHref across all entity kinds including test_plan (unlinked), test_case, test_run, adr, and deliverable owners
-        assertThat(links.historyItemHref("issue", "P-I-0001")).isEqualTo("/issues/P-I-0001");
-        assertThat(links.historyItemHref("issue_case", "P-I-0001|C1")).isEqualTo("/issues/P-I-0001");
-        assertThat(links.historyItemHref("issue_task", "P-I-0001|P-T-0001")).isEqualTo("/issues/P-I-0001");
-        assertThat(links.historyItemHref("issue_spec", "P-I-0001|P-S-0001")).isEqualTo("/issues/P-I-0001");
-        assertThat(links.historyItemHref("issue_relation", "P-I-0001|P-I-0002|caused_by")).isEqualTo("/issues/P-I-0001");
-        assertThat(links.historyItemHref("spec", "P-S-0001")).isEqualTo("/specs/detail?id=P-S-0001");
-        assertThat(links.historyItemHref("spec_task", "P-S-0001|P-T-0001")).isEqualTo("/specs/detail?id=P-S-0001");
-        assertThat(links.historyItemHref("task", "P-T-0001")).isEqualTo("/tasks/detail?id=P-T-0001");
-        assertThat(links.historyItemHref("criterion", "P-RC-0001")).isEqualTo("/criteria/detail?id=P-RC-0001");
-        assertThat(links.historyItemHref("criterion_link", "P-RC-0001|P-T-0001")).isEqualTo("/criteria/detail?id=P-RC-0001");
-        assertThat(links.historyItemHref("adr", "P-ADR-0001")).isEqualTo("/adrs/P-ADR-0001");
-        assertThat(links.historyItemHref("test_case", "P-TC-UNIT-0001")).isEqualTo("/tests/P-TC-UNIT-0001");
+        // historyItemHref for a row of every entity kind
+        Map<HistoryEntity, String[]> rows = new EnumMap<>(HistoryEntity.class);
+        rows.put(HistoryEntity.ISSUE, new String[] {"P-I-0001", "/issues/P-I-0001"});
+        rows.put(HistoryEntity.ISSUE_CASE, new String[] {"P-I-0001|C1", "/issues/P-I-0001"});
+        rows.put(HistoryEntity.ISSUE_TASK, new String[] {"P-I-0001|P-T-0001", "/issues/P-I-0001"});
+        rows.put(HistoryEntity.ISSUE_SPEC, new String[] {"P-I-0001|P-S-0001", "/issues/P-I-0001"});
+        rows.put(HistoryEntity.ISSUE_RELATION, new String[] {"P-I-0001|P-I-0002|caused_by", "/issues/P-I-0001"});
+        rows.put(HistoryEntity.ISSUE_RULE_LINK, new String[] {"P-I-0001|P-R-0001", "/issues/P-I-0001"});
+        rows.put(HistoryEntity.SPEC, new String[] {"P-S-0001", "/specs/detail?id=P-S-0001"});
+        rows.put(HistoryEntity.SPEC_TASK, new String[] {"P-S-0001|P-T-0001", "/specs/detail?id=P-S-0001"});
+        rows.put(HistoryEntity.TASK, new String[] {"P-T-0001", "/tasks/detail?id=P-T-0001"});
+        rows.put(HistoryEntity.CRITERION, new String[] {"P-RC-0001", "/criteria/detail?id=P-RC-0001"});
+        rows.put(HistoryEntity.CRITERION_LINK, new String[] {"P-RC-0001|P-T-0001", "/criteria/detail?id=P-RC-0001"});
+        rows.put(HistoryEntity.ADR, new String[] {"P-ADR-0001", "/adrs/P-ADR-0001"});
+        rows.put(HistoryEntity.ADR_LINK, new String[] {"P-ADR-0001|issue:P-I-0001", "/adrs/P-ADR-0001"});
+        rows.put(HistoryEntity.VERIFICATION, new String[] {"P-V-0001", "/verifications/P-V-0001"});
+        rows.put(HistoryEntity.TEST_CASE, new String[] {"P-TC-UNIT-0001", "/tests/P-TC-UNIT-0001"});
+        rows.put(HistoryEntity.TEST_RUN, new String[] {"P-TR-0001", "/tests/runs/P-TR-0001"});
+        rows.put(HistoryEntity.DELIVERABLE, new String[] {"issue:P-I-0001@pr:42", "/issues/P-I-0001"});
+        // kinds without a page of their own: the row gets no link
+        Map<HistoryEntity, String> linkless = new EnumMap<>(HistoryEntity.class);
+        linkless.put(HistoryEntity.MILESTONE, "M-1");
+        linkless.put(HistoryEntity.TEST_PLAN, "P-TP-0001");
+        linkless.put(HistoryEntity.TEST_SCOPE, "P-T-0001");
+        linkless.put(HistoryEntity.RULE, "P-R-0001");
+        linkless.put(HistoryEntity.RULE_PROPOSAL, "P-RP-0001");
+        linkless.put(HistoryEntity.RULE_ACK, "P-R-0001|claude:s1");
+        assertThat(EnumSet.copyOf(rows.keySet())).as("rows that link").doesNotContainAnyElementsOf(linkless.keySet());
+        assertThat(rows.size() + linkless.size()).as("a row of every entity kind").isEqualTo(HistoryEntity.values().length);
+        rows.forEach((entity, row) -> assertThat(links.historyItemHref(entity.token(), row[0]))
+                .as(entity.token()).isEqualTo(row[1]));
+        linkless.forEach((entity, key) -> assertThat(links.historyItemHref(entity.token(), key))
+                .as(entity.token()).isNull());
+        // the other forms of some keys
         assertThat(links.historyItemHref("test_case", "proj-1")).isEqualTo("/tests?project=proj-1");
-        assertThat(links.historyItemHref("test_run", "P-TR-0001")).isEqualTo("/tests/runs/P-TR-0001");
-        assertThat(links.historyItemHref("test_plan", "P-TP-0001")).isNull();
-        assertThat(links.historyItemHref("deliverable", "issue:P-I-0001@pr:42")).isEqualTo("/issues/P-I-0001");
         assertThat(links.historyItemHref("deliverable", "task:P-T-0001@commit:abc")).isEqualTo("/tasks/detail?id=P-T-0001");
         assertThat(links.historyItemHref("deliverable", "unknown:X@pr:1")).isNull();
 
-        // attentionHref across all AttentionKind enum constants with and without project
-        assertThat(links.attentionHref("demo", AttentionKind.OPEN_WITH_DELIVERABLE))
-                .isEqualTo("/issues?project=demo&attention=OPEN_WITH_DELIVERABLE");
+        // attentionHref for every AttentionKind, with a project
+        Map<AttentionKind, String> attention = new EnumMap<>(AttentionKind.class);
+        for (AttentionKind kind : List.of(AttentionKind.OPEN_WITH_DELIVERABLE, AttentionKind.RESOLVED_WITHOUT_DELIVERABLE,
+                AttentionKind.OPEN_NO_OWNER, AttentionKind.RESOLVED_TESTS_WAIVED, AttentionKind.RESOLVED_THEN_FAILED)) {
+            attention.put(kind, "/issues?project=demo&attention=" + kind.name());
+        }
+        attention.put(AttentionKind.SPEC_COMPLETED_NOT_VERIFIED,
+                "/specs?project=demo&attention=SPEC_COMPLETED_NOT_VERIFIED");
+        for (AttentionKind kind : List.of(AttentionKind.TASK_UNKNOWN, AttentionKind.DONE_NOT_VERIFIED,
+                AttentionKind.DONE_TESTS_WAIVED, AttentionKind.DONE_THEN_FAILED)) {
+            attention.put(kind, "/tasks?project=demo&attention=" + kind.name());
+        }
+        attention.put(AttentionKind.CRITERION_NOT_MET, "/criteria?project=demo&state=NOT_MET");
+        attention.put(AttentionKind.CRITERION_COMPLETED_NOT_VERIFIED, "/criteria?project=demo&state=COMPLETED");
+        assertThat(attention.keySet()).as("every attention kind").containsExactlyInAnyOrder(AttentionKind.values());
+        attention.forEach((kind, href) -> assertThat(links.attentionHref("demo", kind)).as(kind.name()).isEqualTo(href));
+        // without a project, or with a blank one, the project parameter is left out
         assertThat(links.attentionHref(null, AttentionKind.RESOLVED_WITHOUT_DELIVERABLE))
                 .isEqualTo("/issues?attention=RESOLVED_WITHOUT_DELIVERABLE");
         assertThat(links.attentionHref("", AttentionKind.OPEN_NO_OWNER))
                 .isEqualTo("/issues?attention=OPEN_NO_OWNER");
-        assertThat(links.attentionHref("demo", AttentionKind.SPEC_COMPLETED_NOT_VERIFIED))
-                .isEqualTo("/specs?project=demo&attention=SPEC_COMPLETED_NOT_VERIFIED");
-        assertThat(links.attentionHref("demo", AttentionKind.TASK_UNKNOWN))
-                .isEqualTo("/tasks?project=demo&attention=TASK_UNKNOWN");
-        assertThat(links.attentionHref(null, AttentionKind.DONE_NOT_VERIFIED))
-                .isEqualTo("/tasks?attention=DONE_NOT_VERIFIED");
+        assertThat(links.attentionHref(null, AttentionKind.CRITERION_NOT_MET)).isEqualTo("/criteria?state=NOT_MET");
 
         // statHref and projectHref with blank/null params
         assertThat(links.statHref("demo", "/issues", "status", "OPEN")).isEqualTo("/issues?project=demo&status=OPEN");

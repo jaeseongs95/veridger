@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
 
 /**
@@ -26,6 +27,7 @@ import org.springframework.stereotype.Component;
 public final class ChecksumVerifier {
 
     private static final int BUFFER_SIZE = 16_384;
+    private static final Pattern HEX_64 = Pattern.compile("^[0-9a-fA-F]{64}$");
     private static final Pattern LINE = Pattern.compile("^([0-9a-fA-F]{64})\\s+\\*?([A-Za-z0-9._-]+)$");
 
     private static final String RELEASE_LINE = "# veridger-release ";
@@ -118,8 +120,8 @@ public final class ChecksumVerifier {
      * @throws ChecksumMismatchException when the digest of the file is another one
      * @throws IOException when the expected digest is malformed or the file cannot be read
      */
-    public String verify(Path file, String expectedHex) throws IOException {
-        if (expectedHex.length() != 64) {
+    public String verify(Path file, @Nullable String expectedHex) throws IOException {
+        if (expectedHex == null || !HEX_64.matcher(expectedHex).matches()) {
             throw new IOException("expected SHA-256 digest is missing or malformed");
         }
         String actual = sha256(file);

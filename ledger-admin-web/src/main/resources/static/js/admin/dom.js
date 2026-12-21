@@ -124,6 +124,27 @@ export function isComposingKey(event) {
   return event.isComposing || event.keyCode === 229;
 }
 
+/**
+ * The object of a JSON data attribute {@code raw}: an absent one is empty; a text that is no JSON object is an error
+ * (logged with {@code what} it held), never an empty object, so that a save cannot replace what was stored with nothing.
+ */
+export function parseJsonObject(raw, what) {
+  if (!raw) { return { ok: true, value: {} }; }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (err) {
+    if (!(err instanceof SyntaxError)) { throw err; }
+    console.error(`Failed to parse the JSON of ${what}`, err);
+    return { ok: false };
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    console.error(`Expected a JSON object for ${what}`);
+    return { ok: false };
+  }
+  return { ok: true, value: parsed };
+}
+
 /** The ISO instant {@code days} days from now, without milliseconds. */
 export function isoDaysFromNow(days) {
   return new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
@@ -131,7 +152,7 @@ export function isoDaysFromNow(days) {
 
 /**
  * Makes {@code input} call {@code apply} on each change, but not while a Korean IME composition is open: the syllable
- * being composed is no input yet, and {@code apply} runs once when it ends.
+ * being composed is no input yet, and {@code apply} runs once when it ends. Answers whether a composition is open now.
  */
 export function onSettledInput(input, apply, signal) {
   let composing = false;
@@ -139,4 +160,5 @@ export function onSettledInput(input, apply, signal) {
   input.addEventListener("compositionstart", () => { composing = true; }, options);
   input.addEventListener("compositionend", () => { composing = false; apply(); }, options);
   input.addEventListener("input", () => { if (!composing) { apply(); } }, options);
+  return () => composing;
 }

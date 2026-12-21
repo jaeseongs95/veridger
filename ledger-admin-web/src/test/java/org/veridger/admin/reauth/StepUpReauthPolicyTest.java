@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -79,14 +80,34 @@ class StepUpReauthPolicyTest {
         StepUpReauthResolver stepUps = new StepUpReauthResolver(owners, FIXED_CLOCK);
         WorkRuleConsoleService rules = rules(stepUps);
         when(screens.isGlobalSet(SET)).thenReturn(true);
+        doAnswer(inv -> {
+            inv.getArgument(5, Runnable.class).run();
+            return null;
+        }).when(screens).publishSharedSet(eq(SET), eq(3L), eq("Publish the security rules"), eq(owner), any(),
+                any(Runnable.class));
         ReauthSession.markVerified(request.getSession(true), StepUpState.METHOD_TOKEN, NOW);
 
         rules.publishSharedSet(SET, 3L, "Publish the security rules", null, owner, request, NO_RECOVERY);
-        verify(screens).publishSharedSet(eq(SET), eq(3L), eq("Publish the security rules"), eq(owner), any());
+        verify(screens).publishSharedSet(eq(SET), eq(3L), eq("Publish the security rules"), eq(owner), any(),
+                any(Runnable.class));
 
         StepUpState oauthArgument = stepUps.resolve(request);
         assertThat(oauthArgument.verified()).as("the page no longer shows a fresh re-authentication").isFalse();
         assertRefused(oauthArgument::requireAndConsume);
+
+        // When the locked set is not global (callback skipped), the proof stays unspent and blank inline token is ignored.
+        WorkRuleScreens localScreens = mock(WorkRuleScreens.class);
+        StepUpReauthResolver localStepUps = new StepUpReauthResolver(owners, FIXED_CLOCK);
+        LedgerAdminProperties properties = tokenProperties();
+        LoginAttempts localAttempts = new LoginAttempts(properties, () -> 0L);
+        ReauthService localReauth = new ReauthService(new AdminTokenProvider(properties, localAttempts, NO_DELAY),
+                localAttempts, NO_DELAY, none(), none(), FIXED_CLOCK);
+        WorkRuleConsoleService localRules = new WorkRuleConsoleService(localScreens, localStepUps, localReauth);
+        ReauthSession.markVerified(request.getSession(true), StepUpState.METHOD_TOKEN, NOW);
+        localRules.publishSharedSet(SET, 4L, "Publish project-linked rules", "", owner, request, NO_RECOVERY);
+        verify(localScreens).publishSharedSet(eq(SET), eq(4L), eq("Publish project-linked rules"), eq(owner), any(),
+                any(Runnable.class));
+        assertThat(localStepUps.resolve(request).verified()).isTrue();
     }
 
     @Test
@@ -149,9 +170,22 @@ class StepUpReauthPolicyTest {
         assertThat(expired.verified()).isFalse();
         assertRefused(expired::requireAndConsume);
         when(screens.isGlobalSet(SET)).thenReturn(true);
+        doAnswer(inv -> {
+            inv.getArgument(5, Runnable.class).run();
+            return null;
+        }).when(screens).publishSharedSet(eq(SET), eq(3L), eq("Publish after the window"), eq(owner), any(),
+                any(Runnable.class));
         assertRefused(() -> rules(atTheEnd).publishSharedSet(SET, 3L, "Publish after the window", null, owner,
                 request, NO_RECOVERY));
-        verify(screens, never()).publishSharedSet(anyString(), any(), any(), any(), any());
+        verify(screens).publishSharedSet(eq(SET), eq(3L), eq("Publish after the window"), eq(owner), any(),
+                any(Runnable.class));
+
+        // A valid inline token is verified before locking and spent when the locked set is global.
+        ReauthSession.markVerified(request.getSession(true), StepUpState.METHOD_TOKEN, NOW.minusSeconds(600));
+        StepUpReauthResolver inlineStepUps = new StepUpReauthResolver(owners, FIXED_CLOCK);
+        rules(inlineStepUps).publishSharedSet(SET, 3L, "Publish after the window", OWNER_TOKEN, owner, request,
+                NO_RECOVERY);
+        assertThat(inlineStepUps.resolve(request).verified()).isFalse();
     }
 
     @Test

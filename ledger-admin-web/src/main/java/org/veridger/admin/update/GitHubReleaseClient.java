@@ -6,6 +6,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.Serial;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -35,6 +36,17 @@ public final class GitHubReleaseClient implements ReleaseClient {
     private static final int MAX_REDIRECTS = 3;
     private static final int STREAM_BUFFER = 16_384;
     private static final int MAX_RELEASE_JSON_BYTES = 4 * 1024 * 1024;
+
+    /** Raised when writing a downloaded release asset to its local destination fails. */
+    static final class TargetWriteException extends IOException {
+
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        TargetWriteException(String message, IOException cause) {
+            super(message, cause);
+        }
+    }
 
     /**
      * Typed projection of the GitHub Releases API response (no JSON tree model). The text of the release is not read: it is
@@ -189,6 +201,9 @@ public final class GitHubReleaseClient implements ReleaseClient {
                         return null;
                     });
         } catch (RestClientException e) {
+            if (e.getCause() instanceof TargetWriteException writeFailure) {
+                throw writeFailure;
+            }
             throw new IOException("failed to download release asset", e);
         }
     }
@@ -220,15 +235,37 @@ public final class GitHubReleaseClient implements ReleaseClient {
     private static void copyBounded(InputStream in, OutputSupplier target, long maxBytes) throws IOException {
         long total = 0L;
         byte[] buffer = new byte[STREAM_BUFFER];
-        try (OutputStream out = target.open()) {
+        OutputStream out;
+        try {
+            out = target.open();
+        } catch (IOException e) {
+            throw new TargetWriteException("could not open download target", e);
+        }
+        try {
             int read;
             while ((read = in.read(buffer)) != -1) {
                 total += read;
                 if (total > maxBytes) {
                     throw new IOException("release asset exceeded maximum allowed size while streaming");
                 }
-                out.write(buffer, 0, read);
+                try {
+                    out.write(buffer, 0, read);
+                } catch (IOException e) {
+                    throw new TargetWriteException("could not write downloaded release asset", e);
+                }
             }
+        } catch (IOException | RuntimeException e) {
+            try {
+                out.close();
+            } catch (IOException suppressed) {
+                e.addSuppressed(suppressed);
+            }
+            throw e;
+        }
+        try {
+            out.close();
+        } catch (IOException e) {
+            throw new TargetWriteException("could not finish writing downloaded release asset", e);
         }
     }
 

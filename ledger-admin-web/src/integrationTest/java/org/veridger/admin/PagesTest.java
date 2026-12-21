@@ -115,6 +115,26 @@ class PagesTest {
     }
 
     @Test
+    @DisplayName("the target column of the history links each change to the record it changed, by the id of that record "
+            + "(an issue, a spec, a task), and shows the number of the change apart from it")
+    void historyTargetsNameTheirRecords() throws Exception {
+        Seeded project = seeds.project();
+        String issue = seeds.issue(project, "history issue");
+        String spec = seeds.spec(project, "history spec");
+        String task = seeds.task(project, "history task");
+        Browser browser = Browser.signedIn(mvc);
+
+        String html = page(browser, "/history?project=" + project.project());
+
+        for (String id : List.of(issue, spec, task)) {
+            assertThat(html).as("the link of the change of %s", id)
+                    .containsPattern("<span class=\"cell-target\">\\s*<span class=\"badge\"[^>]*>[^<]+</span>\\s*"
+                            + "<a class=\"code\" href=\"[^\"]+\">" + Pattern.quote(id) + "</a>\\s*"
+                            + "<span class=\"code muted\">#\\d+</span>");
+        }
+    }
+
+    @Test
     @DisplayName("ADM-018: an issue that does not exist is 404 NOT_FOUND (a page for a browser, a problem for a client)")
     void adm018_unknownIssue() throws Exception {
         Browser browser = Browser.signedIn(mvc);

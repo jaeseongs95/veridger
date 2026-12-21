@@ -4,62 +4,15 @@
 // data-attrs (JSON: name -> values, and "<name>.main" -> main code); an attribute without stored values shows its default.
 // Attributes shown only while a flag is on (data-show-when), and the work rules enforcement with its guard.
 
-import { setField } from "./dom.js";
-import { onModalOpen } from "./modal.js";
-
-// The project attributes of a JSON text: its object, or undefined (logged) when the text is no JSON or no object.
-function attributesObject(attrsJson) {
-  let parsed;
-  try {
-    parsed = JSON.parse(attrsJson);
-  } catch (err) {
-    if (err instanceof SyntaxError) {
-      console.error("Failed to parse project attributes JSON", err);
-      return undefined;
-    }
-    throw err;
-  }
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    console.error("Expected JSON object for project attributes");
-    return undefined;
-  }
-  return parsed;
-}
+import { parseJsonObject, setField } from "./dom.js";
+import { onModalOpen, setUnreadable } from "./modal.js";
 
 // Stored attributes that cannot be read must not be replaced by defaults: the dialog says so and cannot be sent.
-function lockForUnreadableAttributes(dialog, submitBtn) {
-  const body = dialog.querySelector(".modal-body");
-  if (body) {
-    const alertEl = document.createElement("p");
-    alertEl.className = "alert alert-danger";
-    alertEl.setAttribute("role", "alert");
-    alertEl.dataset.attrsParseError = "true";
-    alertEl.textContent = document.getElementById("navigation-status")?.dataset.loadFailed
-      || "Could not load project attributes.";
-    body.prepend(alertEl);
-  }
-  if (submitBtn) {
-    submitBtn.disabled = true;
-    submitBtn.dataset.attrsLocked = "true";
-  }
-}
-
 function fillProjectAttributes(dialog, attrsJson) {
-  dialog.querySelector("[data-attrs-parse-error]")?.remove();
-  const submitBtn = dialog.querySelector('button[type="submit"]');
-  if (submitBtn && submitBtn.dataset.attrsLocked === "true") {
-    submitBtn.disabled = false;
-    delete submitBtn.dataset.attrsLocked;
-  }
-  let values = {};
-  if (attrsJson) {
-    const parsed = attributesObject(attrsJson);
-    if (parsed === undefined) {
-      lockForUnreadableAttributes(dialog, submitBtn);
-      return;
-    }
-    values = parsed;
-  }
+  const parsed = parseJsonObject(attrsJson, "the attributes of a project");
+  setUnreadable(dialog, !parsed.ok);
+  if (!parsed.ok) { return; }
+  const values = parsed.value;
   dialog.querySelectorAll("[data-attr-name]").forEach((field) => {
     const name = field.dataset.attrName;
     const fallback = field.dataset.attrDefault ? [field.dataset.attrDefault] : [];

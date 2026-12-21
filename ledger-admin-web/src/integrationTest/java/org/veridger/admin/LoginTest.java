@@ -102,11 +102,26 @@ class LoginTest {
                 .andExpect(header().string(HttpHeaders.LOCATION, endsWith("/passkeys")));
         String html = browser.perform(browser.get("/passkeys?success").accept(MediaType.TEXT_HTML))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(html).doesNotContain("href=\"/projects\"").doesNotContain("/passkeys/revoke")
-                .contains("alert-success", "The passkey is registered.", "Go to sign in", "step-done");
+        assertThat(html).doesNotContain("href=\"/projects\"").doesNotContain("/passkeys/revoke");
+        // the notice of success says it and offers the sign-in; the second step of the stepper is done, the third is next
+        assertThat(element(html, "<div class=\"alert alert-success notice\" role=\"status\">", "</div>"))
+                .contains("The passkey is registered.", "Go to sign in");
+        assertThat(html).contains("<li class=\"step-done\"><span class=\"step-num\">2</span>")
+                .contains("<li class=\"step-active\"><span class=\"step-num\">3</span>");
         String loggedOutHtml = browser.perform(browser.get("/login?logout").accept(MediaType.TEXT_HTML))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
-        assertThat(loggedOutHtml).contains("alert-success", "You are signed out.");
+        assertThat(element(loggedOutHtml, "<p class=\"alert alert-success notice\" role=\"status\">", "</p>"))
+                .isEqualTo("You are signed out.");
+    }
+
+    /** The content of the one element of the page that starts with {@code open}, up to the first {@code close}. */
+    private static String element(String html, String open, String close) {
+        int start = html.indexOf(open);
+        assertThat(start).as("the page has " + open).isNotNegative();
+        assertThat(html.indexOf(open, start + 1)).as("the page has one " + open).isNegative();
+        int end = html.indexOf(close, start + open.length());
+        assertThat(end).as("the end of " + open).isNotNegative();
+        return html.substring(start + open.length(), end).strip();
     }
 
     @Test

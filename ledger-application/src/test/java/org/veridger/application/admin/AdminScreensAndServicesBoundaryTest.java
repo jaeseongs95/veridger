@@ -31,6 +31,7 @@ import org.veridger.application.gate.ProjectPinner;
 import org.veridger.application.workrule.WorkRuleEnforcementPolicy;
 import org.veridger.application.workrule.WorkRuleModels.MissingRule;
 import org.veridger.application.workrule.WorkRuleModels.RuleCheckStatus;
+import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.application.workrule.WorkRuleSetService;
 import org.veridger.application.write.ConsoleTransitionService;
 import org.veridger.application.write.TestGate;
@@ -38,6 +39,7 @@ import org.veridger.database.repository.CodeRevisionRepository;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.LinkRepository;
 import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.database.repository.ProjectAttrRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestCompletionWaiverRepository;
@@ -208,7 +210,7 @@ class AdminScreensAndServicesBoundaryTest {
         assertThat(inputs.get(1).attr()).isEqualTo("note");
         assertThat(inputs.get(1).values()).isEmpty();
 
-        // 5-arg constructor (workRules == null) and inactive attribute definition skipped + typedMain null/non-null
+        // inactive attribute definition skipped + typedMain null/non-null
         ChoiceLists choices = mock(ChoiceLists.class);
         ProjectService projects = mock(ProjectService.class);
         ProjectAttributeService attributes = mock(ProjectAttributeService.class);
@@ -218,7 +220,8 @@ class AdminScreensAndServicesBoundaryTest {
         when(attributes.definitions()).thenReturn(List.of(intDef, retiredDef));
         when(attributes.all(any())).thenReturn(Map.of());
 
-        ProjectScreens screens = new ProjectScreens(choices, projects, attributes, codes, JsonMapper.builder().build());
+        ProjectScreens screens = new ProjectScreens(choices, projects, attributes, codes, JsonMapper.builder().build(),
+                mock(WorkRuleReadService.class));
         PageModel page = screens.page();
         List<?> fields = (List<?>) page.attributes().get("attributeFields");
         assertThat(fields).hasSize(1);
@@ -291,12 +294,14 @@ class AdminScreensAndServicesBoundaryTest {
     }
 
     @Test
-    @DisplayName("MilestoneScreens covers null workRules, null attributes, empty summary, and unmet preview truncation")
-    void milestoneScreensCoversNullWorkRulesNullAttrsAndUnmetPreviewOverflow() {
+    @DisplayName("MilestoneScreens reads the before-release rules of the project, and covers null attributes, empty summary, "
+            + "and unmet preview truncation")
+    void milestoneScreensReadsReleaseRulesAndCoversNullAttrsAndUnmetPreviewOverflow() {
         ChoiceLists choices = mock(ChoiceLists.class);
         MilestoneService milestones = mock(MilestoneService.class);
         ProjectAttributeService attributes = mock(ProjectAttributeService.class);
         TestStandings testStandings = mock(TestStandings.class);
+        WorkRuleReadService workRules = mock(WorkRuleReadService.class);
 
         when(choices.projectName("P1")).thenReturn("Project 1");
         when(milestones.items(eq("P1"), eq("m-1"), eq(HistoryEntity.TASK), eq(null), anyInt()))
@@ -305,11 +310,11 @@ class AdminScreensAndServicesBoundaryTest {
                         List.of(), null));
         when(milestones.readiness("P1", true)).thenReturn(List.of());
 
-        // 5-arg constructor sets workRules = null, attributes.of returns null
-        MilestoneScreens screens = new MilestoneScreens(choices, milestones, attributes, testStandings);
+        MilestoneScreens screens = new MilestoneScreens(choices, milestones, attributes, testStandings, workRules);
         when(attributes.of("P1")).thenReturn(null);
         PageModel noAttrsPage = screens.workspace("P1", "m-1", HistoryEntity.TASK, null);
         assertThat(noAttrsPage.attributes().get("beforeReleaseRules")).isEqualTo(List.of());
+        verify(workRules).beforeReleaseChecklist("P1");
         MilestoneScreens.MilestoneTestsView disabledView =
                 (MilestoneScreens.MilestoneTestsView) noAttrsPage.attributes().get("milestoneTests");
         assertThat(disabledView.enabled()).isFalse();
@@ -379,7 +384,8 @@ class AdminScreensAndServicesBoundaryTest {
         ProjectAttributeService attrService = mock(ProjectAttributeService.class);
         WorkRuleEnforcementPolicy rulesPolicy = mock(WorkRuleEnforcementPolicy.class);
         ProjectService projectService = new ProjectService(projectRepo, mock(ProjectPinner.class), audit,
-                mock(VerificationRepository.class), attrService, rulesPolicy, mock(WorkRuleSetService.class));
+                mock(VerificationRepository.class), attrService, rulesPolicy, mock(WorkRuleSetService.class),
+                mock(org.veridger.database.repository.DefaultProjectRepository.class));
 
         Project current = new Project(ProjectId.of("P1"), ProjectCode.of("P1"), "Desc", "Name", 0, 0, 0, 1, 1L,
                 AuthorId.OWNER);
@@ -423,7 +429,8 @@ class AdminScreensAndServicesBoundaryTest {
                 .thenReturn(Optional.of(new VersionedCode(existingClosed, 1L)));
         when(revRepo.current()).thenReturn(5L);
 
-        CommonCodeService codeService = new CommonCodeService(codeRepo, revRepo, audit, linkRepo);
+        CommonCodeService codeService = new CommonCodeService(codeRepo, revRepo, audit, linkRepo,
+                mock(ProjectAttrRepository.class));
         CommonCodeService.CodeResult sameClosed = codeService.set(new CommonCodeService.CodeCommand(
                 "RULES_ENFORCEMENT", "NONE", "없음", "None", null, null, 1, "ACTIVE", null, null), owner);
         assertThat(sameClosed.revision()).isEqualTo(5L);

@@ -16,7 +16,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.TreeSet;
 import java.util.UUID;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
@@ -226,7 +225,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         requireTargetsAllowed(ctx, targets, unlinkMissing);
         String stagedMilestone = targets.size() == 1 ? targets.getFirst().id() : null;
         List<String> msIds = targets.stream().map(TestMilestones.Milestone::id).toList();
-        String encodedTargets = msIds.isEmpty() ? null : String.join(",", msIds);
+        String encodedTargets = msIds.isEmpty() ? null : encodeList(msIds);
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         var staged = ingests.stagedManifest(project.value(), stagedMilestone, encodedTargets, unlinkMissing,
                 ctx.author().value(), upload.sha256().hex(), upload.size()).filter(f -> f.purgeAfter().isAfter(now));
@@ -270,8 +269,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
             targets = milestones.activeMilestones(project.value(), c.milestoneId(), c.milestone(), c.milestoneIds(),
                     c.milestones());
         } else if (file.targetMilestones() != null && !file.targetMilestones().isBlank()) {
-            List<String> storedIds = java.util.Arrays.stream(file.targetMilestones().split(","))
-                    .map(String::strip).filter(s -> !s.isEmpty()).toList();
+            List<String> storedIds = decodeTargetMilestones(file.targetMilestones());
             targets = milestones.activeMilestones(project.value(), null, null, storedIds, null);
         } else {
             targets = milestones.activeMilestones(project.value(), file.milestoneId(), null, null, null);
@@ -870,18 +868,29 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
     /** Deterministic digest of a v2 manifest, independent of input order. */
     static String manifestDigest(List<ManifestCase> cases, List<Rename> renames) {
         StringBuilder text = new StringBuilder();
-        cases.stream().sorted(Comparator.comparing(m -> m.testRef().value())).forEach(m -> text.append("case\u0000")
-                .append(m.kind()).append('\u0000').append(m.testRef().value()).append('\u0000')
-                .append(m.disabled() ? '1' : '0').append('\u0000').append(m.title()).append('\u0000')
-                .append(m.purpose()).append('\u0000').append(Objects.toString(m.preconditions(), "")).append('\u0000')
-                .append(Objects.toString(m.steps(), "")).append('\u0000')
-                .append(Objects.toString(m.expectedResult(), "")).append('\u0000')
-                .append(m.priority() == null ? "" : m.priority().token()).append('\u0000')
-                .append(Objects.toString(m.framework(), "")).append('\u0000').append(Objects.toString(m.path(), ""))
-                .append('\u0000').append(Objects.toString(m.tags(), "")).append('\n'));
+        TestResultRows.appendField(text, Integer.toString(cases.size()));
+        cases.stream().sorted(Comparator.comparing(m -> m.testRef().value())).forEach(m -> {
+            TestResultRows.appendField(text, "case");
+            TestResultRows.appendField(text, m.kind());
+            TestResultRows.appendField(text, m.testRef().value());
+            TestResultRows.appendField(text, m.disabled() ? "1" : "0");
+            TestResultRows.appendField(text, m.title());
+            TestResultRows.appendField(text, m.purpose());
+            TestResultRows.appendField(text, m.preconditions());
+            TestResultRows.appendField(text, m.steps());
+            TestResultRows.appendField(text, m.expectedResult());
+            TestResultRows.appendField(text, m.priority() == null ? null : m.priority().token());
+            TestResultRows.appendField(text, m.framework());
+            TestResultRows.appendField(text, m.path());
+            TestResultRows.appendField(text, m.tags());
+        });
+        TestResultRows.appendField(text, Integer.toString(renames.size()));
         renames.stream().sorted(Comparator.comparing((Rename r) -> r.from().value()).thenComparing(r -> r.to().value()))
-                .forEach(r -> text.append("rename\u0000").append(r.from().value()).append('\u0000')
-                        .append(r.to().value()).append('\n'));
+                .forEach(r -> {
+                    TestResultRows.appendField(text, "rename");
+                    TestResultRows.appendField(text, r.from().value());
+                    TestResultRows.appendField(text, r.to().value());
+                });
         return Sha256.ofText(text.toString()).hex();
     }
 
@@ -909,12 +918,11 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
             String steps = TestCaseText.optionalMultiLine(c.steps(), path + ".steps", TestCaseText.MAX_STEPS);
             String expectedResult = TestCaseText.optionalMultiLine(c.expectedResult(), path + ".expected_result",
                     TestCaseText.MAX_EXPECTED_RESULT);
-            TestCasePriority priority = c.priority() == null || c.priority().isBlank() ? null
-                    : Tokens.parse(path + ".priority", c.priority(), TestCasePriority.values());
+            TestCasePriority priority = TestCaseText.optionalPriority(c.priority(), path + ".priority");
             out.add(new ManifestCase(kind, ref, title, purpose, preconditions, steps, expectedResult, priority,
                     TestCaseText.optionalSingleLine(c.framework(), path + ".framework", TestCaseText.MAX_FRAMEWORK),
                     TestCaseText.optionalSingleLine(c.path(), path + ".path", TestCaseText.MAX_PATH),
-                    tags(path + ".tags", c.tags()), Boolean.TRUE.equals(c.disabled())));
+                    TestCaseText.tags(path + ".tags", c.tags()), Boolean.TRUE.equals(c.disabled())));
         }
         return List.copyOf(out);
     }
@@ -958,25 +966,6 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
         return List.copyOf(out);
     }
 
-    private static String tags(String path, List<String> input) {
-        if (input == null || input.isEmpty()) {
-            return null;
-        }
-        TreeSet<String> tags = new TreeSet<>();
-        for (int i = 0; i < input.size(); i++) {
-            String tag = TestCaseKey.check(input.get(i), path + "[" + i + "]");
-            if (tag.indexOf(',') >= 0) {
-                throw ValidationException.invalid(path + "[" + i + "]", ValidationReason.MUST_MATCH, "[^,]+");
-            }
-            tags.add(tag);
-        }
-        String joined = String.join(",", tags);
-        if (joined.length() > TestCaseText.MAX_TAGS) {
-            throw ValidationException.invalid(path, ValidationReason.MUST_BE_AT_MOST_CHARS, Integer.toString(TestCaseText.MAX_TAGS));
-        }
-        return joined;
-    }
-
     /** Encodes a list unambiguously with length prefixes so ["a,b"] and ["a","b"] never collide in receipt digests. */
     static String encodeList(List<String> items) {
         if (items == null) {
@@ -992,6 +981,67 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
             }
         }
         return sb.toString();
+    }
+
+    /** Decodes a list encoded by {@link #encodeList(List)} losslessly; throws on malformed input. */
+    static List<String> decodeList(String encoded) {
+        int colon = encoded.indexOf(':');
+        if (colon <= 0) {
+            throw new IllegalStateException("Malformed encoded list: missing item count");
+        }
+        int count = parseNonNegativeInt(encoded, 0, colon, "item count");
+        List<String> out = new ArrayList<>(count);
+        int pos = colon + 1;
+        for (int i = 0; i < count; i++) {
+            if (encoded.startsWith("null;", pos)) {
+                out.add(null);
+                pos += 5;
+                continue;
+            }
+            int nextColon = encoded.indexOf(':', pos);
+            if (nextColon <= pos) {
+                throw new IllegalStateException("Malformed encoded list: missing item length");
+            }
+            int len = parseNonNegativeInt(encoded, pos, nextColon, "item length");
+            int start = nextColon + 1;
+            if (len > encoded.length() - start) {
+                throw new IllegalStateException("Malformed encoded list: truncated item");
+            }
+            int end = start + len;
+            if (end >= encoded.length() || encoded.charAt(end) != ';') {
+                throw new IllegalStateException("Malformed encoded list: missing item terminator");
+            }
+            out.add(encoded.substring(start, end));
+            pos = end + 1;
+        }
+        if (pos != encoded.length()) {
+            throw new IllegalStateException("Malformed encoded list: trailing content");
+        }
+        return out;
+    }
+
+    private static List<String> decodeTargetMilestones(String encoded) {
+        List<String> ids = decodeList(encoded);
+        for (String id : ids) {
+            if (id == null || id.isBlank()) {
+                throw new IllegalStateException("Malformed encoded target_milestones: blank item");
+            }
+        }
+        return List.copyOf(ids);
+    }
+
+    private static int parseNonNegativeInt(String text, int start, int end, String label) {
+        for (int i = start; i < end; i++) {
+            char ch = text.charAt(i);
+            if (ch < '0' || ch > '9') {
+                throw new IllegalStateException("Malformed encoded list: invalid " + label);
+            }
+        }
+        try {
+            return Integer.parseInt(text, start, end, 10);
+        } catch (NumberFormatException overflow) {
+            throw new IllegalStateException("Malformed encoded list: " + label + " out of range", overflow);
+        }
     }
 
     /** An optional text, trimmed, refused when it is longer than {@code max} characters. */

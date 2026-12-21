@@ -101,7 +101,8 @@ public class AttachmentKeys {
 
     /**
      * Creates a new key file (owner only, 256 random bits) and returns its key id. The setting {@code active-key-id} is not
-     * changed: the owner does that, and until then the key is only kept.
+     * changed: the owner does that, and until then the key is only kept. A file that was made but could not be written in full is
+     * deleted again, so no empty or short key file is left for a later start to read as a missing key.
      */
     public String create() {
         files.ensureDirectory(properties.keyDirectory());
@@ -111,10 +112,11 @@ public class AttachmentKeys {
         Path file = fileOf(keyId);
         try {
             files.createKeyFile(file);
-            try (FileChannel channel = FileChannel.open(file, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
-                // the stream writes until every byte is written; a channel write alone may write fewer
-                Channels.newOutputStream(channel).write(bytes);
-                channel.force(true);
+            try {
+                write(file, bytes);
+            } catch (IOException | RuntimeException unfinished) {
+                discard(file, unfinished);
+                throw unfinished;
             }
             return keyId;
         } catch (IOException failure) {
@@ -122,6 +124,23 @@ public class AttachmentKeys {
                     List.of(failure.getClass().getSimpleName()), failure);
         } finally {
             Arrays.fill(bytes, (byte) 0);
+        }
+    }
+
+    private static void write(Path file, byte[] bytes) throws IOException {
+        try (FileChannel channel = FileChannel.open(file, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
+            // the stream writes until every byte is written; a channel write alone may write fewer
+            Channels.newOutputStream(channel).write(bytes);
+            channel.force(true);
+        }
+    }
+
+    /** Deletes the key file that {@code unfinished} kept from being written; a failure to delete it is kept with that cause. */
+    private static void discard(Path file, Exception unfinished) {
+        try {
+            Files.deleteIfExists(file);
+        } catch (IOException notDeleted) {
+            unfinished.addSuppressed(notDeleted);
         }
     }
 

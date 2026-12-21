@@ -21,6 +21,7 @@ import org.veridger.application.support.Scenario;
 import org.veridger.database.repository.CodeRevisionRepository;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.LinkRepository;
+import org.veridger.database.repository.ProjectAttrRepository;
 import org.veridger.database.repository.VersionedCode;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.LedgerException;
@@ -153,7 +154,7 @@ class CommonCodeSeedAndRaceTest {
             }
         };
         CommonCodeService service = new CommonCodeService(blind, s.bean(CodeRevisionRepository.class),
-                s.bean(OwnerAuditWriter.class), s.bean(LinkRepository.class));
+                s.bean(OwnerAuditWriter.class), s.bean(LinkRepository.class), s.bean(ProjectAttrRepository.class));
         long before = revision(s);
         CodeCommand other = command(name, "다른 이름", "Other", 99);
 

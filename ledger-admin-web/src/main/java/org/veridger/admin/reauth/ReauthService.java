@@ -29,6 +29,7 @@ import org.springframework.security.web.webauthn.management.ImmutablePublicKeyCr
 import org.springframework.security.web.webauthn.management.RelyingPartyAuthenticationRequest;
 import org.springframework.security.web.webauthn.management.WebAuthnRelyingPartyOperations;
 import org.springframework.stereotype.Service;
+import org.springframework.web.util.WebUtils;
 import org.veridger.admin.security.AdminTokenProvider;
 import org.veridger.admin.security.LoginAttempts;
 import org.veridger.admin.security.LoginDelay;
@@ -144,8 +145,11 @@ public class ReauthService {
         if (session == null) {
             throw new AdminException(AdminCode.PASSKEY_ASSERTION_INVALID, List.of());
         }
-        Object stored = session.getAttribute(ReauthSession.PASSKEY_OPTIONS_ATTR);
-        session.removeAttribute(ReauthSession.PASSKEY_OPTIONS_ATTR);
+        Object stored;
+        synchronized (WebUtils.getSessionMutex(session)) {
+            stored = session.getAttribute(ReauthSession.PASSKEY_OPTIONS_ATTR);
+            session.removeAttribute(ReauthSession.PASSKEY_OPTIONS_ATTR);
+        }
         if (!(stored instanceof PublicKeyCredentialRequestOptions options) || body == null) {
             throw new AdminException(AdminCode.PASSKEY_ASSERTION_INVALID, List.of());
         }

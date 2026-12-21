@@ -26,7 +26,6 @@ import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TextRule;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -102,23 +101,16 @@ public class ProjectService {
 
     public ProjectService(ProjectRepository projects, ProjectPinner pinner, OwnerAuditWriter audit,
             VerificationRepository verifications, ProjectAttributeService attributes,
-            WorkRuleEnforcementPolicy rulesPolicy, WorkRuleSetService workRuleSets) {
-        this(projects, pinner, audit, verifications, attributes, rulesPolicy, workRuleSets, null);
-    }
-
-    @Autowired
-    public ProjectService(ProjectRepository projects, ProjectPinner pinner, OwnerAuditWriter audit,
-            VerificationRepository verifications, ProjectAttributeService attributes,
             WorkRuleEnforcementPolicy rulesPolicy, WorkRuleSetService workRuleSets,
             DefaultProjectRepository defaultProject) {
-        this.projects = projects;
-        this.pinner = pinner;
-        this.audit = audit;
-        this.verifications = verifications;
-        this.attributes = attributes;
-        this.rulesPolicy = rulesPolicy;
-        this.workRuleSets = workRuleSets;
-        this.defaultProject = defaultProject;
+        this.projects = Objects.requireNonNull(projects, "projects");
+        this.pinner = Objects.requireNonNull(pinner, "pinner");
+        this.audit = Objects.requireNonNull(audit, "audit");
+        this.verifications = Objects.requireNonNull(verifications, "verifications");
+        this.attributes = Objects.requireNonNull(attributes, "attributes");
+        this.rulesPolicy = Objects.requireNonNull(rulesPolicy, "rulesPolicy");
+        this.workRuleSets = Objects.requireNonNull(workRuleSets, "workRuleSets");
+        this.defaultProject = Objects.requireNonNull(defaultProject, "defaultProject");
     }
 
     /**
@@ -207,7 +199,7 @@ public class ProjectService {
         if (!projects.setActive(id, nextActive ? 1 : 0, command.version())) {
             throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("project", id.value()));
         }
-        if (!nextActive && defaultProject != null) {
+        if (!nextActive) {
             defaultProject.clearIfMatches(id.value());
         }
         audit.record(actor, OwnerAction.PROJECT_EDITED, id.value(), "active=" + nextActive);
@@ -219,9 +211,6 @@ public class ProjectService {
      * concurrent updates never deadlock.
      */
     public void setDefault(@Valid DefaultCommand command, OwnerIdentity actor) {
-        if (defaultProject == null) {
-            throw new IllegalStateException("DefaultProjectRepository is not configured");
-        }
         ProjectId id = ProjectId.of(command.id());
         Project current = projects.findById(id)
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("project", id.value())));
@@ -268,7 +257,7 @@ public class ProjectService {
         if (!written) {
             throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("project", id.value()));
         }
-        if (!active && defaultProject != null) {
+        if (!active) {
             defaultProject.clearIfMatches(id.value());
         }
         if (values) {

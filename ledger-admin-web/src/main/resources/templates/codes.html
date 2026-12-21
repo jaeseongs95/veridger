@@ -107,16 +107,19 @@
                       data-modal-open="modal-code-editor"
                       data-code-action="edit"
                       th:attr="data-group=${c.group()},data-code=${c.code()},data-name-ko=${c.nameKo()},data-name-en=${c.nameEn() != null ? c.nameEn() : ''},data-description-ko=${c.descriptionKo() != null ? c.descriptionKo() : ''},data-description-en=${c.descriptionEn() != null ? c.descriptionEn() : ''},data-sort-order=${c.sortOrder()},data-state=${c.state()},data-direction=${c.group() == 'RELATION_KIND' ? c.direction().token() : ''},data-attrs=${codeAttrJson.get(c.group() + '/' + c.code())},data-affected-projects=${codeAffectedProjects.get(c.group() + '/' + c.code()) ?: 0}"
+                      th:aria-label="|#{codes.edit}: ${c.group()}/${c.code()}|"
                       th:text="#{codes.edit}">Edit</button>
               <button th:if="${#strings.toString(c.state()) == 'ACTIVE'}" type="button" class="ghost danger-text btn-sm"
                       data-modal-open="modal-code-state"
                       data-code-state-action="deactivate"
                       th:attr="data-group=${c.group()},data-group-label=${groupLabel},data-display-name=${displayName},data-code=${c.code()},data-name-ko=${c.nameKo()},data-name-en=${c.nameEn() != null ? c.nameEn() : ''},data-description-ko=${c.descriptionKo() != null ? c.descriptionKo() : ''},data-description-en=${c.descriptionEn() != null ? c.descriptionEn() : ''},data-sort-order=${c.sortOrder()},data-direction=${c.group() == 'RELATION_KIND' ? c.direction().token() : ''}"
+                      th:aria-label="|#{codes.deactivate}: ${c.group()}/${c.code()}|"
                       th:text="#{codes.deactivate}">Deactivate</button>
               <button th:if="${#strings.toString(c.state()) == 'INACTIVE'}" type="button" class="secondary btn-sm"
                       data-modal-open="modal-code-state"
                       data-code-state-action="reactivate"
                       th:attr="data-group=${c.group()},data-group-label=${groupLabel},data-display-name=${displayName},data-code=${c.code()},data-name-ko=${c.nameKo()},data-name-en=${c.nameEn() != null ? c.nameEn() : ''},data-description-ko=${c.descriptionKo() != null ? c.descriptionKo() : ''},data-description-en=${c.descriptionEn() != null ? c.descriptionEn() : ''},data-sort-order=${c.sortOrder()},data-direction=${c.group() == 'RELATION_KIND' ? c.direction().token() : ''}"
+                      th:aria-label="|#{codes.reactivate}: ${c.group()}/${c.code()}|"
                       th:text="#{codes.reactivate}">Reactivate</button>
             </div>
           </td>

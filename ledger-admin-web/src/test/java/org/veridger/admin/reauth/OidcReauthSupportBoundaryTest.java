@@ -42,6 +42,7 @@ import org.veridger.admin.security.CorrelatedAuthorizationRequestRepository;
 import org.veridger.admin.security.OwnerActorResolver;
 import org.veridger.admin.session.AdminSessionCookies;
 import org.veridger.domain.value.OwnerIdentity;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * The step-up re-authentication of {@link OidcReauthSupport} and the page that ends an OpenID Connect sign-in: the step-up
@@ -57,7 +58,7 @@ class OidcReauthSupportBoundaryTest {
 
     private final OwnerActorResolver owners = mock(OwnerActorResolver.class);
     private final CorrelatedAuthorizationRequestRepository repository = new CorrelatedAuthorizationRequestRepository(
-            FIXED_CLOCK, new ServerProperties());
+            FIXED_CLOCK, new ServerProperties(), JsonMapper.builder().build());
     private final OidcReauthSupport support = new OidcReauthSupport(owners, FIXED_CLOCK,
             new AdminSessionCookies(new ServerProperties()), messages(), new FixedLocaleResolver(Locale.ENGLISH));
 
@@ -270,5 +271,36 @@ class OidcReauthSupportBoundaryTest {
         java.util.Map<String, Object> badTime = new java.util.LinkedHashMap<>(written);
         badTime.put(OidcReauthSupport.STEP_UP_ATTRIBUTE + ".startedAt", "yesterday");
         assertThat(OidcReauthSupport.StepUp.readFrom(badTime)).isNull();
+    }
+
+    @Test
+    @DisplayName("a pending OIDC step-up is consumed by exactly one concurrent authorization request")
+    void pendingStepUpIsConsumedOnceConcurrently() throws Exception {
+        OAuth2AuthorizationRequestResolver resolver = support.authorizationRequestResolver(registrations());
+        MockHttpSession session = pendingStepUp(ALICE, "/oauth");
+        java.util.concurrent.CyclicBarrier start = new java.util.concurrent.CyclicBarrier(2);
+        java.util.concurrent.atomic.AtomicInteger stepUpRequests = new java.util.concurrent.atomic.AtomicInteger();
+        Runnable attempt = () -> {
+            MockHttpServletRequest req = new MockHttpServletRequest("GET", "/oauth2/authorization/corp");
+            req.setSession(session);
+            try {
+                start.await();
+                OAuth2AuthorizationRequest resolved = resolver.resolve(req);
+                if (resolved != null && OidcReauthSupport.StepUp.readFrom(resolved.getAttributes()) != null) {
+                    stepUpRequests.incrementAndGet();
+                }
+            } catch (InterruptedException | java.util.concurrent.BrokenBarrierException ex) {
+                Thread.currentThread().interrupt();
+                throw new RuntimeException(ex);
+            }
+        };
+        Thread first = Thread.ofVirtual().start(attempt);
+        Thread second = Thread.ofVirtual().start(attempt);
+        first.join();
+        second.join();
+        assertThat(stepUpRequests.get()).isEqualTo(1);
+        assertThat(session.getAttribute(ReauthSession.OIDC_PENDING_ATTR)).isNull();
+        assertThat(session.getAttribute(ReauthSession.OIDC_ACTOR_ATTR)).isNull();
+        assertThat(session.getAttribute(ReauthSession.OIDC_RETURN_ATTR)).isNull();
     }
 }

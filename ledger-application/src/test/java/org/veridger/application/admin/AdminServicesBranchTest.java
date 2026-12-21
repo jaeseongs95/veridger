@@ -77,7 +77,7 @@ import org.veridger.domain.value.ProjectId;
 import org.veridger.testing.TestOwners;
 
 /**
- * Branch and boundary unit tests for {@link GrantService} and {@link ProjectVersionService}.
+ * Branch and boundary unit tests for {@link GrantService} and the other console services.
  */
 class AdminServicesBranchTest {
 
@@ -257,7 +257,7 @@ class AdminServicesBranchTest {
         SessionAliasService aliases = mock(SessionAliasService.class);
         ChoiceLists choices = mock(ChoiceLists.class);
         PageSessions pageSessions = mock(PageSessions.class);
-        GrantScreens screens = new GrantScreens(grants, aliases, choices, pageSessions);
+        GrantScreens screens = new GrantScreens(grants, aliases, choices, pageSessions, mock(GrantPresetService.class));
 
         LedgerSession s1 = new LedgerSession("claude:a", 1L, "A", LedgerSession.Flag.YES, LedgerSession.Flag.NO, 0L, NOW);
         ListedSession l1 = new ListedSession(s1, null, null, "a");
@@ -454,7 +454,8 @@ class AdminServicesBranchTest {
         when(choiceLists.project("p1")).thenReturn(new ChoiceLists.ProjectChoice(List.of(), "p1"));
         MilestoneScreens msScreens = new MilestoneScreens(choiceLists, service,
                 mock(ProjectAttributeService.class),
-                mock(org.veridger.application.tests.TestStandings.class));
+                mock(org.veridger.application.tests.TestStandings.class),
+                mock(org.veridger.application.workrule.WorkRuleReadService.class));
         java.util.List<String> recoveredTabs = new java.util.ArrayList<>();
         FailurePage<PageModel> captureTab = supplier -> recoveredTabs.add((String) supplier.get().attributes().get("statusTab"));
         assertThat(msScreens.changeStatus("p1", "mid-1", "ACTIVE", false, null, OWNER, captureTab).unchangedCount())
@@ -574,11 +575,13 @@ class AdminServicesBranchTest {
         ProjectAttributeService attributeService = mock(ProjectAttributeService.class);
         when(attributeService.plan(any(), any(), org.mockito.ArgumentMatchers.anyBoolean()))
                 .thenReturn(new ProjectAttributeService.ValuesPlan("p1", java.util.Map.of(), java.util.List.of()));
+        org.veridger.database.repository.DefaultProjectRepository defaultProject =
+                mock(org.veridger.database.repository.DefaultProjectRepository.class);
         ProjectService service = new ProjectService(projects,
                 mock(org.veridger.application.gate.ProjectPinner.class), audit,
                 mock(org.veridger.database.repository.VerificationRepository.class), attributeService,
                 mock(org.veridger.application.workrule.WorkRuleEnforcementPolicy.class),
-                mock(org.veridger.application.workrule.WorkRuleSetService.class));
+                mock(org.veridger.application.workrule.WorkRuleSetService.class), defaultProject);
 
         // add translates DuplicateKeyException from concurrent insert into ConflictCode.DUPLICATE_KEY
         when(projects.existsById(PROJECT)).thenReturn(false);
@@ -605,6 +608,8 @@ class AdminServicesBranchTest {
         when(projects.setActive(PROJECT, 0, 1L)).thenReturn(true);
         service.setActive(new ActiveCommand("p1", false, 1L), OWNER);
         verify(audit).record(OWNER, OwnerAction.PROJECT_EDITED, "p1", "active=false");
+        // a project that is turned off stops being the default project
+        verify(defaultProject).clearIfMatches("p1");
 
         when(projects.findById(PROJECT)).thenReturn(Optional.of(inactiveProject));
         service.setActive(new ActiveCommand("p1", false, 2L), OWNER);

@@ -162,11 +162,11 @@ public class TestsController {
     String changeCaseMilestone(@PathVariable("id") String id, @RequestParam String milestoneId,
             @RequestParam(defaultValue = "false") boolean remove, @RequestParam(required = false) String operationKey,
             OwnerIdentity owner, HttpServletRequest request, RedirectAttributes flash) {
-        screens.changeCaseMilestone(owner, id, milestoneId, remove, operationKey,
+        String caseId = screens.changeCaseMilestone(owner, id, milestoneId, remove, operationKey,
                 pages.failureFrom(request, "tests-case",
                         page -> testPages.caseDetail(id, page, null, null, null, null)));
         flash.addFlashAttribute("flashKey", testPages.caseMilestoneFlashKey(remove));
-        flash.addAttribute("id", id);
+        flash.addAttribute("id", caseId);
         return "redirect:/tests/{id}";
     }
 
@@ -193,9 +193,11 @@ public class TestsController {
     }
 
     @PostMapping("/tests/waivers/bulk-link")
-    String bulkLinkActiveCases(@RequestParam String project, @RequestParam String milestoneId, OwnerIdentity owner,
+    String bulkLinkActiveCases(@RequestParam String project, @RequestParam String milestoneId,
+            @RequestParam(required = false) String operationKey, OwnerIdentity owner,
             HttpServletRequest request, RedirectAttributes flash) {
-        BulkLinkView result = screens.bulkLinkActiveCases(owner, project, milestoneId, Paging.limitOf(null),
+        BulkLinkView result = screens.bulkLinkActiveCases(owner, project, milestoneId, operationKey,
+                Paging.limitOf(null),
                 pages.failureFrom(request, "tests-waivers",
                         view -> testPages.waivers(WaiversFilter.forReturn(project, milestoneId), view)));
         flash.addFlashAttribute("flashKey", "tests.waivers.bulkLinked");
@@ -205,10 +207,10 @@ public class TestsController {
 
     @PostMapping("/tests/waivers/carry-over")
     String carryOverCases(@RequestParam String project, @RequestParam String fromMilestoneId,
-            @RequestParam String toMilestoneId, OwnerIdentity owner, HttpServletRequest request,
-            RedirectAttributes flash) {
+            @RequestParam String toMilestoneId, @RequestParam(required = false) String operationKey,
+            OwnerIdentity owner, HttpServletRequest request, RedirectAttributes flash) {
         BulkLinkView result = screens.carryOverCases(owner, project, fromMilestoneId, toMilestoneId,
-                Paging.limitOf(null),
+                operationKey, Paging.limitOf(null),
                 pages.failureFrom(request, "tests-waivers",
                         view -> testPages.waivers(WaiversFilter.forReturn(project, toMilestoneId), view)));
         flash.addFlashAttribute("flashKey", "tests.waivers.carriedOver");

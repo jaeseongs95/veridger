@@ -402,8 +402,14 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
 
     /** The digest of a file of results and the environment, so the same upload sent again is recognized. */
     static String uploadDigest(Upload upload, String environment) {
-        return Sha256.ofText("upload\u0000" + upload.format().name() + '\u0000' + upload.size() + '\u0000'
-                + upload.sha256().hex() + "\nenvironment\u0000" + Objects.toString(environment, "")).hex();
+        StringBuilder text = new StringBuilder();
+        TestResultRows.appendField(text, "upload");
+        TestResultRows.appendField(text, upload.format().name());
+        TestResultRows.appendField(text, Long.toString(upload.size()));
+        TestResultRows.appendField(text, upload.sha256().hex());
+        TestResultRows.appendField(text, "environment");
+        TestResultRows.appendField(text, environment);
+        return Sha256.ofText(text.toString()).hex();
     }
 
     /**

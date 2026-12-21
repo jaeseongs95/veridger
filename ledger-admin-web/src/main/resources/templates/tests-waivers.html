@@ -1,6 +1,8 @@
 <!DOCTYPE html>
 <html xmlns:th="http://www.thymeleaf.org" th:lang="${#locale.language}">
 <!--/*@thymesVar id="activeMilestones" type="java.util.List<org.veridger.application.admin.MilestoneService.Milestone>"*/-->
+<!--/*@thymesVar id="bulkLinkOperationKey" type="java.lang.String"*/-->
+<!--/*@thymesVar id="carryOverOperationKey" type="java.lang.String"*/-->
 <!--/*@thymesVar id="choice" type="org.veridger.application.admin.ChoiceLists.ProjectChoice"*/-->
 <!--/*@thymesVar id="failedWaiverForm" type="org.veridger.application.admin.TestScreens.WaiverDecisionForm"*/-->
 <!--/*@thymesVar id="failedWaiverId" type="java.lang.String"*/-->
@@ -267,6 +269,7 @@
         <p class="hint" th:text="#{tests.waivers.bulkLinkConfirm}">All active test cases in this project will be linked to the selected milestone (existing links remain intact).</p>
         <form method="post" th:action="@{/tests/waivers/bulk-link}" class="form-wide">
           <input type="hidden" name="project" th:value="${choice.selected()}">
+          <input type="hidden" name="operationKey" th:value="${bulkLinkOperationKey}">
           <div class="form-field">
             <label for="bulk-link-ms" th:text="#{milestones.column}">Target milestone</label>
             <select id="bulk-link-ms" name="milestoneId" required>
@@ -298,6 +301,7 @@
         <p class="hint" th:text="#{tests.waivers.carryOverConfirm}">Active enabled cases linked to the source milestone will be linked to the destination milestone.</p>
         <form method="post" th:action="@{/tests/waivers/carry-over}" class="form-wide">
           <input type="hidden" name="project" th:value="${choice.selected()}">
+          <input type="hidden" name="operationKey" th:value="${carryOverOperationKey}">
           <div class="form-field">
             <label for="carry-from-ms" th:text="#{tests.waivers.fromMilestone}">Source milestone</label>
             <select id="carry-from-ms" name="fromMilestoneId" required>

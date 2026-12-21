@@ -34,6 +34,8 @@ import org.veridger.application.write.TestSyncService;
 import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
 import org.veridger.application.write.WriteResult.TestWaiverResult;
+import org.veridger.database.repository.Counter;
+import org.veridger.database.repository.IdAllocator;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.testing.TestOwners;
 
@@ -251,7 +253,7 @@ class TestAttentionTest {
                 s.projectId(), "request", ms2Id, null, null, "hist::a", "NOT_RUN", null, null, "M2 only waiver")));
         console.changeCaseMilestone(TestOwners.OWNER, caseB, ms1Id, true, Scenario.uuid());
         // Bulk link active cases to M2 writes per-case LINK history (entity_id = caseId, not projectId)
-        console.bulkLinkActiveCases(TestOwners.OWNER, s.projectId(), ms2Id);
+        console.bulkLinkActiveCases(TestOwners.OWNER, s.projectId(), ms2Id, Scenario.uuid());
         // Sync into M1 writes M1-attributed sync history
         sync(s, MILESTONE, "hist::synced");
         // a change of the text of a case is of the case and of none of its milestones
@@ -301,7 +303,8 @@ class TestAttentionTest {
         String legacyId = s.code() + "-TC-000777";
         s.ctx().jdbc().sql("UPDATE test_case SET prior_id = ? WHERE project_id = ? AND id = ?")
                 .params(legacyId, s.projectId(), caseA).update();
-        long nextHistId = 900_000L;
+        // the id comes from the counter, as every history id does: the ids of the shared database stay gapless (SVC-IDS-13)
+        long nextHistId = s.bean(IdAllocator.class).next(Counter.HISTORY);
         s.ctx().jdbc().sql("""
                 INSERT INTO history (id, entity, entity_id, op, changes, reason, author_id, login, actor_assurance,
                   operation_key, occurred_at, owner_key, project_id)
@@ -322,29 +325,34 @@ class TestAttentionTest {
 
     @Test
     @DisplayName("TCM-APP-17: a plan revision kept from before cases were linked to milestones is of the milestone its creation names, by any name that milestone had, with every row of the revision; a revision naming no name of a milestone is of none")
-    void legacyPlanRevisionsKeepTheirMilestone(Scenario s) {
+    void earlierPlanRevisionsKeepTheirMilestone(Scenario s) {
         enable(s);
         s.ensureMilestone(OTHER);
         String ms1Id = s.ctx().jdbc().sql("SELECT id FROM milestone WHERE project_id = ? AND name = ?")
                 .params(s.projectId(), MILESTONE).query(String.class).single();
-        legacyPlanRow(s, 900_101L, s.code() + "-TP-0001", "CREATE", "{\"milestone\":[null,\"" + MILESTONE + "\"]}");
-        legacyPlanRow(s, 900_102L, s.code() + "-TP-0001", "TRANSITION", "{\"reason\":[null,\"published by the reviewer\"]}");
-        legacyPlanRow(s, 900_103L, s.code() + "-TP-0002", "CREATE", "{\"milestone\":[null,\"" + OTHER + "\"]}");
-        legacyPlanRow(s, 900_104L, s.code() + "-TP-0003", "CREATE", "{\"milestone\":[null,\"9.9.9\"]}");
+        long created = earlierPlanRow(s, s.code() + "-TP-0001", "CREATE", "{\"milestone\":[null,\"" + MILESTONE + "\"]}");
+        long published = earlierPlanRow(s, s.code() + "-TP-0001", "TRANSITION",
+                "{\"reason\":[null,\"published by the reviewer\"]}");
+        long other = earlierPlanRow(s, s.code() + "-TP-0002", "CREATE", "{\"milestone\":[null,\"" + OTHER + "\"]}");
+        earlierPlanRow(s, s.code() + "-TP-0003", "CREATE", "{\"milestone\":[null,\"9.9.9\"]}");
         // the milestone is renamed after the revisions: they still name it by the name it had
         s.bean(org.veridger.application.admin.MilestoneService.class).update(s.projectId(), ms1Id, "15.1.9", null);
 
         HistoryService history = s.bean(HistoryService.class);
         assertThat(history.history(new HistoryQuery(null, null, null, null, null, s.projectId(), null, null, null, null,
                 null, 200, null, "15.1.9")).items()).filteredOn(r -> "test_plan".equals(r.entity()))
-                .extracting(HistoryService.HistoryView::id).containsExactly(900_101L, 900_102L);
+                .extracting(HistoryService.HistoryView::id).containsExactly(created, published);
         assertThat(history.history(new HistoryQuery(null, null, null, null, null, s.projectId(), null, null, null, null,
                 null, 200, null, OTHER)).items()).filteredOn(r -> "test_plan".equals(r.entity()))
-                .extracting(HistoryService.HistoryView::id).containsExactly(900_103L);
+                .extracting(HistoryService.HistoryView::id).containsExactly(other);
     }
 
-    /** A history row of a plan revision as a ledger wrote it before cases were linked to milestones (the revision owns it). */
-    private static void legacyPlanRow(Scenario s, long id, String revision, String op, String changes) {
+    /**
+     * A history row of a plan revision as a ledger wrote it before cases were linked to milestones (the revision owns it),
+     * under an id of the counter; returns the id.
+     */
+    private static long earlierPlanRow(Scenario s, String revision, String op, String changes) {
+        long id = s.bean(IdAllocator.class).next(Counter.HISTORY);
         s.ctx().jdbc().sql("""
                 INSERT INTO history (id, entity, entity_id, op, changes, reason, author_id, login, actor_assurance,
                   operation_key, occurred_at, owner_key, project_id, from_state, to_state)
@@ -352,5 +360,6 @@ class TestAttentionTest {
                   ?, CURRENT_TIMESTAMP, ?, ?, ?, ?)
                 """).params(id, revision, op, changes, Scenario.AUTHOR, "pre-v17-" + id, revision, s.projectId(),
                 "TRANSITION".equals(op) ? "HELD" : null, "TRANSITION".equals(op) ? "PUBLISHED" : null).update();
+        return id;
     }
 }

@@ -101,7 +101,8 @@ export function syncSensitiveRuleWarnings(container) {
 export function syncScopeSelection(form) {
   form.querySelectorAll("[data-scope-group]").forEach((group) => {
     const members = scopeGroupMembers(form, group);
-    const allChecked = members.every((member) => member.checked);
+    // a group without members is not checked: every() of nothing would say it is
+    const allChecked = members.length > 0 && members.every((member) => member.checked);
     group.checked = allChecked;
     group.indeterminate = !allChecked && members.some((member) => member.checked);
   });

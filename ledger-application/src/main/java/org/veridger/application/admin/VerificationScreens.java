@@ -130,13 +130,17 @@ public class VerificationScreens {
         return new PageModel(model, pageSessions.of(authors));
     }
 
-    /** The owner retracts the record; a refusal shows its page again with the reason. */
+    /**
+     * The owner retracts the record; a refusal shows its page again with the reason and the key the form sent (a refused write
+     * does not consume it, so sending the form again is still one operation), or a fresh key when the form sent none.
+     */
     public void retract(OwnerIdentity owner, RetractForm form, FailurePage<PageModel> failure) {
         failure.show(() -> {
             PageModel page = verification(form.id());
             Map<String, Object> model = new LinkedHashMap<>(page.attributes());
             model.put("retractFailed", true);
             model.put("retractReason", form.reason());
+            model.put("retractOperationKey", FormOperationKey.forForm(form.operationKey()));
             return new PageModel(model, page.sessions());
         });
         retractions.retract(owner, FormOperationKey.required(form.operationKey()), form.id(), form.reason());

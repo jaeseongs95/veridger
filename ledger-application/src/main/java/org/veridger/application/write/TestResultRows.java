@@ -109,7 +109,10 @@ class TestResultRows {
      * part of the request that the receipt of the operation key stores.
      */
     static String runDigest(List<Reported> reported, String environment) {
-        StringBuilder text = new StringBuilder("environment\u0000").append(Objects.toString(environment, "")).append('\n');
+        StringBuilder text = new StringBuilder();
+        appendField(text, "environment");
+        appendField(text, environment);
+        appendField(text, Integer.toString(reported.size()));
         for (Reported r : reported) {
             row(text, r.ref(), r.outcome(), r.flaky(), r.attempts(), r.durationMs(), r.message());
         }
@@ -119,17 +122,30 @@ class TestResultRows {
     /** The digest of the rows of one shard, in their order and by case id ({@code payload_sha256} of a shard of a file). */
     static String shardDigest(List<TestRunRepository.Result> shard) {
         StringBuilder text = new StringBuilder();
+        appendField(text, Integer.toString(shard.size()));
         for (TestRunRepository.Result r : shard) {
             row(text, r.caseId(), r.outcome(), r.flaky(), r.attempts(), r.durationMs(), r.message());
         }
         return Sha256.ofText(text.toString()).hex();
     }
 
-    /** One result in the text of a digest: its fields separated by NUL, ended by a line feed. */
+    /** Appends one field with its length prefix so separators inside values cannot collide across field boundaries. */
+    static void appendField(StringBuilder text, String value) {
+        if (value == null) {
+            text.append("null;");
+        } else {
+            text.append(value.length()).append(':').append(value).append(';');
+        }
+    }
+
+    /** One result in the text of a digest, with each field encoded by its length. */
     private static void row(StringBuilder text, String ref, TestOutcome outcome, boolean flaky, int attempts, Long durationMs,
             String message) {
-        text.append(ref).append('\u0000').append(outcome.name()).append('\u0000').append(flaky ? '1' : '0')
-                .append('\u0000').append(attempts).append('\u0000').append(Objects.toString(durationMs, ""))
-                .append('\u0000').append(Objects.toString(message, "")).append('\n');
+        appendField(text, ref);
+        appendField(text, outcome.name());
+        appendField(text, flaky ? "1" : "0");
+        appendField(text, Integer.toString(attempts));
+        appendField(text, durationMs == null ? null : Long.toString(durationMs));
+        appendField(text, message);
     }
 }

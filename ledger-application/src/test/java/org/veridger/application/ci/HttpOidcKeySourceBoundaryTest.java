@@ -225,8 +225,26 @@ class HttpOidcKeySourceBoundaryTest {
         assertThat(HttpOidcKeySource.isNonPublicAddress(Inet6Address.getByAddress("b", mappedRfc1918B, -1))).isTrue();
         assertThat(HttpOidcKeySource.isNonPublicAddress(Inet6Address.getByAddress("c", mappedRfc1918C, -1))).isTrue();
         assertThat(HttpOidcKeySource.isNonPublicAddress(Inet6Address.getByAddress("pub", mappedPublic, -1))).isFalse();
-        assertThat(HttpOidcKeySource.isNonPublicAddress(Inet6Address.getByAddress("a1", mappedAlmost1, -1))).isFalse();
-        assertThat(HttpOidcKeySource.isNonPublicAddress(Inet6Address.getByAddress("a2", mappedAlmost2, -1))).isFalse();
+        // almost mapped is not mapped: these carry no IPv4 and lie outside global unicast (2000::/3), so they are not public
+        assertThat(HttpOidcKeySource.isNonPublicAddress(Inet6Address.getByAddress("a1", mappedAlmost1, -1))).isTrue();
+        assertThat(HttpOidcKeySource.isNonPublicAddress(Inet6Address.getByAddress("a2", mappedAlmost2, -1))).isTrue();
+
+        // only global unicast IPv6 is public: the IPv4 an IPv6 block carries, and every reserved block, are not reached
+        for (String reserved : List.of("64:ff9b::a00:1", "64:ff9b::808:808", "64:ff9b:1::1", "::808:808", "::a00:1",
+                "2002:a00:1::1", "2002:7f00:1::", "2001::1", "2001:0:4136:e378::1", "2001:db8::1", "2001:10::1",
+                "3fff::1", "100::1", "5f00::1", "4000::1", "e000::1")) {
+            assertThat(HttpOidcKeySource.isNonPublicAddress(InetAddress.getByName(reserved))).as(reserved).isTrue();
+        }
+        for (String global : List.of("2001:4860:4860::8888", "2002:808:808::1", "2a00:1450:4001::1", "3ffe::1")) {
+            assertThat(HttpOidcKeySource.isNonPublicAddress(InetAddress.getByName(global))).as(global).isFalse();
+        }
+        // the IPv4 blocks of documentation and the 6to4 relay
+        for (String reserved : List.of("192.0.2.1", "198.51.100.1", "203.0.113.1", "192.88.99.1")) {
+            assertThat(HttpOidcKeySource.isNonPublicAddress(InetAddress.getByName(reserved))).as(reserved).isTrue();
+        }
+        for (String global : List.of("192.0.3.1", "198.51.101.1", "203.0.114.1", "192.88.98.1")) {
+            assertThat(HttpOidcKeySource.isNonPublicAddress(InetAddress.getByName(global))).as(global).isFalse();
+        }
 
         // DNS failures: UnknownHostException, null array, empty array, and private address rejected unless allowPrivateJwks
         OidcTrustRepository repo = activeTrustRepo();
@@ -398,16 +416,88 @@ class HttpOidcKeySourceBoundaryTest {
             assertThat(jwksFetches.get()).isEqualTo(shortLived ? before + 2 : before + 1);
         }
 
-        // Fill cache past MAX_CACHED_ISSUERS (256) to verify bounded cache clear without unbounded growth
+        // Fill cache past MAX_CACHED_ISSUERS (256): only the issuer fetched longest ago leaves, the others keep their keys
         cacheControl.set("max-age=3600");
         HttpOidcKeySource bounded = new HttpOidcKeySource(repo, JSON, clock, transport, publicDns());
         for (int i = 0; i < 257; i++) {
+            clock.advance(Duration.ofSeconds(1));
             bounded.resolveKeys("https://iss-" + i + ".example", "rsa-k1", false);
         }
         int beforeEvictedRefetch = jwksFetches.get();
-        // iss-0 was cleared when the 257th issuer arrived, so resolving iss-0 refetches
+        // iss-1 .. iss-256 are still cached; iss-0 left when the 257th issuer arrived, so resolving iss-0 refetches
+        for (int i = 1; i < 257; i++) {
+            bounded.resolveKeys("https://iss-" + i + ".example", "rsa-k1", false);
+        }
+        assertThat(jwksFetches.get()).isEqualTo(beforeEvictedRefetch);
         bounded.resolveKeys("https://iss-0.example", "rsa-k1", false);
         assertThat(jwksFetches.get()).isEqualTo(beforeEvictedRefetch + 1);
+
+        // a full cache keeps the cooldown of a missing kid of the issuers that stay
+        clock.advance(Duration.ofSeconds(5));
+        bounded.resolveKeys("https://iss-256.example", "rotated-kid", false);
+        assertThat(jwksFetches.get()).as("iss-256 was fetched within the cooldown").isEqualTo(beforeEvictedRefetch + 1);
+    }
+
+    @Test
+    @DisplayName("calls that miss the keys of one issuer at once fetch them once: the others wait for that answer")
+    void concurrentMissesOfOneIssuerFetchOnce() throws Exception {
+        AtomicInteger jwksFetches = new AtomicInteger();
+        java.util.concurrent.CountDownLatch inFetch = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        OidcHttpTransport transport = (uri, _, t, m) -> {
+            if (uri.getPath().endsWith("openid-configuration")) {
+                return new OidcHttpTransport.Response(200,
+                        "{\"issuer\":\"https://one.example\",\"jwks_uri\":\"https://one.example/jwks\"}", "");
+            }
+            jwksFetches.incrementAndGet();
+            inFetch.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+            return new OidcHttpTransport.Response(200, "{\"keys\":[" + rsa2048Jwk + "]}", "max-age=3600");
+        };
+        HttpOidcKeySource source = new HttpOidcKeySource(activeTrustRepo(), JSON, Clock.fixed(START, ZoneOffset.UTC),
+                transport, publicDns());
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(8)) {
+            List<java.util.concurrent.Future<List<OidcKeySource.VerificationKey>>> calls = new java.util.ArrayList<>();
+            java.util.concurrent.CountDownLatch started = new java.util.concurrent.CountDownLatch(7);
+            calls.add(pool.submit(() -> source.resolveKeys("https://one.example", "rsa-k1", false)));
+            inFetch.await();
+            List<Thread> workers = new java.util.ArrayList<>();
+            for (int i = 0; i < 7; i++) {
+                java.util.concurrent.CompletableFuture<List<OidcKeySource.VerificationKey>> future =
+                        new java.util.concurrent.CompletableFuture<>();
+                calls.add(future);
+                Thread worker = Thread.ofPlatform().daemon().start(() -> {
+                    started.countDown();
+                    try {
+                        future.complete(source.resolveKeys("https://one.example", "rsa-k1", false));
+                    } catch (Throwable failure) {
+                        future.completeExceptionally(failure);
+                    }
+                });
+                workers.add(worker);
+            }
+            // Wait deterministically until all 7 callers are parked on the single-flight lock while the first fetch is held.
+            started.await();
+            long waitDeadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+            while (workers.stream().anyMatch(w -> w.getState() != Thread.State.BLOCKED)) {
+                if (System.nanoTime() - waitDeadline > 0) {
+                    throw new AssertionError("expected all 7 concurrent callers to block on the single-flight lock");
+                }
+                Thread.onSpinWait();
+            }
+            release.countDown();
+            for (var call : calls) {
+                assertThat(call.get()).hasSize(1);
+            }
+            for (Thread worker : workers) {
+                worker.join(5_000);
+            }
+        }
+        assertThat(jwksFetches.get()).isEqualTo(1);
     }
 
     @Test
@@ -507,6 +597,36 @@ class HttpOidcKeySourceBoundaryTest {
             assertThat(answer.statusCode()).isEqualTo(200);
             assertThat(answer.body()).isEqualTo("{\"keys\":[]}");
             assertThat(hostHeader.get()).isEqualTo("issuer.invalid:" + port);
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    @DisplayName("the time limit of defaultTransport is the time of the exchange with the issuer: a client that takes longer than the limit to build still reads the answer")
+    void theTimeLimitStartsOnceTheClientIsBuilt() throws Exception {
+        HttpServer server = HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
+        server.createContext("/keys", ex -> {
+            byte[] body = "{\"keys\":[]}".getBytes(StandardCharsets.UTF_8);
+            ex.sendResponseHeaders(200, body.length);
+            try (OutputStream out = ex.getResponseBody()) {
+                out.write(body);
+            }
+        });
+        server.start();
+        try {
+            Duration limit = Duration.ofSeconds(5);
+            AtomicLong nanos = new AtomicLong();
+            // building the client takes twice the limit on the clock of the transport
+            HttpOidcKeySource.ClientFactory slowBuild = (uri, addresses, timeout) -> {
+                nanos.addAndGet(2 * limit.toNanos());
+                return HttpOidcKeySource.client(uri, addresses, timeout);
+            };
+            OidcHttpTransport.Response answer = HttpOidcKeySource.defaultTransport(nanos::get, slowBuild).get(
+                    URI.create("http://issuer.invalid:" + server.getAddress().getPort() + "/keys"), LOOPBACK, limit, 1024);
+
+            assertThat(answer.statusCode()).isEqualTo(200);
+            assertThat(answer.body()).isEqualTo("{\"keys\":[]}");
         } finally {
             server.stop(0);
         }

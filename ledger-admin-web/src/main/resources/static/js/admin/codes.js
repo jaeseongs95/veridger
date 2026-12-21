@@ -4,47 +4,16 @@
 // of the attribute slots of the group, the confirmation of a change to an operational attribute and of a reactivation), the
 // deactivate/reactivate confirmation, the attribute definition editor, and the search with group and state filters.
 
-import { formatCount, onSettledInput, setField, setText } from "./dom.js";
-import { onModalOpen, setDialogTitle } from "./modal.js";
+import { formatCount, onSettledInput, parseJsonObject, setField, setText } from "./dom.js";
+import { onModalOpen, setDialogTitle, setUnreadable } from "./modal.js";
 import { applyWrapFilter, hasWrap, redrawWrap } from "./grid.js";
 
 const byId = (id) => document.getElementById(id);
 
-// The object of a JSON data attribute (an absent one is empty); a text that is no JSON object is an error, never empty.
-function parseJsonObjectStrict(raw) {
-  if (!raw) { return { ok: true, value: {} }; }
-  try {
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      return { ok: true, value: parsed };
-    }
-    return { ok: false, error: new SyntaxError("Expected JSON object") };
-  } catch (err) {
-    if (err instanceof SyntaxError) {
-      console.error("Failed to parse JSON object attribute", err);
-      return { ok: false, error: err };
-    }
-    throw err;
-  }
-}
-
 // Metadata that cannot be read blocks the save: saving would replace the stored attributes.
 function setCodeEditorCorrupt(corrupt) {
-  const codeEditorForm = byId("code-editor-form");
-  if (!codeEditorForm) { return; }
-  const dialog = codeEditorForm.closest("dialog");
-  const status = dialog ? dialog.querySelector("[data-modal-status]") : null;
-  const submitBtn = codeEditorForm.querySelector('button[type="submit"]');
-  if (submitBtn) { submitBtn.disabled = corrupt; }
-  if (status) {
-    if (corrupt) {
-      status.textContent = codeEditorForm.dataset.corruptError || "Corrupted attribute metadata; reload the page before saving.";
-      status.hidden = false;
-    } else {
-      status.hidden = true;
-      status.textContent = "";
-    }
-  }
+  const dialog = byId("code-editor-form")?.closest("dialog");
+  if (dialog) { setUnreadable(dialog, corrupt); }
 }
 
 function syncCodeSlotLabels(codeGroupSelect) {
@@ -61,7 +30,7 @@ function syncCodeSlotLabels(codeGroupSelect) {
 }
 
 function fillCodeAttributes(json) {
-  const parsed = parseJsonObjectStrict(json);
+  const parsed = parseJsonObject(json, "the attributes of a code");
   if (!parsed.ok) {
     setCodeEditorCorrupt(true);
     return;
@@ -112,8 +81,8 @@ function syncCodeFormState() {
     codeReactivationWrap.hidden = !wasInactive;
   }
   if (!codeEditorForm) { return; }
-  const opSlotsParsed = parseJsonObjectStrict(codeEditorForm.dataset.operationalSlots);
-  const origAttrsParsed = parseJsonObjectStrict(codeEditorForm.dataset.originalAttrs);
+  const opSlotsParsed = parseJsonObject(codeEditorForm.dataset.operationalSlots, "the operational slots");
+  const origAttrsParsed = parseJsonObject(codeEditorForm.dataset.originalAttrs, "the stored attributes of a code");
   if (!opSlotsParsed.ok || !origAttrsParsed.ok) {
     setCodeEditorCorrupt(true);
     return;

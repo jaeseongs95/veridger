@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
+import org.jspecify.annotations.NonNull;
 import org.veridger.attestation.Sha256Hex;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
@@ -66,7 +67,10 @@ import org.springframework.stereotype.Component;
 @ConditionalOnAttachments
 public class AttachmentStore {
 
-    /** One page of a body: the bytes, where they start and the size of the whole body. */
+    /**
+     * One page of a body: the bytes, where they start and the size of the whole body. The bytes are the opened content of an
+     * attachment, so the text of a page names how many there are and never what they are.
+     */
     public record Page(byte[] data, long offset, long totalSize) {
 
         @Override
@@ -86,8 +90,8 @@ public class AttachmentStore {
         }
 
         @Override
-        public String toString() {
-            return "Page[data=" + Arrays.toString(data) + ", offset=" + offset + ", totalSize=" + totalSize + "]";
+        public @NonNull String toString() {
+            return "Page[data=" + data.length + " bytes, offset=" + offset + ", totalSize=" + totalSize + "]";
         }
     }
 

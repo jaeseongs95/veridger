@@ -27,8 +27,10 @@ import org.veridger.domain.value.Sha256;
 
 /**
  * Exchanges verified vendor-neutral OIDC JWTs for short-lived database-verified CI credentials ({@code vdc_}).
- * Enforces a per-policy limit of 60 verified exchanges per minute (never IP-based; a token that no policy verifies is not\n * counted), {@code jti} replay prevention, and a
- * 15-minute default / 1-hour maximum lifetime.
+ * Enforces a per-policy limit of 60 issued exchanges per minute (never IP-based; a token that no policy verifies, and a
+ * token whose {@code jti} was already used, is not counted), {@code jti} replay prevention, and a 15-minute default /
+ * 1-hour maximum lifetime. The windows of at most {@value #MAX_TRACKED_POLICIES} policies are kept: when that many
+ * policies issued an exchange in the last minute, another policy waits for the next minute.
  *
  * <p>Opens no transaction of its own so remote OIDC discovery and JWKS HTTP I/O run strictly outside database
  * transactions; each short database step delegates to {@link CiOidcExchangeSteps}.
@@ -41,7 +43,7 @@ public class CiOidcExchangeService {
     public static final int MAX_TTL_SECONDS = 3600;
     public static final int RATE_LIMIT_PER_MINUTE = 60;
     private static final Duration RATE_WINDOW = Duration.ofMinutes(1);
-    private static final int MAX_TRACKED_POLICIES = 1024;
+    static final int MAX_TRACKED_POLICIES = 1024;
     private static final int TOKEN_RANDOM_BYTES = 32;
     private static final Base64.Encoder URL_ENCODER = Base64.getUrlEncoder().withoutPadding();
 
@@ -89,14 +91,14 @@ public class CiOidcExchangeService {
         if (candidates.isEmpty()) {
             throw rejected();
         }
-        Instant checkAt = clock.instant().truncatedTo(ChronoUnit.MICROS);
         for (OidcTrustPolicy policy : candidates) {
             Optional<VerifiedToken> verifiedOpt = verifier.verifyAgainst(parsed, policy);
             if (verifiedOpt.isEmpty()) {
                 continue;
             }
-            // counted only once the policy verified the token: a forged token cannot use up the limit of the policy
-            checkRateLimit(policy.id(), checkAt);
+            // a slot of the limit is taken only once the policy verified the token, and given back when the jti was
+            // already used: neither a forged token nor the replay of a leaked one uses up the limit of the policy
+            Instant slot = reserve(policy.id());
             VerifiedToken verified = verifiedOpt.orElseThrow();
             Instant issuedAt = clock.instant().truncatedTo(ChronoUnit.MICROS);
             Instant jtiExpiry = verified.expiresAt().plus(OidcJwtVerifier.CLOCK_SKEW).truncatedTo(ChronoUnit.MICROS);
@@ -108,6 +110,7 @@ public class CiOidcExchangeService {
             Optional<List<String>> scopesOpt = steps.commitExchange(policy.id(), normalizedProject, exchangeId,
                     tokenHash, verified, jtiExpiry, issuedAt, expiresAt);
             if (scopesOpt.isEmpty()) {
+                release(policy.id(), slot);
                 throw rejected();
             }
             return new ExchangeResult(rawToken, expiresAt, ttlSeconds, normalizedProject, policy.id(),
@@ -128,35 +131,62 @@ public class CiOidcExchangeService {
         return steps.authenticate(hash, clock.instant());
     }
 
-    private void checkRateLimit(String policyId, Instant now) {
+    /**
+     * Takes a slot of the limit of the policy at this instant, or refuses with {@code CI_OIDC_RATE_LIMITED}; the slot's
+     * instant. Every change of a window happens inside an atomic step of its key, so a window being dropped as idle can
+     * never take a slot with it.
+     */
+    private Instant reserve(String policyId) {
+        Instant now = clock.instant();
         Instant cutoff = now.minus(RATE_WINDOW);
         if (rateWindows.size() >= MAX_TRACKED_POLICIES && !rateWindows.containsKey(policyId)) {
             forgetIdleWindows(cutoff);
-        }
-        Deque<Instant> timestamps = rateWindows.computeIfAbsent(policyId, ignored -> new ArrayDeque<>());
-        synchronized (timestamps) {
-            while (!timestamps.isEmpty() && !timestamps.peekFirst().isAfter(cutoff)) {
-                timestamps.removeFirst();
+            if (rateWindows.size() >= MAX_TRACKED_POLICIES && !rateWindows.containsKey(policyId)) {
+                throw new TrustException(TrustCode.CI_OIDC_RATE_LIMITED, List.of());
             }
+        }
+        rateWindows.compute(policyId, (ignored, window) -> {
+            Deque<Instant> timestamps = window == null ? new ArrayDeque<>() : window;
+            prune(timestamps, cutoff);
             if (timestamps.size() >= RATE_LIMIT_PER_MINUTE) {
                 throw new TrustException(TrustCode.CI_OIDC_RATE_LIMITED, List.of());
             }
             timestamps.addLast(now);
-        }
+            return timestamps;
+        });
+        return now;
+    }
+
+    /** Gives back the slot taken at {@code slot}: the exchange it was taken for was not issued. */
+    private void release(String policyId, Instant slot) {
+        rateWindows.computeIfPresent(policyId, (ignored, timestamps) -> {
+            timestamps.removeLastOccurrence(slot);
+            return timestamps.isEmpty() ? null : timestamps;
+        });
     }
 
     /**
-     * Drops the windows of the policies without an exchange in the last minute. Only verified exchanges are tracked, so the windows
-     * that stay belong to policies that are in use and are never reset.
+     * Drops the windows of the policies without an exchange in the last minute, each in an atomic step of its key. Only issued
+     * exchanges are tracked, so the windows that stay belong to policies that are in use and are never reset.
      */
     private void forgetIdleWindows(Instant cutoff) {
-        rateWindows.entrySet().removeIf(entry -> {
-            Deque<Instant> timestamps = entry.getValue();
-            synchronized (timestamps) {
-                Instant last = timestamps.peekLast();
-                return last == null || !last.isAfter(cutoff);
-            }
-        });
+        for (String policyId : List.copyOf(rateWindows.keySet())) {
+            rateWindows.computeIfPresent(policyId, (ignored, timestamps) -> {
+                prune(timestamps, cutoff);
+                return timestamps.isEmpty() ? null : timestamps;
+            });
+        }
+    }
+
+    private static void prune(Deque<Instant> timestamps, Instant cutoff) {
+        while (!timestamps.isEmpty() && !timestamps.peekFirst().isAfter(cutoff)) {
+            timestamps.removeFirst();
+        }
+    }
+
+    /** How many policies have a window now. */
+    int trackedPolicies() {
+        return rateWindows.size();
     }
 
     private static int clampTtl(Integer requested) {

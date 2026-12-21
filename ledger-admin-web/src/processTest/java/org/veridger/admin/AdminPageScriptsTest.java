@@ -29,6 +29,8 @@ class AdminPageScriptsTest {
 
     private static final Pattern RESULTS = Pattern.compile("<pre id=\"results\">(.*?)</pre>", Pattern.DOTALL);
     private static final JsonMapper JSON = JsonMapper.builder().build();
+    /** The one sentence of the page for stored values that cannot be read, which every dialog shows. */
+    private static final String UNREADABLE = "The stored values cannot be read.";
 
     private static final String BEFORE = """
             "use strict";
@@ -50,16 +52,17 @@ class AdminPageScriptsTest {
     private Path work;
 
     @Test
-    @DisplayName("project attributes whose stored JSON cannot be read keep the edit dialog from being saved, say so in an alert, and are not replaced by the defaults; readable ones unlock it again")
+    @DisplayName("project attributes whose stored JSON cannot be read keep the edit dialog from being saved, say so in the "
+            + "sentence of the page for unreadable values, and are not replaced by the defaults; readable ones unlock it again")
     void unreadableProjectAttributesBlockTheSave() throws Exception {
         String body = """
-                <p id="navigation-status" data-load-failed="Could not load the page." hidden></p>
                 <main id="main"><h1>Projects</h1>
                 <button type="button" id="good" data-modal-open="modal-project-edit" data-project="P1" data-version="3"
                         data-name="One" data-attrs='{"kinds":["A"]}'>Edit one</button>
                 <button type="button" id="bad" data-modal-open="modal-project-edit" data-project="P2" data-version="4"
                         data-name="Two" data-attrs='{"kinds": ["A"'>Edit two</button>
                 <dialog id="modal-project-edit" class="modal-dialog">
+                  <p class="alert alert-danger" data-modal-status role="alert" hidden></p>
                   <form id="edit-form" method="post" action="projects/edit">
                     <div class="modal-body">
                       <input id="edit-project" type="hidden" name="id">
@@ -83,20 +86,20 @@ class AdminPageScriptsTest {
                 const dialog = document.getElementById("modal-project-edit");
                 const save = document.getElementById("save");
                 const checked = (value) => dialog.querySelector('input[value="' + value + '"]').checked;
+                const status = dialog.querySelector("[data-modal-status]");
                 document.getElementById("good").click();
                 const readable = { disabled: save.disabled, a: checked("A"), b: checked("B"),
-                  alert: Boolean(dialog.querySelector("[data-attrs-parse-error]")) };
+                  alert: !status.hidden };
                 dialog.close();
                 await window.t.task();
                 document.getElementById("bad").click();
-                const alertEl = dialog.querySelector("[data-attrs-parse-error]");
                 save.click();
                 const unreadable = { open: dialog.open, disabled: save.disabled, a: checked("A"), b: checked("B"),
-                  role: alertEl ? alertEl.getAttribute("role") : "", text: alertEl ? alertEl.textContent : "", sent };
+                  hidden: status.hidden, role: status.getAttribute("role"), text: status.textContent, sent };
                 dialog.close();
                 await window.t.task();
                 document.getElementById("good").click();
-                const again = { disabled: save.disabled, alert: Boolean(dialog.querySelector("[data-attrs-parse-error]")) };
+                const again = { disabled: save.disabled, alert: !status.hidden };
                 window.t.done({ readable, unreadable, again });
                 """;
         JsonNode result = run(page(body, false), scenario, "1280,900");
@@ -108,8 +111,9 @@ class AdminPageScriptsTest {
         assertThat(result.at("/unreadable/open").asBoolean()).isTrue();
         assertThat(result.at("/unreadable/disabled").asBoolean()).as("save is blocked").isTrue();
         assertThat(result.at("/unreadable/sent").size()).as("nothing was sent").isZero();
+        assertThat(result.at("/unreadable/hidden").asBoolean()).isFalse();
         assertThat(result.at("/unreadable/role").asString()).isEqualTo("alert");
-        assertThat(result.at("/unreadable/text").asString()).isEqualTo("Could not load the page.");
+        assertThat(result.at("/unreadable/text").asString()).isEqualTo(UNREADABLE);
         assertThat(result.at("/unreadable/b").asBoolean()).as("the default is not filled in").isFalse();
         assertThat(result.at("/again/disabled").asBoolean()).isFalse();
         assertThat(result.at("/again/alert").asBoolean()).isFalse();
@@ -188,8 +192,7 @@ class AdminPageScriptsTest {
                   <h2 id="modal-code-editor-title">Edit code</h2>
                   <div class="modal-body">
                     <p class="alert alert-danger" role="alert" data-modal-status hidden></p>
-                    <form id="code-editor-form" method="post" action="codes" data-corrupt-error="The stored attributes cannot be read."
-                          data-operational-slots="{}">
+                    <form id="code-editor-form" method="post" action="codes" data-operational-slots="{}">
                       <select id="group" name="group"><option value="ISSUE_CATEGORY">Issue category</option></select>
                       <input id="code" name="code">
                       <div class="modal-footer"><button type="submit" id="save">Save</button></div>
@@ -217,7 +220,8 @@ class AdminPageScriptsTest {
 
         assertThat(result.at("/unreadable/open").asBoolean()).isTrue();
         assertThat(result.at("/unreadable/hidden").asBoolean()).as("the alert stays visible").isFalse();
-        assertThat(result.at("/unreadable/text").asString()).isEqualTo("The stored attributes cannot be read.");
+        assertThat(result.at("/unreadable/text").asString()).as("the same sentence as every other dialog")
+                .isEqualTo(UNREADABLE);
         assertThat(result.at("/unreadable/role").asString()).isEqualTo("alert");
         assertThat(result.at("/unreadable/disabled").asBoolean()).as("save is blocked").isTrue();
         assertThat(result.at("/readable/hidden").asBoolean()).isTrue();
@@ -429,14 +433,389 @@ class AdminPageScriptsTest {
 
     /** A list of four columns: a summary with long words, the two attachment buttons of a row, a project and an author. */
     private static String attachmentTable() {
+        return attachmentTable(false);
+    }
+
+    @Test
+    @DisplayName("on a desktop a row of buttons that does not wrap stays inside its column also when each button is the "
+            + "only shown child of its own form (a write with its hidden fields)")
+    void aRowOfButtonsInFormsFitsItsColumn() throws Exception {
+        String body = "<main id=\"main\"><div id=\"box\">" + attachmentTable(true) + "</div></main>";
+        String scenario = """
+                await window.t.gridsReady();
+                const grid = document.querySelector("#box .veridger-grid");
+                const asked = [...grid.querySelectorAll(".tabulator-col")].map((c) => parseFloat(c.style.minWidth)).reduce((a, b) => a + b, 0);
+                document.getElementById("box").style.width = Math.floor(asked * 0.8) + "px";
+                await window.t.frames();
+                const over = [...grid.querySelectorAll(".attachment-actions")].map((group) => {
+                  const cell = group.closest(".tabulator-cell");
+                  const inner = cell.getBoundingClientRect().right - parseFloat(getComputedStyle(cell).paddingRight);
+                  return group.getBoundingClientRect().right - inner;
+                });
+                window.t.done({ over, forms: grid.querySelectorAll(".attachment-actions form").length });
+                """;
+        JsonNode result = run(page(body, true), scenario, "1500,1000");
+
+        assertThat(result.get("forms").asInt()).as("the buttons sit in their forms").isEqualTo(6);
+        assertThat(numbers(result.get("over"))).as("how far each row of buttons reaches past its column").hasSize(3)
+                .allSatisfy(over -> assertThat(over).isLessThanOrEqualTo(0.5));
+    }
+
+    @Test
+    @DisplayName("a cell that is the header of its row (<th scope=\"row\"> with its own name) stays the header of its row "
+            + "with that name once the table is a grid")
+    void aRowHeaderStaysARowHeaderInTheGrid() throws Exception {
+        String body = """
+                <main id="main">
+                <div class="table-wrap"><table class="adaptive-table">
+                  <thead><tr><th>#</th><th>What</th><th>Outcome</th></tr></thead>
+                  <tbody>
+                    <tr><td class="num">1</td><th scope="row" aria-label="Check 1: Acknowledgment"><span class="cell-label">What</span>Acknowledgment</th><td>FAIL</td></tr>
+                    <tr><td class="num">2</td><th scope="row" aria-label="Check 2: Handoff"><span class="cell-label">What</span>Handoff</th><td>PASS</td></tr>
+                  </tbody></table></div>
+                </main>
+                """;
+        String scenario = """
+                await window.t.gridsReady();
+                const headers = [...document.querySelectorAll(".veridger-grid .tabulator-row [role='rowheader']")];
+                window.t.done({ labels: headers.map((h) => h.getAttribute("aria-label")),
+                  cells: document.querySelectorAll(".veridger-grid .tabulator-row .tabulator-cell[role='cell']").length });
+                """;
+        JsonNode result = run(page(body, true), scenario, "1500,1000");
+
+        assertThat(texts(result.get("labels"))).containsExactly("Check 1: Acknowledgment", "Check 2: Handoff");
+        assertThat(result.get("cells").asInt()).as("the other cells of the two rows").isEqualTo(4);
+    }
+
+    @Test
+    @DisplayName("the project choice of a compact filter bar only takes the choice: moving through it sends nothing, its "
+            + "own button sends the filter with the project chosen")
+    void theProjectChoiceOfTheCompactBarWaitsForItsButton() throws Exception {
+        String body = """
+                <main id="main">
+                <form class="list-filters" id="filters" method="get" action="tests/runs">
+                  <div class="filter-field"><label for="project">Project</label>
+                    <select id="project" name="project"><option value="p1" selected>P1</option><option value="p2">P2</option></select></div>
+                  <button type="submit">Search</button>
+                </form>
+                </main>
+                """;
+        String scenario = """
+                const sent = [];
+                document.addEventListener("submit", (e) => { sent.push(new FormData(e.target).get("project")); e.preventDefault(); });
+                const proxy = document.querySelector(".filter-compact-primary select");
+                proxy.value = "p2";
+                proxy.dispatchEvent(new Event("change", { bubbles: true }));
+                const afterChange = sent.slice();
+                const apply = document.querySelector(".filter-compact-primary button");
+                apply.click();
+                window.t.done({ afterChange, sent, label: apply.textContent, type: apply.type });
+                """;
+        JsonNode result = run(page(body, false), scenario, "390,844");
+
+        assertThat(result.get("afterChange").size()).as("a new choice alone sends nothing").isZero();
+        assertThat(texts(result.get("sent"))).containsExactly("p2");
+        assertThat(result.get("label").asString()).isEqualTo("Search");
+        assertThat(result.get("type").asString()).isEqualTo("button");
+    }
+
+    @Test
+    @DisplayName("the lifecycle confirmation of milestones is sent once: while it is sent its buttons are disabled and "
+            + "cancelling keeps it open; a failed write unlocks it and cancel closes it again")
+    void theMilestoneConfirmationIsLockedWhileItIsSent() throws Exception {
+        String body = """
+                <main id="main">
+                <dialog id="modal-milestone-lifecycle" class="modal-dialog">
+                  <div class="modal-body">
+                    <form id="milestone-lifecycle-modal-form" method="post" action="milestones/status">
+                      <div class="modal-footer"><div class="modal-footer-actions">
+                        <button type="button" id="cancel" class="secondary" data-modal-close>Cancel</button>
+                        <button type="submit" id="confirm">Close milestones</button>
+                      </div></div>
+                    </form>
+                  </div>
+                </dialog>
+                </main>
+                """;
+        String scenario = """
+                const sent = [];
+                // what the page itself drops (a second submit) is not sent
+                document.addEventListener("submit", (e) => { if (!e.defaultPrevented) { sent.push(e.target.id); } e.preventDefault(); });
+                const dialog = document.getElementById("modal-milestone-lifecycle");
+                const form = document.getElementById("milestone-lifecycle-modal-form");
+                const cancel = document.getElementById("cancel");
+                const confirm = document.getElementById("confirm");
+                dialog.showModal();
+                form.requestSubmit(confirm);
+                form.requestSubmit(confirm);
+                const sending = { confirmDisabled: confirm.disabled, cancelDisabled: cancel.disabled, sent: sent.slice() };
+                dialog.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: -10, clientY: -10 }));
+                const escape = new Event("cancel", { cancelable: true });
+                dialog.dispatchEvent(escape);
+                sending.openAfterBackdropAndEscape = dialog.open;
+                sending.escapeBlocked = escape.defaultPrevented;
+                form.dispatchEvent(new CustomEvent("veridger:write-failed", { bubbles: true }));
+                const failed = { confirmDisabled: confirm.disabled, cancelDisabled: cancel.disabled };
+                cancel.click();
+                await window.t.task();
+                window.t.done({ sending, failed, closed: !dialog.open });
+                """;
+        JsonNode result = run(page(body, false), scenario, "1280,900");
+
+        assertThat(texts(result.at("/sending/sent"))).as("the second submit is dropped")
+                .containsExactly("milestone-lifecycle-modal-form");
+        assertThat(result.at("/sending/confirmDisabled").asBoolean()).isTrue();
+        assertThat(result.at("/sending/cancelDisabled").asBoolean()).isTrue();
+        assertThat(result.at("/sending/openAfterBackdropAndEscape").asBoolean()).isTrue();
+        assertThat(result.at("/sending/escapeBlocked").asBoolean()).isTrue();
+        assertThat(result.at("/failed/confirmDisabled").asBoolean()).isFalse();
+        assertThat(result.at("/failed/cancelDisabled").asBoolean()).isFalse();
+        assertThat(result.get("closed").asBoolean()).isTrue();
+    }
+
+    @Test
+    @DisplayName("a link, a form or the back button used while a write is being sent says that it waits for the write, "
+            + "and the address stays the one shown")
+    void whatIsUsedDuringAWriteSaysItWaits() throws Exception {
+        String body = """
+                <script>window.fetch = () => new Promise(() => {});</script>
+                <p id="navigation-status" data-write-pending="A form is being sent." hidden></p>
+                <div class="global-alerts"></div>
+                <main id="main"><h1>Codes</h1>
+                <form id="save" method="post" action="codes"><input name="code" value="A"><button type="submit" id="send">Save</button></form>
+                <a id="other" href="/codes">Codes</a>
+                </main>
+                """;
+        String scenario = """
+                const toasts = () => [...document.querySelectorAll("#ui-toast .toast")].map((t) => t.textContent);
+                const shown = window.location.href;
+                document.getElementById("send").click();
+                window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
+                const back = { toasts: toasts(), address: window.location.href === shown };
+                document.getElementById("other").click();
+                const link = { toasts: toasts(), address: window.location.href === shown };
+                window.t.done({ back, link });
+                """;
+        JsonNode result = run(page(body, false), scenario, "1280,900");
+
+        assertThat(texts(result.at("/back/toasts"))).containsExactly("A form is being sent.");
+        assertThat(result.at("/back/address").asBoolean()).isTrue();
+        assertThat(texts(result.at("/link/toasts"))).containsExactly("A form is being sent.", "A form is being sent.");
+        assertThat(result.at("/link/address").asBoolean()).isTrue();
+    }
+
+    @Test
+    @DisplayName("on a phone the body of a dialog keeps a focused field out from under its sticky footer: its scroll padding "
+            + "is at least as tall as the footer, also when the buttons of the footer wrap onto more rows")
+    void theStickyFooterOfADialogLeavesRoomForTheFocus() throws Exception {
+        String body = """
+                <main id="main">
+                <button type="button" id="open" data-modal-open="modal-x">Open</button>
+                <dialog id="modal-x" class="modal-dialog">
+                  <div class="modal-body">
+                    <form method="post" action="grants">
+                      <input name="a"><input name="b"><input name="c">
+                      <div class="modal-footer"><span class="muted"></span><div class="modal-footer-actions">
+                        <button type="button" class="secondary" data-modal-close>Cancel without saving the scopes</button>
+                        <button type="button" class="danger">Revoke every scope of this project</button>
+                        <button type="submit">Save the scopes of this session</button>
+                      </div></div>
+                    </form>
+                  </div>
+                </dialog>
+                </main>
+                """;
+        String scenario = """
+                const dialog = document.getElementById("modal-x");
+                document.getElementById("open").click();
+                await window.t.task();
+                const footer = dialog.querySelector(".modal-footer").getBoundingClientRect().height;
+                const padding = parseFloat(getComputedStyle(dialog.querySelector(".modal-body")).scrollPaddingBottom);
+                window.t.done({ footer, padding });
+                """;
+        JsonNode result = run(page(body, false), scenario, "390,844");
+
+        assertThat(result.get("footer").asDouble()).as("the buttons wrap onto more than one row").isGreaterThan(80);
+        assertThat(result.get("padding").asDouble()).isGreaterThanOrEqualTo(result.get("footer").asDouble());
+    }
+
+    @Test
+    @DisplayName("on a 320px screen (a 640px window at 200%) a file name or a project attribute without a space wraps "
+            + "inside its card: the page does not get wider than the window")
+    void textWithoutSpacesWrapsOnANarrowScreen() throws Exception {
+        String token = "release-candidate-evidence-bundle-" + "0123456789abcdef".repeat(6) + ".tar.zst";
+        String body = """
+                <main id="main">
+                <section class="card"><h2>Files</h2>
+                  <ul class="plain-list"><li><a href="#">%1$s</a></li><li><code>%1$s</code></li></ul>
+                  <div class="pill-list"><span class="project-attr"><span class="muted">Kind:</span><span>%1$s</span></span></div>
+                </section>
+                </main>
+                """.formatted(token);
+        String scenario = """
+                window.t.done({ scroll: document.documentElement.scrollWidth, width: document.documentElement.clientWidth });
+                """;
+        JsonNode result = run(page(body, false), scenario, "320,640");
+
+        assertThat(result.get("scroll").asInt()).isLessThanOrEqualTo(result.get("width").asInt());
+    }
+
+    @Test
+    @DisplayName("the current page of the sub-section tabs, of a view switch and of the version kinds looks the same")
+    void theCurrentPageOfEveryRowOfPageLinksLooksTheSame() throws Exception {
+        String body = """
+                <main id="main">
+                <nav class="tab-list"><a class="tab-btn" id="tab" aria-current="page" href="#">Current tab</a></nav>
+                <div class="view-switch"><a class="button secondary btn-sm" id="view" aria-current="page" href="#">Current view</a></div>
+                <nav class="version-kinds"><a class="button secondary" id="kind" aria-current="page" href="#">Current kind</a></nav>
+                </main>
+                """;
+        String scenario = """
+                const look = (id) => { const s = getComputedStyle(document.getElementById(id));
+                  return [s.backgroundColor, s.color, s.borderTopColor, s.boxShadow, s.fontWeight].join(" | "); };
+                window.t.done({ tab: look("tab"), view: look("view"), kind: look("kind") });
+                """;
+        JsonNode result = run(page(body, false), scenario, "1280,900");
+
+        assertThat(result.get("view").asString()).isEqualTo(result.get("tab").asString());
+        assertThat(result.get("kind").asString()).isEqualTo(result.get("tab").asString());
+    }
+
+    @Test
+    @DisplayName("the format and the code group of a system attribute cannot be changed in its editor, yet the form still "
+            + "sends their values; the editor of another attribute leaves them free and sends them once")
+    void theLockedChoicesOfASystemAttributeStillSendTheirValues() throws Exception {
+        String body = """
+                <main id="main">
+                <button type="button" id="system" data-modal-open="modal-attr-def" data-attr-def-action="edit" data-system="true"
+                        data-name="kinds" data-type="CODE" data-code-group="PROJECT_KIND">System</button>
+                <button type="button" id="plain" data-modal-open="modal-attr-def" data-attr-def-action="edit" data-system="false"
+                        data-name="owner" data-type="TEXT" data-code-group="">Plain</button>
+                <dialog id="modal-attr-def" class="modal-dialog">
+                  <h2 id="modal-attr-def-title">Attribute</h2>
+                  <form id="attr-def-form" method="post" action="project-attributes">
+                    <input id="attr-def-name" name="name">
+                    <select id="attr-def-type" name="type"><option value="TEXT">Text</option><option value="CODE">Code</option></select>
+                    <select id="attr-def-codeGroup" name="codeGroup"><option value="">None</option><option value="PROJECT_KIND">Kind</option></select>
+                    <button type="submit" id="save">Save</button>
+                  </form>
+                </dialog>
+                </main>
+                """;
+        String scenario = """
+                const form = document.getElementById("attr-def-form");
+                const dialog = document.getElementById("modal-attr-def");
+                const state = () => ({ typeDisabled: document.getElementById("attr-def-type").disabled,
+                  groupDisabled: document.getElementById("attr-def-codeGroup").disabled,
+                  types: new FormData(form).getAll("type"), groups: new FormData(form).getAll("codeGroup") });
+                document.getElementById("system").click();
+                const system = state();
+                dialog.close();
+                await window.t.task();
+                document.getElementById("plain").click();
+                window.t.done({ system, plain: state() });
+                """;
+        JsonNode result = run(page(body, false), scenario, "1280,900");
+
+        assertThat(result.at("/system/typeDisabled").asBoolean()).isTrue();
+        assertThat(result.at("/system/groupDisabled").asBoolean()).isTrue();
+        assertThat(texts(result.at("/system/types"))).containsExactly("CODE");
+        assertThat(texts(result.at("/system/groups"))).containsExactly("PROJECT_KIND");
+        assertThat(result.at("/plain/typeDisabled").asBoolean()).isFalse();
+        assertThat(texts(result.at("/plain/types"))).containsExactly("TEXT");
+        assertThat(texts(result.at("/plain/groups"))).containsExactly("");
+    }
+
+    @Test
+    @DisplayName("the text of the real combinations of the pages (current links, badges, alerts, buttons, muted text on a "
+            + "selected row, the sidebar) has a contrast of at least 4.5:1 on what is drawn under it, light and dark")
+    void theTextOfThePagesHasEnoughContrast() throws Exception {
+        String body = """
+                <style>* { transition: none !important; }</style>
+                <aside class="sidebar"><ul class="nav-list"><li><a id="nav-current" aria-current="page" href="#">Overview</a></li>
+                  <li><a id="nav" href="#">Issues</a></li></ul></aside>
+                <main id="main">
+                <section class="card">
+                  <p class="muted" id="muted">Muted text</p><p class="hint" id="hint">Hint text</p>
+                  <nav class="tab-list"><a class="tab-btn" id="tab-current" aria-current="page" href="#">Current tab</a>
+                    <a class="tab-btn" id="tab" href="#">Other tab</a></nav>
+                  <div class="view-switch"><a class="button secondary btn-sm" id="view-current" aria-current="page" href="#">Current view</a>
+                    <a class="button secondary btn-sm" id="view" href="#">Other view</a></div>
+                  <nav class="version-kinds"><a class="button secondary" id="kind-current" aria-current="page" href="#">Current kind</a></nav>
+                  <a class="count-pill" id="count-current" aria-current="true" href="#">Granted 3</a>
+                  <span class="badge badge-OPEN" id="badge-open">OPEN</span><span class="badge badge-PASS" id="badge-pass">PASS</span>
+                  <span class="badge badge-FAIL" id="badge-fail">FAIL</span><span class="badge badge-PENDING" id="badge-pending">PENDING</span>
+                  <span class="badge badge-WARNING" id="badge-warning">WARNING</span><span class="badge badge-neutral" id="badge-neutral">3 scopes</span>
+                  <span class="badge badge-VERIFIED" id="badge-verified">VERIFIED</span><span class="badge badge-BLOCKED" id="badge-blocked">BLOCKED</span>
+                  <p class="alert alert-danger" id="alert-danger">Danger</p><p class="alert alert-warning" id="alert-warning">Warning</p>
+                  <p class="alert alert-success" id="alert-success">Saved</p><p class="alert alert-info" id="alert-info">Info</p>
+                  <button type="button" id="button">Primary</button><button type="button" class="secondary" id="secondary">Secondary</button>
+                  <button type="button" class="danger" id="danger">Danger</button>
+                </section>
+                <table class="session-table"><tbody><tr class="session-row is-selected"><td><span class="muted" id="session-muted">host:alpha</span></td></tr></tbody></table>
+                <table class="verification-items"><tbody><tr class="item-failed"><td id="failed">Acknowledgment missing</td></tr></tbody></table>
+                </main>
+                """;
+        String scenario = """
+                const parse = (c) => {
+                  const rgb = c.match(/^rgba?\\(([^)]+)\\)$/);
+                  const srgb = c.match(/^color\\(srgb ([^)]+)\\)$/);
+                  const parts = (rgb ? rgb[1] : srgb ? srgb[1] : "").split(/[\\s,\\/]+/).filter(Boolean).map(Number);
+                  if (parts.length < 3) { throw new Error("unknown color " + c); }
+                  const scale = rgb ? 1 : 255;
+                  return { r: parts[0] * scale, g: parts[1] * scale, b: parts[2] * scale, a: parts.length > 3 ? parts[3] : 1 };
+                };
+                const over = (top, under) => ({ r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a),
+                  b: top.b * top.a + under.b * (1 - top.a), a: 1 });
+                const under = (el) => {
+                  const layers = [];
+                  for (let node = el; node; node = node.parentElement) { layers.push(parse(getComputedStyle(node).backgroundColor)); }
+                  return layers.reverse().reduce((color, layer) => over(layer, color), { r: 255, g: 255, b: 255, a: 1 });
+                };
+                const luminance = (c) => [c.r, c.g, c.b].map((v) => { const s = v / 255; return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); })
+                  .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+                const contrast = (el) => { const bg = under(el); const fg = over(parse(getComputedStyle(el).color), bg);
+                  const a = luminance(fg); const b = luminance(bg); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); };
+                const ids = [...document.querySelectorAll("[id]")].map((el) => el.id).filter((id) => id !== "results" && id !== "main" && id !== "ui-toast");
+                const ratios = [];
+                for (const theme of ["light", "dark"]) {
+                  document.documentElement.dataset.theme = theme;
+                  ids.forEach((id) => ratios.push({ name: theme + " " + id, ratio: contrast(document.getElementById(id)) }));
+                }
+                window.t.done({ ratios });
+                """;
+        JsonNode result = run(page(body, false), scenario, "1280,900");
+
+        List<String> low = new ArrayList<>();
+        result.get("ratios").forEach(entry -> {
+            if (entry.get("ratio").asDouble() < 4.5) {
+                low.add(entry.get("name").asString() + " = " + entry.get("ratio").asDouble());
+            }
+        });
+        assertThat(result.get("ratios").size()).as("every combination in both themes").isEqualTo(2 * 27);
+        assertThat(low).isEmpty();
+    }
+
+    /**
+     * A list of four columns: a summary with long words, the two attachment buttons of a row (each in a form of its own
+     * when {@code inForms}), a project and an author.
+     */
+    private static String attachmentTable(boolean inForms) {
+        String download = "<button type=\"button\" class=\"ghost attachment-action\" aria-label=\"Download\"><svg class=\"icon\" "
+                + "viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M12 3v12\"/></svg></button>";
+        String details = "<button type=\"button\" class=\"ghost attachment-action\" aria-label=\"Details\"><svg class=\"icon\" "
+                + "viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"M2 12h20\"/></svg></button>";
+        String buttons = inForms
+                ? "<form method=\"post\" action=\"a\"><input type=\"hidden\" name=\"id\" value=\"1\">" + download + "</form>"
+                        + "<form method=\"post\" action=\"b\"><input type=\"hidden\" name=\"id\" value=\"1\">" + details + "</form>"
+                : download + "\n" + details;
         String row = """
                 <tr><td class="cell-title">Communications acknowledgment checklist for the backup channel handoff</td>
                 <td class="cell-nowrap"><span class="attachment-actions">
-                <button type="button" class="ghost attachment-action" aria-label="Download"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12"/></svg></button>
-                <button type="button" class="ghost attachment-action" aria-label="Details"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h20"/></svg></button>
+                %s
                 </span></td>
                 <td>Harbor Response Drill</td><td>codex:drill-coordinator</td></tr>
-                """;
+                """.formatted(buttons);
         return """
                 <div class="table-wrap"><table class="adaptive-table">
                 <thead><tr><th>Summary</th><th>Files</th><th>Project</th><th>Recorded by</th></tr></thead>
@@ -474,13 +853,13 @@ class AdminPageScriptsTest {
                 <script src="before.js"></script>
                 %s
                 </head><body>
-                <div id="ui-toast" popover="manual"></div>
+                <div id="ui-toast" popover="manual" data-stored-unreadable="%s"></div>
                 %s
                 <pre id="results"></pre>
                 %s<script type="module" src="js/admin/main.js"></script>
                 <script src="scenario.js" defer></script>
                 </body></html>
-                """.formatted(styles, body, grids ? "<script src=\"js/vendor/tabulator.min.js\" defer></script>\n" : "");
+                """.formatted(styles, UNREADABLE, body, grids ? "<script src=\"js/vendor/tabulator.min.js\" defer></script>\n" : "");
     }
 
     private JsonNode run(String html, String scenario, String windowSize) throws Exception {
@@ -497,7 +876,9 @@ class AdminPageScriptsTest {
         Path page = dir.resolve("page.html");
         Files.writeString(page, html, StandardCharsets.UTF_8);
         HeadlessBrowser.Dump dump = HeadlessBrowser.dumpDom(dir, page.toUri().toString(), windowSize, 5000);
-        JsonNode result = JSON.readTree(dump.results(RESULTS, "the scenario"));
+        String raw = dump.results(RESULTS, "the scenario");
+        assertThat(raw).as("the scenario wrote no results; log: %s", dump.log()).isNotBlank();
+        JsonNode result = JSON.readTree(raw);
         assertThat(result.path("scenarioError").isMissingNode()).as("the scenario ran to its end: %s",
                 result.path("scenarioError")).isTrue();
         assertThat(texts(result.get("errors"))).as("errors of the scripts").isEmpty();

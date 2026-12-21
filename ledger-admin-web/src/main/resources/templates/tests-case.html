@@ -4,6 +4,7 @@
 <!--/*@thymesVar id="availableMilestones" type="java.util.List<org.veridger.application.admin.MilestoneService.Milestone>"*/-->
 <!--/*@thymesVar id="backHref" type="java.lang.String"*/-->
 <!--/*@thymesVar id="caseStates" type="java.util.List<org.veridger.domain.rule.TestCaseState>"*/-->
+<!--/*@thymesVar id="caseUnbackfilled" type="java.lang.Boolean"*/-->
 <!--/*@thymesVar id="caseWaivers" type="java.util.List<org.veridger.application.admin.TestScreens.WaiverItemView>"*/-->
 <!--/*@thymesVar id="editForm" type="org.veridger.application.admin.TestScreens.EditCaseForm"*/-->
 <!--/*@thymesVar id="editFormFailed" type="java.lang.Boolean"*/-->
@@ -44,9 +45,14 @@
       </div>
     </div>
     <div class="page-header-actions">
-      <button type="button" class="secondary btn-sm" data-modal-open="modal-test-case-edit"
+      <button th:unless="${caseUnbackfilled}" type="button" class="secondary btn-sm" data-modal-open="modal-test-case-edit"
               th:text="#{tests.cases.edit}">Edit case</button>
     </div>
+  </div>
+
+  <div th:if="${caseUnbackfilled}" id="case-unbackfilled-notice" class="alert alert-warning" role="alert">
+    <div class="alert-title" th:text="#{tests.cases.unbackfilledTitle}">Migration incomplete</div>
+    <p th:text="#{tests.cases.unbackfilledNotice}">This test case still uses a pre-v17 identifier and cannot be edited or linked yet. Run ledger-cli migrate to finish the backfill.</p>
   </div>
 
   <div class="detail-layout">
@@ -83,15 +89,16 @@
                  th:text="${m.milestoneName()}">1.0.0</a>
               <span th:if="${m.disabled()}" class="badge badge-PENDING" th:text="#{tests.cases.disabled}">Disabled</span>
             </div>
-            <form method="post" th:action="@{/tests/{id}/milestones(id=${testCase.id()})}">
+            <form th:unless="${caseUnbackfilled}" method="post" th:action="@{/tests/{id}/milestones(id=${testCase.id()})}">
               <input type="hidden" name="milestoneId" th:value="${m.milestoneId()}">
               <input type="hidden" name="remove" value="true">
               <input type="hidden" name="operationKey" th:value="${milestoneUnlinkOperationKeys[m.milestoneId()]}">
-              <button type="submit" class="secondary btn-sm" th:text="#{milestones.unlink}">Unlink</button>
+              <button type="submit" class="secondary btn-sm" th:attr="aria-label=|#{milestones.unlink}: ${m.milestoneName()}|"
+                      th:text="#{milestones.unlink}">Unlink</button>
             </form>
           </li>
         </ul>
-        <form th:if="${!#lists.isEmpty(availableMilestones)}" method="post"
+        <form th:if="${!caseUnbackfilled and !#lists.isEmpty(availableMilestones)}" method="post"
               th:action="@{/tests/{id}/milestones(id=${testCase.id()})}" class="form-wide">
           <input type="hidden" name="operationKey" th:value="${milestoneLinkOperationKey}">
           <div class="form-field">
@@ -270,7 +277,7 @@
   </div>
 
   <!-- Edit Test Case Modal -->
-  <dialog id="modal-test-case-edit" class="modal-dialog modal-dialog-wide" data-reset-on-close
+  <dialog th:unless="${caseUnbackfilled}" id="modal-test-case-edit" class="modal-dialog modal-dialog-wide" data-reset-on-close
           th:attr="data-open-on-load=${editFormFailed}"
           aria-labelledby="modal-test-case-edit-title">
     <div class="modal-header">

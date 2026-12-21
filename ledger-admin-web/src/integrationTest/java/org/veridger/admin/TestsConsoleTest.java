@@ -309,14 +309,16 @@ class TestsConsoleTest {
         owner.perform(owner.form("/tests/waivers/carry-over", Form.of(
                 "project", project.project(),
                 "fromMilestoneId", msId,
-                "toMilestoneId", targetMsId), waiversCsrf))
+                "toMilestoneId", targetMsId,
+                "operationKey", UUID.randomUUID().toString()), waiversCsrf))
                 .andExpect(status().is3xxRedirection());
         assertThat(cases.casePage(project.project(), targetMsId, null, null, null, null, null, 0L, 10)).hasSize(2);
 
         // Bulk-link all active cases to emptyMsId via /tests/waivers/bulk-link
         owner.perform(owner.form("/tests/waivers/bulk-link", Form.of(
                 "project", project.project(),
-                "milestoneId", emptyMsId), waiversCsrf))
+                "milestoneId", emptyMsId,
+                "operationKey", UUID.randomUUID().toString()), waiversCsrf))
                 .andExpect(status().is3xxRedirection());
         assertThat(cases.casePage(project.project(), emptyMsId, null, null, null, null, null, 0L, 10)).hasSize(2);
 
@@ -594,11 +596,13 @@ class TestsConsoleTest {
         // 5. Bulk-link second run is idempotent (linked=0, skipped=1)
         String waiversCsrf = owner.csrfOf("/tests/waivers?project=" + project.project());
         MvcResult firstBulk = owner.perform(owner.form("/tests/waivers/bulk-link", Form.of(
-                "project", project.project(), "milestoneId", msId), waiversCsrf))
+                "project", project.project(), "milestoneId", msId,
+                "operationKey", UUID.randomUUID().toString()), waiversCsrf))
                 .andExpect(status().is3xxRedirection()).andReturn();
         assertThat((Object[]) firstBulk.getFlashMap().get("flashArgs")).containsExactly(1, 0);
         MvcResult secondBulk = owner.perform(owner.form("/tests/waivers/bulk-link", Form.of(
-                "project", project.project(), "milestoneId", msId), waiversCsrf))
+                "project", project.project(), "milestoneId", msId,
+                "operationKey", UUID.randomUUID().toString()), waiversCsrf))
                 .andExpect(status().is3xxRedirection()).andReturn();
         assertThat((Object[]) secondBulk.getFlashMap().get("flashArgs")).containsExactly(0, 1);
 
@@ -612,9 +616,71 @@ class TestsConsoleTest {
         owner.perform(owner.form(caseLocation + "/milestones", Form.of(
                 "milestoneId", msId), null)).andExpect(status().isForbidden());
         owner.perform(owner.form("/tests/waivers/bulk-link", Form.of(
-                "project", project.project(), "milestoneId", msId), null)).andExpect(status().isForbidden());
+                "project", project.project(), "milestoneId", msId,
+                "operationKey", UUID.randomUUID().toString()), null)).andExpect(status().isForbidden());
         owner.perform(owner.form("/tests/waivers/carry-over", Form.of(
-                "project", project.project(), "fromMilestoneId", msId, "toMilestoneId", msId), null))
+                "project", project.project(), "fromMilestoneId", msId, "toMilestoneId", msId,
+                "operationKey", UUID.randomUUID().toString()), null))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("Unbackfilled pre-v17 test case renders notice without redirect loop, flags list row, refuses mutations, and keeps prior_id lookup case-sensitive")
+    void unbackfilledLegacyCaseRendersNoticeAndRefusesMutations() throws Exception {
+        Seeded project = testsProject(false);
+        String msId = addMilestone(project, MILESTONE);
+        Browser owner = Browser.signedIn(mvc);
+
+        String newCsrf = owner.csrfOf("/tests/new?project=" + project.project());
+        MvcResult created = owner.perform(owner.form("/tests", Form.of(
+                "project", project.project(),
+                "kind", "UNIT",
+                "title", "Canonical case",
+                "purpose", "Verify mixed partial backfill catalog listing",
+                "operationKey", UUID.randomUUID().toString()), newCsrf))
+                .andExpect(status().is3xxRedirection()).andReturn();
+        String canonicalUrl = Objects.requireNonNull(created.getResponse().getRedirectedUrl());
+        String canonicalId = canonicalUrl.substring("/tests/".length());
+
+        String unbackfilledId = project.code() + "-TC-000888";
+        Instant now = Instant.parse("2026-12-12T10:00:00Z");
+        cases.insertCases(List.of(new TestCaseRepository.Case(unbackfilledId, project.project(), "UNIT", 888L, 888L,
+                "Unbackfilled legacy row", "Verify unbackfilled detail view", null, null, null, null, null, null,
+                "manual:" + unbackfilledId, "junit", null, null, unbackfilledId,
+                org.veridger.domain.rule.TestCaseState.ACTIVE, 0L, Seeds.AUTHOR, now, Seeds.AUTHOR, now)));
+
+        // Detail view returns 200 without self-redirect loop and hides edit/link/unlink forms
+        String detailHtml = owner.perform(owner.get("/tests/" + unbackfilledId))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(detailHtml).contains("id=\"case-unbackfilled-notice\"", "ledger-cli migrate")
+                .doesNotContain("data-modal-open=\"modal-test-case-edit\"", "id=\"modal-test-case-edit\"",
+                        "/tests/" + unbackfilledId + "/milestones");
+
+        // List view shows both rows and marks the unbackfilled row
+        String listHtml = owner.perform(owner.get("/tests?project=" + project.project()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertThat(listHtml).contains(canonicalId, unbackfilledId, "Migration pending");
+
+        // Case-variant pre-v17 id does not match uppercase prior_id
+        owner.perform(owner.get("/tests/" + project.code().toLowerCase(java.util.Locale.ROOT) + "-TC-000888"))
+                .andExpect(status().isBadRequest());
+
+        // Edit and milestone link attempts on unbackfilled row fail explicitly with SCHEMA_PENDING
+        String csrf = owner.csrfOf("/tests/" + unbackfilledId);
+        owner.perform(owner.form("/tests/" + unbackfilledId + "/edit", Form.of(
+                "projectId", project.project(),
+                "expectedVersion", "0",
+                "title", "Should refuse",
+                "purpose", "Should refuse",
+                "state", "ACTIVE",
+                "operationKey", UUID.randomUUID().toString()), csrf).accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value("SCHEMA_PENDING"));
+        owner.perform(owner.form("/tests/" + unbackfilledId + "/milestones", Form.of(
+                "milestoneId", msId,
+                "remove", "false",
+                "operationKey", UUID.randomUUID().toString()), csrf).accept(MediaType.APPLICATION_JSON))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value("SCHEMA_PENDING"));
     }
 }

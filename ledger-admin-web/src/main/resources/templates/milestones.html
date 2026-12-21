@@ -140,6 +140,7 @@
             <div class="form-actions">
               <a class="button secondary btn-sm"
                  th:href="@{/milestones/workspace(milestoneId=${m.id()},project=${choice.selected()})}"
+                 th:attr="aria-label=|#{milestones.open}: ${m.name()}|"
                  th:text="#{milestones.open}">Open milestone</a>
               <form th:if="${m.status().name() == 'ACTIVE'}" method="post" th:action="@{/milestones/status}"
                     data-spa-preserve-scroll data-milestone-single-form
@@ -151,7 +152,8 @@
                 <input type="hidden" name="status" value="CLOSED">
                 <input type="hidden" name="force" value="false">
                 <input type="hidden" name="tab" th:value="${statusTab}">
-                <button type="submit" class="secondary btn-sm" th:text="#{milestones.action.close}">Close</button>
+                <button type="submit" class="secondary btn-sm" th:attr="aria-label=|#{milestones.action.close}: ${m.name()}|"
+                        th:text="#{milestones.action.close}">Close</button>
               </form>
               <form th:if="${m.status().name() != 'ARCHIVED'}" method="post" th:action="@{/milestones/status}"
                     data-spa-preserve-scroll data-milestone-single-form
@@ -163,7 +165,8 @@
                 <input type="hidden" name="status" value="ARCHIVED">
                 <input type="hidden" name="force" value="false">
                 <input type="hidden" name="tab" th:value="${statusTab}">
-                <button type="submit" class="secondary btn-sm" th:text="#{milestones.action.archive}">Archive</button>
+                <button type="submit" class="secondary btn-sm" th:attr="aria-label=|#{milestones.action.archive}: ${m.name()}|"
+                        th:text="#{milestones.action.archive}">Archive</button>
               </form>
               <form th:if="${m.status().name() != 'ACTIVE'}" method="post" th:action="@{/milestones/status}"
                     data-spa-preserve-scroll>
@@ -172,7 +175,8 @@
                 <input type="hidden" name="status" value="ACTIVE">
                 <input type="hidden" name="force" value="false">
                 <input type="hidden" name="tab" th:value="${statusTab}">
-                <button type="submit" class="secondary btn-sm" th:text="#{milestones.action.restore}">Activate</button>
+                <button type="submit" class="secondary btn-sm" th:attr="aria-label=|#{milestones.action.restore}: ${m.name()}|"
+                        th:text="#{milestones.action.restore}">Activate</button>
               </form>
             </div>
           </div>

@@ -33,8 +33,8 @@ import org.veridger.domain.value.AdrId;
 /**
  * ADR-29 .. ADR-33: the decision records of the console: the menu entry under the specifications, the list (records in force
  * or proposed by default, newest number first, a superseded record muted with a link to its successor, a card list for small
- * screens, the empty states), the detail (plain text, read-only notice, the warning of a superseded record, the chain, the
- * links) and the decision of the owner, the one write of the console.
+ * screens, the empty states), the detail (safe Markdown with raw HTML escaped, read-only notice, the warning of a superseded
+ * record, the chain, the links) and the decision of the owner, the one write of the console.
  */
 @AdminTest
 class AdrPagesTest {
@@ -87,6 +87,10 @@ class AdrPagesTest {
         assertThat(html).contains("<caption class=\"sr-only\">Decision records (ADR)</caption>")
                 .contains("class=\"adrs-table adaptive-table\" role=\"table\"")
                 .doesNotContain("class=\"adr-cards\"");
+        // each record shows when it was registered, under its own column header
+        assertThat(html).containsPattern("<th scope=\"col\" role=\"columnheader\" class=\"[^\"]*\">Registered</th>");
+        assertThat(html.split("<span class=\"cell-label\">Registered</span>", -1)).as("one registered time per record")
+                .hasSize(3);
 
         String all = page(browser, "/adrs?project=" + project.project() + "&status=all");
         assertThat(all).contains("href=\"/adrs/" + a + "\"").contains("muted-row")

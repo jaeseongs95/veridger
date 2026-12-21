@@ -26,13 +26,17 @@ import org.springframework.security.oauth2.client.registration.ClientRegistratio
  */
 public final class LoginPage {
 
-    private static final Map<String, String> OIDC_ERROR_KEYS = Map.of(
+    private static final Map<String, String> LOGIN_ERROR_KEYS = Map.of(
             "OIDC_CANCELLED", "login.error.oidcCancelled",
             "OIDC_EMAIL_UNVERIFIED", "login.error.oidcEmailUnverified",
             "OIDC_NOT_OWNER", "login.error.oidcNotOwner",
             "OIDC_SIGN_IN_EXPIRED", "login.error.oidcExpired",
             "OIDC_FAILED", "login.error.oidcFailed",
-            "OIDC_OTHER_ACCOUNT", "login.error.oidcOtherAccount");
+            "OIDC_OTHER_ACCOUNT", "login.error.oidcOtherAccount",
+            AdminCode.UNAUTHORIZED.token(), AdminCode.UNAUTHORIZED.messageKey(),
+            AdminCode.AGENT_TOKEN_FORBIDDEN.token(), AdminCode.AGENT_TOKEN_FORBIDDEN.messageKey(),
+            AdminCode.TOO_MANY_AUTH_FAILURES.token(), AdminCode.TOO_MANY_AUTH_FAILURES.messageKey(), // shown only when an interrupted wait threw it
+            AdminCode.PASSKEY_CODE_INVALID.token(), AdminCode.PASSKEY_CODE_INVALID.messageKey());
 
     /** A configured OpenID Connect provider: the registration id (the path of its sign-in) and its display name. */
     public record Provider(String id, String name) {
@@ -82,14 +86,10 @@ public final class LoginPage {
             return null;
         }
         String token = raw.strip();
-        String mapped = OIDC_ERROR_KEYS.get(token);
+        String mapped = LOGIN_ERROR_KEYS.get(token);
         if (mapped != null) {
             return mapped;
         }
-        try {
-            return AdminCode.valueOf(token).messageKey();
-        } catch (IllegalArgumentException ignored) {
-            return "login.error.generic";
-        }
+        return "login.error.generic";
     }
 }

@@ -40,7 +40,8 @@ function activeFiltersOf(form) {
   return entries;
 }
 
-// A copy of the main field of the form in the bar: typing goes to the form, Enter (not while composing) sends it.
+// A copy of the main field of the form in the bar: typing goes to the form, Enter (not while composing) sends it. A choice
+// list only takes the choice (the arrow keys of a closed list change it one step at a time): its own button sends it.
 function primaryProxy(form, primarySource) {
   const primaryWrap = document.createElement("div");
   primaryWrap.className = "filter-compact-primary";
@@ -69,9 +70,13 @@ function primaryProxy(form, primarySource) {
     proxy.addEventListener("change", () => {
       primarySource.value = proxy.value;
       primarySource.dispatchEvent(new Event("change", { bubbles: true }));
-      form.requestSubmit();
     });
-    primaryWrap.appendChild(proxy);
+    const apply = document.createElement("button");
+    apply.type = "button";
+    apply.className = "secondary filter-compact-apply";
+    apply.textContent = message("filterApply", "Search");
+    apply.addEventListener("click", () => form.requestSubmit());
+    primaryWrap.append(proxy, apply);
   }
   return primaryWrap;
 }

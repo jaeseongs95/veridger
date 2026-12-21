@@ -25,7 +25,6 @@ import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.model.SessionGrant;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.value.OwnerIdentity;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.GrantPresetService.CreateCommand;
@@ -116,18 +115,12 @@ public class GrantScreens {
     private final GrantPresetService presets;
 
     public GrantScreens(GrantService grants, SessionAliasService aliases, ChoiceLists choices,
-            PageSessions pageSessions) {
-        this(grants, aliases, choices, pageSessions, null);
-    }
-
-    @Autowired
-    public GrantScreens(GrantService grants, SessionAliasService aliases, ChoiceLists choices,
             PageSessions pageSessions, GrantPresetService presets) {
-        this.grants = grants;
-        this.aliases = aliases;
-        this.choices = choices;
-        this.pageSessions = pageSessions;
-        this.presets = presets;
+        this.grants = Objects.requireNonNull(grants, "grants");
+        this.aliases = Objects.requireNonNull(aliases, "aliases");
+        this.choices = Objects.requireNonNull(choices, "choices");
+        this.pageSessions = Objects.requireNonNull(pageSessions, "pageSessions");
+        this.presets = Objects.requireNonNull(presets, "presets");
     }
 
     /** One page of the sessions, narrowed. */
@@ -182,27 +175,20 @@ public class GrantScreens {
     public GrantPreset createPreset(CreateCommand command, Narrowing shown, OwnerIdentity actor,
             FailurePage<Access> failure) {
         failure.show(() -> access(shown, null));
-        return requirePresets().create(command, actor);
+        return presets.create(command, actor);
     }
 
     /** Updates a custom reusable permission preset as the owner with optimistic version locking. */
     public GrantPreset updatePreset(UpdateCommand command, Narrowing shown, OwnerIdentity actor,
             FailurePage<Access> failure) {
         failure.show(() -> access(shown, null));
-        return requirePresets().update(command, actor);
+        return presets.update(command, actor);
     }
 
     /** Deletes a custom reusable permission preset as the owner; never modifies existing session grants. */
     public void deletePreset(DeleteCommand command, Narrowing shown, OwnerIdentity actor, FailurePage<Access> failure) {
         failure.show(() -> access(shown, null));
-        requirePresets().delete(command, actor);
-    }
-
-    private GrantPresetService requirePresets() {
-        if (presets == null) {
-            throw new IllegalStateException("GrantPresetService is not configured");
-        }
-        return presets;
+        presets.delete(command, actor);
     }
 
     /** The name the list shows for the session of the author: its alias, or the author where it has none. */
@@ -234,7 +220,7 @@ public class GrantScreens {
         List<LedgerSession> sessions = pageSessions.of(Stream.concat(authors.stream(), Stream.ofNullable(formAuthor)));
         int matchingCount = after.isEmpty() && page.next() == null ? page.sessions().size()
                 : grants.countSessions(query);
-        List<GrantPreset> presetList = presets == null ? List.of() : presets.list();
+        List<GrantPreset> presetList = presets.list();
         return new Access(choice, allProjects, projectNames, page.sessions(),
                 page.next() == null ? null : SessionCursor.encode(narrowing.sort(), page.next()), grants.liveOf(authors),
                 grants.sessionCountsByHost(), matchingCount, grants.countSessions(SessionListFilter.ALL.withStatus(

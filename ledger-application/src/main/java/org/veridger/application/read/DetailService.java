@@ -68,8 +68,6 @@ public class DetailService {
 
     public static final int RECENT_CHANGES = 5;
 
-    /** The most ids in one {@code IN} list of a statement; a longer list is read in chunks. */
-
     public record LastChange(Instant at, String author, String login, String assurance, String op, String reason) {
     }
 

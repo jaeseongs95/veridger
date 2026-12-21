@@ -104,9 +104,10 @@ class ConsolePresentersTest {
         MockHttpServletRequest request = new MockHttpServletRequest();
 
         pages.fill(model, new PageModel(Map.of("alpha", 1), List.of(session)));
-        pages.fill(model, PageModel.of(Map.of("beta", 2)));
+        pages.fill(model, PageModel.of(Map.of("beta", 2, "markdown", "shadow")));
         pages.failure(request, "view").show(() -> PageModel.of(Map.of("gamma", 3)));
-        pages.failure(request, "view", Map.of("path", "input")).show(() -> PageModel.of(Map.of("gamma", 3)));
+        pages.failure(request, "view", Map.of("path", "input"))
+                .show(() -> PageModel.of(Map.of("gamma", 3, "markdown", "shadow")));
 
         assertThat(model.asMap()).containsEntry("alpha", 1).containsEntry("beta", 2);
         assertThat(model.asMap().get("markdown")).isInstanceOf(SafeMarkdown.class);

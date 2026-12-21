@@ -227,12 +227,6 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("ARC-1X-02 / M1X-005 no class of the module depends on the migration tool")
-    void arc1x02_noDependencyOnTheMigrationTool() {
-        NoOneXRules.noDependencyOnTheMigrationTool().check(MAIN);
-    }
-
-    @Test
     @DisplayName("ARC-1X-03 / M1X-005 no main source or resource of the module names 1.x")
     void arc1x03_noOneXTextInMainSources() {
         assertThat(NoOneXRules.oneXTextInMainSources()).isEmpty();

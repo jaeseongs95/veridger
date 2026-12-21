@@ -79,6 +79,7 @@
             <th scope="col" role="columnheader" class="col-p1" th:text="#{common.status}">Status</th>
             <th scope="col" role="columnheader" class="col-p1" th:text="#{adrs.col.number}">Number</th>
             <th scope="col" role="columnheader" class="col-p2" th:text="#{adrs.col.decided}">Decided</th>
+            <th scope="col" role="columnheader" class="col-time col-p3" th:text="#{col.created}">Registered</th>
           </tr>
         </thead>
         <tbody role="rowgroup">
@@ -100,6 +101,10 @@
                 <time th:replace="~{fragments :: time(${a.decidedAt()})}">t</time>
                 <span th:if="${a.decidedAt() == null}" class="muted" th:text="#{common.noneValue}">-</span>
               </span>
+            </td>
+            <td class="cell-time col-p3" role="cell">
+              <span class="cell-label" th:text="#{col.created}">Registered</span>
+              <span><time th:replace="~{fragments :: time(${a.createdAt()})}">t</time></span>
             </td>
           </tr>
         </tbody>

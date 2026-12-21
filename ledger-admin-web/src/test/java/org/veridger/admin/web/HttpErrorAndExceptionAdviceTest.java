@@ -12,6 +12,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -235,18 +236,11 @@ class HttpErrorAndExceptionAdviceTest {
     void adviceRenderNegotiationAndHtmlRecoveryBranches() {
         AdminHttpExceptionAdvice advice = advice();
 
-        // Filter-level request without dispatcher attribute always returns problem+json even when Accept is text/html
-        MockHttpServletRequest beforeDispatcher = new MockHttpServletRequest();
-        beforeDispatcher.addHeader(HttpHeaders.ACCEPT, MediaType.TEXT_HTML_VALUE);
-        Object filterResult = advice.ledger(new LookupException(LookupCode.NOT_FOUND, List.of("project", "p1")),
-                beforeDispatcher);
-        assertThat(filterResult).isInstanceOf(ResponseEntity.class);
-
         // Malformed Accept header falls back cleanly to problem+json
         MockHttpServletRequest malformedAccept = dispatcherRequest("not/a/valid/media;type");
         Object malformedResult = advice.ledger(new LookupException(LookupCode.NOT_FOUND, List.of("project", "p1")),
                 malformedAccept);
-        assertThat(malformedResult).isInstanceOf(ResponseEntity.class);
+        assertProblem(malformedResult, HttpStatus.NOT_FOUND);
 
         // Browser HTML navigation without recovery renders generic error view
         MockHttpServletRequest htmlError = dispatcherRequest(MediaType.TEXT_HTML_VALUE);
@@ -310,5 +304,62 @@ class HttpErrorAndExceptionAdviceTest {
                 new InfrastructureException(InfrastructureCode.INTERNAL_ERROR, List.of()), serverErrorWithRecovery);
         assertThat(serverErrorView.getViewName()).isEqualTo("error");
         assertThat(serverErrorView.getStatus()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+    }
+
+    /** A request that a filter refused before the dispatcher ran, with the given Accept header. */
+    private static MockHttpServletRequest beforeDispatcher(String accept) {
+        MockHttpServletRequest request = new MockHttpServletRequest();
+        request.addHeader(HttpHeaders.ACCEPT, accept);
+        return request;
+    }
+
+    private static void assertPage(@Nullable Object answer, HttpStatus status) {
+        assertThat(answer).isInstanceOfSatisfying(ResponseEntity.class, response -> {
+            assertThat(response.getStatusCode()).isEqualTo(status);
+            assertThat(MediaType.TEXT_HTML.isCompatibleWith(response.getHeaders().getContentType()))
+                    .as("an HTML page, not %s", response.getHeaders().getContentType()).isTrue();
+            assertThat(response.getBody()).isInstanceOf(String.class);
+        });
+    }
+
+    private static void assertProblem(@Nullable Object answer, HttpStatus status) {
+        assertThat(answer).isInstanceOfSatisfying(ResponseEntity.class, response -> {
+            assertThat(response.getStatusCode()).isEqualTo(status);
+            assertThat(response.getHeaders().getContentType()).isEqualTo(MediaType.APPLICATION_PROBLEM_JSON);
+            assertThat(response.getBody()).isInstanceOf(ProblemDetail.class);
+        });
+    }
+
+    @Test
+    @DisplayName("a browser navigation that a filter refused before the dispatcher gets the HTML page with the status of every "
+            + "refusal (a ledger failure, the missing driver, a standard 403 or 413), never the raw problem; a page script "
+            + "(the SPA header), text/html;q=0 and a JSON client keep the problem")
+    void aRefusalBeforeTheDispatcherIsAPageForABrowserOnly() {
+        AdminHttpExceptionAdvice advice = advice();
+        String browser = "text/html,application/xhtml+xml,*/*;q=0.8";
+
+        assertPage(advice.ledger(new LookupException(LookupCode.NOT_FOUND, List.of("project", "p1")),
+                beforeDispatcher(browser)), HttpStatus.NOT_FOUND);
+        assertPage(advice.ledger(new InfrastructureException(InfrastructureCode.DRIVER_NOT_CONFIGURED, List.of()),
+                beforeDispatcher(browser)), HttpStatus.SERVICE_UNAVAILABLE);
+        assertPage(advice.handleExceptionInternal(new ErrorResponseException(HttpStatus.FORBIDDEN), null,
+                new HttpHeaders(), HttpStatus.FORBIDDEN, new ServletWebRequest(beforeDispatcher(browser))),
+                HttpStatus.FORBIDDEN);
+        assertPage(advice.handleExceptionInternal(new ErrorResponseException(HttpStatus.CONTENT_TOO_LARGE), null,
+                new HttpHeaders(), HttpStatus.CONTENT_TOO_LARGE, new ServletWebRequest(beforeDispatcher(browser))),
+                HttpStatus.CONTENT_TOO_LARGE);
+
+        MockHttpServletRequest script = beforeDispatcher(browser);
+        script.addHeader("X-Veridger-Spa", "1");
+        assertProblem(advice.ledger(new LookupException(LookupCode.NOT_FOUND, List.of("project", "p1")), script),
+                HttpStatus.NOT_FOUND);
+        MockHttpServletRequest scriptForbidden = beforeDispatcher(browser);
+        scriptForbidden.addHeader("X-Veridger-Spa", "1");
+        assertProblem(advice.handleExceptionInternal(new ErrorResponseException(HttpStatus.FORBIDDEN), null,
+                new HttpHeaders(), HttpStatus.FORBIDDEN, new ServletWebRequest(scriptForbidden)), HttpStatus.FORBIDDEN);
+        assertProblem(advice.ledger(new InfrastructureException(InfrastructureCode.DRIVER_NOT_CONFIGURED, List.of()),
+                beforeDispatcher("text/html;q=0, application/json")), HttpStatus.SERVICE_UNAVAILABLE);
+        assertProblem(advice.ledger(new InfrastructureException(InfrastructureCode.DRIVER_NOT_CONFIGURED, List.of()),
+                beforeDispatcher(MediaType.APPLICATION_JSON_VALUE)), HttpStatus.SERVICE_UNAVAILABLE);
     }
 }

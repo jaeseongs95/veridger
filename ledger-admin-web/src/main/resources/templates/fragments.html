@@ -258,7 +258,8 @@
        th:attr="data-copied=#{common.copied},data-copy-failed=#{common.copyFailed},
                 data-filter-open=#{filter.open},data-filter-open-count=#{filter.openCount('{0}')},
                 data-filter-sheet-title=#{filter.sheetTitle},data-filter-remove-chip=#{filter.removeChip('{0}')},
-                data-filter-close=#{common.close},
+                data-filter-close=#{common.close},data-filter-apply=#{common.search},
+                data-stored-unreadable=#{form.storedUnreadable},
                 data-dirty-message=#{modal.dirtyMessage},data-dirty-discard=#{modal.dirtyDiscard},data-dirty-keep=#{modal.dirtyKeep},
                 data-preset-applied=#{grants.presets.applied('{0}')},
                 data-preview-show-all=#{code.previewShowAll('{0}')},data-preview-collapse=#{code.previewCollapse}"></div>
@@ -266,7 +267,8 @@
      th:if="${@ui.console() and !#bools.isTrue(enrolling) and active != 'login' and active != 'oauth-entry' and active != 'oauth-flow' and active != 'public'}"
      th:attr="data-loading=#{navigation.loading},data-write-failed=#{navigation.writeFailed},
               data-session-expired=#{navigation.sessionExpired},data-csrf-expired=#{navigation.csrfExpired},
-              data-load-failed=#{navigation.loadFailed},data-retry=#{navigation.retry},data-reload=#{navigation.reload}"></p>
+              data-load-failed=#{navigation.loadFailed},data-retry=#{navigation.retry},data-reload=#{navigation.reload},
+              data-write-pending=#{navigation.writePending}"></p>
 
   <!-- Compact bottom tab bar (< 37.5rem) -->
   <nav id="bottom-nav" class="bottom-nav" th:attr="aria-label=#{nav.bottom.label}"

@@ -492,6 +492,51 @@ class AdminReauthBoundaryTest {
         assertThat(verified.signInMethod()).isEqualTo(StepUpState.METHOD_TOKEN);
     }
 
+    @Test
+    @DisplayName("verifyPasskey consumes a single stored WebAuthn challenge exactly once across concurrent requests")
+    void verifyPasskeyConsumesChallengeOnceConcurrently() throws Exception {
+        LoginAttempts attempts = freshAttempts();
+        AdminTokenProvider provider = tokenProvider(attempts);
+        WebAuthnRelyingPartyOperations ops = mock(WebAuthnRelyingPartyOperations.class);
+        ReauthService service = new ReauthService(provider, attempts, NO_DELAY, providerOf(ops), providerOf(null),
+                FIXED_CLOCK);
+        OwnerIdentity passkeyActor = OwnerIdentity.of("passkey:cred-1");
+        String b64 = Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[] {1, 2, 3, 4});
+        PasskeyAssertionBody body = new PasskeyAssertionBody("cred-1", b64,
+                new PasskeyAssertionResponse(b64, b64, b64, null), "public-key", "platform", Map.of());
+        MockHttpSession session = new MockHttpSession();
+        PublicKeyCredentialRequestOptions options = PublicKeyCredentialRequestOptions.builder()
+                .challenge(new Bytes(new byte[] {4, 5, 6})).rpId("localhost").build();
+        session.setAttribute(ReauthSession.PASSKEY_OPTIONS_ATTR, options);
+        java.util.concurrent.CyclicBarrier start = new java.util.concurrent.CyclicBarrier(2);
+        java.util.concurrent.atomic.AtomicInteger succeeded = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.atomic.AtomicInteger invalid = new java.util.concurrent.atomic.AtomicInteger();
+        Runnable attempt = () -> {
+            MockHttpServletRequest req = new MockHttpServletRequest();
+            req.setSession(session);
+            try {
+                start.await();
+                service.verifyPasskey(body, passkeyActor, req);
+                succeeded.incrementAndGet();
+            } catch (AdminException ex) {
+                if (ex.code() == AdminCode.PASSKEY_ASSERTION_INVALID) {
+                    invalid.incrementAndGet();
+                }
+            } catch (InterruptedException | java.util.concurrent.BrokenBarrierException ex) {
+                Thread.currentThread().interrupt();
+                throw new RuntimeException(ex);
+            }
+        };
+        Thread first = Thread.ofVirtual().start(attempt);
+        Thread second = Thread.ofVirtual().start(attempt);
+        first.join();
+        second.join();
+        assertThat(succeeded.get()).isEqualTo(1);
+        assertThat(invalid.get()).isEqualTo(1);
+        verify(ops).authenticate(any());
+        assertThat(session.getAttribute(ReauthSession.PASSKEY_OPTIONS_ATTR)).isNull();
+    }
+
     /** What a controller method with the argument looks like (the holder of the MethodParameter). */
     private static StepUpState stepUpParamHolder(StepUpState state) {
         return state;

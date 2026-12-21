@@ -228,8 +228,14 @@ class DriverPageTest {
 
         String page = owner.perform(owner.get("/driver?registered")).andReturn().getResponse().getContentAsString();
         String digest = sha256(jar);
-        assertThat(page).contains("alert-success", "The driver is registered", jar.toString(),
-                TestDriverJar.DRIVER_CLASS, digest, "takes effect after the next start");
+        // the notice of success itself says that the driver is registered and when it takes effect (the hint of the form
+        // says the same of any new driver, so the page as a whole proves nothing)
+        String open = "<p class=\"alert alert-success notice\" role=\"status\">";
+        int notice = page.indexOf(open);
+        assertThat(notice).as("the notice of success").isNotNegative();
+        assertThat(page.substring(notice + open.length(), page.indexOf("</p>", notice)))
+                .isEqualTo("The driver is registered. It takes effect after the next start.");
+        assertThat(page).contains(jar.toString(), TestDriverJar.DRIVER_CLASS, digest);
         DriverRegistration bound = bindRegistration();
         assertThat(bound.jar()).isEqualTo(jar);
         assertThat(bound.className()).isEqualTo(TestDriverJar.DRIVER_CLASS);

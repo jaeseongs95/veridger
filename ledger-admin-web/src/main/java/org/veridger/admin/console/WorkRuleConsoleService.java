@@ -139,18 +139,16 @@ public class WorkRuleConsoleService {
     }
 
     /**
-     * Publishes a shared rule set; when {@code all_projects} is currently enabled on that set, spends one owner
-     * re-authentication first.
+     * Publishes a shared rule set; verifies any non-blank inline admin token before locking, and spends the session
+     * step-up proof under the work-rule lock when the locked set has {@code all_projects} enabled.
      */
     public PublishResult publishSharedSet(String setCode, @Nullable Long expectedDraftRev, @Nullable String reason,
             @Nullable String reauthToken,
             OwnerIdentity actor, HttpServletRequest request, FailurePage<PageModel> failure) {
         FailurePage<PageModel> wrapped = wrapReauth(failure, request, "/rule-sets/" + setCode + "?tab=publish");
         wrapped.show(() -> screens.sharedSetDetailPage(setCode, "publish", RuleFilter.EMPTY, null, null));
-        if (screens.isGlobalSet(setCode)) {
-            requireReauth(reauthToken, actor, request);
-        }
-        return screens.publishSharedSet(setCode, expectedDraftRev, reason, actor, wrapped);
+        StepUpState stepUp = prepareStepUp(reauthToken, actor, request);
+        return screens.publishSharedSet(setCode, expectedDraftRev, reason, actor, wrapped, stepUp::requireAndConsume);
     }
 
     public RevertResult revertSharedDrafts(String setCode, long revNo, OwnerIdentity actor, HttpServletRequest request,
@@ -176,6 +174,15 @@ public class WorkRuleConsoleService {
             reauth.verifyToken(reauthToken, null, actor, request);
         }
         stepUp.requireAndConsume();
+    }
+
+    private StepUpState prepareStepUp(@Nullable String reauthToken, OwnerIdentity actor, HttpServletRequest request) {
+        StepUpState stepUp = stepUps.resolve(request);
+        if (reauthToken != null && !reauthToken.isBlank()
+                && Objects.equals(StepUpState.METHOD_TOKEN, stepUp.signInMethod())) {
+            reauth.verifyToken(reauthToken, null, actor, request);
+        }
+        return stepUp;
     }
 
     private FailurePage<PageModel> wrapReauth(FailurePage<PageModel> failure, HttpServletRequest request,

@@ -135,6 +135,14 @@ class TestReadServiceBoundaryTest {
         assertThat(catFiltered.milestoneId()).isEqualTo("M1");
         assertThat(catFiltered.tally().met()).isEqualTo(1);
         assertThat(catFiltered.cases().getFirst().milestoneIds()).containsExactly("M1");
+        // The priority filter follows the rule of a save and a sync: invisible edges are stripped, the token is exact
+        View catPadded = h.service.read(new Query("P1", null, "1.0", "catalog", null, "UNIT", "active", " P2\u00A0",
+                "pkg", null, 10, null));
+        assertThat(catPadded.cases()).extracting(TestReadService.CaseRow::id).containsExactly("ACME-TC-UNIT-0001");
+        assertThatThrownBy(() -> h.service.read(new Query("P1", null, "1.0", "catalog", null, "UNIT", "active", "p2",
+                "pkg", null, 10, null)))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.UNKNOWN_VALUE));
 
         // Missing required id for CASE, RUN, and SCOPE views.
         assertThatThrownBy(() -> h.service.read(new Query("P1", null, null, "case", null, null, null, 10, null)))

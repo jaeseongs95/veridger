@@ -21,6 +21,7 @@ import org.veridger.application.support.Scenario;
 import org.veridger.database.repository.CodeRevisionRepository;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.LinkRepository;
+import org.veridger.database.repository.ProjectAttrRepository;
 import org.veridger.database.repository.VersionedCode;
 import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ErrorCode;
@@ -122,7 +123,7 @@ class CommonCodeCreationRaceTest {
             }
         };
         return new CommonCodeService(blind, s.bean(CodeRevisionRepository.class), s.bean(OwnerAuditWriter.class),
-                s.bean(LinkRepository.class));
+                s.bean(LinkRepository.class), s.bean(ProjectAttrRepository.class));
     }
 
     @Test

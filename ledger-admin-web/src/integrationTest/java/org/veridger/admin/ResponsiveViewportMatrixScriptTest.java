@@ -1548,6 +1548,7 @@ class ResponsiveViewportMatrixScriptTest {
                   const initial = {
                     noticeVisible: !notice.hidden,
                     noticeText: notice.textContent.trim(),
+                    noticeExpected: notice.dataset.noticePattern.replace("{0}", "1"),
                     impactHidden: impactField.hidden,
                     confirmRequired: confirmBox.required
                   };
@@ -1556,7 +1557,8 @@ class ResponsiveViewportMatrixScriptTest {
                   const changed = {
                     impactHidden: impactField.hidden,
                     confirmRequired: confirmBox.required,
-                    summaryText: impactSummary.textContent.trim()
+                    summaryText: impactSummary.textContent.trim(),
+                    summaryExpected: impactSummary.dataset.summaryPattern.replace("{0}", "1")
                   };
                   atrb1.value = "Y";
                   atrb1.dispatchEvent(new Event("input", { bubbles: true }));
@@ -1569,14 +1571,16 @@ class ResponsiveViewportMatrixScriptTest {
                 })()""");
         assertThat(codesResult.path("initial").path("noticeVisible").asBoolean())
                 .as("affected projects notice shown on operational code edit").isTrue();
-        assertThat(codesResult.path("initial").path("noticeText").asString()).contains("1");
+        assertThat(codesResult.path("initial").path("noticeText").asString()).as("the one affected project, counted")
+                .isEqualTo(codesResult.path("initial").path("noticeExpected").asString());
         assertThat(codesResult.path("initial").path("impactHidden").asBoolean())
                 .as("impact confirm hidden when operational slot unchanged").isTrue();
         assertThat(codesResult.path("initial").path("confirmRequired").asBoolean()).isFalse();
         assertThat(codesResult.path("changed").path("impactHidden").asBoolean())
                 .as("impact confirm shown when atrb01 changed").isFalse();
         assertThat(codesResult.path("changed").path("confirmRequired").asBoolean()).isTrue();
-        assertThat(codesResult.path("changed").path("summaryText").asString()).contains("1");
+        assertThat(codesResult.path("changed").path("summaryText").asString()).as("the one affected project, counted")
+                .isEqualTo(codesResult.path("changed").path("summaryExpected").asString());
         assertThat(codesResult.path("reverted").path("impactHidden").asBoolean())
                 .as("impact confirm hidden again when atrb01 reverted").isTrue();
         assertThat(codesResult.path("reverted").path("confirmRequired").asBoolean()).isFalse();

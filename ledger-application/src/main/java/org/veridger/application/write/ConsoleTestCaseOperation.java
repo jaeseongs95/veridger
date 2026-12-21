@@ -9,7 +9,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.UUID;
 import org.springframework.stereotype.Component;
 import org.veridger.application.gate.GateSession;
 import org.veridger.application.history.ChangeSet;
@@ -106,12 +105,16 @@ public class ConsoleTestCaseOperation {
                 msIds.isEmpty() ? null : msIds, null, REASON_CREATE));
     }
 
-    /** Updates a test case via the owner console edit modal with optimistic locking. */
+    /**
+     * Updates a test case via the owner console edit modal with optimistic locking. The modal sends every field, and the web
+     * binder turns an emptied field into {@code null}: an optional field that arrives {@code null}, the tags among them, is
+     * cleared, the way the save clears a field given as empty.
+     */
     public TestCaseSaveResult edit(OwnerIdentity owner, EditCaseCommand cmd) {
         Objects.requireNonNull(owner);
         Objects.requireNonNull(cmd);
         String reason = cmd.reason() == null || cmd.reason().isBlank() ? REASON_EDIT : cmd.reason().strip();
-        List<String> tags = cmd.tagsCsv() == null ? List.of() : splitTags(cmd.tagsCsv());
+        List<String> tags = splitTags(cmd.tagsCsv());
         return saveOp.runAsConsole(new TestCaseSaveCommand(cmd.operationKey(), cmd.projectId(), cmd.id(),
                 cmd.expectedVersion(), null, cmd.title(), cmd.purpose(),
                 cmd.preconditions() == null ? "" : cmd.preconditions(),
@@ -135,20 +138,24 @@ public class ConsoleTestCaseOperation {
     }
 
     /** Links every ACTIVE case of {@code projectId} not yet linked to {@code milestoneId}. */
-    public BulkLinkResult bulkLinkActiveCases(OwnerIdentity owner, String rawProjectId, String rawMilestoneId) {
+    public BulkLinkResult bulkLinkActiveCases(OwnerIdentity owner, String rawProjectId, String rawMilestoneId,
+            String rawOperationKey) {
         Objects.requireNonNull(owner);
+        OperationKey operationKey = OperationKey.parse(rawOperationKey);
         ProjectId project = ProjectId.of(rawProjectId);
         String milestoneId = MilestoneIds.required("milestoneId", rawMilestoneId);
         rows.pinProject(project);
         testMilestones.requireEnabled(project.value());
         TestMilestones.Milestone target = testMilestones.activeMilestone(project.value(), milestoneId, null);
-        return bulkLinkCases(owner, project, target, caseRepo.activeCasesOfProject(project.value()), null);
+        return bulkLinkCases(owner, project, target, caseRepo.activeCasesOfProject(project.value()), null,
+                operationKey);
     }
 
     /** Carries over every ACTIVE enabled case linked to {@code fromMilestoneId} onto {@code toMilestoneId}. */
     public BulkLinkResult carryOverCases(OwnerIdentity owner, String rawProjectId, String rawFromMilestoneId,
-            String rawToMilestoneId) {
+            String rawToMilestoneId, String rawOperationKey) {
         Objects.requireNonNull(owner);
+        OperationKey operationKey = OperationKey.parse(rawOperationKey);
         ProjectId project = ProjectId.of(rawProjectId);
         String fromId = MilestoneIds.required("fromMilestoneId", rawFromMilestoneId);
         String toId = MilestoneIds.required("toMilestoneId", rawToMilestoneId);
@@ -160,11 +167,11 @@ public class ConsoleTestCaseOperation {
         TestMilestones.Milestone from = testMilestones.milestone(project.value(), fromId, null);
         TestMilestones.Milestone to = testMilestones.activeMilestone(project.value(), toId, null);
         return bulkLinkCases(owner, project, to, caseRepo.enabledCasesOfMilestone(project.value(), from.id()),
-                from.name());
+                from.name(), operationKey);
     }
 
     private BulkLinkResult bulkLinkCases(OwnerIdentity owner, ProjectId project, TestMilestones.Milestone target,
-            List<TestCaseRepository.Case> sourceCases, String fromMilestoneName) {
+            List<TestCaseRepository.Case> sourceCases, String fromMilestoneName, OperationKey operationKey) {
         TestRunRepository.Summary summary = runs.ensureSummary(project.value(), target.id());
         milestonePin.pin(project.value(), target.id());
         Map<String, TestCaseRepository.MilestoneLink> existing = caseRepo.milestoneLinks(project.value(), target.id());
@@ -185,7 +192,7 @@ public class ConsoleTestCaseOperation {
             scopes.refreshMilestone(project.value(), target.id());
             standings.refreshSummary(project.value(), target.id());
             WriteContext ctx = new WriteContext(new GateSession(AuthorId.OWNER, Channel.ADMIN),
-                    Reason.of(REASON_BULK_LINK), OperationKey.parse(UUID.randomUUID().toString()));
+                    Reason.of(REASON_BULK_LINK), operationKey);
             Evidence evidence = Evidence.of(ConsoleTransitionService.EVIDENCE_PREFIX + owner.value(), null, null);
             ChangeSet changes = ChangeSet.empty()
                     .with("milestone", null, target.name())

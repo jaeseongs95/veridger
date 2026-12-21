@@ -4,8 +4,8 @@
 // selected ones; the milestone choices of a filter, loaded for the chosen project; and the project switch of a form, which
 // keeps what the owner typed across the reload.
 
-import { showToast } from "./dom.js";
-import { openModal } from "./modal.js";
+import { parseJsonObject, showToast } from "./dom.js";
+import { openModal, sendOnce } from "./modal.js";
 
 const STATES = ["READY_TO_CLOSE", "EMPTY", "BLOCKED"];
 
@@ -158,6 +158,9 @@ export function connectMilestoneLifecycle(signal) {
   const msBulkRoot = document.querySelector("[data-milestone-bulk-root]");
   if (msBulkRoot) { connectBulkSelection(msModal, msBulkRoot); }
   if (!msModal) { return; }
+  // the confirmation is sent once: while it is sent the dialog stays open and cannot be cancelled
+  const lifecycleForm = msModal.querySelector("#milestone-lifecycle-modal-form");
+  if (lifecycleForm) { sendOnce(lifecycleForm, signal); }
   // Closing or archiving one milestone that is not ready asks first, in the dialog.
   document.addEventListener("submit", (event) => {
     const form = event.target;
@@ -209,29 +212,31 @@ export function connectMilestoneFilter(source) {
 const DRAFT_SKIPPED = new Set(["project", "operationKey", "_csrf", "milestoneIds"]);
 
 function restoreDraft(form, draftKey) {
+  let saved;
   try {
-    const saved = window.sessionStorage.getItem(draftKey);
+    saved = window.sessionStorage.getItem(draftKey);
     if (!saved) { return; }
     window.sessionStorage.removeItem(draftKey);
-    const draft = JSON.parse(saved);
-    if (!draft || typeof draft !== "object") { return; }
-    Object.entries(draft).forEach(([name, value]) => {
-      if (DRAFT_SKIPPED.has(name)) { return; }
-      const field = form.elements.namedItem(name);
-      if (!field || typeof value !== "string" || !("value" in field)) { return; }
-      // a choice list always has a value (its first option), so it takes the saved choice whenever that option is still
-      // there; a typed field takes the saved text only when the new page left it empty
-      if (field instanceof HTMLSelectElement) {
-        if ([...field.options].some((option) => option.value === value)) { field.value = value; }
-      } else if (!field.value) {
-        field.value = value;
-      }
-    });
   } catch (err) {
-    if (!(err instanceof DOMException && err.name === "SecurityError") && !(err instanceof SyntaxError)) {
-      console.warn("Could not restore form draft", err);
-    }
+    // a storage the browser refuses is no fault: there is no draft then
+    if (err instanceof DOMException && err.name === "SecurityError") { return; }
+    throw err;
   }
+  // a draft that cannot be read is dropped (the failure is logged)
+  const draft = parseJsonObject(saved, "a form draft");
+  if (!draft.ok) { return; }
+  Object.entries(draft.value).forEach(([name, value]) => {
+    if (DRAFT_SKIPPED.has(name)) { return; }
+    const field = form.elements.namedItem(name);
+    if (!field || typeof value !== "string" || !("value" in field)) { return; }
+    // a choice list always has a value (its first option), so it takes the saved choice whenever that option is still
+    // there; a typed field takes the saved text only when the new page left it empty
+    if (field instanceof HTMLSelectElement) {
+      if ([...field.options].some((option) => option.value === value)) { field.value = value; }
+    } else if (!field.value) {
+      field.value = value;
+    }
+  });
 }
 
 function saveDraft(form, draftKey) {

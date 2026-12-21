@@ -33,6 +33,8 @@ import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.TestWaiverRepository;
+import org.veridger.domain.error.InfrastructureCode;
+import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
@@ -137,7 +139,7 @@ public class TestScreens {
     /** One catalog case row (used in both list and detail views). */
     public record CaseItemView(String id, String projectId, String kindCode, long caseNo, String title, String purpose,
             String preconditions, String steps, String expectedResult, String priority, String testRef, String framework,
-            String sourcePath, List<String> tags, String priorId, boolean manualCase, String state, long version,
+            String sourcePath, List<String> tags, String priorId, boolean unbackfilled, boolean manualCase, String state, long version,
             List<CaseMilestoneView> milestones, String createdBy, Instant createdAt, String updatedBy,
             Instant updatedAt) {
     }
@@ -265,7 +267,7 @@ public class TestScreens {
         TestCaseState state = parseCaseState(req.state());
         TestCasePriority priority = parsePriority(req.priority());
         String framework = cleanOptional(req.framework(), 32);
-        String q = cleanQuery("q", req.q());
+        String q = cleanQuery(req.q());
 
         CasesFilterKey key = new CasesFilterKey("cases", project, milestoneId, caseKind,
                 state == null ? null : state.token(), priority == null ? null : priority.token(), framework, q);
@@ -291,7 +293,7 @@ public class TestScreens {
                 pageSessions.of(items.stream().map(CaseItemView::createdBy)));
     }
 
-    /** Single test case detail ({@code GET /tests/{id}}); redirects 302 if queried by pre-v17 {@code prior_id}. */
+    /** Single test case detail ({@code GET /tests/{id}}); redirects 302 to the canonical v17 id if queried by pre-v17 {@code prior_id}. */
     @Transactional(readOnly = true)
     public CaseDetailResult caseDetail(String id, int limit, String cursor) {
         String raw = id == null ? null : id.strip();
@@ -299,7 +301,7 @@ public class TestScreens {
             Optional<TestCaseRepository.Case> migrated = caseRepo.findByPriorId(raw);
             if (migrated.isPresent()) {
                 TestCaseRepository.Case found = migrated.orElseThrow();
-                if (!Objects.equals(found.id(), raw) && !TestCaseId.isPreV17Format(found.id())) {
+                if (TestCaseId.isValid(found.id()) && !Objects.equals(found.id(), raw)) {
                     return new CaseDetailResult(null, found.id());
                 }
                 return new CaseDetailResult(caseDetailModel(found.id(), limit, cursor, null), null);
@@ -312,7 +314,7 @@ public class TestScreens {
 
     /** Updates a test case from the detail page edit modal. */
     public String editCase(OwnerIdentity owner, EditCaseForm form, FailurePage<PageModel> failure) {
-        String canonical = TestCaseId.of(form.id() == null ? null : form.id().strip()).value();
+        String canonical = resolveMutableCaseId(form.id());
         failure.show(() -> caseDetailModel(canonical, DETAIL_LIST_LIMIT, null, form));
         String key = FormOperationKey.required(form.operationKey());
         return consoleTests.editCase(owner, new EditCaseCommand(form.projectId(), canonical, form.expectedVersion(),
@@ -322,12 +324,31 @@ public class TestScreens {
     }
 
     /** Links or unlinks a single case and milestone from the detail page sidebar. */
-    public void changeCaseMilestone(OwnerIdentity owner, String caseId, String milestoneId, boolean remove,
+    public String changeCaseMilestone(OwnerIdentity owner, String caseId, String milestoneId, boolean remove,
             String operationKey, FailurePage<PageModel> failure) {
-        String canonical = TestCaseId.of(caseId == null ? null : caseId.strip()).value();
+        String canonical = resolveMutableCaseId(caseId);
         failure.show(() -> caseDetailModel(canonical, DETAIL_LIST_LIMIT, null, null));
         consoleTests.changeCaseMilestone(owner, canonical, milestoneId, remove,
                 FormOperationKey.required(operationKey));
+        return canonical;
+    }
+
+    /** Resolves a canonical v17 case id or a migrated pre-v17 prior id, refusing unbackfilled rows explicitly. */
+    private String resolveMutableCaseId(String rawId) {
+        String raw = rawId == null ? null : rawId.strip();
+        if (TestCaseId.isPreV17Format(raw)) {
+            Optional<TestCaseRepository.Case> found = caseRepo.findByPriorId(raw);
+            if (found.isEmpty()) {
+                throw new LookupException(LookupCode.NOT_FOUND, List.of("test_case", raw));
+            }
+            String target = found.orElseThrow().id();
+            if (!TestCaseId.isValid(target)) {
+                throw new InfrastructureException(InfrastructureCode.SCHEMA_PENDING,
+                        List.of("17", "test_case backfill"));
+            }
+            return target;
+        }
+        return TestCaseId.of(raw).value();
     }
 
     private PageModel caseDetailModel(String canonical, int limit, String cursor, EditCaseForm failedEdit) {
@@ -395,6 +416,7 @@ public class TestScreens {
 
         Map<String, Object> model = new LinkedHashMap<>();
         model.put("testCase", caseView);
+        model.put("caseUnbackfilled", caseView.unbackfilled());
         model.put("editForm", editForm);
         model.put("editFormFailed", failedEdit != null);
         model.put("projectName", choices.projectName(project));
@@ -456,7 +478,7 @@ public class TestScreens {
     /** Milestone coverage summary, bulk-link tools, and case waivers ({@code GET /tests/waivers}). */
     @Transactional(readOnly = true)
     public ListView<WaiverItemView> waivers(WaiversListRequest req) {
-        return waiversView(req, null, null);
+        return waiversView(req, null, null, null, null);
     }
 
     /** Approves or rejects a requested waiver from {@code /tests/waivers}. */
@@ -468,7 +490,7 @@ public class TestScreens {
                     .map(TestWaiverRepository.Waiver::projectId)
                     .orElse(form.returnProject());
             return waiversView(new WaiversListRequest(fallbackProject, rawReturnMs, null, limit, null),
-                    form.waiverId(), form.withOperationKey(FormOperationKey.forForm(form.operationKey())));
+                    form.waiverId(), form.withOperationKey(FormOperationKey.forForm(form.operationKey())), null, null);
         });
         var applied = consoleTests.decideWaiver(owner, FormOperationKey.required(form.operationKey()),
                 form.waiverId(), form.decision(), form.expectedVersion(), form.reason());
@@ -488,23 +510,27 @@ public class TestScreens {
     }
 
     /** Bulk links all active project cases to a milestone from {@code /tests/waivers}. */
-    public BulkLinkView bulkLinkActiveCases(OwnerIdentity owner, String projectId, String milestoneId, int limit,
-            FailurePage<ListView<WaiverItemView>> failure) {
-        failure.show(() -> waiversView(new WaiversListRequest(projectId, milestoneId, null, limit, null), null, null));
-        BulkLinkResult result = consoleTests.bulkLinkActiveCases(owner, projectId, milestoneId);
+    public BulkLinkView bulkLinkActiveCases(OwnerIdentity owner, String projectId, String milestoneId,
+            String operationKey, int limit, FailurePage<ListView<WaiverItemView>> failure) {
+        failure.show(() -> waiversView(new WaiversListRequest(projectId, milestoneId, null, limit, null), null, null,
+                FormOperationKey.forForm(operationKey), null));
+        BulkLinkResult result = consoleTests.bulkLinkActiveCases(owner, projectId, milestoneId,
+                FormOperationKey.required(operationKey));
         return new BulkLinkView(result.projectId(), result.milestoneId(), result.linkedCount(), result.skippedCount());
     }
 
     /** Carries over active enabled cases from another milestone from {@code /tests/waivers}. */
     public BulkLinkView carryOverCases(OwnerIdentity owner, String projectId, String fromMilestoneId,
-            String toMilestoneId, int limit, FailurePage<ListView<WaiverItemView>> failure) {
-        failure.show(() -> waiversView(new WaiversListRequest(projectId, toMilestoneId, null, limit, null), null, null));
-        BulkLinkResult result = consoleTests.carryOverCases(owner, projectId, fromMilestoneId, toMilestoneId);
+            String toMilestoneId, String operationKey, int limit, FailurePage<ListView<WaiverItemView>> failure) {
+        failure.show(() -> waiversView(new WaiversListRequest(projectId, toMilestoneId, null, limit, null), null, null,
+                null, FormOperationKey.forForm(operationKey)));
+        BulkLinkResult result = consoleTests.carryOverCases(owner, projectId, fromMilestoneId, toMilestoneId,
+                FormOperationKey.required(operationKey));
         return new BulkLinkView(result.projectId(), result.milestoneId(), result.linkedCount(), result.skippedCount());
     }
 
     private ListView<WaiverItemView> waiversView(WaiversListRequest req, String failedWaiverId,
-            WaiverDecisionForm failedWaiverForm) {
+            WaiverDecisionForm failedWaiverForm, String failedBulkLinkOpKey, String failedCarryOverOpKey) {
         ProjectChoice choice = selectProject(req.project());
         boolean enabled = isTestsEnabled(choice);
         Map<String, Object> data = new LinkedHashMap<>();
@@ -555,6 +581,8 @@ public class TestScreens {
         data.put("milestones", projectMilestones);
         data.put("activeMilestones", activeMilestones);
         data.put("waiverStates", List.of(TestWaiverState.values()));
+        data.put("bulkLinkOperationKey", failedBulkLinkOpKey != null ? failedBulkLinkOpKey : FormOperationKey.fresh());
+        data.put("carryOverOperationKey", failedCarryOverOpKey != null ? failedCarryOverOpKey : FormOperationKey.fresh());
         if (failedWaiverId != null) {
             data.put("failedWaiverId", failedWaiverId);
             data.put("failedWaiverForm", failedWaiverForm);
@@ -618,7 +646,7 @@ public class TestScreens {
         TestRunRepository.Run run = runs.run(runId)
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("test_run", runId)));
         TestOutcome outcome = parseOutcome(req.outcome());
-        String q = cleanQuery("q", req.q());
+        String q = cleanQuery(req.q());
         Map<String, String> milestoneNames = milestoneRepo.names(List.of(run.milestoneId()));
         Optional<TestIngestRepository.Ingest> ingestOpt = ingests.ofRun(runId);
         TestIngestRepository.Ingest ingest = ingestOpt.isPresent() ? ingestOpt.orElseThrow() : null;
@@ -711,10 +739,11 @@ public class TestScreens {
                         milestoneNames.getOrDefault(m.milestoneId(), m.milestoneId()), m.disabled(), m.linkedSeq()))
                 .toList();
         boolean manual = c.testRef() == null || c.testRef().isBlank();
+        boolean unbackfilled = !TestCaseId.isValid(c.id());
         return new CaseItemView(c.id(), c.projectId(), c.kindCode(), c.caseNo(), c.title(), c.purpose(),
                 c.preconditions(), c.steps(), c.expectedResult(),
                 c.priority() == null ? null : c.priority().token(), c.testRef(), c.framework(), c.sourcePath(), tags,
-                c.priorId(), manual, c.state().token(), c.version(), msViews, c.createdBy(), c.createdAt(),
+                c.priorId(), unbackfilled, manual, c.state().token(), c.version(), msViews, c.createdBy(), c.createdAt(),
                 c.updatedBy(), c.updatedAt());
     }
 
@@ -740,13 +769,13 @@ public class TestScreens {
                 r.publishedAt(), error, excluded);
     }
 
-    private static String cleanQuery(String field, String raw) {
+    private static String cleanQuery(String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
         }
         String value = raw.strip();
         if (value.length() > MAX_QUERY_LEN) {
-            throw ValidationException.invalid(field, ValidationReason.MUST_BE_AT_MOST_CHARS,
+            throw ValidationException.invalid("q", ValidationReason.MUST_BE_AT_MOST_CHARS,
                     Integer.toString(MAX_QUERY_LEN));
         }
         return value;

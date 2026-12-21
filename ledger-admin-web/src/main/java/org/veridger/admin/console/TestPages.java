@@ -139,17 +139,263 @@ public class TestPages {
 
     /** {@code raw} on one line without its Markdown syntax; {@code raw} on one line when nothing is left without it. */
     private static String withoutMarkdown(String raw) {
-        String plain = raw
-                .replaceAll("(?m)^\\s{0,3}#{1,6}\\s+", "")
-                .replaceAll("(?m)^\\s{0,3}>\\s?", "")
-                .replaceAll("(?m)^\\s{0,3}(?:[-*+]|\\d+\\.)\\s+", "")
-                .replaceAll("!\\[([^]]*)]\\([^)]*\\)", "$1")
-                .replaceAll("\\[([^]]+)]\\([^)]*\\)", "$1")
-                .replaceAll("`{1,3}([^`]+)`{1,3}", "$1")
-                .replaceAll("(\\*\\*|__|~~)([^*_~]+)\\1", "$2")
-                .replaceAll("(?<!\\w)[*_]([^*_]+)[*_](?!\\w)", "$1");
-        String collapsed = plain.replaceAll("\\s+", " ").strip();
-        return collapsed.isEmpty() ? raw.replaceAll("\\s+", " ").strip() : collapsed;
+        String plain = stripSingleMarkers(stripDoubleMarkers(stripCodeSpans(stripImagesAndLinks(
+                stripLinePrefixes(raw)))));
+        String collapsed = collapseWhitespace(plain);
+        return collapsed.isEmpty() ? collapseWhitespace(raw) : collapsed;
+    }
+
+    /** Strips leading heading, blockquote, and list markers on each line in linear time. */
+    private static String stripLinePrefixes(String raw) {
+        int n = raw.length();
+        StringBuilder out = new StringBuilder(n);
+        int pos = 0;
+        while (pos < n) {
+            int lineEnd = pos;
+            while (lineEnd < n && raw.charAt(lineEnd) != '\n' && raw.charAt(lineEnd) != '\r') {
+                lineEnd++;
+            }
+            int start = skipHeadingPrefix(raw, pos, lineEnd);
+            start = skipBlockquotePrefix(raw, start, lineEnd);
+            start = skipListPrefix(raw, start, lineEnd);
+            out.append(raw, start, lineEnd);
+            if (lineEnd < n) {
+                out.append(' ');
+                if (raw.charAt(lineEnd) == '\r' && lineEnd + 1 < n && raw.charAt(lineEnd + 1) == '\n') {
+                    pos = lineEnd + 2;
+                } else {
+                    pos = lineEnd + 1;
+                }
+            } else {
+                pos = lineEnd;
+            }
+        }
+        return out.toString();
+    }
+
+    private static int skipLeadingSpaces(String text, int start, int end) {
+        int i = start;
+        int max = Math.min(end, start + 3);
+        while (i < max && Character.isWhitespace(text.charAt(i))) {
+            i++;
+        }
+        return i;
+    }
+
+    private static int skipHeadingPrefix(String text, int start, int end) {
+        int i = skipLeadingSpaces(text, start, end);
+        int hashes = 0;
+        while (i + hashes < end && text.charAt(i + hashes) == '#') {
+            hashes++;
+        }
+        if (hashes == 0 || hashes > 6) {
+            return start;
+        }
+        int after = i + hashes;
+        int spaces = after;
+        while (spaces < end && Character.isWhitespace(text.charAt(spaces))) {
+            spaces++;
+        }
+        return spaces > after ? spaces : start;
+    }
+
+    private static int skipBlockquotePrefix(String text, int start, int end) {
+        int i = skipLeadingSpaces(text, start, end);
+        if (i >= end || text.charAt(i) != '>') {
+            return start;
+        }
+        int after = i + 1;
+        return after < end && Character.isWhitespace(text.charAt(after)) ? after + 1 : after;
+    }
+
+    private static int skipListPrefix(String text, int start, int end) {
+        int i = skipLeadingSpaces(text, start, end);
+        if (i >= end) {
+            return start;
+        }
+        char c = text.charAt(i);
+        int after;
+        if (c == '-' || c == '*' || c == '+') {
+            after = i + 1;
+        } else if (c >= '0' && c <= '9') {
+            int digits = i;
+            while (digits < end && text.charAt(digits) >= '0' && text.charAt(digits) <= '9') {
+                digits++;
+            }
+            if (digits >= end || text.charAt(digits) != '.') {
+                return start;
+            }
+            after = digits + 1;
+        } else {
+            return start;
+        }
+        int spaces = after;
+        while (spaces < end && Character.isWhitespace(text.charAt(spaces))) {
+            spaces++;
+        }
+        return spaces > after ? spaces : start;
+    }
+
+    /** Replaces inline images {@code ![alt](url)} and links {@code [text](url)} with their visible text in linear time. */
+    private static String stripImagesAndLinks(String text) {
+        int n = text.length();
+        StringBuilder out = new StringBuilder(n);
+        int i = 0;
+        while (i < n) {
+            char c = text.charAt(i);
+            boolean image = c == '!' && i + 1 < n && text.charAt(i + 1) == '[';
+            if (!image && c != '[') {
+                out.append(c);
+                i++;
+                continue;
+            }
+            int labelStart = image ? i + 2 : i + 1;
+            int closeBracket = text.indexOf(']', labelStart);
+            if (closeBracket == -1) {
+                out.append(text, i, n);
+                break;
+            }
+            boolean hasLabel = image || closeBracket > labelStart;
+            if (hasLabel && closeBracket + 1 < n && text.charAt(closeBracket + 1) == '(') {
+                int closeParen = text.indexOf(')', closeBracket + 2);
+                if (closeParen == -1) {
+                    out.append(text, i, n);
+                    break;
+                }
+                out.append(text, labelStart, closeBracket);
+                i = closeParen + 1;
+            } else {
+                // Any bracket inside [labelStart, closeBracket) shares this unmatched ']', so skipping past it stays O(n).
+                out.append(text, i, closeBracket + 1);
+                i = closeBracket + 1;
+            }
+        }
+        return out.toString();
+    }
+
+    /** Strips inline code backticks (1 to 3) around non-backtick text in linear time. */
+    private static String stripCodeSpans(String text) {
+        int n = text.length();
+        StringBuilder out = new StringBuilder(n);
+        int i = 0;
+        while (i < n) {
+            if (text.charAt(i) != '`') {
+                out.append(text.charAt(i));
+                i++;
+                continue;
+            }
+            int openEnd = i;
+            while (openEnd < n && text.charAt(openEnd) == '`') {
+                openEnd++;
+            }
+            int openLen = openEnd - i;
+            if (openLen > 3 || openEnd >= n) {
+                out.append(text, i, openEnd);
+                i = openEnd;
+                continue;
+            }
+            int closeStart = text.indexOf('`', openEnd);
+            if (closeStart == -1) {
+                out.append(text, i, n);
+                break;
+            }
+            int closeEnd = closeStart;
+            while (closeEnd < n && text.charAt(closeEnd) == '`') {
+                closeEnd++;
+            }
+            if (closeEnd - closeStart <= 3) {
+                out.append(text, openEnd, closeStart);
+            } else {
+                out.append(text, i, closeEnd);
+            }
+            i = closeEnd;
+        }
+        return out.toString();
+    }
+
+    /** Strips {@code **...**}, {@code __...__}, and {@code ~~...~~} spans without nested marker chars in linear time. */
+    private static String stripDoubleMarkers(String text) {
+        int n = text.length();
+        StringBuilder out = new StringBuilder(n);
+        int i = 0;
+        while (i < n) {
+            char c = text.charAt(i);
+            if (!isDoubleMarker(c) || i + 1 >= n || text.charAt(i + 1) != c) {
+                out.append(c);
+                i++;
+                continue;
+            }
+            int bodyStart = i + 2;
+            int end = bodyStart;
+            while (end < n && !isDoubleMarker(text.charAt(end))) {
+                end++;
+            }
+            if (end > bodyStart && end + 1 < n && text.charAt(end) == c && text.charAt(end + 1) == c) {
+                out.append(text, bodyStart, end);
+                i = end + 2;
+            } else {
+                out.append(text, i, end);
+                i = end;
+            }
+        }
+        return out.toString();
+    }
+
+    /** Strips {@code *...*} and {@code _..._} emphasis when not adjacent to word characters, in linear time. */
+    private static String stripSingleMarkers(String text) {
+        int n = text.length();
+        StringBuilder out = new StringBuilder(n);
+        int i = 0;
+        while (i < n) {
+            char c = text.charAt(i);
+            boolean prevWord = i > 0 && isWordChar(text.charAt(i - 1));
+            if ((c != '*' && c != '_') || prevWord || i + 1 >= n) {
+                out.append(c);
+                i++;
+                continue;
+            }
+            int bodyStart = i + 1;
+            int end = bodyStart;
+            while (end < n && text.charAt(end) != '*' && text.charAt(end) != '_') {
+                end++;
+            }
+            boolean nextWord = end + 1 < n && isWordChar(text.charAt(end + 1));
+            if (end > bodyStart && end < n && text.charAt(end) == c && !nextWord) {
+                out.append(text, bodyStart, end);
+                i = end + 1;
+            } else {
+                out.append(text, i, end);
+                i = end;
+            }
+        }
+        return out.toString();
+    }
+
+    private static boolean isDoubleMarker(char c) {
+        return c == '*' || c == '_' || c == '~';
+    }
+
+    private static boolean isWordChar(char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+    }
+
+    private static String collapseWhitespace(String text) {
+        int n = text.length();
+        StringBuilder out = new StringBuilder(n);
+        boolean inSpace = true;
+        for (int i = 0; i < n; i++) {
+            char c = text.charAt(i);
+            if (Character.isWhitespace(c)) {
+                inSpace = true;
+            } else {
+                if (inSpace && !out.isEmpty()) {
+                    out.append(' ');
+                }
+                out.append(c);
+                inSpace = false;
+            }
+        }
+        return out.toString();
     }
 
     /** The model that every test list starts from: the data of the screen, its filter, project choice and page sizes. */

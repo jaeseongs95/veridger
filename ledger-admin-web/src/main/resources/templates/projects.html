@@ -147,13 +147,14 @@
             <span class="cell-label" th:text="#{projects.actions}">Actions</span>
             <div class="project-actions">
               <button type="button" class="secondary btn-sm" data-modal-open="modal-project-edit"
-                      th:attr="data-project=${p.id()},data-name=${p.displayName()},data-description=${p.title()},data-active=${p.active()},data-version=${p.version()},data-attrs=${projectAttrJson.get(p.id())},data-verify-required=${!verificationOff.contains(p.id())},data-unacked-count=${projectUnackedCounts.getOrDefault(p.id(), 0)}"
+                      th:attr="data-project=${p.id()},data-name=${p.displayName()},data-description=${p.title()},data-active=${p.active()},data-version=${p.version()},data-attrs=${projectAttrJson.get(p.id())},data-verify-required=${!verificationOff.contains(p.id())},data-unacked-count=${projectUnackedCounts.getOrDefault(p.id(), 0)},aria-label=|#{projects.action.edit}: ${p.displayName()}|"
                       th:text="#{projects.action.edit}">Edit</button>
               <a class="button secondary btn-sm" th:href="@{/projects/{id}/rules(id=${p.id()})}"
+                 th:attr="aria-label=|#{projects.quick.workRules}: ${p.displayName()}|"
                  th:text="#{projects.quick.workRules}">Rules</a>
               <button type="button" class="secondary btn-sm" data-open-project-links
                       aria-haspopup="dialog" aria-controls="modal-project-links"
-                      th:attr="data-project-title=${p.displayName()},data-project-id=${p.id()}"
+                      th:attr="data-project-title=${p.displayName()},data-project-id=${p.id()},aria-label=|#{projects.open}: ${p.displayName()}|"
                       th:text="#{projects.open}">Quick links</button>
             </div>
             <div class="project-links-list" hidden>
@@ -278,6 +279,7 @@
     <div class="modal-body">
       <p th:if="${editForm != null and formErrorDetail != null}" class="alert alert-danger"
          data-project-edit-error role="alert" th:text="${formErrorDetail}">Could not edit the project.</p>
+      <p class="alert alert-danger modal-status" data-modal-status role="alert" tabindex="-1" hidden></p>
       <form method="post" th:action="@{/projects/edit}" class="form-wide"
             th:with="editErrors=${editForm != null ? fieldErrors : null}">
         <input id="edit-project" name="id" type="hidden" th:value="${editForm != null} ? ${editForm.id()}">

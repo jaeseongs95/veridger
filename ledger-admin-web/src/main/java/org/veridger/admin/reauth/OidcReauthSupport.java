@@ -37,6 +37,7 @@ import org.springframework.security.web.savedrequest.SavedRequest;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.LocaleResolver;
 import org.springframework.web.util.HtmlUtils;
+import org.springframework.web.util.WebUtils;
 import org.veridger.admin.security.CorrelatedAuthorizationRequestRepository;
 import org.veridger.admin.security.OwnerActorResolver;
 import org.veridger.admin.session.AdminSessionCookies;
@@ -203,15 +204,23 @@ public final class OidcReauthSupport {
             return null;
         }
         HttpSession session = request.getSession(false);
-        if (session == null || !Boolean.TRUE.equals(session.getAttribute(ReauthSession.OIDC_PENDING_ATTR))
-                || !(session.getAttribute(ReauthSession.OIDC_ACTOR_ATTR) instanceof String actor)) {
+        if (session == null) {
             return base;
         }
-        Object returnTo = session.getAttribute(ReauthSession.OIDC_RETURN_ATTR);
-        // the pending mark is used once: the step-up now rides on this authorization request
-        session.removeAttribute(ReauthSession.OIDC_PENDING_ATTR);
-        session.removeAttribute(ReauthSession.OIDC_ACTOR_ATTR);
-        session.removeAttribute(ReauthSession.OIDC_RETURN_ATTR);
+        String actor;
+        Object returnTo;
+        synchronized (WebUtils.getSessionMutex(session)) {
+            if (!Boolean.TRUE.equals(session.getAttribute(ReauthSession.OIDC_PENDING_ATTR))
+                    || !(session.getAttribute(ReauthSession.OIDC_ACTOR_ATTR) instanceof String pendingActor)) {
+                return base;
+            }
+            actor = pendingActor;
+            returnTo = session.getAttribute(ReauthSession.OIDC_RETURN_ATTR);
+            // the pending mark is used once: the step-up now rides on this authorization request
+            session.removeAttribute(ReauthSession.OIDC_PENDING_ATTR);
+            session.removeAttribute(ReauthSession.OIDC_ACTOR_ATTR);
+            session.removeAttribute(ReauthSession.OIDC_RETURN_ATTR);
+        }
         StepUp stepUp = new StepUp(actor, ReauthSession.safeReturnTo(returnTo instanceof String path ? path : null),
                 clock.instant(), currentAuthTime());
         Map<String, Object> extra = new LinkedHashMap<>(base.getAdditionalParameters());

@@ -300,13 +300,15 @@
                   <input type="hidden" name="policyId" th:value="${p.id()}">
                   <input type="hidden" name="version" th:value="${p.version()}">
                   <input type="hidden" name="state" value="PAUSED">
-                  <button type="submit" class="secondary btn-sm" th:text="#{ci.oidc.pause}">Pause</button>
+                  <button type="submit" class="secondary btn-sm" th:attr="aria-label=|#{ci.oidc.pause}: ${p.label()}|"
+                          th:text="#{ci.oidc.pause}">Pause</button>
                 </form>
                 <form th:if="${p.state().name() == 'PAUSED'}" method="post" th:action="@{/projects/{id}/ci/trust/state(id=${projectId})}">
                   <input type="hidden" name="policyId" th:value="${p.id()}">
                   <input type="hidden" name="version" th:value="${p.version()}">
                   <input type="hidden" name="state" value="ACTIVE">
-                  <button type="submit" class="secondary btn-sm" th:text="#{ci.oidc.activate}">Activate</button>
+                  <button type="submit" class="secondary btn-sm" th:attr="aria-label=|#{ci.oidc.activate}: ${p.label()}|"
+                          th:text="#{ci.oidc.activate}">Activate</button>
                 </form>
                 <form th:if="${p.state().name() != 'REVOKED'}" method="post" th:action="@{/projects/{id}/ci/trust/state(id=${projectId})}"
                       th:attr="data-confirm-title=#{confirm.oidcTrust.title},data-confirm-body=#{confirm.oidcTrust.body(${p.label()})},data-confirm-submit=#{confirm.oidcTrust.submit}">

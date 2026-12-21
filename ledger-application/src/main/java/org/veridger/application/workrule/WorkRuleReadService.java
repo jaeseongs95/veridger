@@ -107,10 +107,7 @@ public class WorkRuleReadService {
             throw new LookupException(LookupCode.NOT_FOUND, List.of("project", id.value()));
         }
         WorkRuleFormat fmt = WorkRuleFormat.parseOrDefault("format", format);
-        String language = lang == null || lang.isBlank() ? "en" : lang.trim();
-        if (!"en".equals(language) && !"ko".equals(language)) {
-            throw ValidationException.invalid("lang", ValidationReason.UNKNOWN_VALUE, List.of("en", "ko"), language);
-        }
+        String language = WorkRuleMarkdown.parseLang(lang);
         boolean hasFilter = (phase != null && !phase.isBlank()) || (role != null && !role.isBlank())
                 || sinceRev != null || (fields != null && !fields.isEmpty());
         if (fmt == WorkRuleFormat.MARKDOWN && hasFilter) {

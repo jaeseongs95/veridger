@@ -402,6 +402,11 @@ class ReadQueryTest {
         assertThat(withoutMerged.items()).hasSize(3);
         assertThat(s.bean(SearchService.class).search(new SearchQuery(null, null, List.of("common word elsewhere"),
                 null, null, null, null, null, null)).items()).hasSize(1);
+        ValidationException unknownKind = (ValidationException) Expect.failure(() -> s.bean(SearchService.class).search(
+                new SearchQuery(s.projectId(), List.of("Issue"), List.of("common"), null, null, null, null, null, null)),
+                ValidationCode.VALIDATION_FAILED);
+        assertThat(unknownKind.issues().getFirst().allowed()).containsExactly("issue", "spec", "task", "criterion", "adr");
+        assertThat(unknownKind.issues().getFirst().reasonArgs()).containsExactly("Issue");
     }
 
     @Test

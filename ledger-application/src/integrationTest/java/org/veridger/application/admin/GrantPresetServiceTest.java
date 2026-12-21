@@ -22,6 +22,7 @@ import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.InOrder;
@@ -50,6 +51,16 @@ import org.veridger.testing.TestOwners;
 
 @LedgerServiceTest
 class GrantPresetServiceTest {
+
+    /** The call is refused with exactly one issue of {@code path}, {@code reason} and {@code reasonArgs}. */
+    private static void refused(ThrowingCallable call, String path, ValidationReason reason, String... reasonArgs) {
+        assertThatThrownBy(call).isInstanceOfSatisfying(ValidationException.class, e -> {
+            assertThat(e.issues()).hasSize(1);
+            assertThat(e.issues().getFirst().path()).isEqualTo(path);
+            assertThat(e.issues().getFirst().reason()).isEqualTo(reason);
+            assertThat(e.issues().getFirst().reasonArgs()).containsExactly(reasonArgs);
+        });
+    }
 
     @Test
     @DisplayName("Create, list, update, delete presets with audit rows, copy-on-apply isolation, version lock, and missing ID handling")
@@ -138,19 +149,27 @@ class GrantPresetServiceTest {
     void validationAndLimitBoundaries(Scenario s) {
         GrantPresetService presets = s.bean(GrantPresetService.class);
 
-        assertThatThrownBy(() -> presets.create(null, TestOwners.OWNER))
-                .isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> presets.update(null, TestOwners.OWNER))
-                .isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> presets.delete(null, TestOwners.OWNER))
-                .isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> presets.create(new CreateCommand("  ", null, List.of("read"), null), TestOwners.OWNER))
-                .isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> presets.create(new CreateCommand("a".repeat(81), null, List.of("read"), null),
-                TestOwners.OWNER)).isInstanceOf(ValidationException.class);
+        refused(() -> presets.create(null, TestOwners.OWNER), "name", ValidationReason.REQUIRED);
+        refused(() -> presets.update(null, TestOwners.OWNER), "presetId", ValidationReason.REQUIRED);
+        refused(() -> presets.delete(null, TestOwners.OWNER), "presetId", ValidationReason.REQUIRED);
+        refused(() -> presets.create(new CreateCommand("  ", null, List.of("read"), null), TestOwners.OWNER),
+                "name", ValidationReason.REQUIRED);
+        refused(() -> presets.create(new CreateCommand("a".repeat(81), null, List.of("read"), null), TestOwners.OWNER),
+                "name", ValidationReason.MUST_BE_AT_MOST_CHARS, "80");
         // 80 chars of U+0130 expand to 160 chars under Locale.ROOT lowercasing (> 120-char name_key column)
-        assertThatThrownBy(() -> presets.create(new CreateCommand("\u0130".repeat(80), null, List.of("read"), null),
-                TestOwners.OWNER)).isInstanceOf(ValidationException.class);
+        refused(() -> presets.create(new CreateCommand("\u0130".repeat(80), null, List.of("read"), null), TestOwners.OWNER),
+                "name", ValidationReason.MUST_BE_AT_MOST_CHARS, Integer.toString(GrantPreset.NAME_KEY_MAX));
+        // a lone control character is refused as such, never trimmed into a blank name or a silently absent description
+        refused(() -> presets.create(new CreateCommand("\t", null, List.of("read"), null), TestOwners.OWNER),
+                "name", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009");
+        refused(() -> presets.create(new CreateCommand("\u000B", null, List.of("read"), null), TestOwners.OWNER),
+                "name", ValidationReason.CONTAINS_CONTROL_CHAR, "U+000B");
+        refused(() -> presets.create(new CreateCommand("Agent\n", null, List.of("read"), null), TestOwners.OWNER),
+                "name", ValidationReason.CONTAINS_CONTROL_CHAR, "U+000A");
+        refused(() -> presets.create(new CreateCommand("valid", "\t", List.of("read"), null), TestOwners.OWNER),
+                "description", ValidationReason.CONTAINS_CONTROL_CHAR, "U+0009");
+        refused(() -> presets.create(new CreateCommand("\u3164\u3164", null, List.of("read"), null), TestOwners.OWNER),
+                "name", ValidationReason.REQUIRED);
         assertThatThrownBy(() -> presets.create(new CreateCommand("bad\nname", null, List.of("read"), null),
                 TestOwners.OWNER))
                 .isInstanceOfSatisfying(ValidationException.class, e -> {
@@ -198,8 +217,8 @@ class GrantPresetServiceTest {
                     assertThat(e.issues().getFirst().path()).isEqualTo("name");
                     assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.REQUIRED);
                 });
-        assertThatThrownBy(() -> presets.create(new CreateCommand("valid", "d".repeat(241), List.of("read"), null),
-                TestOwners.OWNER)).isInstanceOf(ValidationException.class);
+        refused(() -> presets.create(new CreateCommand("valid", "d".repeat(241), List.of("read"), null), TestOwners.OWNER),
+                "description", ValidationReason.MUST_BE_AT_MOST_CHARS, "240");
         assertThatThrownBy(() -> presets.create(new CreateCommand("valid", "bad\u0007desc", List.of("read"), null),
                 TestOwners.OWNER))
                 .isInstanceOfSatisfying(ValidationException.class, e -> {
@@ -222,17 +241,30 @@ class GrantPresetServiceTest {
                     assertThat(e.issues().getFirst().reasonArgs()).containsExactly("U+202E");
                 });
         assertThatThrownBy(() -> presets.create(new CreateCommand("valid", null, List.of(), null), TestOwners.OWNER))
-                .isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> presets.create(new CreateCommand("valid", null, List.of("issue"), null),
-                TestOwners.OWNER)).isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> presets.create(new CreateCommand("valid", null, List.of("read"), 0), TestOwners.OWNER))
-                .isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> presets.create(new CreateCommand("valid", null, List.of("read"), 3651),
-                TestOwners.OWNER)).isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> presets.update(new UpdateCommand(" ", 1L, "x", null, List.of("read"), null),
-                TestOwners.OWNER)).isInstanceOf(ValidationException.class);
-        assertThatThrownBy(() -> presets.delete(new DeleteCommand("", 1L), TestOwners.OWNER))
-                .isInstanceOf(ValidationException.class);
+                .isInstanceOfSatisfying(ValidationException.class, e -> {
+                    assertThat(e.issues().getFirst().path()).isEqualTo("scopes");
+                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_NAME_A_SCOPE);
+                });
+        refused(() -> presets.create(new CreateCommand("valid", null, List.of("issue"), null), TestOwners.OWNER),
+                "scopes", ValidationReason.UNKNOWN_VALUE, "issue");
+        refused(() -> presets.create(new CreateCommand("valid", null, List.of("read"), 0), TestOwners.OWNER),
+                "defaultExpiryDays", ValidationReason.OUT_OF_RANGE, "1", "3650");
+        refused(() -> presets.create(new CreateCommand("valid", null, List.of("read"), 3651), TestOwners.OWNER),
+                "defaultExpiryDays", ValidationReason.OUT_OF_RANGE, "1", "3650");
+        refused(() -> presets.update(new UpdateCommand(" ", 1L, "x", null, List.of("read"), null), TestOwners.OWNER),
+                "presetId", ValidationReason.REQUIRED);
+        refused(() -> presets.delete(new DeleteCommand("", 1L), TestOwners.OWNER), "presetId", ValidationReason.REQUIRED);
+
+        // lengths count code points: 80 astral characters are a valid name, 240 a valid description
+        String astral = "\uD83D\uDE80";
+        GrantPreset wide = presets.create(new CreateCommand(astral.repeat(GrantPreset.NAME_MAX),
+                astral.repeat(GrantPreset.DESCRIPTION_MAX), List.of("read"), null), TestOwners.OWNER);
+        try {
+            assertThat(wide.name()).isEqualTo(astral.repeat(GrantPreset.NAME_MAX));
+            assertThat(wide.description()).isEqualTo(astral.repeat(GrantPreset.DESCRIPTION_MAX));
+        } finally {
+            presets.delete(new DeleteCommand(wide.id(), wide.version()), TestOwners.OWNER);
+        }
 
         // Fill to MAX_PRESETS (50) and verify 51st raises GRANT_PRESET_LIMIT, then clean up in finally
         List<GrantPreset> createdInTest = new ArrayList<>();

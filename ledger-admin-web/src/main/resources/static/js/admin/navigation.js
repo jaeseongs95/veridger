@@ -198,6 +198,41 @@ export function startNavigation() {
     resultToasts.clear();
   });
 
+  // A link, a form or the back button used while a write is being sent waits for it: the page says so instead of doing
+  // nothing.
+  function tellWritePending() {
+    showToast(status.dataset.writePending || "A form is being sent. Try again once it is done.");
+  }
+
+  // Shows the page a request came back with. The request itself succeeded (a write is done): a failure here is a fault of
+  // the page, logged, and the result page is then loaded by the browser instead of being reported as a failed write.
+  function showLoaded(incoming, destination, { url, body, form, entry, response, preservedScroll }) {
+    try {
+      if (body && !response.redirected && destination.pathname !== displayed.pathname) {
+        destination.href = displayed.href;
+      }
+      destination.hash = (body && response.redirected && form.dataset.spaAnchor) || url.hash;
+      replacePage(incoming);
+      if (entry === undefined && destination.href !== displayed.href) {
+        currentEntry = ++nextEntry;
+        window.history.pushState({ veridgerEntry: currentEntry }, "", destination);
+      } else if (entry !== undefined) {
+        currentEntry = entry;
+        if (destination.href !== window.location.href) {
+          window.history.replaceState({ veridgerEntry: entry }, "", destination);
+        }
+      }
+      displayed = destination;
+      const restoreScroll = entry !== undefined ? scrollPositions.get(entry)
+        : (response.redirected ? preservedScroll : undefined);
+      const showedOutcome = focusPage(destination, restoreScroll, Boolean(body));
+      if (preservedScroll && response.redirected && !showedOutcome) { announceResult(); }
+    } catch (fault) {
+      console.error("Failed to show the loaded page", fault);
+      window.location.assign(destination);
+    }
+  }
+
   async function navigate(url, { body, form, entry } = {}) {
     pending?.controller.abort();
     clearNavError();
@@ -255,25 +290,7 @@ export function startNavigation() {
         return;
       }
 
-      if (body && !response.redirected && destination.pathname !== displayed.pathname) {
-        destination.href = displayed.href;
-      }
-      destination.hash = (body && response.redirected && form.dataset.spaAnchor) || url.hash;
-      replacePage(incoming);
-      if (entry === undefined && destination.href !== displayed.href) {
-        currentEntry = ++nextEntry;
-        window.history.pushState({ veridgerEntry: currentEntry }, "", destination);
-      } else if (entry !== undefined) {
-        currentEntry = entry;
-        if (destination.href !== window.location.href) {
-          window.history.replaceState({ veridgerEntry: entry }, "", destination);
-        }
-      }
-      displayed = destination;
-      const restoreScroll = entry !== undefined ? scrollPositions.get(entry)
-        : (response.redirected ? preservedScroll : undefined);
-      const showedOutcome = focusPage(destination, restoreScroll, Boolean(body));
-      if (preservedScroll && response.redirected && !showedOutcome) { announceResult(); }
+      showLoaded(incoming, destination, { url, body, form, entry, response, preservedScroll });
     } catch (failure) {
       if (pending !== request || failure.name === "AbortError") { return; }
       reportFailure(undefined);
@@ -296,7 +313,8 @@ export function startNavigation() {
     const url = new URL(link.href, window.location.href);
     if (!isPage(url) || (url.hash && url.pathname === displayed.pathname && url.search === displayed.search)) { return; }
     event.preventDefault();
-    if (!pending?.write) { void navigate(url); }
+    if (pending?.write) { tellWritePending(); }
+    else { void navigate(url); }
   });
 
   document.addEventListener("submit", (event) => {
@@ -311,7 +329,10 @@ export function startNavigation() {
         || !["get", "post"].includes(method) || encoding !== "application/x-www-form-urlencoded"
         || form.querySelector('input[type="file"]') || (method === "get" && !isPage(action))) { return; }
     event.preventDefault();
-    if (pending?.write) { return; }
+    if (pending?.write) {
+      tellWritePending();
+      return;
+    }
     const fields = new URLSearchParams(new FormData(form, button));
     if (method === "get") {
       action.search = fields.toString();
@@ -324,6 +345,7 @@ export function startNavigation() {
   window.addEventListener("popstate", (event) => {
     if (pending?.write) {
       window.history.pushState({ veridgerEntry: currentEntry }, "", displayed);
+      tellWritePending();
       return;
     }
     const url = new URL(window.location.href);

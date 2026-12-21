@@ -521,6 +521,8 @@ public final class UpdateService {
     private void downloadToFile(ReleaseAsset asset, Path file) throws ApplyFailure {
         try {
             releases.downloadToFile(asset.downloadUrl(), file, MAX_JAR_BYTES);
+        } catch (GitHubReleaseClient.TargetWriteException e) {
+            throw new ApplyFailure(ERROR_STAGING, "could not write " + asset.name() + " to disk", e);
         } catch (IOException e) {
             throw new ApplyFailure(ERROR_DOWNLOAD, "could not download " + asset.name(), e);
         }

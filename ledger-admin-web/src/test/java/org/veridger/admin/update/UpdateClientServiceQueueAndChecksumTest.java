@@ -137,6 +137,15 @@ class UpdateClientServiceQueueAndChecksumTest {
         assertThatThrownBy(() -> verifier.verify(dataFile, "deadbeef"))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("missing or malformed");
+        assertThatThrownBy(() -> verifier.verify(dataFile, null))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("missing or malformed");
+        assertThatThrownBy(() -> verifier.verify(dataFile, "Z".repeat(64)))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("missing or malformed");
+        assertThatThrownBy(() -> verifier.verify(dataFile, "0".repeat(63) + "g"))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("missing or malformed");
         assertThatThrownBy(() -> verifier.verify(dataFile, "0".repeat(64)))
                 .isInstanceOf(IOException.class)
                 .hasMessageContaining("mismatch");
@@ -801,6 +810,42 @@ class UpdateClientServiceQueueAndChecksumTest {
         assertThat(feedFails.startApplyLatest(OWNER).accepted()).isTrue();
         assertThat(feedFails.statusSnapshot().errorKey()).isEqualTo("updates.error.checkFailed");
         assertThat(feedFails.statusSnapshot().targetVersion()).isEqualTo("4.4.0");
+    }
+
+    @Test
+    @DisplayName("Local target write failures during download are reported as stagingFailed rather than downloadFailed")
+    void targetWriteFailureMapsToStagingFailed(@TempDir Path dir) throws IOException {
+        byte[] payload = "jar-bytes".getBytes(StandardCharsets.UTF_8);
+        RestClient okClient = stubRestClient(_ -> new MockClientHttpResponse(payload, HttpStatusCode.valueOf(200)));
+        LedgerAdminProperties p = props(true, "http://127.0.0.1:8080", dir, "4.3.0", null);
+        GitHubReleaseClient client = new GitHubReleaseClient(p, okClient, MAPPER);
+        Path directoryTarget = Files.createDirectory(dir.resolve("not-a-file"));
+        assertThatThrownBy(() -> client.downloadToFile(URI.create("http://127.0.0.1/file.jar"), directoryTarget, 128))
+                .isInstanceOf(GitHubReleaseClient.TargetWriteException.class);
+
+        URI base = URI.create("http://127.0.0.1/releases/v4.4.0/");
+        Map<URI, byte[]> downloads = signedDownloads(base, sums440("# veridger-required-schema V12"));
+        ReleaseClient delegate = new StubReleaseClient(fullRelease440(base), downloads);
+        ReleaseClient writeFailing = new ReleaseClient() {
+            @Override
+            public ReleaseInfo fetchLatest() throws IOException {
+                return delegate.fetchLatest();
+            }
+
+            @Override
+            public byte[] downloadBytes(URI url, long maxBytes) throws IOException {
+                return delegate.downloadBytes(url, maxBytes);
+            }
+
+            @Override
+            public void downloadToFile(URI url, Path target, long maxBytes) throws IOException {
+                throw new GitHubReleaseClient.TargetWriteException("disk full", new IOException("disk full"));
+            }
+        };
+        UpdateService svc = service(p, writeFailing, new RecordingQueue(dir.resolve("stage")));
+        UpdateService.ApplyResult result = svc.applyLatest(OWNER);
+        assertThat(result.accepted()).isFalse();
+        assertThat(result.flashKey()).isEqualTo("updates.error.stagingFailed");
     }
 
     private static final byte[] CLI_440 = "cli-4.4.0".getBytes(StandardCharsets.UTF_8);

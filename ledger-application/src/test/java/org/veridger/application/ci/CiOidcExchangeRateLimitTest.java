@@ -89,7 +89,32 @@ class CiOidcExchangeRateLimitTest {
     }
 
     @Test
-    @DisplayName("tracking many policies never resets the window of a policy that is still within its minute")
+    @DisplayName("the replays of a leaked token, whose jti is used already, do not use up the limit of the policy")
+    void replaysOfAUsedJtiDoNotUseUpTheLimit() {
+        OidcTrustPolicy policy = policy("tp_a");
+        live(policy);
+        when(trustService.listActiveByProjectAndIssuer("DEMO", ISSUER)).thenReturn(List.of(policy));
+        ParsedJwt real = token("real");
+        when(verifier.parseStructure("real")).thenReturn(Optional.of(real));
+        when(verifier.verifyAgainst(real, policy))
+                .thenReturn(Optional.of(new VerifiedToken("repo:acme/a", null, null, "jti", NOW.plusSeconds(600))));
+        int replays = CiOidcExchangeService.RATE_LIMIT_PER_MINUTE * 2;
+        int[] calls = {0};
+        when(jtis.consume(eq(policy.id()), any(), any(), any())).thenAnswer(ignored -> ++calls[0] > replays);
+
+        for (int i = 0; i < replays; i++) {
+            assertThatThrownBy(() -> service.exchange("DEMO", "real", 900)).isInstanceOfSatisfying(TrustException.class,
+                    e -> assertThat(e.code()).isEqualTo(TrustCode.CI_OIDC_REJECTED));
+        }
+        for (int i = 0; i < CiOidcExchangeService.RATE_LIMIT_PER_MINUTE; i++) {
+            assertThat(service.exchange("DEMO", "real", 900).trustId()).isEqualTo("tp_a");
+        }
+        assertThatThrownBy(() -> service.exchange("DEMO", "real", 900)).isInstanceOfSatisfying(TrustException.class,
+                e -> assertThat(e.code()).isEqualTo(TrustCode.CI_OIDC_RATE_LIMITED));
+    }
+
+    @Test
+    @DisplayName("the windows of at most MAX_TRACKED_POLICIES policies are kept: another policy waits for the next minute, and no live window is reset")
     void manyPoliciesDoNotResetALiveWindow() {
         OidcTrustPolicy busy = policy("tp_busy");
         live(busy);
@@ -101,12 +126,19 @@ class CiOidcExchangeRateLimitTest {
         for (int i = 0; i < CiOidcExchangeService.RATE_LIMIT_PER_MINUTE; i++) {
             service.exchange("DEMO", "real", 900);
         }
-        for (int i = 0; i < 1100; i++) {
+        for (int i = 1; i < CiOidcExchangeService.MAX_TRACKED_POLICIES; i++) {
             OidcTrustPolicy other = policy("tp_o" + i);
             live(other);
             when(trustService.listActiveByProjectAndIssuer("DEMO", ISSUER)).thenReturn(List.of(other));
             service.exchange("DEMO", "real", 900);
         }
+        assertThat(service.trackedPolicies()).isEqualTo(CiOidcExchangeService.MAX_TRACKED_POLICIES);
+        OidcTrustPolicy late = policy("tp_late");
+        live(late);
+        when(trustService.listActiveByProjectAndIssuer("DEMO", ISSUER)).thenReturn(List.of(late));
+        assertThatThrownBy(() -> service.exchange("DEMO", "real", 900)).isInstanceOfSatisfying(TrustException.class,
+                e -> assertThat(e.code()).isEqualTo(TrustCode.CI_OIDC_RATE_LIMITED));
+        assertThat(service.trackedPolicies()).isEqualTo(CiOidcExchangeService.MAX_TRACKED_POLICIES);
         when(trustService.listActiveByProjectAndIssuer("DEMO", ISSUER)).thenReturn(List.of(busy));
         assertThatThrownBy(() -> service.exchange("DEMO", "real", 900)).isInstanceOfSatisfying(TrustException.class,
                 e -> assertThat(e.code()).isEqualTo(TrustCode.CI_OIDC_RATE_LIMITED));

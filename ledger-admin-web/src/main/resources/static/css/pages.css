@@ -296,11 +296,12 @@
     font-size: var(--text-sm);
   }
 
-  .attention-table td:first-child {
+  /* by the class of the cell, not its place: the columns of a grid can be moved */
+  .attention-table .cell-kind {
     word-break: keep-all;
   }
 
-  .attention-table td:nth-child(3) {
+  .attention-table .cell-id {
     word-break: break-all;
   }
 
@@ -464,14 +465,6 @@
     flex-wrap: wrap;
     gap: var(--space-2);
     margin-bottom: var(--space-4);
-  }
-
-  .version-kinds [aria-current="page"] {
-    border-color: var(--accent);
-    background: var(--accent-soft);
-    color: var(--accent);
-    font-weight: var(--weight-bold);
-    box-shadow: inset 0 -2px 0 var(--accent);
   }
 
   .version-entry summary {
@@ -650,6 +643,13 @@
     flex-wrap: wrap;
     gap: var(--space-1);
     align-items: center;
+  }
+
+  /* the link to the record is a target of at least 24px in height, though its text is smaller */
+  .history-table .cell-target > a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
   }
 
   .record-page {
@@ -996,9 +996,14 @@
   }
 
   .verification-items tr.item-failed > *,
-  .verification-items .tabulator-row.item-failed,
-  .verification-items .tabulator-row.item-failed .tabulator-cell {
+  .verification-items .tabulator-row.item-failed {
     background: var(--danger-bg);
+  }
+
+  /* the row of a grid carries the color, its cells let it through: a translucent color laid twice would be darker */
+  .verification-items .tabulator-row.item-failed .tabulator-cell,
+  .tabulator-row.session-row.is-selected .tabulator-cell {
+    background: transparent;
   }
 
   .verification-items tr.item-failed > td:first-child {
@@ -1071,6 +1076,10 @@
 
   .project-attr {
     display: inline-flex;
+    flex-wrap: wrap;
+    max-width: 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
     gap: 4px;
   }
 
@@ -1107,11 +1116,6 @@
     border: 0;
     padding: 0;
     margin: 0;
-  }
-
-  .project-attributes [data-attr-name][hidden],
-  [data-code-slot] [hidden] {
-    display: none;
   }
 
   /* Work rules filter bar (/projects/{id}/rules, /rule-sets/{code}) */
@@ -1334,8 +1338,7 @@
   }
 
   .session-row.is-selected > :is(th, td),
-  .tabulator-row.session-row.is-selected,
-  .tabulator-row.session-row.is-selected .tabulator-cell {
+  .tabulator-row.session-row.is-selected {
     background: var(--accent-soft);
   }
 
@@ -1527,8 +1530,8 @@
     display: block;
     font-size: var(--text-xs);
     max-width: 12rem;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    /* the whole note is shown, wrapped: a tooltip is out of reach of the keyboard and of touch */
+    overflow-wrap: anywhere;
   }
 
   .grant-matrix .is-all {
@@ -2136,8 +2139,9 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2) var(--space-3);
-    margin: var(--space-4) calc(-1 * var(--space-4)) calc(-1 * var(--space-4));
-    padding: var(--space-3) var(--space-4) calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
+    /* reaches the edges of its card at every width: the padding of the card (--card-pad) is taken back */
+    margin: var(--space-4) calc(-1 * var(--card-pad, var(--space-4))) calc(-1 * var(--card-pad, var(--space-4)));
+    padding: var(--space-3) var(--card-pad, var(--space-4)) calc(var(--space-3) + env(safe-area-inset-bottom, 0px));
     border-top: 1px solid var(--border-subtle);
     border-radius: 0 0 var(--radius-lg) var(--radius-lg);
     background: var(--bg-surface);
@@ -2175,11 +2179,6 @@
   }
 
   @container (min-width: 34rem) {
-    .oauth-consent-actions {
-      margin: var(--space-4) calc(-1 * var(--space-5)) calc(-1 * var(--space-5));
-      padding: var(--space-3) var(--space-5);
-    }
-
     .oauth-consent-actions .oauth-consent-summary {
       position: static;
       width: auto;
@@ -2534,10 +2533,10 @@
       border-color: Highlight;
     }
 
-    .version-kinds [aria-current="page"] {
-      outline: 2px solid Highlight;
-      outline-offset: -2px;
-      border-color: Highlight;
+    /* the shaded background and the inset bar of a failed check are dropped: a thick double edge marks the row */
+    .verification-items tr.item-failed > td:first-child,
+    .verification-items .tabulator-row.item-failed {
+      border-left: 4px double CanvasText;
     }
 
     .gate-progress {

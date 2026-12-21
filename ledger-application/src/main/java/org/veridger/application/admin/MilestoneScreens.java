@@ -6,7 +6,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.veridger.application.admin.ChoiceLists.ProjectChoice;
@@ -52,18 +51,12 @@ public class MilestoneScreens {
     private final WorkRuleReadService workRules;
 
     public MilestoneScreens(ChoiceLists choices, MilestoneService milestones, ProjectAttributeService attributes,
-            TestStandings testStandings) {
-        this(choices, milestones, attributes, testStandings, null);
-    }
-
-    @Autowired
-    public MilestoneScreens(ChoiceLists choices, MilestoneService milestones, ProjectAttributeService attributes,
             TestStandings testStandings, WorkRuleReadService workRules) {
-        this.choices = choices;
-        this.milestones = milestones;
-        this.attributes = attributes;
-        this.testStandings = testStandings;
-        this.workRules = workRules;
+        this.choices = Objects.requireNonNull(choices, "choices");
+        this.milestones = Objects.requireNonNull(milestones, "milestones");
+        this.attributes = Objects.requireNonNull(attributes, "attributes");
+        this.testStandings = Objects.requireNonNull(testStandings, "testStandings");
+        this.workRules = Objects.requireNonNull(workRules, "workRules");
     }
 
     @Transactional(readOnly = true)
@@ -178,7 +171,7 @@ public class MilestoneScreens {
         model.put("workspace", result);
         model.put("readiness", summary);
         model.put("milestoneTests", milestoneTests(project, milestoneId));
-        model.put("beforeReleaseRules", workRules == null ? List.of() : workRules.beforeReleaseChecklist(project));
+        model.put("beforeReleaseRules", workRules.beforeReleaseChecklist(project));
         model.put("kind", kind.token());
         model.put("kinds", KINDS);
         model.put("after", after);

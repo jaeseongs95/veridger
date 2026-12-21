@@ -4,48 +4,23 @@
 // dialog closes), and a light status poll while the update is staged or waits for the host updater; the page reloads when
 // the state changes. The poll ends with the page.
 
+import { sendOnce } from "./modal.js";
+
 const POLL_MS = 2000;
 const POLL_MAX_MS = 15000;
 
-function setApplyLocked(form, locked, defaultSubmitText) {
-  const submitBtn = form.querySelector('button[type="submit"]');
-  if (submitBtn) {
-    submitBtn.disabled = locked;
-    if (locked && submitBtn.dataset.busyText) { submitBtn.textContent = submitBtn.dataset.busyText; }
-    if (!locked) { submitBtn.textContent = defaultSubmitText; }
-  }
-  const dialog = form.closest("dialog");
-  if (!dialog) { return; }
-  if (locked) { dialog.dataset.modalLocked = "true"; }
-  else { delete dialog.dataset.modalLocked; }
-  dialog.querySelectorAll("[data-modal-close]").forEach((btn) => { btn.disabled = locked; });
-  const statusEl = dialog.querySelector("[data-update-modal-status]");
-  if (!statusEl) { return; }
-  if (!locked) {
-    statusEl.textContent = "";
-    statusEl.hidden = true;
-  } else if (form.dataset.submittingStatus) {
-    statusEl.textContent = form.dataset.submittingStatus;
-    statusEl.hidden = false;
-  }
-}
-
 function connectApplyForm(applyUpdateForm, signal) {
-  const defaultSubmitText = applyUpdateForm.querySelector('button[type="submit"]')?.textContent || "";
-  const reset = () => {
-    delete applyUpdateForm.dataset.submitting;
-    setApplyLocked(applyUpdateForm, false, defaultSubmitText);
-  };
-  applyUpdateForm.addEventListener("veridger:write-failed", reset, { signal });
-  applyUpdateForm.closest("dialog")?.addEventListener("close", reset, { signal });
-  applyUpdateForm.addEventListener("submit", (event) => {
-    if (applyUpdateForm.dataset.submitting === "true") {
-      event.preventDefault();
-      return;
+  const statusEl = applyUpdateForm.closest("dialog")?.querySelector("[data-update-modal-status]");
+  sendOnce(applyUpdateForm, signal, (locked) => {
+    if (!statusEl) { return; }
+    if (!locked) {
+      statusEl.textContent = "";
+      statusEl.hidden = true;
+    } else if (applyUpdateForm.dataset.submittingStatus) {
+      statusEl.textContent = applyUpdateForm.dataset.submittingStatus;
+      statusEl.hidden = false;
     }
-    applyUpdateForm.dataset.submitting = "true";
-    setApplyLocked(applyUpdateForm, true, defaultSubmitText);
-  }, { capture: true, signal });
+  });
 }
 
 function connectStatusPoll(updateCard, signal) {

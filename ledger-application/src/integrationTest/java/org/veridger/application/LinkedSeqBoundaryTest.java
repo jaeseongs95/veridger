@@ -7,7 +7,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -159,9 +158,16 @@ class LinkedSeqBoundaryTest {
         String statement = s.ctx().spy().statements().stream().filter(q -> q.contains("test_scope_member tm"))
                 .findFirst().orElseThrow();
         assertThat(statement).endsWith("project_id = ? ORDER BY id FETCH FIRST ? ROWS ONLY");
-        String bound = Pattern.compile("project_id = \\? ORDER BY id FETCH FIRST \\? ROWS ONLY$").matcher(statement)
-                .replaceFirst("project_id = '" + s.projectId() + "' ORDER BY id FETCH FIRST 101 ROWS ONLY");
-        String plan = String.join("\n", s.ctx().jdbc().sql("EXPLAIN " + bound).query(String.class).list());
+        // its parameters (the states, the project and the row count) stay parameters: the generic plan is the plan of every
+        // value they take, so the values bound here do not shape it (text for each but the last, the row count)
+        long parameters = statement.chars().filter(c -> c == '?').count();
+        List<Object> values = new java.util.ArrayList<>();
+        for (long i = 1; i < parameters; i++) {
+            values.add("x");
+        }
+        values.add(101);
+        String plan = String.join("\n", s.ctx().jdbc().sql("EXPLAIN (GENERIC_PLAN) " + statement).params(values)
+                .query(String.class).list());
         assertThat(plan).contains("test_case_state").doesNotContain("test_result", "test_run ");
     }
 

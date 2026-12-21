@@ -387,7 +387,7 @@ class CriterionVersionLinkServiceTest {
                 s.bean(OwnerAuditWriter.class), s.bean(LedgerJson.class), s.bean(TestClock.class));
         TestDatabase database = TestDatabase.shared();
         try (driver; TestSchema copy = database.newSchema()) {
-            TestSchemaServices.migrator(copy.dataSource(), new SchemaProperties(files.toUri().toString(), true, null),
+            TestSchemaServices.migrator(copy.dataSource(), new SchemaProperties(files.toUri().toString(), true, copy.name()),
                     Clock.fixed(T0, ZoneOffset.UTC)).migrate();
             JdbcClient jdbc = JdbcClient.create(copy.dataSource());
             jdbc.sql("INSERT INTO project (id, code, title, display_name, next_issue_no, version, created_by) VALUES "

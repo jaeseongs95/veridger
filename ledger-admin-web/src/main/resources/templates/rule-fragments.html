@@ -211,7 +211,7 @@
             <span class="cell-label" th:text="#{col.title}">Title</span>
             <div>
               <strong th:text="${d.title()}">Rule title</strong>
-              <p class="prewrap" th:text="${d.body()}">Rule body</p>
+              <div class="md-prose" th:utext="${markdown.render(d.body())}">Rule body</div>
             </div>
           </td>
           <td class="col-p1" role="cell"><span class="cell-label" th:text="#{rules.draft.action}">Action</span><span class="badge" th:text="#{${'rules.action.' + d.action().name()}}">ADD</span></td>
@@ -229,7 +229,8 @@
             <span class="cell-label" th:text="#{projects.actions}">Actions</span>
             <form method="post" th:action="${deleteAction}">
               <input type="hidden" name="ruleId" th:value="${d.ruleId()}">
-              <button type="submit" class="secondary btn-sm" th:text="#{rules.draft.discard}">Discard</button>
+              <button type="submit" class="secondary btn-sm" th:attr="aria-label=|#{rules.draft.discard}: ${d.ruleId()}|"
+                      th:text="#{rules.draft.discard}">Discard</button>
             </form>
           </td>
         </tr>
@@ -312,7 +313,7 @@
             <code th:text="${r.ruleId()}">R-1</code>
             <span class="badge" th:text="#{${'rules.level.' + r.level().name()}}">MUST</span>
             <strong th:text="${r.title()}">Title</strong>
-            <p class="prewrap" th:text="${r.body()}">Body</p>
+            <div class="md-prose" th:utext="${markdown.renderBelow(r.body(), 4)}">Body</div>
           </div>
         </li>
       </ul>
@@ -325,7 +326,7 @@
             <code th:text="${r.ruleId()}">R-1</code>
             <span class="badge" th:text="#{${'rules.level.' + r.level().name()}}">MUST</span>
             <strong th:text="${r.title()}">Title</strong>
-            <p class="prewrap" th:text="${r.body()}">Body</p>
+            <div class="md-prose" th:utext="${markdown.renderBelow(r.body(), 4)}">Body</div>
           </div>
         </li>
       </ul>
@@ -405,7 +406,8 @@
                              data-confirm-body=#{rules.revisions.revertConfirm(${rev.revNo()}, ${draftCount})},
                              data-confirm-submit=#{rules.revisions.revertConfirmBtn}">
                 <input type="hidden" name="revNo" th:value="${rev.revNo()}">
-                <button type="submit" class="secondary btn-sm" th:text="#{rules.revisions.revertAction}">Revert drafts to this rev</button>
+                <button type="submit" class="secondary btn-sm" th:attr="aria-label=|#{rules.revisions.revertAction}: ${rev.revNo()}|"
+                        th:text="#{rules.revisions.revertAction}">Revert drafts to this rev</button>
               </form>
             </td>
           </tr>
@@ -447,7 +449,7 @@
               <div>
                 <code th:text="${r.ruleId()}">R-1</code>
                 <strong th:text="${r.title()}">Title</strong>
-                <p class="prewrap" th:text="${r.body()}">Body</p>
+                <div class="md-prose" th:utext="${markdown.renderBelow(r.body(), 4)}">Body</div>
               </div>
             </li>
           </ul>
@@ -460,7 +462,7 @@
                 <code th:text="${c.ruleId()}">R-1</code>
                 <span class="badge" th:text="'v' + ${c.fromVerNo()} + ' -> v' + ${c.toVerNo()}">v1 -> v2</span>
                 <strong th:text="${c.rule().title()}">Title</strong>
-                <p class="prewrap" th:text="${c.rule().body()}">Body</p>
+                <div class="md-prose" th:utext="${markdown.renderBelow(c.rule().body(), 4)}">Body</div>
               </div>
             </li>
           </ul>
@@ -514,7 +516,7 @@
         <span th:text="#{rules.field.overrides}">Overrides</span>:
         <code th:text="${p.overridesRuleId()}">R-0</code>
       </p>
-      <p th:if="${p.body() != null}" class="prewrap" th:text="${p.body()}">Plain text body</p>
+      <div th:if="${p.body() != null}" class="md-prose" th:utext="${markdown.renderBelow(p.body(), 3)}">Body</div>
       <p class="hint">
         <strong th:text="#{history.reason}">Reason</strong>:
         <span class="prewrap" th:text="${p.reason()}">Reason</span>
@@ -527,7 +529,8 @@
             <label for="accept-reason" th:for="${'accept-reason-' + p.proposalId()}" th:text="#{rules.proposal.acceptReason}">Accept note (optional)</label>
             <input id="accept-reason" th:id="${'accept-reason-' + p.proposalId()}" name="reason" type="text" maxlength="1000">
           </div>
-          <button type="submit" class="btn-sm" th:text="#{rules.proposal.accept}">Accept into draft</button>
+          <button type="submit" class="btn-sm" th:attr="aria-label=|#{rules.proposal.accept}: ${p.proposalId()}|"
+                  th:text="#{rules.proposal.accept}">Accept into draft</button>
         </form>
         <form method="post" th:action="@{${decideBaseUrl + '/' + p.proposalId() + '/decide'}}" class="form-wide">
           <input type="hidden" name="decision" value="REJECT">
@@ -536,7 +539,8 @@
             <label for="reject-reason" th:for="${'reject-reason-' + p.proposalId()}" th:text="#{rules.proposal.rejectReason}">Rejection reason (required)</label>
             <input id="reject-reason" th:id="${'reject-reason-' + p.proposalId()}" name="reason" type="text" required minlength="10" maxlength="1000">
           </div>
-          <button type="submit" class="danger btn-sm" th:text="#{rules.proposal.reject}">Reject</button>
+          <button type="submit" class="danger btn-sm" th:attr="aria-label=|#{rules.proposal.reject}: ${p.proposalId()}|"
+                  th:text="#{rules.proposal.reject}">Reject</button>
         </form>
       </div>
     </article>
@@ -578,7 +582,7 @@
   <!--/*@thymesVar id="roleOptions" type="java.util.List<org.veridger.domain.workrule.WorkRuleRole>"*/-->
   <!--/*@thymesVar id="kindOptions" type="java.util.List<org.veridger.application.read.CatalogService.CodeView>"*/-->
   <details class="disclosure">
-    <summary class="button secondary btn-sm" th:text="#{common.edit}">Edit</summary>
+    <summary class="button secondary btn-sm" th:attr="aria-label=|#{common.edit}: ${r.ruleId()}|" th:text="#{common.edit}">Edit</summary>
     <form method="post" th:action="${draftAction}" class="form-wide">
       <input type="hidden" name="action" value="CHANGE">
       <input type="hidden" name="ruleId" th:value="${r.ruleId()}">
@@ -640,7 +644,8 @@
   <form method="post" th:action="${draftAction}">
     <input type="hidden" name="action" value="RETIRE">
     <input type="hidden" name="ruleId" th:value="${r.ruleId()}">
-    <button type="submit" class="secondary btn-sm" th:text="#{rules.draft.stageRetire}">Stage retire</button>
+    <button type="submit" class="secondary btn-sm" th:attr="aria-label=|#{rules.draft.stageRetire}: ${r.ruleId()}|"
+            th:text="#{rules.draft.stageRetire}">Stage retire</button>
   </form>
 </div>
 

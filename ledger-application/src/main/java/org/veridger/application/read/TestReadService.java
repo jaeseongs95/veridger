@@ -166,8 +166,7 @@ public class TestReadService {
         }
         String kind = isBlank(q.kind()) ? null : TestCaseText.requiredKindCode(q.kind(), "kind");
         TestCaseState state = isBlank(q.state()) ? null : TestCaseState.parse("state", q.state());
-        TestCasePriority priority = isBlank(q.priority()) ? null
-                : Tokens.parse("priority", q.priority(), TestCasePriority.values());
+        TestCasePriority priority = TestCaseText.optionalPriority(q.priority(), "priority");
         Filter filter = new Filter(project, milestoneId, "catalog", null, kind,
                 state == null ? null : state.token(), priority == null ? null : priority.token(), contains, false);
         long after = cursors.decode(q.cursor(), PageCursor.Kind.TESTS, filter).map(Cursors.Position::number).orElse(0L);

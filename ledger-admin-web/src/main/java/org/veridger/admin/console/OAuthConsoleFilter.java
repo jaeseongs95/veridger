@@ -8,6 +8,8 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.springframework.util.StringUtils;
 import org.veridger.application.oauth.OAuthScreens.ConsoleQuery;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationReason;
 
 /**
  * What the OAuth console ({@code /oauth}) shows, as request parameters: {@code clients} and {@code connections}
@@ -31,6 +33,7 @@ public record OAuthConsoleFilter(@Nullable String clients, @Nullable String curs
             null, null, null, null);
 
     private static final String ALL = "all";
+    private static final String AUDIT_AFTER = "auditAfter";
     private static final Set<String> PARAMETERS = Set.of("clients", "cursor", "back", "connections", "ccursor", "cback",
             "limit", "tab", "clientId", "authorId", "projectId", "refreshed", "auditAfter");
 
@@ -63,11 +66,15 @@ public record OAuthConsoleFilter(@Nullable String clients, @Nullable String curs
         return VALID_TABS.contains(candidate) ? candidate : null;
     }
 
-    /** What the screen reads. */
+    /**
+     * What the screen reads.
+     *
+     * @throws ValidationException when {@code auditAfter} is not a whole number from 1 (no audit row has another id)
+     */
     ConsoleQuery query() {
         return new ConsoleQuery(allClients(), blankless(cursor), allConnections(), blankless(ccursor),
                 Paging.limitOf(limit), normalizedTab(), blankless(clientId), blankless(authorId), blankless(projectId),
-                blankless(refreshed), parseLong(auditAfter));
+                blankless(refreshed), auditAfterId(auditAfter));
     }
 
     /** The parameters the links of the page of the clients keep: the choices of both lists and the place of the connections. */
@@ -126,14 +133,21 @@ public record OAuthConsoleFilter(@Nullable String clients, @Nullable String curs
         return StringUtils.hasText(value) ? value : null;
     }
 
-    private static @Nullable Long parseLong(@Nullable String value) {
+    /** The audit cursor: absent for the first page, else the id of the last row of the page before; never guessed. */
+    private static @Nullable Long auditAfterId(@Nullable String value) {
         if (!StringUtils.hasText(value)) {
             return null;
         }
+        long id;
         try {
-            return Long.parseLong(value.strip());
-        } catch (NumberFormatException ignored) {
-            return null;
+            id = Long.parseLong(value.strip());
+        } catch (NumberFormatException notANumber) {
+            throw ValidationException.invalid(AUDIT_AFTER, ValidationReason.NOT_AN_INTEGER, notANumber);
         }
+        if (id < 1) {
+            throw ValidationException.invalid(AUDIT_AFTER, ValidationReason.OUT_OF_RANGE, "1",
+                    Long.toString(Long.MAX_VALUE));
+        }
+        return id;
     }
 }

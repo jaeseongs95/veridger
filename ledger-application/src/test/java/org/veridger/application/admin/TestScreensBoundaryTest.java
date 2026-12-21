@@ -31,6 +31,7 @@ import org.veridger.application.admin.TestScreens.NewCaseForm;
 import org.veridger.application.admin.TestScreens.RunDetailRequest;
 import org.veridger.application.admin.TestScreens.RunItemView;
 import org.veridger.application.admin.TestScreens.RunListRequest;
+import org.veridger.application.admin.TestScreens.UnmetCaseView;
 import org.veridger.application.admin.TestScreens.WaiverDecisionForm;
 import org.veridger.application.admin.TestScreens.WaiverItemView;
 import org.veridger.application.admin.TestScreens.WaiversListRequest;
@@ -49,6 +50,8 @@ import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeRepository;
 import org.veridger.database.repository.TestWaiverRepository;
+import org.veridger.domain.error.InfrastructureCode;
+import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
@@ -196,11 +199,23 @@ class TestScreensBoundaryTest {
                                 .isEqualTo(ValidationReason.CURSOR_OTHER_FILTERS));
 
         // caseDetail: null id rejected; pre-v17 prior_id redirects 302 when found and throws NOT_FOUND when absent.
-        assertThatThrownBy(() -> h.screens.caseDetail(null, 10, null)).isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> h.screens.caseDetail(null, 10, null))
+                .isInstanceOfSatisfying(ValidationException.class, e -> {
+                    assertThat(e.issues().getFirst().path()).isEqualTo("case_id");
+                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_ID_FORMAT);
+                });
         when(h.cases.findByPriorId("ACME-TC-000002")).thenReturn(Optional.of(c2));
         CaseDetailResult redirected = h.screens.caseDetail(" ACME-TC-000002 ", 10, null);
         assertThat(redirected.page()).isNull();
         assertThat(redirected.redirectToId()).isEqualTo("ACME-TC-UNIT-0002");
+
+        // Case-variant pre-v17 id does not match uppercase prior_id lookups.
+        assertThatThrownBy(() -> h.screens.caseDetail("acme-TC-000002", 10, null))
+                .isInstanceOfSatisfying(ValidationException.class, e -> {
+                    assertThat(e.issues().getFirst().path()).isEqualTo("case_id");
+                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.TEST_ID_FORMAT);
+                });
+        verify(h.cases, never()).findByPriorId("acme-TC-000002");
 
         // Un-renumbered pre-v17 row (id == prior_id) must render directly without a self-redirect loop
         TestCaseRepository.Case unmigrated = tc("ACME-TC-000003", "P1", "UNIT", 3, "Pending backfill", "pkg.A.t3()",
@@ -215,9 +230,45 @@ class TestScreensBoundaryTest {
         CaseDetailResult direct = h.screens.caseDetail("ACME-TC-000003", 10, null);
         assertThat(direct.redirectToId()).isNull();
         assertThat(direct.page()).isNotNull();
+        assertThat(direct.page().attributes()).containsEntry("caseUnbackfilled", true);
+        assertThat(((TestScreens.CaseItemView) direct.page().attributes().get("testCase")).unbackfilled()).isTrue();
+
+        // Mixed partial backfill list marks only unbackfilled rows.
+        when(h.cases.casePage(eq("P1"), isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), eq(0L), eq(11)))
+                .thenReturn(List.of(c2, unmigrated));
+        when(h.cases.milestonesByCases("P1", List.of("ACME-TC-UNIT-0002", "ACME-TC-000003"))).thenReturn(Map.of());
+        var mixed = h.screens.cases(new CaseListRequest("P1", null, null, null, null, null, null, 10, null));
+        assertThat(mixed.page().items()).extracting(TestScreens.CaseItemView::id,
+                TestScreens.CaseItemView::unbackfilled)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple("ACME-TC-UNIT-0002", false),
+                        org.assertj.core.groups.Tuple.tuple("ACME-TC-000003", true));
+
+        // Mutations on unbackfilled rows fail explicitly with SCHEMA_PENDING without calling consoleTests.
+        AtomicReference<Supplier<PageModel>> unusedFailure = new AtomicReference<>();
+        EditCaseForm unmigratedEdit = new EditCaseForm("P1", "ACME-TC-000003", 1L, "t", "p", null, null, null,
+                null, null, null, null, null, "ACTIVE", "r", "op-unmig-1");
+        assertThatThrownBy(() -> h.screens.editCase(OWNER, unmigratedEdit, unusedFailure::set))
+                .isInstanceOfSatisfying(InfrastructureException.class,
+                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.SCHEMA_PENDING));
+        assertThatThrownBy(() -> h.screens.changeCaseMilestone(OWNER, "ACME-TC-000003", "M1", false, "op-unmig-2",
+                unusedFailure::set))
+                .isInstanceOfSatisfying(InfrastructureException.class,
+                        e -> assertThat(e.code()).isEqualTo(InfrastructureCode.SCHEMA_PENDING));
+        verify(h.consoleTests, never()).editCase(eq(OWNER), org.mockito.ArgumentMatchers.argThat(
+                cmd -> "ACME-TC-000003".equals(cmd.id())));
+        verify(h.consoleTests, never()).changeCaseMilestone(eq(OWNER), eq("ACME-TC-000003"), any(), any(Boolean.class),
+                any());
 
         when(h.cases.findByPriorId("ACME-TC-000099")).thenReturn(Optional.empty());
         assertThatThrownBy(() -> h.screens.caseDetail("ACME-TC-000099", 10, null))
+                .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
+        EditCaseForm missingPriorEdit = new EditCaseForm("P1", "ACME-TC-000099", 1L, "t", "p", null, null, null,
+                null, null, null, null, null, "ACTIVE", "r", "op-miss-1");
+        assertThatThrownBy(() -> h.screens.editCase(OWNER, missingPriorEdit, unusedFailure::set))
+                .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
+        assertThatThrownBy(() -> h.screens.changeCaseMilestone(OWNER, "ACME-TC-000099", "M1", false, "op-miss-2",
+                unusedFailure::set))
                 .isInstanceOfSatisfying(LookupException.class, e -> assertThat(e.code()).isEqualTo(LookupCode.NOT_FOUND));
 
         // Canonical caseDetail: empty milestones, incoming/outgoing aliases, truncated results, null publishedAt.
@@ -282,6 +333,14 @@ class TestScreensBoundaryTest {
         h.screens.changeCaseMilestone(OWNER, "ACME-TC-UNIT-0002", "M1", false, "op-link-1", failureRef::set);
         verify(h.consoleTests).changeCaseMilestone(OWNER, "ACME-TC-UNIT-0002", "M1", false, "op-link-1");
         assertThat(failureRef.get().get().attributes().get("editFormFailed")).isEqualTo(false);
+
+        // Migrated pre-v17 prior_id resolves to the canonical v17 id for edits and milestone links.
+        EditCaseForm priorEdit = new EditCaseForm("P1", "ACME-TC-000002", 1L, "Updated", "New purpose", null, null,
+                null, "P1", "pkg.A.t2()", "junit5", "src/A.java", "smoke", "ACTIVE", "clarify", "op-edit-prior");
+        assertThat(h.screens.editCase(OWNER, priorEdit, failureRef::set)).isEqualTo("ACME-TC-UNIT-0002");
+        assertThat(h.screens.changeCaseMilestone(OWNER, "ACME-TC-000002", "M1", false, "op-link-prior",
+                failureRef::set)).isEqualTo("ACME-TC-UNIT-0002");
+        verify(h.consoleTests).changeCaseMilestone(OWNER, "ACME-TC-UNIT-0002", "M1", false, "op-link-prior");
     }
 
     @Test
@@ -295,8 +354,9 @@ class TestScreensBoundaryTest {
         List<UnmetCase> tenUnmet = java.util.stream.IntStream.rangeClosed(1, 10)
                 .mapToObj(i -> new UnmetCase(String.format("ACME-TC-UNIT-%04d", i), "UNIT", "Case " + i, "k" + i,
                         TestStanding.FAIL)).toList();
+        // every count differs from every other, so a summary that mixes two of them up is told apart
         when(h.standings.milestoneCoverage(eq("P1"), anyString(), eq(10))).thenReturn(
-                new TestStandings.MilestoneCoverage(true, 12, 1, 11, 0, 0, 11, tenUnmet, true));
+                new TestStandings.MilestoneCoverage(true, 20, 1, 11, 3, 5, 19, tenUnmet, true));
 
         String wId1 = UUID.randomUUID().toString();
         String wId2 = UUID.randomUUID().toString();
@@ -313,13 +373,19 @@ class TestScreensBoundaryTest {
         ListView<WaiverItemView> wv = h.screens.waivers(new WaiversListRequest("P1", "M_UNKNOWN", "REQUESTED", 1, null));
         assertThat(wv.page().truncated()).isTrue();
         MilestoneSummaryView summary = (MilestoneSummaryView) wv.data().get("milestoneSummary");
+        assertThat(summary.milestoneId()).isEqualTo("M_UNKNOWN");
+        assertThat(summary.milestoneName()).isEqualTo("M_UNKNOWN");
         assertThat(summary.hasCases()).isTrue();
-        assertThat(summary.members()).isEqualTo(12);
+        assertThat(summary.members()).isEqualTo(20);
         assertThat(summary.met()).isEqualTo(1);
         assertThat(summary.failed()).isEqualTo(11);
-        assertThat(summary.unmet()).isEqualTo(11);
+        assertThat(summary.notRun()).isEqualTo(3);
+        assertThat(summary.waived()).isEqualTo(5);
+        assertThat(summary.unmet()).isEqualTo(19);
         assertThat(summary.hasMoreUnmet()).isTrue();
         assertThat(summary.unmetPreview()).hasSize(10);
+        assertThat(summary.unmetPreview().getFirst()).isEqualTo(
+                new UnmetCaseView("ACME-TC-UNIT-0001", "UNIT", "Case 1", "k1", "FAIL"));
 
         // Using the produced waiverCursor exercises parseCursorInstant valid path!
         when(h.waivers.waiverPage(eq("P1"), eq("M_UNKNOWN"), eq(TestWaiverState.REQUESTED), eq(NOW), eq(wId1), eq(2)))
@@ -373,15 +439,33 @@ class TestScreensBoundaryTest {
         assertThat(h.screens.decideWaiver(OWNER, wfForeignMs, 50, waiverFail::set).milestoneId()).isNull();
 
         // bulkLinkActiveCases & carryOverCases register failure callbacks and delegate to ConsoleTestService.
-        when(h.consoleTests.bulkLinkActiveCases(OWNER, "P1", "M1"))
+        when(h.consoleTests.bulkLinkActiveCases(OWNER, "P1", "M1", "op-bulk-1"))
                 .thenReturn(new BulkLinkResult("P1", "M1", 3, 1));
-        assertThat(h.screens.bulkLinkActiveCases(OWNER, "P1", "M1", 50, waiverFail::set).linkedCount()).isEqualTo(3);
+        assertThat(h.screens.bulkLinkActiveCases(OWNER, "P1", "M1", "op-bulk-1", 50, waiverFail::set).linkedCount())
+                .isEqualTo(3);
         assertThat(waiverFail.get().get().testsEnabled()).isTrue();
+        assertThat(waiverFail.get().get().data()).containsEntry("bulkLinkOperationKey", "op-bulk-1");
+        assertThatThrownBy(() -> h.screens.bulkLinkActiveCases(OWNER, "P1", "M1", "   ", 50, waiverFail::set))
+                .isInstanceOfSatisfying(ValidationException.class, e -> {
+                    assertThat(e.issues().getFirst().path()).isEqualTo("operationKey");
+                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_BE_CHARS_RANGE);
+                });
+        assertThat(waiverFail.get().get().data().get("bulkLinkOperationKey").toString())
+                .isNotBlank().isNotEqualTo("   ");
 
-        when(h.consoleTests.carryOverCases(OWNER, "P1", "M0", "M1"))
+        when(h.consoleTests.carryOverCases(OWNER, "P1", "M0", "M1", "op-carry-1"))
                 .thenReturn(new BulkLinkResult("P1", "M1", 2, 0));
-        assertThat(h.screens.carryOverCases(OWNER, "P1", "M0", "M1", 50, waiverFail::set).linkedCount()).isEqualTo(2);
+        assertThat(h.screens.carryOverCases(OWNER, "P1", "M0", "M1", "op-carry-1", 50, waiverFail::set).linkedCount())
+                .isEqualTo(2);
         assertThat(waiverFail.get().get().testsEnabled()).isTrue();
+        assertThat(waiverFail.get().get().data()).containsEntry("carryOverOperationKey", "op-carry-1");
+        assertThatThrownBy(() -> h.screens.carryOverCases(OWNER, "P1", "M0", "M1", "   ", 50, waiverFail::set))
+                .isInstanceOfSatisfying(ValidationException.class, e -> {
+                    assertThat(e.issues().getFirst().path()).isEqualTo("operationKey");
+                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_BE_CHARS_RANGE);
+                });
+        assertThat(waiverFail.get().get().data().get("carryOverOperationKey").toString())
+                .isNotBlank().isNotEqualTo("   ");
     }
 
     @Test

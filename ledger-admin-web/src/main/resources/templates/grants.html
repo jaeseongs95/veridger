@@ -283,7 +283,7 @@
                   th:attr="data-project=${p.project()}">
                 <th scope="row">
                   <span class="project-pill" th:attr="title=${p.project()}" th:text="${projectName}">UIM4</span>
-                  <span th:if="${p.note() != null}" class="matrix-note muted" th:title="${p.note()}" th:text="${p.note()}">note</span>
+                  <span th:if="${p.note() != null}" class="matrix-note muted" th:text="${p.note()}">note</span>
                 </th>
                 <td class="matrix-cell" th:classappend="${p.read()} ? 'is-all' : 'is-none'">
                   <span class="sr-only" th:text="|#{grants.col.read}: |">Read: </span>

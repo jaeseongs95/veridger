@@ -3,6 +3,7 @@
 package org.veridger.admin.console;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -10,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -17,6 +19,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.context.i18n.LocaleContextHolder;
 
 /**
  * Security and rendering contract tests for {@link SafeMarkdown} plus static template audit ensuring every
@@ -27,7 +30,7 @@ class MarkdownSecurityTest {
     private static final Path TEMPLATES_DIR = Path.of("src", "main", "resources", "templates");
     private static final Pattern TH_UTEXT = Pattern.compile("th:utext=\"([^\"]+)\"");
     private static final Pattern SAFE_MARKDOWN_EXPR = Pattern.compile(
-            "^\\$\\{markdown\\.render\\([A-Za-z0-9_.()]+\\)}$");
+            "^\\$\\{markdown\\.(?:render\\([A-Za-z0-9_.()]+\\)|renderBelow\\([A-Za-z0-9_.()]+, [2-5]\\))}$");
     private static final Pattern LIVE_UNSAFE_ATTR = Pattern.compile(
             "<[^>]*(?:onerror|onload|style)\\s*=", Pattern.CASE_INSENSITIVE);
 
@@ -57,6 +60,18 @@ class MarkdownSecurityTest {
         assertThat(html).contains("<h3>H1</h3>", "<h4>H2</h4>", "<h5>H3</h5>", "<h6>H4</h6>",
                 "<h6>H5</h6>", "<h6>H6</h6>");
         assertThat(html).doesNotContain("<h1", "<h2");
+    }
+
+    @Test
+    @DisplayName("a text under a deeper section heading starts its own headings one level below it, never above it; "
+            + "a level outside 2 to 5 is refused")
+    void headingsStartBelowTheHeadingOfTheirSection() {
+        assertThat(markdown.renderBelow("# H1\n\n## H2", 4)).contains("<h5>H1</h5>", "<h6>H2</h6>")
+                .doesNotContain("<h3", "<h4");
+        assertThat(markdown.renderBelow("# H1", 3)).contains("<h4>H1</h4>");
+        assertThat(markdown.renderBelow("# H1", 2)).isEqualTo(markdown.render("# H1"));
+        assertThatThrownBy(() -> markdown.renderBelow("# H1", 6)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> markdown.renderBelow("# H1", 1)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
@@ -95,14 +110,46 @@ class MarkdownSecurityTest {
         assertThat(html).contains("<blockquote>");
         assertThat(html).contains("<pre><code", "1 &lt; 2");
         assertThat(html).doesNotContain("style=");
-        // Task list items with only an empty image/code still receive accessible fallback labels
-        String emptyTasks = markdown.render("- [x] ![](https://example.test/a.png)\n- [ ] ![](https://example.test/b.png)");
-        assertThat(emptyTasks).contains("aria-label=\"Completed task\"", "aria-label=\"Open task\"");
-        assertThat(emptyTasks).doesNotContain("style=");
         // Single tilde Korean range notation must never be mistaken for GFM strikethrough
         String koreanRanges = markdown.render("WS-1~WS-6 범위 작업 및 잔여 8건(ITEM13~15)과 ~~취소선~~ 확인");
         assertThat(koreanRanges).contains("WS-1~WS-6").contains("ITEM13~15").contains("<del>취소선</del>");
         assertThat(koreanRanges).doesNotContain("<del>WS-6");
+    }
+
+    @Test
+    @DisplayName("the box of a task is named by the text of its own item: its lines joined by a space, a link and code "
+            + "kept as text, and without the items of a list nested in it, which name their own boxes")
+    void theBoxOfATaskIsNamedByTheTextOfItsItem() {
+        String html = markdown.render("""
+                - [ ] First line
+                  second line
+                - [x] Parent item with [a link](https://example.test/x) and `code`
+                  - [ ] Child item
+                  - [x] Done child
+                """);
+
+        assertThat(html).contains("aria-label=\"First line second line\"",
+                "aria-label=\"Parent item with a link and code\"", "aria-label=\"Child item\"", "aria-label=\"Done child\"");
+        assertThat(html).doesNotContain("First linesecond line", "Child itemDone child");
+    }
+
+    @Test
+    @DisplayName("the box of a task whose item has no text is named in the language of the page, English or Korean")
+    void theBoxOfAnUnnamedTaskIsNamedInTheLanguageOfThePage() {
+        String emptyTasks = "- [x] ![](https://example.test/a.png)\n- [ ] ![](https://example.test/b.png)";
+        try {
+            LocaleContextHolder.setLocale(Locale.ENGLISH);
+            String english = markdown.render(emptyTasks);
+            LocaleContextHolder.setLocale(Locale.KOREAN);
+            String korean = markdown.render(emptyTasks);
+
+            assertThat(english).contains("aria-label=\"Completed task\"", "aria-label=\"Open task\"")
+                    .doesNotContain("style=");
+            assertThat(korean).contains("aria-label=\"완료한 작업\"", "aria-label=\"열린 작업\"")
+                    .doesNotContain("Completed task", "Open task");
+        } finally {
+            LocaleContextHolder.resetLocaleContext();
+        }
     }
 
     @ParameterizedTest
@@ -215,6 +262,21 @@ class MarkdownSecurityTest {
         }
         assertThat(checked).as("th:utext usages audited across admin templates").isPositive();
         assertThat(violations).as("th:utext expressions bypassing markdown.render(...)").isEmpty();
+    }
+
+    @Test
+    @DisplayName("the pages of work rules show the body of a rule or of a proposal as rendered Markdown, never as its "
+            + "source text (only the field that edits it holds the source)")
+    void ruleBodiesAreShownRendered() throws IOException {
+        Pattern sourceShown = Pattern.compile("<(?!textarea\\b)(\\w+)[^>]*th:text=\"\\$\\{[^\"]*\\.body\\(\\)[^\"]*}\"");
+        List<String> shown = new ArrayList<>();
+        for (String name : List.of("project-rules.html", "rule-fragments.html", "rule-set-detail.html")) {
+            Matcher matcher = sourceShown.matcher(Files.readString(TEMPLATES_DIR.resolve(name), StandardCharsets.UTF_8));
+            while (matcher.find()) {
+                shown.add(name + ": " + matcher.group());
+            }
+        }
+        assertThat(shown).isEmpty();
     }
 
     @Test

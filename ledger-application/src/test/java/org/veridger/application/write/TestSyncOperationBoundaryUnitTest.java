@@ -299,10 +299,10 @@ class TestSyncOperationBoundaryUnitTest {
                 .isInstanceOfSatisfying(ConflictException.class, e ->
                         assertThat(e.code()).isEqualTo(ConflictCode.ARTIFACT_EXPIRED));
 
-        // Stored targetMilestones comma-separated list resolved when caller supplies no milestones
+        // Stored targetMilestones length-prefixed list resolved when caller supplies no milestones
         TestIngestRepository.Ingest multiMs = new TestIngestRepository.Ingest("ing-multi", "p1", null, null,
                 "a".repeat(64), 32L, TestIngestFormat.MANIFEST_NDJSON, "2", TestIngestState.STAGED, null, null,
-                "claude:a", T0, T0.plusSeconds(3600), "ms1, , ms2", false);
+                "claude:a", T0, T0.plusSeconds(3600), TestSyncOperation.encodeList(List.of("ms1", "ms2")), false);
         when(ingests.find("ing-multi")).thenReturn(Optional.of(multiMs));
         when(milestones.activeMilestones(eq("p1"), eq(null), eq(null), eq(List.of("ms1", "ms2")), eq(null)))
                 .thenReturn(List.of(new TestMilestones.Milestone("ms1", "1.0"), new TestMilestones.Milestone("ms2", "2.0")));
@@ -500,5 +500,123 @@ class TestSyncOperationBoundaryUnitTest {
                 eq("renamed in manifest"));
         verify(waivers).expireStandingOfCase(eq("p1"), eq("ms1"), eq(c2.id()), eq("claude:a"), eq(T0),
                 eq("disabled in manifest"));
+    }
+
+    @Test
+    @DisplayName("target_milestones encoding round-trips commas, colons, semicolons, and newlines losslessly and rejects malformed values")
+    void targetMilestonesRoundTripAndRejectMalformed() {
+        List<String> special = List.of("ms,1", "ms;2:3", "ms\n4", "plain");
+        String encoded = TestSyncOperation.encodeList(special);
+        assertThat(TestSyncOperation.decodeList(encoded)).containsExactlyElementsOf(special);
+        assertThat(TestSyncOperation.decodeList(TestSyncOperation.encodeList(List.of()))).isEmpty();
+        assertThat(TestSyncOperation.decodeList(TestSyncOperation.encodeList(java.util.Arrays.asList("a", null, "b"))))
+                .containsExactly("a", null, "b");
+
+        WriteGate gate = mock(WriteGate.class);
+        ReceiptService receipts = mock(ReceiptService.class);
+        Rows rows = mock(Rows.class);
+        IdAllocator ids = mock(IdAllocator.class);
+        CommonCodeRepository codes = mock(CommonCodeRepository.class);
+        ProjectAttributeService attributes = mock(ProjectAttributeService.class);
+        TestMilestones milestones = mock(TestMilestones.class);
+        TestCaseRepository caseRepo = mock(TestCaseRepository.class);
+        TestRunRepository runs = mock(TestRunRepository.class);
+        TestWaiverRepository waivers = mock(TestWaiverRepository.class);
+        TestMilestonePin milestonePin = mock(TestMilestonePin.class);
+        TestStandings standings = mock(TestStandings.class);
+        TestScopes scopes = mock(TestScopes.class);
+        HistoryWriter history = mock(HistoryWriter.class);
+        TestIngestRepository ingests = mock(TestIngestRepository.class);
+        TestIngestStore store = mock(TestIngestStore.class);
+        TestIngestRoom room = mock(TestIngestRoom.class);
+        TestSyncOperation op = new TestSyncOperation(gate, receipts, rows, ids, codes, attributes, milestones,
+                caseRepo, runs, waivers, milestonePin, standings, scopes, history, CLOCK, ingests,
+                provider(store), TestIngestProperties.defaults(), room);
+
+        Project proj = mock(Project.class);
+        when(proj.id()).thenReturn(ProjectId.of("p1"));
+        when(proj.code()).thenReturn(ProjectCode.of("DEMO"));
+        when(rows.project(ProjectId.of("p1"))).thenReturn(proj);
+        ProjectAttributes attrs = mock(ProjectAttributes.class);
+        when(attrs.testGate()).thenReturn(false);
+        when(attributes.of("p1")).thenReturn(attrs);
+        when(codes.catalog(CodeGroup.TEST_CASE_KIND)).thenReturn(unitCatalog());
+
+        // Stage preserves comma-containing milestone IDs verbatim instead of comma-joining.
+        List<String> commaIds = List.of("ms,alpha", "ms;beta:1");
+        when(milestones.activeMilestones(eq("p1"), eq(null), eq(null), eq(commaIds), eq(null)))
+                .thenReturn(List.of(new TestMilestones.Milestone("ms,alpha", "A"),
+                        new TestMilestones.Milestone("ms;beta:1", "B")));
+        org.mockito.ArgumentCaptor<TestIngestRepository.Ingest> inserted = org.mockito.ArgumentCaptor.captor();
+        TestSyncCommand stageCmd = new TestSyncCommand("op-rt-stage", "p1", null, null, commaIds, null,
+                Boolean.FALSE, null, null, new TestResultsCommand.UploadInput(16L, "a".repeat(64), "MANIFEST_NDJSON"),
+                null, null, "stage comma ids", null);
+        op.prepare(stageCmd).execute().apply(authorCtx());
+        verify(ingests).insert(inserted.capture());
+        String storedEncoded = inserted.getValue().targetMilestones();
+        assertThat(storedEncoded).isEqualTo(TestSyncOperation.encodeList(commaIds));
+
+        // Reading the staged value back preserves both milestone IDs without splitting on commas.
+        when(ingests.find("ing-comma")).thenReturn(Optional.of(new TestIngestRepository.Ingest("ing-comma", "p1", null,
+                null, "a".repeat(64), 16L, TestIngestFormat.MANIFEST_NDJSON, "2", TestIngestState.STAGED, null, null,
+                "claude:a", T0, T0.plusSeconds(3600), storedEncoded, false)));
+        TestCaseKey k = TestCaseKey.of("pkg.A.rt", "test_ref");
+        TestCaseRepository.Case existing = new TestCaseRepository.Case("DEMO-TC-UNIT-0001", "p1", "UNIT", 1, 1,
+                "T1", "P1", null, null, null, null, "pkg.A.rt", k.hash(), k.hash(), "junit5", "A.java", null, null,
+                TestCaseState.ACTIVE, 0, "user:a", T0, "user:a", T0);
+        when(caseRepo.casesByRefHash(eq("p1"), any())).thenReturn(Map.of(k.hash(), existing));
+        when(runs.ensureSummary(eq("p1"), anyString()))
+                .thenAnswer(inv -> new TestRunRepository.Summary("p1", inv.getArgument(1), 0, 0, 0, 0, 0, 1L, 0L));
+        when(caseRepo.milestoneLinks(eq("p1"), anyString())).thenReturn(Map.of());
+        TestSyncCommand.CaseInput c1 = new TestSyncCommand.CaseInput("UNIT", "pkg.A.rt", "T1", "P1",
+                null, null, null, null, "junit5", "A.java", List.of(), Boolean.FALSE);
+        TestSyncResult synced = op.prepare(new TestSyncCommand("op-rt-sync", "p1", null, null, null, null, null,
+                null, null, null, "ing-comma", null, "sync comma ids", List.of(c1))).execute().apply(authorCtx());
+        assertThat(synced.milestoneIds()).containsExactlyElementsOf(commaIds);
+
+        for (String malformed : List.of("ms1,ms2", "-1:a;", "2:1:a;", "1:5:ab;", "1:2:abx", "1:2:ab;extra",
+                "1:null;", "1:1: ;")) {
+            when(ingests.find("ing-bad")).thenReturn(Optional.of(new TestIngestRepository.Ingest("ing-bad", "p1", null,
+                    null, "a".repeat(64), 16L, TestIngestFormat.MANIFEST_NDJSON, "2", TestIngestState.STAGED, null,
+                    null, "claude:a", T0, T0.plusSeconds(3600), malformed, false)));
+            assertThatThrownBy(() -> op.prepare(new TestSyncCommand("op-rt-bad", "p1", null, null, null, null, null,
+                    null, null, null, "ing-bad", null, "sync malformed", List.of(c1))).execute().apply(authorCtx()))
+                    .isInstanceOf(IllegalStateException.class);
+        }
+    }
+
+    @Test
+    @DisplayName("manifestDigest separates case fields, renames, tags, and null vs empty values losslessly")
+    void manifestDigestPreventsDelimiterCollisions() {
+        TestCaseKey ref1 = TestCaseKey.of("pkg.A.one", "test_ref");
+        TestCaseKey ref2 = TestCaseKey.of("pkg.A.two", "test_ref");
+        TestCaseKey oldRef = TestCaseKey.of("pkg.A.old", "test_ref");
+        TestSyncOperation.ManifestCase forged = new TestSyncOperation.ManifestCase("UNIT", ref1, "Title",
+                "Purpose\u0000\nrename\u0000pkg.A.old\u0000pkg.A.one", null, null, null, null, "junit5", "A.java",
+                null, false);
+        TestSyncOperation.ManifestCase plain = new TestSyncOperation.ManifestCase("UNIT", ref1, "Title", "Purpose",
+                null, null, null, null, "junit5", "A.java", null, false);
+        TestSyncOperation.ManifestCase emptyPre = new TestSyncOperation.ManifestCase("UNIT", ref1, "Title", "Purpose",
+                "", null, null, null, "junit5", "A.java", null, false);
+        TestSyncOperation.ManifestCase emptyTags = new TestSyncOperation.ManifestCase("UNIT", ref1, "Title", "Purpose",
+                null, null, null, null, "junit5", "A.java", "", false);
+        TestSyncOperation.ManifestCase tagWithNewline = new TestSyncOperation.ManifestCase("UNIT", ref1, "Title",
+                "Purpose", null, null, null, null, "junit5", "A.java\u0000tag", null, false);
+        TestSyncOperation.ManifestCase pathAndTag = new TestSyncOperation.ManifestCase("UNIT", ref1, "Title",
+                "Purpose", null, null, null, null, "junit5", "A.java", "tag", false);
+        TestSyncOperation.ManifestCase second = new TestSyncOperation.ManifestCase("UNIT", ref2, "T2", "P2",
+                null, null, null, null, "junit5", "A.java", null, false);
+        TestSyncOperation.Rename rename = new TestSyncOperation.Rename(oldRef, ref1);
+
+        assertThat(TestSyncOperation.manifestDigest(List.of(forged), List.of()))
+                .isNotEqualTo(TestSyncOperation.manifestDigest(List.of(plain), List.of(rename)));
+        assertThat(TestSyncOperation.manifestDigest(List.of(plain), List.of()))
+                .isNotEqualTo(TestSyncOperation.manifestDigest(List.of(emptyPre), List.of()));
+        assertThat(TestSyncOperation.manifestDigest(List.of(plain), List.of()))
+                .isNotEqualTo(TestSyncOperation.manifestDigest(List.of(emptyTags), List.of()));
+        assertThat(TestSyncOperation.manifestDigest(List.of(tagWithNewline), List.of()))
+                .isNotEqualTo(TestSyncOperation.manifestDigest(List.of(pathAndTag), List.of()));
+        assertThat(TestSyncOperation.manifestDigest(List.of(plain, second), List.of()))
+                .isEqualTo(TestSyncOperation.manifestDigest(List.of(second, plain), List.of()));
     }
 }

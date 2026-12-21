@@ -120,6 +120,27 @@ class AdminScriptModulesTest {
         }
     }
 
+    @Test
+    @DisplayName("the stored JSON of a page is read in one place (dom.js parseJsonObject), and the end of a Korean IME "
+            + "composition of a field is followed in one place (dom.js onSettledInput): no module keeps a copy of its own")
+    void jsonAndCompositionAreReadInOnePlace() throws IOException {
+        List<String> jsonParsers = new ArrayList<>();
+        List<String> compositionWatchers = new ArrayList<>();
+        for (Path module : modules()) {
+            String source = read(module);
+            String name = module.getFileName().toString();
+            if (source.contains("JSON.parse(")) {
+                jsonParsers.add(name);
+            }
+            if (source.contains("\"compositionend\"")) {
+                compositionWatchers.add(name);
+            }
+        }
+        assertThat(jsonParsers).containsExactly("dom.js");
+        // modal.js follows the composition of the whole page (the Enter and Escape guards), dom.js that of one field
+        assertThat(compositionWatchers).containsExactlyInAnyOrder("dom.js", "modal.js");
+    }
+
     private static String read(Path path) throws IOException {
         return Files.readString(path, StandardCharsets.UTF_8);
     }

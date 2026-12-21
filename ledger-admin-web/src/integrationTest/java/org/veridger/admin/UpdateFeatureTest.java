@@ -639,6 +639,51 @@ class UpdateFeatureTest {
         }
     }
 
+    /** The page of {@code /updates} with the host updater in {@code state}, in {@code locale}. */
+    private String updatesPageIn(UpdateStatus.State state, Locale locale) throws Exception {
+        Browser browser = Browser.signedIn(mvc);
+        // the view renders in the locale of the request it is given
+        MvcResult result = browser.perform(browser.get("/updates").header(HttpHeaders.ACCEPT_LANGUAGE,
+                locale.toLanguageTag())).andExpect(status().isOk()).andReturn();
+        Map<String, Object> model = modelOf(result);
+        UpdateService.UpdateView shown = (UpdateService.UpdateView) model.get("update");
+        model.put("update", new UpdateService.UpdateView(shown.currentVersion(), shown.currentSchemaVersion(),
+                shown.repository(), shown.availability(), shown.latestVersion(), shown.releaseUrl(), shown.canApply(),
+                new UpdateStatus(state, "4.1.2", "2026-11-26T12:05:00Z", "the detail of the updater"), ""));
+        MockHttpServletRequest request = result.getRequest();
+        request.setAttribute(DispatcherServlet.WEB_APPLICATION_CONTEXT_ATTRIBUTE, webApplicationContext);
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        View view = viewResolver.resolveViewName("updates", locale);
+        assertThat(view).isNotNull();
+        view.render(model, request, response);
+        return response.getContentAsString();
+    }
+
+    @Test
+    @DisplayName("ADM-UPD: every failed state of the host updater tells the operator what to do next; RECOVERY_REQUIRED names "
+            + "the marker file, the backup logs, the log of the updater on Linux and on Windows, and when the marker may go")
+    void everyFailedUpdateStateSaysWhatToDoNext() throws Exception {
+        String recovery = updatesPageIn(UpdateStatus.State.RECOVERY_REQUIRED, Locale.ENGLISH);
+        assertThat(recovery).contains("Host recovery required", ".schema-update-in-progress", "backup.log",
+                "migration.log", "journalctl -u &lt;name&gt;-updater", "VeridgerUpdater-&lt;name&gt;",
+                "Delete the marker file only when both services are up", "the detail of the updater")
+                .doesNotContain("Windows updater log");
+        String recoveryKo = updatesPageIn(UpdateStatus.State.RECOVERY_REQUIRED, Locale.KOREAN);
+        assertThat(recoveryKo).contains("호스트 수동 복구 필요", ".schema-update-in-progress", "backup.log", "migration.log",
+                "journalctl -u &lt;name&gt;-updater", "VeridgerUpdater-&lt;name&gt;");
+
+        for (UpdateStatus.State failed : List.of(UpdateStatus.State.FAILED, UpdateStatus.State.ROLLED_BACK)) {
+            assertThat(updatesPageIn(failed, Locale.ENGLISH)).as(failed.name())
+                    .contains("Review the detail below and the log of the updater", "journalctl -u &lt;name&gt;-updater",
+                            "VeridgerUpdater-&lt;name&gt;")
+                    .doesNotContain(".schema-update-in-progress");
+        }
+        assertThat(updatesPageIn(UpdateStatus.State.UNKNOWN, Locale.ENGLISH))
+                .contains("Update state cannot be read", "repair or remove the damaged file");
+        assertThat(updatesPageIn(UpdateStatus.State.IDLE, Locale.ENGLISH)).doesNotContain("Host recovery required",
+                "Review the detail below", "Update state cannot be read");
+    }
+
     @Test
     @DisplayName("UPD-07: FileUpdateQueue creates verification directories inside its private update dir (never /tmp) and GitHubReleaseClient.downloadBytes enforces maxBytes in memory")
     void upd07_privateVerificationDirectoryAndBoundedMemoryDownload(@TempDir Path workDir) throws Exception {

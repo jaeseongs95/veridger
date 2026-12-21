@@ -114,7 +114,11 @@ class OAuthKeyFilesTest {
         LoadedKey extra = new OAuthKeyStore().prepareOnDisk(other).getFirst();
         Path copied = keys.resolve(extra.keyId() + ".ed25519");
         Files.copy(other.resolve(extra.keyId() + ".ed25519"), copied);
-        org.veridger.files.FileModes.apply(copied, org.veridger.files.FileModes.PRIVATE);
+        // a copy takes the entries its folder hands down (the read of a folder, which may run a file): the operator who puts a key
+        // in the folder gives it the protection of a key file, as the store gives the keys it writes
+        org.veridger.files.FileProtection.select(copied, fs -> new org.veridger.files.FileProtection.Acl(
+                org.veridger.files.ProcessAccount.principal(fs), org.veridger.files.ServicePrincipalAcl.principal(fs), true))
+                .orElseThrow().settle(copied, false);
 
         assertThat(bootstrap.reconcileDatabase(store.prepareOnDisk(keys)).keyId()).isEqualTo(active.keyId());
         assertThat(rows.findByKeyId(extra.keyId()).orElseThrow().state()).isEqualTo(OAuthKeyState.VERIFY_ONLY);

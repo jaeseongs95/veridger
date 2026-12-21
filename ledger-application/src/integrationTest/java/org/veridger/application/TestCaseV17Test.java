@@ -173,6 +173,12 @@ class TestCaseV17Test {
                 null, null, null, null, null, null, null, null, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(immutableKind).reason()).isEqualTo(ValidationReason.NOT_AN_EDITABLE_FIELD_OF);
 
+        // An edit checks the form of a given kind before it compares it, as a create and a sync do
+        var lowerKind = Expect.failure(() -> sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
+                Scenario.uuid(), s.projectId(), manual.id(), 0L, "manual", null, null, null, null, null,
+                null, null, null, null, null, null, null, null, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
+        assertThat(Expect.firstIssue(lowerKind).reason()).isEqualTo(ValidationReason.TEST_CASE_KIND_FORMAT);
+
         Expect.fails(() -> sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
                 Scenario.uuid(), s.projectId(), manual.id(), 0L, null, "   ", null, null, null, null,
                 null, null, null, null, null, null, null, null, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
@@ -702,14 +708,14 @@ class TestCaseV17Test {
                 Scenario.uuid(), s.projectId(), null, null, "UNIT", "Bad fw", "Purpose", null, null, null, null,
                 null, "junit\u202Ebad", null, null, null, null, null, Scenario.REASON)),
                 ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(badFramework).reason()).isEqualTo(ValidationReason.TEST_TEXT_CONTROL);
+        assertThat(Expect.firstIssue(badFramework).reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
 
         var badPath = Expect.failure(() -> sync.sync(Scenario.AUTHOR, new TestSyncCommand(
                 Scenario.uuid(), s.projectId(), ms1Id, null, null, null, false,
                 List.of(new CaseInput("UNIT", "rn::badPath", "Bad path", "Purpose", null, null, null, null,
                         "junit", "src/test/Bad\u0007Path.java", null, false)),
                 List.of(), null, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(badPath).reason()).isEqualTo(ValidationReason.TEST_TEXT_CONTROL);
+        assertThat(Expect.firstIssue(badPath).reason()).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
 
         // 7. Editing test_ref of an already-RETIRED case linked to a gated milestone succeeds cleanly,
         // and syncing that retired test_ref via test_sync reactivates it and updates milestone standing
@@ -777,10 +783,16 @@ class TestCaseV17Test {
                 ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(tooLongTags).reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
 
-        // Blank-only tags collapse to null; duplicate test_ref on edit throws DUPLICATE_KEY
-        TestCaseSaveResult blankTags = sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
+        // A blank tag is refused as a sync refuses it, never skipped; duplicate test_ref on edit throws DUPLICATE_KEY
+        var blankTag = Expect.failure(() -> sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
                 Scenario.uuid(), s.projectId(), null, null, "UNIT", "Blank tags case", "Purpose", null, null, null,
                 null, "rn::blankTags", "junit", "src/BlankTagsTest.java", Arrays.asList(" ", "", null), null,
+                null, null, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
+        assertThat(Expect.firstIssue(blankTag).path()).isEqualTo("tags[0]");
+        assertThat(Expect.firstIssue(blankTag).reason()).isEqualTo(ValidationReason.MUST_NOT_BE_BLANK);
+        TestCaseSaveResult blankTags = sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
+                Scenario.uuid(), s.projectId(), null, null, "UNIT", "Blank tags case", "Purpose", null, null, null,
+                null, "rn::blankTags", "junit", "src/BlankTagsTest.java", List.of(), null,
                 null, null, Scenario.REASON));
         assertThat(caseRepo.findCase(s.projectId(), blankTags.id()).orElseThrow().tags()).isNull();
         Expect.fails(() -> sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
@@ -820,7 +832,7 @@ class TestCaseV17Test {
         Expect.fails(() -> tm.activeMilestones(s.projectId(), null, null, null, List.of(" ")),
                 ValidationCode.VALIDATION_FAILED);
 
-        // 11. TestSyncOperation: rename from unknown ref & self-rename are no-ops; full metadata merge updates optional QA fields
+        // 11. TestSyncOperation: a rename from an unknown ref is a no-op; the full metadata merge updates optional QA fields
         var metaUpdate = sync.sync(Scenario.AUTHOR, new TestSyncCommand(Scenario.uuid(), s.projectId(), ms1Id, null,
                 null, null, false,
                 List.of(new CaseInput("UNIT", "rn::freshTarget", "Renamed test v2", "Updated QA purpose",
@@ -1163,7 +1175,7 @@ class TestCaseV17Test {
             var jdbc = org.springframework.jdbc.core.simple.JdbcClient.create(ds);
             var clock = java.time.Clock.fixed(t0, java.time.ZoneOffset.UTC);
             assertThat(org.veridger.testing.database.TestSchemaServices.migrator(ds,
-                    new org.veridger.database.schema.SchemaProperties(v55Dir.toUri().toString(), true, null), clock)
+                    new org.veridger.database.schema.SchemaProperties(v55Dir.toUri().toString(), true, schema.name()), clock)
                     .migrate()).endsWith(55);
 
             // Seed two V55 projects: 'big' (1,000 cases covering all 8 kinds + negative cases + 6 child tables)
@@ -1258,7 +1270,7 @@ class TestCaseV17Test {
 
             // Apply V56 DDL
             assertThat(org.veridger.testing.database.TestSchemaServices.migrator(ds,
-                    new org.veridger.database.schema.SchemaProperties(allDir.toUri().toString(), true, null), clock)
+                    new org.veridger.database.schema.SchemaProperties(allDir.toUri().toString(), true, schema.name()), clock)
                     .migrate()).containsExactly(56);
 
             // Run real TestCaseV17Backfill coordinator with real Spring JDBC TransactionInterceptor

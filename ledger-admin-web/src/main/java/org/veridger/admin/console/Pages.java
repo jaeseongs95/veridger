@@ -39,8 +39,8 @@ public class Pages {
     /** Puts the page into the model of the template. */
     public void fill(Model model, PageModel page) {
         sessionNames.use(page.sessions());
-        model.addAttribute("markdown", markdown);
         model.addAllAttributes(page.attributes());
+        model.addAttribute("markdown", markdown);
     }
 
     /** The page of {@code view} that a refusal of the request shows again, as the screen service answers it. */
@@ -100,7 +100,7 @@ public class Pages {
                 PageModel shown = present.apply(page.get());
                 sessionNames.use(shown.sessions());
                 Map<String, Object> attrs = new LinkedHashMap<>(shown.attributes());
-                attrs.putIfAbsent("markdown", markdown);
+                attrs.put("markdown", markdown);
                 return attrs;
             };
             if (inputs == null) {

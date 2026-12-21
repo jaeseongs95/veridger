@@ -149,11 +149,6 @@ class TestScopes {
         scopes.removeCaseFromMilestone(project, milestone, caseId);
     }
 
-    /** Removes a retired case from all scopes in the project. */
-    void removeCaseFromProject(String project, String caseId) {
-        scopes.removeCaseFromProject(project, caseId);
-    }
-
     /**
      * Checks whether removing or altering one case in {@code milestone} would drop an unmet case from, or empty, any
      * open issue/task scope in that milestone.

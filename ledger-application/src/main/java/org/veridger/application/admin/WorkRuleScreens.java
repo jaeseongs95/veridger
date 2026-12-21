@@ -231,6 +231,18 @@ public class WorkRuleScreens {
         return publish.publishAsOwner(setCode, reason, expectedDraftRev, actor);
     }
 
+    /**
+     * Publishes a shared rule set and invokes {@code requireGlobalReauth} under the work-rule lock when the locked set
+     * currently has {@code all_projects} enabled.
+     */
+    public PublishResult publishSharedSet(String setCode, Long expectedDraftRev, String reason, OwnerIdentity actor,
+            FailurePage<PageModel> failure, Runnable requireGlobalReauth) {
+        failure.show(() -> buildSharedSetDetailPage(setCode, "publish", RuleFilter.EMPTY, null, null, "publishReason",
+                reason));
+        requireSharedSet(setCode);
+        return publish.publishAsOwner(setCode, reason, expectedDraftRev, actor, requireGlobalReauth);
+    }
+
     public RevertResult revertSharedDrafts(String setCode, long revNo, OwnerIdentity actor,
             FailurePage<PageModel> failure) {
         failure.show(() -> buildSharedSetDetailPage(setCode, "revisions", RuleFilter.EMPTY, null, null, null, null));

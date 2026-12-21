@@ -64,9 +64,6 @@ class TestScopesUnitTest {
         service.updateCaseInMilestone("p1", "ms1", retired, true);
         verify(scopes).removeMember(openTask, retired.id());
 
-        service.removeCaseFromProject("p1", retired.id());
-        verify(scopes).removeCaseFromProject("p1", retired.id());
-
         // checkSingleCaseReduction when all owners are closed -> no reduction
         when(scopes.ownersOfCaseInMilestone("p1", "ms1", active.id())).thenReturn(List.of(closedIssue));
         when(lookup.findAny(List.of("P-I-0001"))).thenReturn(List.of(

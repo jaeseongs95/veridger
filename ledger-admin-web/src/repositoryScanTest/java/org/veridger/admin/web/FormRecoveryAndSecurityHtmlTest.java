@@ -32,6 +32,10 @@ import org.veridger.domain.value.AuthorId;
 
 class FormRecoveryAndSecurityHtmlTest {
 
+    /** The main action of the page of a refusal when it leads to the sign-in, and when it leads to the start page. */
+    private static final String SIGN_IN_ACTION = "<a class=\"button\" href=\"/login\">";
+    private static final String START_ACTION = "<a class=\"button\" href=\"/\">";
+
     @Test
     @DisplayName("ProjectAttrDef validation reports exact wire paths name_ko, name_en, and default_val")
     void projectAttrDefReportsExactWirePaths() {
@@ -67,7 +71,7 @@ class FormRecoveryAndSecurityHtmlTest {
         assertThat(csrfResp.getStatusCode().value()).isEqualTo(403);
         assertThat(csrfResp.getHeaders().getContentType()).asString().startsWith("text/html");
         assertThat(csrfReq.getSession(false)).isNull();
-        assertThat(csrfResp.getBody()).asString().contains("CSRF_REJECTED").contains("href=\"/login\"");
+        assertThat(csrfResp.getBody()).asString().contains("CSRF_REJECTED").contains(SIGN_IN_ACTION);
         assertThat(csrfResp.getBody()).asString().contains("data-go-back").doesNotContain("class=\"button secondary\" href");
 
         MockHttpServletRequest unauthorized = new MockHttpServletRequest("GET", "/projects");
@@ -75,10 +79,11 @@ class FormRecoveryAndSecurityHtmlTest {
         ResponseEntity<Object> unauthorizedResp = pages.refused(unauthorized, 401, "UNAUTHORIZED", null);
         assertThat(unauthorizedResp.getStatusCode().value()).isEqualTo(401);
         assertThat(unauthorizedResp.getHeaders().getCacheControl()).contains("no-store");
-        assertThat(unauthorizedResp.getBody()).asString().contains("UNAUTHORIZED").contains("href=\"/login\"");
+        assertThat(unauthorizedResp.getBody()).asString().contains("UNAUTHORIZED").contains(SIGN_IN_ACTION);
         assertThat(unauthorized.getSession(false)).isNull();
 
-        // Signed-in CSRF rejection on app page links home ("/"), while on /login/ott links "/login"
+        // the main action of a signed-in CSRF rejection on a page of the console is the start page; on /login/ott, and for
+        // an anonymous request, it is the sign-in
         var prevAuth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
         try {
             org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
@@ -86,16 +91,26 @@ class FormRecoveryAndSecurityHtmlTest {
                             "owner", "n/a", List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_OWNER"))));
             MockHttpServletRequest appCsrf = new MockHttpServletRequest("POST", "/projects");
             appCsrf.addPreferredLocale(Locale.ENGLISH);
-            assertThat(pages.csrfForbidden(appCsrf).getBody()).asString().contains("href=\"/\"");
+            assertThat(pages.csrfForbidden(appCsrf).getBody()).asString().contains(START_ACTION)
+                    .doesNotContain(SIGN_IN_ACTION);
+            // a missing sign-in leads to the sign-in even for a signed-in session
+            assertThat(pages.refused(appCsrf, 401, "UNAUTHORIZED", null).getBody()).asString().contains(SIGN_IN_ACTION);
+            // any other refusal of a signed-in session keeps its status, its code and its detail, and leads to the start
+            ResponseEntity<Object> tooLarge = pages.refused(appCsrf, 413, "PAYLOAD_TOO_LARGE", "The request is too large.");
+            assertThat(tooLarge.getStatusCode().value()).isEqualTo(413);
+            assertThat(tooLarge.getBody()).asString().contains("PAYLOAD_TOO_LARGE", "The request is too large.",
+                    START_ACTION);
 
             MockHttpServletRequest ottCsrf = new MockHttpServletRequest("POST", "/login/ott");
             ottCsrf.addPreferredLocale(Locale.ENGLISH);
-            assertThat(pages.csrfForbidden(ottCsrf).getBody()).asString().contains("href=\"/login\"");
+            assertThat(pages.csrfForbidden(ottCsrf).getBody()).asString().contains(SIGN_IN_ACTION)
+                    .doesNotContain(START_ACTION);
 
             org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(
                     new org.springframework.security.authentication.AnonymousAuthenticationToken(
                             "k", "anon", List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_ANONYMOUS"))));
-            assertThat(pages.csrfForbidden(appCsrf).getBody()).asString().contains("href=\"/login\"");
+            assertThat(pages.csrfForbidden(appCsrf).getBody()).asString().contains(SIGN_IN_ACTION)
+                    .doesNotContain(START_ACTION);
         } finally {
             org.springframework.security.core.context.SecurityContextHolder.getContext().setAuthentication(prevAuth);
         }

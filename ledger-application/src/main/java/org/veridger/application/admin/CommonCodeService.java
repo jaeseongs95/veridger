@@ -32,7 +32,6 @@ import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.OwnerIdentity;
 import org.veridger.domain.value.TestCaseText;
 import org.veridger.domain.value.Tokens;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -96,18 +95,12 @@ public class CommonCodeService {
     private final ProjectAttrRepository projectAttrs;
 
     public CommonCodeService(CommonCodeRepository codes, CodeRevisionRepository revision, OwnerAuditWriter audit,
-            LinkRepository links) {
-        this(codes, revision, audit, links, null);
-    }
-
-    @Autowired
-    public CommonCodeService(CommonCodeRepository codes, CodeRevisionRepository revision, OwnerAuditWriter audit,
             LinkRepository links, ProjectAttrRepository projectAttrs) {
-        this.codes = codes;
-        this.revision = revision;
-        this.audit = audit;
-        this.links = links;
-        this.projectAttrs = projectAttrs;
+        this.codes = Objects.requireNonNull(codes, "codes");
+        this.revision = Objects.requireNonNull(revision, "revision");
+        this.audit = Objects.requireNonNull(audit, "audit");
+        this.links = Objects.requireNonNull(links, "links");
+        this.projectAttrs = Objects.requireNonNull(projectAttrs, "projectAttrs");
     }
 
     /**
@@ -288,7 +281,7 @@ public class CommonCodeService {
     }
 
     private long affectedProjects(CodeGroup group, CodeValue code) {
-        return projectAttrs == null ? 0L : projectAttrs.countProjectsUsingCode(group, code);
+        return projectAttrs.countProjectsUsingCode(group, code);
     }
 
     /**

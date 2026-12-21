@@ -4,6 +4,7 @@
 // dialog, and the attachment view of a row loaded into a dialog (or its single file downloaded directly). A request that
 // fails says so in the dialog.
 
+import { parseJsonObject } from "./dom.js";
 import { redrawWrap } from "./grid.js";
 import { closeModal, openModal } from "./modal.js";
 
@@ -48,17 +49,10 @@ function enhanceHistoryChangeCells() {
       showNone(cell);
       return;
     }
-    let parsed = null;
-    try {
-      parsed = JSON.parse(raw);
-    } catch (err) {
-      if (err instanceof SyntaxError) {
-        console.warn("Skipping non-JSON history changes payload", err);
-        return;
-      }
-      throw err;
-    }
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) { return; }
+    // changes that cannot be read stay as their text (the failure is logged)
+    const read = parseJsonObject(raw, "the changes of a history row");
+    if (!read.ok) { return; }
+    const parsed = read.value;
     const keys = Object.keys(parsed);
     if (keys.length === 0) {
       showNone(cell);

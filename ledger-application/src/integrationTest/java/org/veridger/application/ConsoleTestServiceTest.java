@@ -153,16 +153,47 @@ class ConsoleTestServiceTest {
         assertThat(caseRepo.milestoneLinks(s.projectId(), milestoneId)).containsOnlyKeys(planned.id(), second.id());
 
         // Bulk link active cases to milestoneId links the catalog-only case and skips already-linked 2 cases
-        BulkLinkResult bulk = console.bulkLinkActiveCases(TestOwners.OWNER, s.projectId(), milestoneId);
+        // Advance publish_seq on both milestones first so linkedSeq propagation is verified with non-zero sequences
+        TestSyncService sync = s.bean(TestSyncService.class);
+        TestRunRepository runRepo = s.bean(TestRunRepository.class);
+        sync.results(Scenario.AUTHOR, new TestResultsCommand(Scenario.uuid(), s.projectId(), milestoneId, null,
+                "bulk-seq-ms1", "linux", List.of(new ResultInput(null, "manual::planned_case_2", "PASS", false, 1, 5L,
+                        null)), Scenario.REASON));
+        long ms1Seq = runRepo.summary(s.projectId(), milestoneId).orElseThrow().publishSeq();
+        assertThat(ms1Seq).isPositive();
+        String bulkKey = Scenario.uuid();
+        BulkLinkResult bulk = console.bulkLinkActiveCases(TestOwners.OWNER, s.projectId(), milestoneId, bulkKey);
         assertThat(bulk.linkedCount()).isEqualTo(1);
         assertThat(bulk.skippedCount()).isEqualTo(2);
+        assertThat(caseRepo.findMilestoneLink(s.projectId(), catalogOnly.id(), milestoneId).orElseThrow().linkedSeq())
+                .isEqualTo(ms1Seq);
+        assertThat(history.findByEntityAndEntityIdOrderById(HistoryEntity.TEST_CASE, catalogOnly.id()).getLast()
+                .operationKey().value()).isEqualTo(bulkKey);
 
         // Carry over active enabled cases from milestoneId to secondMilestoneId
-        BulkLinkResult carried = console.carryOverCases(TestOwners.OWNER, s.projectId(), milestoneId, secondMilestoneId);
+        TestCaseSaveResult secondSeed = console.createCase(TestOwners.OWNER,
+                new CreateCaseCommand(s.projectId(), "UNIT", "Second Seed Case", "Advance publish seq on target",
+                        null, null, null, null, "manual::second_seed", "junit", null, null,
+                        List.of(secondMilestoneId), Scenario.uuid()));
+        sync.results(Scenario.AUTHOR, new TestResultsCommand(Scenario.uuid(), s.projectId(), secondMilestoneId, null,
+                "bulk-seq-ms2", "linux", List.of(new ResultInput(null, "manual::second_seed", "PASS", false, 1, 5L,
+                        null)), Scenario.REASON));
+        console.changeCaseMilestone(TestOwners.OWNER, secondSeed.id(), secondMilestoneId, true, Scenario.uuid());
+        long ms2Seq = runRepo.summary(s.projectId(), secondMilestoneId).orElseThrow().publishSeq();
+        assertThat(ms2Seq).isPositive();
+        String carryKey = Scenario.uuid();
+        BulkLinkResult carried = console.carryOverCases(TestOwners.OWNER, s.projectId(), milestoneId, secondMilestoneId,
+                carryKey);
         assertThat(carried.linkedCount()).isEqualTo(3);
         assertThat(carried.skippedCount()).isZero();
         assertThat(caseRepo.milestoneLinks(s.projectId(), secondMilestoneId))
                 .containsOnlyKeys(catalogOnly.id(), planned.id(), second.id());
+        for (String carriedId : List.of(catalogOnly.id(), planned.id(), second.id())) {
+            assertThat(caseRepo.findMilestoneLink(s.projectId(), carriedId, secondMilestoneId).orElseThrow().linkedSeq())
+                    .isEqualTo(ms2Seq);
+        }
+        assertThat(history.findByEntityAndEntityIdOrderById(HistoryEntity.TEST_CASE, catalogOnly.id()).getLast()
+                .operationKey().value()).isEqualTo(carryKey);
 
         // Closed milestone refuses new linked case creation
         s.bean(MilestoneService.class).changeStatus(s.projectId(), milestoneId, MilestoneStatus.CLOSED, true,

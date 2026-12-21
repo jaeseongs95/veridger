@@ -35,6 +35,7 @@ import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequest
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
 import org.springframework.security.oauth2.core.endpoint.PkceParameterNames;
+import tools.jackson.databind.json.JsonMapper;
 
 class CorrelatedAuthorizationRequestRepositoryTest {
 
@@ -53,7 +54,7 @@ class CorrelatedAuthorizationRequestRepositoryTest {
         ServerProperties server = new ServerProperties();
         server.getServlet().getSession().getCookie().setSecure(true);
         CorrelatedAuthorizationRequestRepository repo = new CorrelatedAuthorizationRequestRepository(
-                Clock.fixed(START, ZoneOffset.UTC), server);
+                Clock.fixed(START, ZoneOffset.UTC), server, JsonMapper.builder().build());
         OAuth2AuthorizationRequest tab1 = request("state-tab-1");
         OAuth2AuthorizationRequest tab2 = request("state-tab-2");
 
@@ -275,7 +276,8 @@ class CorrelatedAuthorizationRequestRepositoryTest {
         Instant[] now = {START};
         ServerProperties server = new ServerProperties();
         server.getServlet().getSession().getCookie().setSecure(false);
-        CorrelatedAuthorizationRequestRepository repo = new CorrelatedAuthorizationRequestRepository(ticking(now), server);
+        CorrelatedAuthorizationRequestRepository repo = new CorrelatedAuthorizationRequestRepository(
+                ticking(now), server, JsonMapper.builder().build());
 
         MockHttpServletRequest noState = new MockHttpServletRequest("GET", "/login/oauth2/code/mock");
         assertThat(repo.loadAuthorizationRequest(noState)).isNull();
@@ -348,7 +350,8 @@ class CorrelatedAuthorizationRequestRepositoryTest {
     }
 
     private static CorrelatedAuthorizationRequestRepository repository() {
-        return new CorrelatedAuthorizationRequestRepository(Clock.fixed(START, ZoneOffset.UTC), new ServerProperties());
+        return new CorrelatedAuthorizationRequestRepository(Clock.fixed(START, ZoneOffset.UTC), new ServerProperties(),
+                JsonMapper.builder().build());
     }
 
     /** Starts the sign-in with {@code state} and answers the cookie it set. */

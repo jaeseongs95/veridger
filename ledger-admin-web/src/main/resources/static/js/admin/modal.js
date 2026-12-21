@@ -54,6 +54,27 @@ function clearModalStatus(dialog) {
   dialog.querySelector(".modal-dirty-confirm")?.remove();
 }
 
+/**
+ * Marks {@code dialog} as holding stored values that cannot be read, or no longer: while it does, its status line says so
+ * (one sentence for every dialog) and its submit button is disabled, since saving would replace what was stored.
+ */
+export function setUnreadable(dialog, unreadable) {
+  const submitBtn = dialog.querySelector('button[type="submit"]');
+  if (submitBtn) { submitBtn.disabled = unreadable; }
+  const status = dialog.querySelector("[data-modal-status]");
+  if (!status) { return; }
+  if (unreadable) {
+    status.textContent = message("storedUnreadable",
+      "The stored values cannot be read. Reload the page before saving: saving now would replace them.");
+    status.hidden = false;
+  } else if (dialog.dataset.unreadable === "true") {
+    status.hidden = true;
+    status.textContent = "";
+  }
+  if (unreadable) { dialog.dataset.unreadable = "true"; }
+  else { delete dialog.dataset.unreadable; }
+}
+
 function hasDirtyGuard(dialog) {
   return dialog.dataset.dirty === "true"
     && !dialog.hasAttribute("data-filter-sheet")
@@ -120,6 +141,8 @@ export function openModal(dialog, triggerEl, { keepStatus = false } = {}) {
     }
   }
   syncScrollLock();
+  // measure before initial focus so focus scrolling already clears a sticky dialog footer
+  dialog.querySelectorAll(".modal-body .modal-footer").forEach(measureStickyBar);
   // a form that came back with marked inputs puts the cursor on the first one that is wrong
   const focusable = dialog.querySelector('[aria-invalid="true"]') || dialog.querySelector("[data-initial-focus]")
     || dialog.querySelector(
@@ -131,6 +154,52 @@ export function openModal(dialog, triggerEl, { keepStatus = false } = {}) {
 function isModalLocked(dialog) {
   return Boolean(dialog && (dialog.dataset.modalLocked === "true"
     || dialog.querySelector('form[data-submitting="true"]')));
+}
+
+/**
+ * Sends {@code form} once: a second submit is dropped while it is sent, its submit button is disabled (showing its
+ * data-busy-text), and the dialog that holds it is locked with its close buttons disabled, until the write fails or the
+ * dialog closes. {@code onLock(locked)} shows more of the state (a status line).
+ */
+export function sendOnce(form, signal, onLock = () => {}) {
+  const dialog = form.closest("dialog");
+  let idleText = null;
+  const setLocked = (locked) => {
+    const submitBtn = form.querySelector('button[type="submit"]');
+    if (submitBtn) {
+      submitBtn.disabled = locked;
+      if (locked) {
+        idleText = submitBtn.textContent;
+        if (submitBtn.dataset.busyText) { submitBtn.textContent = submitBtn.dataset.busyText; }
+      } else if (idleText !== null) {
+        submitBtn.textContent = idleText;
+        idleText = null;
+      }
+    }
+    if (dialog) {
+      if (locked) { dialog.dataset.modalLocked = "true"; }
+      else { delete dialog.dataset.modalLocked; }
+      dialog.querySelectorAll("[data-modal-close]").forEach((btn) => { btn.disabled = locked; });
+    }
+    onLock(locked);
+  };
+  const reset = () => {
+    if (form.dataset.submitting !== "true") { return; }
+    delete form.dataset.submitting;
+    setLocked(false);
+  };
+  form.addEventListener("veridger:write-failed", reset, { signal });
+  dialog?.addEventListener("close", reset, { signal });
+  form.addEventListener("submit", (event) => {
+    if (form.dataset.submitting === "true") {
+      event.preventDefault();
+      return;
+    }
+    // a submit that a confirmation held back is not sent yet
+    if (event.defaultPrevented) { return; }
+    form.dataset.submitting = "true";
+    setLocked(true);
+  }, { capture: true, signal });
 }
 
 function isFocusableElement(el) {
@@ -258,6 +327,42 @@ function clearPreviousErrors(dialog) {
   }
 }
 
+/** The scroll container whose --sticky-bar-room tracks the height of {@code bar}. */
+function scrollerOfStickyBar(bar) {
+  return bar.classList.contains("modal-footer") ? bar.closest(".modal-body") : document.documentElement;
+}
+
+function measureStickyBar(bar) {
+  const scroller = scrollerOfStickyBar(bar);
+  if (!scroller) { return; }
+  const height = bar.getBoundingClientRect().height;
+  // hidden bars (such as closed dialogs) measure 0; leave the CSS fallback intact instead of writing 0px
+  if (height > 0) {
+    scroller.style.setProperty("--sticky-bar-room", `${Math.ceil(height)}px`);
+  } else {
+    scroller.style.removeProperty("--sticky-bar-room");
+  }
+}
+
+/**
+ * Keeps a focused element out from under a bar that sticks to the bottom of what scrolls: the footer of a dialog (inside
+ * its scrolling body) and the decision bar of the consent page (on the page). Their height changes with the width (the
+ * buttons wrap) and the zoom, so it is measured, and the scroll padding of the scroller (--sticky-bar-room) follows it.
+ */
+function connectStickyBarRoom(signal) {
+  if (typeof ResizeObserver !== "function") { return; }
+  const bars = document.querySelectorAll(".modal-body .modal-footer, .oauth-consent-actions");
+  const observer = new ResizeObserver((entries) => {
+    entries.forEach((entry) => measureStickyBar(entry.target));
+  });
+  bars.forEach((bar) => observer.observe(bar));
+  signal.addEventListener("abort", () => {
+    observer.disconnect();
+    bars.forEach((bar) => scrollerOfStickyBar(bar)?.style.removeProperty("--sticky-bar-room"));
+    document.documentElement.style.removeProperty("--sticky-bar-room");
+  }, { once: true });
+}
+
 function openFromTrigger(trigger) {
   const modalId = trigger.dataset.modalOpen;
   const dialog = modalId ? document.getElementById(modalId) : null;
@@ -300,6 +405,7 @@ export function openWith(dialogId, data, returnFocus) {
 /** Connects the IME guard, the triggers and the close buttons of the page's dialogs. */
 export function connectModals(signal) {
   imeComposing = false;
+  connectStickyBarRoom(signal);
   const listen = (name, handler) => document.addEventListener(name, handler, { signal });
   listen("compositionstart", () => { imeComposing = true; });
   listen("compositionend", () => { imeComposing = false; });

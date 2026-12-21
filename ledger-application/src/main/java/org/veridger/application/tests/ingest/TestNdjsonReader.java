@@ -218,16 +218,11 @@ public final class TestNdjsonReader {
 
     private static TestCasePriority priority(Map<String, Object> fields, long line) {
         String raw = optionalText(fields, PRIORITY, line);
-        if (raw == null || raw.isBlank()) {
-            return null;
+        try {
+            return TestCaseText.optionalPriority(raw, PRIORITY);
+        } catch (ValidationException refused) {
+            throw new IngestFormatException(IngestProblem.BAD_FIELD, line, PRIORITY);
         }
-        String trimmed = raw.strip();
-        for (TestCasePriority p : TestCasePriority.values()) {
-            if (Objects.equals(p.token(), trimmed)) {
-                return p;
-            }
-        }
-        throw new IngestFormatException(IngestProblem.BAD_FIELD, line, PRIORITY);
     }
 
     private static String title(Map<String, Object> fields, long line) {
@@ -275,12 +270,13 @@ public final class TestNdjsonReader {
         }
     }
 
+    /** The tags of a line, held to the one rule of the tags of a case ({@link TestCaseText#tags}) as they are read. */
     private static List<String> tags(Map<String, Object> fields, long line) {
         Object value = fields.get(TAGS);
         if (value == null) {
             return List.of();
         }
-        if (!(value instanceof List<?> list) || list.size() > TestCaseText.MAX_TAG_COUNT) {
+        if (!(value instanceof List<?> list)) {
             throw new IngestFormatException(IngestProblem.BAD_FIELD, line, TAGS);
         }
         List<String> tags = new ArrayList<>(list.size());
@@ -288,13 +284,14 @@ public final class TestNdjsonReader {
             if (!(tag instanceof String text)) {
                 throw new IngestFormatException(IngestProblem.BAD_FIELD, line, TAGS);
             }
-            try {
-                tags.add(TestCaseKey.check(text, TAGS));
-            } catch (ValidationException refused) {
-                throw new IngestFormatException(IngestProblem.BAD_FIELD, line, TAGS);
-            }
+            tags.add(text);
         }
-        return tags;
+        try {
+            TestCaseText.tags(TAGS, tags);
+        } catch (ValidationException refused) {
+            throw new IngestFormatException(IngestProblem.BAD_FIELD, line, TAGS);
+        }
+        return tags.stream().map(t -> TestCaseKey.check(t, TAGS)).toList();
     }
 
     /** A required short token (a kind or an outcome): present, not blank and at most {@link #MAX_TOKEN} chars. */

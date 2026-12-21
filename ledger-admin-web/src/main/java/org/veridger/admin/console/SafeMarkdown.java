@@ -8,7 +8,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.ResourceBundle;
 import java.util.Set;
+import java.util.stream.IntStream;
 import org.commonmark.Extension;
 import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension;
 import org.commonmark.ext.gfm.tables.TableBlock;
@@ -17,10 +19,13 @@ import org.commonmark.ext.gfm.tables.TablesExtension;
 import org.commonmark.ext.task.list.items.TaskListItemMarker;
 import org.commonmark.ext.task.list.items.TaskListItemsExtension;
 import org.commonmark.node.Code;
+import org.commonmark.node.HardLineBreak;
 import org.commonmark.node.Heading;
 import org.commonmark.node.Image;
 import org.commonmark.node.Link;
+import org.commonmark.node.ListBlock;
 import org.commonmark.node.Node;
+import org.commonmark.node.SoftLineBreak;
 import org.commonmark.node.Text;
 import org.commonmark.parser.Parser;
 import org.commonmark.renderer.NodeRenderer;
@@ -29,6 +34,7 @@ import org.commonmark.renderer.html.HtmlNodeRendererContext;
 import org.commonmark.renderer.html.HtmlRenderer;
 import org.commonmark.renderer.html.HtmlWriter;
 import org.jspecify.annotations.Nullable;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Component;
 
 /**
@@ -46,7 +52,8 @@ import org.springframework.stereotype.Component;
  *   <li>Inline {@code style} attributes are stripped on every element (strict CSP {@code style-src 'self'}); GFM table
  *       alignment is mapped to CSS classes ({@code md-align-left/center/right}).</li>
  *   <li>Headings are offset by +2 levels ({@code #} -&gt; {@code <h3>} .. {@code <h6>}) to preserve card {@code <h2>}
- *       accessibility hierarchy, and GFM tables are wrapped in {@code <div class="md-table-wrap">}.</li>
+ *       accessibility hierarchy, or below a deeper section heading ({@link #renderBelow}), and GFM tables are wrapped in
+ *       {@code <div class="md-table-wrap">}.</li>
  *   <li>Single newlines render as {@code <br />\n} so existing plain-text records retain line breaks cleanly.</li>
  * </ol>
  */
@@ -81,6 +88,10 @@ public class SafeMarkdown {
             STRIKETHROUGH,
             TaskListItemsExtension.create());
 
+    /** The messages of the admin pages, without the fallback to the language of the machine. */
+    private static final ResourceBundle.Control MESSAGES_WITHOUT_FALLBACK =
+            ResourceBundle.Control.getNoFallbackControl(ResourceBundle.Control.FORMAT_PROPERTIES);
+
     private static final Parser PARSER = Parser.builder()
             .extensions(EXTENSIONS)
             .build();
@@ -89,14 +100,27 @@ public class SafeMarkdown {
             .extensions(NON_TABLE_EXTENSIONS)
             .build();
 
-    private static final HtmlRenderer RENDERER = HtmlRenderer.builder()
-            .nodeRendererFactory(SafeNodeRenderer::new)
-            .extensions(EXTENSIONS)
-            .escapeHtml(true)
-            .sanitizeUrls(true)
-            .softbreak("<br />\n")
-            .attributeProviderFactory(_ -> new SafeAttributeProvider())
-            .build();
+    /** The level of the heading that a text sits under on a card: its own headings start one level below it. */
+    private static final int CARD_HEADING_LEVEL = 2;
+
+    /** The deepest heading a text may sit under: its own headings are then all {@code <h6>}. */
+    private static final int DEEPEST_HEADING_LEVEL = 5;
+
+    /** A renderer for each level of the heading a text sits under, from {@link #CARD_HEADING_LEVEL}. */
+    private static final List<HtmlRenderer> RENDERERS = IntStream.rangeClosed(CARD_HEADING_LEVEL, DEEPEST_HEADING_LEVEL)
+            .mapToObj(SafeMarkdown::renderer)
+            .toList();
+
+    private static HtmlRenderer renderer(int underLevel) {
+        return HtmlRenderer.builder()
+                .nodeRendererFactory(context -> new SafeNodeRenderer(context, underLevel))
+                .extensions(EXTENSIONS)
+                .escapeHtml(true)
+                .sanitizeUrls(true)
+                .softbreak("<br />\n")
+                .attributeProviderFactory(_ -> new SafeAttributeProvider())
+                .build();
+    }
 
     /**
      * Renders untrusted Markdown or plain text to CSP-safe HTML within strict input, table-cell, and output budgets;
@@ -104,6 +128,18 @@ public class SafeMarkdown {
      * is exceeded.
      */
     public String render(@Nullable String text) {
+        return renderBelow(text, CARD_HEADING_LEVEL);
+    }
+
+    /**
+     * {@link #render} for a text that sits under a heading of {@code headingLevel} (2 to 5): its own headings start one
+     * level below that heading, so that a heading of the text never ranks above the heading of its section.
+     */
+    public String renderBelow(@Nullable String text, int headingLevel) {
+        if (headingLevel < CARD_HEADING_LEVEL || headingLevel > DEEPEST_HEADING_LEVEL) {
+            throw new IllegalArgumentException("headingLevel must be from " + CARD_HEADING_LEVEL + " to "
+                    + DEEPEST_HEADING_LEVEL + ": " + headingLevel);
+        }
         if (text == null || text.isBlank()) {
             return "";
         }
@@ -116,7 +152,7 @@ public class SafeMarkdown {
         try {
             Node document = parser.parse(normalized);
             BoundedAppendable out = new BoundedAppendable(outputBudget);
-            RENDERER.render(document, out);
+            RENDERERS.get(headingLevel - CARD_HEADING_LEVEL).render(document, out);
             return out.toString();
         } catch (OutputBudgetExceededException | IllegalArgumentException ex) {
             return renderPlainText(normalized);
@@ -126,6 +162,13 @@ public class SafeMarkdown {
     static int outputBudgetFor(int inputLength) {
         long scaled = Math.max(MIN_OUTPUT_BUDGET, (long) inputLength * MAX_EXPANSION_FACTOR);
         return (int) Math.min(MAX_OUTPUT_CHARS, scaled);
+    }
+
+    /** The name of the box of a task whose item has no text of its own, in the language of the page. */
+    static String unnamedTaskLabel(boolean checked) {
+        ResourceBundle messages = ResourceBundle.getBundle("messages/admin", LocaleContextHolder.getLocale(),
+                MESSAGES_WITHOUT_FALLBACK);
+        return messages.getString(checked ? "markdown.task.done" : "markdown.task.open");
     }
 
     /**
@@ -368,10 +411,12 @@ public class SafeMarkdown {
 
         private final HtmlNodeRendererContext context;
         private final HtmlWriter html;
+        private final int underLevel;
 
-        SafeNodeRenderer(HtmlNodeRendererContext context) {
+        SafeNodeRenderer(HtmlNodeRendererContext context, int underLevel) {
             this.context = context;
             this.html = context.getWriter();
+            this.underLevel = underLevel;
         }
 
         @Override
@@ -394,9 +439,9 @@ public class SafeMarkdown {
         }
 
         private void renderTaskMarker(TaskListItemMarker marker) {
-            String label = extractSiblingText(marker);
+            String label = itemText(marker);
             if (label.isEmpty()) {
-                label = marker.isChecked() ? "Completed task" : "Open task";
+                label = unnamedTaskLabel(marker.isChecked());
             }
             Map<String, String> attrs = new LinkedHashMap<>();
             attrs.put("type", "checkbox");
@@ -409,10 +454,17 @@ public class SafeMarkdown {
             html.raw(" ");
         }
 
-        private static String extractSiblingText(TaskListItemMarker marker) {
+        /**
+         * The text of the item of {@code marker}, which names its box: the lines of the item joined by a space, without the
+         * items of a list nested in it (each of them has a box of its own).
+         */
+        private static String itemText(TaskListItemMarker marker) {
             StringBuilder out = new StringBuilder();
             for (Node sib = marker.getNext(); sib != null; sib = sib.getNext()) {
-                collectPlainText(sib, out);
+                if (!(sib instanceof ListBlock)) {
+                    collectPlainText(sib, out);
+                    out.append(' ');
+                }
             }
             return out.toString().replaceAll("\\s+", " ").strip();
         }
@@ -422,6 +474,8 @@ public class SafeMarkdown {
                 out.append(t.getLiteral());
             } else if (node instanceof Code c) {
                 out.append(c.getLiteral());
+            } else if (node instanceof SoftLineBreak || node instanceof HardLineBreak) {
+                out.append(' ');
             } else {
                 for (Node child = node.getFirstChild(); child != null; child = child.getNext()) {
                     collectPlainText(child, out);
@@ -430,7 +484,7 @@ public class SafeMarkdown {
         }
 
         private void renderHeading(Heading heading) {
-            int level = Math.clamp(heading.getLevel() + 2, 3, 6);
+            int level = Math.clamp(heading.getLevel() + underLevel, underLevel + 1, 6);
             String tag = "h" + level;
             html.line();
             html.tag(tag, context.extendAttributes(heading, tag, Collections.emptyMap()));

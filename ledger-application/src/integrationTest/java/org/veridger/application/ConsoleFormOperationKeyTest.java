@@ -3,6 +3,7 @@
 package org.veridger.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.util.List;
@@ -230,6 +231,27 @@ class ConsoleFormOperationKeyTest {
         assertThat(retraction(s, id)).isNull();
         assertThat(failure.read().attributes()).containsEntry("retractFailed", true);
         assertFreshKey(failure.read().attributes().get("retractOperationKey"));
+        assertThat(failure.read().attributes().get("retractOperationKey")).isNotEqualTo(key);
+    }
+
+    @Test
+    @DisplayName("a refused retraction that sent a key shows its page with that key, so sending it again is still one operation")
+    void refusedRetractionKeepsItsKey(Scenario s) {
+        String id = verification(s);
+        VerificationScreens screens = s.bean(VerificationScreens.class);
+        screens.retract(TestOwners.OWNER, new RetractForm(id, "Recorded against the wrong task by mistake.",
+                Scenario.uuid()), new Registered<>());
+        String key = Scenario.uuid();
+        Registered<PageModel> failure = new Registered<>();
+
+        // the record is retracted already: a retraction with another key is refused
+        Throwable refused = catchThrowable(() -> screens.retract(TestOwners.OWNER,
+                new RetractForm(id, "Retracted a second time.", key), failure));
+
+        assertThat(refused).as("the second retraction is refused").isNotNull();
+        assertThat(failure.read().attributes()).containsEntry("retractFailed", true)
+                .containsEntry("retractReason", "Retracted a second time.")
+                .containsEntry("retractOperationKey", key);
     }
 
     @Test
@@ -380,6 +402,94 @@ class ConsoleFormOperationKeyTest {
         assertThat(s.bean(TestCaseRepository.class).findMilestoneLink(s.projectId(), stored.id(), milestone))
                 .isPresent();
         assertThat(s.history(HistoryEntity.TEST_CASE, stored.id())).hasSize(rows + 1);
+    }
+
+    @ParameterizedTest(name = "key [{0}]")
+    @NullSource
+    @ValueSource(strings = {"", "   "})
+    @DisplayName("a bulk link without a key is refused, links nothing, and its page carries a fresh key")
+    void bulkLinkWithoutKey(String key, Scenario s) {
+        enableTests(s);
+        String milestone = milestoneId(s);
+        TestCaseSaveResult stored = storedCase(s);
+        int rows = s.history(HistoryEntity.TEST_CASE, stored.id()).size();
+        Registered<ListView<WaiverItemView>> failure = new Registered<>();
+
+        assertKeyRequired(key, () -> s.bean(TestScreens.class).bulkLinkActiveCases(TestOwners.OWNER, s.projectId(),
+                milestone, key, 50, failure));
+
+        assertThat(s.bean(TestCaseRepository.class).findMilestoneLink(s.projectId(), stored.id(), milestone)).isEmpty();
+        assertThat(s.history(HistoryEntity.TEST_CASE, stored.id())).hasSize(rows);
+        assertFreshKey(failure.read().data().get("bulkLinkOperationKey"));
+    }
+
+    @Test
+    @DisplayName("a bulk link records the client operation key and leaves no duplicate links or history when sent again")
+    void bulkLinkRecordsClientOperationKey(Scenario s) {
+        enableTests(s);
+        String milestone = milestoneId(s);
+        TestCaseSaveResult stored = storedCase(s);
+        int rows = s.history(HistoryEntity.TEST_CASE, stored.id()).size();
+        String key = Scenario.uuid();
+        TestScreens screens = s.bean(TestScreens.class);
+
+        assertThat(screens.bulkLinkActiveCases(TestOwners.OWNER, s.projectId(), milestone, key, 50, new Registered<>())
+                .linkedCount()).isEqualTo(1);
+        assertThat(screens.bulkLinkActiveCases(TestOwners.OWNER, s.projectId(), milestone, key, 50, new Registered<>())
+                .linkedCount()).isZero();
+
+        var entries = s.history(HistoryEntity.TEST_CASE, stored.id());
+        assertThat(entries).hasSize(rows + 1);
+        assertThat(entries.getLast().operationKey().value()).isEqualTo(key);
+    }
+
+    @ParameterizedTest(name = "key [{0}]")
+    @NullSource
+    @ValueSource(strings = {"", "   "})
+    @DisplayName("a carry-over without a key is refused, links nothing, and its page carries a fresh key")
+    void carryOverWithoutKey(String key, Scenario s) {
+        enableTests(s);
+        String fromMs = milestoneId(s);
+        s.ensureMilestone("16.1.0");
+        String toMs = s.bean(MilestoneService.class).list(s.projectId(), true).stream()
+                .filter(m -> "16.1.0".equals(m.name())).findFirst().orElseThrow().id();
+        TestCaseSaveResult stored = storedCase(s);
+        s.bean(ConsoleTestService.class).changeCaseMilestone(TestOwners.OWNER, stored.id(), fromMs, false,
+                Scenario.uuid());
+        int rows = s.history(HistoryEntity.TEST_CASE, stored.id()).size();
+        Registered<ListView<WaiverItemView>> failure = new Registered<>();
+
+        assertKeyRequired(key, () -> s.bean(TestScreens.class).carryOverCases(TestOwners.OWNER, s.projectId(), fromMs,
+                toMs, key, 50, failure));
+
+        assertThat(s.bean(TestCaseRepository.class).findMilestoneLink(s.projectId(), stored.id(), toMs)).isEmpty();
+        assertThat(s.history(HistoryEntity.TEST_CASE, stored.id())).hasSize(rows);
+        assertFreshKey(failure.read().data().get("carryOverOperationKey"));
+    }
+
+    @Test
+    @DisplayName("a carry-over records the client operation key and leaves no duplicate links or history when sent again")
+    void carryOverRecordsClientOperationKey(Scenario s) {
+        enableTests(s);
+        String fromMs = milestoneId(s);
+        s.ensureMilestone("16.1.0");
+        String toMs = s.bean(MilestoneService.class).list(s.projectId(), true).stream()
+                .filter(m -> "16.1.0".equals(m.name())).findFirst().orElseThrow().id();
+        TestCaseSaveResult stored = storedCase(s);
+        s.bean(ConsoleTestService.class).changeCaseMilestone(TestOwners.OWNER, stored.id(), fromMs, false,
+                Scenario.uuid());
+        int rows = s.history(HistoryEntity.TEST_CASE, stored.id()).size();
+        String key = Scenario.uuid();
+        TestScreens screens = s.bean(TestScreens.class);
+
+        assertThat(screens.carryOverCases(TestOwners.OWNER, s.projectId(), fromMs, toMs, key, 50, new Registered<>())
+                .linkedCount()).isEqualTo(1);
+        assertThat(screens.carryOverCases(TestOwners.OWNER, s.projectId(), fromMs, toMs, key, 50, new Registered<>())
+                .linkedCount()).isZero();
+
+        var entries = s.history(HistoryEntity.TEST_CASE, stored.id());
+        assertThat(entries).hasSize(rows + 1);
+        assertThat(entries.getLast().operationKey().value()).isEqualTo(key);
     }
 
     // ---- test case waivers ----

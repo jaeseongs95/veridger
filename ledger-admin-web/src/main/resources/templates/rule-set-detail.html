@@ -141,7 +141,7 @@
             </div>
           </div>
           <h3 th:text="${r.title()}">Rule title</h3>
-          <div class="md-prose" th:utext="${markdown.render(r.body())}">Rule body</div>
+          <div class="md-prose" th:utext="${markdown.renderBelow(r.body(), 3)}">Rule body</div>
           <th:block th:if="${ruleSet.state().name() == 'ACTIVE'}">
             <th:block th:replace="~{rule-fragments :: ruleOwnerControls(r=${r}, draftAction=@{/rule-sets/{code}/drafts(code=${ruleSet.setCode()})}, levelOptions=${levels}, phaseOptions=${phases}, roleOptions=${roles}, kindOptions=${kinds})}"></th:block>
           </th:block>

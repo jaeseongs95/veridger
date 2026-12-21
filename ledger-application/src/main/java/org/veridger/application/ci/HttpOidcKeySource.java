@@ -26,6 +26,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -105,6 +106,8 @@ public class HttpOidcKeySource implements OidcKeySource {
     private final OidcHttpTransport transport;
     private final OidcHttpTransport.HostResolver hostResolver;
     private final Map<CacheKey, CachedKeys> cache = new ConcurrentHashMap<>();
+    /** One lock for each issuer: the keys of one issuer are fetched by one call at a time, the others wait for its answer. */
+    private final Map<CacheKey, Object> fetchLocks = new ConcurrentHashMap<>();
 
     @Autowired
     public HttpOidcKeySource(OidcTrustRepository trusts, LedgerJson json, Clock clock) {
@@ -127,22 +130,55 @@ public class HttpOidcKeySource implements OidcKeySource {
         }
         Instant now = clock.instant();
         CacheKey cacheKey = new CacheKey(issuer, allowPrivateJwks);
-        CachedKeys cached = cache.get(cacheKey);
-        if (cached != null && cached.expiresAt().isAfter(now)) {
-            if (cached.hasKid(kid)) {
-                return cached.keys();
-            }
-            if (cached.fetchedAt().plus(KID_MISS_COOLDOWN).isAfter(now)) {
-                LOG.debug("OIDC JWKS kid-miss refresh suppressed by cooldown for issuer {}", issuer);
-                return cached.keys();
-            }
+        List<VerificationKey> hit = usable(cache.get(cacheKey), kid, now);
+        if (hit != null) {
+            return hit;
         }
-        CachedKeys loaded = fetchFresh(issuer, allowPrivateJwks, now);
-        if (cache.size() >= MAX_CACHED_ISSUERS && !cache.containsKey(cacheKey)) {
-            cache.clear();
+        synchronized (fetchLocks.computeIfAbsent(cacheKey, ignored -> new Object())) {
+            // another call may have fetched them while this one waited
+            now = clock.instant();
+            hit = usable(cache.get(cacheKey), kid, now);
+            if (hit != null) {
+                return hit;
+            }
+            CachedKeys loaded = fetchFresh(issuer, allowPrivateJwks, now);
+            makeRoomFor(cacheKey, now);
+            cache.put(cacheKey, loaded);
+            return loaded.keys();
         }
-        cache.put(cacheKey, loaded);
-        return loaded.keys();
+    }
+
+    /**
+     * The cached keys when they answer: unexpired, and holding the kid or fetched within the cooldown of a missing kid;
+     * otherwise {@code null}, and the keys are fetched again.
+     */
+    private static List<VerificationKey> usable(CachedKeys cached, String kid, Instant now) {
+        if (cached == null || !cached.expiresAt().isAfter(now)) {
+            return null;
+        }
+        if (cached.hasKid(kid)) {
+            return cached.keys();
+        }
+        if (cached.fetchedAt().plus(KID_MISS_COOLDOWN).isAfter(now)) {
+            LOG.debug("OIDC JWKS kid-miss refresh suppressed by cooldown");
+            return cached.keys();
+        }
+        return null;
+    }
+
+    /**
+     * Keeps the cache within {@value #MAX_CACHED_ISSUERS} issuers for a new one: drops the expired entries, then, when it is
+     * still full, the entry fetched longest ago. The other issuers keep their keys and the cooldowns of their missing kids.
+     */
+    private void makeRoomFor(CacheKey cacheKey, Instant now) {
+        if (cache.size() < MAX_CACHED_ISSUERS || cache.containsKey(cacheKey)) {
+            return;
+        }
+        cache.values().removeIf(cached -> !cached.expiresAt().isAfter(now));
+        if (cache.size() >= MAX_CACHED_ISSUERS) {
+            Comparator<Map.Entry<CacheKey, CachedKeys>> byFetch = Comparator.comparing(e -> e.getValue().fetchedAt());
+            cache.entrySet().stream().min(byFetch).map(Map.Entry::getKey).ifPresent(cache::remove);
+        }
     }
 
     private CachedKeys fetchFresh(String issuer, boolean allowPrivateJwks, Instant now) {
@@ -274,10 +310,6 @@ public class HttpOidcKeySource implements OidcKeySource {
             return isNonPublicIpv4(raw[0], raw[1], raw[2], raw[3]);
         }
         if (raw.length == 16) {
-            // IPv6 Unique Local Addresses fc00::/7
-            if ((raw[0] & 0xFE) == 0xFC) {
-                return true;
-            }
             // IPv4-mapped IPv6 ::ffff:0:0/96
             boolean mapped = true;
             for (int i = 0; i < 10; i++) {
@@ -289,6 +321,36 @@ public class HttpOidcKeySource implements OidcKeySource {
             if (mapped && (raw[10] & 0xFF) == 0xFF && (raw[11] & 0xFF) == 0xFF) {
                 return isNonPublicIpv4(raw[12], raw[13], raw[14], raw[15]);
             }
+            return isNonPublicIpv6(raw);
+        }
+        return true;
+    }
+
+    /**
+     * Whether an IPv6 address (not IPv4-mapped) is outside the global unicast space: only 2000::/3 is public, so NAT64
+     * (64:ff9b::/96), IPv4-compatible (::/96), unique local, link-local, multicast and every other reserved block are not.
+     * Within 2000::/3, the IETF protocol assignments (2001::/23, which hold Teredo 2001::/32), the documentation blocks
+     * (2001:db8::/32, 3fff::/20) are not public, and 6to4 (2002::/16) is as public as the IPv4 address it carries.
+     */
+    private static boolean isNonPublicIpv6(byte[] raw) {
+        int b0 = raw[0] & 0xFF;
+        int b1 = raw[1] & 0xFF;
+        int b2 = raw[2] & 0xFF;
+        int b3 = raw[3] & 0xFF;
+        if ((b0 & 0xE0) != 0x20) {
+            return true;
+        }
+        if (b0 == 0x20 && b1 == 0x01 && (b2 & 0xFE) == 0x00) {
+            return true;
+        }
+        if (b0 == 0x20 && b1 == 0x01 && b2 == 0x0D && b3 == 0xB8) {
+            return true;
+        }
+        if (b0 == 0x3F && b1 == 0xFF && (b2 & 0xF0) == 0x00) {
+            return true;
+        }
+        if (b0 == 0x20 && b1 == 0x02) {
+            return isNonPublicIpv4(raw[2], raw[3], raw[4], raw[5]);
         }
         return false;
     }
@@ -309,8 +371,10 @@ public class HttpOidcKeySource implements OidcKeySource {
         if ((o0 == 169 && o1 == 254) || (o0 == 172 && o1 >= 16 && o1 <= 31) || (o0 == 192 && o1 == 168)) {
             return true;
         }
-        // 192.0.0.0/24, 198.18.0.0/15, 224.0.0.0/4+
-        return (o0 == 192 && o1 == 0 && o2 == 0) || (o0 == 198 && (o1 == 18 || o1 == 19)) || o0 >= 224;
+        // 192.0.0.0/24, 192.0.2.0/24, 192.88.99.0/24, 198.18.0.0/15, 198.51.100.0/24, 203.0.113.0/24, 224.0.0.0/4+
+        return (o0 == 192 && o1 == 0 && (o2 == 0 || o2 == 2)) || (o0 == 192 && o1 == 88 && o2 == 99)
+                || (o0 == 198 && (o1 == 18 || o1 == 19)) || (o0 == 198 && o1 == 51 && o2 == 100)
+                || (o0 == 203 && o1 == 0 && o2 == 113) || o0 >= 224;
     }
 
     private static Duration computeTtl(String cacheControl) {
@@ -391,16 +455,22 @@ public class HttpOidcKeySource implements OidcKeySource {
      * that is not about the time limit gives a clock that does not advance, so the load of the machine cannot fail it.
      */
     static OidcHttpTransport defaultTransport(LongSupplier nanoClock) {
+        return defaultTransport(nanoClock, HttpOidcKeySource::client);
+    }
+
+    /** Builds the HTTP client of one exchange with the issuer at the checked addresses. */
+    @FunctionalInterface
+    interface ClientFactory {
+        CloseableHttpClient client(URI uri, List<InetAddress> addresses, Timeout limit);
+    }
+
+    /**
+     * {@link #defaultTransport(LongSupplier)} building its client with {@code clients}: the time limit of the exchange starts
+     * once the client is built, so a slow build never counts against the issuer.
+     */
+    static OidcHttpTransport defaultTransport(LongSupplier nanoClock, ClientFactory clients) {
         return (uri, addresses, timeout, maxBytes) -> {
-            Timeout limit = Timeout.of(timeout);
-            PoolingHttpClientConnectionManager connections = PoolingHttpClientConnectionManagerBuilder.create()
-                    .setDnsResolver(new PinnedAddresses(uri.getHost(), addresses))
-                    .setDefaultConnectionConfig(ConnectionConfig.custom().setConnectTimeout(limit).setSocketTimeout(limit).build())
-                    .build();
-            RequestConfig request = RequestConfig.custom().setRedirectsEnabled(false).setResponseTimeout(limit).build();
-            try (CloseableHttpClient client = HttpClients.custom().setConnectionManager(connections)
-                    .setDefaultRequestConfig(request).disableRedirectHandling().disableAutomaticRetries()
-                    .disableCookieManagement().build()) {
+            try (CloseableHttpClient client = clients.client(uri, addresses, Timeout.of(timeout))) {
                 HttpGet get = new HttpGet(uri);
                 get.setHeader("Accept", "application/json");
                 // the limit is the time of the exchange with the issuer: it starts when the request goes out, after the
@@ -422,6 +492,30 @@ public class HttpOidcKeySource implements OidcKeySource {
                 });
             }
         };
+    }
+
+    /**
+     * The client of one exchange: connections only to the checked addresses, within the limit, without redirects, retries
+     * or cookies. The client owns its connection manager and closes it; a manager whose client cannot be built is closed here.
+     */
+    static CloseableHttpClient client(URI uri, List<InetAddress> addresses, Timeout limit) {
+        PoolingHttpClientConnectionManager connections = PoolingHttpClientConnectionManagerBuilder.create()
+                .setDnsResolver(new PinnedAddresses(uri.getHost(), addresses))
+                .setDefaultConnectionConfig(ConnectionConfig.custom().setConnectTimeout(limit).setSocketTimeout(limit).build())
+                .build();
+        boolean built = false;
+        try {
+            RequestConfig request = RequestConfig.custom().setRedirectsEnabled(false).setResponseTimeout(limit).build();
+            CloseableHttpClient client = HttpClients.custom().setConnectionManager(connections)
+                    .setDefaultRequestConfig(request).disableRedirectHandling().disableAutomaticRetries()
+                    .disableCookieManagement().build();
+            built = true;
+            return client;
+        } finally {
+            if (!built) {
+                connections.close();
+            }
+        }
     }
 
     /** Answers the host of one request with the addresses that were checked, and any other name with no address. */

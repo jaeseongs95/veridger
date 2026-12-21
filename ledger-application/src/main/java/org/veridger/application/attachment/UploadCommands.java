@@ -107,10 +107,11 @@ public final class UploadCommands {
             return 31 * result + Arrays.hashCode(data);
         }
 
+        /** The bytes are the content of an attachment: the text of a page names how many there are, never what they are. */
         @Override
         public String toString() {
             return "Page[attachmentId=" + attachmentId + ", seq=" + seq + ", offsetBytes=" + offsetBytes
-                    + ", totalBytes=" + totalBytes + ", size=" + size + ", data=" + Arrays.toString(data)
+                    + ", totalBytes=" + totalBytes + ", size=" + size + ", data=" + data.length + " bytes"
                     + ", mediaType=" + mediaType + ", fileName=" + fileName + "]";
         }
     }

@@ -90,15 +90,16 @@ public class CorrelatedAuthorizationRequestRepository implements AuthorizationRe
     private static final int HEADER_BYTES = 1 + NONCE_BYTES;
     private static final Base64.Encoder ENCODER = Base64.getUrlEncoder().withoutPadding();
     private static final Base64.Decoder DECODER = Base64.getUrlDecoder();
-    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private final SecureRandom random = new SecureRandom();
     private final SecretKeySpec key;
     private final Clock clock;
+    private final JsonMapper json;
     private final boolean secureCookie;
 
-    public CorrelatedAuthorizationRequestRepository(Clock clock, ServerProperties server) {
+    public CorrelatedAuthorizationRequestRepository(Clock clock, ServerProperties server, JsonMapper json) {
         this.clock = clock;
+        this.json = json;
         Boolean configuredSecure = server.getServlet().getSession().getCookie().getSecure();
         this.secureCookie = configuredSecure == null || configuredSecure;
         byte[] secret = new byte[KEY_BYTES];
@@ -193,7 +194,7 @@ public class CorrelatedAuthorizationRequestRepository implements AuthorizationRe
         cipher.updateAAD(associatedData(name));
         byte[] ciphertext;
         try {
-            ciphertext = cipher.doFinal(JSON.writeValueAsBytes(sealed));
+            ciphertext = cipher.doFinal(json.writeValueAsBytes(sealed));
         } catch (GeneralSecurityException failed) {
             throw new IllegalStateException("AES-GCM failed to seal", failed);
         }
@@ -219,7 +220,7 @@ public class CorrelatedAuthorizationRequestRepository implements AuthorizationRe
         } catch (IllegalArgumentException notBase64) {
             return null;
         }
-        if (!ENCODER.encodeToString(bytes).equals(value) || bytes.length < HEADER_BYTES + TAG_BITS / Byte.SIZE
+        if (!constantTimeEquals(ENCODER.encodeToString(bytes), value) || bytes.length < HEADER_BYTES + TAG_BITS / Byte.SIZE
                 || bytes[0] != VERSION) {
             return null;
         }
@@ -229,16 +230,21 @@ public class CorrelatedAuthorizationRequestRepository implements AuthorizationRe
         }
         Sealed sealed;
         try {
-            sealed = JSON.readValue(plain, Sealed.class);
+            sealed = json.readValue(plain, Sealed.class);
         } catch (JacksonException unreadable) {
             return null;
         }
         // the tag held, so the JSON is one this repository wrote: complete() guards a key that wrote another layout
-        if (!sealed.complete() || !state.equals(sealed.state())
+        if (!sealed.complete() || !constantTimeEquals(state, sealed.state())
                 || !Instant.ofEpochMilli(sealed.expiresAt()).isAfter(clock.instant())) {
             return null;
         }
         return sealed.request();
+    }
+
+    private static boolean constantTimeEquals(String expected, @Nullable String actual) {
+        return actual != null && MessageDigest.isEqual(
+                expected.getBytes(StandardCharsets.UTF_8), actual.getBytes(StandardCharsets.UTF_8));
     }
 
     private byte @Nullable [] decrypt(String name, byte[] bytes) {

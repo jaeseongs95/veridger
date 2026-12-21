@@ -137,4 +137,30 @@ class MilestoneOrderNumberingTest {
         when(service.number("b", Map.of())).thenReturn(second);
         assertThat(backfill.backfill()).containsExactly(second);
     }
+
+    @Test
+    @DisplayName("streaming backfill delivers each non-null numbered project in order, skips empty receipt reads, and rejects a null consumer")
+    void streamingBackfillDeliversInOrderAndRejectsNullConsumer() {
+        MilestoneOrderNumbering service = mock(MilestoneOrderNumbering.class);
+        MilestoneOrderBackfill backfill = new MilestoneOrderBackfill(service);
+        assertThatThrownBy(() -> backfill.backfill(null))
+                .isInstanceOf(NullPointerException.class)
+                .hasMessage("onNumbered");
+
+        List<MilestoneOrderBackfill.Numbered> streamed = new java.util.ArrayList<>();
+        when(service.projectsToNumber()).thenReturn(List.of());
+        backfill.backfill(streamed::add);
+        assertThat(streamed).isEmpty();
+        verify(service, never()).createdByReceipts();
+
+        MilestoneOrderBackfill.Numbered first = new MilestoneOrderBackfill.Numbered("a", 1, 1, 0);
+        MilestoneOrderBackfill.Numbered third = new MilestoneOrderBackfill.Numbered("c", 3, 2, 1);
+        when(service.projectsToNumber()).thenReturn(List.of("a", "b", "c"));
+        when(service.createdByReceipts()).thenReturn(Map.of());
+        when(service.number("a", Map.of())).thenReturn(first);
+        when(service.number("b", Map.of())).thenReturn(null);
+        when(service.number("c", Map.of())).thenReturn(third);
+        backfill.backfill(streamed::add);
+        assertThat(streamed).containsExactly(first, third);
+    }
 }
