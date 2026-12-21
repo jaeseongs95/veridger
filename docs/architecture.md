@@ -15,17 +15,18 @@ The build is a Gradle multi-module project.
 |---|---|
 | `ledger-domain` | aggregates, value types, state rules, error codes and `ToolContract`, the list of tool names |
 | `ledger-attestation` | the signed `_hostAttestation` token (`ala5`) and the release version (`ProductVersion`) that the hook, `ledger-cli` and the server compare, the host key block and the RFC 8785 canonical JSON digest of the arguments, shared by the hook and the server, and the `Ed25519` JWS signing and verification of the OAuth access tokens (JDK only) |
-| `ledger-files` | owner-only POSIX/ACL file and directory protection and `NOFOLLOW_LINKS` inspection, shared by the server, the CLI and the hook (JDK core plus an isolated JNA boundary for Windows well-known account SID lookups) |
+| `ledger-files` | owner-only POSIX/ACL file and directory protection, `NOFOLLOW_LINKS` inspection, and handle-pinned directory access (`PinnedDirectory`: `SecureDirectoryStream` where supported, or an isolated package-private JNA Win32 handle boundary that omits `FILE_SHARE_DELETE` and checks reparse flags on every handle), shared by the server, the CLI and the hook (JDK core plus isolated JNA boundaries for Windows well-known account SID lookups and handle pinning) |
+| `ledger-release` | shared release signature and checksum verification (SSHSIG and SHA-256) used without Spring by the CLI and the admin console |
 | `ledger-web` | the request body size servlet filter that the MCP server and the admin web share: it refuses a body over the limit (also one sent in chunks without a declared length), hands a body within it on to be read again from memory, with the parameters of a form body, and holds the allowed range of the limit setting (`RequestBodyLimit`) (Spring Web MVC and the servlet API) |
 | `ledger-database` | Spring Data JDBC repositories, the schema files `V{n}__*.sql` and their runner, the loader of the registered JDBC driver |
 | `ledger-application` | the application services: write gate, receipts, history, the write and read operations, and session grants |
 | `ledger-mcp-server` | the Spring Boot MCP server (`ledger-mcp-server.jar`) |
 | `ledger-admin-web` | the Spring Boot admin web for the owner (`ledger-admin-web.jar`) |
-| `ledger-cli` | the owner command line tool (`ledger-cli.jar`) |
+| `ledger-cli` | the owner command line tool (`ledger-cli.jar`), including the injectable host-command boundary (`HostCommands` / `SystemHostCommands`) for deployment, installation and host updates |
 | `ledger-seed` | the reader of the seed bundle of a new installation: it reads the default issue categories and the install defaults from their two text files, which `ledger-cli.jar` packs as class path resources, and checks every line; only `ledger-cli` uses it |
 | `ledger-test-adapter` | file-only JUnit 5 / JUnit Platform test client adapter (`ledger-test-adapter.jar`, Java 25, zero runtime dependencies) writing Veridger test manifest v2 and result NDJSON files |
 | `ledger-hook-client` | the light client of the hook (`ledger-client-hook.jar`), the wire format, the state folder and the address file. Of the JDK its code uses `java.base` only; the jar also holds the classes of `ledger-files` and of JNA. A call to a running resident program loads only the classes of the client and of `ledger-files`, no JNA class. In the code of the client, JNA is confined to an isolated boundary that starts the resident program on Windows with an explicit list of inherited handles (the JNA boundary of `ledger-files` is described in its row); only a host without `kernel32` counts as one where that boundary is not supported, and any other failure of the native link is an error |
-| `ledger-client-hook` | the resident program of the hook (`ledger-hook-resident.jar`, a Spring Boot application) |
+| `ledger-client-hook` | the resident program of the hook (`ledger-hook-resident.jar`, a Spring Boot application), including the capability-probed user autostart scheduler boundary (`HookAutostart` / `SystemHookAutostart`) |
 | `ledger-system-test` | test code only: the system test of the packaged product, which starts the built jars against the local PostgreSQL |
 | `ledger-arch-checks` | test code only: cross-module architecture, build-script, SQL/transaction boundary, and module dependency checks |
 

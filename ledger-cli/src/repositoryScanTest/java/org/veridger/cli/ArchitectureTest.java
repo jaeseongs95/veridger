@@ -90,13 +90,14 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("INS-028 / SEC-003 only the privileged host updater (a backup or migration process) and the language discovery of tests-scan (node or python on the discoverers this program carries) may launch a process, and no code reads the environment")
+    @DisplayName("INS-028 / SEC-003 only the host command boundary (SystemHostCommands), the privileged host updater (a backup or migration process) and the language discovery of tests-scan (node or python on the discoverers this program carries) may launch a process, and no code reads the environment")
     void sec003_noEnvironmentOrProcess() {
         noClasses().should().callMethod(System.class, "getenv")
                 .orShould().callMethod(System.class, "getenv", String.class)
                 .orShould().callMethod(Runtime.class, "exec", String.class)
                 .check(MAIN);
         noClasses().that().doNotHaveFullyQualifiedName("org.veridger.cli.deploy.HostUpdateProcess")
+                .and().doNotHaveFullyQualifiedName("org.veridger.cli.deploy.SystemHostCommands")
                 .and().doNotHaveFullyQualifiedName("org.veridger.cli.tests.LanguageDiscovery")
                 .should().dependOnClassesThat().areAssignableTo(ProcessBuilder.class).check(MAIN);
     }

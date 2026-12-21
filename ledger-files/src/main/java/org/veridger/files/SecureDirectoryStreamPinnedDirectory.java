@@ -1,0 +1,345 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.files;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.channels.SeekableByteChannel;
+import java.nio.file.ClosedDirectoryStreamException;
+import java.nio.file.DirectoryStream;
+import java.nio.file.FileSystemException;
+import java.nio.file.LinkOption;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.nio.file.SecureDirectoryStream;
+import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.BasicFileAttributeView;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileAttribute;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * {@link PinnedDirectory} backed by a {@link SecureDirectoryStream}, issuing every operation relative to the pinned
+ * directory descriptor with {@link LinkOption#NOFOLLOW_LINKS}.
+ */
+final class SecureDirectoryStreamPinnedDirectory implements PinnedDirectory {
+
+    private static final int READ_BUFFER_BYTES = 8192;
+    private static final int MAX_BYTE_ARRAY_BYTES = Integer.MAX_VALUE - 8;
+    private static final Path SELF_ENTRY = Path.of(".");
+
+    private final Path path;
+    private final Object fileKey;
+    private final SecureDirectoryStream<Path> stream;
+    private final AtomicBoolean closed = new AtomicBoolean();
+
+    private SecureDirectoryStreamPinnedDirectory(Path path, Object fileKey, SecureDirectoryStream<Path> stream) {
+        this.path = path;
+        this.fileKey = fileKey;
+        this.stream = stream;
+    }
+
+    static SecureDirectoryStreamPinnedDirectory create(Path path, BasicFileAttributes expected,
+            SecureDirectoryStream<Path> stream) throws IOException {
+        boolean owned = false;
+        try {
+            BasicFileAttributes opened = stream.getFileAttributeView(BasicFileAttributeView.class).readAttributes();
+            if (PathGuards.isLinkOrReparse(opened)) {
+                throw new FileSystemException(path.toString(), null, "symbolic link or reparse point");
+            }
+            if (!opened.isDirectory()) {
+                throw new FileSystemException(path.toString(), null, "not a directory");
+            }
+            Object expectedKey = expected.fileKey();
+            Object openedKey = opened.fileKey();
+            if (expectedKey == null || openedKey == null || !Objects.equals(expectedKey, openedKey)) {
+                throw new FileSystemException(path.toString(), null, "pinned directory identity mismatch");
+            }
+            owned = true;
+            return new SecureDirectoryStreamPinnedDirectory(path, openedKey, stream);
+        } finally {
+            if (!owned) {
+                stream.close();
+            }
+        }
+    }
+
+    @Override
+    public Path path() {
+        return path;
+    }
+
+    @Override
+    public PinnedDirectory openDirectory(String name) throws IOException {
+        PinnedDirectory.requireChildName(name);
+        ensureOpen();
+        verifyUnchanged();
+        Path child = Path.of(name);
+        BasicFileAttributes attrs = readChildAttributes(child);
+        if (PathGuards.isLinkOrReparse(attrs)) {
+            throw new FileSystemException(path.resolve(name).toString(), null, "symbolic link or reparse point");
+        }
+        if (!attrs.isDirectory()) {
+            throw new FileSystemException(path.resolve(name).toString(), null, "not a directory");
+        }
+        SecureDirectoryStream<Path> childStream = stream.newDirectoryStream(child, LinkOption.NOFOLLOW_LINKS);
+        return create(path.resolve(name), attrs, childStream);
+    }
+
+    @Override
+    public byte[] readAllBytes(String name, long maxBytes) throws IOException {
+        PinnedDirectory.requireChildName(name);
+        if (maxBytes < 0) {
+            throw new IllegalArgumentException("maxBytes must not be negative");
+        }
+        ensureOpen();
+        verifyUnchanged();
+        Path child = Path.of(name);
+        BasicFileAttributes before = requirePlainRegularFile(child);
+        try (SeekableByteChannel channel = stream.newByteChannel(
+                child, Set.of(StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS))) {
+            BasicFileAttributes after = requirePlainRegularFile(child);
+            if (before.fileKey() == null || !Objects.equals(before.fileKey(), after.fileKey())) {
+                throw new FileSystemException(path.resolve(name).toString(), null, "file changed while opening");
+            }
+            ByteBuffer buffer = ByteBuffer.allocate(READ_BUFFER_BYTES);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            long total = 0;
+            while (true) {
+                int read = channel.read(buffer);
+                if (read < 0) {
+                    break;
+                }
+                if (read == 0) {
+                    continue;
+                }
+                buffer.flip();
+                int chunk = buffer.remaining();
+                if (chunk > maxBytes - total || chunk > MAX_BYTE_ARRAY_BYTES - total) {
+                    throw new FileSystemException(
+                            path.resolve(name).toString(), null, "larger than " + maxBytes + " bytes");
+                }
+                out.write(buffer.array(), buffer.arrayOffset() + buffer.position(), chunk);
+                total += chunk;
+                buffer.clear();
+            }
+            return out.toByteArray();
+        }
+    }
+
+    @Override
+    public void writeAtomic(String name, byte[] content) throws IOException {
+        PinnedDirectory.requireChildName(name);
+        Objects.requireNonNull(content, "content");
+        ensureOpen();
+        verifyUnchanged();
+        Path target = Path.of(name);
+        requireReplaceableTarget(target);
+        Path temp = Path.of(".pinned-" + UUID.randomUUID() + ".tmp");
+        FileAttribute<?>[] creation = FileModes.creation(path, FileModes.PRIVATE);
+        boolean moved = false;
+        IOException primary = null;
+        try {
+            try (SeekableByteChannel channel = stream.newByteChannel(
+                    temp,
+                    Set.of(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS),
+                    creation)) {
+                ByteBuffer buffer = ByteBuffer.wrap(content);
+                while (buffer.hasRemaining()) {
+                    channel.write(buffer);
+                }
+                if (channel instanceof FileChannel fileChannel) {
+                    fileChannel.force(true);
+                }
+            }
+            verifyUnchanged();
+            requireReplaceableTarget(target);
+            stream.move(temp, stream, target);
+            moved = true;
+        } catch (IOException failure) {
+            primary = failure;
+            throw failure;
+        } finally {
+            if (!moved) {
+                cleanupTempFile(temp, primary);
+            }
+        }
+    }
+
+    @Override
+    public void moveWithin(String sourceName, String targetName) throws IOException {
+        PinnedDirectory.requireChildName(sourceName);
+        PinnedDirectory.requireChildName(targetName);
+        ensureOpen();
+        verifyUnchanged();
+        Path source = Path.of(sourceName);
+        Path target = Path.of(targetName);
+        requirePlainRegularFile(source);
+        if (Objects.equals(sourceName, targetName)) {
+            return;
+        }
+        requireReplaceableTarget(target);
+        stream.move(source, stream, target);
+    }
+
+    @Override
+    public void deleteIfExists(String name) throws IOException {
+        PinnedDirectory.requireChildName(name);
+        ensureOpen();
+        verifyUnchanged();
+        Path child = Path.of(name);
+        BasicFileAttributes attrs = readChildAttributesIfPresent(child);
+        if (attrs == null) {
+            return;
+        }
+        if (PathGuards.isLinkOrReparse(attrs)) {
+            throw new FileSystemException(path.resolve(name).toString(), null, "symbolic link or reparse point");
+        }
+        deletePlainIfPresent(child, attrs.isDirectory());
+    }
+
+    private boolean deletePlainIfPresent(Path child, boolean directory) throws IOException {
+        try {
+            if (directory) {
+                stream.deleteDirectory(child);
+            } else {
+                stream.deleteFile(child);
+            }
+            return true;
+        } catch (NoSuchFileException absent) {
+            return false;
+        }
+    }
+
+    @Override
+    public boolean isRegularFile(String name) throws IOException {
+        PinnedDirectory.requireChildName(name);
+        ensureOpen();
+        verifyUnchanged();
+        BasicFileAttributes attrs = readChildAttributesIfPresent(Path.of(name));
+        return attrs != null && !PathGuards.isLinkOrReparse(attrs) && attrs.isRegularFile();
+    }
+
+    @Override
+    public boolean isDirectory(String name) throws IOException {
+        PinnedDirectory.requireChildName(name);
+        ensureOpen();
+        verifyUnchanged();
+        BasicFileAttributes attrs = readChildAttributesIfPresent(Path.of(name));
+        return attrs != null && !PathGuards.isLinkOrReparse(attrs) && attrs.isDirectory();
+    }
+
+    @Override
+    public List<String> listNames() throws IOException {
+        ensureOpen();
+        verifyUnchanged();
+        List<String> names = new ArrayList<>();
+        try (DirectoryStream<Path> listing = stream.newDirectoryStream(SELF_ENTRY, LinkOption.NOFOLLOW_LINKS)) {
+            if (listing instanceof SecureDirectoryStream<Path> listedSecure) {
+                BasicFileAttributes listedAttrs =
+                        listedSecure.getFileAttributeView(BasicFileAttributeView.class).readAttributes();
+                if (PathGuards.isLinkOrReparse(listedAttrs) || !Objects.equals(fileKey, listedAttrs.fileKey())) {
+                    throw new FileSystemException(path.toString(), null, "pinned directory changed during listing");
+                }
+            }
+            for (Path entry : listing) {
+                Path fileName = entry.getFileName();
+                if (fileName == null) {
+                    continue;
+                }
+                String name = fileName.toString();
+                if (!".".equals(name) && !"..".equals(name)) {
+                    names.add(name);
+                }
+            }
+        }
+        Collections.sort(names);
+        return List.copyOf(names);
+    }
+
+    @Override
+    public void verifyUnchanged() throws IOException {
+        ensureOpen();
+        PathGuards.requirePlainDirectories(path, true);
+        BasicFileAttributes currentPath = PathGuards.requirePlainDirectory(path);
+        BasicFileAttributes held = stream.getFileAttributeView(BasicFileAttributeView.class).readAttributes();
+        if (PathGuards.isLinkOrReparse(held) || !held.isDirectory()) {
+            throw new FileSystemException(path.toString(), null, "pinned directory is no longer a plain directory");
+        }
+        if (!Objects.equals(fileKey, held.fileKey()) || !Objects.equals(fileKey, currentPath.fileKey())) {
+            throw new FileSystemException(path.toString(), null, "pinned directory changed on disk");
+        }
+    }
+
+    @Override
+    public void close() throws IOException {
+        if (closed.compareAndSet(false, true)) {
+            stream.close();
+        }
+    }
+
+    private void ensureOpen() {
+        if (closed.get()) {
+            throw new ClosedDirectoryStreamException();
+        }
+    }
+
+    private BasicFileAttributes readChildAttributes(Path child) throws IOException {
+        return stream.getFileAttributeView(child, BasicFileAttributeView.class, LinkOption.NOFOLLOW_LINKS)
+                .readAttributes();
+    }
+
+    private @Nullable BasicFileAttributes readChildAttributesIfPresent(Path child) throws IOException {
+        try {
+            return readChildAttributes(child);
+        } catch (NoSuchFileException absent) {
+            return null;
+        }
+    }
+
+    private BasicFileAttributes requirePlainRegularFile(Path child) throws IOException {
+        BasicFileAttributes attrs = readChildAttributes(child);
+        if (PathGuards.isLinkOrReparse(attrs)) {
+            throw new FileSystemException(path.resolve(child).toString(), null, "symbolic link or reparse point");
+        }
+        if (!attrs.isRegularFile()) {
+            throw new FileSystemException(path.resolve(child).toString(), null, "not a regular file");
+        }
+        return attrs;
+    }
+
+    private void requireReplaceableTarget(Path target) throws IOException {
+        BasicFileAttributes existing = readChildAttributesIfPresent(target);
+        if (existing == null) {
+            return;
+        }
+        if (PathGuards.isLinkOrReparse(existing)) {
+            throw new FileSystemException(path.resolve(target).toString(), null, "symbolic link or reparse point");
+        }
+        if (existing.isDirectory()) {
+            throw new FileSystemException(path.resolve(target).toString(), null, "target is a directory");
+        }
+    }
+
+    private void cleanupTempFile(Path temp, @Nullable IOException primary) {
+        try {
+            BasicFileAttributes attrs = readChildAttributesIfPresent(temp);
+            if (attrs != null && !PathGuards.isLinkOrReparse(attrs) && !attrs.isDirectory()) {
+                stream.deleteFile(temp);
+            }
+        } catch (IOException cleanupFailure) {
+            if (primary != null) {
+                primary.addSuppressed(cleanupFailure);
+            }
+        }
+    }
+}

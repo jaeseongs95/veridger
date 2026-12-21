@@ -72,15 +72,22 @@ class FilesArchitectureTest {
 
     @Test
     @VeridgerCase(testRef = ARCHITECTURE_TEST + "theNativeBoundaryIsOneClass()")
-    @DisplayName("JNA is used by the boundary class WindowsAccountNames alone (no java.lang.foreign), and that class is reached by "
-            + "WellKnownAccounts alone, so a host without ACLs never loads it")
+    @DisplayName("JNA is used by the boundary classes WindowsAccountNames and WindowsPinnedDirectory alone (no java.lang.foreign), "
+            + "and those classes are reached only by WellKnownAccounts and PinnedDirectory respectively")
     void theNativeBoundaryIsOneClass() {
-        String boundary = "org\\.veridger\\.files\\.WindowsAccountNames(\\$.*)?";
+        String accountBoundary = "org\\.veridger\\.files\\.WindowsAccountNames(\\$.*)?";
+        String pinnedBoundary = "org\\.veridger\\.files\\.WindowsPinnedDirectory(\\$.*)?";
         noClasses().should().dependOnClassesThat().resideInAnyPackage("java.lang.foreign..", "jdk.internal.foreign..").check(MAIN);
-        noClasses().that().haveNameNotMatching(boundary).should().dependOnClassesThat().resideInAPackage("com.sun.jna..").check(MAIN);
-        noClasses().that().haveNameNotMatching(boundary).and().doNotHaveFullyQualifiedName("org.veridger.files.WellKnownAccounts")
-                .should().dependOnClassesThat().haveNameMatching(boundary).check(MAIN);
+        noClasses().that().haveNameNotMatching(accountBoundary).and().haveNameNotMatching(pinnedBoundary)
+                .should().dependOnClassesThat().resideInAPackage("com.sun.jna..").check(MAIN);
+        noClasses().that().haveNameNotMatching(accountBoundary)
+                .and().doNotHaveFullyQualifiedName("org.veridger.files.WellKnownAccounts")
+                .should().dependOnClassesThat().haveNameMatching(accountBoundary).check(MAIN);
+        noClasses().that().haveNameNotMatching(pinnedBoundary)
+                .and().doNotHaveFullyQualifiedName("org.veridger.files.PinnedDirectory")
+                .should().dependOnClassesThat().haveNameMatching(pinnedBoundary).check(MAIN);
         classes().that().haveFullyQualifiedName("org.veridger.files.WindowsAccountNames").should().notBePublic().check(MAIN);
+        classes().that().haveFullyQualifiedName("org.veridger.files.WindowsPinnedDirectory").should().notBePublic().check(MAIN);
     }
 
     @Test

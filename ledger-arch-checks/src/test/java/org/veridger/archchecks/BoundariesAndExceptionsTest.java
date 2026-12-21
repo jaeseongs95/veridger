@@ -82,9 +82,9 @@ class BoundariesAndExceptionsTest {
     }
 
     @Test
-    @DisplayName("Core, domain, database, application, web and hook-client modules stay free of reverse downstream dependencies")
+    @DisplayName("Core, release, domain, database, application, web and hook-client modules stay free of reverse downstream dependencies")
     void pureModulesDependOnNoDownstreamOrSpring() {
-        noClasses().that().resideInAnyPackage("org.veridger.attestation..", "org.veridger.files..")
+        noClasses().that().resideInAnyPackage("org.veridger.attestation..", "org.veridger.files..", "org.veridger.release..")
                 .should().dependOnClassesThat().resideInAnyPackage(
                         "org.springframework..", "org.veridger.domain..", "org.veridger.database..",
                         "org.veridger.application..", "org.veridger.web..", "org.veridger.mcp..", "org.veridger.admin..",
@@ -172,19 +172,24 @@ class BoundariesAndExceptionsTest {
     }
 
     @Test
-    @DisplayName("JNA is used only by the package-private boundary classes WindowsAccountNames and WindowsIsolatedProcess, reached only by WellKnownAccounts and ResidentLauncher respectively, and the foreign function API is absent")
+    @DisplayName("JNA is used only by the package-private boundary classes WindowsAccountNames, WindowsPinnedDirectory and WindowsIsolatedProcess, reached only by WellKnownAccounts, PinnedDirectory and ResidentLauncher respectively, and the foreign function API is absent")
     void theOperatingSystemIsCalledFromOneBoundaryClass() {
         String accountBoundary = "org\\.veridger\\.files\\.WindowsAccountNames(\\$.*)?";
+        String pinnedBoundary = "org\\.veridger\\.files\\.WindowsPinnedDirectory(\\$.*)?";
         String processBoundary = "org\\.veridger\\.hookclient\\.WindowsIsolatedProcess(\\$.*)?";
         noClasses()
                 .should().dependOnClassesThat().resideInAnyPackage("java.lang.foreign..", "jdk.internal.foreign..")
                 .check(ALL_MAIN);
-        noClasses().that().haveNameNotMatching(accountBoundary).and().haveNameNotMatching(processBoundary)
+        noClasses().that().haveNameNotMatching(accountBoundary).and().haveNameNotMatching(pinnedBoundary)
+                .and().haveNameNotMatching(processBoundary)
                 .should().dependOnClassesThat().resideInAPackage("com.sun.jna..")
                 .check(ALL_MAIN);
         noClasses().that().haveNameNotMatching(accountBoundary)
                 .and().doNotHaveFullyQualifiedName("org.veridger.files.WellKnownAccounts")
                 .should().dependOnClassesThat().haveNameMatching(accountBoundary).check(ALL_MAIN);
+        noClasses().that().haveNameNotMatching(pinnedBoundary)
+                .and().doNotHaveFullyQualifiedName("org.veridger.files.PinnedDirectory")
+                .should().dependOnClassesThat().haveNameMatching(pinnedBoundary).check(ALL_MAIN);
         noClasses().that().haveNameNotMatching(processBoundary)
                 .and().doNotHaveFullyQualifiedName("org.veridger.hookclient.ResidentLauncher")
                 .should().dependOnClassesThat().haveNameMatching(processBoundary).check(ALL_MAIN);

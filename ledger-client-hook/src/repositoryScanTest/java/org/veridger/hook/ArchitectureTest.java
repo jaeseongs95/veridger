@@ -26,12 +26,15 @@ import java.util.stream.Stream;
 
 /**
  * HK-018 (code side): no network, process, reflection, web or data access in any hook class; file system access only in
- * the {@code keys} package; the process (System) only in Main and ProcessChannels.
+ * the {@code keys}, {@code resident} and {@code install} packages; ProcessBuilder/Process only in SystemHookAutostart;
+ * the process (System) only in Main.
  */
 class ArchitectureTest {
 
     private static final String KEYS_PACKAGE = "org.veridger.hook.keys..";
     private static final String RESIDENT_PACKAGE = "org.veridger.hook.resident..";
+    private static final String INSTALL_PACKAGE = "org.veridger.hook.install..";
+    private static final String AUTOSTART_BOUNDARY = "org.veridger.hook.install.SystemHookAutostart";
 
     private static final JavaClasses hook = ArchitectureRules.productionClasses("org.veridger.hook");
 
@@ -49,7 +52,7 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("HK-018 no hook class uses a process (ProcessBuilder), reflection, foreign-memory, JDBC, web, data access or Lombok API, and none outside the package of the resident server uses a network API (changed by the user decision of 2026-11-22: the resident program answers on the loopback with the HTTP server of the JDK)")
+    @DisplayName("HK-018 no hook class uses Runtime, reflection, foreign-memory, JDBC, web, data access or Lombok API; ProcessBuilder/Process live only in SystemHookAutostart; network APIs live only in resident")
     void noForbiddenApi() {
         noClasses().that().resideOutsideOfPackage(RESIDENT_PACKAGE).should().dependOnClassesThat()
                 .resideInAnyPackage("java.net..", "javax.net..", "com.sun.net.httpserver..").check(hook);
@@ -62,16 +65,21 @@ class ArchitectureTest {
                         // through them is the web, a database and a transaction
                         "org.springframework.web..", "org.springframework.http..", "org.springframework.jdbc..",
                         "org.springframework.data..", "org.springframework.transaction..", "org.springframework.boot.web..")
-                .orShould().dependOnClassesThat().haveFullyQualifiedName("java.lang.ProcessBuilder")
-                .orShould().dependOnClassesThat().haveFullyQualifiedName("java.lang.Process")
                 .orShould().dependOnClassesThat().haveFullyQualifiedName("java.lang.Runtime")
                 .check(hook);
+        noClasses().that().doNotHaveFullyQualifiedName(AUTOSTART_BOUNDARY)
+                .and().haveNameNotMatching("org\\.veridger\\.hook\\.install\\.SystemHookAutostart\\$.*")
+                .should().dependOnClassesThat().haveFullyQualifiedName("java.lang.ProcessBuilder")
+                .orShould().dependOnClassesThat().haveFullyQualifiedName("java.lang.Process")
+                .check(hook);
+        // SystemHookAutostart exists in the imported classes: the rule above is not vacuous for it
+        assertThat(hook.stream().anyMatch(type -> AUTOSTART_BOUNDARY.equals(type.getName()))).isTrue();
     }
 
     @Test
-    @DisplayName("HK-018 file system APIs (java.nio.file, java.nio.channels, java.io.File*) are used only by the classes of the keys package (the key store) and of the resident package (the state folder, the instance lock)")
+    @DisplayName("HK-018 file system APIs (java.nio.file, java.nio.channels, java.io.File*) are used only by the classes of the keys, resident and install packages")
     void fileSystemOnlyInKeysPackage() {
-        noClasses().that().resideOutsideOfPackages(KEYS_PACKAGE, RESIDENT_PACKAGE)
+        noClasses().that().resideOutsideOfPackages(KEYS_PACKAGE, RESIDENT_PACKAGE, INSTALL_PACKAGE)
                 .should().dependOnClassesThat().resideInAnyPackage("java.nio.file..", "java.nio.channels..")
                 .orShould().dependOnClassesThat().haveFullyQualifiedName("java.io.File")
                 .orShould().dependOnClassesThat().haveFullyQualifiedName("java.io.FileInputStream")
@@ -83,6 +91,7 @@ class ArchitectureTest {
         // the packages exist in the imported classes: the rule above is not vacuous for them
         assertThat(hook.stream().anyMatch(type -> "org.veridger.hook.keys".equals(type.getPackageName()))).isTrue();
         assertThat(hook.stream().anyMatch(type -> "org.veridger.hook.resident".equals(type.getPackageName()))).isTrue();
+        assertThat(hook.stream().anyMatch(type -> "org.veridger.hook.install".equals(type.getPackageName()))).isTrue();
     }
 
     @Test
