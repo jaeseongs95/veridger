@@ -7,10 +7,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.ProjectAttributeService;
+import org.veridger.application.ci.CiAuthService;
+import org.veridger.application.ci.CiCaller;
+import org.veridger.application.ci.CiTokenService;
 import org.veridger.application.read.AttentionService;
 import org.veridger.application.read.AttentionService.AttentionQuery;
 import org.veridger.application.support.Fields;
@@ -109,6 +113,63 @@ class LinkedSeqBoundaryTest {
         // a failure published after the start of the link puts it there
         publish(s, "FAIL", "b::two");
         assertThat(queue(s)).containsExactly(task);
+    }
+
+    @Test
+    @DisplayName("TCM-SEQ-03: the attention queue of a failure after a completion reads the latest result of each case: without the CI gate the latest result CI did not report, with it the latest of all; it reads no result of a run, whatever the number of runs")
+    void theQueueReadsTheLatestResultOfEachCaseForTheGate(Scenario s) {
+        attribute(s, "test_cases", "Y");
+        attribute(s, "test_ci_gate", "N");
+        s.ensureMilestone(MILESTONE);
+        s.grant(Scenario.AUTHOR, s.projectId(), "test_sync", "test_upload", "test_scope");
+        String milestone = s.ctx().jdbc().sql("SELECT id FROM milestone WHERE project_id = ? AND name = ?")
+                .params(s.projectId(), MILESTONE).query(String.class).single();
+        CiCaller ci = s.bean(CiAuthService.class).authenticateBearer(s.bean(CiTokenService.class).issue(
+                new CiTokenService.IssueCommand(s.projectId(), milestone, "nightly runner", 30), TestOwners.OWNER)
+                .rawToken()).orElseThrow();
+        sync(s, Map.of("c::one", false));
+        publish(s, "PASS", "c::one");
+        String task = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null, 0L,
+                Fields.of(s.taskFields("gated work")), Scenario.REASON, MILESTONE)).id();
+        s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.TestScope(
+                s.projectId(), "task", task, "add", null, null, null, "KEY", "c::one", null, Scenario.REASON)));
+        later(s);
+        s.bean(TransitionService.class).transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "task", task,
+                s.task(task).version(), "COMPLETED", Scenario.REASON, Scenario.EVIDENCE, null, null,
+                s.archivedAttachment(Scenario.AUTHOR), null, null));
+        assertThat(queue(s)).isEmpty();
+
+        publish(s, "FAIL", "c::one");
+        assertThat(queue(s)).as("a failure CI did not report").containsExactly(task);
+        publishAsCi(s, ci, milestone, "PASS", "c::one");
+        assertThat(queue(s)).as("a pass of CI does not count without the gate").containsExactly(task);
+        publish(s, "PASS", "c::one");
+        assertThat(queue(s)).isEmpty();
+        publishAsCi(s, ci, milestone, "FAIL", "c::one");
+        assertThat(queue(s)).as("a failure of CI does not count without the gate").isEmpty();
+        attribute(s, "test_ci_gate", "Y");
+        assertThat(queue(s)).as("with the gate the latest result of all is the failure of CI").containsExactly(task);
+        publishAsCi(s, ci, milestone, "PASS", "c::one");
+        assertThat(queue(s)).isEmpty();
+
+        // the statement of the queue, as the server ran it (its project and row count bound again), plans no read of a
+        // result or a run: its cost is a row a case whatever the number of runs
+        s.ctx().spy().clear();
+        queue(s);
+        String statement = s.ctx().spy().statements().stream().filter(q -> q.contains("test_scope_member tm"))
+                .findFirst().orElseThrow();
+        assertThat(statement).endsWith("project_id = ? ORDER BY id FETCH FIRST ? ROWS ONLY");
+        String bound = Pattern.compile("project_id = \\? ORDER BY id FETCH FIRST \\? ROWS ONLY$").matcher(statement)
+                .replaceFirst("project_id = '" + s.projectId() + "' ORDER BY id FETCH FIRST 101 ROWS ONLY");
+        String plan = String.join("\n", s.ctx().jdbc().sql("EXPLAIN " + bound).query(String.class).list());
+        assertThat(plan).contains("test_case_state").doesNotContain("test_result", "test_run ");
+    }
+
+    private static void publishAsCi(Scenario s, CiCaller ci, String milestone, String outcome, String key) {
+        later(s);
+        s.bean(TestSyncService.class).resultsAsCi(ci, new TestResultsCommand(UUID.randomUUID().toString(),
+                s.projectId(), milestone, null, null, "ci-linux",
+                List.of(new ResultInput(null, key, outcome, null, null, 5L, null)), Scenario.REASON));
     }
 
     private static void attribute(Scenario s, String name, String value) {
