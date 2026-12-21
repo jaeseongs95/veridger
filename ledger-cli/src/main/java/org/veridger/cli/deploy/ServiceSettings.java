@@ -23,10 +23,8 @@ final class ServiceSettings {
         Text.line(yaml, "  jdbc:");
         Text.line(yaml, "    url: " + Text.quoted(p.jdbcUrl()));
         Text.line(yaml, "    username: " + Text.quoted(p.appAccount()));
-        if (p.schema() != null) {
-            Text.line(yaml, "  schema:");
-            Text.line(yaml, "    name: " + Text.quoted(p.schema()));
-        }
+        Text.line(yaml, "  schema:");
+        Text.line(yaml, "    name: " + Text.quoted(p.schema()));
         // The attachments: where the files are and where the keys are (every key of the ten keeps its default). The key that new
         // uploads are written with, ledger.attachments.active-key-id, is not rendered: the installer cannot know it (setup makes
         // the first key and writes the id into local.yaml, which no run of the installer replaces; a rotation changes it there).

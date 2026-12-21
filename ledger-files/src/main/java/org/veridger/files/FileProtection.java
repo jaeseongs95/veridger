@@ -37,6 +37,15 @@ public sealed interface FileProtection
     /** Exposure found when inspecting a newly created path. */
     sealed interface Exposure permits Exposure.EmptyAcl, Exposure.PosixMode, Exposure.AclPrincipal {
 
+        /** What is open, in the words of a failure message: the empty ACL, the mode, or the account the ACL allows. */
+        default String describe() {
+            return switch (this) {
+                case EmptyAcl _ -> "an ACL without an entry";
+                case PosixMode(var mode) -> mode;
+                case AclPrincipal(var principal) -> "an ACL that allows " + principal;
+            };
+        }
+
         /** An ACL view reported an empty ACL (grants owner nothing or mirrors a NULL DACL). */
         record EmptyAcl() implements Exposure {
         }
@@ -184,8 +193,11 @@ public sealed interface FileProtection
     }
 
     /**
-     * ACL protection granting {@code owner} full control, optionally allowing read-only {@code reader} (for example
-     * LocalService) and optionally ignoring built-in administrative principals during inherited-ACL settlement.
+     * ACL protection granting {@code owner} full control, optionally allowing {@code reader} (for example LocalService) to read:
+     * a folder with {@link ServicePrincipalAcl#READ_FOLDER}, a file with {@link ServicePrincipalAcl#READ_FILE}, the sets that
+     * {@link #entries} gives it. With {@code allowAdministrativeReads} the built-in administrative principals
+     * ({@link ServicePrincipalAcl#isAdministrative}) that an inherited ACL names are left as they are, whatever rights they hold:
+     * they can take the ownership of any file, so no ACL keeps them out, and taking their entries away protects nothing.
      */
     record Acl(UserPrincipal owner, UserPrincipal reader, boolean allowAdministrativeReads)
             implements FileProtection {
@@ -212,22 +224,28 @@ public sealed interface FileProtection
 
         @Override
         public Optional<Exposure> openExposure(Path path) throws IOException {
-            PathGuards.requireNotLink(path);
+            boolean directory = PathGuards.requireNotLink(path).isDirectory();
             AclFileAttributeView view = Files.getFileAttributeView(path, AclFileAttributeView.class,
                     LinkOption.NOFOLLOW_LINKS);
             if (view == null) {
                 throw new IOException("the ACL of the path cannot be read: the file system has no ACLs");
             }
-            return exposureOf(view.getAcl(), this::allowance);
+            return exposureOf(view.getAcl(), principal -> allowance(principal, directory));
         }
 
-        /** What this protection lets {@code principal} have: all to the owner, a read to the reader, all to the administrators when allowed. */
-        private Set<AclEntryPermission> allowance(UserPrincipal principal) throws IOException {
+        /**
+         * What this protection lets {@code principal} have: all to the owner, the read of a folder or of a file to the reader (as
+         * {@link #entries} grants it), all to the administrators when they are left as they are.
+         */
+        private Set<AclEntryPermission> allowance(UserPrincipal principal, boolean directory) throws IOException {
             if (Objects.equals(principal, owner)
                     || allowAdministrativeReads && ServicePrincipalAcl.isAdministrative(principal)) {
                 return EnumSet.allOf(AclEntryPermission.class);
             }
-            return Objects.equals(principal, reader) ? ServicePrincipalAcl.READ_FOLDER : Set.of();
+            if (!Objects.equals(principal, reader)) {
+                return Set.of();
+            }
+            return directory ? ServicePrincipalAcl.READ_FOLDER : ServicePrincipalAcl.READ_FILE;
         }
 
         @Override

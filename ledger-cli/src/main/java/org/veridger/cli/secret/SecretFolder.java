@@ -24,14 +24,11 @@ import org.veridger.cli.FailureException;
  * <p>The secrets are named by their property:
  *
  * <ul>
- * <li>{@link #COMMON}: {@code ledger.jdbc.password}, read by the MCP server, the admin web, {@code ledger-cli} and
- *     the migration tool.
+ * <li>{@link #COMMON}: {@code ledger.jdbc.password}, read by the MCP server, the admin web and {@code ledger-cli}.
  * <li>{@link #ADMIN}: {@code ledger.admin.token} and {@code ledger.admin.agent-token} (the admin token and the token of the
  *     agents that the admin web refuses) and the client secret of an OpenID Connect registration ({@code spring.security.oauth2.client.registration.<id>.client-secret}),
  *     read by the admin web only.
  * <li>{@link #MCP}: {@code ledger.mcp.token}, read by the MCP server and by {@code ledger-cli mcp-check}.
- * <li>{@link #TOOL}: {@code ledger.import.source.password} (the source database of an import), read by the migration tool only; no
- *     service reads it.
  * </ul>
  *
  * <p>The installer and the command line tool order the folders the same way ({@link #all()}); the key files of the attachments
@@ -43,14 +40,12 @@ import org.veridger.cli.FailureException;
  */
 public enum SecretFolder {
 
-    /** Read by both services and by the tools. */
+    /** Read by both services and by the command line tool. */
     COMMON("common"),
     /** Read by the admin web. */
     ADMIN("admin"),
     /** Read by the MCP server and {@code mcp-check}. */
-    MCP("mcp"),
-    /** Read by the migration tool only. */
-    TOOL("tool");
+    MCP("mcp");
 
     private static final String OIDC_PREFIX = "spring.security.oauth2.client.registration.";
     private static final String OIDC_SUFFIX = ".client-secret";
@@ -59,7 +54,6 @@ public enum SecretFolder {
     private static final Map<String, SecretFolder> NAMED = Map.of(
             "ledger.jdbc.password", COMMON,
             "ledger.mcp.token", MCP,
-            "ledger.import.source.password", TOOL,
             "ledger.admin.token", ADMIN,
             "ledger.admin.agent-token", ADMIN);
 
@@ -120,7 +114,7 @@ public enum SecretFolder {
     /**
      * The secret that an option of a command line names, or the setting that can carry one, written the way the product names
      * it (the value is never looked at). The option is compared as Spring Boot compares a property name
-     * ({@link ConfigurationPropertyName#adapt} and its {@code equals}: case, dashes and other characters that are no letter or
+     * ({@link ConfigurationPropertyName#adapt(CharSequence, char)} and its {@code equals}: case, dashes and other characters that are no letter or
      * digit make no difference), so every spelling that Spring Boot binds to the secret is found, not only the one written
      * in the documentation. A name of an OpenID Connect registration is found for any registration id.
      *

@@ -3,17 +3,31 @@
 package org.veridger.mcp;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.veridger.application.attachment.UploadCommands;
 import org.veridger.application.write.BatchOpInput;
+import org.veridger.application.write.TestCaseSaveCommand;
+import org.veridger.application.write.TestSyncCommand;
+import org.veridger.application.write.TestSyncService;
+import org.veridger.application.write.WriteResult;
+import org.veridger.application.write.WriteStatus;
 import org.veridger.domain.value.Patch;
 import org.veridger.mcp.tool.BeginFileInput;
 import org.veridger.mcp.tool.BatchOp;
 import org.veridger.mcp.tool.SaveFields;
+import org.veridger.mcp.tool.TestCaseInput;
+import org.veridger.mcp.tool.WriteOutputs;
+import org.veridger.mcp.tool.write.LedgerTestCaseSaveTool;
 
 /**
  * what the tools hand the application is made by the wire types, not by a branch of the tool (ARC-021): the
@@ -71,5 +85,99 @@ class ToolInputsTest {
         assertThat(none.files()).isNull();
         assertThat(none.purpose()).isNull();
         assertThat(BeginFileInput.command("key-3", List.of(), "x").files()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("every field of a case of ledger_test_sync reaches the application in its own place: no two fields of "
+            + "the same type change places")
+    void everyFieldOfASyncCaseKeepsItsPlace() {
+        TestCaseInput wire = new TestCaseInput("SEC", "a.Test#ref", "the title", "the purpose", "the preconditions",
+                "the steps", "the expected result", "P2", "junit5", "src/A.java", List.of("t1", "t2"), Boolean.TRUE);
+
+        List<TestSyncCommand.CaseInput> inputs = TestCaseInput.inputs(Arrays.asList(wire, null));
+
+        assertThat(inputs).hasSize(2).last().isNull();
+        TestSyncCommand.CaseInput input = inputs.getFirst();
+        assertThat(input.kind()).isEqualTo("SEC");
+        assertThat(input.testRef()).isEqualTo("a.Test#ref");
+        assertThat(input.title()).isEqualTo("the title");
+        assertThat(input.purpose()).isEqualTo("the purpose");
+        assertThat(input.preconditions()).isEqualTo("the preconditions");
+        assertThat(input.steps()).isEqualTo("the steps");
+        assertThat(input.expectedResult()).isEqualTo("the expected result");
+        assertThat(input.priority()).isEqualTo("P2");
+        assertThat(input.framework()).isEqualTo("junit5");
+        assertThat(input.path()).isEqualTo("src/A.java");
+        assertThat(input.tags()).containsExactly("t1", "t2");
+        assertThat(input.disabled()).isTrue();
+        assertThat(TestCaseInput.inputs(null)).isNull();
+    }
+
+    @Test
+    @DisplayName("every field of a test_case_save operation of a batch reaches the application in its own place")
+    void everyFieldOfABatchTestCaseSaveKeepsItsPlace() {
+        BatchOp.TestCaseSave op = new BatchOp.TestCaseSave("p1", "P1-TC-SEC-0001", 4L, "SEC", "the title",
+                "the purpose", "the preconditions", "the steps", "the expected result", "P3", "a.Test#ref", "junit5",
+                "src/A.java", List.of("t1"), "RETIRED", List.of("ms-1"), List.of("v1"), "own reason");
+
+        BatchOpInput.TestCaseSave input = (BatchOpInput.TestCaseSave) op.toInput("default");
+
+        assertThat(input.projectId()).isEqualTo("p1");
+        assertThat(input.id()).isEqualTo("P1-TC-SEC-0001");
+        assertThat(input.expectedVersion()).isEqualTo(4L);
+        assertThat(input.kind()).isEqualTo("SEC");
+        assertThat(input.title()).isEqualTo("the title");
+        assertThat(input.purpose()).isEqualTo("the purpose");
+        assertThat(input.preconditions()).isEqualTo("the preconditions");
+        assertThat(input.steps()).isEqualTo("the steps");
+        assertThat(input.expectedResult()).isEqualTo("the expected result");
+        assertThat(input.priority()).isEqualTo("P3");
+        assertThat(input.testRef()).isEqualTo("a.Test#ref");
+        assertThat(input.framework()).isEqualTo("junit5");
+        assertThat(input.sourcePath()).isEqualTo("src/A.java");
+        assertThat(input.tags()).containsExactly("t1");
+        assertThat(input.state()).isEqualTo("RETIRED");
+        assertThat(input.milestoneIds()).containsExactly("ms-1");
+        assertThat(input.milestones()).containsExactly("v1");
+        assertThat(input.reason()).isEqualTo("own reason");
+    }
+
+    @Test
+    @DisplayName("every argument of ledger_test_case_save reaches the command in its own place, and every field of the answer "
+            + "is the field of the result")
+    void everyArgumentOfTestCaseSaveKeepsItsPlace() {
+        TestSyncService tests = mock(TestSyncService.class);
+        ArgumentCaptor<TestCaseSaveCommand> command = ArgumentCaptor.forClass(TestCaseSaveCommand.class);
+        when(tests.saveCase(eq("attested"), any())).thenReturn(new WriteResult.TestCaseSaveResult(WriteStatus.COMMITTED,
+                "p1", "P1-TC-SEC-0002", "SEC", "stored title", "ACTIVE", 3L, List.of("ms-9"), 77L, "agent:a", "login-a"));
+
+        WriteOutputs.TestCaseSaved saved = new LedgerTestCaseSaveTool(tests).saveTestCase("p1", "P1-TC-SEC-0002", 2L,
+                "SEC", "the title", "the purpose", "the preconditions", "the steps", "the expected result", "P1",
+                "a.Test#ref", "junit5", "src/A.java", List.of("t1"), "ACTIVE", List.of("ms-1"), List.of("v1"),
+                "the reason", "op-key", "attested");
+
+        verify(tests).saveCase(eq("attested"), command.capture());
+        TestCaseSaveCommand sent = command.getValue();
+        assertThat(sent.operationKey()).isEqualTo("op-key");
+        assertThat(sent.projectId()).isEqualTo("p1");
+        assertThat(sent.id()).isEqualTo("P1-TC-SEC-0002");
+        assertThat(sent.expectedVersion()).isEqualTo(2L);
+        assertThat(sent.kind()).isEqualTo("SEC");
+        assertThat(sent.title()).isEqualTo("the title");
+        assertThat(sent.purpose()).isEqualTo("the purpose");
+        assertThat(sent.preconditions()).isEqualTo("the preconditions");
+        assertThat(sent.steps()).isEqualTo("the steps");
+        assertThat(sent.expectedResult()).isEqualTo("the expected result");
+        assertThat(sent.priority()).isEqualTo("P1");
+        assertThat(sent.testRef()).isEqualTo("a.Test#ref");
+        assertThat(sent.framework()).isEqualTo("junit5");
+        assertThat(sent.sourcePath()).isEqualTo("src/A.java");
+        assertThat(sent.tags()).containsExactly("t1");
+        assertThat(sent.state()).isEqualTo("ACTIVE");
+        assertThat(sent.milestoneIds()).containsExactly("ms-1");
+        assertThat(sent.milestones()).containsExactly("v1");
+        assertThat(sent.reason()).isEqualTo("the reason");
+        assertThat(saved).isEqualTo(new WriteOutputs.TestCaseSaved(WriteStatus.COMMITTED, "p1", "P1-TC-SEC-0002", "SEC",
+                "stored title", "ACTIVE", 3L, List.of("ms-9"), 77L, "agent:a", "login-a", null));
     }
 }

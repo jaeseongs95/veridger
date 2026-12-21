@@ -13,8 +13,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import javax.xml.XMLConstants;
-import javax.xml.parsers.DocumentBuilderFactory;
 import org.junit.platform.engine.DiscoverySelector;
 import org.junit.platform.engine.discovery.DiscoverySelectors;
 import org.junit.platform.engine.support.descriptor.MethodSource;
@@ -25,15 +23,15 @@ import org.junit.platform.launcher.TestIdentifier;
 import org.junit.platform.launcher.TestPlan;
 import org.junit.platform.launcher.core.LauncherDiscoveryRequestBuilder;
 import org.junit.platform.launcher.core.LauncherFactory;
-import org.w3c.dom.Document;
-import org.w3c.dom.Element;
-import org.w3c.dom.Node;
-import org.w3c.dom.NodeList;
 
 /**
  * Discovers JUnit Platform tests without executing them and writes a Veridger test manifest v2 ({@code kind="case"})
  * NDJSON file. Marks source-disabled tests ({@code @Disabled}, {@code @Ignore}) with {@code "disabled":true} and makes
  * zero network calls.
+ *
+ * <p>The tag filters are the ones the build gives the test run: {@code --include-tag}/{@code --exclude-tag} name one
+ * JUnit Platform tag expression each, {@code --include-tags}/{@code --exclude-tags} a comma-separated list of them (a
+ * comma inside parentheses does not separate), as Maven passes its {@code groups} and {@code excludedGroups}.
  */
 public final class VeridgerJUnitDiscovery {
 
@@ -46,7 +44,8 @@ public final class VeridgerJUnitDiscovery {
      * CLI entry point:
      * {@code --out=<file> [--root=<dir>] [--framework=<name>] [--tool=<name>]
      * [--tool-version=<ver>] [--source-roots=<dir1,dir2>] [--select-package=<pkg>...] [--select-class=<fqcn>...]
-     * [--classpath-root=<path>...] [--include-tag=<tag>...] [--exclude-tag=<tag>...]}.
+     * [--classpath-root=<path>...] [--include-tag=<tag>...] [--exclude-tag=<tag>...] [--include-tags=<tags>]
+     * [--exclude-tags=<tags>]}.
      */
     public static void main(String[] args) throws IOException {
         run(args);
@@ -65,7 +64,6 @@ public final class VeridgerJUnitDiscovery {
         List<Path> classpathRoots = new ArrayList<>();
         List<String> includeTags = new ArrayList<>();
         List<String> excludeTags = new ArrayList<>();
-        Path mavenPom = null;
 
         for (String arg : args) {
             if (arg.startsWith("--out=")) {
@@ -102,20 +100,12 @@ public final class VeridgerJUnitDiscovery {
                 addSplitTags(arg.substring("--include-tags=".length()), includeTags);
             } else if (arg.startsWith("--exclude-tags=")) {
                 addSplitTags(arg.substring("--exclude-tags=".length()), excludeTags);
-            } else if (arg.startsWith("--maven-pom=")) {
-                String pomPath = arg.substring("--maven-pom=".length()).strip();
-                if (!pomPath.isEmpty()) {
-                    mavenPom = Path.of(pomPath).toAbsolutePath().normalize();
-                }
             } else {
                 throw new IllegalArgumentException("unknown option: " + arg);
             }
         }
         if (out == null || out.isBlank()) {
             throw new IllegalArgumentException("--out=<file> is required");
-        }
-        if (mavenPom != null && Files.isRegularFile(mavenPom)) {
-            applySurefireTagsFromPom(mavenPom, includeTags, excludeTags);
         }
 
         List<DiscoverySelector> selectors = buildSelectors(packages, classes, classpathRoots);
@@ -247,72 +237,5 @@ public final class VeridgerJUnitDiscovery {
         if (!tail.isEmpty()) {
             target.add(tail);
         }
-    }
-
-    static void applySurefireTagsFromPom(Path pomFile, List<String> includeTags, List<String> excludeTags)
-            throws IOException {
-        if (!includeTags.isEmpty() && !excludeTags.isEmpty()) {
-            return;
-        }
-        try {
-            DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-            factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
-            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
-            factory.setFeature("http://xml.org/sax/features/external-general-entities", false);
-            factory.setFeature("http://xml.org/sax/features/external-parameter-entities", false);
-            factory.setXIncludeAware(false);
-            factory.setExpandEntityReferences(false);
-            Document doc = factory.newDocumentBuilder().parse(pomFile.toFile());
-            NodeList plugins = doc.getElementsByTagName("plugin");
-            String pomGroups = null;
-            String pomExcluded = null;
-            for (int i = 0; i < plugins.getLength(); i++) {
-                Node node = plugins.item(i);
-                if (!(node instanceof Element plugin)) {
-                    continue;
-                }
-                if (!"maven-surefire-plugin".equals(directChildText(plugin, "artifactId"))) {
-                    continue;
-                }
-                Element config = directChildElement(plugin, "configuration");
-                if (config == null) {
-                    continue;
-                }
-                String g = directChildText(config, "groups");
-                if (g != null && !g.isEmpty() && !g.contains("${")) {
-                    pomGroups = g;
-                }
-                String ex = directChildText(config, "excludedGroups");
-                if (ex != null && !ex.isEmpty() && !ex.contains("${")) {
-                    pomExcluded = ex;
-                }
-            }
-            if (includeTags.isEmpty() && pomGroups != null) {
-                addSplitTags(pomGroups, includeTags);
-            }
-            if (excludeTags.isEmpty() && pomExcluded != null) {
-                addSplitTags(pomExcluded, excludeTags);
-            }
-        } catch (Exception failed) {
-            throw new IOException("failed to parse Maven POM for Surefire tag filters: " + pomFile, failed);
-        }
-    }
-
-    private static Element directChildElement(Element parent, String tagName) {
-        for (Node child = parent.getFirstChild(); child != null; child = child.getNextSibling()) {
-            if (child instanceof Element && tagName.equals(child.getNodeName())) {
-                return (Element) child;
-            }
-        }
-        return null;
-    }
-
-    private static String directChildText(Element parent, String tagName) {
-        Element el = directChildElement(parent, tagName);
-        if (el == null) {
-            return null;
-        }
-        String text = el.getTextContent();
-        return text == null ? null : text.strip();
     }
 }

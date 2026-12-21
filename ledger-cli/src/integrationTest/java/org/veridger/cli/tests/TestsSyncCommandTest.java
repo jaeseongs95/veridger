@@ -3,6 +3,7 @@
 package org.veridger.cli.tests;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -100,9 +101,13 @@ class TestsSyncCommandTest {
         Outcome missing = run(cli, new RecordingOutput(), "tests-sync", "plan", tmp.resolve("missing.ndjson").toString());
         assertThat(missing.code()).contains(ErrorCode.TESTS_FILE_INVALID);
         assertThat(missing.refusal().orElseThrow().getCause()).isInstanceOf(IOException.class);
+        assertThat(missing.refusal().orElseThrow().arguments()).hasSize(3).endsWith("the file cannot be read", "0")
+                .first(STRING).endsWith("missing.ndjson");
         Path empty = Files.writeString(tmp.resolve("empty.ndjson"), HEADER);
-        assertThat(run(cli, new RecordingOutput(), "tests-sync", "plan", empty.toString()).code())
-                .contains(ErrorCode.TESTS_FILE_INVALID);
+        Outcome emptyRefused = run(cli, new RecordingOutput(), "tests-sync", "plan", empty.toString());
+        assertThat(emptyRefused.code()).contains(ErrorCode.TESTS_FILE_INVALID);
+        assertThat(emptyRefused.refusal().orElseThrow().arguments()).hasSize(3)
+                .endsWith("the manifest holds no test case", "0");
         Path v1Manifest = Files.writeString(tmp.resolve("v1.ndjson"), """
                 {"format_version":1,"kind":"header","tool":"old"}
                 {"format_version":1,"kind":"case","key":"acme::one","name":"one"}

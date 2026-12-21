@@ -8,10 +8,11 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -42,13 +43,13 @@ public final class SeedSources {
 
     private static final String HEADER = "code\tname_ko\tname_en\tdescription_ko\tdescription_en";
     private static final int COLUMNS = 5;
+    /** The lengths count characters (code points), as the text rules of the ledger count them. */
     private static final int MAX_NAME = 200;
     private static final int MAX_DESCRIPTION = 500;
     private static final int MAX_VALUE = 200;
     /** The format of a code of the ledger ({@code CodeValue}). */
     private static final Pattern CODE = Pattern.compile("[A-Za-z][A-Za-z0-9_]{0,31}");
     private static final Pattern DEFAULT_NAME = Pattern.compile("[a-z][a-z0-9-]{0,63}");
-    private static final Pattern CONTROL = Pattern.compile("\\p{Cc}");
 
     private SeedSources() {
     }
@@ -62,6 +63,7 @@ public final class SeedSources {
                     + "separated by tabs");
         }
         List<SeedCode> codes = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
         for (int index = 1; index < lines.size(); index++) {
             String line = lines.get(index);
             if (line.isBlank()) {
@@ -73,21 +75,21 @@ public final class SeedSources {
                 throw problem(file, number, "expected " + COLUMNS + " columns separated by tabs but found " + cells.length);
             }
             for (String cell : cells) {
-                if (cell.isBlank() || !Objects.equals(cell, cell.strip())) {
-                    throw problem(file, number, "a column is empty or has white space around it");
-                }
-                if (CONTROL.matcher(cell).find()) {
+                if (hasDisallowed(cell)) {
                     throw problem(file, number, "a column holds a control character");
+                }
+                if (cell.isEmpty() || hasInvisibleEdge(cell) || lacksVisibleGlyph(cell)) {
+                    throw problem(file, number, "a column is empty or has white space around it");
                 }
             }
             if (!CODE.matcher(cells[0]).matches()) {
                 throw problem(file, number, "the code must be a letter, then letters, digits or underscores, at most 32");
             }
-            if (cells[1].length() > MAX_NAME || cells[2].length() > MAX_NAME || cells[3].length() > MAX_DESCRIPTION
-                    || cells[4].length() > MAX_DESCRIPTION) {
+            if (length(cells[1]) > MAX_NAME || length(cells[2]) > MAX_NAME || length(cells[3]) > MAX_DESCRIPTION
+                    || length(cells[4]) > MAX_DESCRIPTION) {
                 throw problem(file, number, "a name is longer than " + MAX_NAME + " or a description longer than " + MAX_DESCRIPTION);
             }
-            if (codes.stream().anyMatch(known -> Objects.equals(known.code(), cells[0]))) {
+            if (!seen.add(cells[0])) {
                 throw problem(file, number, "the code is there twice");
             }
             codes.add(new SeedCode(CATEGORY_GROUP, cells[0], cells[1], cells[2], cells[3], cells[4],
@@ -119,8 +121,8 @@ public final class SeedSources {
             if (!DEFAULT_NAME.matcher(name).matches()) {
                 throw problem(file, number, "the name must be lower case letters, digits and hyphens, a letter first");
             }
-            if (value.isBlank() || !Objects.equals(value, value.strip()) || value.length() > MAX_VALUE
-                    || CONTROL.matcher(value).find()) {
+            if (value.isEmpty() || hasDisallowed(value) || hasInvisibleEdge(value) || lacksVisibleGlyph(value)
+                    || length(value) > MAX_VALUE) {
                 throw problem(file, number, "the value is empty, has white space around it, holds a control character or is "
                         + "longer than " + MAX_VALUE);
             }
@@ -132,6 +134,53 @@ public final class SeedSources {
             throw problem(file, 1, "the file has no default");
         }
         return Collections.unmodifiableMap(defaults);
+    }
+
+    private static int length(String text) {
+        return text.codePointCount(0, text.length());
+    }
+
+    /** Matches the disallowed character rule of the ledger text fields without pulling in the domain module. */
+    private static boolean hasDisallowed(String text) {
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            int type = Character.getType(cp);
+            if (type == Character.CONTROL || type == Character.FORMAT || type == Character.SURROGATE
+                    || type == Character.UNASSIGNED || type == Character.PRIVATE_USE
+                    || type == Character.LINE_SEPARATOR || type == Character.PARAGRAPH_SEPARATOR) {
+                return true;
+            }
+            i += Character.charCount(cp);
+        }
+        return false;
+    }
+
+    /** Matches the invisible edge character rule of the ledger text fields (code-point safe). */
+    private static boolean isInvisibleEdge(int cp) {
+        return Character.isWhitespace(cp)
+                || Character.getType(cp) == Character.SPACE_SEPARATOR
+                || cp == 0x3164
+                || cp == 0x115F
+                || cp == 0x1160
+                || cp == 0xFFA0
+                || cp == 0x2800
+                || cp == 0x034F;
+    }
+
+    private static boolean hasInvisibleEdge(String text) {
+        return isInvisibleEdge(text.codePointAt(0)) || isInvisibleEdge(text.codePointBefore(text.length()));
+    }
+
+    private static boolean lacksVisibleGlyph(String text) {
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            int type = Character.getType(cp);
+            if (!isInvisibleEdge(cp) && type != Character.NON_SPACING_MARK && type != Character.ENCLOSING_MARK) {
+                return false;
+            }
+            i += Character.charCount(cp);
+        }
+        return true;
     }
 
     /**

@@ -21,7 +21,7 @@ import org.junit.platform.launcher.TestIdentifier;
 import org.junit.platform.launcher.TestPlan;
 
 /**
- * Derives stable Veridger v17 test references, QA metadata (case kind, title, purpose, preconditions, steps,
+ * Derives stable Veridger test references, QA metadata (case kind, title, purpose, preconditions, steps,
  * expected result, priority), source paths, tags, and source-disabled markers from JUnit Platform
  * {@link TestIdentifier} metadata without depending on engine-specific APIs at compile time.
  */
@@ -99,22 +99,19 @@ final class JUnitKeyBuilder {
     }
 
     /**
-     * Returns the sub-invocation bucket key for folding attempts under one method {@code test_ref}. Retry-template
-     * methods ({@code @RetryingTest}) return {@code ""} so fail-then-pass retries fold into {@code flaky=true};
-     * distinct parameterized/repeated/dynamic invocations return their invocation suffix so any failing sub-invocation
-     * marks the folded test case as FAIL/ERROR instead of a false flaky PASS.
+     * Returns the bucket that folds the attempts of one test under its {@code test_ref}: the unique id of the test, so
+     * that a retry of the same test (same id, in a later test plan) folds into {@code flaky=true} while two tests that
+     * share a {@code test_ref} (the invocations of a parameterized, repeated or dynamic test, methods that declare the
+     * same {@code @VeridgerCase(testRef)}, the tests of one class or one file) each keep their own bucket, so one that
+     * fails is never folded with another that passes into a flaky PASS. The invocations of a retry template
+     * ({@code @RetryingTest}) are retries of one test and share the bucket {@code ""}.
      */
     String invocationBucket(TestIdentifier identifier) {
         Optional<TestSource> maybeSource = identifier.getSource();
-        if (maybeSource.isPresent() && maybeSource.get() instanceof MethodSource) {
-            if (isRetryTemplateMethod((MethodSource) maybeSource.get())) {
-                return "";
-            }
-            return invocationSuffix(identifier);
+        if (maybeSource.isPresent() && maybeSource.get() instanceof MethodSource method && isRetryTemplateMethod(method)) {
+            return "";
         }
-        // Tests of one class or one file share its test_ref; each keeps its own bucket, so one that fails is never
-        // folded with another that passes into a flaky PASS, while a retry of the same test (same id) still folds.
-        return maybeSource.isPresent() ? identifier.getUniqueId() : "";
+        return identifier.getUniqueId();
     }
 
     private static String customMethodTestRef(MethodSource ms) {
@@ -384,10 +381,14 @@ final class JUnitKeyBuilder {
         return false;
     }
 
+    /**
+     * The method of {@code source}, or null when its class or method cannot be found. A {@link LinkageError} (a class that
+     * is found but cannot be linked) is not a missing method: it propagates.
+     */
     private static Method resolveJavaMethod(MethodSource source) {
         try {
             return source.getJavaMethod();
-        } catch (PreconditionViolationException | LinkageError unavailable) {
+        } catch (PreconditionViolationException unavailable) {
             return null;
         }
     }
@@ -395,7 +396,7 @@ final class JUnitKeyBuilder {
     private static Class<?> resolveJavaClass(MethodSource source) {
         try {
             return source.getJavaClass();
-        } catch (PreconditionViolationException | LinkageError unavailable) {
+        } catch (PreconditionViolationException unavailable) {
             return null;
         }
     }
@@ -403,7 +404,7 @@ final class JUnitKeyBuilder {
     private static Class<?> resolveJavaClass(ClassSource source) {
         try {
             return source.getJavaClass();
-        } catch (PreconditionViolationException | LinkageError unavailable) {
+        } catch (PreconditionViolationException unavailable) {
             return null;
         }
     }

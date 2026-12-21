@@ -6,16 +6,23 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.tngtech.archunit.core.domain.JavaClasses;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.testing.ArchitectureRules;
@@ -196,7 +203,11 @@ class AdapterRepositoryContractTest {
                 .contains("<version>${veridger.exec.plugin.version}</version>")
                 .contains("--include-tags=${groups}")
                 .contains("--exclude-tags=${excludedGroups}")
-                .contains("--maven-pom=${project.file}");
+                .as("the run and the discovery read the same tag properties")
+                .contains("<groups>${groups}</groups>", "<excludedGroups>${excludedGroups}</excludedGroups>")
+                .doesNotContain("--maven-pom")
+                .as("the launcher comes from the JUnit BOM of the project, never a version of its own")
+                .doesNotContain("veridger.junit.platform.version");
 
         String mavenSh = Files.readString(root.resolve("adapters/maven/veridger-maven.sh"), StandardCharsets.UTF_8);
         assertThat(mavenSh)
@@ -208,9 +219,8 @@ class AdapterRepositoryContractTest {
 
         String gradleInit = Files.readString(root.resolve("adapters/gradle/veridger-init.gradle"), StandardCharsets.UTF_8);
         assertThat(gradleInit)
-                .as("veridger-init.gradle must be configuration-cache safe (no doFirst referencing tasks) and respect multi-project outputs")
-                .doesNotContain("discoverTask.doFirst")
-                .contains("resolveMultiProjectTarget");
+                .as("veridger-init.gradle must be configuration-cache safe (no doFirst referencing tasks)")
+                .doesNotContain("discoverTask.doFirst");
         String gradleTests = Files.readString(root.resolve("adapters/gradle/veridger-tests.gradle"), StandardCharsets.UTF_8);
         assertThat(gradleTests)
                 .as("veridger-tests.gradle must be configuration-cache safe (no doFirst referencing tasks)")
@@ -242,22 +252,131 @@ class AdapterRepositoryContractTest {
     @Test
     @DisplayName("JS adapter regression suite (adapters/js/test_adapters.js) executes under Node.js and passes cleanly")
     void jsAdapterRegressionSuitePassesUnderNode() throws Exception {
-        Path script = repoRoot().resolve("adapters/js/test_adapters.js");
-        ProcessBuilder pb = new ProcessBuilder("node", script.toString())
-                .directory(repoRoot().toFile())
+        Path root = repoRoot();
+        Optional<Path> node = allOnPath("node").stream().findFirst();
+        if (node.isEmpty()) {
+            String reason = "node executable not found on PATH";
+            if (isRequired("veridger.require.node", "VERIDGER_REQUIRE_NODE")) {
+                throw new AssertionError(reason);
+            }
+            Assumptions.abort(reason);
+            return;
+        }
+        Path script = root.resolve("adapters/js/test_adapters.js");
+        ProcessBuilder pb = new ProcessBuilder(node.get().toString(), script.toString())
+                .directory(root.toFile())
                 .redirectErrorStream(true);
+        ProcessResult result = runBounded(pb, 60);
+        assertThat(result.finished()).as("node adapters/js/test_adapters.js timed out:\n%s", result.output()).isTrue();
+        assertThat(result.exitCode()).as("node adapters/js/test_adapters.js failed:\n%s", result.output()).isZero();
+        assertThat(result.output()).contains("JS ADAPTER TESTS PASSED");
+    }
+
+    @Test
+    @DisplayName("pytest adapter regression suite (adapters/pytest/tests/test_veridger_pytest.py) executes under pytest and passes cleanly")
+    void pytestAdapterRegressionSuitePasses() throws Exception {
+        Path root = repoRoot();
+        Optional<Path> python = findPythonWithPytest(root);
+        if (python.isEmpty()) {
+            String reason = "python3/python with pytest module not found on PATH";
+            if (isRequired("veridger.require.pytest", "VERIDGER_REQUIRE_PYTEST")) {
+                throw new AssertionError(reason);
+            }
+            Assumptions.abort(reason);
+            return;
+        }
+        Path suite = root.resolve("adapters/pytest/tests/test_veridger_pytest.py");
+        ProcessBuilder pb = new ProcessBuilder(
+                python.get().toString(), "-B", "-m", "pytest", "-q", "-p", "no:cacheprovider", suite.toString())
+                .directory(root.toFile())
+                .redirectErrorStream(true);
+        ProcessResult result = runBounded(pb, 120);
+        assertThat(result.finished()).as("pytest adapters/pytest timed out:\n%s", result.output()).isTrue();
+        assertThat(result.exitCode()).as("pytest adapters/pytest failed:\n%s", result.output()).isZero();
+        assertThat(result.output()).matches("(?s).*\\b[1-9][0-9]* passed\\b.*");
+    }
+
+    private record ProcessResult(boolean finished, int exitCode, String output) {
+    }
+
+    private static boolean isRequired(String propertyName, String envName) {
+        return Boolean.getBoolean(propertyName) || "true".equalsIgnoreCase(System.getenv(envName));
+    }
+
+    private static Optional<Path> findPythonWithPytest(Path workDir) throws InterruptedException {
+        for (String name : List.of("python3", "python")) {
+            for (Path candidate : allOnPath(name)) {
+                if (hasPytest(candidate, workDir)) {
+                    return Optional.of(candidate);
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static boolean hasPytest(Path executable, Path workDir) throws InterruptedException {
+        ProcessBuilder pb = new ProcessBuilder(executable.toString(), "-B", "-c", "import pytest")
+                .directory(workDir.toFile())
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                .redirectError(ProcessBuilder.Redirect.DISCARD);
         Process proc;
         try {
             proc = pb.start();
-        } catch (IOException noNode) {
-            org.junit.jupiter.api.Assumptions.abort("node executable not available: " + noNode.getMessage());
-            return;
+            proc.getOutputStream().close();
+        } catch (IOException unavailable) {
+            // Capability probe across PATH candidates (skip broken alias stubs and continue scanning).
+            return false;
         }
-        String output = new String(proc.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        boolean finished = proc.waitFor(60, java.util.concurrent.TimeUnit.SECONDS);
-        assertThat(finished).as("node adapters/js/test_adapters.js timed out:\n%s", output).isTrue();
-        assertThat(proc.exitValue()).as("node adapters/js/test_adapters.js failed:\n%s", output).isZero();
-        assertThat(output).contains("JS ADAPTER TESTS PASSED");
+        boolean finished = proc.waitFor(15, TimeUnit.SECONDS);
+        if (!finished) {
+            proc.destroyForcibly();
+            return false;
+        }
+        return proc.exitValue() == 0;
+    }
+
+    private static List<Path> allOnPath(String name) {
+        String path = System.getenv("PATH");
+        if (path == null || path.isBlank()) {
+            return List.of();
+        }
+        List<Path> found = new ArrayList<>();
+        for (String dir : path.split(Pattern.quote(File.pathSeparator))) {
+            if (dir.isBlank()) {
+                continue;
+            }
+            for (String candidateName : List.of(name, name + ".exe")) {
+                Path file = Path.of(dir.strip(), candidateName);
+                if (Files.isRegularFile(file) && Files.isExecutable(file)) {
+                    found.add(file);
+                }
+            }
+        }
+        return found;
+    }
+
+    private static ProcessResult runBounded(ProcessBuilder pb, long timeoutSeconds) throws IOException, InterruptedException {
+        Process proc = pb.start();
+        proc.getOutputStream().close();
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        AtomicReference<IOException> readError = new AtomicReference<>();
+        Thread reader = Thread.ofPlatform().daemon(true).start(() -> {
+            try {
+                proc.getInputStream().transferTo(buffer);
+            } catch (IOException err) {
+                readError.set(err);
+            }
+        });
+        boolean finished = proc.waitFor(timeoutSeconds, TimeUnit.SECONDS);
+        if (!finished) {
+            proc.destroyForcibly();
+        }
+        reader.join(TimeUnit.SECONDS.toMillis(5));
+        IOException streamFailure = readError.get();
+        if (streamFailure != null && finished) {
+            throw new UncheckedIOException("failed reading child process output", streamFailure);
+        }
+        return new ProcessResult(finished, finished ? proc.exitValue() : -1, buffer.toString(StandardCharsets.UTF_8));
     }
 
     private static boolean isInSkippedDir(Path base, Path file) {

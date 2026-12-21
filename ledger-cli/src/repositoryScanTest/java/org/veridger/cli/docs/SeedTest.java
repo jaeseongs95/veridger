@@ -236,7 +236,7 @@ class SeedTest {
     }
 
     @Test
-    @DisplayName("SET-053 the instance name is written only in the seed: the application.properties of the tool and of the migration tool, as sources and as packed, hold no build token and no literal of it, and the post-processor supplies it")
+    @DisplayName("SET-053 the instance name is written only in the seed: the application.properties of the tool, as source and as packed, holds no build token and no literal of it, and the post-processor supplies it")
     void set053_theInstanceNameIsWrittenOnlyInTheSeed() throws IOException {
         String name = new InstallDefaults(new PackagedSeed()).instanceName();
         String packed;
@@ -247,8 +247,7 @@ class SeedTest {
         }
         Pattern token = Pattern.compile("@[a-z-]+@");
 
-        for (String text : List.of(packed, Repository.read("ledger-cli/src/main/resources/application.properties"),
-                Repository.read("ledger-migrate-1x/src/main/resources/application.properties"))) {
+        for (String text : List.of(packed, Repository.read("ledger-cli/src/main/resources/application.properties"))) {
             assertThat(token.matcher(text).find()).as("a token the build would have to replace").isFalse();
             assertThat(text.lines().filter(line -> !line.startsWith("#")).map(line -> line.toLowerCase(Locale.ROOT)))
                     .as("a second literal of the instance name").noneMatch(line -> line.contains("=" + name)

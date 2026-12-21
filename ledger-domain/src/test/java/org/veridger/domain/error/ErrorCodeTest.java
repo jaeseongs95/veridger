@@ -83,7 +83,8 @@ class ErrorCodeTest {
         // 15.4.0: RULES_NOT_ACKNOWLEDGED, RULES_UNCHECKED, NO_CHANGE, RULES_REV_MISMATCH, RULES_LIMIT, REAUTH_REQUIRED, REAUTH_INVALID are seven more: 119
         // 16.1.0: GRANT_PRESET_LIMIT is one more: 120; DATABASE_COLLATION_INSENSITIVE is one more: 121
         // 18.0.0: REAUTH_INVALID is gone (a refused re-authentication answers UNAUTHORIZED, a missing one REAUTH_REQUIRED): 120
-        assertThat(codes).hasSize(120);
+        // 18.0.0: SCHEMA_DATABASE_NOT_OWNED (migrate cannot make the schema of the ledger the default of a database it does not own): 121
+        assertThat(codes).hasSize(121);
         assertThat(codes.stream().map(ErrorCode::token)).doesNotHaveDuplicates();
         assertThat(codes.stream().map(ErrorCode::token)).contains("AUTHOR_ID_FORMAT", "SESSION_NOT_GRANTED",
                 "HOST_ATTESTATION_REQUIRED", "VERSION_CONFLICT", "SAME_SESSION", "MERGED_ISSUE", "VERIFIED_ENTITY",
@@ -145,7 +146,7 @@ class ErrorCodeTest {
         }
     }
 
-    @DisplayName("DOM-049: the 21 schema codes are infrastructure codes with an English and a Korean message that take the arguments in the same positions")
+    @DisplayName("DOM-049: the 22 schema codes are infrastructure codes with an English and a Korean message that take the arguments in the same positions")
     @Test
     @VeridgerCase(testRef = "org.veridger.domain.BatchAndErrorsTest.dom026_theSchemaFailuresAreInfrastructureCodesWithAMessageEach()")
     void dom026_theSchemaFailuresAreInfrastructureCodesWithAMessageEach() {
@@ -154,11 +155,11 @@ class ErrorCodeTest {
                 "SCHEMA_HISTORY_NOT_CREATED", "SCHEMA_APPLIED_FILE_MISSING", "SCHEMA_DIGEST_MISMATCH",
                 "SCHEMA_RECORDED_FAILED", "SCHEMA_OUT_OF_ORDER", "SCHEMA_PENDING", "SCHEMA_MIGRATION_FAILED",
                 "SCHEMA_ENCODING_NOT_UTF8", "SCHEMA_GRANT_FAILED", "SCHEMA_TABLE_NOT_GRANTED", "SCHEMA_NOT_USABLE",
-                "SCHEMA_UPGRADE_PATH", "JVM_ZONE_NOT_UTC",
+                "SCHEMA_DATABASE_NOT_OWNED", "SCHEMA_UPGRADE_PATH", "JVM_ZONE_NOT_UTC",
                 "SESSION_ZONE_NOT_UTC", "SESSION_CLOCK_UNREADABLE");
         ResourceBundle en = ResourceBundle.getBundle("messages/ledger-errors", Locale.ROOT);
         ResourceBundle ko = ResourceBundle.getBundle("messages/ledger-errors", Locale.of("ko"));
-        assertThat(schema).hasSize(21);
+        assertThat(schema).hasSize(22);
         Object[] marked = {"<0>", "<1>", "<2>", "<3>"};
         for (String token : schema) {
             InfrastructureCode code = InfrastructureCode.valueOf(token);

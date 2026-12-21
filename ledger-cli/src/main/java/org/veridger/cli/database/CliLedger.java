@@ -146,7 +146,7 @@ public final class CliLedger {
         return workRulePublish;
     }
 
-    /** The schema of the ledger as configured ({@code ledger.schema.name}), or {@code null} for the default schema of the account. */
+    /** The schema of the ledger ({@code ledger.schema.name}). */
     public String schemaName() {
         return readiness.schemaName();
     }

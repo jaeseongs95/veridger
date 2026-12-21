@@ -39,6 +39,10 @@ Veridger는 Java(JUnit 5, Maven, Gradle), JavaScript/TypeScript(Jest, Vitest, `n
 - 종류는 대문자 코드(`A`-`Z`로 시작하고 뒤에 `A`-`Z`, `0`-`9`, `_` 최대 31자)이며 서버의 활성 `TEST_CASE_KIND` 코드여야 합니다.
 - 프로젝트 루트는 `veridger.project.root`(JUnit 5, Gradle, Maven), 리포터의 `projectRoot` 또는 `VERIDGER_PROJECT_ROOT`(JS), `--veridger-project-root`(pytest), `--root`(`tests-scan`)입니다.
 
+어떤 생산자도 테스트나 파일의 이름으로 종류를 짐작하지 않습니다. 종류는 케이스의 영구 ID(`<PROJECT_CODE>-TC-<KIND>-<NNNN>`)의 일부이고 나중에 고칠 수 없습니다. 그래서 생산자마다 다르게 짐작하거나 `Uuid`를 `UI`로, `Client`를 `CLI`로 읽는 짐작은 잘못된 ID를 영구히 고정합니다. 선언된 종류와 `veridger-test-kinds.txt`의 규칙은 `tests-scan`, JUnit 5 어댑터, JS 리포터와 탐색기, pytest 플러그인 어디서나 같은 테스트에 같은 종류를 줍니다.
+
+모든 생산자가 함께 따르는 규칙은 `adapters/contract/manifest-vectors.json`에 데이터로 한 번만 적습니다. 각 언어가 테스트를 부르는 이름(`test_ref`), 케이스가 받는 종류, 케이스의 글 필드와 태그를 다듬는 방법, 한 줄의 상한이 여기에 있습니다. 모든 생산자와 서버가 이 파일로 시험하므로 규칙 하나를 바꾸면 모든 생산자에서 한꺼번에 드러납니다.
+
 ## JUnit 5 어댑터
 
 JUnit 5 어댑터는 `ledger-test-adapter` 모듈(`ledger-test-adapter.jar`, Java 25용 빌드, 런타임 의존성 없음)에 있습니다.
@@ -74,7 +78,7 @@ java -cp "build/classes/java/test:path/to/test-runtime/*:path/to/ledger-test-ada
 
 ### 다중 포크 출력 병합
 
-빌드가 여러 포크 JVM에서 테스트를 실행할 때는 `org.veridger.adapter.junit5.VeridgerNdjsonMerger`로 포크별 파일을 하나로 합칩니다.
+빌드가 여러 포크 JVM에서 테스트를 실행할 때는 `org.veridger.adapter.junit5.VeridgerNdjsonMerger`로 포크별 파일을 하나로 합칩니다. 병합기는 서버가 받는 파일만 받습니다. 각 줄을 서버 판독기의 한도와 텍스트 규칙으로 검사하고, 한 파일에서 같은 `test_ref`는 한 번만 허용합니다.
 
 ```sh
 java -cp path/to/ledger-test-adapter.jar \
@@ -84,6 +88,8 @@ java -cp path/to/ledger-test-adapter.jar \
   build/veridger/fork-1-results.ndjson \
   build/veridger/fork-2-results.ndjson
 ```
+
+`--mode=results`에서는 파일마다 별도의 실행으로 봅니다. 한 파일에서 실패하고 다른 파일에서 통과한 `test_ref`는 두 파일의 시도 횟수를 합친 `FAIL`(또는 `ERROR`)로 남으며, flaky `PASS`가 되지 않습니다. 한 파일 안에서 나온 flaky `PASS`는 flaky로 남습니다.
 
 ### Java 어노테이션 SDK (`@VeridgerCase`)
 
@@ -136,18 +142,22 @@ init 스크립트로 테스트를 실행해 두 파일을 모두 생성합니다
 
 두 스크립트 모두 루트 프로젝트 폴더를 프로젝트 루트로 쓰고, 프로젝트의 모든 소스 세트의 소스 폴더를 소스 루트로 넘깁니다. 그래서 `src/integrationTest/java`에 있는 케이스의 경로도 찾아지고 `veridger-test-kinds.txt`로 종류를 받습니다. 소스 루트를 직접 지정하려면 루트 프로젝트 기준 상대 경로로 `-Pveridger.source.roots`(또는 `veridgerTests.sourceRoots`)를 설정합니다.
 
-`veridgerDiscoverTests`는 `test`만이 아니라 프로젝트의 모든 시험 태스크를 다룹니다. 태스크마다 `veridgerDiscover<Task>Cases`가 그 태스크의 클래스(`testClassesDirs`)를 그 태스크의 클래스패스에서, 그 태스크 `useJUnitPlatform`의 `includeTags`·`excludeTags`와 `-Pveridger.include.tags` / `-Pveridger.exclude.tags`(또는 `veridger-tests.gradle`의 `veridgerTests.includeTags` / `veridgerTests.excludeTags`)로 지정한 쉼표 구분 태그로 발견합니다. `veridgerDiscoverTests`는 그 결과를 매니페스트 하나로 합칩니다.
+어댑터 jar는 필수입니다. `-Pveridger.adapter.jar`(또는 `veridgerTests.adapterJar`)가 파일을 가리키지 않으면 어댑터 없이 테스트를 실행하는 대신 빌드가 실패합니다.
 
-두 스크립트 모두 모든 시험 태스크의 클래스패스에 어댑터를 넣습니다. 실행한 태스크는 각자의 파일에 씁니다. `test`는 지정한 파일에 쓰고, 다른 태스크는 그 옆에 자기 이름이 붙은 파일에 씁니다(init 스크립트는 `<project>-<task>-<name>`, `veridger-tests.gradle`은 `<task>-<name>`). 다중 프로젝트 빌드에서는 init 스크립트가 `test`의 파일도 같은 방식으로 이름 짓습니다.
+`veridgerDiscoverTests`는 `test`만이 아니라 프로젝트의 모든 시험 태스크를 다룹니다. 태스크마다 `veridgerDiscover<Task>Cases`가 그 태스크의 클래스(`testClassesDirs`)를 그 태스크의 클래스패스에서, 그 태스크 `useJUnitPlatform`의 `includeTags`·`excludeTags`와 `-Pveridger.include.tags` / `-Pveridger.exclude.tags`(또는 `veridger-tests.gradle`의 `veridgerTests.includeTags` / `veridgerTests.excludeTags`)로 지정한 쉼표 구분 태그로 발견합니다. 괄호 안의 쉼표는 태그를 나누지 않습니다. `veridgerDiscoverTests`는 그 결과를 매니페스트 하나로 합칩니다. `veridger-test-kinds.txt`가 바뀌면 구성 캐시를 쓸 때도 목록 수집을 다시 실행합니다.
+
+두 스크립트는 모든 프로젝트의 평가가 끝난 뒤 시험 태스크를 읽습니다. 그 뒤에 만든 시험 태스크는 어댑터 없이 실행되거나 목록 수집에서 빠지는 대신 빌드를 실패시킵니다.
+
+두 스크립트 모두 모든 시험 태스크의 클래스패스에 어댑터를 넣습니다. 실행한 태스크는 각자의 파일에 씁니다. `test`는 지정한 파일에 쓰고, 다른 태스크는 그 옆에 자기 이름이 붙은 파일에 씁니다(init 스크립트는 `<project>-<task>-<name>`, `veridger-tests.gradle`은 `<task>-<name>`). 다중 프로젝트 빌드에서는 init 스크립트가 `test`의 파일도 같은 방식으로 이름 짓고, `veridgerDiscoverTests`는 `<project>-<name>`에 씁니다. `<project>`는 루트 프로젝트이면 `root`, 하위 프로젝트이면 그 경로의 `:`를 `_`로 적은 이름입니다(`:app:core`는 `_app_core`). 프로젝트나 태스크 이름에서 ASCII 영문자·숫자·`.` 이외의 문자는 `~`와 네 자리 16진수로 적으므로(`a_b`는 `a~005Fb`) 두 프로젝트나 태스크가 같은 파일을 쓰는 일이 없습니다.
 
 ## Maven 래퍼
 
 Maven 연동 파일은 `adapters/maven/`에 있습니다.
 
 - `adapters/maven/veridger-profile.xml`: `maven-surefire-plugin`(`rerunFailingTestsCount` 재시도가 `flaky` 결과로 합쳐지도록 단일 JVM 포크 재사용 설정 포함)과 `exec-maven-plugin`(`veridger-discover`)을 구성하는 `veridger-tests` 프로파일입니다.
-- `adapters/maven/veridger-maven.sh`와 `adapters/maven/veridger-maven.ps1`: Veridger 속성을 안전하게 `mvn test`에 전달하는 파일 전용 CLI 래퍼입니다.
+- `adapters/maven/veridger-maven.sh`와 `adapters/maven/veridger-maven.ps1`: Veridger 속성을 안전하게 `mvn test`에 전달하는 파일 전용 CLI 래퍼입니다. 래퍼는 어댑터를 클래스패스에 넣지 않으므로 Maven에 `-Pveridger-tests`를 넘깁니다. 래퍼는 Maven 실행 전에 지정한 파일을 지우고, Maven이 그 파일을 쓰지 않고 끝나면 실패하므로 이전 실행의 파일이 이번 실행의 파일로 통과하는 일이 없습니다.
 
-`ledger-test-adapter.jar`를 로컬에 설치한 뒤 테스트나 목록 수집을 실행합니다.
+프로파일은 `junit-platform-launcher`를 버전 없이 추가해 프로젝트의 JUnit과 같은 버전을 쓰게 하므로, `dependencyManagement`에서 JUnit BOM(`org.junit:junit-bom`)을 가져옵니다. `ledger-test-adapter.jar`를 로컬에 설치한 뒤 테스트나 목록 수집을 실행합니다.
 
 ```sh
 mvn install:install-file -Dfile=path/to/ledger-test-adapter.jar \
@@ -158,12 +168,15 @@ mvn test -Pveridger-tests
 mvn test-compile exec:java@veridger-discover -Pveridger-tests
 ```
 
+태그 필터는 Maven 속성 `groups`와 `excludedGroups`로 지정합니다(예: `-Dgroups=smoke -DexcludedGroups=slow`). 프로파일이 두 속성을 Surefire와 목록 수집에 똑같이 넘기므로, 수집한 케이스가 실행하는 케이스와 같습니다. 프로파일을 켜면 이 속성이 직접 설정한 Surefire의 `groups`·`excludedGroups` 요소를 대신합니다.
+
 또는 셸 래퍼를 직접 실행합니다.
 
 ```sh
 sh adapters/maven/veridger-maven.sh \
   --manifest-out=target/veridger/manifest.ndjson \
-  --results-out=target/veridger/results.ndjson
+  --results-out=target/veridger/results.ndjson \
+  -- -Pveridger-tests
 ```
 
 ## Jest 및 Vitest 어댑터
@@ -171,7 +184,7 @@ sh adapters/maven/veridger-maven.sh \
 외부 패키지 의존성이 없는 CommonJS `.js` 리포터와 정적 목록 수집 도구가 `adapters/js/`에 있습니다.
 
 - `adapters/js/veridger-manifest.js`: 공통 NDJSON 직렬화기, 키 정규화, 재시도 병합, 원자적 파일 쓰기 모듈입니다.
-- `adapters/js/veridger-sdk.js` 및 `adapters/js/veridger-sdk.d.ts`: 네트워크 호출 없는 경량 `veridgerCase({ kind, testRef, title, purpose, priority, tags }, fn)` 래퍼입니다. `veridger-js-discover.js`, 세 JS 런타임 리포터(`veridger-jest-reporter.js`, `veridger-vitest-reporter.js`, `veridger-node-reporter.js`), `ledger-cli tests-scan`은 메타데이터를 테스트 소스에서 읽으므로, 호출 안에 객체 리터럴로 쓰고 값은 문자열 리터럴로 씁니다(`tags`는 문자열 하나 또는 문자열 배열). 변수에 담은 메타데이터, 펼침(`...`), 계산된 키, 실행할 때 정해지는 값은 조용히 버리지 않고 오류로 거부합니다. 구 v16 필드(`key`, `name`)와 알 수 없는 필드는 Vitest `meta.veridger` 객체에서도 명시적 오류로 거부합니다.
+- `adapters/js/veridger-sdk.js` 및 `adapters/js/veridger-sdk.d.ts`: 네트워크 호출 없는 경량 `veridgerCase({ kind, testRef, title, purpose, priority, tags }, fn)` 래퍼입니다. `veridger-js-discover.js`, 세 JS 런타임 리포터(`veridger-jest-reporter.js`, `veridger-vitest-reporter.js`, `veridger-node-reporter.js`), `ledger-cli tests-scan`은 메타데이터를 테스트 소스에서 읽으므로, 호출 안에 객체 리터럴로 쓰고 값은 문자열 리터럴로 씁니다(`tags`는 문자열 하나 또는 문자열 배열). 변수에 담은 메타데이터, 펼침(`...`), 계산된 키, 실행할 때 정해지는 값은 조용히 버리지 않고 오류로 거부합니다. 예전 필드 `key`·`name`(지금은 `testRef`·`title`)과 알 수 없는 필드는 Vitest `meta.veridger` 객체에서도 그 필드를 밝힌 오류로 거부합니다.
 - `adapters/js/veridger-jest-reporter.js`: Jest 사용자 지정 리포터(`VeridgerJestReporter`)입니다.
 - `adapters/js/veridger-vitest-reporter.js`: Vitest 리포터(`VeridgerVitestReporter`, `onFinished`와 `onTestRunEnd` 모두 지원)입니다.
 - `adapters/js/veridger-node-reporter.js`: `VERIDGER_MANIFEST_OUT` / `VERIDGER_RESULTS_OUT`으로 매니페스트와 결과 NDJSON을 기록하는 내장 `node:test` 리포터입니다. 중첩 `t.test()` 하위 테스트 키를 `veridger-js-discover.js` 및 `ledger-cli tests-scan`과 일치시키고, 훅(`before`/`after`) 실패와 원인 미상 스위트·파일 실패를 `ERROR`/`FAIL` 결과로 기록합니다.
@@ -273,7 +286,7 @@ pytest 플러그인은 `adapters/pytest/`(`veridger_pytest.py`, 이 파일이 �
 
 ### 사용법
 
-`pip install -e adapters/pytest`(또는 wheel)로 패키지를 설치한 경우 `veridger` 진입점이 자동 로드되므로 `-p veridger_pytest`를 **추가하지 말고** 실행합니다(중복 등록 방지).
+`pip install -e adapters/pytest`(또는 wheel)로 패키지를 설치하면 pytest가 `veridger_pytest` 진입점으로 플러그인을 자동 로드합니다. 진입점 이름이 모듈 이름과 같으므로 `-p veridger_pytest`는 같은 플러그인을 가리키며, 체크아웃에서도 쓰는 명령줄에 그대로 남겨도 됩니다. `-p no:veridger_pytest`는 플러그인을 끕니다.
 
 ```sh
 pytest \
@@ -282,7 +295,7 @@ pytest \
   pkg/test_cart.py
 ```
 
-패키지를 설치하지 않고 저장소 체크아웃에서 직접 실행할 때만 `PYTHONPATH`와 `-p veridger_pytest`를 함께 지정합니다.
+패키지를 설치하지 않고 저장소 체크아웃에서 직접 실행할 때는 `adapters/pytest`를 `PYTHONPATH`에 넣고 `-p veridger_pytest`로 플러그인을 지정합니다.
 
 ```sh
 PYTHONPATH=adapters/pytest pytest -p veridger_pytest \

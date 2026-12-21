@@ -49,13 +49,17 @@ class ServicePrincipalAclTest {
     }
 
     @Test
-    @DisplayName("an entry is a service read only when it allows the service at most folder read; metadata is harmless, data is not")
+    @DisplayName("an entry is a service read only when it allows the service at most the read of a folder on a folder and of a file "
+            + "on a file; metadata is harmless, data is not")
     void serviceReadAndHarmless() {
-        assertThat(ServicePrincipalAcl.isServiceRead(allow(OTHER, ServicePrincipalAcl.READ_FOLDER), OTHER)).isTrue();
-        assertThat(ServicePrincipalAcl.isServiceRead(allow(OTHER, ServicePrincipalAcl.READ_FILE), OTHER)).isTrue();
-        assertThat(ServicePrincipalAcl.isServiceRead(allow(OTHER, EnumSet.of(AclEntryPermission.WRITE_DATA)), OTHER)).isFalse();
-        assertThat(ServicePrincipalAcl.isServiceRead(allow(OWNER, ServicePrincipalAcl.READ_FILE), OTHER)).isFalse();
-        assertThat(ServicePrincipalAcl.isServiceRead(deny(OTHER, AclEntryPermission.READ_DATA), OTHER)).isFalse();
+        assertThat(ServicePrincipalAcl.isServiceRead(allow(OTHER, ServicePrincipalAcl.READ_FOLDER), OTHER, true)).isTrue();
+        assertThat(ServicePrincipalAcl.isServiceRead(allow(OTHER, ServicePrincipalAcl.READ_FOLDER), OTHER, false))
+                .as("the right to run a file is no read of it").isFalse();
+        assertThat(ServicePrincipalAcl.isServiceRead(allow(OTHER, ServicePrincipalAcl.READ_FILE), OTHER, true)).isTrue();
+        assertThat(ServicePrincipalAcl.isServiceRead(allow(OTHER, ServicePrincipalAcl.READ_FILE), OTHER, false)).isTrue();
+        assertThat(ServicePrincipalAcl.isServiceRead(allow(OTHER, EnumSet.of(AclEntryPermission.WRITE_DATA)), OTHER, true)).isFalse();
+        assertThat(ServicePrincipalAcl.isServiceRead(allow(OWNER, ServicePrincipalAcl.READ_FILE), OTHER, false)).isFalse();
+        assertThat(ServicePrincipalAcl.isServiceRead(deny(OTHER, AclEntryPermission.READ_DATA), OTHER, false)).isFalse();
         assertThat(ServicePrincipalAcl.HARMLESS).containsExactlyInAnyOrder(AclEntryPermission.READ_ATTRIBUTES, AclEntryPermission.READ_ACL,
                 AclEntryPermission.SYNCHRONIZE);
         assertThat(ServicePrincipalAcl.READ_FILE).contains(AclEntryPermission.READ_DATA).containsAll(ServicePrincipalAcl.HARMLESS);

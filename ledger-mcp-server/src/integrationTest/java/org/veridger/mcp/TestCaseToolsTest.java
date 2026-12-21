@@ -553,4 +553,119 @@ class TestCaseToolsTest {
         ToolError conflict = session.failed("ledger_test_sync", collidingSync);
         assertThat(conflict.code()).isEqualTo("OPERATION_CONFLICT");
     }
+
+    private static Map<String, Object> fullCase(String prefix, String kind) {
+        Map<String, Object> fields = new LinkedHashMap<>();
+        fields.put("kind", kind);
+        fields.put("title", prefix + " title");
+        fields.put("purpose", prefix + " purpose");
+        fields.put("preconditions", prefix + " preconditions");
+        fields.put("steps", prefix + " steps");
+        fields.put("expected_result", prefix + " expected result");
+        fields.put("priority", "P2");
+        fields.put("test_ref", prefix + ".ref");
+        fields.put("framework", prefix + "-fw");
+        fields.put("source_path", "src/" + prefix + "Test.java");
+        fields.put("tags", List.of(prefix + "-b", prefix + "-a"));
+        fields.put("milestones", List.of(MILESTONE));
+        return fields;
+    }
+
+    private static void assertStored(TestOutputs.Case row, String prefix, String kind, String milestoneId) {
+        assertThat(row.kind()).isEqualTo(kind);
+        assertThat(row.title()).isEqualTo(prefix + " title");
+        assertThat(row.purpose()).isEqualTo(prefix + " purpose");
+        assertThat(row.preconditions()).isEqualTo(prefix + " preconditions");
+        assertThat(row.steps()).isEqualTo(prefix + " steps");
+        assertThat(row.expectedResult()).isEqualTo(prefix + " expected result");
+        assertThat(row.priority()).isEqualTo("P2");
+        assertThat(row.testRef()).isEqualTo(prefix + ".ref");
+        assertThat(row.framework()).isEqualTo(prefix + "-fw");
+        assertThat(row.sourcePath()).isEqualTo("src/" + prefix + "Test.java");
+        assertThat(row.tags()).containsExactly(prefix + "-a", prefix + "-b");
+        assertThat(row.state()).isEqualTo("ACTIVE");
+        assertThat(row.milestoneIds()).containsExactly(milestoneId);
+    }
+
+    @Test
+    @DisplayName("TCM-MCP-09: every v2 field keeps its own value through ledger_test_case_save and ledger_batch(op=test_case_save); "
+            + "a batch with a failing operation leaves no case behind and uses up no number")
+    void everyFieldKeepsItsValueThroughSaveAndBatch(McpSession session, Scenario scenario) {
+        String project = scenario.projectId();
+        scenario.bean(MilestoneService.class).add(project, MILESTONE, null);
+        String m1Id = milestoneId(scenario, MILESTONE);
+        enableTests(scenario);
+
+        Map<String, Object> saveArgs = call(Scenario.AUTHOR, "project_id", project);
+        saveArgs.putAll(fullCase("save", "INT"));
+        WriteOutputs.TestCaseSaved saved = session.ok("ledger_test_case_save", saveArgs, WriteOutputs.TestCaseSaved.class);
+        assertThat(saved.id()).isEqualTo(scenario.code() + "-TC-INT-0001");
+        assertThat(saved.kind()).isEqualTo("INT");
+        assertThat(saved.title()).isEqualTo("save title");
+        assertThat(saved.state()).isEqualTo("ACTIVE");
+        assertThat(saved.milestoneIds()).containsExactly(m1Id);
+        assertStored(session.ok("ledger_tests", read(project, "view", "case", "id", saved.id()),
+                TestOutputs.Tests.class).testCase(), "save", "INT", m1Id);
+
+        Map<String, Object> valid = new LinkedHashMap<>(fullCase("batch", "E2E"));
+        valid.put("op", "test_case_save");
+        valid.put("project_id", project);
+        valid.put("reason", Scenario.REASON);
+        Map<String, Object> untitled = new LinkedHashMap<>(valid);
+        untitled.remove("title");
+        untitled.put("test_ref", "batch.untitled.ref");
+        Map<String, Object> failing = call(Scenario.AUTHOR, "ops", List.of(valid, untitled));
+        failing.remove("reason");
+        assertThat(session.failed("ledger_batch", failing).code()).isEqualTo("VALIDATION_FAILED");
+        assertThat(session.ok("ledger_tests", read(project, "view", "catalog", "kind", "E2E"), TestOutputs.Tests.class)
+                .cases()).isEmpty();
+
+        Map<String, Object> passing = call(Scenario.AUTHOR, "ops", List.of(valid));
+        passing.remove("reason");
+        JsonNode batch = session.ok("ledger_batch", passing, JsonNode.class);
+        String batchId = batch.path("results").get(0).path("id").asString();
+        assertThat(batchId).as("the failed batch used up no number").isEqualTo(scenario.code() + "-TC-E2E-0001");
+        assertThat(batch.path("results").get(0).path("kind").asString()).isEqualTo("E2E");
+        assertThat(batch.path("results").get(0).path("title").asString()).isEqualTo("batch title");
+        assertStored(session.ok("ledger_tests", read(project, "view", "case", "id", batchId),
+                TestOutputs.Tests.class).testCase(), "batch", "E2E", m1Id);
+    }
+
+    @Test
+    @DisplayName("TCM-MCP-10: ledger_test_sync links the union of milestone_id, milestone, milestone_ids and milestones; 50 "
+            + "milestones in all are taken, 51 or 2000 copies of one name are refused on milestone_ids before any lookup")
+    void syncLinksTheUnionOfItsMilestonesUpToFifty(McpSession session, Scenario scenario) {
+        String project = scenario.projectId();
+        MilestoneService milestones = scenario.bean(MilestoneService.class);
+        List<String> names = java.util.stream.IntStream.rangeClosed(1, 50).mapToObj(i -> "U" + i).toList();
+        names.forEach(name -> milestones.add(project, name, null));
+        enableTests(scenario);
+        String a = milestoneId(scenario, "U1");
+        String b = milestoneId(scenario, "U2");
+
+        WriteOutputs.TestSynced pair = session.ok("ledger_test_sync", call(Scenario.AUTHOR, "project_id", project,
+                "milestone_id", a, "milestone", "U2", "cases", cases("union.pair")), WriteOutputs.TestSynced.class);
+        assertThat(pair.milestoneIds()).containsExactlyInAnyOrder(a, b);
+        assertThat(session.ok("ledger_tests", read(project, "view", "catalog", "contains", "union.pair"),
+                TestOutputs.Tests.class).cases()).singleElement()
+                .satisfies(row -> assertThat(row.milestoneIds()).containsExactlyInAnyOrder(a, b));
+
+        // 50 in all across the four arguments are taken: one id, one name, 24 ids and 24 names
+        List<String> ids = names.subList(2, 26).stream().map(name -> milestoneId(scenario, name)).toList();
+        WriteOutputs.TestSynced fifty = session.ok("ledger_test_sync", call(Scenario.AUTHOR, "project_id", project,
+                "milestone_id", a, "milestone", "U2", "milestone_ids", ids, "milestones", names.subList(26, 50),
+                "cases", cases("union.fifty")), WriteOutputs.TestSynced.class);
+        assertThat(fifty.milestoneIds()).hasSize(50);
+
+        ToolError fiftyOne = session.failed("ledger_test_sync", call(Scenario.AUTHOR, "project_id", project,
+                "milestone_id", a, "milestone", "U2", "milestone_ids", ids, "milestones", names.subList(25, 50),
+                "cases", cases("union.fiftyone")));
+        assertThat(fiftyOne.code()).isEqualTo("VALIDATION_FAILED");
+        assertThat(fiftyOne.issues()).extracting(ToolError.Issue::path).containsExactly("milestone_ids");
+
+        ToolError copies = session.failed("ledger_test_sync", call(Scenario.AUTHOR, "project_id", project,
+                "milestones", java.util.Collections.nCopies(2000, "U1"), "cases", cases("union.copies")));
+        assertThat(copies.code()).isEqualTo("VALIDATION_FAILED");
+        assertThat(copies.issues()).extracting(ToolError.Issue::path).containsExactly("milestone_ids");
+    }
 }

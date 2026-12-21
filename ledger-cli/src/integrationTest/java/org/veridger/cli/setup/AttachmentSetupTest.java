@@ -80,7 +80,8 @@ class AttachmentSetupTest {
     }
 
     private Outcome run(Cli cli, RecordingOutput output, String... settings) {
-        List<String> arguments = new ArrayList<>(List.of("--ledger.secrets.home=" + etc()));
+        List<String> arguments = new ArrayList<>(List.of("--ledger.secrets.home=" + etc(),
+                "--ledger.schema.name=" + database.schemaName()));
         arguments.addAll(List.of(settings));
         return cli.withDatabase(database.dataSource()).withApplicationAccount(database.applicationDataSource(true))
                 .asProcessUser("alice").withArguments(arguments.toArray(String[]::new))

@@ -642,6 +642,68 @@ class ToolDescriptionsTest {
     }
 
     @Test
+    @DisplayName("MCC-029: the limits that the test case texts quote are the constants of the code in both languages: "
+            + "framework, path, tags, the number of cases, the milestones of a sync, and the view chosen without one")
+    void testCaseLimitsAreTheConstantsOfTheCode() {
+        int framework = org.veridger.domain.value.TestCaseText.MAX_FRAMEWORK;
+        int path = org.veridger.domain.value.TestCaseText.MAX_PATH;
+        int tags = org.veridger.domain.value.TestCaseText.MAX_TAGS;
+        int tagCount = org.veridger.domain.value.TestCaseText.MAX_TAG_COUNT;
+        int cases = org.veridger.application.write.TestSyncOperation.MAX_CASES;
+        int milestones = org.veridger.application.write.TestCaseSaveCommand.MAX_MILESTONES;
+
+        assertThat(en("param.tc_framework")).contains("(<=" + framework + " chars");
+        assertThat(ko("param.tc_framework")).contains("(" + framework + "자 이하");
+        assertThat(en("param.tc_source_path")).contains("(<=" + path + " chars");
+        assertThat(ko("param.tc_source_path")).contains("(" + path + "자 이하");
+        assertThat(en("param.tc_tags")).contains("0.." + tagCount + " tags", "<=" + tags + " chars joined");
+        assertThat(ko("param.tc_tags")).contains("0.." + tagCount + "개", tags + "자 이하");
+        assertThat(en("param.test_cases")).contains("1.." + cases + " cases", "framework (<=" + framework + ")",
+                "path (<=" + path + ")", "tags (0.." + tagCount + ", no commas, <=" + tags + " chars joined)");
+        assertThat(ko("param.test_cases")).contains("케이스 1.." + cases + "개", "framework(" + framework + "자 이하)",
+                "path(" + path + "자 이하)", "tags(0.." + tagCount + "개", "이은 길이 " + tags + "자 이하");
+        for (String key : List.of("param.tc_milestones", "param.sync_milestone_id", "param.sync_milestone",
+                "param.sync_milestones")) {
+            assertThat(en(key)).as(key).contains("0.." + milestones);
+            assertThat(ko(key)).as(key).contains("0.." + milestones);
+        }
+        // the four milestone arguments of a sync add up: each one names the union, none wins over another
+        for (String key : List.of("param.sync_milestone_id", "param.sync_milestone")) {
+            assertThat(en(key)).as(key).contains("union").doesNotContain("wins over", "when milestone_id is omitted");
+            assertThat(ko(key)).as(key).contains("합집합");
+        }
+
+        // every view is listed, and the view without one is the one that TestReadService picks (TCM-MCP-08 runs it)
+        List<String> views = Arrays.stream(org.veridger.domain.rule.TestView.values())
+                .map(org.veridger.domain.rule.TestView::token).toList();
+        assertThat(matches("\\b(" + String.join("|", views) + ")\\b", en("param.test_view").split("\\. Default")[0]))
+                .containsExactlyInAnyOrderElementsOf(views);
+        assertThat(en("param.test_view")).contains("without id: catalog", "run for a run ID (<PROJECT_CODE>-TR-NNNN)",
+                "case for any other id");
+        assertThat(ko("param.test_view")).contains("id 없으면 catalog", "실행 ID(<PROJECT_CODE>-TR-NNNN)면 run",
+                "그 밖의 id면 case");
+    }
+
+    @Test
+    @DisplayName("MCC-029: the kind of ledger_link names every structural link kind with the scope its check asks for, in both languages")
+    void linkKindNamesEveryStructuralKindAndItsScope() {
+        List<String> structural = Arrays.stream(org.veridger.domain.rule.LinkKind.values())
+                .filter(kind -> kind != org.veridger.domain.rule.LinkKind.RELATION)
+                .map(org.veridger.domain.rule.LinkKind::token).toList();
+        for (ResourceBundle bundle : List.of(EN, KO)) {
+            String kind = bundle.getString("param.kind").replace(" (", "(");
+            for (String token : structural) {
+                boolean named = kind.contains(token) || token.startsWith("criterion_") && kind.contains("criterion_*");
+                assertThat(named).as("%s names %s", bundle.getLocale(), token).isTrue();
+            }
+            assertThat(kind).contains(org.veridger.domain.rule.Scope.ISSUE_UPDATE.token() + "(issue_task",
+                    org.veridger.domain.rule.Scope.SPEC_UPDATE.token() + "(issue_spec/spec_task)",
+                    org.veridger.domain.rule.Scope.ISSUE_UPDATE.token() + "(issue_rule,",
+                    org.veridger.domain.rule.Scope.TEST_SYNC.token() + "(test_case_milestone,");
+        }
+    }
+
+    @Test
     @DisplayName("MCC-029: the limit of a field that has a bounded column is the width of the column (title, priority, origin_quote, milestone_name, goal_label, criterion code)")
     void fieldLimitsAreTheWidthOfTheColumns() throws IOException {
         String schema = resource("/db/V1__core_tables.sql");

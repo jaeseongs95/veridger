@@ -68,6 +68,7 @@ class SetupCommandTest {
     /** @param accountMayUseTheSchema whether the operator has done the step that lets the application account into the schema */
     private Outcome run(Cli cli, RecordingOutput output, boolean accountMayUseTheSchema, String... args) {
         return cli.withDatabase(database.dataSource()).withApplicationAccount(database.applicationDataSource(accountMayUseTheSchema))
+                .withArguments("--ledger.schema.name=" + database.schemaName())
                 .asProcessUser("alice")
                 .run(tmp.resolve("secrets"), null, output, args);
     }
@@ -196,9 +197,9 @@ class SetupCommandTest {
     }
 
     @Test
-    @DisplayName("SET-013 the application account may not use the schema yet: exit 3, the account is named, the guidance is generic (no statement of a DBMS), the schema is migrated and no code is added")
+    @DisplayName("SET-013 the application account may not use the schema yet (setup run without --app-account): exit 3, the account is named, the guidance points to --app-account, the schema is migrated and no code is added")
     void set013_theOperatorStepIsMissing(Cli cli) throws IOException {
-        Outcome result = run(cli, new RecordingOutput(), false, "setup", "--app-account=" + account(database));
+        Outcome result = run(cli, new RecordingOutput(), false, "setup");
 
         assertThat(result.exitCode()).isEqualTo(ExitStatus.OPERATOR_STEP.code());
         assertThat(result.code()).contains(ErrorCode.APP_ACCOUNT_NO_ACCESS);
@@ -208,17 +209,17 @@ class SetupCommandTest {
         assertThat(number("SELECT revision FROM code_revision WHERE id = 1")).isZero();
         assertThat(number("SELECT COUNT(*) FROM owner_audit")).isZero();
         String guidance = bundle().getProperty(ErrorCode.APP_ACCOUNT_NO_ACCESS.messageKey());
-        assertThat(guidance).contains("let this account use the schema").contains("run setup again")
-                .doesNotContain("GRANT").doesNotContain("USAGE").doesNotContainIgnoringCase("postgres");
+        assertThat(guidance).contains("setup --app-account=").contains("migrate --app-account=")
+                .contains("let this account use the schema");
     }
 
     @Test
-    @DisplayName("SET-014 after the operator did the step, the next setup finishes what the one before stopped: the result of SET-010")
+    @DisplayName("SET-014 after setup stopped without --app-account, running setup --app-account grants schema usage and finishes what the one before stopped: the result of SET-010")
     void set014_aRerunFinishesTheStoppedRun(Cli cli) {
-        run(cli, new RecordingOutput(), false, "setup", "--app-account=" + account(database));
+        run(cli, new RecordingOutput(), false, "setup");
         RecordingOutput output = new RecordingOutput();
 
-        Outcome result = run(cli, output, true, "setup", "--app-account=" + account(database));
+        Outcome result = run(cli, output, false, "setup", "--app-account=" + account(database));
 
         assertThat(result.exitCode()).isZero();
         assertThat(codesOfTheDatabase()).isEqualTo(SeedBundle.packaged().codes());

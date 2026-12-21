@@ -23,6 +23,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
 import org.springframework.core.io.ClassPathResource;
 import org.veridger.cli.CliCommand;
 
@@ -92,5 +93,16 @@ class HostUpdateCallsTest {
             assertThat(stdin && !"provision".equals(call.group(1))).as("--stdin outside provision: %s", line).isFalse();
         }
         assertThat(calls).as("host-update calls of %s", script).isNotEmpty();
+    }
+
+    @Test
+    @DisplayName("the Linux updater runs the backup and the migration of the installed ledger-cli.jar under a time limit of its own (timeout), a quarter of an hour above the limit of the database command: 4 h 15 min and 2 h 15 min")
+    void theLinuxUpdaterLimitsTheBackupAndTheMigration() {
+        List<String> calls = Repository.read("deploy/veridger-updater.sh").lines()
+                .filter(line -> line.contains("host-update backup") || line.contains("host-update migrate"))
+                .map(String::strip).toList();
+        assertThat(calls).hasSize(2);
+        assertThat(calls).anyMatch(line -> line.startsWith("if ! timeout --kill-after=30 15300 \"$JAVA\" -jar ") && line.contains("host-update backup"))
+                .anyMatch(line -> line.startsWith("timeout --kill-after=30 8100 \"$JAVA\" -jar ") && line.contains("host-update migrate"));
     }
 }

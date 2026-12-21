@@ -147,18 +147,22 @@ final class WindowsIsolatedProcess {
         String workDirText = workingDirectory.toAbsolutePath().normalize().toString();
         String logFileText = logFile.toAbsolutePath().normalize().toString();
 
-        Pointer hProcess = Pointer.NULL;
-        try {
-            try (SpawnResources resources = new SpawnResources(kernel)) {
+        // the blocks close their resources in the reverse order: the attribute list, the log, NUL, and last the process, which
+        // is closed only when the start failed (it is handed over otherwise); a failure of a close is added to the failure
+        // that ended the block
+        try (OwnedHandle process = new OwnedHandle(kernel)) {
+            try (OwnedHandle nul = new OwnedHandle(kernel);
+                    OwnedHandle log = new OwnedHandle(kernel);
+                    AttributeList attributes = new AttributeList(kernel)) {
                 SecurityAttributes sa = new SecurityAttributes();
                 sa.nLength = sa.size();
                 sa.bInheritHandle = 1;
 
                 Pointer hNul = openFile(kernel, "NUL", GENERIC_READ, OPEN_EXISTING, sa);
-                resources.setNul(hNul);
+                nul.hold(hNul);
 
                 Pointer hLog = openFile(kernel, logFileText, FILE_APPEND_DATA | SYNCHRONIZE, OPEN_ALWAYS, sa);
-                resources.setLog(hLog);
+                log.hold(hLog);
 
                 Memory attrListSize = new Memory(Native.POINTER_SIZE);
                 attrListSize.clear();
@@ -176,14 +180,14 @@ final class WindowsIsolatedProcess {
                 if (kernel.InitializeProcThreadAttributeList(attrList, 1, 0, attrListSize) == 0) {
                     throw failure("InitializeProcThreadAttributeList", Native.getLastError());
                 }
-                resources.setAttrList(attrList);
+                attributes.initialized(attrList);
 
                 // Deduplicated handle list: UpdateProcThreadAttribute rejects duplicate entries with ERROR_INVALID_PARAMETER.
-                // Keep the buffer strongly reachable in SpawnResources until DeleteProcThreadAttributeList runs.
+                // Keep the buffer strongly reachable in the attribute list until DeleteProcThreadAttributeList runs.
                 Memory handles = new Memory(2L * Native.POINTER_SIZE);
                 handles.setPointer(0, hNul);
                 handles.setPointer(Native.POINTER_SIZE, hLog);
-                resources.setHandles(handles);
+                attributes.keep(handles);
                 if (kernel.UpdateProcThreadAttribute(
                         attrList, 0, new SizeT(PROC_THREAD_ATTRIBUTE_HANDLE_LIST), handles,
                         new SizeT(handles.size()), Pointer.NULL, Pointer.NULL) == 0) {
@@ -208,16 +212,14 @@ final class WindowsIsolatedProcess {
                     throw failure("CreateProcessW", Native.getLastError());
                 }
 
-                hProcess = processInfo.hProcess;
+                process.hold(processInfo.hProcess);
                 closeHandleChecked(kernel, processInfo.hThread);
             }
+            Pointer hProcess = process.handOver();
             if (hProcess == null) {
                 throw new IOException("CreateProcessW gave no handle of the process");
             }
             return new StartedProcess(kernel, hProcess);
-        } catch (IOException | RuntimeException failure) {
-            closeHandleBestEffort(kernel, hProcess, failure);
-            throw failure;
         }
     }
 
@@ -321,95 +323,76 @@ final class WindowsIsolatedProcess {
         }
     }
 
-    private static void closeHandleBestEffort(Kernel32 kernel, @Nullable Pointer handle, Throwable primary) {
-        if (handle == null || Pointer.nativeValue(handle) == 0L) {
-            return;
-        }
-        try {
-            closeHandleChecked(kernel, handle);
-        } catch (IOException | RuntimeException suppressed) {
-            primary.addSuppressed(suppressed);
-        }
-    }
-
     private static IOException failure(String operation, int lastError) {
         return new IOException(operation + " failed with error " + lastError);
     }
 
-    private static final class SpawnResources implements AutoCloseable {
+    /** A Win32 handle that is closed at the end of its block, unless it was handed over to its next owner before. */
+    private static final class OwnedHandle implements AutoCloseable {
 
         private final Kernel32 kernel;
-        private @Nullable Pointer hNul = Pointer.NULL;
-        private @Nullable Pointer hLog = Pointer.NULL;
-        private @Nullable Memory attrList;
-        private @Nullable Memory handles;
+        private @Nullable Pointer handle;
 
-        SpawnResources(Kernel32 kernel) {
+        OwnedHandle(Kernel32 kernel) {
             this.kernel = kernel;
         }
 
-        void setNul(Pointer handle) {
-            this.hNul = handle;
+        void hold(@Nullable Pointer opened) {
+            this.handle = opened;
         }
 
-        void setLog(Pointer handle) {
-            this.hLog = handle;
-        }
-
-        void setAttrList(Memory segment) {
-            this.attrList = segment;
-        }
-
-        void setHandles(Memory handles) {
-            this.handles = handles;
+        /** The handle, which the block no longer closes. */
+        @Nullable Pointer handOver() {
+            Pointer held = handle;
+            handle = null;
+            return held;
         }
 
         @Override
         public void close() throws IOException {
-            Throwable failure = null;
-            Memory list = attrList;
-            if (list != null) {
-                try {
-                    kernel.DeleteProcThreadAttributeList(list);
-                } catch (RuntimeException ex) {
-                    failure = ex;
-                }
-                list.close();
-            }
-            Memory inherited = handles;
-            if (inherited != null) {
-                inherited.close();
-            }
+            closeHandleChecked(kernel, handOver());
+        }
+    }
+
+    /**
+     * The attribute list of the start, once it is initialized, and the buffer of the handles that it points to, which must stay
+     * reachable until the list is deleted.
+     */
+    private static final class AttributeList implements AutoCloseable {
+
+        private final Kernel32 kernel;
+        private @Nullable Memory list;
+        private @Nullable Memory handles;
+
+        AttributeList(Kernel32 kernel) {
+            this.kernel = kernel;
+        }
+
+        void initialized(Memory initializedList) {
+            this.list = initializedList;
+        }
+
+        void keep(Memory handleBuffer) {
+            this.handles = handleBuffer;
+        }
+
+        @Override
+        public void close() {
+            Memory initialized = list;
+            Memory kept = handles;
+            list = null;
             handles = null;
-            attrList = null;
-            failure = closeOne(kernel, hLog, failure);
-            failure = closeOne(kernel, hNul, failure);
-            if (failure != null) {
-                if (failure instanceof IOException io) {
-                    throw io;
-                }
-                if (failure instanceof RuntimeException runtime) {
-                    throw runtime;
-                }
-                throw new IOException("failed releasing Windows spawn resources", failure);
-            }
-        }
-
-        private static @Nullable Throwable closeOne(Kernel32 kernel, @Nullable Pointer handle, @Nullable Throwable failure) {
             try {
-                closeHandleChecked(kernel, handle);
-            } catch (IOException | RuntimeException ex) {
-                return record(failure, ex);
+                if (initialized != null) {
+                    try (initialized) {
+                        kernel.DeleteProcThreadAttributeList(initialized);
+                    }
+                }
+            } finally {
+                if (kept != null) {
+                    kept.close();
+                }
             }
-            return failure;
-        }
-
-        private static Throwable record(@Nullable Throwable first, Throwable next) {
-            if (first == null) {
-                return next;
-            }
-            first.addSuppressed(next);
-            return first;
         }
     }
 
@@ -473,6 +456,24 @@ final class WindowsIsolatedProcess {
         }
     }
 
+    /** What links the {@code kernel32} functions; a seam for the tests of a host without them. */
+    @FunctionalInterface
+    interface Linker {
+        Kernel32 link();
+    }
+
+    /**
+     * The {@code kernel32} functions, or null on a host that has no {@code kernel32} to link ({@link UnsatisfiedLinkError}). Any
+     * other failure is a fault of the program, not the absence of the functions, and is thrown.
+     */
+    static @Nullable Kernel32 linkKernel32(Linker linker) {
+        try {
+            return linker.link();
+        } catch (UnsatisfiedLinkError unavailable) {
+            return null;
+        }
+    }
+
     /**
      * Lazy native lookup holder so hosts where {@code /bin/sh} is executable never load {@code kernel32}. The Win32 call cannot
      * be avoided on Windows: {@code ProcessBuilder} of JDK 25 calls {@code CreateProcessW} with {@code bInheritHandles} TRUE
@@ -481,16 +482,16 @@ final class WindowsIsolatedProcess {
      */
     private static final class Functions {
 
-        static final @Nullable Kernel32 KERNEL32 = loadKernel32();
+        static final @Nullable Kernel32 KERNEL32 = linkKernel32(new NativeKernel32());
 
         private Functions() {}
+    }
 
-        private static @Nullable Kernel32 loadKernel32() {
-            try {
-                return Native.load("kernel32", Kernel32.class);
-            } catch (UnsatisfiedLinkError | RuntimeException unavailable) {
-                return null;
-            }
+    /** Links the {@code kernel32} of the host through JNA. */
+    private static final class NativeKernel32 implements Linker {
+        @Override
+        public Kernel32 link() {
+            return Native.load("kernel32", Kernel32.class);
         }
     }
 

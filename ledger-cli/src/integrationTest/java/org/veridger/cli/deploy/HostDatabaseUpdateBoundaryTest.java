@@ -107,7 +107,7 @@ class HostDatabaseUpdateBoundaryTest {
     }
 
     @Test
-    @DisplayName("migrate with empty schema omits schema flag and reports candidate failure")
+    @DisplayName("migrate with default schema passes --ledger.schema.name=ledger and reports candidate failure")
     void migrateWithEmptySchemaReportsCandidateFailure(CapturedOutput output) throws IOException {
         writeSettings(settings.resolve("application.yaml"));
         Path dump = dumpProgram("exit 0", "exit /b 0");
@@ -709,7 +709,6 @@ class HostDatabaseUpdateBoundaryTest {
                 spring.profiles.active: prod
                 ledger.jdbc.url: '%s'
                 ledger.jdbc.username: '%s'
-                ledger.schema.name: ''
                 """.formatted(URL, APP));
         assertThat(plan(installed, candidate, settings)).isZero();
     }
@@ -884,7 +883,6 @@ class HostDatabaseUpdateBoundaryTest {
         Files.writeString(path, """
                 ledger.jdbc.url: '%s'
                 ledger.jdbc.username: '%s'
-                ledger.schema.name: ''
                 """.formatted(URL, APP));
     }
 }

@@ -202,7 +202,7 @@ chmod 0644 "$DEST/ledger-client-hook.jar" "$DEST/ledger-hook-resident.jar"
 "$JAVA" -jar "$DEST/ledger-client-hook.jar" stop >/dev/null 2>&1 || true
 
 python3 - "$JAVA" "$DEST/ledger-client-hook.jar" "$HOSTS" <<'PY'
-import json, os, pathlib, shlex, shutil, sys, tempfile
+import contextlib, json, os, pathlib, shlex, shutil, sys, tempfile
 
 java_bin, jar_path, hosts_csv = sys.argv[1], sys.argv[2], sys.argv[3]
 hosts = [h.strip().lower() for h in hosts_csv.split(",") if h.strip()]
@@ -249,23 +249,25 @@ def write_json_atomic(path: pathlib.Path, data: dict):
             os.fsync(fh.fileno())
         os.replace(tmp_name, path)
     except Exception:
-        try:
+        # the temporary file is gone when os.replace moved it before the failure
+        with contextlib.suppress(FileNotFoundError):
             os.unlink(tmp_name)
-        except OSError:
-            pass
         raise
 
 def merge_pre_tool_use(path: pathlib.Path, client: str):
     path.parent.mkdir(parents=True, exist_ok=True)
     data = load_json_object(path)
+    # "hooks" is an object and its "PreToolUse" an array when they have a value (null is no value): any other value is refused,
+    # not replaced
+    if data.get("hooks") is not None and not isinstance(data["hooks"], dict):
+        raise ValueError(f'{path}: expected "hooks" to be a JSON object')
+    if data.get("hooks") is None:
+        data["hooks"] = {}
+    hooks = data["hooks"]
+    if hooks.get("PreToolUse") is not None and not isinstance(hooks["PreToolUse"], list):
+        raise ValueError(f'{path}: expected "hooks.PreToolUse" to be a JSON array')
+    raw_entries = hooks.get("PreToolUse") or []
     backup(path)
-    hooks = data.get("hooks")
-    if not isinstance(hooks, dict):
-        hooks = {}
-        data["hooks"] = hooks
-    raw_entries = hooks.get("PreToolUse")
-    if not isinstance(raw_entries, list):
-        raw_entries = []
     entries = [e for e in raw_entries if not is_veridger_entry(e)]
     entries.append({
         "matcher": flat_matcher,

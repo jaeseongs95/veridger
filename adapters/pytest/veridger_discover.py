@@ -7,7 +7,7 @@ running any test module: the source is parsed, never executed. ``ledger-cli test
 Usage::
 
     python -I -B veridger_discover.py --out=<file> --root=<dir> [--framework=<name>] [--tool=<name>]
-        [--files-from=<list>] [<file>...]
+        [--files-from=<list>] [--files0-from=<list>] [<file>...]
 
 A case's kind is the declared one (``@veridger_case(kind=...)``, also on an enclosing class), else the one that
 ``veridger-test-kinds.txt`` at ``--root`` gives its path. A file that Python cannot parse, or a ``@veridger_case`` whose
@@ -104,13 +104,26 @@ def _read_marks(decorators: list[ast.expr], rel: str) -> _Marks:
 
 
 def _pytestmark(body: list[ast.stmt], rel: str) -> _Marks:
-    """The markers of a ``pytestmark = <mark>`` or ``pytestmark = [<mark>, ...]`` assignment of a module or a class."""
+    """The markers that ``pytestmark`` of a module or a class holds once its statements have run, as pytest reads it: the
+    last ``pytestmark = <mark>`` or ``pytestmark = [<mark>, ...]`` (also annotated) wins, and every ``pytestmark += [...]``
+    after it adds its markers."""
+    items: list[ast.expr] = []
     for stmt in body:
-        if isinstance(stmt, ast.Assign) and any(isinstance(t, ast.Name) and t.id == "pytestmark" for t in stmt.targets):
-            value = stmt.value
-            items = value.elts if isinstance(value, (ast.List, ast.Tuple)) else [value]
-            return _read_marks(list(items), rel)
-    return _Marks()
+        if isinstance(stmt, ast.Assign) and any(_is_pytestmark(t) for t in stmt.targets):
+            items = _mark_items(stmt.value)
+        elif isinstance(stmt, ast.AnnAssign) and _is_pytestmark(stmt.target) and stmt.value is not None:
+            items = _mark_items(stmt.value)
+        elif isinstance(stmt, ast.AugAssign) and _is_pytestmark(stmt.target) and isinstance(stmt.op, ast.Add):
+            items = [*items, *_mark_items(stmt.value)]
+    return _read_marks(items, rel)
+
+
+def _is_pytestmark(target: ast.expr) -> bool:
+    return isinstance(target, ast.Name) and target.id == "pytestmark"
+
+
+def _mark_items(value: ast.expr) -> list[ast.expr]:
+    return list(value.elts) if isinstance(value, (ast.List, ast.Tuple)) else [value]
 
 
 def _sdk_meta(call: ast.Call | None, rel: str) -> dict:
@@ -344,6 +357,7 @@ def run(argv: list[str]) -> int:
     framework = None
     tool = DEFAULT_TOOL
     files_from = None
+    files0_from = None
     inputs: list[str] = []
     for arg in argv:
         if arg.startswith("--out="):
@@ -356,6 +370,8 @@ def run(argv: list[str]) -> int:
             tool = arg[len("--tool="):]
         elif arg.startswith("--files-from="):
             files_from = arg[len("--files-from="):]
+        elif arg.startswith("--files0-from="):
+            files0_from = arg[len("--files0-from="):]
         elif arg.startswith("--"):
             raise DiscoveryError(f"unknown option: {arg}")
         else:
@@ -372,6 +388,8 @@ def run(argv: list[str]) -> int:
         except UnicodeDecodeError as not_utf8:
             raise DiscoveryError(f"{files_from}: not UTF-8 text") from not_utf8
         inputs.extend(line.strip() for line in text.splitlines() if line.strip())
+    if files0_from:
+        inputs.extend(_nul_separated_list(files0_from))
     if not inputs:
         raise DiscoveryError("at least one test file is required")
     try:
@@ -382,6 +400,18 @@ def run(argv: list[str]) -> int:
     lines = [vp.format_header_line(tool, vp.DEFAULT_TOOL_VERSION), *(vp.format_case_line(c) for c in cases)]
     vp.write_ndjson_atomically(out, lines)
     return len(cases)
+
+
+def _nul_separated_list(list_path: str) -> list[str]:
+    """The paths of a list that a program writes: UTF-8, each path ended by a NUL byte and taken exactly as written, so a
+    name with a line break or a space at either end arrives as it is. An empty entry is skipped; bytes that are not UTF-8
+    are refused."""
+    listing = _checked_path(list_path, "--files0-from")
+    try:
+        text = _read_plain_file(listing, list_path).decode("utf-8")
+    except UnicodeDecodeError as not_utf8:
+        raise DiscoveryError(f"{list_path}: not UTF-8 text") from not_utf8
+    return [entry for entry in text.split("\0") if entry]
 
 
 def main() -> int:

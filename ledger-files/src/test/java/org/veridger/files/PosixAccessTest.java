@@ -98,6 +98,20 @@ class PosixAccessTest {
     }
 
     @Test
+    @DisplayName("give and restore on a file system without POSIX permissions fail with an IOException that says so, as the ACL access does")
+    void aFileSystemWithoutPosixPermissionsIsRefused() {
+        InMemoryFileSystem acl = new InMemoryFileSystem(InMemoryFileSystem.ACL);
+        Path folder = acl.path("/folder");
+        acl.add(folder, true);
+        PosixAccess.State saved = new PosixAccess.State(SERVICE, SERVICE_GROUP, PosixFilePermissions.fromString("rwx------"));
+
+        assertThatThrownBy(() -> PosixAccess.give(folder, FileModes.PRIVATE_DIRECTORY, SERVICE, SERVICE_GROUP))
+                .isExactlyInstanceOf(IOException.class).hasMessageContaining("no POSIX permissions");
+        assertThatThrownBy(() -> PosixAccess.restore(folder, saved))
+                .isExactlyInstanceOf(IOException.class).hasMessageContaining("no POSIX permissions");
+    }
+
+    @Test
     @VeridgerCase(testRef = REF + "readRefusesSymbolicLinkAndOther()")
     @DisplayName("read refuses a symbolic link and a reparse point")
     void readRefusesSymbolicLinkAndOther() {

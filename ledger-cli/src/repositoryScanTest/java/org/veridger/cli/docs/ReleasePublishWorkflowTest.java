@@ -104,13 +104,13 @@ class ReleasePublishWorkflowTest {
     }
 
     @Test
-    @DisplayName("REL-12 release-publish.yml lists in SHA256SUMS exactly the assets that the scripts download or install, the six jars and the six scripts, behind the line that names the release and the line of the schema the release needs, and the sign job computes the same list again and requires the same bytes")
+    @DisplayName("REL-12 release-publish.yml lists in SHA256SUMS exactly the assets that the scripts download or install, the five jars and the six scripts, behind the line that names the release and the line of the schema the release needs, and the sign job computes the same list again and requires the same bytes")
     void rel12_assets() {
         String text = workflow();
         String build = job(text, "build");
         int from = index(build, "sha256sum --");
         String listed = build.substring(from, index(build, ")\n          } > \"$dist/SHA256SUMS\""));
-        List<String> assets = List.of("ledger-cli.jar", "ledger-mcp-server.jar", "ledger-admin-web.jar", "ledger-migrate-1x.jar",
+        List<String> assets = List.of("ledger-cli.jar", "ledger-mcp-server.jar", "ledger-admin-web.jar",
                 "ledger-client-hook.jar", "ledger-hook-resident.jar", "install.sh", "install.cmd", "install-hook.sh",
                 "install-hook.cmd", "veridger-updater.sh", "veridger-updater.cmd");
         for (String asset : assets) {

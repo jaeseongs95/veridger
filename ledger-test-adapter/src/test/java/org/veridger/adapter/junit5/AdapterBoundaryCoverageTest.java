@@ -17,6 +17,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 class AdapterBoundaryCoverageTest {
 
+    private static final String VERSION = ManifestFormat.DEFAULT_TOOL_VERSION;
+
     @TempDir
     Path tmp;
 
@@ -78,7 +80,7 @@ class AdapterBoundaryCoverageTest {
         // Includes valid surrogate escape pair (\uD83D\uDE00), raw surrogate pair, fraction/exp numbers in metadata
         String emoji = "\uD83D\uDE00";
         Files.writeString(good,
-                ManifestFormat.formatHeader("junit5", "17.0.0") + "\n"
+                ManifestFormat.formatHeader("junit5", VERSION) + "\n"
                         + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"pkg.A.t1\",\"outcome\":\"FAIL\",\"attempts\":1,"
                         + "\"duration_ms\":5,\"message\":\"ok \\uD83D\\uDE00 " + emoji + " \\/ \\b \\f \\r \\t\"}\n",
                 StandardCharsets.UTF_8);
@@ -106,7 +108,7 @@ class AdapterBoundaryCoverageTest {
             Path badFile = tmp.resolve("bad-" + (idx++) + ".ndjson");
             Files.writeString(badFile, badLine + "\n", StandardCharsets.UTF_8);
             assertThatThrownBy(() -> VeridgerNdjsonMerger.mergeResults(List.of(badFile),
-                    tmp.resolve("o" + badFile.getFileName()).toString(), "test", "17.0.0"))
+                    tmp.resolve("o" + badFile.getFileName()).toString(), "test", VERSION))
                     .isInstanceOf(IllegalArgumentException.class);
         }
 
@@ -114,7 +116,7 @@ class AdapterBoundaryCoverageTest {
         Path m1 = tmp.resolve("dup-a.ndjson");
         Path m2 = tmp.resolve("dup-b.ndjson");
         Path mOut = tmp.resolve("dup-merged.ndjson");
-        String hdr = ManifestFormat.formatHeader("junit5", "17.0.0") + "\n";
+        String hdr = ManifestFormat.formatHeader("junit5", VERSION) + "\n";
         Files.writeString(m1, hdr
                 + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"pkg.A.keep\","
                 + "\"title\":\"Keep\",\"purpose\":\"P1\",\"preconditions\":\"Pre1\",\"steps\":\"S1\","
@@ -129,7 +131,7 @@ class AdapterBoundaryCoverageTest {
                 + "\"title\":\"Fill\",\"purpose\":\"P2\",\"preconditions\":\"FillPre\",\"steps\":\"FillS\","
                 + "\"expected_result\":\"FillE\",\"priority\":\"P3\",\"framework\":\"junit5\",\"path\":\"F.java\"}\n",
                 StandardCharsets.UTF_8);
-        assertThat(VeridgerNdjsonMerger.mergeManifests(List.of(m1, m2), mOut.toString(), "junit5", "17.0.0"))
+        assertThat(VeridgerNdjsonMerger.mergeManifests(List.of(m1, m2), mOut.toString(), "junit5", VERSION))
                 .isEqualTo(2);
         String mergedText = Files.readString(mOut, StandardCharsets.UTF_8);
         assertThat(mergedText).contains("\"preconditions\":\"Pre1\"", "\"priority\":\"P1\"",
@@ -137,54 +139,17 @@ class AdapterBoundaryCoverageTest {
     }
 
     @Test
-    @DisplayName("VeridgerJUnitDiscovery splits nested tag expressions and reads Surefire tags from pom.xml safely")
-    void discoveryTagSplittingAndPomParsing() throws IOException {
+    @DisplayName("VeridgerJUnitDiscovery splits a list of tag expressions at the commas outside parentheses")
+    void discoveryTagSplitting() {
         List<String> tags = new ArrayList<>();
         VeridgerJUnitDiscovery.addSplitTags(null, tags);
         VeridgerJUnitDiscovery.addSplitTags("   ", tags);
         VeridgerJUnitDiscovery.addSplitTags("(fast & !slow), ui , (sec | mig)", tags);
         assertThat(tags).containsExactly("(fast & !slow)", "ui", "(sec | mig)");
-
-        Path pom = tmp.resolve("pom.xml");
-        Files.writeString(pom, """
-                <project>
-                  <build>
-                    <plugins>
-                      <plugin>
-                        <artifactId>maven-compiler-plugin</artifactId>
-                      </plugin>
-                      <plugin>
-                        <artifactId>maven-surefire-plugin</artifactId>
-                      </plugin>
-                      <plugin>
-                        <artifactId>maven-surefire-plugin</artifactId>
-                        <configuration>
-                          <groups>unit, (fast &amp; smoke)</groups>
-                          <excludedGroups>slow, ${skip.group}</excludedGroups>
-                        </configuration>
-                      </plugin>
-                    </plugins>
-                  </build>
-                </project>
-                """, StandardCharsets.UTF_8);
-        List<String> inc = new ArrayList<>();
-        List<String> exc = new ArrayList<>();
-        VeridgerJUnitDiscovery.applySurefireTagsFromPom(pom, inc, exc);
-        assertThat(inc).containsExactly("unit", "(fast & smoke)");
-        assertThat(exc).isEmpty();
-
-        // Already populated lists skip POM parsing
-        List<String> presetInc = new ArrayList<>(List.of("a"));
-        List<String> presetExc = new ArrayList<>(List.of("b"));
-        VeridgerJUnitDiscovery.applySurefireTagsFromPom(pom, presetInc, presetExc);
-        assertThat(presetInc).containsExactly("a");
-        assertThat(presetExc).containsExactly("b");
-
-        // Malformed POM (or DOCTYPE XXE attempt) fails with IOException
-        Path badPom = tmp.resolve("bad-pom.xml");
-        Files.writeString(badPom, "<!DOCTYPE foo [<!ENTITY x \"y\">]><project/>", StandardCharsets.UTF_8);
-        assertThatThrownBy(() -> VeridgerJUnitDiscovery.applySurefireTagsFromPom(badPom, new ArrayList<>(),
-                new ArrayList<>())).isInstanceOf(IOException.class);
+        assertThatThrownBy(() -> VeridgerJUnitDiscovery.run(new String[] { "--out=x", "--maven-pom=pom.xml" }))
+                .as("the tag filters come from the build, never from a reading of the pom")
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("unknown option");
     }
 
     static final class ParamTitleSamples {
@@ -220,7 +185,8 @@ class AdapterBoundaryCoverageTest {
                 };
         org.junit.platform.launcher.TestIdentifier idWithDisp = org.junit.platform.launcher.TestIdentifier.from(descWithDisp);
         assertThat(kb.titleOf(idWithDisp)).isEqualTo("Custom param method display name");
-        assertThat(kb.invocationBucket(idWithDisp)).isEqualTo("#1");
+        assertThat(kb.invocationBucket(idWithDisp)).as("each invocation folds in a bucket of its own")
+                .isEqualTo(uidWithDisp.toString());
 
         org.junit.platform.engine.UniqueId uidNoDisp = org.junit.platform.engine.UniqueId.forEngine("junit-jupiter")
                 .append("class", ParamTitleSamples.class.getName())
@@ -307,7 +273,7 @@ class AdapterBoundaryCoverageTest {
 
         // 1. Disabled config (both outputs null) stays dormant across lifecycle callbacks
         VeridgerTestExecutionListener.Config disabledCfg = new VeridgerTestExecutionListener.Config(
-                null, null, tmp, "junit5", "t", "17.0.0", List.of());
+                null, null, tmp, "junit5", "t", VERSION, List.of());
         VeridgerTestExecutionListener disabled = new VeridgerTestExecutionListener(disabledCfg, () -> 1_000_000L);
         disabled.testPlanExecutionStarted(plan);
         org.junit.platform.launcher.TestIdentifier containerId = org.junit.platform.launcher.TestIdentifier.from(methodContainer);
@@ -321,7 +287,7 @@ class AdapterBoundaryCoverageTest {
         // 2. Method-sourced container aborted records SKIP; blank manifestOut exercises blank-path cleanup branch
         Path resOnly = tmp.resolve("container-abort-results.ndjson");
         VeridgerTestExecutionListener.Config resOnlyCfg = new VeridgerTestExecutionListener.Config(
-                "  ", resOnly.toString(), tmp, "junit5", "t", "17.0.0", List.of());
+                "  ", resOnly.toString(), tmp, "junit5", "t", VERSION, List.of());
         VeridgerTestExecutionListener containerListener = new VeridgerTestExecutionListener(resOnlyCfg, () -> 1_000_000L);
         containerListener.testPlanExecutionStarted(plan);
         containerListener.executionFinished(containerId,
@@ -344,7 +310,7 @@ class AdapterBoundaryCoverageTest {
         for (int mode = 0; mode < 3; mode++) {
             Path rOut = tmp.resolve("cap-" + mode + ".ndjson");
             VeridgerTestExecutionListener capped = new VeridgerTestExecutionListener(
-                    new VeridgerTestExecutionListener.Config(null, rOut.toString(), tmp, "junit5", "t", "17.0.0", List.of()),
+                    new VeridgerTestExecutionListener.Config(null, rOut.toString(), tmp, "junit5", "t", VERSION, List.of()),
                     () -> 1_000_000L, 1);
             capped.testPlanExecutionStarted(plan);
             int m = mode;
@@ -362,7 +328,7 @@ class AdapterBoundaryCoverageTest {
         Path blockingDir = tmp.resolve("blocking-out-dir");
         Files.createDirectories(blockingDir);
         VeridgerTestExecutionListener.Config dirCfg = new VeridgerTestExecutionListener.Config(
-                blockingDir.toString(), "", tmp, "junit5", "t", "17.0.0", List.of());
+                blockingDir.toString(), "", tmp, "junit5", "t", VERSION, List.of());
         VeridgerTestExecutionListener dirListener = new VeridgerTestExecutionListener(dirCfg, () -> 1_000_000L, 10);
         dirListener.testPlanExecutionStarted(plan);
         assertThatThrownBy(() -> dirListener.testPlanExecutionFinished(plan))

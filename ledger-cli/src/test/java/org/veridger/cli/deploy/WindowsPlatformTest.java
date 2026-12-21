@@ -43,7 +43,7 @@ import org.veridger.files.WellKnownAccount;
  * access of the service account in the same step, and the secret folders with the installing user and the service account (read).
  * The platform is run on any operating system: what touches the ACLs ({@link WindowsAccess}) and the copy of the jars
  * ({@link HostFiles}) are replaced by recorders, the folders are real ones below a temporary root (a Windows path becomes a path
- * below the root, {@link WindowsPlatform#hostPath}). The real ACLs are {@link WindowsSecretsTest} and the Windows test server.
+ * below the root, {@link WindowsPlatform#hostPath}). The real ACLs are {@code WindowsSecretsTest} and the Windows test server.
  */
 class WindowsPlatformTest {
 
@@ -140,7 +140,7 @@ class WindowsPlatformTest {
         verify(access, never()).save(any());
         verify(access, never()).restore(any());
         assertThat(forSecrets).hasSize(2);
-        assertThat(folders).extracting(path -> path.getFileName().toString()).containsExactly("common", "admin", "mcp", "tool");
+        assertThat(folders).extracting(path -> path.getFileName().toString()).containsExactly("common", "admin", "mcp");
         assertThat(secrets).isDirectory();
         assertThat(folders).allSatisfy(folder -> assertThat(folder).isDirectory());
         assertThat(keys).isDirectory();
@@ -186,7 +186,6 @@ class WindowsPlatformTest {
         verify(access, never()).set(eq(secrets.resolve("admin")), any());
         verify(access).set(secrets.resolve("common"), forSecrets);
         verify(access).set(secrets.resolve("mcp"), forSecrets);
-        verify(access).set(secrets.resolve("tool"), forSecrets);
         verify(access).set(keys, forSecrets);
     }
 

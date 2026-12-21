@@ -205,11 +205,9 @@ public class SchemaMigration {
             return;
         }
         try {
-            for (MilestoneOrderBackfill.Numbered numbered : backfill.backfill()) {
-                output.info(messages.get("migrate.milestones-ordered", numbered.projectId(),
-                        String.valueOf(numbered.milestones()), String.valueOf(numbered.byRecord()),
-                        String.valueOf(numbered.byName())));
-            }
+            backfill.backfill(numbered -> output.info(messages.get("migrate.milestones-ordered", numbered.projectId(),
+                    String.valueOf(numbered.milestones()), String.valueOf(numbered.byRecord()),
+                    String.valueOf(numbered.byName()))));
         } catch (LedgerException refused) {
             throw refusals.translate(refused, LedgerRefusals.Context.GENERIC);
         } catch (DataAccessException | TransactionException failure) {

@@ -64,7 +64,7 @@ class PreparedFileBoundaryTest {
     }
 
     @Test
-    @DisplayName("rejects a file whose input stream fails with IOException during measurement")
+    @DisplayName("rejects a file whose input stream fails with IOException during measurement, keeping the failure as the cause")
     void rejectsUnreadableInputStreamDuringHashPass() throws IOException {
         FileSystemProvider provider = mock(FileSystemProvider.class);
         FileSystem fileSystem = mock(FileSystem.class);
@@ -74,12 +74,14 @@ class PreparedFileBoundaryTest {
         when(file.toAbsolutePath()).thenReturn(file);
         when(fileSystem.provider()).thenReturn(provider);
         when(provider.readAttributes(file, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS)).thenReturn(attrs);
-        when(provider.newInputStream(file, LinkOption.NOFOLLOW_LINKS)).thenThrow(new IOException("read failure"));
+        IOException readFailure = new IOException("read failure");
+        when(provider.newInputStream(file, LinkOption.NOFOLLOW_LINKS)).thenThrow(readFailure);
 
         assertThatThrownBy(() -> PreparedFile.measure(file))
                 .isInstanceOfSatisfying(UsageException.class, failure -> {
                     assertThat(failure.code()).isEqualTo(ErrorCode.ATTACHMENTS_FILE_INVALID);
                     assertThat(failure.arguments()).containsExactly(file.toString(), "IOException");
+                    assertThat(failure.getCause()).isSameAs(readFailure);
                 });
     }
 

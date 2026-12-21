@@ -94,6 +94,20 @@ class WindowsIsolatedProcessEdgeTest {
     }
 
     @Test
+    @DisplayName("Only a missing kernel32 makes the native boundary unsupported; any other failure of the link is thrown")
+    void onlyAMissingLibraryMakesTheBoundaryUnsupported() {
+        assertThat(WindowsIsolatedProcess.linkKernel32(() -> {
+            throw new UnsatisfiedLinkError("Unable to load library 'kernel32'");
+        })).isNull();
+        IllegalStateException fault = new IllegalStateException("a fault of the mapping");
+        assertThatThrownBy(() -> WindowsIsolatedProcess.linkKernel32(() -> {
+            throw fault;
+        })).isSameAs(fault);
+        FakeKernel32 linked = new FakeKernel32();
+        assertThat(WindowsIsolatedProcess.linkKernel32(() -> linked)).isSameAs(linked);
+    }
+
+    @Test
     @DisplayName("Fake kernel CreateFileW failures cover null, zero, and negative-one invalid handle boundaries and release opened NUL handle")
     void fakeKernelCreateFileFailuresAndInvalidHandleBoundaries(@TempDir Path work) {
         Path logFile = work.resolve("resident.log");

@@ -45,7 +45,8 @@ dependencies {
     implementation(project(":ledger-attestation"))
     // Owner-only POSIX/ACL key-folder and key-file protection, shared with the server and the CLI.
     implementation(project(":ledger-files"))
-    // The wire format, the state folder and the address file that the light client and this program both use (java.base only).
+    // The wire format, the state folder and the address file that the light client and this program both use (of the JDK
+    // java.base only; the module also depends on ledger-files and on JNA for its Windows process boundary).
     implementation(project(":ledger-hook-client"))
 
     // The tests by size, each suite with what it needs:

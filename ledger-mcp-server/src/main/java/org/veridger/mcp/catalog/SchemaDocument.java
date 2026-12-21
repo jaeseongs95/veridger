@@ -7,8 +7,10 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.UnaryOperator;
+import org.veridger.mcp.reflection.SlotPath;
 import org.springframework.util.StringUtils;
 
 /**
@@ -16,8 +18,9 @@ import org.springframework.util.StringUtils;
  * form) with the few edits the catalog makes: close every object, restrict a property to a list of values, set a
  * description, resolve the descriptions, allow null in an output. The map form is confined to this class.
  *
- * <p>A property is addressed by a path of property names separated by dots; an array item is the name followed by
- * {@code []}. A property that is a {@code $ref} into {@code $defs} is followed to its definition.
+ * <p>A property is addressed by a {@link SlotPath}: property names separated by dots, an array item is the name
+ * followed by {@code []}, and {@code {key=name}} after a union keeps only the variant whose type key is that name. A
+ * property that is a {@code $ref} into {@code $defs} is followed to its definition.
  *
  * <p><b>Why the schema is edited here</b> (principle 2.1: the answer to "does Spring offer it?" is recorded here).
  * Spring AI makes the input schema of an {@code @McpTool} method once, with a fixed generator
@@ -194,20 +197,18 @@ final class SchemaDocument {
 
     private List<Map<String, Object>> nodes(String path) {
         List<Map<String, Object>> current = List.of(root);
-        for (String segment : StringUtils.delimitedListToStringArray(path, ".")) {
-            boolean item = segment.endsWith("[]");
-            String name = item ? segment.substring(0, segment.length() - 2) : segment;
+        for (SlotPath.Segment segment : SlotPath.parse(path)) {
             List<Map<String, Object>> next = new ArrayList<>();
             for (Map<String, Object> node : current) {
                 for (Map<String, Object> candidate : variants(resolve(node))) {
                     Map<String, Object> properties = map(candidate.get(PROPERTIES));
-                    Map<String, Object> field = map(properties == null ? null : properties.get(name));
+                    Map<String, Object> field = map(properties == null ? null : properties.get(segment.name()));
                     if (field == null) {
                         continue;
                     }
-                    Map<String, Object> target = item ? map(resolve(field).get("items")) : field;
+                    Map<String, Object> target = segment.item() ? map(resolve(field).get("items")) : field;
                     if (target != null) {
-                        next.add(resolve(target));
+                        next.addAll(segment.selectsVariant() ? branches(target, segment) : List.of(resolve(target)));
                     }
                 }
             }
@@ -217,6 +218,58 @@ final class SchemaDocument {
             current = next;
         }
         return current;
+    }
+
+    /**
+     * The branches of the union at {@code union} that are the variant the step names: those whose type key holds that
+     * name as its constant. The generator gives a variant as its definition and the constant of the type key, merged
+     * into one object or side by side in an {@code allOf}, the definition inline or as a {@code $ref}.
+     */
+    private List<Map<String, Object>> branches(Map<String, Object> union, SlotPath.Segment segment) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        Map<String, Object> resolved = resolve(union);
+        for (String keyword : List.of("anyOf", "oneOf")) {
+            if (resolved.get(keyword) instanceof List<?> alternatives) {
+                for (Object alternative : alternatives) {
+                    Map<String, Object> branch = map(alternative);
+                    if (branch != null && names(branch, segment.typeKey(), segment.typeName())) {
+                        out.addAll(parts(branch));
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    /** The objects a branch is made of: the branch, its definition, and the definition of each part of its {@code allOf}. */
+    private List<Map<String, Object>> parts(Map<String, Object> branch) {
+        List<Map<String, Object>> parts = new ArrayList<>(List.of(branch));
+        Map<String, Object> definition = resolve(branch);
+        if (definition != branch) {
+            parts.add(definition);
+        }
+        if (branch.get("allOf") instanceof List<?> all) {
+            for (Object part : all) {
+                Map<String, Object> object = map(part);
+                if (object != null) {
+                    parts.add(resolve(object));
+                }
+            }
+        }
+        return parts;
+    }
+
+    /** Whether a part of the branch holds {@code name} as the constant of the type key. */
+    private boolean names(Map<String, Object> branch, String key, String name) {
+        for (Map<String, Object> part : parts(branch)) {
+            Map<String, Object> properties = map(part.get(PROPERTIES));
+            Map<String, Object> typeKey = properties == null ? null : map(properties.get(key));
+            if (typeKey != null && (Objects.equals(name, typeKey.get("const"))
+                    || Objects.equals(List.of(name), typeKey.get("enum")))) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private List<Map<String, Object>> variants(Map<String, Object> resolved) {

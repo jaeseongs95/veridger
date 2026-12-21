@@ -509,8 +509,9 @@ class ToolDescriptionFingerprintsTest {
         }
 
         Map<String, String> crlf = new LinkedHashMap<>();
-        sources.forEach((path, text) -> crlf.put(path, text.replace("\n", "\r\n")));
-        assertThat(ToolDescriptionFingerprints.computeSchemaProcessing(crlf, catalog.replace("\n", "\r\n"))).isEqualTo(before);
+        sources.forEach((path, text) -> crlf.put(path, text.replace("\r\n", "\n").replace("\n", "\r\n")));
+        assertThat(ToolDescriptionFingerprints.computeSchemaProcessing(crlf,
+                catalog.replace("\r\n", "\n").replace("\n", "\r\n"))).isEqualTo(before);
         assertThat(ToolDescriptionFingerprints.computeSchemaProcessing(sources,
                 catalog.replace("[versions]", "[versions]\nunrelated = \"1.0\"") + "\n[libraries]\nspringAi = \"0\"\n"))
                 .as("only the versions table counts").isEqualTo(before);

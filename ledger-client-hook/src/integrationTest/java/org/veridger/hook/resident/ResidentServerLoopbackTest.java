@@ -3,17 +3,21 @@
 package org.veridger.hook.resident;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.net.ConnectException;
 import java.net.HttpURLConnection;
 import java.net.Socket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -113,6 +117,37 @@ class ResidentServerLoopbackTest {
                 client.stop(address);
                 running.get(5, TimeUnit.SECONDS);
                 assertThat(state.addressFile()).doesNotExist();
+            } finally {
+                running.cancel(true);
+                pool.shutdownNow();
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("HKS-SRV-02 ResidentServer stops listening when the address file cannot be removed and reports that failure")
+    void residentServerStopsWhenTheAddressCannotBeRemoved(@TempDir Path home) throws Exception {
+        StateFolder state = StateFolder.locate(home.toString(), home.resolve("keys").toString());
+        ResidentServer server = new ResidentServer(new HookService(HookBeans.cli()), new ResidentAccountProperties(""));
+
+        try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
+            Future<?> running = pool.submit(() -> {
+                server.run(state, "build-test");
+                return null;
+            });
+            try {
+                ResidentAddress address = waitForAddress(new AddressFile(state.addressFile()));
+                // a folder in the place of the address file cannot be read, so the removal at the end fails
+                Files.delete(state.addressFile());
+                Files.createDirectory(state.addressFile());
+
+                new ResidentClient(new Wire(), 2000).stop(address);
+
+                assertThatThrownBy(() -> running.get(10, TimeUnit.SECONDS))
+                        .isInstanceOf(ExecutionException.class)
+                        .hasCauseInstanceOf(IOException.class);
+                assertThatThrownBy(() -> new Socket("127.0.0.1", address.port()).close())
+                        .isInstanceOf(ConnectException.class);
             } finally {
                 running.cancel(true);
                 pool.shutdownNow();

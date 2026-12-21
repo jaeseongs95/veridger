@@ -8,7 +8,8 @@ package org.veridger.domain.value;
  * text for the owner's audit trail ({@code owner_audit.actor}) and is never an {@link AuthorId}: an author is a session
  * that writes the ledger, the owner identity is a person (or a tool) that administers it.
  *
- * @param value 1 to 300 characters without a control character
+ * @param value 1 to 300 characters with a visible glyph and no character that a one-line text field may not hold
+ *        ({@link VisibleText#firstDisallowed}: control, format and bidirectional, unassigned, private-use)
  */
 public record OwnerIdentity(String value) {
 
@@ -16,14 +17,15 @@ public record OwnerIdentity(String value) {
     public static final int MAX_LENGTH = 300;
 
     /**
-     * @throws IllegalArgumentException when the value is null, blank, longer than {@value #MAX_LENGTH} characters or
-     *         has a control character (the caller builds it from a trusted sign-in, so this is a programming error)
+     * @throws IllegalArgumentException when the value is null, has no visible glyph, is longer than {@value #MAX_LENGTH}
+     *         characters (code points) or holds a character it may not hold (the caller builds it from a trusted sign-in, so
+     *         this is a programming error)
      */
     public OwnerIdentity {
-        if (value == null || value.isBlank() || value.length() > MAX_LENGTH
-                || value.chars().anyMatch(Character::isISOControl)) {
+        if (!VisibleText.hasVisibleGlyph(value) || value.codePointCount(0, value.length()) > MAX_LENGTH
+                || VisibleText.firstDisallowed(value, false) >= 0) {
             throw new IllegalArgumentException("an owner identity is 1 to " + MAX_LENGTH
-                    + " characters without control characters");
+                    + " characters with a visible glyph and without control or format characters");
         }
     }
 

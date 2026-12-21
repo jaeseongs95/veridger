@@ -2,7 +2,7 @@
 # deploy/install.sh: the installer of veridger for a Linux host (a Linux server). It stays thin on purpose: it runs
 # only what Java cannot do (download signature- and SHA-256-verified release JARs when --jars is omitted, create the OS user, switch to it,
 # install the least-privilege systemd updater unit, and enable/restart the systemd units) and delegates validation,
-# directory setup, file modes, secrets (common, admin, mcp, tool), tokens, driver registration, and schema setup to
+# directory setup, file modes, secrets (common, admin, mcp), tokens, driver registration, and schema setup to
 # `java -jar ledger-cli.jar`.
 # Documentation it follows: Spring Boot, "Installing Spring Boot Applications" (a systemd unit in /etc/systemd/system,
 # `systemctl enable`): https://docs.spring.io/spring-boot/how-to/deployment/installing.html ; systemd.exec(5) and
@@ -21,7 +21,7 @@
 #
 # Passwords are never accepted on a command line: Java reads them hidden from the terminal or via --stdin.
 # A re-run is an upgrade: jars, driver jar, and unit files are replaced while secrets, tokens, and data are preserved.
-# A 1.x installation is moved with the separate tool ledger-migrate-1x (see the migration guide).
+# A 1.x installation cannot be upgraded by this release (see the compatibility policy).
 set -eu
 umask 022
 # Run as root: the programs (systemctl, curl, ssh-keygen, java without --java, ...) come from the system folders only, as
@@ -368,23 +368,27 @@ useradd --system --user-group --no-create-home --shell /usr/sbin/nologin "$SVC" 
 runuser -u "$SVC" -- "$JAVA" -version >/dev/null 2>&1 || die "the service user $SVC cannot run $JAVA: use a Java 25 runtime outside the home directories that every account can read and execute"
 "$JAVA" $JVM_OPTS -jar "$JARS/ledger-cli.jar" --ledger.secrets.home=/nonexistent prepare-host --jars="$JARS" --driver-jar="$DRIVER_JAR" --java="$JAVA" "$@"
 
-# Record root-owned installed version floor for the host updater.
-if command -v python3 >/dev/null 2>&1; then
-  INSTALLED_VER=$(python3 - "$LIB/ledger-cli.jar" <<'PY' 2>/dev/null || true
-import sys, zipfile
+# Record root-owned installed version floor for the host updater. The host updater needs python3 itself, so an installation
+# with the updater stops when python3 is missing or the version of the jar cannot be read: an updater without a floor would
+# take an older release.
+if [ -f "$JARS/veridger-updater.sh" ]; then
+  command -v python3 >/dev/null 2>&1 || die "python3 is required for the host updater: install python3, or install without veridger-updater.sh"
+  INSTALLED_VER=$(python3 - "$LIB/ledger-cli.jar" <<'PY'
+import re, sys, zipfile
 with zipfile.ZipFile(sys.argv[1], "r") as zf:
-    for line in zf.read("META-INF/MANIFEST.MF").decode("utf-8", errors="ignore").splitlines():
-        if line.startswith("Implementation-Version:"):
-            print(line.split(":", 1)[1].strip())
+    for line in zf.read("META-INF/MANIFEST.MF").decode("utf-8").splitlines():
+        found = re.match(r"Implementation-Version:\s*([0-9]+\.[0-9]+\.[0-9]+)", line)
+        if found:
+            print(found.group(1))
             break
 PY
-)
-  if printf '%s\n' "$INSTALLED_VER" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-    printf '%s\n' "$INSTALLED_VER" > "$LIB/.installed-version.new"
-    chown root:root "$LIB/.installed-version.new"
-    chmod 0644 "$LIB/.installed-version.new"
-    mv -f "$LIB/.installed-version.new" "$LIB/.installed-version"
-  fi
+) || die "the version of $LIB/ledger-cli.jar could not be read"
+  printf '%s\n' "$INSTALLED_VER" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' \
+    || die "$LIB/ledger-cli.jar names no version X.Y.Z in its manifest (Implementation-Version)"
+  printf '%s\n' "$INSTALLED_VER" > "$LIB/.installed-version.new"
+  chown root:root "$LIB/.installed-version.new"
+  chmod 0644 "$LIB/.installed-version.new"
+  mv -f "$LIB/.installed-version.new" "$LIB/.installed-version"
 fi
 
 as_svc secret-set ledger.jdbc.password --if-absent $STDIN
@@ -411,8 +415,10 @@ if [ -n "$UPDATER_SRC" ]; then
   install -m 0755 -o root -g root "$UPDATER_SRC" "$LIB/veridger-updater.sh"
   install -d -m 0700 -o "$SVC" -g "$SVC" "$ETC/update"
   systemd_quote() {
-    printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/%/%%/g')"
+    printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/%/%%/g' -e 's/\$/$$/g')"
   }
+  # the updater may back up the database for 4 hours and migrate it for 2 (the limits of host-update): systemd must not end it
+  # before, or the rollback of the updater never runs
   cat > "/etc/systemd/system/$UPDATER.service" <<EOF
 [Unit]
 Description=$NAME host updater with SHA-256 verification
@@ -420,7 +426,7 @@ After=network-online.target
 
 [Service]
 Type=oneshot
-TimeoutStartSec=30min
+TimeoutStartSec=7h
 ExecStart=$(systemd_quote "$LIB/veridger-updater.sh") --name=$NAME --mcp-port=$MCP_PORT_VAL --admin-port=$ADMIN_PORT_VAL --repo=$REPO $(systemd_quote "--java=$JAVA")
 EOF
   cat > "/etc/systemd/system/$UPDATER.path" <<EOF

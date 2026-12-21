@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Unit and integration tests for the Veridger v17 file-only pytest adapter."""
+"""Unit and integration tests for the Veridger file-only pytest adapter."""
 
 from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tomllib
@@ -103,7 +104,7 @@ def test_key_normalization_ledger_id_hygiene_and_sanitization() -> None:
         vp.normalize_tags(["ACME-TC-SEC-0005"])
 
 
-def test_safe_atomic_writer_rejects_unc_reserved_names_and_links(tmp_path: Path) -> None:
+def test_safe_atomic_writer_rejects_unc_reserved_names_and_links(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     for bad in [
         "",
         "\\\\host\\share\\out.ndjson",
@@ -126,6 +127,8 @@ def test_safe_atomic_writer_rejects_unc_reserved_names_and_links(tmp_path: Path)
         str(tmp_path / "out.ndjson:hidden"),
         str(tmp_path / "out.ndjson:$DATA"),
         str(tmp_path / "dir:stream" / "out.ndjson"),
+        "dir:stream/../out.ndjson",
+        str(tmp_path / "dir:stream" / ".." / "out.ndjson"),
         "\\??\\C:\\out.ndjson",
         "/??/UNC/host/share/out.ndjson",
     ]:
@@ -142,6 +145,7 @@ def test_safe_atomic_writer_rejects_unc_reserved_names_and_links(tmp_path: Path)
     except OSError:
         subprocess.run(
             ["cmd.exe", "/d", "/c", "mklink", "/J", str(link_dir), str(real_dir)],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             encoding="utf-8",
             errors="replace",
@@ -154,6 +158,13 @@ def test_safe_atomic_writer_rejects_unc_reserved_names_and_links(tmp_path: Path)
     # a .. that steps back out of the link is refused, though the normalized path holds no link
     with pytest.raises(OSError, match="step back out"):
         vp.validate_output_path(f"{link_dir}{os.sep}..{os.sep}stepped.ndjson")
+    # a root-relative path with a leading separator resolves against the drive root even when os.path.isabs returns False
+    _drive, link_rest = os.path.splitdrive(str(link_dir))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(vp.os.path, "isabs", lambda _p: False)
+    with pytest.raises(OSError, match="step back out"):
+        vp.validate_output_path(f"{link_rest}{os.sep}..{os.sep}stepped.ndjson")
+    monkeypatch.undo()
     assert vp.validate_output_path(str(tmp_path / "nested" / ".." / "plain.ndjson")) == tmp_path / "plain.ndjson"
 
 
@@ -228,7 +239,7 @@ def test_rerun_folding_and_failure_precedence(tmp_path: Path) -> None:
 
 
 def test_real_pytest_collect_only_and_execution(tmp_path: Path) -> None:
-    (tmp_path / vp.TEST_KIND_MAP_FILE).write_text("pkg/** = IT\n", encoding="utf-8")
+    (tmp_path / vp.TEST_KIND_MAP_FILE).write_text("pkg/** = INT\n", encoding="utf-8")
     suite_dir = tmp_path / "pkg"
     suite_dir.mkdir()
     marker_file = tmp_path / "ran.txt"
@@ -313,7 +324,7 @@ def test_real_pytest_collect_only_and_execution(tmp_path: Path) -> None:
     assert collected[0]["tool"] == "veridger-pytest-plugin"
     assert collected[0]["tool_version"] == vp.DEFAULT_TOOL_VERSION
     c_by_ref = {row["test_ref"]: row for row in collected[1:]}
-    assert c_by_ref["pkg.test_sample.test_pass"]["case_kind"] == "IT"
+    assert c_by_ref["pkg.test_sample.test_pass"]["case_kind"] == "INT"
     assert c_by_ref["pkg.test_sample.test_pass"]["title"] == "test_pass"
     assert c_by_ref["pkg.test_sample.test_pass"]["purpose"] == "Verify addition works for ACME-S-0001."
     assert c_by_ref["pkg.test_sample.test_pass"]["tags"] == ["smoke"]
@@ -440,7 +451,7 @@ def test_veridger_sdk_decorator_integrates_with_pytest_and_rejects_ledger_ids(tm
         "        '''Ignored docstring because explicit purpose wins.'''\n"
         "        assert True\n\n"
         "    @pytest.mark.parametrize('val', ['a', 'b'])\n"
-        "    @veridger_case(kind='IT', test_ref='auth.matrix', tags=['param'])\n"
+        "    @veridger_case(kind='INT', test_ref='auth.matrix', tags=['param'])\n"
         "    def test_param(self, val):\n"
         "        '''Docstring purpose for matrix case.'''\n"
         "        assert val in ('a', 'b')\n\n"
@@ -491,7 +502,7 @@ def test_veridger_sdk_decorator_integrates_with_pytest_and_rejects_ledger_ids(tm
     assert r_by_ref["auth.login.stable"]["outcome"] == "PASS"
 
     assert "auth.matrix" in m_by_ref and not [ref for ref in m_by_ref if ref.startswith("auth.matrix[")]
-    assert m_by_ref["auth.matrix"]["case_kind"] == "IT"
+    assert m_by_ref["auth.matrix"]["case_kind"] == "INT"
     assert m_by_ref["auth.matrix"]["priority"] == "P2"
     assert m_by_ref["auth.matrix"]["purpose"] == "Docstring purpose for matrix case."
     assert m_by_ref["auth.matrix"]["tags"] == ["param", "suite"]
@@ -690,10 +701,12 @@ def test_xdist_worker_controller_handoff_path_cache_and_cleanup_note(
     worker.pytest_collection_modifyitems([fake_item])
     # a worker never writes and never records: its reports go to the controller
     worker.pytest_runtest_logreport(SimpleNamespace(nodeid="pkg/test_x.py::test_guard", when="teardown", outcome="passed", duration=0.0))
+    worker.pytest_collectreport(SimpleNamespace(nodeid="pkg/test_bad.py", failed=True, longreprtext="E   ImportError: no"))
     worker.pytest_sessionfinish(SimpleNamespace(config=SimpleNamespace(option=SimpleNamespace(collectonly=False))))
     assert not m_out.exists()
     assert not r_out.exists()
     assert not worker._folds
+    assert not [ref for ref in worker._cases if "test_bad" in ref], "a worker hands a collection error to the controller"
     assert any(k == "_veridger_meta" for k, _ in fake_item.user_properties)
     controller_item = SimpleNamespace(**{**vars(fake_item), "user_properties": []})
     controller.pytest_collection_modifyitems([controller_item])
@@ -782,7 +795,39 @@ def test_shared_contract_vectors_kind_map_and_limits() -> None:
         vp.normalize_test_ref("k" * (limits["maxKeyBytes"] + 1))
 
 
-def test_kind_map_file_rules_and_fail_closed_plugin(tmp_path: Path) -> None:
+def _expand_vector_text(value: Any) -> str:
+    if isinstance(value, str):
+        return value
+    return str(value.get("before", "")) + str(value["repeat"]) * int(value["count"]) + str(value.get("then", ""))
+
+
+def test_shared_contract_vectors_case_text() -> None:
+    vectors = json.loads((ADAPTER_DIR.parent / "contract" / "manifest-vectors.json").read_text(encoding="utf-8"))
+    case_text = vectors["caseText"]
+    limits = vectors["limits"]
+    for entry in case_text["fields"]:
+        field = entry["field"]
+        raw = _expand_vector_text(entry["input"])
+        expected = None if entry["expect"] is None else _expand_vector_text(entry["expect"])
+        if field == "title":
+            actual = vp.sanitize_qa_single_line(raw, limits["maxTitleChars"])
+        elif field == "purpose":
+            actual = vp.sanitize_qa_multi_line(raw, limits["maxPurposeChars"])
+        elif field == "path":
+            actual = vp.sanitize_path(raw)
+        else:
+            raise AssertionError(f"unexpected contract field: {field}")
+        assert actual == expected, (entry["name"], field)
+    for entry in case_text["tags"]:
+        assert vp.normalize_tags([_expand_vector_text(t) for t in entry["tags"]]) == [
+            _expand_vector_text(t) for t in entry["expect"]
+        ], entry["name"]
+    for entry in case_text["invalidTags"]:
+        with pytest.raises(ValueError):
+            vp.normalize_tags([_expand_vector_text(t) for t in entry["tags"]])
+
+
+def test_kind_map_file_rules_and_fail_closed_plugin(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     declared = vp.parse_test_kind_map("** = UNIT\n")
     assert declared.resolve(" SEC ", "tests/test_a.py") == "SEC"
     assert declared.resolve(None, "tests/test_a.py") == "UNIT"
@@ -805,6 +850,18 @@ def test_kind_map_file_rules_and_fail_closed_plugin(tmp_path: Path) -> None:
     map_file.write_text("** = bad\n", encoding="utf-8")
     with pytest.raises(ValueError, match="line 1"):
         vp.load_test_kind_map(bare)
+    map_file.write_text("** = UNIT\n", encoding="utf-8")
+    real_fstat = vp.os.fstat
+
+    def swapped_fstat(fd: int) -> os.stat_result:
+        real = real_fstat(fd)
+        return os.stat_result((real.st_mode, real.st_ino + 1, real.st_dev, real.st_nlink, real.st_uid,
+                               real.st_gid, real.st_size, real.st_atime, real.st_mtime, real.st_ctime))
+
+    monkeypatch.setattr(vp.os, "fstat", swapped_fstat)
+    with pytest.raises(ValueError, match="changed while it was read"):
+        vp.load_test_kind_map(bare)
+    monkeypatch.setattr(vp.os, "fstat", real_fstat)
     map_file.unlink()
 
     with pytest.raises(ValueError, match="is missing"):
@@ -1005,9 +1062,11 @@ def test_a_result_without_a_collected_case_and_the_path_cache(tmp_path: Path) ->
     _link_or_junction(project / "linked", outside)
     cached = vp.VeridgerPytestPlugin(manifest_out=str(tmp_path / "c.ndjson"), results_out=None, project_root=project,
                                      kinds=vp.parse_test_kind_map("** = UNIT\n"))
-    for path in (project / "pkg" / "test_a.py", project / "linked" / "test_b.py", project / "pkg" / "test_a.py"):
+    parent_outside = project / ".." / "outside" / "test_c.py"
+    for path in (project / "pkg" / "test_a.py", project / "linked" / "test_b.py", parent_outside, project / "pkg" / "test_a.py"):
         assert cached._sanitize_item_path(path) == vp.sanitize_path(path, project), path
     assert cached._sanitize_item_path(project / "linked" / "test_b.py") == "test_b.py"
+    assert cached._sanitize_item_path(parent_outside) == "test_c.py"
 
 
 def test_static_discovery_writes_the_case_lines_of_the_runtime_plugin(tmp_path: Path) -> None:
@@ -1125,3 +1184,192 @@ def test_static_discovery_never_reads_through_a_link_or_a_device_name(tmp_path: 
     proc = discover(f"--root={project}", str(project / "test_own.py"))
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert [c["test_ref"] for c in _read_ndjson(tmp_path / "out.ndjson")[1:]] == ["test_own.test_own"]
+
+
+def test_an_installed_package_loads_the_plugin_once_whether_or_not_it_is_named(tmp_path: Path) -> None:
+    """The package as pip installs it (the modules and the entry points of pyproject.toml in a .dist-info): pytest loads
+    the plugin by its entry point, and naming it again with -p does not register it a second time."""
+    project = tomllib.loads((ADAPTER_DIR / "pyproject.toml").read_text(encoding="utf-8"))
+    name, version = project["project"]["name"], project["project"]["version"]
+    site = tmp_path / "site"
+    dist_info = site / f"{name.replace('-', '_')}-{version}.dist-info"
+    dist_info.mkdir(parents=True)
+    (dist_info / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n", encoding="utf-8")
+    entry_points = project["project"]["entry-points"]["pytest11"]
+    (dist_info / "entry_points.txt").write_text(
+        "[pytest11]\n" + "".join(f"{key} = {target}\n" for key, target in entry_points.items()), encoding="utf-8")
+    for module in project["tool"]["setuptools"]["py-modules"]:
+        shutil.copyfile(ADAPTER_DIR / f"{module}.py", site / f"{module}.py")
+    suite = tmp_path / "test_installed.py"
+    suite.write_text("def test_one():\n    pass\n", encoding="utf-8")
+    env = {key: value for key, value in os.environ.items()
+           if key not in ("PYTHONPATH", "PYTEST_ADDOPTS", "PYTEST_PLUGINS", "PYTEST_DISABLE_PLUGIN_AUTOLOAD")}
+    env["PYTHONPATH"] = str(site)
+    for named in ([], ["-p", "veridger_pytest"]):
+        manifest_out = tmp_path / f"installed-{len(named)}.ndjson"
+        proc = subprocess.run(
+            [sys.executable, "-B", "-m", "pytest", *named, "-p", "no:cacheprovider", "--collect-only", "-q",
+             f"--rootdir={tmp_path}", f"--veridger-manifest={manifest_out}", f"--veridger-project-root={tmp_path}",
+             str(suite)],
+            cwd=str(tmp_path), env=env, capture_output=True, text=True, check=False,
+        )
+        assert proc.returncode == 0, (named, proc.stdout, proc.stderr)
+        assert [c["test_ref"] for c in _read_ndjson(manifest_out)[1:]] == ["test_installed.test_one"], named
+
+
+def test_a_teardown_that_fails_makes_the_test_an_error_also_after_a_failed_call(tmp_path: Path) -> None:
+    plugin = vp.VeridgerPytestPlugin(manifest_out=None, results_out=str(tmp_path / "r.ndjson"), project_root=tmp_path)
+    steps = {
+        "a/test_t.py::test_call_and_teardown": (("setup", "passed", None), ("call", "failed", "E   AssertionError: call"),
+                                                ("teardown", "failed", "E   RuntimeError: teardown")),
+        "a/test_t.py::test_setup_and_teardown": (("setup", "failed", "E   OSError: setup"),
+                                                 ("teardown", "failed", "E   RuntimeError: teardown")),
+    }
+    for nodeid, reports in steps.items():
+        for when, outcome, text in reports:
+            plugin.pytest_runtest_logreport(SimpleNamespace(nodeid=nodeid, when=when, outcome=outcome, duration=0.0,
+                                                            longreprtext=text))
+    plugin.pytest_sessionfinish(SimpleNamespace(config=SimpleNamespace(option=SimpleNamespace(collectonly=False))))
+    by_ref = {r["test_ref"]: r for r in _read_ndjson(tmp_path / "r.ndjson")[1:]}
+    assert (by_ref["a.test_t.test_call_and_teardown"]["outcome"],
+            by_ref["a.test_t.test_call_and_teardown"]["message"]) == ("ERROR", "RuntimeError: teardown")
+    assert (by_ref["a.test_t.test_setup_and_teardown"]["outcome"],
+            by_ref["a.test_t.test_setup_and_teardown"]["message"]) == ("ERROR", "OSError: setup")
+
+
+def test_a_cleanup_failure_is_said_when_the_error_cannot_carry_a_note(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    class NoNotes(OSError):
+        """An error without add_note, as every exception is on Python 3.10."""
+
+        def __getattribute__(self, name: str) -> Any:
+            if name == "add_note":
+                raise AttributeError(name)
+            return super().__getattribute__(name)
+
+    real_unlink = Path.unlink
+    leaked: list[Path] = []
+
+    def fail_replace(src: Any, dst: Any) -> None:
+        leaked.append(Path(src))
+        raise NoNotes("rename refused")
+
+    def fail_unlink(self: Path, missing_ok: bool = False) -> None:
+        if self in leaked:
+            raise OSError("unlink refused")
+        real_unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(vp.os, "replace", fail_replace)
+    monkeypatch.setattr(Path, "unlink", fail_unlink)
+    try:
+        with pytest.raises(NoNotes, match="rename refused"):
+            vp.write_ndjson_atomically(str(tmp_path / "out.ndjson"), [vp.format_header_line()])
+    finally:
+        monkeypatch.setattr(Path, "unlink", real_unlink)
+        for path in leaked:
+            path.unlink(missing_ok=True)
+    said = capsys.readouterr().err
+    assert "failed to remove temporary file" in said and "unlink refused" in said, said
+
+
+def test_the_joined_tags_are_measured_in_code_points_as_the_server_measures_them() -> None:
+    import veridger_sdk
+
+    emoji = "\U0001F600"
+    # 509 code points joined, though 1009 UTF-16 code units: the column of the server counts characters
+    wide = [emoji * 100 + letter for letter in "abcde"]
+    assert vp.normalize_tags(wide) == wide
+    assert veridger_sdk.veridger_case(tags=wide) is not None
+    many = ["a" * 99 + digit for digit in "0123456789"]
+    with pytest.raises(ValueError, match="joined tags exceed 1000"):
+        vp.normalize_tags(many)
+    with pytest.raises(ValueError, match="joined tags exceed 1000"):
+        veridger_sdk.veridger_case(tags=many)
+
+
+def test_the_plugin_and_the_sdk_share_one_rule_for_priorities_and_qa_prose() -> None:
+    import veridger_sdk
+
+    assert vp.normalize_priority is veridger_sdk.validate_priority
+    assert vp.sanitize_qa_single_line is veridger_sdk.sanitize_qa_single_line
+    assert vp.sanitize_qa_multi_line is veridger_sdk.sanitize_qa_multi_line
+
+
+_PYTESTMARK_SOURCE = """\
+import pytest
+
+pytestmark = pytest.mark.first_mod
+pytestmark = [pytest.mark.second_mod]
+pytestmark += [pytest.mark.third_mod]
+
+
+def test_module_level():
+    pass
+
+
+class TestMarked:
+    pytestmark = [pytest.mark.first_cls]
+    pytestmark: list = [pytest.mark.second_cls]
+
+    def test_in_class(self):
+        pass
+"""
+
+
+def test_static_discovery_reads_the_pytestmark_that_python_leaves(tmp_path: Path) -> None:
+    suite = tmp_path / "test_marks.py"
+    suite.write_text(_PYTESTMARK_SOURCE, encoding="utf-8")
+    runtime_out = tmp_path / "runtime.ndjson"
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(ADAPTER_DIR) + os.pathsep + env.get("PYTHONPATH", "")
+    collected = subprocess.run(
+        [sys.executable, "-B", "-m", "pytest", "-p", "veridger_pytest", "--collect-only", "-q",
+         f"--rootdir={tmp_path}", f"--veridger-manifest={runtime_out}", f"--veridger-project-root={tmp_path}",
+         "-o", "markers=first_mod second_mod third_mod first_cls second_cls", str(suite)],
+        cwd=str(tmp_path), env=env, capture_output=True, text=True, check=False,
+    )
+    assert collected.returncode == 0, collected.stdout + collected.stderr
+    static_out = tmp_path / "static.ndjson"
+    discovered = subprocess.run(
+        [sys.executable, "-I", "-B", str(ADAPTER_DIR / "veridger_discover.py"), f"--out={static_out}",
+         f"--root={tmp_path}", str(suite)],
+        cwd=str(tmp_path), capture_output=True, text=True, check=False,
+    )
+    assert discovered.returncode == 0, discovered.stdout + discovered.stderr
+
+    static = {c["test_ref"]: c["tags"] for c in _read_ndjson(static_out)[1:]}
+    runtime = {c["test_ref"]: c["tags"] for c in _read_ndjson(runtime_out)[1:]}
+    assert static == runtime
+    assert static == {
+        "test_marks.test_module_level": ["second_mod", "third_mod"],
+        "test_marks.TestMarked.test_in_class": ["second_cls", "second_mod", "third_mod"],
+    }
+
+
+def test_static_discovery_reads_the_nul_ended_list_that_tests_scan_writes(tmp_path: Path) -> None:
+    """ledger-cli tests-scan hands the files over as a list of paths each ended by a NUL byte (--files0-from), the same
+    list for every discoverer: each entry is a path exactly as written, and an empty entry is skipped."""
+    first = tmp_path / "test_first.py"
+    first.write_text("def test_one():\n    pass\n", encoding="utf-8")
+    second = tmp_path / "test_second.py"
+    second.write_text("def test_two():\n    pass\n", encoding="utf-8")
+    listing = tmp_path / "files.list"
+    listing.write_bytes(f"{first}\0\0{second}\0".encode("utf-8"))
+    out = tmp_path / "static.ndjson"
+    discovered = subprocess.run(
+        [sys.executable, "-I", "-B", str(ADAPTER_DIR / "veridger_discover.py"), f"--out={out}",
+         f"--root={tmp_path}", f"--files0-from={listing}"],
+        cwd=str(tmp_path), capture_output=True, text=True, check=False,
+    )
+    assert discovered.returncode == 0, discovered.stdout + discovered.stderr
+    assert sorted(c["test_ref"] for c in _read_ndjson(out)[1:]) == ["test_first.test_one", "test_second.test_two"]
+
+    listing.write_bytes(b"\xff\0")
+    refused = subprocess.run(
+        [sys.executable, "-I", "-B", str(ADAPTER_DIR / "veridger_discover.py"), f"--out={out}",
+         f"--root={tmp_path}", f"--files0-from={listing}"],
+        cwd=str(tmp_path), capture_output=True, text=True, check=False,
+    )
+    assert refused.returncode != 0
+    assert "not UTF-8" in refused.stderr

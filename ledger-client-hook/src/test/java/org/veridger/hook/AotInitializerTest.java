@@ -17,12 +17,14 @@ import javax.tools.ToolProvider;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.Isolated;
 
 /**
  * {@link Main} starts the hook from the pre-generated AOT initializer that the packaged jar carries, found by the class
  * loader that it is given, through the initializer type of Spring (no cast of its own). The generated class exists only in the
  * packaged jar, so the test compiles a stand-in of that name into a folder and loads it from there.
  */
+@Isolated("calls Main.execute which configures the shared Logback context of the JVM")
 class AotInitializerTest {
 
     private static final String INITIALIZER = "org.veridger.hook.Main__ApplicationContextInitializer";

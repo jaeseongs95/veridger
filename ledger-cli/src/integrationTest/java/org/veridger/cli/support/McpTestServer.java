@@ -28,7 +28,8 @@ import tools.jackson.databind.json.JsonMapper;
  * A real MCP server for the {@code mcp-check} tests: the MCP Java SDK server over Streamable HTTP at {@code /mcp}, served by an
  * embedded Tomcat on a free port of the loopback address, in this process. It speaks the protocol the product server speaks
  * (the same SDK, the same transport) and lists the tools it is given; a servlet filter answers 401 to every request that does
- * not carry the bearer token. The tool handlers are never called by {@code mcp-check}.
+ * not carry the bearer token. The tool handlers are never called by {@code mcp-check}. Tomcat is a library of the integration
+ * tests only: the shipped command line jar holds no servlet class (CLI-002 reads the jar).
  */
 public final class McpTestServer implements AutoCloseable {
 

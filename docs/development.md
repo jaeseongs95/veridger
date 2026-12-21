@@ -81,7 +81,7 @@ database of its own copied from it (`<database>_c<time>_<random>`), which is sev
 A test of an upgrade gets a copy of a template of an earlier schema version instead (`<database>_tpv<version>_<digest>`, built the
 first time a version is asked for). The templates stay for the next run and a change of a schema file makes new ones; the copies are
 dropped when their test ends, and the leftovers of an interrupted run are dropped by a later one. The tests that build the tables
-themselves (the migration, `setup`, the 1.x ledger of the migration tool, the system test) work in an empty schema of their own
+themselves (the migration, `setup`, the system test) work in an empty schema of their own
 instead. The owner account must therefore be allowed to create databases (`CREATEDB`). The integration tests of a module run in two test JVMs at the same time, each with copies of
 its own; `-Pledger.test.forks=1` runs them in one, for an instance that allows few connections.
 
@@ -117,9 +117,9 @@ number, or is smaller than 1, fails the build at configuration time.
 `gradle.properties` switches on the Gradle configuration cache, the build cache and parallel execution (`org.gradle.configuration-cache`,
 `org.gradle.caching`, `org.gradle.parallel`), and parallel model building for IDE sync (`org.gradle.tooling.parallel`); the Gradle daemon and file watching keep their defaults. A second `./gradlew build` with
 nothing changed reuses the configuration and runs only the tasks whose inputs changed. The tests of the modules that use the test
-database (`ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`, `ledger-cli`, `ledger-migrate-1x`, `ledger-system-test` and `ledger-test-platform`) are the
+database (`ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`, `ledger-cli`, `ledger-system-test` and `ledger-test-platform`) are the
 exception: the state of the database is an input that Gradle cannot see, so they run every time and are never taken from the build
-cache or stored in it. Because each test class or Spring context isolates itself in a database or a schema of its own and stays within 10 connections per JVM, up to 2 database test tasks run concurrently by default. Set `-Pledger.test.dbParallel=1` if your test database role has a tight connection limit. Test connections enable session-level `synchronous_commit = off` for fast DDL and write tests. Tasks that do not use the database (the small tests, `repositoryScanTest` of every module, the `serverTest` of `ledger-cli`, and the modules without database tests) run alongside them and can be taken from the cache. `processTest` uses no database either and can be taken from the cache, but it waits until the other test tasks of the run are done and runs one module at a time. The limits of a machine (the number of workers, the
+cache or stored in it. Because each test class or Spring context isolates itself in a database or a schema of its own and stays within 10 connections per JVM, up to 2 database test tasks run concurrently by default. Set `-Pledger.test.dbParallel=1` if your test database role has a tight connection limit. Test connections enable session-level `synchronous_commit = off` for fast DDL and write tests. Tasks that do not use the database (the small tests, `repositoryScanTest` of every module, and the modules without database tests) run alongside them and can be taken from the cache. `processTest` uses no database either and can be taken from the cache, but it waits until the other test tasks of the run are done and runs one module at a time. The limits of a machine (the number of workers, the
 test JVMs, the heap, the processors) are not repository settings: give them as command arguments, for example `--max-workers=1`
 together with the properties above.
 
@@ -177,13 +177,13 @@ it must show no token, path, e-mail address or real name. The alternative text a
 ## Layout
 
 - `ledger-domain`, `ledger-attestation`, `ledger-files`, `ledger-web`, `ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`,
-  `ledger-cli`, `ledger-seed`, `ledger-hook-client`, `ledger-client-hook`, `ledger-migrate-1x`, `ledger-test-adapter`: the modules above, each with `src/main` and `src/test`; `ledger-system-test` and `ledger-arch-checks` have `src/test` only. `ledger-test-platform` contains only test code: the support that the tests of every module share. Its main part needs no module of the product (the shared architecture and source rules, and the `@VeridgerCase` marker of `ledger-test-adapter` that keeps a rewritten test linked to its ledger test case); its feature `database` holds the template and copied test databases and is used by the integration tests only. No main code depends on it.
+  `ledger-cli`, `ledger-seed`, `ledger-hook-client`, `ledger-client-hook`, `ledger-test-adapter`: the modules above, each with `src/main` and `src/test`; `ledger-system-test` and `ledger-arch-checks` have `src/test` only. `ledger-test-platform` contains only test code: the support that the tests of every module share. Its main part needs no module of the product (the shared architecture and source rules, and the `@VeridgerCase` marker of `ledger-test-adapter` that keeps a rewritten test linked to its ledger test case); its feature `database` holds the template and copied test databases and is used by the integration tests only. No main code depends on it.
 - `adapters/`: file-only test client adapter wrappers and plugins for Gradle (`adapters/gradle`), Maven (`adapters/maven`), Jest and Vitest (`adapters/js`), and pytest (`adapters/pytest`).
 - `clients/claude`, `clients/codex`, `clients/antigravity`: the manifests and README of each client plugin; the build stages them with
   the hook jar into `ledger-client-hook/build/client-plugins`, with both jars of the hook.
 - `docs/`: the guides, the release note format and the release notes.
 - `dev/test-db/`: the Docker test database of the module tests (`compose.yaml`, its init script and the published test passwords).
-- `gradle/`, `build.gradle.kts`, `settings.gradle.kts`: the build. `build-logic/`: the convention plugins that every module applies by id (`veridger.java-module`, `veridger.database-tests`, `veridger.mutation-tests`). Besides `test` (small tests), every module has the test suites `integrationTest` (test database, Spring contexts), `processTest` (child processes), `repositoryScanTest` (repository files read as text) and `systemTest` (the packaged product), each in `src/<suite>/java` and run by `check` (see [Test suites](#test-suites)).
+- `gradle/`, `build.gradle.kts`, `settings.gradle.kts`: the build. `build-logic/`: the convention plugins, applied by id: `veridger.java-module` by every module, `veridger.database-tests` and `veridger.mutation-tests` by the modules that need them, `veridger.timed-process-tests` by the modules whose process tests hold a program to a real time limit (`ledger-client-hook`, `ledger-hook-client`), and `veridger.root-checks` by the root project. Besides `test` (small tests), `veridger.java-module` gives every module the test suites `integrationTest` (test database, Spring contexts), `processTest` (child processes), `repositoryScanTest` (repository files read as text) and `systemTest` (the packaged product), each in `src/<suite>/java` and run by `check`; a suite without that folder has no tests, and only `ledger-system-test` has system tests (see [Test suites](#test-suites)).
 - `deploy/`: the installers (`install.sh`, `install.cmd`, `install-hook.sh`, `install-hook.cmd`) and the host updaters (`veridger-updater.sh`, `veridger-updater.cmd`).
 - The 1.x implementation (DBHub, Node and PostgreSQL functions) is not part of 2.x or later and is no longer in the tree. Its source is available at the tag `v1.1.0`.
 
@@ -237,7 +237,7 @@ release, which is cut from `develop`; until then the README of `main` shows the 
    It refuses a tag that is not on `main`, does not match the version of the build or of the four installers, or has no release
    note. Two jobs run: `build` has no secret; it runs `./gradlew assemble`, writes `SHA256SUMS` (its first line is
    `# veridger-release vX.Y.Z`, its second line `# veridger-required-schema V<n>` with the highest schema file
-   `V<n>__*.sql` of the tag, then the six jars and the six scripts) and hands the files over as an artifact. `sign` uses the
+   `V<n>__*.sql` of the tag, then the five jars and the six scripts) and hands the files over as an artifact. `sign` uses the
    Environment `release` and runs no code of the repository: it computes `SHA256SUMS` again from the files and requires the same
    bytes, signs it with `ssh-keygen -Y sign -n veridger-release`, checks the signature with the key that the scripts pin, and
    creates a draft release with every asset and `SHA256SUMS.sig`.

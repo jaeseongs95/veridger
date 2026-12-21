@@ -107,4 +107,50 @@ class SchemaDocumentUnitTest {
                 Map.of("type", "string", "description", "key.name"), "rows", Map.of("type", "array", "items",
                         Map.of("type", "object", "properties", Map.of("id", Map.of("type", "string", "description", "key.id"))))));
     }
+
+    @Test
+    @DisplayName("a path that names a variant of a union edits that variant only, whether the generator merged the type key "
+            + "into the variant, put it beside a $ref, or left it in an allOf; the same key of another variant is left as it is")
+    void aVariantPathEditsThatVariantOnly() {
+        Map<String, Object> coded = Map.of("type", "object", "properties", Map.of(
+                "op", Map.of("const", "coded"), "kind", Map.of("type", "string", "description", "key.coded")));
+        Map<String, Object> chosen = Map.of("$ref", "#/$defs/Chosen", "type", "object", "properties",
+                Map.of("op", Map.of("const", "chosen")));
+        Map<String, Object> plain = Map.of("allOf", List.of(Map.of("$ref", "#/$defs/Plain"),
+                Map.of("type", "object", "properties", Map.of("op", Map.of("enum", List.of("plain"))))));
+        Map<String, Object> raw = Map.of("type", "object",
+                "$defs", Map.of(
+                        "Chosen", Map.of("type", "object", "properties",
+                                Map.of("kind", Map.of("type", "string", "description", "key.chosen"))),
+                        "Plain", Map.of("type", "object", "properties",
+                                Map.of("kind", Map.of("type", "string", "description", "key.plain")))),
+                "properties", Map.of("ops", Map.of("type", "array", "items", Map.of("anyOf",
+                        List.of(coded, chosen, plain)))));
+
+        SchemaDocument doc = SchemaDocument.copyOf(raw);
+        doc.restrict("ops[]{op=coded}.kind", List.of("UNIT", "SEC"));
+        doc.restrict("ops[]{op=chosen}.kind", List.of("RED"));
+        doc.describe("ops[]{op=plain}.kind", "plain text");
+        doc.restrict("ops[]{op=missing}.kind", List.of("NEVER"));
+
+        Map<?, ?> sdk = doc.toSdk();
+        List<?> branches = (List<?>) map(map(map(sdk.get("properties")).get("ops")).get("items")).get("anyOf");
+        Map<?, ?> codedKind = map(map(map(branches.getFirst()).get("properties")).get("kind"));
+        Map<?, ?> chosenKind = map(map(map(map(sdk.get("$defs")).get("Chosen")).get("properties")).get("kind"));
+        Map<?, ?> plainKind = map(map(map(map(sdk.get("$defs")).get("Plain")).get("properties")).get("kind"));
+        assertThat(codedKind.get("enum")).isEqualTo(List.of("UNIT", "SEC"));
+        assertThat(codedKind.get("description")).isEqualTo("key.coded");
+        assertThat(chosenKind.get("enum")).isEqualTo(List.of("RED"));
+        assertThat(chosenKind.get("description")).isEqualTo("key.chosen");
+        assertThat(plainKind.containsKey("enum")).isFalse();
+        assertThat(plainKind.get("description")).isEqualTo("plain text");
+        assertThat(doc.description("ops[]{op=coded}.kind")).contains("key.coded");
+        assertThat(doc.description("ops[]{op=chosen}.kind")).contains("key.chosen");
+        assertThat(doc.description("ops[]{op=missing}.kind")).isEmpty();
+    }
+
+    private static Map<?, ?> map(Object value) {
+        assertThat(value).isInstanceOf(Map.class);
+        return (Map<?, ?>) value;
+    }
 }

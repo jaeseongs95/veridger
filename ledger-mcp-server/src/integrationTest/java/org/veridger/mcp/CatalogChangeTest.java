@@ -125,6 +125,52 @@ class CatalogChangeTest {
     }
 
     @Test
+    @DisplayName("MCC-013: a test case kind added by another process shows in every place that takes one (ledger_test_case_save, "
+            + "the cases of ledger_test_sync, the filter of ledger_tests, the test_case_save operation of ledger_batch) and "
+            + "leaves them all when set INACTIVE; the kind of a link operation of the batch never takes it")
+    void aTestCaseKindReachesEveryPlaceOfAKind(McpSession session, ApplicationContext context) {
+        String group = org.veridger.domain.rule.CodeGroup.TEST_CASE_KIND.name();
+        codes(context).set(CodeChanges.active(group, "LOAD"), TestOwners.OWNER);
+        session.awaitListChange(NOTIFICATION);
+        List<SchemaView> added = testCaseKinds(session);
+        SchemaView linkKind = WriteSchemaTest.opProperty(batch(session), "link", "kind");
+
+        codes(context).set(CodeChanges.inactive(group, "LOAD"), TestOwners.OWNER);
+        session.awaitListChange(NOTIFICATION);
+        List<SchemaView> retired = testCaseKinds(session);
+
+        assertThat(added).hasSize(4).allSatisfy(kind -> {
+            assertThat(kind.allowed()).contains("UNIT", "LOAD");
+            assertThat(kind.description()).contains("LOAD (Name LOAD)");
+        });
+        assertThat(linkKind.allowed()).doesNotContain("LOAD");
+        assertThat(String.valueOf(linkKind.description())).doesNotContain("LOAD");
+        assertThat(retired).hasSize(4).allSatisfy(kind -> {
+            assertThat(kind.allowed()).contains("UNIT").doesNotContain("LOAD");
+            assertThat(kind.description()).doesNotContain("LOAD");
+        });
+    }
+
+    private static SchemaView batch(McpSession session) {
+        return SchemaView.of(session.mapper(), session.tool("ledger_batch").inputSchema());
+    }
+
+    /** The kind of ledger_test_case_save, of a case of ledger_test_sync, of the filter of ledger_tests and of a batch test_case_save. */
+    private static List<SchemaView> testCaseKinds(McpSession session) {
+        SchemaView sync = SchemaView.of(session.mapper(), session.tool("ledger_test_sync").inputSchema());
+        SchemaView syncCase = sync.properties().get("cases").items();
+        if (syncCase.ref() != null) {
+            syncCase = sync.defs().get(syncCase.ref().substring("#/$defs/".length()));
+        }
+        return List.of(
+                SchemaView.of(session.mapper(), session.tool("ledger_test_case_save").inputSchema()).at("kind")
+                        .orElseThrow(),
+                syncCase.properties().get("kind"),
+                SchemaView.of(session.mapper(), session.tool("ledger_tests").inputSchema()).at("kind").orElseThrow(),
+                WriteSchemaTest.opProperty(batch(session), "test_case_save", "kind"));
+    }
+
+    @Test
     @DisplayName("MCC-006: without a change there is no notification for three polls, and a write does not cause one")
     void noChangeNoNotification(McpSession session, Scenario scenario) {
         session.drainListChanges(THREE_POLLS);

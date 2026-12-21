@@ -27,8 +27,8 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 /**
  * CLI-010, CLI-011 and CLI-040: {@code mcp-check} against a real MCP server started in the test (the MCP Java SDK server over
  * Streamable HTTP in an embedded Tomcat, see {@link McpTestServer}), with the application context of the CLI and no database:
- * the command needs none. Which tools the expected list holds is the business of {@link ToolContract}, which the catalogue
- * tests of the MCP server module compare with the tools of the product server.
+ * the command needs none, so the test opens no test database. Which tools the expected list holds is the business of
+ * {@link ToolContract}, which the catalogue tests of the MCP server module compare with the tools of the product server.
  */
 @ExtendWith({ OutputCaptureExtension.class, CliExtension.class, EnglishMessages.class })
 class McpCheckTest {

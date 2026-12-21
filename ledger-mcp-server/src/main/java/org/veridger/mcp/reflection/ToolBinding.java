@@ -253,22 +253,22 @@ public final class ToolBinding {
     }
 
     private void checkChoice(ChoiceSlot slot, Object[] values, List<ValidationIssue> issues) {
+        List<SlotPath.Segment> segments = SlotPath.parse(slot.path());
         for (int i = 0; i < values.length; i++) {
             if (Objects.equals(parameters.get(i).name(), slot.parameter())) {
-                String[] segments = slot.path().split("\\.");
                 checkChoiceSegment(values[i], segments, 0, parameters.get(i).name(), slot.values(), issues);
             }
         }
     }
 
-    private void checkChoiceSegment(Object current, String[] segments, int index, String issuePath,
+    private void checkChoiceSegment(Object current, List<SlotPath.Segment> segments, int index, String issuePath,
             List<String> allowed, List<ValidationIssue> issues) {
         if (current == null) {
             return;
         }
-        String segment = segments[index];
-        boolean isList = segment.endsWith("[]");
-        if (index == segments.length - 1) {
+        SlotPath.Segment segment = segments.get(index);
+        boolean isList = segment.item();
+        if (index == segments.size() - 1) {
             if (current instanceof String text) {
                 if (!allowed.contains(text)) {
                     issues.add(new ValidationIssue(issuePath, ValidationReason.UNKNOWN_VALUE, List.of(text), allowed));
@@ -283,12 +283,11 @@ public final class ToolBinding {
             }
             return;
         }
-        String nextSegment = segments[index + 1];
-        String nextProp = nextSegment.endsWith("[]") ? nextSegment.substring(0, nextSegment.length() - 2) : nextSegment;
+        String nextProp = segments.get(index + 1).name();
         if (isList && current instanceof List<?> list) {
             for (int elemIdx = 0; elemIdx < list.size(); elemIdx++) {
                 Object elem = list.get(elemIdx);
-                if (elem != null && elem.getClass().isRecord()) {
+                if (elem != null && elem.getClass().isRecord() && SlotPath.selects(segment, typeName(elem))) {
                     Object child = readRecordProperty(elem, nextProp);
                     if (child != MISSING_PROPERTY) {
                         checkChoiceSegment(child, segments, index + 1, issuePath + "[" + elemIdx + "]." + nextProp,
@@ -296,12 +295,27 @@ public final class ToolBinding {
                     }
                 }
             }
-        } else if (current.getClass().isRecord()) {
+        } else if (current.getClass().isRecord() && SlotPath.selects(segment, typeName(current))) {
             Object child = readRecordProperty(current, nextProp);
             if (child != MISSING_PROPERTY) {
                 checkChoiceSegment(child, segments, index + 1, issuePath + "." + nextProp, allowed, issues);
             }
         }
+    }
+
+    /** The name of the variant that the value is, read from the {@code @JsonSubTypes} of its union; null for no variant. */
+    private static String typeName(Object value) {
+        for (Class<?> union : value.getClass().getInterfaces()) {
+            JsonSubTypes subtypes = union.getAnnotation(JsonSubTypes.class);
+            if (subtypes != null) {
+                for (JsonSubTypes.Type sub : subtypes.value()) {
+                    if (sub.value() == value.getClass()) {
+                        return sub.name();
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     private Object readRecordProperty(Object record, String wireName) {

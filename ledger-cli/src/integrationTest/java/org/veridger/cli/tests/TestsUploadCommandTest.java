@@ -4,6 +4,7 @@ package org.veridger.cli.tests;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -151,6 +152,8 @@ class TestsUploadCommandTest {
                 "--operation-key=sync-run-1", tmp.resolve("missing-manifest.ndjson").toString());
         assertThat(missingManifest.code()).contains(ErrorCode.TESTS_FILE_INVALID);
         assertThat(missingManifest.refusal().orElseThrow().getCause()).isInstanceOf(IOException.class);
+        assertThat(missingManifest.refusal().orElseThrow().arguments()).hasSize(3).endsWith("the file cannot be read", "0")
+                .first(STRING).endsWith("missing-manifest.ndjson");
         Path resultsAsManifest = Files.writeString(tmp.resolve("results-as-manifest.ndjson"),
                 HEADER + result("acme::one", "PASS"));
         Outcome wrongManifest = run(cli, new RecordingOutput(), "tests-upload", "--ci", "--sync", "--project=P1",
@@ -171,8 +174,9 @@ class TestsUploadCommandTest {
                     assertThat(e.getCause()).isInstanceOf(InvalidPathException.class);
                 });
         Path empty = Files.writeString(tmp.resolve("empty.ndjson"), HEADER);
-        assertThat(run(cli, new RecordingOutput(), "tests-upload", "plan", empty.toString()).code())
-                .contains(ErrorCode.TESTS_FILE_INVALID);
+        Outcome emptyRefused = run(cli, new RecordingOutput(), "tests-upload", "plan", empty.toString());
+        assertThat(emptyRefused.code()).contains(ErrorCode.TESTS_FILE_INVALID);
+        assertThat(emptyRefused.refusal().orElseThrow().arguments()).hasSize(3).endsWith("the file holds no result", "0");
         assertThat(run(cli, new RecordingOutput(), "tests-upload", "plan").exitCode()).isEqualTo(ExitStatus.USAGE.code());
         assertThat(run(cli, new RecordingOutput(), "tests-upload", "plan", file.toString(), "--staging=x").exitCode())
                 .isEqualTo(ExitStatus.USAGE.code());

@@ -28,7 +28,7 @@
 | [운영 및 장애 대응](operations.ko.md) | 설치, 마이그레이션, 백업, 복구, 장애 진단 |
 | [호환성과 지원](compatibility.ko.md) | 업그레이드 경로, 서버와 동작하는 클라이언트, 지원 중단 절차, 수정을 받는 릴리스, 지원 플랫폼 |
 
-[장부 개념](concepts.ko.md) · [설치와 설정](installation.ko.md) · [1.x에서 마이그레이션](migration.ko.md) · [개발과 시험](development.ko.md)
+[장부 개념](concepts.ko.md) · [설치와 설정](installation.ko.md) · [개발과 시험](development.ko.md)
 
 <details>
 <summary>이전 가이드 링크</summary>
@@ -48,9 +48,6 @@
 - <a id="ledger-cli"></a>[ledger-cli](administration.ko.md#ledger-cli)
 - <a id="관리-웹"></a>[관리 웹](administration.ko.md#관리-웹)
 - <a id="클라이언트-훅"></a>[클라이언트 훅](client-hooks.ko.md#클라이언트-훅)
-- <a id="1x에서-업그레이드"></a>[1.x에서 업그레이드](migration.ko.md#1x에서-업그레이드)
-- <a id="가져오기가-하는-일"></a>[가져오기가 하는 일](migration.ko.md#가져오기가-하는-일)
-- <a id="1x-원본의-설정"></a>[1.x 원본의 설정](migration.ko.md#1x-원본의-설정)
 - <a id="빌드와-시험"></a>[빌드와 시험](development.ko.md#빌드와-시험)
 - <a id="시험-데이터베이스"></a>[시험 데이터베이스](development.ko.md#시험-데이터베이스)
 - <a id="자원이-작은-기계에서-시험-jvm을-제한하는-선택-속성"></a>[자원이 작은 기계에서 시험 JVM을 제한하는 선택 속성](development.ko.md#자원이-작은-기계에서-시험-jvm을-제한하는-선택-속성)

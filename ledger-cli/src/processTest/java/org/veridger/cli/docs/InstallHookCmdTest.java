@@ -226,6 +226,44 @@ class InstallHookCmdTest {
     }
 
     @Test
+    @DisplayName("a host configuration whose \"hooks\" is no object, or whose \"hooks.PreToolUse\" is no array (null stays no value), is refused with a message that names the field; the file stays as it was and no backup is written")
+    void aConfigurationWithHooksOfAnotherShapeIsRefused(@TempDir Path tmp) throws Exception {
+        requireWindows();
+        Path home = Files.createDirectories(tmp.resolve("home"));
+        Path local = Files.createDirectories(tmp.resolve("local"));
+        InstallerSandbox sandbox = InstallerSandbox.in(tmp);
+        Path config = Files.createDirectories(home.resolve(".codex")).resolve("hooks.json");
+        RefusedHookShapes.assertEachIsRefused(config, () -> {
+            Run run = install(tmp, sandbox, environment(tmp, home, local, tmp.resolve("no-git/bash.exe").toString()),
+                    "--hosts=codex", "--no-autostart");
+            return new RefusedHookShapes.Outcome(run.exit(), run.output());
+        });
+    }
+
+    @Test
+    @DisplayName("an entry of the user whose encoded PowerShell command is no base64 neither stops the installation nor the search of the smoke test for the stored command: a warning names it, the entry stays, and the installation is verified")
+    void anUnreadableEncodedCommandIsSkippedWithAWarning(@TempDir Path tmp) throws Exception {
+        requireWindows();
+        Path home = Files.createDirectories(tmp.resolve("home"));
+        Path local = Files.createDirectories(tmp.resolve("local"));
+        InstallerSandbox sandbox = InstallerSandbox.in(tmp);
+        String unreadable = "powershell.exe -NoProfile -NonInteractive -EncodedCommand NOTVALID===";
+        Path config = Files.createDirectories(home.resolve(".codex")).resolve("hooks.json");
+        Files.writeString(config, "{\"hooks\":{\"PreToolUse\":[{\"matcher\":\"echo\",\"hooks\":[{\"type\":\"command\",\"command\":\""
+                + unreadable + "\"}]}]}}\n", StandardCharsets.UTF_8);
+
+        Run run = install(tmp, sandbox, environment(tmp, home, local, tmp.resolve("no-git/bash.exe").toString()),
+                "--hosts=codex", "--no-autostart");
+
+        assertThat(run.exit()).as(run.output()).isZero();
+        assertThat(run.output()).contains("skipped unreadable encoded hook command", "verified");
+        JsonNode entries = json(config).at("/hooks/PreToolUse");
+        assertThat(entries.size()).isEqualTo(2);
+        assertThat(entries.get(0).at("/hooks/0/command").stringValue()).isEqualTo(unreadable);
+        assertThat(entries.get(1).at("/hooks/0/command").stringValue()).startsWithIgnoringCase(systemPowerShellPrefix());
+    }
+
+    @Test
     @DisplayName("one run for Codex and Antigravity from a folder whose path holds %PATH%, over a Codex configuration with an entry of the user and a bare-PowerShell entry of an earlier installation, with a schtasks of the caller in front of the PATH and a Task Scheduler that refuses the task: the run goes on (the task is a warning), says verified and never starts the schtasks of the PATH; the entry of the user stays and the old entry is replaced; the Codex command is the System32 PowerShell, runs in cmd.exe, in PowerShell and as Codex starts it (-Command with the lines that map the exit code), and signs whether or not cmd.exe searches the current folder, while the same command with a bare powershell.exe runs the decoy of the folder; the Antigravity command is the encoded System32 PowerShell (cmd.exe never expands the % of the path) and signs in cmd.exe")
     void codexAndAntigravityAreVerified(@TempDir Path tmp) throws Exception {
         requireWindows();

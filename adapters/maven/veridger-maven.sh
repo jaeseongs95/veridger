@@ -8,6 +8,9 @@
 #   veridger-maven.sh [--manifest-out=<file>] [--results-out=<file>] [--framework=<name>]
 #                     [--project-root=<dir>] [--mvn=<binary>] [--] [extra mvn args...]
 # The kind of each case comes from the test or from veridger-test-kinds.txt at --project-root, which is required.
+# The wrapper only passes the settings: the adapter must be on the Maven test class path, for example with the
+# veridger-tests profile (pass -Pveridger-tests after --). It deletes the named files before Maven runs and fails when
+# Maven ends without writing them, so a file of an earlier run never passes for this one.
 
 set -eu
 
@@ -54,6 +57,19 @@ if [ -z "$MANIFEST_OUT" ] && [ -z "$RESULTS_OUT" ]; then
   exit 2
 fi
 
+# Deletes the file of an earlier run (a link is removed, never followed); a directory in its place is refused.
+clear_output() {
+  if [ -n "$1" ]; then
+    if [ -d "$1" ] && [ ! -L "$1" ]; then
+      echo "veridger-maven: the output path is a directory: $1" >&2
+      exit 2
+    fi
+    rm -f -- "$1"
+  fi
+}
+clear_output "$MANIFEST_OUT"
+clear_output "$RESULTS_OUT"
+
 set -- \
   "-Dveridger.project.root=$PROJECT_ROOT" \
   "-Dveridger.framework=$FRAMEWORK" \
@@ -67,8 +83,8 @@ if [ -n "$RESULTS_OUT" ]; then
   set -- "-Dveridger.results.out=$RESULTS_OUT" "$@"
 fi
 
-"$MVN_BIN" test "$@"
-rc=$?
+rc=0
+"$MVN_BIN" test "$@" || rc=$?
 if [ "$rc" -ne 0 ]; then
   exit "$rc"
 fi

@@ -16,6 +16,7 @@ import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 import org.veridger.cli.deploy.DeployLayout.Platform;
 import org.veridger.cli.seed.InstallDefaults;
+import org.veridger.database.schema.SchemaProperties;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 
@@ -74,7 +75,7 @@ final class DeployInputReader {
                 values.getOrDefault(DeployOptions.NAME, defaults.instanceName()), values.get(DeployOptions.HOME));
         DeployParameters parameters = new DeployParameters(layout, require(values.get(DeployOptions.JAVA)),
                 require(values.get(DeployOptions.JDBC_URL)), require(values.get(DeployOptions.APP_ACCOUNT)),
-                values.get(DeployOptions.SCHEMA),
+                values.getOrDefault(DeployOptions.SCHEMA, SchemaProperties.DEFAULT_NAME),
                 number(values.get(DeployOptions.MCP_PORT), defaults.mcpPort(), DeployOptions.MCP_PORT),
                 number(values.get(DeployOptions.ADMIN_PORT), defaults.adminPort(), DeployOptions.ADMIN_PORT),
                 values.get(DeployOptions.MCP_HOST), values.get(DeployOptions.ADMIN_HOST));

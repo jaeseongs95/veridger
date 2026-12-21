@@ -2,6 +2,7 @@
 
 package org.veridger.domain.model;
 
+import java.util.Objects;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.CodeDirection;
@@ -32,10 +33,10 @@ public record CommonCode(CodeGroup group, CodeValue code, String nameKo, String 
     public CommonCode {
         attributes = attributes == null ? CodeAttributes.NONE : attributes;
         nameKo = TextRule.CODE_NAME.required(nameKo);
-        nameEn = nameEn == null || nameEn.isBlank() ? nameKo : TextRule.CODE_NAME.required(nameEn);
+        nameEn = Objects.requireNonNullElse(TextRule.CODE_NAME.optional(nameEn), nameKo);
         descriptionKo = TextRule.CODE_DESCRIPTION.optional(descriptionKo);
-        descriptionEn = descriptionEn == null || descriptionEn.isBlank() ? descriptionKo
-                : TextRule.CODE_DESCRIPTION.optional(descriptionEn);
+        String givenDescriptionEn = TextRule.CODE_DESCRIPTION.optional(descriptionEn);
+        descriptionEn = givenDescriptionEn == null ? descriptionKo : givenDescriptionEn;
         direction = direction == null ? CodeDirection.CANONICAL : direction;
         if (direction == CodeDirection.GIVEN && group != CodeGroup.RELATION_KIND) {
             throw ValidationException.invalid("direction", ValidationReason.EXISTS_ONLY_FOR,

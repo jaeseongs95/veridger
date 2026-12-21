@@ -82,7 +82,8 @@ class VeridgerCaseSdkTest {
         Path manifestFile = tempDir.resolve("manifest.ndjson");
         Path resultsFile = tempDir.resolve("results.ndjson");
         VeridgerTestExecutionListener.Config config = new VeridgerTestExecutionListener.Config(
-                manifestFile.toString(), resultsFile.toString(), tempDir, "junit", "test-tool", "17.0.0", List.of());
+                manifestFile.toString(), resultsFile.toString(), tempDir, "junit", "test-tool",
+                ManifestFormat.DEFAULT_TOOL_VERSION, List.of());
         VeridgerTestExecutionListener listener = new VeridgerTestExecutionListener(config, System::nanoTime);
         launcher.registerTestExecutionListeners(listener);
         launcher.execute(req);
@@ -130,7 +131,7 @@ class VeridgerCaseSdkTest {
     }
 
     @Test
-    @DisplayName("@VeridgerCase rejects pre-v17 and v17 TC-<KIND>-<NNNN> ledger IDs embedded in testRef")
+    @DisplayName("@VeridgerCase rejects record and TC-<KIND>-<NNNN> ledger IDs embedded in testRef")
     void rejectsLedgerIdInCustomKey() throws Exception {
         JUnitKeyBuilder builder = new JUnitKeyBuilder(null, List.of(), TestKindMap.parse(""));
         for (String methodName : List.of("forbiddenLedgerIdKey", "forbiddenKindCodedTcKey")) {

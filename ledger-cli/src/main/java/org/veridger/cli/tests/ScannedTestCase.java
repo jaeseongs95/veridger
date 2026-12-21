@@ -12,6 +12,7 @@ import org.veridger.application.tests.ingest.TestRecord.CaseLine;
 import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.value.TestCaseKey;
 import org.veridger.domain.value.TestCaseText;
+import org.veridger.domain.value.VisibleText;
 
 /**
  * Raw test case discovered statically from source code before normalization into a v2 {@link CaseLine}.
@@ -33,15 +34,8 @@ record ScannedTestCase(
 
     static final int MAX_PATH_CHARS = TestCaseText.MAX_PATH;
     static final int MAX_TAG_COUNT = TestCaseText.MAX_TAG_COUNT;
+    /** The most code points of the tags of a case joined with commas, counted as the server counts them. */
     static final int MAX_TAGS_JOINED_CHARS = TestCaseText.MAX_TAGS;
-    private static final Set<Integer> CONTROLLING_TYPES = Set.of(
-            (int) Character.CONTROL,
-            (int) Character.FORMAT,
-            (int) Character.SURROGATE,
-            (int) Character.UNASSIGNED,
-            (int) Character.PRIVATE_USE,
-            (int) Character.LINE_SEPARATOR,
-            (int) Character.PARAGRAPH_SEPARATOR);
 
     enum SourceScanLanguage {
         JAVA("java"),
@@ -106,36 +100,34 @@ record ScannedTestCase(
                 effectiveFramework, safePath, safeTags, disabled, lineNumber);
     }
 
-    /** Sanitizes single-line QA prose (preserves ledger IDs for requirement traceability; strips control/Bidi). */
+    /**
+     * Sanitizes single-line QA prose the way every producer of a manifest does (the contract vectors of
+     * adapters/contract/manifest-vectors.json): line breaks and tabs become spaces, the text is put in Unicode NFC, the
+     * characters a field may not hold are dropped, the invisible edges are trimmed, the text is clipped to
+     * {@code maxCodePoints} code points and trimmed again. Ledger IDs stay for requirement traceability.
+     *
+     * @return the text, or null when no visible character is left
+     */
     static String sanitizeSingleLineProse(String raw, int maxCodePoints) {
         if (raw == null) {
             return null;
         }
-        String collapsed = raw.replace('\r', ' ').replace('\n', ' ').replace('\t', ' ').strip();
-        if (collapsed.isEmpty()) {
-            return null;
-        }
-        String cleaned = stripControlling(collapsed, false).strip();
-        if (cleaned.isEmpty()) {
-            return null;
-        }
-        return clipCodePoints(cleaned, maxCodePoints);
+        return clean(raw.replace('\r', ' ').replace('\n', ' ').replace('\t', ' '), false, maxCodePoints);
     }
 
-    /** Sanitizes multi-line QA prose (preserves ledger IDs, LF and TAB; strips other control/Bidi). */
+    /** As {@link #sanitizeSingleLineProse}, keeping LF (CR LF and CR become LF) and TAB. */
     static String sanitizeMultiLineProse(String raw, int maxCodePoints) {
         if (raw == null) {
             return null;
         }
-        String normalized = raw.replace("\r\n", "\n").replace('\r', '\n').strip();
-        if (normalized.isEmpty()) {
-            return null;
-        }
-        String cleaned = stripControlling(normalized, true).strip();
-        if (cleaned.isEmpty()) {
-            return null;
-        }
-        return clipCodePoints(cleaned, maxCodePoints);
+        return clean(raw, true, maxCodePoints);
+    }
+
+    /** NFC, the disallowed characters dropped, trimmed, clipped to {@code maxCodePoints} and trimmed again; null when blank. */
+    private static String clean(String raw, boolean multiLine, int maxCodePoints) {
+        String trimmed = VisibleText.stripEdges(stripControlling(VisibleText.normalize(raw, multiLine), multiLine));
+        String clipped = VisibleText.stripEdges(clipCodePoints(trimmed, maxCodePoints));
+        return VisibleText.hasVisibleGlyph(clipped) ? clipped : null;
     }
 
     static String sanitizePath(String raw) {
@@ -146,8 +138,9 @@ record ScannedTestCase(
         while (normalized.startsWith("./")) {
             normalized = normalized.substring(2);
         }
-        String cleaned = stripControlling(TestCaseKey.withoutLedgerIds(normalized), false).strip();
-        if (cleaned.isEmpty() || cleaned.codePointCount(0, cleaned.length()) > MAX_PATH_CHARS) {
+        String cleaned = VisibleText.stripEdges(stripControlling(
+                VisibleText.normalize(TestCaseKey.withoutLedgerIds(normalized), false), false));
+        if (!VisibleText.hasVisibleGlyph(cleaned) || cleaned.codePointCount(0, cleaned.length()) > MAX_PATH_CHARS) {
             return null;
         }
         return cleaned;
@@ -172,17 +165,19 @@ record ScannedTestCase(
         if (ordered.size() > MAX_TAG_COUNT) {
             throw new IllegalArgumentException("more than " + MAX_TAG_COUNT + " tags on one case");
         }
-        if (String.join(",", ordered).length() > MAX_TAGS_JOINED_CHARS) {
+        String joined = String.join(",", ordered);
+        if (joined.codePointCount(0, joined.length()) > MAX_TAGS_JOINED_CHARS) {
             throw new IllegalArgumentException("joined tags exceed " + MAX_TAGS_JOINED_CHARS + " characters");
         }
         return List.copyOf(ordered);
     }
 
-    private static String stripControlling(String text, boolean allowLfTab) {
+    /** The text without the characters a field may not hold (the rule of the server, {@link VisibleText}). */
+    private static String stripControlling(String text, boolean multiLine) {
         StringBuilder out = new StringBuilder(text.length());
         for (int i = 0; i < text.length(); ) {
             int cp = text.codePointAt(i);
-            if ((allowLfTab && (cp == '\n' || cp == '\t')) || !CONTROLLING_TYPES.contains(Character.getType(cp))) {
+            if (!(multiLine ? VisibleText.isDisallowedMultiLine(cp) : VisibleText.isDisallowedSingleLine(cp))) {
                 out.appendCodePoint(cp);
             }
             i += Character.charCount(cp);

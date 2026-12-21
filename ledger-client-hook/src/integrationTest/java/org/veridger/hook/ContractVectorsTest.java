@@ -114,6 +114,18 @@ class ContractVectorsTest {
     }
 
     @Test
+    @DisplayName("HK-043 the tool lists that the hook tests write out are the write, read, and attachment tool vectors, each as a set")
+    void theWrittenOutToolListsAreTheVectors() {
+        JsonNode tools = vectors(ContractVectors.WRITE_TOOLS);
+        assertThat(Hosts.WRITE_OPS.stream().map(Hosts::canonical)).doesNotHaveDuplicates()
+                .containsExactlyInAnyOrderElementsOf(texts(tools.path("write")));
+        assertThat(Hosts.READ_OPS.stream().map(Hosts::canonical)).doesNotHaveDuplicates()
+                .containsExactlyInAnyOrderElementsOf(texts(tools.path("read")));
+        assertThat(Hosts.ARTIFACT_OPS.stream().map(Hosts::canonical)).doesNotHaveDuplicates()
+                .containsExactlyInAnyOrderElementsOf(texts(tools.path("attachment")));
+    }
+
+    @Test
     @DisplayName("HK-043 ATA-021 the attestation of an attachment tool is issued for its snake_case name, and whoami, rule_drafts, attachments, and read tools carry no operation key")
     void attachmentToolsAreSnakeCaseAndHaveNoOperationKey() {
         JsonNode tools = vectors(ContractVectors.WRITE_TOOLS);

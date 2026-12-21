@@ -70,7 +70,7 @@ trap 'exit 143' TERM
 # FD-pinned operations inside service-writable /etc/<name>/update (O_DIRECTORY|O_NOFOLLOW, O_NONBLOCK, S_ISREG).
 fd_op() {
   python3 - "$ETC" "$@" <<'PY'
-import errno, os, secrets, stat, sys, zipfile
+import contextlib, errno, os, re, secrets, stat, sys, zipfile
 
 etc_path = sys.argv[1]
 op = sys.argv[2]
@@ -145,10 +145,9 @@ elif op == "write-status":
         except Exception:
             if fd >= 0:
                 os.close(fd)
-            try:
+            # the temporary file is gone when os.replace moved it before the failure
+            with contextlib.suppress(FileNotFoundError):
                 os.unlink(tmp_name, dir_fd=upd_fd)
-            except OSError:
-                pass
             raise
     finally:
         os.close(upd_fd)
@@ -179,25 +178,33 @@ elif op == "clean-staged":
     finally:
         os.close(upd_fd)
 elif op == "installed-version":
+    # the version of the installation, from .installed-version, else from the manifest of an installed jar; nothing when the
+    # folder holds none of them. A version file that names no version X.Y.Z, or a jar whose manifest cannot be read, is an
+    # error (exit 3): the version is the floor that keeps an older release out, and no unknown floor lets one in.
     lib_dir = sys.argv[3]
     vf = os.path.join(lib_dir, ".installed-version")
     if os.path.isfile(vf) and not os.path.islink(vf):
         raw = open(vf, "r", encoding="utf-8").read().strip()
-        if raw:
-            print(raw)
-            sys.exit(0)
+        if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", raw):
+            print(f"veridger-updater.sh: {vf} names no version X.Y.Z", file=sys.stderr)
+            sys.exit(3)
+        print(raw)
+        sys.exit(0)
     for jar in ("ledger-admin-web.jar", "ledger-cli.jar"):
         jp = os.path.join(lib_dir, jar)
         if os.path.isfile(jp) and not os.path.islink(jp):
             try:
                 with zipfile.ZipFile(jp, "r") as zf:
-                    mf = zf.read("META-INF/MANIFEST.MF").decode("utf-8", errors="ignore")
-                for line in mf.splitlines():
-                    if line.startswith("Implementation-Version:"):
-                        print(line.split(":", 1)[1].strip())
-                        sys.exit(0)
-            except Exception:
-                pass
+                    names = zf.namelist()
+                    mf = zf.read("META-INF/MANIFEST.MF").decode("utf-8") if "META-INF/MANIFEST.MF" in names else ""
+            except (OSError, EOFError, zipfile.BadZipFile, UnicodeDecodeError) as unreadable:
+                print(f"veridger-updater.sh: the version of {jp} could not be read: {unreadable}", file=sys.stderr)
+                sys.exit(3)
+            for line in mf.splitlines():
+                found = re.match(r"Implementation-Version:\s*([0-9]+\.[0-9]+\.[0-9]+)", line)
+                if found:
+                    print(found.group(1))
+                    sys.exit(0)
 elif op == "check-newer":
     installed, target = sys.argv[3], sys.argv[4]
     def parse_ver(v):
@@ -252,8 +259,10 @@ if [ -e "$RECOVERY" ]; then
 fi
 
 # Enforce monotonic version floor against root-owned installed version (blocks downgrade/rollback attacks).
-INSTALLED_VER=$(fd_op installed-version "$LIB" 2>/dev/null || true)
-if [ -n "$INSTALLED_VER" ] && printf '%s\n' "$INSTALLED_VER" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+# A version that cannot be read stops the update; a folder without any version (no file, no jar) has no floor.
+INSTALLED_VER=$(fd_op installed-version "$LIB") \
+  || fail_and_cleanup "$TARGET_VER" "the installed version could not be read (see the log of the updater)"
+if [ -n "$INSTALLED_VER" ]; then
   fd_op check-newer "$INSTALLED_VER" "$TARGET_VER" \
     || fail_and_cleanup "$TARGET_VER" "targetVersion $TARGET_VER must be newer than installed version $INSTALLED_VER"
 fi
@@ -419,11 +428,14 @@ rollback() {
 }
 
 if [ "$PLAN" = MIGRATE ]; then
+  # the backup and the migration are run by the ledger-cli.jar of the installation, which may be of an older release: each has
+  # a time limit of its own here, a quarter of an hour above the limit of its database command (4 and 2 hours)
+  command -v timeout >/dev/null 2>&1 || fail_and_cleanup "$TARGET_VER" "timeout (coreutils) is required on the host for the schema update"
   if ! systemctl stop "$SVC" "$ADMIN"; then
     systemctl start "$SVC" "$ADMIN" || true
     fail_and_cleanup "$TARGET_VER" "Failed to stop both services before the schema update"
   fi
-  if ! "$JAVA" -jar "$BACKUP/ledger-cli.jar" host-update backup --lib="$LIB" --backup="$BACKUP"; then
+  if ! timeout --kill-after=30 15300 "$JAVA" -jar "$BACKUP/ledger-cli.jar" host-update backup --lib="$LIB" --backup="$BACKUP"; then
     systemctl start "$SVC" "$ADMIN" || true
     fail_and_cleanup "$TARGET_VER" "Database backup failed; see $BACKUP/backup.log"
   fi
@@ -438,7 +450,7 @@ done
 
 if [ "$PLAN" = MIGRATE ]; then
   SCHEMA_STARTED=true
-  "$JAVA" -jar "$BACKUP/ledger-cli.jar" host-update migrate --lib="$LIB" --candidate="$LIB" --backup="$BACKUP" \
+  timeout --kill-after=30 8100 "$JAVA" -jar "$BACKUP/ledger-cli.jar" host-update migrate --lib="$LIB" --candidate="$LIB" --backup="$BACKUP" \
     || rollback "Database migration failed"
 fi
 

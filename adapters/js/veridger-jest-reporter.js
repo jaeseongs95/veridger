@@ -198,8 +198,8 @@ class VeridgerJestReporter {
     // Always record file/suite-level hook or execution errors (e.g. a throwing `afterAll`/`beforeAll` hook)
     // even when leaf assertions passed, so a failing Jest suite can never report 100% PASS.
     if (testResult.testExecError) {
-      const baseRef = relPath || 'jest-file-error';
-      const testRef = manifest.normalizeDerivedTestRef(this._cases.has(baseRef) ? `${baseRef}#hook` : baseRef, 'jest');
+      const baseRef = manifest.normalizeDerivedTestRef(relPath || 'jest-file-error', 'jest');
+      const testRef = this._cases.has(baseRef) ? manifest.hookTestRef(baseRef, 'jest') : baseRef;
       const fallbackTitle = relPath || testRef;
       this._recordCase({
         caseKind: this._kinds.kindOf(relPath),

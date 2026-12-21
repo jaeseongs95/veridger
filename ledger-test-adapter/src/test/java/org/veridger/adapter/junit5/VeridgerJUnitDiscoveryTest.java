@@ -71,7 +71,7 @@ class VeridgerJUnitDiscoveryTest {
                 "--root=" + RepoRoot.path(),
                 "--framework=junit5",
                 "--tool=veridger-gradle-discovery",
-                "--tool-version=17.0.0",
+                "--tool-version=" + ManifestFormat.DEFAULT_TOOL_VERSION,
                 "--source-roots=" + RepoRoot.TEST_SOURCES,
                 "--select-class=" + DiscoverableSuite.class.getName()
         });
@@ -82,7 +82,7 @@ class VeridgerJUnitDiscoveryTest {
         List<TestRecord> parsed = VeridgerTestExecutionListenerTest.parseWithVeridger(manifestOut);
         assertThat(parsed.getFirst()).isInstanceOfSatisfying(Header.class, h -> {
             assertThat(h.tool()).isEqualTo("veridger-gradle-discovery");
-            assertThat(h.toolVersion()).isEqualTo("17.0.0");
+            assertThat(h.toolVersion()).isEqualTo(ManifestFormat.DEFAULT_TOOL_VERSION);
         });
 
         Map<String, CaseLine> byRef = parsed.stream()
@@ -137,48 +137,30 @@ class VeridgerJUnitDiscoveryTest {
         assertThatThrownBy(() -> VeridgerJUnitDiscovery.run(new String[] { "--out=x.ndjson", "--include-tag=" }))
                 .isInstanceOf(IllegalArgumentException.class);
 
-        // --maven-pom reads Surefire <groups> and <excludedGroups>, and CLI --include-tags/--exclude-tags override them
-        Path pom = tmp.resolve("pom.xml");
-        java.nio.file.Files.writeString(pom, """
-                <project>
-                  <build>
-                    <plugins>
-                      <plugin>
-                        <groupId>org.apache.maven.plugins</groupId>
-                        <artifactId>maven-surefire-plugin</artifactId>
-                        <configuration>
-                          <groups>smoke</groups>
-                          <excludedGroups>slow</excludedGroups>
-                        </configuration>
-                      </plugin>
-                    </plugins>
-                  </build>
-                </project>
-                """, java.nio.charset.StandardCharsets.UTF_8);
-        Path pomFilteredOut = tmp.resolve("pom-filtered.ndjson");
-        int pomCount = VeridgerJUnitDiscovery.run(new String[] {
-                "--out=" + pomFilteredOut,
+        // The Maven profile passes the properties groups and excludedGroups as --include-tags/--exclude-tags lists; an
+        // unset property arrives empty and filters nothing.
+        Path listFilteredOut = tmp.resolve("list-filtered.ndjson");
+        int listCount = VeridgerJUnitDiscovery.run(new String[] {
+                "--out=" + listFilteredOut,
+                "--root=" + RepoRoot.path(),
+                "--select-class=" + DiscoverableSuite.class.getName(),
+                "--include-tags=smoke, nonexistent-tag",
+                "--exclude-tags=slow"
+        });
+        assertThat(listCount).isEqualTo(1);
+        List<TestRecord> listParsed = VeridgerTestExecutionListenerTest.parseWithVeridger(listFilteredOut);
+        assertThat(listParsed.stream().filter(CaseLine.class::isInstance).map(c -> ((CaseLine) c).testRef().value()))
+                .containsExactly(DiscoverableSuite.class.getName() + ".activeTest()");
+
+        Path unsetOut = tmp.resolve("unset-properties.ndjson");
+        int unsetCount = VeridgerJUnitDiscovery.run(new String[] {
+                "--out=" + unsetOut,
                 "--root=" + RepoRoot.path(),
                 "--select-class=" + DiscoverableSuite.class.getName(),
                 "--include-tags=",
-                "--exclude-tags=",
-                "--maven-pom=" + pom
+                "--exclude-tags="
         });
-        assertThat(pomCount).isEqualTo(1);
-        List<TestRecord> pomParsed = VeridgerTestExecutionListenerTest.parseWithVeridger(pomFilteredOut);
-        assertThat(pomParsed.stream().filter(CaseLine.class::isInstance).map(c -> ((CaseLine) c).testRef().value()))
-                .containsExactly(DiscoverableSuite.class.getName() + ".activeTest()");
-
-        // CLI --include-tags overrides pom <groups>
-        Path cliOverrideOut = tmp.resolve("cli-override.ndjson");
-        int cliCount = VeridgerJUnitDiscovery.run(new String[] {
-                "--out=" + cliOverrideOut,
-                "--root=" + RepoRoot.path(),
-                "--select-class=" + DiscoverableSuite.class.getName(),
-                "--include-tags=nonexistent-tag",
-                "--maven-pom=" + pom
-        });
-        assertThat(cliCount).isZero();
+        assertThat(unsetCount).isEqualTo(3);
     }
 
     @Test

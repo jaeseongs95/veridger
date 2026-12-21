@@ -106,6 +106,36 @@ class ToolBindingEdgeTest {
     public interface UntaggedVariant {
     }
 
+    @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, include = JsonTypeInfo.As.PROPERTY, property = "op")
+    @JsonSubTypes({
+        @JsonSubTypes.Type(value = CodedOp.class, name = "coded"),
+        @JsonSubTypes.Type(value = ChosenOp.class, name = "chosen"),
+        @JsonSubTypes.Type(value = PlainOp.class, name = "plain")
+    })
+    public sealed interface SharedKeyOp permits CodedOp, ChosenOp, PlainOp {
+    }
+
+    /** A variant whose kind is a common code. */
+    public record CodedOp(@CommonCode(group = CodeGroup.TEST_CASE_KIND) String kind) implements SharedKeyOp {
+    }
+
+    /** A variant whose kind is a value of a closed set. */
+    public record ChosenOp(@Choice(from = Color.class) String kind) implements SharedKeyOp {
+    }
+
+    /** A variant whose kind is free text. */
+    public record PlainOp(String kind) implements SharedKeyOp {
+    }
+
+    public static class SharedKeyAdapter {
+
+        @McpTool(name = "shared_keys", description = "Variants that hold a key of the same name with another meaning.")
+        public String call(@McpToolParam(required = false) List<SharedKeyOp> ops,
+                @McpToolParam(required = false) SharedKeyOp single) {
+            return "ok";
+        }
+    }
+
     public static class SampleAdapter {
 
         @McpTool(name = "sample_bind", description = "Exercises argument binding.")
@@ -298,7 +328,7 @@ class ToolBindingEdgeTest {
         assertThat(main.codeSlots().getFirst().group()).isEqualTo(CodeGroup.ISSUE_SEVERITY);
         assertThat(main.codeSlots().getFirst().fixed()).containsExactly("NONE");
         assertThat(main.choiceSlots()).extracting(ChoiceSlot::path)
-                .containsExactly("variant.accent", "color", "colors[]", "recordWithChoice.color",
+                .containsExactly("variant{kind=beta}.accent", "color", "colors[]", "recordWithChoice.color",
                         "recordsWithChoice[].color");
 
         // Valid scalar choice, list choice, nested record, list of records, and polymorphic subtype
@@ -412,5 +442,47 @@ class ToolBindingEdgeTest {
                 .hasMessageContaining("extended_choices")
                 .hasMessageContaining("cannot read component color")
                 .hasCauseInstanceOf(java.lang.reflect.InvocationTargetException.class);
+    }
+
+    @Test
+    @DisplayName("a key that several variants of a union hold is the place of a code or a choice only in the variant that "
+            + "declares it: the slots name the variant, and a value of another variant is never checked against them")
+    void aKeyOfAVariantIsThePlaceOfThatVariantOnly() {
+        ToolBinding shared = find(new SharedKeyAdapter(), "shared_keys");
+
+        assertThat(shared.codeSlots()).extracting(CodeSlot::path)
+                .containsExactly("ops[]{op=coded}.kind", "single{op=coded}.kind");
+        assertThat(shared.choiceSlots()).extracting(ChoiceSlot::path)
+                .containsExactly("ops[]{op=chosen}.kind", "single{op=chosen}.kind");
+
+        // the free kind of a plain op and the code of a coded op are no choice of the chosen op
+        assertThat(shared.call(Map.of("ops", List.of(
+                Map.of("op", "plain", "kind", "anything"),
+                Map.of("op", "coded", "kind", "UNIT"),
+                Map.of("op", "chosen", "kind", "RED")),
+                "single", Map.of("op", "plain", "kind", "free text")))).isEqualTo("ok");
+
+        assertThatThrownBy(() -> shared.call(Map.of("ops", List.of(
+                Map.of("op", "plain", "kind", "PINK"),
+                Map.of("op", "chosen", "kind", "PINK")),
+                "single", Map.of("op", "chosen", "kind", "TEAL"))))
+                .isInstanceOfSatisfying(ValidationException.class, ex -> assertThat(ex.issues()).containsExactly(
+                        new ValidationIssue("ops[1].kind", ValidationReason.UNKNOWN_VALUE, List.of("PINK"),
+                                List.of("RED", "GREEN", "BLUE")),
+                        new ValidationIssue("single.kind", ValidationReason.UNKNOWN_VALUE, List.of("TEAL"),
+                                List.of("RED", "GREEN", "BLUE"))));
+    }
+
+    @Test
+    @DisplayName("a path names the variant of a union after it, and a malformed variant step is refused")
+    void slotPathsNameTheVariant() {
+        assertThat(SlotPath.variant("ops[]", "op", "test_case_save")).isEqualTo("ops[]{op=test_case_save}");
+        assertThat(SlotPath.parse("ops[]{op=test_case_save}.kind")).containsExactly(
+                new SlotPath.Segment("ops", true, "op", "test_case_save"),
+                new SlotPath.Segment("kind", false, null, null));
+        assertThat(SlotPath.parse("fields.category")).extracting(SlotPath.Segment::selectsVariant)
+                .containsExactly(false, false);
+        assertThatThrownBy(() -> SlotPath.parse("ops[]{op}.kind")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> SlotPath.parse("ops[]{op=x.kind")).isInstanceOf(IllegalArgumentException.class);
     }
 }

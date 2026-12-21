@@ -8,7 +8,6 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
-import java.util.OptionalInt;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.veridger.domain.rule.Scope;
@@ -61,7 +60,8 @@ public record GrantPreset(
     /**
      * Normalized lookup key for case-, Unicode-NFC-, and whitespace-insensitive name uniqueness.
      * Applies Unicode NFC normalization, collapses all Unicode whitespace (including fullwidth and non-breaking spaces)
-     * to single ASCII spaces, trims edges, and lowercases with {@link Locale#ROOT}.
+     * to single ASCII spaces, trims edges, and lowercases with {@link Locale#ROOT}. The name it is given has passed the one
+     * policy of human-entered text ({@link VisibleText#text}), so it holds no control or format character to collapse.
      */
     public static String normalizeNameKey(String rawName) {
         if (rawName == null) {
@@ -73,28 +73,6 @@ public record GrantPreset(
             return "";
         }
         return collapsed.toLowerCase(Locale.ROOT);
-    }
-
-    /** Trims leading and trailing Unicode whitespace and blank fillers; returns empty if no visible glyph remains. */
-    public static String stripUnicodeWhitespace(String text) {
-        if (text == null || text.isEmpty()) {
-            return "";
-        }
-        String stripped = VisibleText.stripEdges(text);
-        return VisibleText.hasVisibleGlyph(stripped) ? stripped : "";
-    }
-
-    /**
-     * Returns the first disallowed Unicode code point in {@code text}, rejecting control ({@code Cc}), format
-     * ({@code Cf}, including zero-width and bidirectional controls), surrogate ({@code Cs}), private-use ({@code Co}),
-     * unassigned ({@code Cn}), and line/paragraph separator ({@code Zl}, {@code Zp}) characters.
-     */
-    public static OptionalInt firstDisallowedCodePoint(String text) {
-        if (text == null) {
-            return OptionalInt.empty();
-        }
-        int cp = VisibleText.firstDisallowed(text, false);
-        return cp < 0 ? OptionalInt.empty() : OptionalInt.of(cp);
     }
 
     /** Assignable wire tokens in canonical display order. */

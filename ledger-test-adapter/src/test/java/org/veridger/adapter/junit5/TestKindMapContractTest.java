@@ -10,6 +10,8 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -71,6 +73,64 @@ class TestKindMapContractTest {
         assertThat(ManifestFormat.normalizeTestRef("k".repeat(maxKey))).hasSize(maxKey);
         assertThatThrownBy(() -> ManifestFormat.normalizeTestRef("k".repeat(maxKey + 1)))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("case text sanitization and tag limits follow the shared contract vectors")
+    void theCaseTextAndTagsFollowTheContractVectors() throws IOException {
+        JsonNode caseText = vectors().get("caseText");
+        JsonNode limits = vectors().get("limits");
+        for (JsonNode entry : caseText.get("fields")) {
+            String name = entry.get("name").asString();
+            String field = entry.get("field").asString();
+            String input = expandVectorText(entry.get("input"));
+            String expected = entry.get("expect").isNull() ? null : expandVectorText(entry.get("expect"));
+            String actual = switch (field) {
+                case "title" -> ManifestFormat.sanitizeQaSingleLine(input, limits.get("maxTitleChars").asInt());
+                case "purpose" -> ManifestFormat.sanitizeQaMultiLine(input, limits.get("maxPurposeChars").asInt());
+                case "path" -> ManifestFormat.sanitizePath(input);
+                default -> throw new AssertionError("unexpected contract field: " + field);
+            };
+            assertThat(actual).as("%s (%s)", name, field).isEqualTo(expected);
+        }
+        for (JsonNode entry : caseText.get("tags")) {
+            List<String> input = expandVectorList(entry.get("tags"));
+            List<String> expected = expandVectorList(entry.get("expect"));
+            assertThat(ManifestFormat.normalizeTags(input)).as(entry.get("name").asString()).isEqualTo(expected);
+        }
+        for (JsonNode entry : caseText.get("invalidTags")) {
+            List<String> input = expandVectorList(entry.get("tags"));
+            assertThatThrownBy(() -> ManifestFormat.normalizeTags(input))
+                    .as(entry.get("why").asString())
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
+    }
+
+    private static String expandVectorText(JsonNode node) {
+        if (node.isString()) {
+            return node.asString();
+        }
+        StringBuilder sb = new StringBuilder();
+        JsonNode before = node.get("before");
+        if (before != null && !before.isNull()) {
+            sb.append(before.asString());
+        }
+        if (node.has("repeat")) {
+            sb.repeat(node.get("repeat").asString(), node.get("count").asInt());
+        }
+        JsonNode then = node.get("then");
+        if (then != null && !then.isNull()) {
+            sb.append(then.asString());
+        }
+        return sb.toString();
+    }
+
+    private static List<String> expandVectorList(JsonNode array) {
+        List<String> out = new ArrayList<>(array.size());
+        for (JsonNode item : array) {
+            out.add(expandVectorText(item));
+        }
+        return out;
     }
 
     @Test

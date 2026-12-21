@@ -5,6 +5,7 @@ package org.veridger.database.repository;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
+import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.mock;
@@ -40,16 +41,18 @@ class MigrationDataCheckRepositoryTest {
     void theTablesOfAFileAreLockedInOrder() {
         JdbcClient jdbc = mock(JdbcClient.class, RETURNS_DEEP_STUBS);
         SqlBuilder sqlBuilder = mock(SqlBuilder.class);
-        when(sqlBuilder.generateWriteLock(anyString())).thenAnswer(call -> "LOCK " + call.getArgument(0));
         MigrationDataCheckRepository repository = new MigrationDataCheckRepository(jdbc, sqlBuilder);
 
         repository.lockTablesOf("V32__unify_milestones.sql");
         repository.lockTablesOf("V33__milestone_project_keys.sql");
 
-        InOrder order = inOrder(jdbc);
-        for (String table : new String[] {"milestone_archive", "milestone_criterion", "project", "project_version",
-                "project_version_item", "milestone", "milestone_criterion", "milestone_item"}) {
-            order.verify(jdbc).sql("LOCK " + table);
+        InOrder order = inOrder(sqlBuilder);
+        for (SqlBuilder.LockTable table : new SqlBuilder.LockTable[] {SqlBuilder.LockTable.MILESTONE_ARCHIVE,
+                SqlBuilder.LockTable.MILESTONE_CRITERION, SqlBuilder.LockTable.PROJECT,
+                SqlBuilder.LockTable.PROJECT_VERSION, SqlBuilder.LockTable.PROJECT_VERSION_ITEM,
+                SqlBuilder.LockTable.MILESTONE, SqlBuilder.LockTable.MILESTONE_CRITERION,
+                SqlBuilder.LockTable.MILESTONE_ITEM}) {
+            order.verify(sqlBuilder).lockTable(eq(jdbc), eq(table));
         }
         order.verifyNoMoreInteractions();
     }
@@ -97,9 +100,10 @@ class MigrationDataCheckRepositoryTest {
             checked.add(file.fileName());
             JdbcClient locks = mock(JdbcClient.class, RETURNS_DEEP_STUBS);
             SqlBuilder sqlBuilder = mock(SqlBuilder.class);
-            when(sqlBuilder.generateWriteLock(anyString())).thenAnswer(call -> "LOCK " + call.getArgument(0));
             new MigrationDataCheckRepository(locks, sqlBuilder).lockTablesOf(file.fileName());
-            List<String> locked = statements(locks).stream().map(lock -> lock.substring("LOCK ".length())).toList();
+            ArgumentCaptor<SqlBuilder.LockTable> lockedTables = ArgumentCaptor.forClass(SqlBuilder.LockTable.class);
+            verify(sqlBuilder, atLeast(0)).lockTable(eq(locks), lockedTables.capture());
+            List<String> locked = lockedTables.getAllValues().stream().map(SqlBuilder.LockTable::tableName).toList();
             assertThat(locked).as(file.fileName()).containsAll(read);
         }
         assertThat(checked).containsExactly("V32__unify_milestones.sql", "V33__milestone_project_keys.sql",

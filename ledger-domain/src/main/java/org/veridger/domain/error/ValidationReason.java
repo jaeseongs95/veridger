@@ -145,12 +145,8 @@ public enum ValidationReason {
     TEST_ID_FORMAT,
     /** {0} = the most bytes of UTF-8 of a normalized test case runner reference. */
     TEST_KEY_TOO_LONG,
-    /** {0} = the code point of a control or bidirectional character that a test case runner reference or selector holds. */
-    TEST_KEY_CONTROL,
     /** A test case runner reference or selector names an id of the ledger. */
     TEST_KEY_LEDGER_ID,
-    /** {0} = the code point of a disallowed control or bidirectional character in a test case text field. */
-    TEST_TEXT_CONTROL,
     /** A {@code TEST_CASE_KIND} code must match {@code ^[A-Z][A-Z0-9_]{0,31}$}. */
     TEST_CASE_KIND_FORMAT,
     /** {0} = the milestone: the issue or task is not in it, so its test scope cannot be taken from that milestone. */
@@ -236,7 +232,10 @@ public enum ValidationReason {
     WORK_RULE_NA_REASON_REQUIRED,
     /** An inactive project cannot be selected as the default project. */
     PROJECT_INACTIVE,
-    /** {0} = the code point of a disallowed control, format, or invisible character. */
+    /**
+     * {0} = the code point ({@code U+XXXX}) of a control, format (bidirectional, zero-width), surrogate, unassigned or private-use
+     * character, or of a line break or tab in a field of one line: the one reason of every human-entered text field.
+     */
     CONTAINS_CONTROL_CHAR;
 
     private static final String PREFIX = "reason.";

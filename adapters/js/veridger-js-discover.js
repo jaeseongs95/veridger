@@ -65,8 +65,41 @@ function cleanDocComment(rawBody) {
 function tokenize(source, docsBeforeToken) {
   const tokens = [];
   const text = source && source.charCodeAt(0) === 0xFEFF ? source.slice(1) : (source || '');
+  lex(text, 0, tokens, docsBeforeToken, false, 0);
+  return tokens;
+}
+
+const CONTROL_KEYWORDS = new Set(['if', 'while', 'for', 'with']);
+const EXPRESSION_KEYWORDS = new Set([
+  'return', 'throw', 'case', 'in', 'of', 'typeof', 'void', 'delete', 'await', 'yield', 'new', 'instanceof', 'else', 'do'
+]);
+
+/** True when a '{' after these tokens opens an object literal (an expression), false when it opens a block or a body. */
+function braceOpensExpression(tokens) {
+  const n = tokens.length;
+  if (n === 0) {
+    return false;
+  }
+  const prev = tokens[n - 1];
+  if (prev.type === 'punctuator') {
+    if (prev.value === '>' && n >= 2 && tokens[n - 2].type === 'punctuator' && tokens[n - 2].value === '=') {
+      return false;
+    }
+    return '(,=:[!&|?+-*%<>~^'.indexOf(prev.value) >= 0;
+  }
+  return prev.type === 'ident' && EXPRESSION_KEYWORDS.has(prev.value) && prev.value !== 'else' && prev.value !== 'do';
+}
+
+/**
+ * Reads tokens from text[start] into tokens until the end, or, with stopAtBrace, until the '}' that closes a template
+ * interpolation; answers the index after what it read. Every '}' and ')' token says whether it ends a block or the condition
+ * of an if/while/for/with, after which a '/' starts a regular expression and not a division.
+ */
+function lex(text, start, tokens, docsBeforeToken, stopAtBrace, templateDepth) {
   const len = text.length;
-  let i = 0;
+  const braces = [];
+  const parens = [];
+  let i = start;
 
   while (i < len) {
     const ch = text[i];
@@ -104,7 +137,7 @@ function tokenize(source, docsBeforeToken) {
       continue;
     }
     if (ch === '`') {
-      const parsed = readTemplateLiteral(text, i, 0);
+      const parsed = readTemplateLiteral(text, i, templateDepth);
       tokens.push({ type: parsed.dynamic ? 'template' : 'string', value: parsed.value });
       i = parsed.next;
       continue;
@@ -132,6 +165,33 @@ function tokenize(source, docsBeforeToken) {
       tokens.push({ type: 'regex', value: '' });
       continue;
     }
+    if (ch === '{') {
+      braces.push(!braceOpensExpression(tokens));
+      tokens.push({ type: 'punctuator', value: ch });
+      i++;
+      continue;
+    }
+    if (ch === '}') {
+      if (stopAtBrace && braces.length === 0) {
+        return i + 1;
+      }
+      const closesBlock = braces.length > 0 ? braces.pop() : true;
+      tokens.push({ type: 'punctuator', value: ch, closesBlock });
+      i++;
+      continue;
+    }
+    if (ch === '(') {
+      const prev = tokens.length > 0 ? tokens[tokens.length - 1] : null;
+      parens.push(Boolean(prev && prev.type === 'ident' && CONTROL_KEYWORDS.has(prev.value)));
+      tokens.push({ type: 'punctuator', value: ch });
+      i++;
+      continue;
+    }
+    if (ch === ')') {
+      tokens.push({ type: 'punctuator', value: ch, closesControl: parens.length > 0 ? parens.pop() : false });
+      i++;
+      continue;
+    }
     if ('{}().,;[]:=!&|^~+-*%<>?'.indexOf(ch) >= 0) {
       tokens.push({ type: 'punctuator', value: ch });
       i++;
@@ -139,21 +199,45 @@ function tokenize(source, docsBeforeToken) {
     }
     i++;
   }
-  return tokens;
+  return i;
+}
+
+/** True for a token after which an expression has a value, so that a following '/' divides it. */
+function endsOperand(tok) {
+  if (!tok) {
+    return false;
+  }
+  if (tok.type === 'ident') {
+    return !EXPRESSION_KEYWORDS.has(tok.value);
+  }
+  if (tok.type === 'punctuator') {
+    return (tok.value === ')' && !tok.closesControl) || tok.value === ']' || (tok.value === '}' && !tok.closesBlock);
+  }
+  return true;
 }
 
 function mayStartRegex(tokens) {
   if (tokens.length === 0) {
     return true;
   }
-  const prev = tokens[tokens.length - 1];
+  const n = tokens.length;
+  const prev = tokens[n - 1];
   if (prev.type === 'punctuator') {
-    return prev.value !== '.' && prev.value !== ')' && prev.value !== ']' && prev.value !== '}';
+    if (prev.value === ')') {
+      return Boolean(prev.closesControl);
+    }
+    if (prev.value === '}') {
+      return Boolean(prev.closesBlock);
+    }
+    if ((prev.value === '+' || prev.value === '-') && n >= 3 && tokens[n - 2].type === 'punctuator'
+        && tokens[n - 2].value === prev.value && endsOperand(tokens[n - 3])) {
+      // x++ / y and x-- / y: a postfix operator leaves a value, so the '/' divides it
+      return false;
+    }
+    return prev.value !== '.' && prev.value !== ']';
   }
   if (prev.type === 'ident') {
-    return prev.value === 'return' || prev.value === 'throw' || prev.value === 'case' || prev.value === 'in'
-      || prev.value === 'of' || prev.value === 'typeof' || prev.value === 'void' || prev.value === 'delete'
-      || prev.value === 'await' || prev.value === 'yield';
+    return EXPRESSION_KEYWORDS.has(prev.value);
   }
   return false;
 }
@@ -187,6 +271,46 @@ function skipRegexLiteral(source, start) {
   return i;
 }
 
+function isHex(text) {
+  return text.length > 0 && /^[0-9a-fA-F]+$/.test(text);
+}
+
+/**
+ * The value of the escape sequence whose backslash is at source[start - 1], as JavaScript gives it to the running test
+ * (\n \r \t \b \f \v \0, \xHH, \uHHHH, \u{H...}, a line continuation, any other character as itself), with the index after it.
+ */
+function readEscape(source, start) {
+  const len = source.length;
+  const esc = source[start];
+  const simple = { n: '\n', r: '\r', t: '\t', b: '\b', f: '\f', v: '\v' };
+  if (Object.prototype.hasOwnProperty.call(simple, esc)) {
+    return { text: simple[esc], next: start + 1 };
+  }
+  if (esc === '0' && !(start + 1 < len && source[start + 1] >= '0' && source[start + 1] <= '9')) {
+    return { text: '\0', next: start + 1 };
+  }
+  if (esc === '\r') {
+    return { text: '', next: start + 1 < len && source[start + 1] === '\n' ? start + 2 : start + 1 };
+  }
+  if (esc === '\n' || esc === '\u2028' || esc === '\u2029') {
+    return { text: '', next: start + 1 };
+  }
+  if (esc === 'x' && isHex(source.slice(start + 1, start + 3)) && start + 3 <= len) {
+    return { text: String.fromCharCode(parseInt(source.slice(start + 1, start + 3), 16)), next: start + 3 };
+  }
+  if (esc === 'u' && source[start + 1] === '{') {
+    const close = source.indexOf('}', start + 2);
+    const hex = close > 0 ? source.slice(start + 2, close) : '';
+    if (isHex(hex) && hex.length <= 6 && parseInt(hex, 16) <= 0x10FFFF) {
+      return { text: String.fromCodePoint(parseInt(hex, 16)), next: close + 1 };
+    }
+  } else if (esc === 'u' && start + 5 <= len && isHex(source.slice(start + 1, start + 5))
+      && source.slice(start + 1, start + 5).length === 4) {
+    return { text: String.fromCharCode(parseInt(source.slice(start + 1, start + 5), 16)), next: start + 5 };
+  }
+  return { text: esc, next: start + 1 };
+}
+
 function readQuotedString(source, start, quote) {
   const len = source.length;
   let i = start + 1;
@@ -197,23 +321,9 @@ function readQuotedString(source, start, quote) {
       return { value: out, next: i };
     }
     if (c === '\\' && i < len) {
-      const esc = source[i++];
-      if (esc === 'n') out += '\n';
-      else if (esc === 'r') out += '\r';
-      else if (esc === 't') out += '\t';
-      else if (esc === '\\') out += '\\';
-      else if (esc === '\'' || esc === '"') out += esc;
-      else if (esc === 'u' && i + 4 <= len) {
-        const hex = source.slice(i, i + 4);
-        if (/^[0-9a-fA-F]{4}$/.test(hex)) {
-          out += String.fromCharCode(parseInt(hex, 16));
-          i += 4;
-        } else {
-          out += esc;
-        }
-      } else {
-        out += esc;
-      }
+      const escape = readEscape(source, i);
+      out += escape.text;
+      i = escape.next;
     } else {
       out += c;
     }
@@ -221,7 +331,15 @@ function readQuotedString(source, start, quote) {
   return { value: out, next: i };
 }
 
+/**
+ * A template literal from its opening backtick at source[start]: its cooked value when it has no interpolation, with the index
+ * after it. An interpolation is read with the lexer of the code, so a string, a regular expression or a nested template in it
+ * ends where JavaScript ends it.
+ */
 function readTemplateLiteral(source, start, recursionDepth) {
+  if (recursionDepth >= MAX_TEMPLATE_DEPTH) {
+    throw new Error(`template literals are nested deeper than ${MAX_TEMPLATE_DEPTH}`);
+  }
   const len = source.length;
   let i = start + 1;
   let out = '';
@@ -232,44 +350,20 @@ function readTemplateLiteral(source, start, recursionDepth) {
       return { value: out, dynamic, next: i };
     }
     if (c === '\\' && i < len) {
-      out += source[i++];
+      const escape = readEscape(source, i);
+      out += escape.text;
+      i = escape.next;
       continue;
     }
     if (c === '$' && i < len && source[i] === '{') {
       dynamic = true;
-      i++;
-      let depth = 1;
-      while (i < len && depth > 0) {
-        const inner = source[i];
-        if (inner === '\'' || inner === '"') {
-          i = readQuotedString(source, i, inner).next;
-          continue;
-        }
-        if (inner === '`') {
-          if (recursionDepth < MAX_TEMPLATE_DEPTH) {
-            i = readTemplateLiteral(source, i, recursionDepth + 1).next;
-          } else {
-            i++;
-          }
-          continue;
-        }
-        if (inner === '/' && i + 1 < len && source[i + 1] === '/') {
-          i += 2;
-          while (i < len && source[i] !== '\n') {
-            i++;
-          }
-          continue;
-        }
-        if (inner === '/' && i + 1 < len && source[i + 1] === '*') {
-          i += 2;
-          while (i + 1 < len && !(source[i] === '*' && source[i + 1] === '/')) {
-            i++;
-          }
-          i = Math.min(len, i + 2);
-          continue;
-        }
-        if (inner === '{') depth++;
-        else if (inner === '}') depth--;
+      i = lex(source, i + 1, [], null, true, recursionDepth + 1);
+      continue;
+    }
+    if (c === '\r') {
+      // a template keeps a line break as LF, whichever the file uses
+      out += '\n';
+      if (i < len && source[i] === '\n') {
         i++;
       }
       continue;
@@ -509,7 +603,8 @@ function parseSuiteCall(tokens, openParenIndex) {
     const first = tokens[arg.start];
     if (idx === 1 && first.type === 'punctuator' && first.value === '{') {
       const objEnd = skipBalanced(tokens, arg.start, '{', '}');
-      if (objEnd <= arg.end) {
+      // only an object literal that is the whole argument is the options object of the runner
+      if (objEnd === arg.end) {
         const opts = parseSimpleObjectLiteral(tokens, arg.start, objEnd);
         if (isTruthyOption(opts.skip) || isTruthyOption(opts.todo)) {
           optionsDisabled = true;
@@ -519,12 +614,19 @@ function parseSuiteCall(tokens, openParenIndex) {
     }
     const cb = extractCallbackInfo(tokens, arg.start, arg.end);
     if (cb && cb.bodyOpenBrace >= 0) {
-      return { bodyOpenBrace: cb.bodyOpenBrace, optionsDisabled };
+      return { bodyOpenBrace: cb.bodyOpenBrace, expressionStart: -1, expressionEnd: -1, optionsDisabled };
+    }
+    if (cb && cb.expressionStart >= 0) {
+      return { bodyOpenBrace: -1, expressionStart: cb.expressionStart, expressionEnd: cb.expressionEnd, optionsDisabled };
     }
   }
-  return { bodyOpenBrace: -1, optionsDisabled };
+  return { bodyOpenBrace: -1, expressionStart: -1, expressionEnd: -1, optionsDisabled };
 }
 
+/**
+ * The callback in tokens[start, end): its first parameter and either its block body (bodyOpenBrace, bodyEnd) or, for an arrow
+ * with an expression body, the range of that expression (expressionStart, expressionEnd); null when the argument is no function.
+ */
 function extractCallbackInfo(tokens, start, end) {
   if (start >= end) {
     return null;
@@ -567,7 +669,7 @@ function extractCallbackInfo(tokens, start, end) {
         if (bodyIdx < end && tokens[bodyIdx].type === 'punctuator' && tokens[bodyIdx].value === '{') {
           return { param, bodyOpenBrace: bodyIdx, bodyEnd: skipBalanced(tokens, bodyIdx, '{', '}') };
         }
-        return { param, bodyOpenBrace: -1, bodyEnd: -1 };
+        return { param, bodyOpenBrace: -1, bodyEnd: -1, expressionStart: bodyIdx < end ? bodyIdx : -1, expressionEnd: end };
       }
     }
     return null;
@@ -581,7 +683,7 @@ function extractCallbackInfo(tokens, start, end) {
     if (bodyIdx < end && tokens[bodyIdx].type === 'punctuator' && tokens[bodyIdx].value === '{') {
       return { param, bodyOpenBrace: bodyIdx, bodyEnd: skipBalanced(tokens, bodyIdx, '{', '}') };
     }
-    return { param, bodyOpenBrace: -1, bodyEnd: -1 };
+    return { param, bodyOpenBrace: -1, bodyEnd: -1, expressionStart: bodyIdx < end ? bodyIdx : -1, expressionEnd: end };
   }
   return null;
 }
@@ -625,7 +727,8 @@ function parseTestCallExtras(tokens, openParenIndex, callEndIndex) {
     const first = tokens[arg.start];
     if (idx === 1 && first.type === 'punctuator' && first.value === '{') {
       const objEnd = skipBalanced(tokens, arg.start, '{', '}');
-      if (objEnd <= arg.end) {
+      // only an object literal that is the whole argument is the options object of the runner
+      if (objEnd === arg.end) {
         const opts = parseSimpleObjectLiteral(tokens, arg.start, objEnd);
         if (isTruthyOption(opts.skip) || isTruthyOption(opts.todo)) {
           result.disabled = true;
@@ -690,21 +793,62 @@ function parseTestCallExtras(tokens, openParenIndex, callEndIndex) {
   return result;
 }
 
+const CALL_PREFIX_KEYWORDS = new Set(['await', 'void', 'return', 'export', 'default']);
+
+/**
+ * The JSDoc comment of the statement that starts with the call head at tokens[headIdx]: the one written right before it, or
+ * before the keywords that may open the statement (await, return ...). A comment further up belongs to another statement, even
+ * one that ends without a semicolon.
+ */
+function docOfCall(docsBeforeToken, tokens, headIdx, startIdx) {
+  if (!docsBeforeToken) {
+    return null;
+  }
+  let k = headIdx;
+  while (!docsBeforeToken.has(k) && k > startIdx && tokens[k - 1].type === 'ident' && CALL_PREFIX_KEYWORDS.has(tokens[k - 1].value)) {
+    k--;
+  }
+  return docsBeforeToken.get(k) || null;
+}
+
+/**
+ * The index after the TypeScript type arguments `<...>` that start at tokens[j] when a call '(' follows them (it.each<Row>(...));
+ * j itself for anything else. The '>' of an arrow '=>' in a type does not close them.
+ */
+function skipTypeArguments(tokens, j, endIdx) {
+  if (j >= endIdx || tokens[j].type !== 'punctuator' || tokens[j].value !== '<') {
+    return j;
+  }
+  let depth = 0;
+  for (let k = j; k < endIdx; k++) {
+    const tok = tokens[k];
+    if (tok.type !== 'punctuator') {
+      continue;
+    }
+    if (tok.value === '<') {
+      depth++;
+    } else if (tok.value === '>' && !(k > j && tokens[k - 1].type === 'punctuator' && tokens[k - 1].value === '=')) {
+      depth--;
+      if (depth === 0) {
+        const next = k + 1;
+        return next < endIdx && tokens[next].type === 'punctuator' && tokens[next].value === '(' ? next : j;
+      }
+    } else if (tok.value === ';' || tok.value === '{' || tok.value === '}') {
+      return j;
+    }
+  }
+  return j;
+}
+
 function scanTokenRange(tokens, docsBeforeToken, startIdx, endIdx, suiteStack, subtestReceiver, ctx, outCases) {
   let braceDepth = 0;
   let i = startIdx;
   const baseSuiteCount = suiteStack.length;
-  let pendingDoc = null;
 
   while (i < endIdx) {
-    const docHere = docsBeforeToken ? docsBeforeToken.get(i) : null;
-    if (docHere) {
-      pendingDoc = docHere;
-    }
     const tok = tokens[i];
     if (tok.type === 'punctuator' && tok.value === '{') {
       braceDepth++;
-      pendingDoc = null;
       i++;
       continue;
     }
@@ -713,12 +857,6 @@ function scanTokenRange(tokens, docsBeforeToken, startIdx, endIdx, suiteStack, s
       while (suiteStack.length > baseSuiteCount && braceDepth < suiteStack[suiteStack.length - 1].bodyDepth) {
         suiteStack.pop();
       }
-      pendingDoc = null;
-      i++;
-      continue;
-    }
-    if (tok.type === 'punctuator' && tok.value === ';') {
-      pendingDoc = null;
       i++;
       continue;
     }
@@ -750,7 +888,8 @@ function scanTokenRange(tokens, docsBeforeToken, startIdx, endIdx, suiteStack, s
     }
 
     if (matched) {
-      let j = i + 1;
+      const pendingDoc = docOfCall(docsBeforeToken, tokens, subtestReceiver ? i - 2 : i, startIdx);
+      let j = skipTypeArguments(tokens, i + 1, endIdx);
       while (j + 1 < endIdx && tokens[j].type === 'punctuator' && tokens[j].value === '.'
              && tokens[j + 1].type === 'ident' && CHAIN_MODIFIERS.has(tokens[j + 1].value)) {
         const mod = tokens[j + 1].value;
@@ -760,7 +899,7 @@ function scanTokenRange(tokens, docsBeforeToken, startIdx, endIdx, suiteStack, s
         if (mod === 'each' || mod === 'for') {
           each = true;
         }
-        j += 2;
+        j = skipTypeArguments(tokens, j + 2, endIdx);
         if ((mod === 'each' || mod === 'for' || mod === 'skipIf' || mod === 'runIf')
             && j < endIdx && tokens[j].type === 'punctuator' && tokens[j].value === '(') {
           j = skipBalanced(tokens, j, '(', ')');
@@ -776,16 +915,19 @@ function scanTokenRange(tokens, docsBeforeToken, startIdx, endIdx, suiteStack, s
           const inheritedDisabled = disabled || suiteStack.some((s) => s.disabled);
           if (isSuite) {
             const suiteInfo = parseSuiteCall(tokens, j);
+            const frame = { title, disabled: inheritedDisabled || suiteInfo.optionsDisabled, tags: [], each };
             if (suiteInfo.bodyOpenBrace >= 0 && suiteInfo.bodyOpenBrace < endIdx) {
-              suiteStack.push({
-                title,
-                disabled: inheritedDisabled || suiteInfo.optionsDisabled,
-                tags: [],
-                each,
-                bodyDepth: braceDepth + 1
-              });
-              pendingDoc = null;
+              suiteStack.push({ ...frame, bodyDepth: braceDepth + 1 });
               i = suiteInfo.bodyOpenBrace;
+              continue;
+            }
+            if (suiteInfo.expressionStart >= 0 && suiteInfo.expressionEnd <= endIdx) {
+              // describe('S', () => it('x', ...)): the tests of an expression body belong to the suite as well
+              suiteStack.push({ ...frame, bodyDepth: -1 });
+              scanTokenRange(tokens, docsBeforeToken, suiteInfo.expressionStart, suiteInfo.expressionEnd, suiteStack, null,
+                ctx, outCases);
+              suiteStack.pop();
+              i = skipBalanced(tokens, j, '(', ')');
               continue;
             }
           } else {
@@ -822,7 +964,6 @@ function scanTokenRange(tokens, docsBeforeToken, startIdx, endIdx, suiteStack, s
               suiteStack.pop();
               if (nestedCases.length > 0) {
                 outCases.push(...nestedCases);
-                pendingDoc = null;
                 i = callEnd;
                 continue;
               }
@@ -867,7 +1008,6 @@ function scanTokenRange(tokens, docsBeforeToken, startIdx, endIdx, suiteStack, s
               entry._customPurpose = extra.purpose || pendingDoc || null;
             }
             outCases.push(entry);
-            pendingDoc = null;
             i = callEnd;
             continue;
           }
@@ -878,29 +1018,70 @@ function scanTokenRange(tokens, docsBeforeToken, startIdx, endIdx, suiteStack, s
   }
 }
 
-/** The pattern of a `.each`/`.for` title: printf placeholders (%s %d %i %f %j %o %p %#) and `$name` match any text. */
-function templatePattern(template) {
-  let out = '';
+/**
+ * The fixed texts of a `.each`/`.for` title between its placeholders: printf placeholders (%s %d %i %f %j %o %p %#) and
+ * `$name` stand for any text, `%%` for one '%'.
+ */
+function templateSegments(template) {
+  const segments = [];
+  let current = '';
   for (let k = 0; k < template.length; k++) {
     const c = template[k];
     const next = template[k + 1];
     if (c === '%' && next === '%') {
-      out += '%';
+      current += '%';
       k++;
     } else if (c === '%' && next !== undefined && 'sdifjop#'.includes(next)) {
-      out += '[\\s\\S]*?';
+      segments.push(current);
+      current = '';
       k++;
     } else if (c === '$' && next !== undefined && /[A-Za-z_]/.test(next)) {
-      out += '[\\s\\S]*?';
+      segments.push(current);
+      current = '';
       k++;
       while (k + 1 < template.length && /[A-Za-z0-9_.]/.test(template[k + 1])) {
         k++;
       }
     } else {
-      out += c.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&');
+      current += c;
     }
   }
-  return new RegExp(`^${out}$`, 'u');
+  segments.push(current);
+  return segments;
+}
+
+/**
+ * The matcher of a `.each`/`.for` title: test(name) is true when the name is the title with any text for each placeholder.
+ * It finds the fixed texts in order, each at its first place after the one before (which is enough for placeholders that
+ * match any text), so a name is checked in time linear in its length for each fixed text, never by backtracking.
+ */
+function templatePattern(template) {
+  const segments = templateSegments(template);
+  return {
+    test(name) {
+      if (typeof name !== 'string') {
+        return false;
+      }
+      const head = segments[0];
+      if (segments.length === 1) {
+        return name === head;
+      }
+      const tail = segments[segments.length - 1];
+      if (name.length < head.length + tail.length || !name.startsWith(head) || !name.endsWith(tail)) {
+        return false;
+      }
+      let from = head.length;
+      const limit = name.length - tail.length;
+      for (let s = 1; s < segments.length - 1; s++) {
+        const at = name.indexOf(segments[s], from);
+        if (at < 0 || at + segments[s].length > limit) {
+          return false;
+        }
+        from = at + segments[s].length;
+      }
+      return true;
+    }
+  };
 }
 
 /**
@@ -993,12 +1174,13 @@ function loadFileCaseMetadata(filePath, options) {
   manifest.rejectLinksAlongPath(resolved);
   let source;
   try {
-    source = manifest.readPlainFileSync(resolved, MAX_METADATA_FILE_BYTES).toString('utf8');
+    source = new TextDecoder('utf-8', { fatal: true })
+      .decode(manifest.readPlainFileSync(resolved, MAX_METADATA_FILE_BYTES));
   } catch (unreadable) {
     if (unreadable && unreadable.code === 'ENOENT') {
       return empty;
     }
-    throw new Error(`cannot read the test metadata of ${resolved}: ${unreadable && unreadable.message}`);
+    throw new Error(`cannot read the test metadata of ${resolved}: ${unreadable && unreadable.message}`, { cause: unreadable });
   }
   const discovered = discoverInSource(source, resolved, {
     framework: opts.framework,
@@ -1121,7 +1303,8 @@ function discoverFiles(fileInputs, options) {
   const byRef = new Map();
 
   for (const file of files) {
-    const source = manifest.readPlainFileSync(file, MAX_METADATA_FILE_BYTES).toString('utf8');
+    const source = new TextDecoder('utf-8', { fatal: true })
+      .decode(manifest.readPlainFileSync(file, MAX_METADATA_FILE_BYTES));
     const discovered = discoverInSource(source, file, { framework, kinds, projectRoot });
     for (const item of discovered) {
       const existing = byRef.get(item.testRef);
@@ -1168,6 +1351,7 @@ function runCli(argv, defaultFramework) {
   let tool = null;
   let toolVersion = manifest.DEFAULT_TOOL_VERSION;
   let filesFrom = null;
+  let filesZeroFrom = null;
   const inputs = [];
 
   for (const arg of argv) {
@@ -1185,6 +1369,8 @@ function runCli(argv, defaultFramework) {
       toolVersion = arg.slice('--tool-version='.length);
     } else if (arg.startsWith('--files-from=')) {
       filesFrom = arg.slice('--files-from='.length);
+    } else if (arg.startsWith('--files0-from=')) {
+      filesZeroFrom = arg.slice('--files0-from='.length);
     } else if (arg.startsWith('--')) {
       throw new Error(`unknown option: ${arg}`);
     } else {
@@ -1197,9 +1383,10 @@ function runCli(argv, defaultFramework) {
     manifest.rejectLinksAlongPath(safeFilesFrom);
     let content;
     try {
-      content = manifest.readPlainFileSync(safeFilesFrom, MAX_METADATA_FILE_BYTES).toString('utf8');
+      content = new TextDecoder('utf-8', { fatal: true })
+        .decode(manifest.readPlainFileSync(safeFilesFrom, MAX_METADATA_FILE_BYTES));
     } catch (refused) {
-      throw new Error(`invalid --files-from path: ${filesFrom} (${refused.message})`);
+      throw new Error(`invalid --files-from path: ${filesFrom} (${refused.message})`, { cause: refused });
     }
     for (const line of content.split(/\r?\n/)) {
       const trimmed = line.trim();
@@ -1207,6 +1394,10 @@ function runCli(argv, defaultFramework) {
         inputs.push(trimmed);
       }
     }
+  }
+
+  if (filesZeroFrom) {
+    inputs.push(...readNulSeparatedList(filesZeroFrom));
   }
 
   if (inputs.length === 0) {
@@ -1219,6 +1410,23 @@ function runCli(argv, defaultFramework) {
     tool: tool || (framework ? `veridger-${framework}-discover` : 'veridger-js-discover'),
     toolVersion
   });
+}
+
+/**
+ * The paths of a list that a program writes: UTF-8, each path ended by a NUL byte and taken exactly as written, so a name
+ * with a line break or a space at either end arrives as it is. An empty entry is skipped; bytes that are not UTF-8 are refused.
+ */
+function readNulSeparatedList(listPath) {
+  const safeList = manifest.validateSafePath(listPath, '--files0-from path');
+  manifest.rejectLinksAlongPath(safeList);
+  let content;
+  try {
+    content = new TextDecoder('utf-8', { fatal: true })
+      .decode(manifest.readPlainFileSync(safeList, MAX_METADATA_FILE_BYTES));
+  } catch (refused) {
+    throw new Error(`invalid --files0-from path: ${listPath} (${refused.message})`, { cause: refused });
+  }
+  return content.split('\0').filter((entry) => entry.length > 0);
 }
 
 if (require.main === module) {

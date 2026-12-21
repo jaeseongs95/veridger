@@ -52,6 +52,9 @@ public class CiTestsController {
             @JsonProperty("project_id") String projectId,
             @JsonProperty("milestone_id") String milestoneId,
             @JsonProperty("milestone") String milestone,
+            @JsonProperty("milestone_ids") List<String> milestoneIds,
+            @JsonProperty("milestones") List<String> milestones,
+            @JsonProperty("unlink_missing") Boolean unlinkMissing,
             @JsonProperty("kind") String kind,
             @JsonProperty("run_key") String runKey,
             @JsonProperty("environment") String environment,
@@ -67,6 +70,7 @@ public class CiTestsController {
             @JsonProperty("run_id") String runId,
             @JsonProperty("project_id") String projectId,
             @JsonProperty("milestone_id") String milestoneId,
+            @JsonProperty("milestone_ids") List<String> milestoneIds,
             @JsonProperty("state") String state,
             @JsonProperty("size") long size,
             @JsonProperty("received_bytes") long receivedBytes,
@@ -201,24 +205,39 @@ public class CiTestsController {
                 req.format());
         return switch (kind) {
             case MANIFEST -> {
-                TestSyncCommand cmd = new TestSyncCommand(opKey, projectId, req.milestoneId(), req.milestone(), null,
-                        null, null, null, null, upload, null, null, reason);
+                // a manifest file is synced like the inline cases of /sync: to the union of the four milestone keys
+                TestSyncCommand cmd = new TestSyncCommand(opKey, projectId, req.milestoneId(), req.milestone(),
+                        req.milestoneIds(), req.milestones(), req.unlinkMissing(), null, null, upload, null, null,
+                        reason);
                 WriteResult.TestSyncResult staged = syncService.syncAsCi(caller, cmd);
                 String msId = staged.milestoneIds().isEmpty() ? null : staged.milestoneIds().getFirst();
                 yield ResponseEntity.ok()
                         .header(HttpHeaders.CACHE_CONTROL, "no-store")
-                        .body(toIngestResponse(caller, staged.projectId(), msId, null, staged.upload()));
+                        .body(toIngestResponse(caller, staged.projectId(), msId, staged.milestoneIds(), null,
+                                staged.upload()));
             }
             case RESULTS -> {
+                // a run belongs to one milestone: the keys of a manifest name no run
+                refuseForResults("milestone_ids", req.milestoneIds() != null && !req.milestoneIds().isEmpty());
+                refuseForResults("milestones", req.milestones() != null && !req.milestones().isEmpty());
+                refuseForResults("unlink_missing", req.unlinkMissing() != null);
                 TestResultsCommand cmd = new TestResultsCommand(opKey, projectId, req.milestoneId(), req.milestone(),
                         req.runKey(), req.environment(), null, upload, null, reason);
                 WriteResult.TestResultsResult staged = syncService.resultsAsCi(caller, cmd);
                 yield ResponseEntity.ok()
                         .header(HttpHeaders.CACHE_CONTROL, "no-store")
-                        .body(toIngestResponse(caller, staged.projectId(), staged.milestoneId(), staged.runId(),
-                                staged.upload()));
+                        .body(toIngestResponse(caller, staged.projectId(), staged.milestoneId(),
+                                staged.milestoneId() == null ? List.of() : List.of(staged.milestoneId()),
+                                staged.runId(), staged.upload()));
             }
         };
+    }
+
+    private static void refuseForResults(String key, boolean given) {
+        if (given) {
+            throw ValidationException.invalid(key, ValidationReason.EXISTS_ONLY_FOR,
+                    "kind=" + TestIngestKind.MANIFEST.token());
+        }
     }
 
     @PostMapping(path = CiApiSecurityConfiguration.TESTS_RESULTS_PATH,
@@ -365,8 +384,8 @@ public class CiTestsController {
         return List.copyOf(out);
     }
 
-    private IngestResponse toIngestResponse(CiCaller caller, String projectId, String milestoneId, String runId,
-            WriteResult.TestResultsResult.Upload staged) {
+    private IngestResponse toIngestResponse(CiCaller caller, String projectId, String milestoneId,
+            List<String> milestoneIds, String runId, WriteResult.TestResultsResult.Upload staged) {
         // a command with an upload always answers its file (a new staged file, or the one of the same upload sent again)
         WriteResult.TestResultsResult.Upload file = Objects.requireNonNull(staged, "the staged upload");
         TestIngestTickets issuer = tickets.getIfAvailable();
@@ -385,7 +404,8 @@ public class CiTestsController {
             transferUrl = props == null ? null : props.url();
             chunkBytes = AttachmentProperties.CHUNK_BYTES;
         }
-        return new IngestResponse(file.ingestId(), runId, projectId, milestoneId, file.state(), file.size(),
-                file.received(), file.sha256(), file.format(), ticketVal, expiresAt, transferUrl, chunkBytes);
+        return new IngestResponse(file.ingestId(), runId, projectId, milestoneId, List.copyOf(milestoneIds),
+                file.state(), file.size(), file.received(), file.sha256(), file.format(), ticketVal, expiresAt,
+                transferUrl, chunkBytes);
     }
 }

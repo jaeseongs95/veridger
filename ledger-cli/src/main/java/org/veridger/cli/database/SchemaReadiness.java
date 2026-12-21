@@ -33,7 +33,7 @@ public final class SchemaReadiness {
         this.properties = properties;
     }
 
-    /** The schema of the ledger as configured ({@code ledger.schema.name}), or {@code null} for the default schema of the account. */
+    /** The schema of the ledger ({@code ledger.schema.name}). */
     public String schemaName() {
         return properties.name();
     }

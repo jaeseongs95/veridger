@@ -1,6 +1,102 @@
 {
   "license": "SPDX-License-Identifier: AGPL-3.0-or-later",
-  "description": "Contract vectors of the test manifest that every producer and the server share: the Java static scanner of the command line tool, the JUnit 5 adapter, the JavaScript adapter, the pytest adapter and the ingest of the server each test against this file, so their rules cannot drift apart unnoticed. kindMap: the file veridger-test-kinds.txt at the project root ('<glob> = <KIND>' per line, '#' comments, first match wins, '**' whole segments, '*' and '?' within a segment, case-sensitive; a path no rule matches is UNIT); each valid entry gives the text and the kind expected for paths, each invalid entry a text that must be refused. limits: the bounds of a manifest line.",
+  "description": "Contract vectors of the test manifest that every producer and the server share: the Java static scanner of the command line tool, the JUnit 5 adapter, the JavaScript adapter, the pytest adapter and the ingest of the server each test against this file, so their rules cannot drift apart unnoticed. kindMap: the file veridger-test-kinds.txt at the project root ('<glob> = <KIND>' per line, '#' comments, first match wins, '**' whole segments, '*' and '?' within a segment, case-sensitive; a path no rule matches is UNIT); each valid entry gives the text and the kind expected for paths, each invalid entry a text that must be refused. testRefs: how each language names a test and which kind the case gets, as source files with the cases expected of them. caseText: how a producer cleans the text fields of a case and its tags. limits: the bounds of a manifest line. A text value written as {\"before\": b, \"repeat\": s, \"count\": n, \"then\": t} stands for b, then s repeated n times, then t (b and t may be left out).",
+  "testRefs": {
+    "description": "Each entry is one source file at 'path' below the project root, whose veridger-test-kinds.txt is 'kindMap'; 'cases' are the test_ref and case_kind of the cases scanned from it, in order. The test_ref of a test is the one it declares (@VeridgerCase(testRef), veridgerCase({ testRef }), @veridger_case(test_ref=)), else its default key: Java, the binary name of the class ('$' before a nested class), '.', the method and its parameter types in parentheses (simple names, ', ' between them, an array or varargs as '[]'); JS/TS, the titles of the enclosing describe blocks and the test joined with one space (a .each test keeps its title template); Python, the path of the module with '.' for '/' and no '.py', then the class and the function, joined with '.' (parametrized invocations fold into the function). The case_kind is the declared kind, also inherited from an enclosing class, else the kind the map gives the path; no producer guesses a kind from a name. Two producers that name the same test_ref give it the same case_kind.",
+    "kindMap": "**/integration/** = INT\n**/e2e/** = E2E\n",
+    "java": [
+      {
+        "name": "the default key of a method, of a parameterized method and of a nested class",
+        "path": "src/test/java/demo/CartTest.java",
+        "source": "package demo;\nimport org.junit.jupiter.api.Nested;\nimport org.junit.jupiter.api.Test;\nimport org.junit.jupiter.params.ParameterizedTest;\nclass CartTest {\n    @Test void addsItem() {}\n    @ParameterizedTest void prices(java.util.List<String> items, int[] counts, String... rest) {}\n    @Nested class Empty {\n        @Test void isEmpty() {}\n    }\n}\n",
+        "cases": [
+          { "testRef": "demo.CartTest.addsItem()", "kind": "UNIT" },
+          { "testRef": "demo.CartTest.prices(List, int[], String[])", "kind": "UNIT" },
+          { "testRef": "demo.CartTest$Empty.isEmpty()", "kind": "UNIT" }
+        ]
+      },
+      {
+        "name": "a declared key and kind win, a class kind is inherited, else the path gives the kind",
+        "path": "src/integration/java/demo/PayTest.java",
+        "source": "package demo;\nimport org.junit.jupiter.api.Nested;\nimport org.junit.jupiter.api.Test;\nimport org.veridger.adapter.junit5.VeridgerCase;\nclass PayTest {\n    @Test @VeridgerCase(testRef = \"shared::login\") void logsIn() {}\n    @Test void pays() {}\n    @VeridgerCase(kind = \"SEC\")\n    @Nested class Refusals {\n        @Test void refusesExpiredCard() {}\n        @Test @VeridgerCase(kind = \"E2E\") void refusesStolenCard() {}\n    }\n}\n",
+        "cases": [
+          { "testRef": "shared::login", "kind": "INT" },
+          { "testRef": "demo.PayTest.pays()", "kind": "INT" },
+          { "testRef": "demo.PayTest$Refusals.refusesExpiredCard()", "kind": "SEC" },
+          { "testRef": "demo.PayTest$Refusals.refusesStolenCard()", "kind": "E2E" }
+        ]
+      }
+    ],
+    "js": [
+      {
+        "name": "the default key joins the describe titles and the test title; a .each test keeps its template",
+        "path": "web/cart.test.js",
+        "source": "describe('Cart', () => {\n  test('adds item', () => {});\n  it.each([1, 2])('handles %i', () => {});\n  describe('when empty', () => {\n    it('shows nothing', () => {});\n  });\n});\n",
+        "cases": [
+          { "testRef": "Cart adds item", "kind": "UNIT" },
+          { "testRef": "Cart handles %i", "kind": "UNIT" },
+          { "testRef": "Cart when empty shows nothing", "kind": "UNIT" }
+        ]
+      },
+      {
+        "name": "a declared key and kind win, else the path gives the kind",
+        "path": "web/integration/login.test.js",
+        "source": "const { veridgerCase } = require('./veridger-sdk.js');\ntest('logs in', veridgerCase({ testRef: 'shared::login' }, () => {}));\ntest('locks out', veridgerCase({ kind: 'SEC' }, () => {}));\ntest('logs out', () => {});\n",
+        "cases": [
+          { "testRef": "shared::login", "kind": "INT" },
+          { "testRef": "locks out", "kind": "SEC" },
+          { "testRef": "logs out", "kind": "INT" }
+        ]
+      }
+    ],
+    "python": [
+      {
+        "name": "the default key is the module path, the class and the function; parametrized invocations fold into the function",
+        "path": "pkg/test_cart.py",
+        "source": "import pytest\n\n\nclass TestCart:\n    def test_adds(self):\n        pass\n\n\n@pytest.mark.parametrize('n', [1, 2])\ndef test_rows(n):\n    pass\n",
+        "cases": [
+          { "testRef": "pkg.test_cart.TestCart.test_adds", "kind": "UNIT" },
+          { "testRef": "pkg.test_cart.test_rows", "kind": "UNIT" }
+        ]
+      },
+      {
+        "name": "a declared key and kind win, else the path gives the kind",
+        "path": "tests/integration/test_login.py",
+        "source": "from veridger_sdk import veridger_case\n\n\n@veridger_case(test_ref='shared::login')\ndef test_logs_in():\n    pass\n\n\n@veridger_case(kind='SEC')\ndef test_locks_out():\n    pass\n\n\ndef test_logs_out():\n    pass\n",
+        "cases": [
+          { "testRef": "shared::login", "kind": "INT" },
+          { "testRef": "tests.integration.test_login.test_locks_out", "kind": "SEC" },
+          { "testRef": "tests.integration.test_login.test_logs_out", "kind": "INT" }
+        ]
+      }
+    ]
+  },
+  "caseText": {
+    "description": "How a producer cleans a text field of a case before it writes the line, in this order: a one-line field ('title', 'path') turns CR, LF and TAB into spaces, a field of many lines ('purpose', 'preconditions', 'steps', 'expectedResult') turns CR LF and CR into LF; the text is put in Unicode NFC; the characters the field may not hold are dropped (control, format and bidirectional characters, surrogates, unassigned and private-use code points, line and paragraph separators; LF and TAB stay in a field of many lines); the invisible edges are trimmed (white space, space separators, Hangul fillers, U+2800, U+034F); the text is clipped to the limit of the field in code points and trimmed again. A text left with no visible character is null: a title then falls back to the test_ref, a purpose to the title. 'path' also turns '\\\\' into '/' and drops leading './'. Tags: blank tags are dropped, the rest are sorted and made unique; a tag with a comma, more than maxTagCount tags, or tags whose comma-joined text is longer than maxTagsJoinedChars code points (the count of the server, whose column counts characters) are refused.",
+    "fields": [
+      { "name": "inner tab and invisible edges", "field": "title", "input": "  Adds\titem \u00a0", "expect": "Adds item" },
+      { "name": "Unicode NFC", "field": "title", "input": "Cafe\u0301 order", "expect": "Caf\u00e9 order" },
+      { "name": "characters a field may not hold are dropped", "field": "title", "input": "a\u0000b\u200bc\u202e", "expect": "abc" },
+      { "name": "trimmed again after the clip", "field": "title", "input": { "repeat": "a", "count": 299, "then": " b" }, "expect": { "repeat": "a", "count": 299 } },
+      { "name": "NFC before the clip", "field": "title", "input": { "repeat": "e\u0301", "count": 300 }, "expect": { "repeat": "\u00e9", "count": 300 } },
+      { "name": "edges are trimmed before the clip", "field": "title", "input": { "before": "     ", "repeat": "a", "count": 300 }, "expect": { "repeat": "a", "count": 300 } },
+      { "name": "no visible character", "field": "title", "input": "\u200b \u00a0\u3164", "expect": null },
+      { "name": "line ends of many lines", "field": "purpose", "input": "line one\r\nline two\r\u0007\t end \u2028", "expect": "line one\nline two\n\t end" },
+      { "name": "a path with backslashes, a leading ./ and a trailing space", "field": "path", "input": "./web\\e2e/login.spec.ts ", "expect": "web/e2e/login.spec.ts" }
+    ],
+    "tags": [
+      { "name": "blank tags dropped, the rest sorted and unique", "tags": ["smoke", " ", "", "billing", "smoke"], "expect": ["billing", "smoke"] },
+      {
+        "name": "509 code points joined, though 1009 UTF-16 code units",
+        "tags": [{ "repeat": "\ud83d\ude00", "count": 100, "then": "a" }, { "repeat": "\ud83d\ude00", "count": 100, "then": "b" }, { "repeat": "\ud83d\ude00", "count": 100, "then": "c" }, { "repeat": "\ud83d\ude00", "count": 100, "then": "d" }, { "repeat": "\ud83d\ude00", "count": 100, "then": "e" }],
+        "expect": [{ "repeat": "\ud83d\ude00", "count": 100, "then": "a" }, { "repeat": "\ud83d\ude00", "count": 100, "then": "b" }, { "repeat": "\ud83d\ude00", "count": 100, "then": "c" }, { "repeat": "\ud83d\ude00", "count": 100, "then": "d" }, { "repeat": "\ud83d\ude00", "count": 100, "then": "e" }]
+      }
+    ],
+    "invalidTags": [
+      { "why": "a comma inside a tag", "tags": ["a,b"] },
+      { "why": "1009 code points joined", "tags": [{ "repeat": "a", "count": 99, "then": "0" }, { "repeat": "a", "count": 99, "then": "1" }, { "repeat": "a", "count": 99, "then": "2" }, { "repeat": "a", "count": 99, "then": "3" }, { "repeat": "a", "count": 99, "then": "4" }, { "repeat": "a", "count": 99, "then": "5" }, { "repeat": "a", "count": 99, "then": "6" }, { "repeat": "a", "count": 99, "then": "7" }, { "repeat": "a", "count": 99, "then": "8" }, { "repeat": "a", "count": 99, "then": "9" }] }
+    ]
+  },
   "kindMap": {
     "fallback": "UNIT",
     "fileName": "veridger-test-kinds.txt",

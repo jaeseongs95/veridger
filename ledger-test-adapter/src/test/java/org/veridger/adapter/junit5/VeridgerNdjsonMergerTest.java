@@ -23,6 +23,8 @@ import org.veridger.domain.rule.TestOutcome;
 
 class VeridgerNdjsonMergerTest {
 
+    private static final String VERSION = ManifestFormat.DEFAULT_TOOL_VERSION;
+
     @TempDir
     Path tmp;
 
@@ -71,20 +73,22 @@ class VeridgerNdjsonMergerTest {
     }
 
     @Test
-    @DisplayName("Merger folds cross-fork v2 retry results into PASS with flaky=true and attempts>=2")
-    void mergesResultShardsWithRetryFolding() throws Exception {
+    @DisplayName("Merger takes the results of one test_ref in several files as distinct runs: a file that failed it is never folded with one that passed it into a flaky PASS, while a file's own flaky PASS stays flaky")
+    void mergesResultShardsAsDistinctRuns() throws Exception {
         Path fork1 = tmp.resolve("r1.ndjson");
         Path fork2 = tmp.resolve("r2.ndjson");
         Files.writeString(fork1,
                 """
                 {"format_version":2,"kind":"header","tool":"veridger-maven-adapter"}
-                {"format_version":2,"kind":"result","test_ref":"org.example.A.flaky()","outcome":"FAIL","duration_ms":40,"message":"timed out ACME-I-0005"}
+                {"format_version":2,"kind":"result","test_ref":"org.example.A.split()","outcome":"FAIL","duration_ms":40,"message":"timed out ACME-I-0005"}
+                {"format_version":2,"kind":"result","test_ref":"org.example.A.flaky()","outcome":"PASS","flaky":true,"attempts":2,"duration_ms":30,"message":"first try failed"}
                 {"format_version":2,"kind":"result","test_ref":"org.example.A.ok()","outcome":"PASS","duration_ms":10}
                 """,
                 StandardCharsets.UTF_8);
         Files.writeString(fork2,
                 """
                 {"format_version":2,"kind":"header","tool":"veridger-maven-adapter"}
+                {"format_version":2,"kind":"result","test_ref":"org.example.A.split()","outcome":"PASS","duration_ms":15}
                 {"format_version":2,"kind":"result","test_ref":"org.example.A.flaky()","outcome":"PASS","duration_ms":15}
                 """,
                 StandardCharsets.UTF_8);
@@ -98,20 +102,34 @@ class VeridgerNdjsonMergerTest {
                 fork2.toString()
         });
 
-        assertThat(merged).isEqualTo(2);
+        assertThat(merged).isEqualTo(3);
         List<TestRecord> parsed = VeridgerTestExecutionListenerTest.parseWithVeridger(out);
         Map<String, ResultLine> byRef = parsed.stream()
                 .filter(ResultLine.class::isInstance)
                 .map(ResultLine.class::cast)
                 .collect(Collectors.toMap(r -> r.testRef().value(), Function.identity()));
-        assertThat(byRef.get("org.example.A.flaky()")).satisfies(r -> {
-            assertThat(r.outcome()).isEqualTo(TestOutcome.PASS);
-            assertThat(r.flaky()).isTrue();
+        assertThat(byRef.get("org.example.A.split()")).satisfies(r -> {
+            assertThat(r.outcome()).isEqualTo(TestOutcome.FAIL);
+            assertThat(r.flaky()).isFalse();
             assertThat(r.attempts()).isEqualTo(2);
             assertThat(r.durationMs()).isEqualTo(55L);
             assertThat(r.message()).isEqualTo("timed out [id]");
         });
+        assertThat(byRef.get("org.example.A.flaky()")).satisfies(r -> {
+            assertThat(r.outcome()).isEqualTo(TestOutcome.PASS);
+            assertThat(r.flaky()).isTrue();
+            assertThat(r.attempts()).isEqualTo(3);
+            assertThat(r.message()).isEqualTo("first try failed");
+        });
         assertThat(byRef.get("org.example.A.ok()").outcome()).isEqualTo(TestOutcome.PASS);
+
+        Path reversed = tmp.resolve("merged-reversed.ndjson");
+        VeridgerNdjsonMerger.mergeResults(List.of(fork2, fork1), reversed.toString(), "t", VERSION);
+        assertThat(VeridgerTestExecutionListenerTest.parseWithVeridger(reversed).stream()
+                .filter(ResultLine.class::isInstance).map(ResultLine.class::cast)
+                .filter(r -> r.testRef().value().equals("org.example.A.split()")))
+                .as("the order of the files does not change the outcome")
+                .singleElement().satisfies(r -> assertThat(r.outcome()).isEqualTo(TestOutcome.FAIL));
     }
 
     @Test
@@ -121,21 +139,21 @@ class VeridgerNdjsonMergerTest {
         Files.writeString(badProject,
                 "{\"format_version\":2,\"kind\":\"header\",\"project_id\":\"P\"}\n", StandardCharsets.UTF_8);
         assertThatThrownBy(() -> VeridgerNdjsonMerger.mergeManifests(
-                List.of(badProject), tmp.resolve("out1.ndjson").toString(), "t", "17.0.0"))
+                List.of(badProject), tmp.resolve("out1.ndjson").toString(), "t", VERSION))
                 .isInstanceOf(IllegalArgumentException.class);
 
         Path badVersion = tmp.resolve("ver.ndjson");
         Files.writeString(badVersion,
                 "{\"format_version\":1,\"kind\":\"header\"}\n", StandardCharsets.UTF_8);
         assertThatThrownBy(() -> VeridgerNdjsonMerger.mergeManifests(
-                List.of(badVersion), tmp.resolve("out2.ndjson").toString(), "t", "17.0.0"))
+                List.of(badVersion), tmp.resolve("out2.ndjson").toString(), "t", VERSION))
                 .isInstanceOf(IllegalArgumentException.class);
 
         Path dupField = tmp.resolve("dup.ndjson");
         Files.writeString(dupField,
                 "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"a\",\"tool\":\"b\"}\n", StandardCharsets.UTF_8);
         assertThatThrownBy(() -> VeridgerNdjsonMerger.mergeManifests(
-                List.of(dupField), tmp.resolve("out3.ndjson").toString(), "t", "17.0.0"))
+                List.of(dupField), tmp.resolve("out3.ndjson").toString(), "t", VERSION))
                 .isInstanceOf(IllegalArgumentException.class);
 
         Path wrongKind = tmp.resolve("wrong.ndjson");
@@ -146,7 +164,7 @@ class VeridgerNdjsonMergerTest {
                 """,
                 StandardCharsets.UTF_8);
         assertThatThrownBy(() -> VeridgerNdjsonMerger.mergeManifests(
-                List.of(wrongKind), tmp.resolve("out4.ndjson").toString(), "t", "17.0.0"))
+                List.of(wrongKind), tmp.resolve("out4.ndjson").toString(), "t", VERSION))
                 .isInstanceOf(IllegalArgumentException.class);
 
         assertThatThrownBy(() -> VeridgerNdjsonMerger.run(new String[] { "--mode=invalid", "--out=x", badProject.toString() }))
@@ -158,7 +176,7 @@ class VeridgerNdjsonMergerTest {
         assertThatThrownBy(() -> VeridgerNdjsonMerger.run(new String[] { "--bad-flag=1" }))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> VeridgerNdjsonMerger.mergeManifests(
-                List.of(tmp.resolve("missing.ndjson")), tmp.resolve("o.ndjson").toString(), "t", "17.0.0"))
+                List.of(tmp.resolve("missing.ndjson")), tmp.resolve("o.ndjson").toString(), "t", VERSION))
                 .isInstanceOf(java.io.IOException.class);
 
         List<String> invalidInputs = List.of(
@@ -176,7 +194,7 @@ class VeridgerNdjsonMergerTest {
             Path f = tmp.resolve("bad-m-" + (n++) + ".ndjson");
             Files.writeString(f, content, StandardCharsets.UTF_8);
             assertThatThrownBy(() -> VeridgerNdjsonMerger.mergeManifests(
-                    List.of(f), tmp.resolve("om-" + f.getFileName()).toString(), "t", "17.0.0"))
+                    List.of(f), tmp.resolve("om-" + f.getFileName()).toString(), "t", VERSION))
                     .as("manifest refusal for %s", content)
                     .isInstanceOf(IllegalArgumentException.class);
         }
@@ -194,7 +212,7 @@ class VeridgerNdjsonMergerTest {
             Path f = tmp.resolve("bad-r-" + (n++) + ".ndjson");
             Files.writeString(f, content, StandardCharsets.UTF_8);
             assertThatThrownBy(() -> VeridgerNdjsonMerger.mergeResults(
-                    List.of(f), tmp.resolve("or-" + f.getFileName()).toString(), "t", "17.0.0"))
+                    List.of(f), tmp.resolve("or-" + f.getFileName()).toString(), "t", VERSION))
                     .as("results refusal for %s", content)
                     .isInstanceOf(IllegalArgumentException.class);
         }
@@ -216,7 +234,7 @@ class VeridgerNdjsonMergerTest {
             Path f = tmp.resolve("bad-rfc-" + (n++) + ".ndjson");
             Files.writeString(f, content, StandardCharsets.UTF_8);
             assertThatThrownBy(() -> VeridgerNdjsonMerger.mergeManifests(
-                    List.of(f), tmp.resolve("orfc-" + f.getFileName()).toString(), "t", "17.0.0"))
+                    List.of(f), tmp.resolve("orfc-" + f.getFileName()).toString(), "t", VERSION))
                     .as("strict RFC 8259 refusal for %s", content)
                     .isInstanceOf(IllegalArgumentException.class)
                     .hasMessageContaining("line 2");
@@ -236,7 +254,7 @@ class VeridgerNdjsonMergerTest {
                 """,
                 StandardCharsets.UTF_8);
         Path out = tmp.resolve("rich-out.ndjson");
-        VeridgerNdjsonMerger.main(new String[] { "--mode=results", "--out=" + out, "--tool-version=17.0.0", rich.toString() });
+        VeridgerNdjsonMerger.main(new String[] { "--mode=results", "--out=" + out, "--tool-version=" + VERSION, rich.toString() });
         List<TestRecord> parsed = VeridgerTestExecutionListenerTest.parseWithVeridger(out);
         assertThat(parsed).hasSize(2);
 

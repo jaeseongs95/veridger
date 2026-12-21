@@ -36,7 +36,9 @@
 
 훅은 플러그인 폴더에 나란히 있는 두 프로그램입니다. 호스트는 **가벼운 클라이언트** `ledger-client-hook.jar`를 실행하며, 이 jar가
 모든 클라이언트를 처리하고 첫 인자로 클라이언트를 고릅니다: `java -jar ledger-client-hook.jar claude`, `codex`, `antigravity`.
-클라이언트는 `java.base`만 불러오며(Spring, Jackson, 로깅 라이브러리 없음) 호출마다 호스트의 입력을 루프백으로 **상주 프로그램**
+클라이언트 코드는 `java.base` 밖의 JDK 모듈과 Spring, Jackson, 로깅 라이브러리를 쓰지 않으며, jar에는 `ledger-files`의 파일 보호와
+JNA도 함께 들어 있습니다. 실행 중인 상주 프로그램을 부르는 호출은 JNA 클래스를 불러오지 않습니다. JNA는 Windows에서 클라이언트가
+상주 프로그램을 띄울 때만 불러옵니다. 클라이언트는 호출마다 호스트의 입력을 루프백으로 **상주 프로그램**
 `ledger-hook-resident.jar`(Spring Boot 애플리케이션)에 보내고 그 답을 출력합니다. 호스트가 보는 것은 바뀌지 않았습니다. 표준 입력은
 호스트 JSON이고, 표준 출력에는 답만 나가며(JVM 줄도 로그 줄도 없음), 종료 코드와 실패의 의미도 같습니다. 플러그인 디렉터리는
 `clients/claude`, `clients/codex`, `clients/antigravity`에 있습니다(각 README 참조). 안내형 설치나 업그레이드는 `deploy/install-hook.sh`(Linux) 또는 `deploy\install-hook.cmd`(Windows)로 실행할 수 있으며, 자신의 릴리스에 해당하는 두 훅 JAR를 내려받아 `SHA256SUMS`의 서명(설치 안내의 릴리스 검증 참조)과 두 해시를 검증하고 백업을 남기며 Codex·Claude·Antigravity 설정을 안전하게 병합하고 상주 프로그램을 띄운 뒤 스모크 테스트까지 수행합니다. 훅에는 클라이언트 호스트의 `PATH`에 Java 25

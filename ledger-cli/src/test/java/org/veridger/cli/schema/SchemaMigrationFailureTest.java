@@ -139,7 +139,6 @@ class SchemaMigrationFailureTest {
         SchemaMigrator migrator = mock(SchemaMigrator.class);
         when(migrator.migrate()).thenReturn(List.of(56));
         MilestoneOrderBackfill milestoneOrder = mock(MilestoneOrderBackfill.class);
-        when(milestoneOrder.backfill()).thenReturn(List.of());
         TestCaseV17Backfill testCasesV17 = mock(TestCaseV17Backfill.class);
         when(testCasesV17.backfill(any())).thenAnswer(inv -> {
             Consumer<TestCaseV17Backfill.Renumbered> cb = inv.getArgument(0);
@@ -154,7 +153,7 @@ class SchemaMigrationFailureTest {
 
         InOrder order = inOrder(migrator, milestoneOrder, testCasesV17);
         order.verify(migrator).migrate();
-        order.verify(milestoneOrder).backfill();
+        order.verify(milestoneOrder).backfill(any());
         order.verify(testCasesV17).backfill(any());
         assertThat(output.info()).contains("Applied 1 schema version(s): V56.")
                 .contains("Renumbered 4 pre-v17 test case(s) of project DEMO (DEMO)");

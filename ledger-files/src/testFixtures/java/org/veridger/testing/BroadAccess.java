@@ -4,7 +4,10 @@ package org.veridger.testing;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.AclEntry;
 import java.nio.file.attribute.AclEntryFlag;
@@ -119,7 +122,7 @@ public final class BroadAccess {
         }
     }
 
-    /** True when the file or folder allows only the process account and read-only service account access. */
+    /** True when the file or folder allows only the process account, and the service account the read of a file or of a folder. */
     public static boolean ownerAndServiceRead(Path path) {
         try {
             PosixFileAttributeView posix = Files.getFileAttributeView(path, PosixFileAttributeView.class);
@@ -132,23 +135,32 @@ public final class BroadAccess {
             }
             UserPrincipal owner = ProcessAccount.principal(path.getFileSystem());
             UserPrincipal service = ServicePrincipalAcl.principal(path.getFileSystem());
+            boolean directory = Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS);
             List<AclEntry> entries = acl.getAcl();
             return !entries.isEmpty() && entries.stream().allMatch(entry -> entry.type() == AclEntryType.ALLOW
-                    && (entry.principal().equals(owner) || ServicePrincipalAcl.isServiceRead(entry, service)));
+                    && (entry.principal().equals(owner) || ServicePrincipalAcl.isServiceRead(entry, service, directory)));
         } catch (IOException e) {
             throw new UncheckedIOException("cannot read the protection of " + path, e);
         }
     }
 
     /**
-     * Makes a symbolic link to the target; false when this process may not make links so a test can skip with an assumption.
+     * Makes a symbolic link to the target; false when the host does not let this process make links (the file system has none, or
+     * the account lacks the right: Windows reports a missing privilege as a plain {@link FileSystemException}, POSIX as an
+     * {@link AccessDeniedException}), so a test can skip with an assumption. Any other failure (the link is already there, its
+     * folder is missing) is a mistake of the test and is thrown.
      */
     public static boolean link(Path link, Path target) {
         try {
             Files.createSymbolicLink(link, target);
             return true;
-        } catch (IOException | UnsupportedOperationException | SecurityException e) {
+        } catch (UnsupportedOperationException noLinks) {
             return false;
+        } catch (IOException failure) {
+            if (failure.getClass() == FileSystemException.class || failure instanceof AccessDeniedException) {
+                return false;
+            }
+            throw new UncheckedIOException("cannot make the link " + link, failure);
         }
     }
 

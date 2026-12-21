@@ -23,7 +23,7 @@ import java.time.Duration;
 /**
  * The deadline of the word {@code start} against the deadline of a host call: {@code start} (the installers and the login
  * services) waits longer than a host call may. That a host call that comes while {@code start} holds the startup lock still ends
- * with its own deadline is tested on the clock of the test ({@link HookCallTimingTest}, HTD-11). The program of these tests is a
+ * with its own deadline is tested on the clock of the test ({@code HookCallTimingTest}, HTD-11). The program of these tests is a
  * stub that gets ready later than a host call may wait, the way a cold start of the real program does on a loaded PC.
  */
 class HookClientStartDeadlineTest {

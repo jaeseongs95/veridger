@@ -749,7 +749,8 @@ public final class InMemoryFileSystem extends FileSystem {
 
         @Override
         public <V extends FileAttributeView> V getFileAttributeView(Path path, Class<V> type, LinkOption... options) {
-            if (type == PosixFileAttributeView.class && offersPosixView) {
+            // as a real provider: no view of a kind the file system does not list
+            if (type == PosixFileAttributeView.class && offersPosixView && views.contains("posix")) {
                 return type.cast(new PosixView(path));
             }
             if (type == DosFileAttributeView.class && offersDosView) {

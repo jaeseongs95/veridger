@@ -48,7 +48,7 @@ class TestCaseKeyTest {
             assertThatThrownBy(() -> TestCaseKey.of(bad, "key"))
                     .isInstanceOf(ValidationException.class)
                     .satisfies(e -> assertThat(((ValidationException) e).issues().getFirst().reason())
-                            .isEqualTo(ValidationReason.TEST_KEY_CONTROL));
+                            .isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR));
         }
     }
 
@@ -72,7 +72,7 @@ class TestCaseKeyTest {
         assertThat(reasonOf(() -> TestCaseKey.of(null, "k"))).isEqualTo(ValidationReason.REQUIRED);
         for (String bad : List.of("a" + (char) 0x0000 + "b", "a\tb", "a" + (char) 0x202E + "b",
                 "a" + (char) 0x2066 + "b", "a" + (char) 0x200B + "b", "a" + (char) 0x2028 + "b")) {
-            assertThat(reasonOf(() -> TestCaseKey.of(bad, "k"))).as(bad).isEqualTo(ValidationReason.TEST_KEY_CONTROL);
+            assertThat(reasonOf(() -> TestCaseKey.of(bad, "k"))).as(bad).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
         }
         for (String bad : List.of("VDG-T-0001 passes", "covers PG_LEDGER-S-12", "x(VDG-TC-000001)",
                 "x(VDG-TC-UNIT-0001)", "VDG-VER-3")) {

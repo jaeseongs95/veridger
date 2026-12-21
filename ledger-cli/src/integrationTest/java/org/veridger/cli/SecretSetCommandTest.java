@@ -13,6 +13,13 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.Objects;
+import java.util.Set;
+import java.util.jar.JarEntry;
+import java.util.jar.JarFile;
+import java.util.jar.JarInputStream;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.DisplayName;
@@ -32,7 +39,6 @@ import org.veridger.cli.support.RequiresPosixPermissions;
 import org.veridger.cli.support.ScriptedSecretInput;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
-import org.springframework.util.ClassUtils;
 
 @ExtendWith({ OutputCaptureExtension.class, CliExtension.class })
 class SecretSetCommandTest {
@@ -270,15 +276,39 @@ class SecretSetCommandTest {
     }
 
     @Test
-    @DisplayName("CLI-002 the application is web-less: no web application type, no servlet or reactive classes, context closed on exit")
-    void cli002_applicationIsWebLess(Cli cli) {
+    @DisplayName("CLI-002 the application is web-less: no web application type, the shipped jar packs no servlet, Tomcat or reactive classes, context closed on exit")
+    void cli002_applicationIsWebLess(Cli cli) throws IOException {
         Outcome result = cli.run(directory(), new ScriptedSecretInput(null), new RecordingOutput(), "secret-get");
 
         assertThat(result.exitCode()).isEqualTo(ExitStatus.USAGE.code());
         assertThat(result.context().getEnvironment().getProperty("spring.main.web-application-type")).isEqualTo("none");
         assertThat(result.context().getClass().getName()).doesNotContain("Web");
-        assertThat(ClassUtils.isPresent("jakarta.servlet.Servlet", null)).isFalse();
-        assertThat(ClassUtils.isPresent("org.springframework.web.reactive.DispatcherHandler", null)).isFalse();
         assertThat(result.context().isActive()).isFalse();
+        // The jar, not the class path of this test JVM: the integration tests add Tomcat for the test MCP server of mcp-check.
+        assertThat(classesOfTheShippedJar())
+                .contains("BOOT-INF/classes/org/veridger/cli/LedgerCliApplication.class",
+                        "org/springframework/boot/SpringApplication.class")
+                .doesNotContain("jakarta/servlet/Servlet.class", "org/apache/catalina/startup/Tomcat.class",
+                        "org/springframework/web/reactive/DispatcherHandler.class");
+    }
+
+    /** The entries of the shipped command line jar and of every library it packs below BOOT-INF/lib. */
+    private static Set<String> classesOfTheShippedJar() throws IOException {
+        Path jar = Path.of(Objects.requireNonNull(System.getProperty("ledger.test.cli-jar"),
+                "ledger.test.cli-jar is set by the integration test task of ledger-cli"));
+        Set<String> names = new HashSet<>();
+        try (JarFile file = new JarFile(jar.toFile())) {
+            for (JarEntry entry : Collections.list(file.entries())) {
+                names.add(entry.getName());
+                if (entry.getName().startsWith("BOOT-INF/lib/") && entry.getName().endsWith(".jar")) {
+                    try (JarInputStream library = new JarInputStream(file.getInputStream(entry))) {
+                        for (JarEntry packed = library.getNextJarEntry(); packed != null; packed = library.getNextJarEntry()) {
+                            names.add(packed.getName());
+                        }
+                    }
+                }
+            }
+        }
+        return names;
     }
 }

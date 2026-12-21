@@ -9,14 +9,24 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.Isolated;
+import org.slf4j.LoggerFactory;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.veridger.application.tests.ingest.TestRecord;
 import org.veridger.cli.CliMessages;
@@ -28,6 +38,7 @@ import org.veridger.cli.support.RecordingOutput;
 import org.veridger.domain.value.TestCaseKey;
 import tools.jackson.databind.json.JsonMapper;
 
+@Isolated
 class TestsScanCommandBoundaryUnitTest {
 
     @TempDir
@@ -149,5 +160,81 @@ class TestsScanCommandBoundaryUnitTest {
         assertThatThrownBy(() -> caseCapCmd.run(List.of(repo.toString()), rootArgs))
                 .isInstanceOfSatisfying(FailureException.class,
                         e -> assertThat(e.code()).isEqualTo(ErrorCode.TESTS_FILE_INVALID));
+    }
+
+    @Test
+    @DisplayName("a walk holds one open folder at a time however deep the tree is: a folder's listing is closed before its subfolders are entered")
+    void theWalkHoldsOneFolderOpenAtATime() throws IOException {
+        Path repo = Files.createDirectories(tmp.resolve("deep"));
+        Files.writeString(repo.resolve(org.veridger.adapter.junit5.TestKindMap.FILE_NAME), "** = UNIT\n", StandardCharsets.UTF_8);
+        Path folder = repo;
+        for (int depth = 0; depth < 6; depth++) {
+            folder = Files.createDirectories(folder.resolve("level" + depth));
+            Files.writeString(folder.resolve("Level" + depth + "Test.java"),
+                    "class Level" + depth + "Test { @org.junit.jupiter.api.Test void t() {} }\n", StandardCharsets.UTF_8);
+        }
+        AtomicInteger open = new AtomicInteger();
+        AtomicInteger mostOpen = new AtomicInteger();
+        TestsScanCommand.DirectoryLister counting = dir -> {
+            mostOpen.accumulateAndGet(open.incrementAndGet(), Math::max);
+            return Files.list(dir).onClose(open::decrementAndGet);
+        };
+        CliMessages msgs = mock(CliMessages.class);
+        when(msgs.get(anyString())).thenAnswer(inv -> inv.getArgument(0));
+        RecordingOutput out = new RecordingOutput();
+        TestsScanCommand cmd = new TestsScanCommand(null, JsonMapper.builder().build(), out, msgs, 100, 100,
+                new LanguageDiscovery(Duration.ofMinutes(1)), counting);
+
+        cmd.run(List.of(repo.toString()), new DefaultApplicationArguments("--root=" + repo));
+
+        assertThat(out.info()).contains("\"cases\":6");
+        assertThat(mostOpen).hasValue(1);
+        assertThat(open).hasValue(0);
+    }
+
+    @Test
+    @DisplayName("a temporary scan file that cannot be deleted is logged as a warning with the failure, not dropped")
+    void aFileThatCannotBeDeletedIsLoggedWithItsFailure() throws IOException {
+        Path held = Files.createDirectories(tmp.resolve("not-empty"));
+        Files.writeString(held.resolve("inside.txt"), "x", StandardCharsets.UTF_8);
+        Logger logger = (Logger) LoggerFactory.getLogger(TestsScanCommand.class);
+        ListAppender<ILoggingEvent> events = new ListAppender<>();
+        events.start();
+        logger.addAppender(events);
+        try {
+            TestsScanCommand.deleteQuietly(held);
+        } finally {
+            logger.detachAppender(events);
+        }
+
+        assertThat(held).isDirectory();
+        assertThat(events.list).singleElement().satisfies(event -> {
+            assertThat(event.getLevel()).isEqualTo(Level.WARN);
+            assertThat(event.getFormattedMessage()).contains(held.toString());
+            assertThat(event.getThrowableProxy()).isNotNull();
+            assertThat(event.getThrowableProxy().getClassName()).isEqualTo(DirectoryNotEmptyException.class.getName());
+        });
+    }
+
+    @Test
+    @DisplayName("a discoverer work folder that cannot be deleted is logged as a warning with the failure, not swallowed")
+    void aDiscovererWorkFolderThatCannotBeDeletedIsLoggedWithItsFailure() {
+        Path missing = tmp.resolve("definitely-does-not-exist");
+        Logger logger = (Logger) LoggerFactory.getLogger(LanguageDiscovery.class);
+        ListAppender<ILoggingEvent> events = new ListAppender<>();
+        events.start();
+        logger.addAppender(events);
+        try {
+            LanguageDiscovery.deleteQuietly(missing);
+        } finally {
+            logger.detachAppender(events);
+        }
+
+        assertThat(events.list).singleElement().satisfies(event -> {
+            assertThat(event.getLevel()).isEqualTo(Level.WARN);
+            assertThat(event.getFormattedMessage()).contains(missing.toString());
+            assertThat(event.getThrowableProxy()).isNotNull();
+            assertThat(event.getThrowableProxy().getClassName()).isEqualTo(NoSuchFileException.class.getName());
+        });
     }
 }

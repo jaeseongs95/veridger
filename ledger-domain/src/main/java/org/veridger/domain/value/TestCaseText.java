@@ -3,7 +3,8 @@
 package org.veridger.domain.value;
 
 import java.text.Normalizer;
-import java.util.Locale;
+import java.util.List;
+import java.util.TreeSet;
 import java.util.regex.Pattern;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
@@ -16,7 +17,8 @@ import org.veridger.domain.rule.TestCasePriority;
  *
  * <p>Human-authored QA prose ({@code title}, {@code purpose}, {@code preconditions}, {@code steps},
  * {@code expected_result}) preserves ledger record IDs so test cases can trace back to specs, issues, and tasks,
- * while strictly refusing control and bidirectional formatting characters.
+ * and follows the one policy of human-entered text ({@link VisibleText#text}): control and bidirectional formatting characters
+ * are refused with {@link ValidationReason#CONTAINS_CONTROL_CHAR} before the edges are stripped.
  */
 public final class TestCaseText {
 
@@ -58,20 +60,12 @@ public final class TestCaseText {
 
     /** Validates a required single-line title (1..300 code points, NFC, no control/bidi/newline characters). */
     public static String requiredTitle(String raw, String field) {
-        String text = checkSingleLine(raw, field, MAX_TITLE, true);
-        if (text == null) {
-            throw ValidationException.invalid(field, ValidationReason.REQUIRED);
-        }
-        return text;
+        return checkSingleLine(raw, field, MAX_TITLE, true);
     }
 
     /** Validates a required multi-line purpose (1..2000 code points, LF/NFC, no disallowed control/bidi chars). */
     public static String requiredPurpose(String raw, String field) {
-        String text = checkMultiLine(raw, field, MAX_PURPOSE, true);
-        if (text == null) {
-            throw ValidationException.invalid(field, ValidationReason.REQUIRED);
-        }
-        return text;
+        return checkMultiLine(raw, field, MAX_PURPOSE, true);
     }
 
     /** Validates an optional multi-line QA field ({@code preconditions}, {@code steps}, {@code expected_result}). */
@@ -84,12 +78,43 @@ public final class TestCaseText {
         return checkSingleLine(raw, field, max, false);
     }
 
-    /** Parses an optional test case priority ({@code P1}, {@code P2}, {@code P3}). */
+    /**
+     * Parses an optional test case priority: the exact token {@code P1}, {@code P2} or {@code P3} once its invisible edges are
+     * stripped, {@code null} when it has no visible glyph. The one rule of a save, a sync, a manifest file and a catalog filter.
+     */
     public static TestCasePriority optionalPriority(String raw, String field) {
-        if (!VisibleText.hasVisibleGlyph(raw)) {
+        String value = VisibleText.text(field, raw, false, true);
+        return value == null ? null : Tokens.parse(field, value, TestCasePriority.values());
+    }
+
+    /**
+     * The tags of a case as they are stored, or {@code null} when none is given: at most {@value #MAX_TAG_COUNT} tags, each the
+     * text of a key ({@link TestCaseKey#check}: NFC, no control character, not blank, no ledger id) without a comma, sorted and
+     * unique, joined with commas in at most {@value #MAX_TAGS} characters (code points). The one rule of a save, a sync and a
+     * manifest file.
+     *
+     * @param path the field of the tags, for the errors ({@code path[i]} names one tag)
+     */
+    public static String tags(String path, List<String> input) {
+        if (input == null || input.isEmpty()) {
             return null;
         }
-        return Tokens.parse(field, VisibleText.stripEdges(raw).toUpperCase(Locale.ROOT), TestCasePriority.values());
+        if (input.size() > MAX_TAG_COUNT) {
+            throw ValidationException.invalid(path, ValidationReason.MUST_HOLD_ITEMS, "0", Integer.toString(MAX_TAG_COUNT));
+        }
+        TreeSet<String> tags = new TreeSet<>();
+        for (int i = 0; i < input.size(); i++) {
+            String tag = TestCaseKey.check(input.get(i), path + "[" + i + "]");
+            if (tag.indexOf(',') >= 0) {
+                throw ValidationException.invalid(path + "[" + i + "]", ValidationReason.MUST_MATCH, "[^,]+");
+            }
+            tags.add(tag);
+        }
+        String joined = String.join(",", tags);
+        if (joined.codePointCount(0, joined.length()) > MAX_TAGS) {
+            throw ValidationException.invalid(path, ValidationReason.MUST_BE_AT_MOST_CHARS, Integer.toString(MAX_TAGS));
+        }
+        return joined;
     }
 
     /** Validates an optional automated runner reference ({@code test_ref}); blank returns {@code null}. */
@@ -158,52 +183,25 @@ public final class TestCaseText {
     }
 
     private static String checkSingleLine(String raw, String field, int max, boolean required) {
-        if (raw == null) {
-            if (required) {
-                throw ValidationException.invalid(field, ValidationReason.REQUIRED);
-            }
-            return null;
-        }
-        String trimmed = VisibleText.stripEdges(Normalizer.normalize(raw, Normalizer.Form.NFC));
-        if (trimmed.isEmpty() || !VisibleText.hasVisibleGlyph(trimmed)) {
-            if (required) {
-                throw ValidationException.invalid(field, ValidationReason.MUST_NOT_BE_BLANK);
-            }
-            return null;
-        }
-        int bad = VisibleText.firstDisallowed(trimmed, false);
-        if (bad >= 0) {
-            throw ValidationException.invalid(field, ValidationReason.TEST_TEXT_CONTROL, VisibleText.codePointName(bad));
-        }
-        if (trimmed.codePointCount(0, trimmed.length()) > max) {
-            throw ValidationException.invalid(field, ValidationReason.MUST_BE_AT_MOST_CHARS, Integer.toString(max));
-        }
-        return trimmed;
+        return check(raw, field, max, required, false);
     }
 
     private static String checkMultiLine(String raw, String field, int max, boolean required) {
+        return check(raw, field, max, required, true);
+    }
+
+    private static String check(String raw, String field, int max, boolean required, boolean multiLine) {
         if (raw == null) {
             if (required) {
                 throw ValidationException.invalid(field, ValidationReason.REQUIRED);
             }
             return null;
         }
-        String normalized = VisibleText.stripEdges(
-                Normalizer.normalize(raw.replace("\r\n", "\n").replace('\r', '\n'), Normalizer.Form.NFC));
-        if (normalized.isEmpty() || !VisibleText.hasVisibleGlyph(normalized)) {
-            if (required) {
-                throw ValidationException.invalid(field, ValidationReason.MUST_NOT_BE_BLANK);
-            }
-            return null;
+        String text = VisibleText.text(field, raw, multiLine, true, max);
+        if (text == null && required) {
+            throw ValidationException.invalid(field, ValidationReason.MUST_NOT_BE_BLANK);
         }
-        int bad = VisibleText.firstDisallowed(normalized, true);
-        if (bad >= 0) {
-            throw ValidationException.invalid(field, ValidationReason.TEST_TEXT_CONTROL, VisibleText.codePointName(bad));
-        }
-        if (normalized.codePointCount(0, normalized.length()) > max) {
-            throw ValidationException.invalid(field, ValidationReason.MUST_BE_AT_MOST_CHARS, Integer.toString(max));
-        }
-        return normalized;
+        return text;
     }
 
     static boolean isDisallowedSingleLine(int cp) {

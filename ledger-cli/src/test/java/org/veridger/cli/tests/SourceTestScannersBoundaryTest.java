@@ -164,6 +164,49 @@ class SourceTestScannersBoundaryTest {
     }
 
     @Test
+    @DisplayName("a JUnit test that imports only an assertion class of TestNG stays junit; a TestNG test annotation by import or by qualified name is testng")
+    void theFrameworkComesFromTheTestAnnotation() {
+        String junitWithTestNgAssert = """
+                import org.junit.jupiter.api.Test;
+                import org.testng.Assert;
+                class MixedTest { @Test void usesTestNgAssert() { Assert.assertTrue(true); } }
+                """;
+        assertThat(JavaSourceTestScanner.scan(junitWithTestNgAssert, "MixedTest.java")).extracting(ScannedTestCase::framework)
+                .containsExactly("junit");
+        assertThat(JavaSourceTestScanner.scan("import static org.testng.Assert.assertEquals;\nimport org.junit.Test;\n"
+                + "class J4 { @Test void x() {} }", "J4.java")).extracting(ScannedTestCase::framework).containsExactly("junit");
+        assertThat(JavaSourceTestScanner.scan("import org.testng.annotations.*;\nclass N { @Test void x() {} }", "N.java"))
+                .extracting(ScannedTestCase::framework).containsExactly("testng");
+        assertThat(JavaSourceTestScanner.scan("import org.testng.annotations.Test;\nclass T { @Test void x() {} }", "T.java"))
+                .extracting(ScannedTestCase::framework).containsExactly("testng");
+        assertThat(JavaSourceTestScanner.scan("import static org.testng.Assert.*;\nimport org.junit.jupiter.api.Test;\n"
+                + "class J5 { @Test void x() {} }", "J5.java")).extracting(ScannedTestCase::framework).containsExactly("junit");
+        assertThat(JavaSourceTestScanner.scan("import org.testng.Assert;\nclass Q { @org.testng.annotations.Test void x() {} "
+                + "@org.junit.jupiter.api.Test void y() {} }", "Q.java"))
+                .extracting(ScannedTestCase::framework).containsExactly("testng", "junit");
+    }
+
+    @Test
+    @DisplayName("a Unicode escape decodes one or more u and exactly four hexadecimal digits; a sign, a short escape or a non-ASCII digit stays as written")
+    void unicodeEscapesTakeFourHexadecimalDigitsOnly() {
+        assertThat(decodeEscape("u0041")).isEqualTo("A");
+        assertThat(decodeEscape("uuu0041z")).isEqualTo("Az");
+        assertThat(decodeEscape("u+041")).isEqualTo("u+041");
+        assertThat(decodeEscape("u-041")).isEqualTo("u-041");
+        assertThat(decodeEscape("u004")).isEqualTo("u004");
+        assertThat(decodeEscape("u\uFF10\uFF10\uFF14\uFF11")).isEqualTo("u\uFF10\uFF10\uFF14\uFF11");
+        assertThat(JavaSourceTestScanner.scan("class C { @Test @DisplayName(\"a\\u+041b\") void m() {} }", "C.java"))
+                .extracting(ScannedTestCase::title).containsExactly("au+041b");
+    }
+
+    /** The text of an escape body (what follows the backslash) after the escape at its start is decoded. */
+    private static String decodeEscape(String body) {
+        StringBuilder out = new StringBuilder();
+        int next = SourceScanLex.appendEscape(body, 0, body.length(), out);
+        return out.append(body, next, body.length()).toString();
+    }
+
+    @Test
     @DisplayName("ScannedTestCase and TestsScanCommand helpers enforce language aliases, sanitization, path guards, and CLI options")
     void scannedTestCaseAndCommandBoundaries(@TempDir Path tmp) throws Exception {
         // Language aliases

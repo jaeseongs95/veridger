@@ -232,7 +232,7 @@ class InstallScriptsRowsTest {
 
         assertThat(hint).contains("mcp-check --url=http://127.0.0.1:%MCPPORT%/mcp");
         // the variable is read from --mcp-port of the more options when they have it (both the = and the space form)
-        assertThat(text).contains("'--mcp-port(?:=|\\s+)([0-9]+)'", "$m=$Matches[1]", "set \"MCPPORT=%%A\"");
+        assertThat(text).contains("'--mcp-port(?:=|\\s+)(\\S*)'", "$m=$mo[0].Groups[1].Value", "set \"MCPPORT=%%A\"");
         // no literal port after 127.0.0.1 in the hint or anywhere else in the code; the one other address with a port that the script
         // has is the example of the JDBC URL that it asks for (the address of the database, not of the MCP server)
         assertThat(hint).doesNotContainPattern("127\\.0\\.0\\.1:[0-9]");
@@ -262,17 +262,17 @@ class InstallScriptsRowsTest {
 
     @ParameterizedTest
     @ValueSource(strings = { SH, CMD })
-    @DisplayName("M1X-030: neither installer has --from-1x-env, secret-import-1x, a word of a 1.x environment file or a .1x-backup, and one sentence in the header names the separate tool ledger-migrate-1x")
+    @DisplayName("M1X-030: neither installer has --from-1x-env, secret-import-1x, a word of a 1.x environment file, a .1x-backup or the removed tool ledger-migrate-1x, and one sentence in the header says that a 1.x installation cannot be upgraded")
     void m1x030_theInstallersKnowNothingOf1x(String script) {
         String text = Repository.read(script);
         String header = lines(script).stream().limit(40).collect(Collectors.joining("\n"));
 
         assertThat(text).doesNotContain("--from-1x-env", "secret-import-1x", ".1x-backup", "1x-env", "import-legacy", "retire-legacy",
-                "stop-1x", "import-secrets-1x", "import-1x", "retire-1x", "pg-ledger-mcp", "DBHUB");
+                "stop-1x", "import-secrets-1x", "import-1x", "retire-1x", "ledger-migrate-1x", "pg-ledger-mcp", "DBHUB");
         assertThat(text.toLowerCase(Locale.ROOT)).doesNotContain("environment file");
-        assertThat(header.lines().filter(line -> line.contains("ledger-migrate-1x")).toList()).hasSize(1)
-                .allSatisfy(line -> assertThat(line).contains("1.x installation is moved with the separate tool ledger-migrate-1x"));
-        assertThat(text.split("ledger-migrate-1x", -1)).as("the tool is named once in the whole script").hasSize(2);
+        assertThat(header.lines().filter(line -> line.contains("1.x")).toList()).hasSize(1)
+                .allSatisfy(line -> assertThat(line)
+                        .contains("A 1.x installation cannot be upgraded by this release (see the compatibility policy)."));
     }
 
     // ---- install.sh, the two lines that read a default (run by sh) --------------------------------------------
@@ -397,6 +397,98 @@ class InstallScriptsRowsTest {
     void w7Ins02_theAskRoutineRunsOnlyJava() {
         for (String line : askRoutine(cmdCode())) {
             assertThat(line).doesNotContain("powershell", "python", "curl", "wget");
+        }
+    }
+
+    @Test
+    @DisplayName("install.cmd stops with exit /b 1 and a message when the marker of automatic schema updates (.schema-updates) or the metadata of the updater cannot be written: no file that the updater reads is written without a look at the result")
+    void theFilesOfTheUpdaterAreWrittenOrTheInstallationStops() {
+        List<String> code = cmdCode();
+        assertThat(containing(code, ".schema-updates\"")).hasSize(1)
+                .allMatch(line -> line.contains("|| (echo install.cmd: failed to write the marker of automatic schema updates")
+                        && line.endsWith("& exit /b 1)"));
+        assertThat(containing(code, ".installed-version")).isNotEmpty()
+                .allMatch(line -> !line.contains("WriteAllText") || line.contains("|| (echo install.cmd: failed to write updater metadata"));
+    }
+
+    @Test
+    @DisplayName("systemd_quote of install.sh (run by sh as the script has it) writes one word of a systemd command line: in double quotes, with backslash, double quote, % and $ escaped, so that systemd expands no specifier and no variable of a path")
+    void theUnitOfTheUpdaterQuotesEveryCharacterThatSystemdReads(@TempDir Path tmp) throws Exception {
+        Assumptions.assumeTrue(org.veridger.testing.HostShells.hasPosixShell(), "needs /bin/sh: install.sh is tested where it runs");
+        String text = Repository.read(SH);
+        int start = text.indexOf("  systemd_quote() {\n");
+        int end = text.indexOf("\n  }\n", start);
+        assertThat(start).isPositive();
+        assertThat(end).isGreaterThan(start);
+        Path harness = Files.writeString(tmp.resolve("quote.sh"), text.substring(start, end + 5) + "systemd_quote \"$1\"\n",
+                StandardCharsets.UTF_8);
+        String path = "/opt/my java %1 $HOME\\bin\"q/java";
+        Process process = new ProcessBuilder("sh", harness.toString().replace('\\', '/'), path).redirectErrorStream(true).start();
+        String out;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.UTF_8)) {
+            out = processReader.lines().collect(Collectors.joining("\n"));
+        }
+        assertThat(process.waitFor(60, TimeUnit.SECONDS)).as(out).isTrue();
+        assertThat(process.exitValue()).as(out).isZero();
+        assertThat(out).isEqualTo("\"" + path.replace("\\", "\\\\").replace("\"", "\\\"").replace("%", "%%").replace("$", "$$") + "\"");
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "8765 | 8865 | '' | 8765:8865",
+            "8765 | 8865 | --mcp-port=9000 --admin-port 9001 | 9000:9001",
+            "8765 | 8865 | --mcp-port=65535 | 65535:8865",
+            "8765 | 8865 | --mcp-port=9999999999999 | ",
+            "8765 | 8865 | --mcp-port=0 | ",
+            "8765 | 8865 | --admin-port=65536 | ",
+            "8765 | 8865 | --mcp-port=abc | ",
+            "8765 | 8865 | --mcp-port=9000 --mcp-port=9001 | ",
+            "8765 | 8865 | --admin-port=9001 --admin-port=9001 | ",
+            "87a5 | 8865 | '' | "
+    })
+    @DisplayName("the lines of install.cmd that check the two ports (run by cmd.exe as the script has them) take a default or the value of --mcp-port and --admin-port in the = and the space form, and stop with 'invalid port value' and exit /b 1 for a number of more than five digits, 0, more than 65535, a value that is no number, an option given twice and a default that is no number")
+    void thePortLinesRefuseEveryValueThatIsNoPort(String mcp, String admin, String more, String expected, @TempDir Path tmp)
+            throws Exception {
+        requireWindows();
+        List<String> all = lines(CMD);
+        int from = all.indexOf("set \"MCPPORT=\" & set \"ADMINPORT=\"");
+        int admin2 = all.indexOf("if not defined ADMINPORT (");
+        assertThat(from).isNotNegative();
+        assertThat(admin2).isGreaterThan(from);
+        int to = admin2;
+        while (!")".equals(all.get(to).strip())) {
+            to++;
+        }
+        String systemFolder = Path.of(System.getenv("SystemRoot"), "System32").toString();
+        List<String> script = new ArrayList<>(List.of("@echo off", "setlocal EnableExtensions DisableDelayedExpansion",
+                "set \"VI_SYS32=" + systemFolder + "\""));
+        script.addAll(all.subList(from, to + 1));
+        script.add("echo PORTS=%MCPPORT%:%ADMINPORT%");
+        script.add("exit /b 0");
+        Path file = tmp.resolve("ports.cmd");
+        Files.writeString(file, String.join("\r\n", script) + "\r\n", StandardCharsets.US_ASCII);
+        ProcessBuilder builder = new ProcessBuilder("cmd.exe", "/d", "/c", file.toString()).redirectErrorStream(true);
+        ChildEnvironment.remove(builder.environment(), "PSModulePath");
+        ChildEnvironment.put(builder.environment(), "VI_MCP", mcp);
+        ChildEnvironment.put(builder.environment(), "VI_ADMIN", admin);
+        if (more.isEmpty()) {
+            ChildEnvironment.remove(builder.environment(), "VI_MORE");
+        } else {
+            ChildEnvironment.put(builder.environment(), "VI_MORE", more);
+        }
+        Process process = builder.start();
+        String out;
+        try (BufferedReader processReader = process.inputReader(StandardCharsets.ISO_8859_1)) {
+            out = processReader.lines().collect(Collectors.joining("\n"));
+        }
+        assertThat(process.waitFor(60, TimeUnit.SECONDS)).as(out).isTrue();
+
+        if (expected == null) {
+            assertThat(process.exitValue()).as(out).isEqualTo(1);
+            assertThat(out).contains("install.cmd: invalid port value").doesNotContain("PORTS=");
+        } else {
+            assertThat(process.exitValue()).as(out).isZero();
+            assertThat(out).contains("PORTS=" + expected);
         }
     }
 

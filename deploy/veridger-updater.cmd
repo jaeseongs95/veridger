@@ -34,7 +34,10 @@ if "%VU_MCP_PORT%"=="" set "VU_MCP_PORT=8765"
 if "%VU_ADMIN_PORT%"=="" set "VU_ADMIN_PORT=8865"
 if "%VU_REPO%"=="" set "VU_REPO=jaeseongs95/veridger"
 set "VU_SELF=%~f0"
-"%VU_SYS32%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "$s=[System.IO.File]::ReadAllText($env:VU_SELF,[System.Text.Encoding]::UTF8); $m='#'+'__VERIDGER_UPDATER_PS__'; $i=$s.IndexOf($m); $b=[Environment]::GetFolderPath('LocalApplicationData'); if(-not $b -or -not (Test-Path -LiteralPath $b)){$b=[Environment]::GetFolderPath('CommonApplicationData')}; $d=[System.IO.Path]::Combine($b,'veridger-ps-'+[guid]::NewGuid().ToString('N')); [System.IO.Directory]::CreateDirectory($d)|Out-Null; $f=[System.IO.Path]::Combine($d,'run.ps1'); try{[System.IO.File]::WriteAllText($f,$s.Substring($i+$m.Length),[System.Text.Encoding]::UTF8); $global:LASTEXITCODE=0; & $f; exit $LASTEXITCODE} finally{Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue}"
+rem The PowerShell part runs from a new folder that gets an access list of its own when it is made (no inherited entry; full
+rem control for SYSTEM and Administrators when elevated, else SYSTEM and the user), checked before the part is written into it:
+rem below ProgramData every user could otherwise write into the folder of a script that runs with administrator rights.
+"%VU_SYS32%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "$s=[System.IO.File]::ReadAllText($env:VU_SELF,[System.Text.Encoding]::UTF8); $m='#'+'__VERIDGER_UPDATER_PS__'; $i=$s.IndexOf($m); $b=[Environment]::GetFolderPath('LocalApplicationData'); if(-not $b -or -not (Test-Path -LiteralPath $b)){$b=[Environment]::GetFolderPath('CommonApplicationData')}; $d=[System.IO.Path]::Combine($b,'veridger-ps-'+[guid]::NewGuid().ToString('N')); $u=[System.Security.Principal.WindowsIdentity]::GetCurrent(); $o=if((New-Object System.Security.Principal.WindowsPrincipal($u)).IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)){New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544')}else{$u.User}; $y=New-Object System.Security.Principal.SecurityIdentifier('S-1-5-18'); $a=New-Object System.Security.AccessControl.DirectorySecurity; $a.SetAccessRuleProtection($true,$false); $a.SetOwner($o); foreach($p in @($y,$o)){$a.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($p,'FullControl','ContainerInherit,ObjectInherit','None','Allow')))}; if(Test-Path -LiteralPath $d){[Console]::Error.WriteLine('veridger-updater.cmd: the folder for the PowerShell part exists already'); exit 1}; [System.IO.Directory]::CreateDirectory($d,$a)|Out-Null; $f=[System.IO.Path]::Combine($d,'run.ps1'); try{$c=Get-Acl -LiteralPath $d; if(((Get-Item -LiteralPath $d -Force).Attributes -band [System.IO.FileAttributes]::ReparsePoint) -or -not $c.AreAccessRulesProtected -or $c.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $o.Value -or @($c.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier])|Where-Object{$_.IsInherited -or @($y.Value,$o.Value) -notcontains $_.IdentityReference.Value}).Count -gt 0){[Console]::Error.WriteLine('veridger-updater.cmd: the folder for the PowerShell part did not get an access list of its own'); exit 1}; [System.IO.File]::WriteAllText($f,$s.Substring($i+$m.Length),[System.Text.Encoding]::UTF8); $global:LASTEXITCODE=0; & $f; exit $LASTEXITCODE} finally{Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue}"
 exit /b %ERRORLEVEL%
 #__VERIDGER_UPDATER_PS__
 $ErrorActionPreference = 'Stop'
@@ -667,32 +670,60 @@ function Test-ReleaseVersion($sumsFile, $expected) {
   return $tag
 }
 
+# Get-InstalledVersion <lib>: the version of the installation, from .installed-version, else from the manifest of an installed jar;
+# '' when the folder holds none of them. A version file that names no version X.Y.Z, or a jar whose manifest cannot be read, is
+# an error: the version is the floor that keeps an older release out, and no unknown floor lets one in.
 function Get-InstalledVersion($libDir) {
   $vf = Join-Path $libDir '.installed-version'
   if ((Test-Path -LiteralPath $vf -PathType Leaf) -and -not (Test-IsReparse $vf)) {
     $v = (Get-Content -LiteralPath $vf -Raw).Trim()
-    if ($v -match '^[0-9]+\.[0-9]+\.[0-9]+$') { return $v }
+    if ($v -notmatch '^[0-9]+\.[0-9]+\.[0-9]+$') { throw ($vf + ' names no version X.Y.Z') }
+    return $v
   }
   foreach ($j in @('ledger-admin-web.jar', 'ledger-cli.jar')) {
     $jp = Join-Path $libDir $j
     if ((Test-Path -LiteralPath $jp -PathType Leaf) -and -not (Test-IsReparse $jp)) {
       try {
         $z = [System.IO.Compression.ZipFile]::OpenRead($jp)
-        try {
-          $e = $z.GetEntry('META-INF/MANIFEST.MF')
-          if ($e) {
-            $sr = New-Object System.IO.StreamReader($e.Open())
-            try {
-              while ($null -ne ($ln = $sr.ReadLine())) {
-                if ($ln -match '^Implementation-Version:\s*([0-9]+\.[0-9]+\.[0-9]+)') { return $Matches[1] }
-              }
-            } finally { $sr.Dispose() }
-          }
-        } finally { $z.Dispose() }
-      } catch {}
+      } catch {
+        throw ('The version of ' + $jp + ' could not be read: ' + $_.Exception.Message)
+      }
+      try {
+        $e = $z.GetEntry('META-INF/MANIFEST.MF')
+        if ($e) {
+          $sr = New-Object System.IO.StreamReader($e.Open())
+          try {
+            while ($null -ne ($ln = $sr.ReadLine())) {
+              if ($ln -match '^Implementation-Version:\s*([0-9]+\.[0-9]+\.[0-9]+)') { return $Matches[1] }
+            }
+          } finally { $sr.Dispose() }
+        }
+      } finally { $z.Dispose() }
     }
   }
   return ''
+}
+
+# Invoke-ServiceStep <WinSW executable> <arguments>: one step of a rollback (stop or start a service). A step that fails is
+# written as a warning and the rollback goes on with the next one.
+function Invoke-ServiceStep($exe, [string[]]$stepArguments) {
+  $step = (Split-Path -Leaf $exe) + ' ' + ($stepArguments -join ' ')
+  try {
+    & $exe @stepArguments | Out-Null
+    if ($LASTEXITCODE -ne 0) { Write-Warning ($step + ' ended with exit code ' + $LASTEXITCODE) }
+  } catch {
+    Write-Warning ($step + ' could not run: ' + $_.Exception.Message)
+  }
+}
+
+# Write-ChildOutput <files>: what a child wrote, for the log of the task.
+function Write-ChildOutput([string[]]$files) {
+  foreach ($f in $files) {
+    if (Test-Path -LiteralPath $f -PathType Leaf) {
+      $text = [System.IO.File]::ReadAllText($f, [System.Text.UTF8Encoding]::new($false))
+      if ($text.Length -gt 0) { [Console]::Error.Write($text) }
+    }
+  }
 }
 
 # Remove-SafeFile: for files of the lib folder only, which the service cannot write (the recovery marker).
@@ -851,17 +882,32 @@ try {
       }
     }
     $recoveryCli = Join-Path $backup 'ledger-cli.jar'
+    # the backup and the migration are run by the ledger-cli.jar of the installation, which may be of an older release: each has
+    # a time limit of its own here, a quarter of an hour above the limit of its database command (4 and 2 hours)
+    $quoteArgument = { param($v) '"' + [regex]::Replace([string]$v, '(\\*)$', '$1$1') + '"' }
+    $stepOut = Join-Path $work 'host-update.out'
+    $stepErr = Join-Path $work 'host-update.err'
     if ($plan -eq 'MIGRATE') {
-      & $java -jar $recoveryCli host-update backup "--lib=$lib" "--backup=$backup"
-      if ($LASTEXITCODE -ne 0) { throw "Database backup failed; see $backup\backup.log" }
+      $backupArguments = '-jar ' + (& $quoteArgument $recoveryCli) + ' host-update backup ' + (& $quoteArgument "--lib=$lib") + ' ' + (& $quoteArgument "--backup=$backup")
+      try {
+        $backupExit = Invoke-ChildProcess $java $backupArguments $null $stepOut $stepErr 15300
+      } finally {
+        Write-ChildOutput @($stepOut, $stepErr)
+      }
+      if ($backupExit -ne 0) { throw "Database backup failed; see $backup\backup.log" }
       [System.IO.File]::WriteAllLines($recovery, @("target=$targetVer", "backup=$backup"))
     }
     $replacing = $true
     foreach ($j in $jars) { Copy-Item -LiteralPath (Join-Path $work $j) -Destination (Join-Path $lib $j) -Force }
     if ($plan -eq 'MIGRATE') {
       $schemaStarted = $true
-      & $java -jar $recoveryCli host-update migrate "--lib=$lib" "--candidate=$lib" "--backup=$backup"
-      if ($LASTEXITCODE -ne 0) { throw 'Database migration failed' }
+      $migrateArguments = '-jar ' + (& $quoteArgument $recoveryCli) + ' host-update migrate ' + (& $quoteArgument "--lib=$lib") + ' ' + (& $quoteArgument "--candidate=$lib") + ' ' + (& $quoteArgument "--backup=$backup")
+      try {
+        $migrateExit = Invoke-ChildProcess $java $migrateArguments $null $stepOut $stepErr 8100
+      } finally {
+        Write-ChildOutput @($stepOut, $stepErr)
+      }
+      if ($migrateExit -ne 0) { throw 'Database migration failed' }
     }
     & $svcExe start | Out-Null
     if ($LASTEXITCODE -ne 0) { throw ('Could not start ' + $name) }
@@ -869,33 +915,38 @@ try {
     if ($LASTEXITCODE -ne 0) { throw ('Could not start ' + $name + '-admin') }
     foreach ($port in @($mcpPort, $adminPort)) {
       $ok = $false
+      $lastHealth = 'no answer'
       for ($i = 0; $i -lt 30; $i++) {
         try {
           $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 -Uri ('http://127.0.0.1:' + $port + '/healthz')
           if ($r.Content -like '*"status":"UP"*') { $ok = $true; break }
-        } catch {}
+          $lastHealth = 'the answer was not UP'
+        } catch [System.Net.WebException] {
+          # the service is still starting: the next try comes a second later
+          $lastHealth = $_.Exception.Message
+        }
         Start-Sleep -Seconds 1
       }
-      if (-not $ok) { throw ('/healthz on port ' + $port + ' did not return UP within 30s') }
+      if (-not $ok) { throw ('/healthz on port ' + $port + ' did not return UP within 30s (last: ' + $lastHealth + ')') }
     }
     [System.IO.File]::WriteAllText((Join-Path $lib '.installed-version'), ($targetVer + [Environment]::NewLine), [System.Text.UTF8Encoding]::new($false))
     Remove-SafeFile $recovery
   } catch {
     $err = $_.Exception.Message
     if ($schemaStarted) {
-      try { & $svcExe stop /stopwait | Out-Null } catch {}
-      try { & $adminExe stop /stopwait | Out-Null } catch {}
+      Invoke-ServiceStep $svcExe @('stop', '/stopwait')
+      Invoke-ServiceStep $adminExe @('stop', '/stopwait')
       Write-Status 'RECOVERY_REQUIRED' $targetVer "$err. Database backup and logs: $backup"
     } else {
       if ($replacing) {
-        try { & $svcExe stop /stopwait | Out-Null } catch {}
-        try { & $adminExe stop /stopwait | Out-Null } catch {}
+        Invoke-ServiceStep $svcExe @('stop', '/stopwait')
+        Invoke-ServiceStep $adminExe @('stop', '/stopwait')
         foreach ($j in $jars) {
           Copy-Item -LiteralPath (Join-Path $backup $j) -Destination (Join-Path $lib $j) -Force
         }
       }
-      try { & $svcExe start | Out-Null } catch {}
-      try { & $adminExe start | Out-Null } catch {}
+      Invoke-ServiceStep $svcExe @('start')
+      Invoke-ServiceStep $adminExe @('start')
       Remove-SafeFile $recovery
       if ($replacing) { Write-Status 'ROLLED_BACK' $targetVer $err }
       else { Write-Status 'FAILED' $targetVer $err }

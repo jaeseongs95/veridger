@@ -27,9 +27,9 @@ rem installation) are written into the definitions of the services, so they have
 rem is fine), digits, parentheses (as in "Program Files (x86)") and . _ + - only, and --java also spaces. Every other character (a
 rem quote, % & | ^ ! ; and so on) is refused: it would have to be escaped in every file the path is written to.
 rem
-rem The secret folder (common, admin, mcp, tool) and secrets belong to the installing user with read for LocalService
+rem The secret folder (common, admin, mcp) and secrets belong to the installing user with read for LocalService
 rem (nothing is handed over). Run it again as the same user. Passwords are never given on a command line.
-rem A 1.x installation is moved with the separate tool ledger-migrate-1x (see the migration guide).
+rem A 1.x installation cannot be upgraded by this release (see the compatibility policy).
 rem Set VERIDGER_PG_DUMP to the full path of pg_dump.exe to enable automatic PostgreSQL schema updates.
 setlocal EnableExtensions DisableDelayedExpansion
 rem Windows PowerShell 5.1 below gets no PSModulePath from the caller: PowerShell 7 hands down a module path of its own, in which
@@ -140,7 +140,10 @@ set "VI_ADMIN=%ADMINPORT%"
 "%VI_SYS32%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command ^
   "$n = $env:VI_NAME; if ($n -notmatch '^[a-z][a-z0-9-]{0,22}$' -or $n.EndsWith('-')) { exit 1 }" || (echo install.cmd: invalid instance name& exit /b 1)
 set "MCPPORT=" & set "ADMINPORT="
-for /f "usebackq tokens=1,2 delims=:" %%A in (`call "%VI_SYS32%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "$m=$env:VI_MCP; $a=$env:VI_ADMIN; $raw=$env:VI_MORE; if ($raw -match '--mcp-port(?:=|\s+)([0-9]+)') { $m=$Matches[1] }; if ($raw -match '--admin-port(?:=|\s+)([0-9]+)') { $a=$Matches[1] }; if ($m -notmatch '^[0-9]+$' -or [int]$m -lt 1 -or [int]$m -gt 65535) { exit 1 }; if ($a -notmatch '^[0-9]+$' -or [int]$a -lt 1 -or [int]$a -gt 65535) { exit 1 }; Write-Output ($m + ':' + $a)"`) do (set "MCPPORT=%%A" & set "ADMINPORT=%%B")
+rem The two ports are checked by Windows PowerShell, which writes them only when both are valid: for /f reads the output of a
+rem command and never its exit code, so a refused value is no output at all. An option given twice, a value that is no number,
+rem and a number of more than five digits (which [int] could not hold) or outside 1..65535 are refused.
+for /f "usebackq tokens=1,2 delims=:" %%A in (`call "%VI_SYS32%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -Command "$ErrorActionPreference='Stop'; $m=$env:VI_MCP; $a=$env:VI_ADMIN; $raw=[string]$env:VI_MORE; $mo=[regex]::Matches($raw,'--mcp-port(?:=|\s+)(\S*)'); $ao=[regex]::Matches($raw,'--admin-port(?:=|\s+)(\S*)'); if ($mo.Count -gt 1 -or $ao.Count -gt 1) { exit 1 }; if ($mo.Count -eq 1) { $m=$mo[0].Groups[1].Value }; if ($ao.Count -eq 1) { $a=$ao[0].Groups[1].Value }; foreach ($p in @($m, $a)) { if ($p -notmatch '^[0-9]{1,5}$' -or [int]$p -lt 1 -or [int]$p -gt 65535) { exit 1 } }; Write-Output ($m + ':' + $a)"`) do (set "MCPPORT=%%A" & set "ADMINPORT=%%B")
 if not defined MCPPORT (
   echo install.cmd: invalid port value
   exit /b 1
@@ -201,7 +204,7 @@ if defined UPD_SRC if exist "%JARS_ARG%\SHA256SUMS" (
 if defined UPD_SRC (
   copy /y "%UPD_SRC%" "%WHOME%\lib\veridger-updater.cmd" >nul || exit /b 1
   "%VI_SYS32%\schtasks.exe" /create /f /tn "VeridgerUpdater-%NAME%" /ru SYSTEM /sc MINUTE /mo 1 /tr "\"%WHOME%\lib\veridger-updater.cmd\" %NAME% %MCPPORT% %ADMINPORT% jaeseongs95/veridger" >nul 2>&1 || exit /b 1
-  if defined VERIDGER_PG_DUMP type nul > "%WHOME%\lib\.schema-updates"
+  if defined VERIDGER_PG_DUMP type nul > "%WHOME%\lib\.schema-updates" || (echo install.cmd: failed to write the marker of automatic schema updates ^(.schema-updates^)& exit /b 1)
 ) else if defined VERIDGER_PG_DUMP (
   echo install.cmd: host updater script is required for automatic schema updates
   exit /b 1
@@ -277,7 +280,10 @@ if defined DL_DIR if exist "%DL_DIR%" rmdir /s /q "%DL_DIR%"
 exit /b 0
 
 :run_ps
-"%VI_SYS32%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "$s=[System.IO.File]::ReadAllText($env:VI_SELF,[System.Text.Encoding]::UTF8); $m='#'+'__VERIDGER_INSTALL_PS__'; $i=$s.IndexOf($m); $b=[Environment]::GetFolderPath('LocalApplicationData'); if(-not $b -or -not (Test-Path -LiteralPath $b)){$b=[Environment]::GetFolderPath('CommonApplicationData')}; $d=[System.IO.Path]::Combine($b,'veridger-ps-'+[guid]::NewGuid().ToString('N')); [System.IO.Directory]::CreateDirectory($d)|Out-Null; $f=[System.IO.Path]::Combine($d,'run.ps1'); try{[System.IO.File]::WriteAllText($f,$s.Substring($i+$m.Length),[System.Text.Encoding]::UTF8); $global:LASTEXITCODE=0; & $f; exit $LASTEXITCODE} finally{Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue}"
+rem The PowerShell part runs from a new folder that gets an access list of its own when it is made (no inherited entry; full
+rem control for SYSTEM and Administrators when elevated, else SYSTEM and the user), checked before the part is written into it:
+rem below ProgramData every user could otherwise write into the folder of a script that runs with administrator rights.
+"%VI_SYS32%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "$s=[System.IO.File]::ReadAllText($env:VI_SELF,[System.Text.Encoding]::UTF8); $m='#'+'__VERIDGER_INSTALL_PS__'; $i=$s.IndexOf($m); $b=[Environment]::GetFolderPath('LocalApplicationData'); if(-not $b -or -not (Test-Path -LiteralPath $b)){$b=[Environment]::GetFolderPath('CommonApplicationData')}; $d=[System.IO.Path]::Combine($b,'veridger-ps-'+[guid]::NewGuid().ToString('N')); $u=[System.Security.Principal.WindowsIdentity]::GetCurrent(); $o=if((New-Object System.Security.Principal.WindowsPrincipal($u)).IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)){New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544')}else{$u.User}; $y=New-Object System.Security.Principal.SecurityIdentifier('S-1-5-18'); $a=New-Object System.Security.AccessControl.DirectorySecurity; $a.SetAccessRuleProtection($true,$false); $a.SetOwner($o); foreach($p in @($y,$o)){$a.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($p,'FullControl','ContainerInherit,ObjectInherit','None','Allow')))}; if(Test-Path -LiteralPath $d){[Console]::Error.WriteLine('install.cmd: the folder for the PowerShell part exists already'); exit 1}; [System.IO.Directory]::CreateDirectory($d,$a)|Out-Null; $f=[System.IO.Path]::Combine($d,'run.ps1'); try{$c=Get-Acl -LiteralPath $d; if(((Get-Item -LiteralPath $d -Force).Attributes -band [System.IO.FileAttributes]::ReparsePoint) -or -not $c.AreAccessRulesProtected -or $c.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $o.Value -or @($c.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier])|Where-Object{$_.IsInherited -or @($y.Value,$o.Value) -notcontains $_.IdentityReference.Value}).Count -gt 0){[Console]::Error.WriteLine('install.cmd: the folder for the PowerShell part did not get an access list of its own'); exit 1}; [System.IO.File]::WriteAllText($f,$s.Substring($i+$m.Length),[System.Text.Encoding]::UTF8); $global:LASTEXITCODE=0; & $f; exit $LASTEXITCODE} finally{Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue}"
 exit /b %ERRORLEVEL%
 #__VERIDGER_INSTALL_PS__
 $ErrorActionPreference = 'Stop'

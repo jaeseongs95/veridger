@@ -201,12 +201,14 @@ class TextRuleTest {
     @VeridgerCase(testRef = "org.veridger.domain.TextRuleNormalizedTest.normalizedIsTheNormalizationOfOptional()")
     @DisplayName("normalized strips Unicode white space of a trimmed field as optional does, keeps an untrimmed field and checks no length")
     void normalizedIsTheNormalizationOfOptional() {
-        String padded = "　  v1.0\t　";
+        String padded = "　  v1.0 \u3164　";
         assertThat(TextRule.MILESTONE_NAME.normalized(padded)).isEqualTo("v1.0")
                 .isEqualTo(TextRule.MILESTONE_NAME.optional(padded));
         assertThat(TextRule.MILESTONE_NAME.normalized(null)).isNull();
-        assertThat(TextRule.MILESTONE_NAME.normalized("　  ")).isNull();
+        assertThat(TextRule.MILESTONE_NAME.normalized("　  ")).isNull();
         assertThat(TextRule.TITLE.normalized(" a ")).isEqualTo(" a ");
+        assertThat(TextRule.MILESTONE_NAME.normalized("Cafe\u0301")).isEqualTo("Caf\u00E9")
+                .isEqualTo(TextRule.MILESTONE_NAME.optional("Cafe\u0301"));
 
         String tooLong = "m".repeat(TextRule.MILESTONE_NAME.max() + 1);
         assertThat(TextRule.MILESTONE_NAME.normalized(" " + tooLong + " ")).isEqualTo(tooLong);
@@ -247,8 +249,26 @@ class TextRuleTest {
         assertThat(TextRule.MILESTONE_NAME.isNormalized("1.0")).isTrue();
         assertThat(TextRule.MILESTONE_NAME.isNormalized("\u31641.0")).isFalse();
         assertThat(TextRule.TITLE.isNormalized("a\u202Eb")).isFalse();
-        // Korean, emoji and combining text stay as they are
+        // Korean and emoji stay as they are; combining text is stored in Unicode NFC
         assertThat(TextRule.TITLE.required("가나 e\u0301 " + new String(Character.toChars(0x1F600))))
-                .isEqualTo("가나 e\u0301 " + new String(Character.toChars(0x1F600)));
+                .isEqualTo("가나 \u00E9 " + new String(Character.toChars(0x1F600)));
+        assertThat(TextRule.MILESTONE_NAME.isNormalized("Cafe\u0301")).isFalse();
+    }
+
+    @DisplayName("a control character at an edge of a trimmed field is refused with CONTAINS_CONTROL_CHAR, never stripped away")
+    @Test
+    void controlCharactersAtEdgesAreRefused() {
+        for (String raw : List.of("v1.0\t", "\tv1.0", "\u000Bv1.0", "v1.0\u001F", "\u001C", "\t", "v1.0\n")) {
+            ValidationIssue issue = onlyIssue(Expect.invalid(() -> TextRule.MILESTONE_NAME.optional(raw)));
+            assertThat(issue.path()).as(raw).isEqualTo("milestone_name");
+            assertThat(issue.reason()).as(raw).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
+        }
+        for (String raw : List.of("\u000Bnote", "note\u000C", "\u001Fnote")) {
+            assertThat(onlyIssue(Expect.invalid(() -> TextRule.OBSERVATION.optional(raw))).reason()).as(raw)
+                    .isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
+        }
+        assertThat(TextRule.OBSERVATION.optional("\n\tnote\n")).isEqualTo("note");
+        assertThat(onlyIssue(Expect.invalid(() -> TextRule.TITLE.required("\t"))).reason())
+                .isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
     }
 }

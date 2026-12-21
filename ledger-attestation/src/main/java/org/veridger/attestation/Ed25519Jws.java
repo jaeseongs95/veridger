@@ -15,6 +15,7 @@ import java.security.spec.PKCS8EncodedKeySpec;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Objects;
+import org.jspecify.annotations.NonNull;
 
 /**
  * Pure JDK Ed25519 JSON Web Signature (RFC 8032 / RFC 8037 {@code EdDSA}) compact serialization primitive.
@@ -83,7 +84,7 @@ public final class Ed25519Jws {
         }
 
         @Override
-        public String toString() {
+        public @NonNull String toString() {
             return "Verified[headerBytes=" + headerBytes.length + "B, payloadBytes=" + payloadBytes.length + "B]";
         }
     }
@@ -125,9 +126,11 @@ public final class Ed25519Jws {
 
     /**
      * Parses and verifies a compact JWS string. Rejects padded or non-canonical base64url segments, wrong signature
-     * lengths, unknown keys, and invalid Ed25519 signatures.
+     * lengths, unknown keys, keys that are not Ed25519 public keys, and invalid Ed25519 signatures.
      *
-     * @throws AttestationException with {@code MALFORMED} or {@code SIGNATURE_INVALID}
+     * @throws AttestationException {@code MALFORMED} when the text is no canonical compact JWS, {@code SIGNATURE_INVALID} when
+     *     the lookup knows no key for the header or the signature does not match, {@code KEY_INVALID} when the key the lookup
+     *     gives is no Ed25519 public key
      */
     public static Verified verify(String compact, KeyLookup keys) {
         Objects.requireNonNull(keys, "keys");
@@ -199,6 +202,16 @@ public final class Ed25519Jws {
                 Arrays.fill(der, (byte) 0);
             }
         }
+    }
+
+    /**
+     * Checks that {@code privateKey} and {@code publicKey} are one Ed25519 pair (a fixed message signed with the first verifies
+     * with the second), for a key file that holds both and is read back.
+     *
+     * @throws AttestationException {@code KEY_INVALID} when either is no Ed25519 key or the two do not belong together
+     */
+    public static void requirePair(PrivateKey privateKey, PublicKey publicKey) {
+        Ed25519.requirePair(Objects.requireNonNull(privateKey, "privateKey"), Objects.requireNonNull(publicKey, "publicKey"));
     }
 
     /**

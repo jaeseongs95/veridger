@@ -48,7 +48,10 @@ final class JavaSourceTestScanner {
         return index < tokens.size() && tokens.get(index).kind == TokKind.IDENT;
     }
 
-    private record AnnotationInfo(String simpleName, Map<String, List<String>> stringValues,
+    /** The package of the TestNG test annotations: a test annotation from it, by import or by its qualified name, is TestNG. */
+    private static final String TESTNG_ANNOTATIONS = "org.testng.annotations.";
+
+    private record AnnotationInfo(String simpleName, String writtenName, Map<String, List<String>> stringValues,
             Map<String, Boolean> boolValues, List<AnnotationInfo> nested) {
     }
 
@@ -69,7 +72,7 @@ final class JavaSourceTestScanner {
         Map<String, String> constants = stringConstants(tokens);
         List<ScannedTestCase> cases = new ArrayList<>();
         String packageName = "";
-        boolean testNgImported = false;
+        boolean testNgTestImported = false;
         Deque<TypeFrame> typeStack = new ArrayDeque<>();
         List<AnnotationInfo> pendingAnnotations = new ArrayList<>();
         String pendingDoc = null;
@@ -128,8 +131,9 @@ final class JavaSourceTestScanner {
                     imp.append(tokens.get(j).text);
                     j++;
                 }
-                if (imp.toString().contains("org.testng")) {
-                    testNgImported = true;
+                String imported = imp.toString();
+                if (imported.equals(TESTNG_ANNOTATIONS + "Test") || imported.equals(TESTNG_ANNOTATIONS + "*")) {
+                    testNgTestImported = true;
                 }
                 pendingAnnotations.clear();
                 pendingDoc = null;
@@ -201,7 +205,7 @@ final class JavaSourceTestScanner {
                         String methodName = tok.text;
                         String paramList = extractSimpleParameterTypes(tokens, i + 2, closeParen);
                         TypeFrame enclosing = typeStack.getFirst();
-                        String framework = testNgImported ? "testng" : "junit";
+                        String framework = isTestNg(pendingAnnotations, testNgTestImported) ? "testng" : "junit";
                         ScannedTestCase found = buildCase(enclosing, methodName, paramList, pendingAnnotations,
                                 pendingDoc, framework, relativePath);
                         cases.add(found);
@@ -277,6 +281,22 @@ final class JavaSourceTestScanner {
         for (AnnotationInfo ann : annotations) {
             if (TEST_ANNOTATIONS.contains(ann.simpleName)) {
                 return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * True when the test annotation of a method is TestNG's: written with its qualified name in {@code org.testng.annotations},
+     * or written as {@code @Test} in a file that imports {@code org.testng.annotations.Test} (or the whole package). Another
+     * TestNG import, such as {@code org.testng.Assert} in a JUnit test, does not make the test a TestNG test.
+     */
+    private static boolean isTestNg(List<AnnotationInfo> annotations, boolean testNgTestImported) {
+        for (AnnotationInfo ann : annotations) {
+            if (TEST_ANNOTATIONS.contains(ann.simpleName)) {
+                return ann.writtenName.contains(".")
+                        ? ann.writtenName.startsWith(TESTNG_ANNOTATIONS)
+                        : "Test".equals(ann.writtenName) && testNgTestImported;
             }
         }
         return false;
@@ -448,25 +468,27 @@ final class JavaSourceTestScanner {
             return null;
         }
         String simpleName = tokens.get(j).text;
+        StringBuilder writtenName = new StringBuilder(simpleName);
         j++;
         while (isPunctAt(tokens, j, ".") && isIdentAt(tokens, j + 1)) {
             simpleName = tokens.get(j + 1).text;
+            writtenName.append('.').append(simpleName);
             j += 2;
         }
         Map<String, List<String>> stringValues = new LinkedHashMap<>();
         Map<String, Boolean> boolValues = new LinkedHashMap<>();
         List<AnnotationInfo> nested = new ArrayList<>();
+        AnnotationInfo info = new AnnotationInfo(simpleName, writtenName.toString(), stringValues, boolValues, nested);
 
         if (isPunctAt(tokens, j, "(")) {
             int close = findMatching(tokens, j, "(", ")");
             if (close < 0) {
-                return new ParsedAnnotation(new AnnotationInfo(simpleName, stringValues, boolValues, nested),
-                        tokens.size());
+                return new ParsedAnnotation(info, tokens.size());
             }
             parseAnnotationArgs(tokens, j + 1, close, stringValues, boolValues, nested, constants);
             j = close + 1;
         }
-        return new ParsedAnnotation(new AnnotationInfo(simpleName, stringValues, boolValues, nested), j);
+        return new ParsedAnnotation(info, j);
     }
 
     private static void parseAnnotationArgs(List<Tok> tokens, int start, int endExclusive,
@@ -768,7 +790,7 @@ final class JavaSourceTestScanner {
                 i += 3;
                 continue;
             }
-            if ("@{}()[],.;=<>+".indexOf(c) >= 0) {
+            if ("@{}()[],.;=<>+*".indexOf(c) >= 0) {
                 out.add(new Tok(TokKind.PUNCT, String.valueOf(c)));
             }
             i++;

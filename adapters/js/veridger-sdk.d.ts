@@ -5,7 +5,7 @@ export declare const SDK_VERSION: string;
 export type VeridgerCasePriority = 'P1' | 'P2' | 'P3';
 
 export interface VeridgerCaseMeta {
-  /** Optional uppercase test case kind code (`^[A-Z][A-Z0-9_]{0,31}$`, defaults to `'UNIT'`). */
+  /** Optional uppercase test case kind code (`^[A-Z][A-Z0-9_]{0,31}$`); without it, `veridger-test-kinds.txt` gives the kind. */
   readonly kind?: string;
   /** Optional stable runner reference overriding the derived test name (<= 512 UTF-8 bytes; must not contain ledger IDs). */
   readonly testRef?: string;
@@ -36,6 +36,15 @@ export interface NormalizedVeridgerCaseMeta {
   readonly priority: VeridgerCasePriority | null;
   readonly tags: readonly string[];
 }
+
+/** The fields `veridgerCase` reads; any other field is refused. */
+export declare const ALLOWED_META_KEYS: ReadonlySet<keyof VeridgerCaseMeta>;
+
+/** Throws a `TypeError` naming the first of `keys` that is not one of {@link ALLOWED_META_KEYS}. */
+export declare function validateMetaKeys(keys: Iterable<string>, locationLabel: string | null): void;
+
+/** Throws a `TypeError` unless `meta` is a plain object (its prototype `Object.prototype` or `null`). */
+export declare function requirePlainObject(meta: unknown, label: string): void;
 
 export declare function veridgerCase<F extends (...args: any[]) => any>(meta: VeridgerCaseMeta, fn: F): F;
 

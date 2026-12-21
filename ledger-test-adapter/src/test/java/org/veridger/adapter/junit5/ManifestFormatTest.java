@@ -26,7 +26,7 @@ class ManifestFormatTest {
     Path tmp;
 
     @Test
-    @DisplayName("test_ref normalization strips whitespace, applies NFC, enforces 512 UTF-8 bytes, and rejects control chars and pre-v17/v17 ledger IDs")
+    @DisplayName("test_ref normalization strips whitespace, applies NFC, enforces 512 UTF-8 bytes, and rejects control chars and both forms of ledger IDs")
     void keyNormalizationAndValidation() {
         String nfd = "  cafe\u0301.test()  ";
         assertThat(ManifestFormat.normalizeTestRef(nfd)).isEqualTo("caf\u00e9.test()");
@@ -58,7 +58,7 @@ class ManifestFormatTest {
     }
 
     @Test
-    @DisplayName("case_kind, priority, QA prose preservation of ledger IDs, and message masking match v17 server contracts")
+    @DisplayName("case_kind, priority, QA prose preservation of ledger IDs, and message masking match the server contracts")
     void sanitizationAndClipping() {
         assertThatThrownBy(() -> ManifestFormat.normalizeCaseKind(null)).isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("required");
@@ -220,9 +220,10 @@ class ManifestFormatTest {
     @Test
     @DisplayName("JSON formatting preserves canonical v2 field order and escapes quotes, backslashes, and control characters")
     void jsonFormattingAndEscaping() {
-        String header = ManifestFormat.formatHeader("tool \"a\"\\b", "17.0.0");
+        String header = ManifestFormat.formatHeader("tool \"a\"\\b", ManifestFormat.DEFAULT_TOOL_VERSION);
         assertThat(header).isEqualTo(
-                "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"tool \\\"a\\\"\\\\b\",\"tool_version\":\"17.0.0\"}");
+                "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"tool \\\"a\\\"\\\\b\",\"tool_version\":\""
+                        + ManifestFormat.DEFAULT_TOOL_VERSION + "\"}");
 
         CaseEntry c = new CaseEntry("SEC", "org.example.T.m()", "Check ACME-S-0001", "Verify guard",
                 "User signed in", "1. Send request", "403 returned", "P1",

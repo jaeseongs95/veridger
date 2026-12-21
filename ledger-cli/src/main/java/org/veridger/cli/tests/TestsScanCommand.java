@@ -107,6 +107,13 @@ public class TestsScanCommand implements Command {
     private final int maxFiles;
     private final int maxCases;
     private final LanguageDiscovery discovery;
+    private final DirectoryLister lister;
+
+    /** Lists the entries of one folder; the stream is closed by the caller (the tests count the folders open at once). */
+    @FunctionalInterface
+    interface DirectoryLister {
+        Stream<Path> list(Path directory) throws IOException;
+    }
 
     @org.springframework.beans.factory.annotation.Autowired
     TestsScanCommand(CiUploadClient ciClient, JsonMapper json, CliOutput output, CliMessages messages) {
@@ -115,12 +122,13 @@ public class TestsScanCommand implements Command {
 
     TestsScanCommand(CiUploadClient ciClient, JsonMapper json, CliOutput output, CliMessages messages,
             int maxFiles, int maxCases) {
-        this(ciClient, json, output, messages, maxFiles, maxCases, new LanguageDiscovery(DISCOVERY_TIME));
+        this(ciClient, json, output, messages, maxFiles, maxCases, new LanguageDiscovery(DISCOVERY_TIME), Files::list);
     }
 
     TestsScanCommand(CiUploadClient ciClient, JsonMapper json, CliOutput output, CliMessages messages,
-            int maxFiles, int maxCases, LanguageDiscovery discovery) {
+            int maxFiles, int maxCases, LanguageDiscovery discovery, DirectoryLister lister) {
         this.discovery = discovery;
+        this.lister = lister;
         this.ciClient = ciClient;
         this.json = json;
         this.output = output;
@@ -367,43 +375,58 @@ public class TestsScanCommand implements Command {
         return ordered;
     }
 
+    /**
+     * Walks one folder. Its entries are listed and the listing is closed before any subfolder is entered, so a walk holds one
+     * open folder at a time however deep it goes.
+     */
     private void walkDirectory(Path dir, Path projectRoot, Set<SourceScanLanguage> languages,
             List<PathMatcher> excludes, Map<Path, SourceScanLanguage> found, int depth) {
         if (depth > MAX_WALK_DEPTH) {
             throw new FailureException(ErrorCode.TESTS_FILE_INVALID, dir.toString(),
                     messages.get("tests.problem." + IngestProblem.UNREADABLE.name()), "0");
         }
-        List<Path> children;
-        try (Stream<Path> stream = Files.list(dir)) {
-            children = stream.sorted(Comparator.comparing(p -> p.getFileName().toString())).toList();
-            for (Path child : children) {
-                BasicFileAttributes attrs = Files.readAttributes(child, BasicFileAttributes.class,
-                        LinkOption.NOFOLLOW_LINKS);
-                if (PathGuards.isLinkOrReparse(attrs)) {
-                    continue;
-                }
-                String fileName = child.getFileName().toString();
-                if (attrs.isDirectory()) {
-                    if (!DEFAULT_SKIPPED_DIRS.contains(fileName) && !isExcluded(child, projectRoot, excludes)) {
-                        walkDirectory(child, projectRoot, languages, excludes, found, depth + 1);
-                        if (found.size() > maxFiles) {
-                            return;
-                        }
+        for (Path child : sortedEntries(dir)) {
+            BasicFileAttributes attrs;
+            try {
+                attrs = Files.readAttributes(child, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            } catch (IOException unreadable) {
+                throw unreadableFolder(dir, unreadable);
+            }
+            if (PathGuards.isLinkOrReparse(attrs)) {
+                continue;
+            }
+            String fileName = child.getFileName().toString();
+            if (attrs.isDirectory()) {
+                if (!DEFAULT_SKIPPED_DIRS.contains(fileName) && !isExcluded(child, projectRoot, excludes)) {
+                    walkDirectory(child, projectRoot, languages, excludes, found, depth + 1);
+                    if (found.size() > maxFiles) {
+                        return;
                     }
-                } else if (attrs.isRegularFile()) {
-                    SourceScanLanguage lang = detectLanguageForWalkedFile(fileName, languages);
-                    if (lang != null && !isExcluded(child, projectRoot, excludes)) {
-                        found.putIfAbsent(child.toAbsolutePath().normalize(), lang);
-                        if (found.size() > maxFiles) {
-                            return;
-                        }
+                }
+            } else if (attrs.isRegularFile()) {
+                SourceScanLanguage lang = detectLanguageForWalkedFile(fileName, languages);
+                if (lang != null && !isExcluded(child, projectRoot, excludes)) {
+                    found.putIfAbsent(child.toAbsolutePath().normalize(), lang);
+                    if (found.size() > maxFiles) {
+                        return;
                     }
                 }
             }
-        } catch (IOException unreadable) {
-            throw new FailureException(ErrorCode.TESTS_FILE_INVALID, unreadable, dir.toString(),
-                    messages.get("tests.problem." + IngestProblem.UNREADABLE.name()), "0");
         }
+    }
+
+    /** The entries of {@code dir} by name; the listing is closed when this returns. */
+    private List<Path> sortedEntries(Path dir) {
+        try (Stream<Path> stream = lister.list(dir)) {
+            return stream.sorted(Comparator.comparing(p -> p.getFileName().toString())).toList();
+        } catch (IOException unreadable) {
+            throw unreadableFolder(dir, unreadable);
+        }
+    }
+
+    private FailureException unreadableFolder(Path dir, IOException unreadable) {
+        return new FailureException(ErrorCode.TESTS_FILE_INVALID, unreadable, dir.toString(),
+                messages.get("tests.problem." + IngestProblem.UNREADABLE.name()), "0");
     }
 
     private static SourceScanLanguage detectLanguageForExplicitFile(Path path, Set<SourceScanLanguage> allowed) {
@@ -627,7 +650,8 @@ public class TestsScanCommand implements Command {
         try {
             Files.deleteIfExists(path);
         } catch (IOException failed) {
-            LOG.debug("Failed to delete temporary scan file {}: {}", path, failed.toString());
+            // the scan itself is done; the private temporary file stays behind, and the log says why
+            LOG.warn("The temporary scan file {} could not be deleted.", path, failed);
         }
     }
 

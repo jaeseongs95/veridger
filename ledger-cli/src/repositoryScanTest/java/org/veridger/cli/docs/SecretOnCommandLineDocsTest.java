@@ -38,10 +38,8 @@ class SecretOnCommandLineDocsTest {
         files.addAll(Repository.files("clients", ".md"));
         files.addAll(Repository.files("deploy", ".sh"));
         files.addAll(Repository.files("deploy", ".cmd"));
-        for (String module : List.of("ledger-cli", "ledger-migrate-1x")) {
-            files.addAll(Repository.files(module + "/src/main", ".java"));
-            files.addAll(Repository.files(module + "/src/main", ".properties"));
-        }
+        files.addAll(Repository.files("ledger-cli/src/main", ".java"));
+        files.addAll(Repository.files("ledger-cli/src/main", ".properties"));
         return files;
     }
 

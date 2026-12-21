@@ -38,7 +38,9 @@ final class SourceScanLex {
 
     /**
      * Decodes a single backslash escape sequence whose character after {@code '\'} is at {@code index}, appending the
-     * decoded character to {@code out} and returning the next unread index within {@code [index, endExclusive]}.
+     * decoded character to {@code out} and returning the next unread index within {@code [index, endExclusive]}. A Unicode
+     * escape is one or more {@code u} followed by exactly four hexadecimal digits (JLS 3.3); anything else, a sign included,
+     * is not decoded and leaves the {@code u} as it is.
      */
     static int appendEscape(String source, int index, int endExclusive, StringBuilder out) {
         char esc = source.charAt(index);
@@ -50,21 +52,37 @@ final class SourceScanLex {
             case '\'' -> out.append('\'');
             case '"' -> out.append('"');
             case 'u' -> {
-                if (index + 5 <= endExclusive) {
-                    String hex = source.substring(index + 1, index + 5);
-                    try {
-                        out.append((char) Integer.parseInt(hex, 16));
-                        return index + 5;
-                    } catch (NumberFormatException ignored) {
-                        out.append('u');
-                    }
-                } else {
-                    out.append('u');
+                int digits = index + 1;
+                while (digits < endExclusive && source.charAt(digits) == 'u') {
+                    digits++;
                 }
+                int value = hexValue(source, digits, endExclusive);
+                if (value >= 0) {
+                    out.append((char) value);
+                    return digits + 4;
+                }
+                out.append('u');
             }
             default -> out.append(esc);
         }
         return index + 1;
+    }
+
+    /** The value of the four ASCII hexadecimal digits at {@code start}, or -1 when there are fewer than four or one is not one. */
+    private static int hexValue(String source, int start, int endExclusive) {
+        if (start + 4 > endExclusive) {
+            return -1;
+        }
+        int value = 0;
+        for (int i = start; i < start + 4; i++) {
+            char c = source.charAt(i);
+            boolean hex = c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F';
+            if (!hex) {
+                return -1;
+            }
+            value = value * 16 + Character.digit(c, 16);
+        }
+        return value;
     }
 
     /**

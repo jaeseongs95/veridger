@@ -102,7 +102,7 @@ class ResidentProgramTest {
         return lib;
     }
 
-    // ---- the light client loads java.base only ----
+    // ---- a call of the light client loads java.base, its own classes and ledger-files only ----
 
     private static final Pattern CLASS_LOAD = Pattern.compile("^\\[[^]]*]\\[[^]]*]\\[[^]]*] (\\S+) source: (.*)$");
     private static final Pattern FORBIDDEN_CLASS = Pattern.compile("org\\.springframework\\.|tools\\.jackson\\.|com\\.fasterxml\\."
@@ -110,7 +110,7 @@ class ResidentProgramTest {
     /**
      * The JDK modules besides java.base that the JDK itself loads for a TCP connection through HttpURLConnection: jdk.net (the
      * socket options of every java.net socket) and java.logging (the platform logger of HttpURLConnection: one provider class and
-     * no java.util.logging class). The code of the client is java.base only (ArchitectureTest of the client module).
+     * no java.util.logging class). Of the JDK the code of the client uses java.base only (ArchitectureTest of the client module).
      */
     private static final Set<String> JDK_MODULES = Set.of("jrt:/java.base", "jrt:/jdk.net", "jrt:/java.logging");
 

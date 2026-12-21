@@ -180,7 +180,7 @@ class VeridgerVitestReporter {
   _recordHookOrModuleError(baseRef, relPath, errors, durationMs) {
     const normalizedBase = manifest.normalizeDerivedTestRef(baseRef, relPath || 'vitest');
     const testRef = this._cases.has(normalizedBase)
-      ? manifest.normalizeTestRef(`${normalizedBase}#hook`)
+      ? manifest.hookTestRef(normalizedBase, relPath || 'vitest')
       : normalizedBase;
     const fallbackTitle = relPath || testRef;
     this._recordCase({
@@ -430,8 +430,8 @@ class VeridgerVitestReporter {
     const testRef = explicitRef ? manifest.normalizeTestRef(explicitRef) : defaultRef;
     const title = nonBlankString(vmeta.title) || (sdkMeta && sdkMeta.title) || name;
     const purpose = nonBlankString(vmeta.purpose) || (sdkMeta && sdkMeta.purpose) || title;
-    const metaTags = Array.isArray(vmeta.tags) ? vmeta.tags : (Array.isArray(meta && meta.tags) ? meta.tags : []);
-    const sdkTags = sdkMeta && Array.isArray(sdkMeta.tags) ? sdkMeta.tags : [];
+    // the tags of the meta, of its veridger object and of the source all name the case
+    const tags = [vmeta.tags, meta && meta.tags, sdkMeta && sdkMeta.tags].filter(Array.isArray).flat();
     this._recordCase({
       caseKind,
       testRef,
@@ -442,7 +442,7 @@ class VeridgerVitestReporter {
       expectedResult: nonBlankString(vmeta.expectedResult) || (sdkMeta && sdkMeta.expectedResult) || null,
       priority: nonBlankString(vmeta.priority) || (sdkMeta && sdkMeta.priority) || null,
       path: relPath,
-      tags: sdkTags.length > 0 ? manifest.normalizeTags([...metaTags, ...sdkTags]) : metaTags,
+      tags: manifest.normalizeTags(tags),
       disabled
     });
     return testRef;

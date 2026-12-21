@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 
 /**
  * The kind of the volume a path is on, decided by the attribute views its store supports: never by the name of the operating
@@ -32,7 +33,8 @@ public enum FileKind {
      * The kind of the volume that holds {@code path}, or would hold it: the store of {@code path}, or of its nearest existing ancestor
      * when it does not exist yet. A volume has its own capabilities (a FAT32 or exFAT volume, a network share on a host whose system
      * volume has ACLs), so the kind is never taken from the file system as a whole. A store that cannot be found or read is an
-     * error, not a guess.
+     * error, not a guess, and so is a part of the path that cannot be read: only a part that is not there makes the walk go up, so a
+     * folder this account may not look into is never passed over for the volume of a folder above it.
      */
     public static FileKind of(Path path) throws IOException {
         return of(storeOf(path));
@@ -51,14 +53,24 @@ public enum FileKind {
         return storeOf(path).supportsFileAttributeView("dos");
     }
 
-    /** The store of {@code path} or of its nearest existing ancestor. */
+    /** The store of {@code path} or of its nearest existing ancestor; any failure but absence to read a part is thrown. */
     private static FileStore storeOf(Path path) throws IOException {
         Path absolute = path.toAbsolutePath();
         for (Path cursor = absolute; cursor != null; cursor = cursor.getParent()) {
-            if (Files.exists(cursor, LinkOption.NOFOLLOW_LINKS)) {
+            if (exists(cursor)) {
                 return Files.getFileStore(cursor);
             }
         }
         throw new NoSuchFileException(absolute.toString(), null, "no part of the path exists, so its volume is not known");
+    }
+
+    /** Whether {@code part} is there, read without following a link: false only when it is not, never when it cannot be read. */
+    private static boolean exists(Path part) throws IOException {
+        try {
+            Files.readAttributes(part, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+            return true;
+        } catch (NoSuchFileException absent) {
+            return false;
+        }
     }
 }

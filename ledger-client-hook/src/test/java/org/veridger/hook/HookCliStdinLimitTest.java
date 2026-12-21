@@ -26,4 +26,20 @@ class HookCliStdinLimitTest {
         assertThat(exit).isEqualTo(2);
         assertThat(out.size()).isZero();
     }
+
+    @Test
+    @DisplayName("in-memory stdin enforces the same cap and answers valid input without re-reading through a stream")
+    void byteArrayStdinEnforcesCapAndHandlesValidInput() {
+        HookCli cli = new HookCli(HookContext.bean(JsonCodec.class), HookContext.bean(LedgerHook.class),
+                HookContext.bean(HostKeyStore.class), 64);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+
+        int overExit = cli.run(new String[] {"codex"}, new byte[65], out, err);
+        int blankExit = cli.run(new String[] {"codex"}, new byte[64], out, err);
+
+        assertThat(overExit).isEqualTo(2);
+        assertThat(blankExit).isZero();
+        assertThat(out.toString(java.nio.charset.StandardCharsets.UTF_8)).contains("{");
+    }
 }

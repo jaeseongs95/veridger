@@ -206,6 +206,23 @@ class HostKeyFileTest {
     }
 
     @Test
+    @DisplayName("HK-045 a private key in another encoding than the one this file writes is CORRUPT, though the JDK would read it: "
+            + "the length of its sequence in the long form, or text around it")
+    void nonCanonicalPrivateKeys() {
+        KeyPair pair = FILE.newKeyPair();
+        byte[] der = pair.getPrivate().getEncoded();
+        // 30 2e ... becomes 30 81 2e ...: the same key, its outer length written in the long form
+        byte[] longForm = new byte[der.length + 1];
+        longForm[0] = 0x30;
+        longForm[1] = (byte) 0x81;
+        System.arraycopy(der, 1, longForm, 2, der.length - 1);
+        String publicKey = PublicKeys.encode(pair.getPublic());
+        assertThat(parseReason(bytes(content(base64(longForm), publicKey)))).isEqualTo(Reason.CORRUPT);
+        assertThat(parseReason(bytes(content(base64(der) + " ", publicKey)))).isEqualTo(Reason.CORRUPT);
+        assertThat(FILE.parse(bytes(content(base64(der), publicKey))).publicKey()).isEqualTo(pair.getPublic());
+    }
+
+    @Test
     @DisplayName("HK-044 a file of another server (a copied key file) is SERVER_MISMATCH")
     void mismatch() {
         byte[] content = FILE.encode(FILE.newKeyPair());

@@ -20,7 +20,9 @@ import org.jspecify.annotations.Nullable;
  * empty value, {@code +} is a space and {@code %XY} the byte {@code XY}; the bytes are then decoded with the charset of the request,
  * and a malformed or unmappable sequence is an error. A broken escape ({@code %Z1}, a {@code %} at the end), an empty name with a
  * value ({@code =x}) or bytes that are not text in the charset make the whole body invalid, as the container refuses the whole body
- * with 400 rather than dropping a pair.
+ * with 400 rather than dropping a pair. So does a body with more pairs than the request may still have: the container counts every
+ * parameter of a request (of its query and of its body, {@code maxParameterCount}) and fails the request past that number, so a
+ * body is read only up to it and never holds more values than the container would have taken.
  */
 final class FormBody {
 
@@ -29,15 +31,20 @@ final class FormBody {
 
     /**
      * The parameters in the order of the body, the values of a repeated name in their order; {@code null} when the body is not a valid
-     * form.
+     * form or has more than {@code maxPairs} pairs (an empty pair, {@code &&}, is no pair). Decoding stops at the first pair past
+     * {@code maxPairs}.
      */
-    static @Nullable Map<String, List<String>> parse(byte[] body, Charset charset) {
+    static @Nullable Map<String, List<String>> parse(byte[] body, Charset charset, int maxPairs) {
         Map<String, List<String>> parameters = new LinkedHashMap<>();
+        int pairs = 0;
         int start = 0;
         while (start <= body.length) {
             int end = indexOf(body, (byte) '&', start, body.length);
-            if (!addPair(parameters, body, start, end, charset)) {
-                return null;
+            if (start != end) {
+                pairs++;
+                if (pairs > maxPairs || !addPair(parameters, body, start, end, charset)) {
+                    return null;
+                }
             }
             start = end + 1;
         }
@@ -45,9 +52,6 @@ final class FormBody {
     }
 
     private static boolean addPair(Map<String, List<String>> into, byte[] body, int start, int end, Charset charset) {
-        if (start == end) {
-            return true;
-        }
         int equals = indexOf(body, (byte) '=', start, end);
         if (equals == start) {
             return false;

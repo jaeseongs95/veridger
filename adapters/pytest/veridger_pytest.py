@@ -16,7 +16,6 @@ import re
 import stat
 import sys
 import tempfile
-import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Sequence
@@ -46,7 +45,6 @@ MAX_ATTEMPTS = 100
 MAX_CASES = 100_000
 
 _CASE_KIND_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,31}$")
-_PRIORITIES = frozenset({"P1", "P2", "P3"})
 _ANSI_ESCAPE_RE = re.compile(r"\x1b\[[0-?]{0,32}[ -/]{0,8}[@-~]")
 _FRAMEWORK_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$")
 
@@ -107,15 +105,10 @@ def normalize_case_kind(raw: str | None) -> str:
     return trimmed
 
 
-def normalize_priority(raw: str | None) -> str | None:
-    if raw is None:
-        return None
-    trimmed = str(raw).strip()
-    if not trimmed:
-        return None
-    if trimmed not in _PRIORITIES:
-        raise ValueError(f"invalid priority: {trimmed}")
-    return trimmed
+# One rule for a priority and for QA prose, the one of the SDK that @veridger_case applies.
+normalize_priority = veridger_sdk.validate_priority
+sanitize_qa_single_line = veridger_sdk.sanitize_qa_single_line
+sanitize_qa_multi_line = veridger_sdk.sanitize_qa_multi_line
 
 
 def mask_ledger_ids(text: str | None) -> str | None:
@@ -124,41 +117,8 @@ def mask_ledger_ids(text: str | None) -> str | None:
     return LEDGER_ID_PATTERN.sub("[id]", text)
 
 
-def _strip_controlling(text: str, *, allow_lf_tab: bool = False) -> str:
-    if allow_lf_tab:
-        return "".join(ch for ch in text if ch in ("\n", "\t") or not is_controlling(ch)).strip()
-    return "".join(ch for ch in text if not is_controlling(ch)).strip()
-
-
-def sanitize_qa_single_line(raw: str | None, max_chars: int) -> str | None:
-    """Sanitizes single-line QA prose (preserves ledger IDs; strips control/Bidi characters)."""
-    if raw is None:
-        return None
-    collapsed = unicodedata.normalize(
-        "NFC",
-        str(raw).replace("\r\n", " ").replace("\r", " ").replace("\n", " ").replace("\t", " "),
-    ).strip()
-    if not collapsed:
-        return None
-    cleaned = _strip_controlling(collapsed, allow_lf_tab=False)
-    if not cleaned:
-        return None
-    clipped = cleaned[:max_chars].strip()
-    return clipped or None
-
-
-def sanitize_qa_multi_line(raw: str | None, max_chars: int) -> str | None:
-    """Sanitizes multi-line QA prose (preserves ledger IDs and LF/TAB; strips other control/Bidi chars)."""
-    if raw is None:
-        return None
-    normalized = unicodedata.normalize("NFC", str(raw).replace("\r\n", "\n").replace("\r", "\n")).strip()
-    if not normalized:
-        return None
-    cleaned = _strip_controlling(normalized, allow_lf_tab=True)
-    if not cleaned:
-        return None
-    clipped = cleaned[:max_chars].strip()
-    return clipped or None
+def _strip_controlling(text: str) -> str:
+    return veridger_sdk._strip_edges("".join(ch for ch in text if not is_controlling(ch)))
 
 
 def sanitize_framework(raw: str | None) -> str | None:
@@ -193,7 +153,7 @@ def sanitize_path(
 ) -> str | None:
     if file_path is None:
         return None
-    candidate = str(file_path).strip()
+    candidate = veridger_sdk._strip_edges(str(file_path))
     if not candidate:
         return None
     if project_root is not None:
@@ -493,6 +453,9 @@ def load_test_kind_map(project_root: str | os.PathLike[str]) -> TestKindMap:
         raise ValueError(f"the test kind map {file} is larger than {_TEST_KIND_MAP_MAX_BYTES} bytes")
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
     with os.fdopen(os.open(file, flags), "rb") as handle:
+        opened = os.fstat(handle.fileno())
+        if (opened.st_dev, opened.st_ino) != (st.st_dev, st.st_ino) or not stat.S_ISREG(opened.st_mode):
+            raise ValueError(f"the test kind map {file} changed while it was read")
         data = handle.read(_TEST_KIND_MAP_MAX_BYTES + 1)
     if len(data) > _TEST_KIND_MAP_MAX_BYTES:
         raise ValueError(f"the test kind map {file} is larger than {_TEST_KIND_MAP_MAX_BYTES} bytes")
@@ -603,7 +566,7 @@ def _is_object_manager_path(raw: str) -> bool:
 def _reject_links_stepped_out_of(raw: str, label: str) -> None:
     """Refuses a ``..`` of ``raw`` that steps back out of a symbolic link or a junction: a POSIX system resolves the link
     before its parent, so the folder reached would not be the one the normalized path names."""
-    absolute = raw if os.path.isabs(raw) else os.getcwd() + os.sep + raw
+    absolute = os.path.join(os.getcwd(), raw)
     drive, rest = os.path.splitdrive(absolute)
     current = Path(drive + os.sep) if rest[:1] in ("\\", "/") else Path(drive)
     for part in re.split(r"[\\/]+", rest):
@@ -647,9 +610,17 @@ def validate_user_path(raw_path: str, label: str) -> Path:
         raise OSError(f"UNC and device {label}s are not permitted")
     if _is_drive_relative_path(raw):
         raise OSError(f"drive-relative {label}s are not permitted")
-    for part in re.split(r"[\\/]+", raw):
+    for index, part in enumerate(re.split(r"[\\/]+", raw)):
         if _is_reserved_windows_name(part):
             raise OSError(f"reserved device name in {label}: {part}")
+        is_drive = (
+            index == 0
+            and len(part) == 2
+            and (("A" <= part[0] <= "Z") or ("a" <= part[0] <= "z"))
+            and part[1] == ":"
+        )
+        if ":" in part and not is_drive:
+            raise OSError(f"alternate data streams are not permitted in {label}: {part}")
     _reject_links_stepped_out_of(raw, label)
     resolved = Path(os.path.abspath(raw))
     if resolved.anchor.startswith("\\\\") or resolved.anchor.startswith("//"):
@@ -1153,7 +1124,9 @@ class VeridgerPytestPlugin:
                 state.message = _extract_skip_reason(report)
         elif when == "teardown":
             if outcome == "failed":
-                if state.outcome is None or state.outcome in ("PASS", "SKIP"):
+                # a teardown that fails is an ERROR of the test, the worst outcome, whatever its call did (a failed
+                # call included); an ERROR of its setup keeps the message of the setup
+                if state.outcome != "ERROR":
                     state.outcome = "ERROR"
                     state.message = _extract_failure_message(report)
             final_outcome = state.outcome or "PASS"

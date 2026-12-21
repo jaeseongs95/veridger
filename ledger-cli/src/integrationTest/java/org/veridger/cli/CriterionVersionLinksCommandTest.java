@@ -70,7 +70,7 @@ class CriterionVersionLinksCommandTest {
                 Files.writeString(files.resolve(file.fileName()), file.text(), StandardCharsets.UTF_8);
             }
         }
-        TestSchemaServices.migrator(backup.dataSource(), new SchemaProperties(files.toUri().toString(), true, null),
+        TestSchemaServices.migrator(backup.dataSource(), new SchemaProperties(files.toUri().toString(), true, backup.name()),
                 Clock.fixed(T0, ZoneOffset.UTC)).migrate();
         seedBackup(JdbcClient.create(backup.dataSource()));
     }

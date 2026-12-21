@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashSet;
@@ -148,10 +149,118 @@ class GradleScriptsDiscoveryTest {
 
         run(project, Script.INIT, scriptFile, ":lib:veridgerDiscoverTests");
 
-        assertThat(project.resolve("build/veridger/lib-discover-manifest.ndjson")).isRegularFile();
+        assertThat(project.resolve("build/veridger/_lib-manifest.ndjson")).isRegularFile();
+    }
+
+    @Test
+    @DisplayName("the init script gives every project and task a file of its own, also where their names differ only in a "
+            + "character that a file name cannot hold or in a task named like the discovery")
+    void initScriptNamesEveryFileApart(@TempDir Path project) throws IOException, InterruptedException {
+        Path scriptFile = project.resolve("scripts").resolve(Script.INIT.fileName);
+        Files.createDirectories(scriptFile.getParent());
+        Files.copy(REPOSITORY.resolve("adapters/gradle").resolve(Script.INIT.fileName), scriptFile);
+        String libraries = junitLibraries();
+        write(project.resolve("settings.gradle"), "rootProject.name = 'fixture'\ninclude 'a:b', 'a_b'\n");
+        write(project.resolve("veridger-test-kinds.txt"), "** = UNIT\n");
+        write(project.resolve("build.gradle"), """
+                subprojects { if (path != ':a') {
+                    apply plugin: 'java'
+                    dependencies { testImplementation files(%s) }
+                    test { useJUnitPlatform() }
+                } }
+                project(':a_b') {
+                    tasks.register('discover', Test) {
+                        testClassesDirs = sourceSets.test.output.classesDirs
+                        classpath = sourceSets.test.runtimeClasspath
+                        useJUnitPlatform()
+                    }
+                }
+                """.formatted(libraries));
+        write(project.resolve("a/b/src/test/java/p/NestedTest.java"),
+                "package p;\nclass NestedTest { @org.junit.jupiter.api.Test void nested() { } }\n");
+        write(project.resolve("a_b/src/test/java/p/FlatTest.java"),
+                "package p;\nclass FlatTest { @org.junit.jupiter.api.Test void flat() { } }\n");
+
+        run(project, Script.INIT, scriptFile, "test", ":a_b:discover", "veridgerDiscoverTests");
+
+        Path out = project.resolve("build/veridger");
+        assertThat(refs(out.resolve("_a_b-test-results.ndjson"))).containsExactly("p.NestedTest.nested()");
+        assertThat(refs(out.resolve("_a~005Fb-test-results.ndjson"))).containsExactly("p.FlatTest.flat()");
+        assertThat(refs(out.resolve("_a~005Fb-discover-results.ndjson"))).containsExactly("p.FlatTest.flat()");
+        assertThat(refs(out.resolve("_a_b-manifest.ndjson"))).containsExactly("p.NestedTest.nested()");
+        assertThat(refs(out.resolve("_a~005Fb-manifest.ndjson"))).containsExactly("p.FlatTest.flat()");
+        assertThat(refs(out.resolve("_a~005Fb-discover-manifest.ndjson"))).containsExactly("p.FlatTest.flat()");
+    }
+
+    @ParameterizedTest
+    @EnumSource(Script.class)
+    @DisplayName("with the configuration cache, a second discovery reads a changed kind map instead of reusing the first result")
+    void aChangedKindMapIsDiscoveredAgainUnderTheConfigurationCache(Script script, @TempDir Path project)
+            throws IOException, InterruptedException {
+        Path scriptFile = fixture(project, script);
+        Path manifest = project.resolve(script.output("test", "manifest.ndjson"));
+
+        run(project, script, scriptFile, "--configuration-cache", "veridgerDiscoverTests");
+        assertThat(Files.readString(manifest, StandardCharsets.UTF_8)).contains("\"case_kind\":\"UNIT\"");
+
+        write(project.resolve("veridger-test-kinds.txt"), "**/src/integrationTest/** = INT\n**/src/test/** = E2E\n");
+        Result second = build(project, script, scriptFile, adapterJar(), "--configuration-cache", "veridgerDiscoverTests");
+
+        assertThat(second.exit()).as("exit of the second build:%n%s", second.log()).isZero();
+        assertThat(second.log()).as("the second build reuses the configuration").contains("Reusing configuration cache");
+        assertThat(Files.readString(manifest, StandardCharsets.UTF_8)).contains("\"case_kind\":\"E2E\"")
+                .doesNotContain("\"case_kind\":\"UNIT\"");
+    }
+
+    @ParameterizedTest
+    @EnumSource(Script.class)
+    @DisplayName("a test task created after the projects are evaluated fails the build instead of running without the adapter")
+    void aTestTaskCreatedLateFailsTheBuild(Script script, @TempDir Path project) throws IOException, InterruptedException {
+        Path scriptFile = fixture(project, script);
+        Files.writeString(project.resolve("build.gradle"), """
+                gradle.projectsEvaluated {
+                    tasks.register('lateTest', Test) {
+                        testClassesDirs = sourceSets.test.output.classesDirs
+                        classpath = sourceSets.test.runtimeClasspath
+                        useJUnitPlatform()
+                    }
+                }
+                """, StandardCharsets.UTF_8, StandardOpenOption.APPEND);
+
+        Result result = build(project, script, scriptFile, adapterJar(), "lateTest");
+
+        assertThat(result.exit()).as("exit of the fixture build:%n%s", result.log()).isNotZero();
+        assertThat(result.log()).contains("lateTest was created after the projects were evaluated");
+    }
+
+    @ParameterizedTest
+    @EnumSource(Script.class)
+    @DisplayName("an adapter jar path that names no file fails the build instead of running the tests without the adapter")
+    void aMissingAdapterJarFailsTheBuild(Script script, @TempDir Path project) throws IOException, InterruptedException {
+        Path scriptFile = fixture(project, script);
+
+        Result result = build(project, script, scriptFile, slashes(project.resolve("no-such-adapter.jar")), "test");
+
+        assertThat(result.exit()).as("exit of the fixture build:%n%s", result.log()).isNotZero();
+        assertThat(result.log()).contains("no-such-adapter.jar");
+        assertThat(project.resolve(script.output("test", "results.ndjson"))).doesNotExist();
+    }
+
+    /** The exit value and the output of a fixture build. */
+    private record Result(int exit, String log) {
+    }
+
+    private static String adapterJar() {
+        return slashes(Path.of(System.getProperty("veridger.adapter.jar")));
     }
 
     private static void run(Path project, Script script, Path scriptFile, String... tasks)
+            throws IOException, InterruptedException {
+        Result result = build(project, script, scriptFile, adapterJar(), tasks);
+        assertThat(result.exit()).as("exit of the fixture build:%n%s", result.log()).isZero();
+    }
+
+    private static Result build(Path project, Script script, Path scriptFile, String adapterJar, String... tasks)
             throws IOException, InterruptedException {
         Path launcher;
         try (Stream<Path> libraries = Files.list(Path.of(System.getProperty("veridger.gradle.home"), "lib"))) {
@@ -164,8 +273,8 @@ class GradleScriptsDiscoveryTest {
                 "--project-dir", project.toString()));
         arguments.addAll(List.of(tasks));
         arguments.addAll(script.arguments(scriptFile));
-        arguments.add("-Pveridger.adapter.jar=" + slashes(Path.of(System.getProperty("veridger.adapter.jar"))));
-        Path log = project.resolve("gradle.log");
+        arguments.add("-Pveridger.adapter.jar=" + adapterJar);
+        Path log = Files.createTempFile(project, "gradle", ".log");
         Process build = new ProcessBuilder(arguments).directory(project.toFile()).redirectErrorStream(true)
                 .redirectOutput(log.toFile()).start();
         // The processes of the build are read while the launcher runs: once it has ended, its children are no longer its descendants.
@@ -188,8 +297,7 @@ class GradleScriptsDiscoveryTest {
                 throw new AssertionError("a process of the fixture build (pid " + process.pid() + ") did not end after the build", e);
             }
         }
-        assertThat(build.exitValue()).as("exit of the fixture build:%n%s", Files.readString(log, StandardCharsets.UTF_8))
-                .isZero();
+        return new Result(build.exitValue(), Files.readString(log, StandardCharsets.UTF_8));
     }
 
     /** Writes the project and a copy of the script under test; returns the copy. */

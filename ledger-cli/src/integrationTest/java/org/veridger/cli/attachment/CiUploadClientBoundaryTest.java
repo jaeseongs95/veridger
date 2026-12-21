@@ -12,6 +12,8 @@ import static org.mockito.Mockito.verify;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -23,6 +25,7 @@ import org.veridger.cli.UsageException;
 import org.veridger.cli.seed.InstallDefaults;
 import org.veridger.cli.support.TransferTestServer;
 import org.veridger.cli.support.TransferTestServer.Reply;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -139,24 +142,41 @@ class CiUploadClientBoundaryTest {
             }
             return Reply.json(404, "{}");
         })) {
-            // Missing / blank access_token
-            for (String body : new String[] { "{}", "{\"access_token\":\"   \"}", "null", "{bad-json",
-                    "\"" + "x".repeat(TransferHttp.MAX_ANSWER_BYTES) + "\"" }) {
-                exchangeReply.set(Reply.json(200, body));
-                assertThatThrownBy(() -> uploader.upload(new CiUploadClient.Request(payload, "TEST_NDJSON", "DEMO",
-                        null, null, null, null, false, true, null, server.url(), OPERATION_KEY)))
-                        .isInstanceOfSatisfying(FailureException.class, f -> assertThat(f.code())
-                                .isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_FAILED));
+            CiUploadClient.Request request = new CiUploadClient.Request(payload, "TEST_NDJSON", "DEMO", null, null, null,
+                    null, false, true, null, server.url(), OPERATION_KEY);
+            // Missing / blank access_token, an answer of JSON null and one over the limit: each failure names its reason
+            Map<String, String> exchangeReasons = new LinkedHashMap<>();
+            exchangeReasons.put("{}", "MissingAccessToken");
+            exchangeReasons.put("{\"access_token\":\"   \"}", "MissingAccessToken");
+            exchangeReasons.put("null", "EmptyAnswer");
+            exchangeReasons.put("\"" + "x".repeat(TransferHttp.MAX_ANSWER_BYTES) + "\"", "AnswerTooLarge");
+            for (Map.Entry<String, String> answer : exchangeReasons.entrySet()) {
+                exchangeReply.set(Reply.json(200, answer.getKey()));
+                assertThatThrownBy(() -> uploader.upload(request)).as(answer.getValue())
+                        .isInstanceOfSatisfying(FailureException.class, f -> {
+                            assertThat(f.code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
+                            assertThat(f.arguments()).hasSize(2).last().isEqualTo(answer.getValue());
+                            assertThat(f.getCause()).isNull();
+                        });
             }
+            // A body that is no JSON: the reason is the parser's failure, which is the cause
+            exchangeReply.set(Reply.json(200, "{bad-json"));
+            assertThatThrownBy(() -> uploader.upload(request))
+                    .isInstanceOfSatisfying(FailureException.class, f -> {
+                        assertThat(f.code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
+                        assertThat(f.getCause()).isInstanceOf(JacksonException.class);
+                        assertThat(f.arguments()).hasSize(2).last().isEqualTo(f.getCause().getClass().getSimpleName());
+                    });
 
             // Valid exchange, bad ingest_id (null & blank)
             exchangeReply.set(Reply.json(200, "{\"access_token\":\"vdc_ok\"}"));
             for (String body : new String[] { "{}", "{\"ingest_id\":\"  \"}" }) {
                 ingestReply.set(Reply.json(200, body));
-                assertThatThrownBy(() -> uploader.upload(new CiUploadClient.Request(payload, "TEST_NDJSON", "DEMO",
-                        null, null, null, null, false, true, null, server.url(), OPERATION_KEY)))
-                        .isInstanceOfSatisfying(FailureException.class, f -> assertThat(f.code())
-                                .isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_FAILED));
+                assertThatThrownBy(() -> uploader.upload(request)).as(body)
+                        .isInstanceOfSatisfying(FailureException.class, f -> {
+                            assertThat(f.code()).isEqualTo(ErrorCode.ATTACHMENTS_TRANSFER_FAILED);
+                            assertThat(f.arguments()).hasSize(2).last().isEqualTo("MissingIngestId");
+                        });
             }
 
             // Valid ingest, a finalize response one byte over the one limit of every transfer path (the limit of the chunk

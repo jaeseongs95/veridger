@@ -19,10 +19,10 @@ service user), and every owner operation is recorded with that user.
 `--help` (also `-h` or `help`) as the first word prints the usage of every command, and `<command> --help` prints the line of
 that command; `--version` alone prints the version of the jar. These print to standard output and end with exit code `0` without
 reading a setting, a secret or the database. A command line that is wrong is refused with exit code `2` and the usage in the
-report. `ledger-migrate-1x.jar` answers `--help`, `<command> --help` and `--version` the same way.
+report.
 
 A secret is never given as an option. An option that names a secret of the product (`ledger.jdbc.password`, `ledger.mcp.token`,
-`ledger.import.source.password`, `ledger.admin.token`, `ledger.admin.agent-token`, or the client secret of an OpenID Connect
+`ledger.admin.token`, `ledger.admin.agent-token`, or the client secret of an OpenID Connect
 registration, in every spelling that Spring Boot binds to the same name) is refused with `SECRET_ON_COMMAND_LINE` (exit code `2`)
 before the command runs. So is the option `spring.application.json`, which can carry any setting. The value is never printed.
 An option of any name whose value is a JDBC URL that holds a password (a parameter named `password`, as in `?password=...` or `;password=...`, or user information `user:password@host`) is refused the same way; give the URL without the password and store the password as `ledger.jdbc.password`.

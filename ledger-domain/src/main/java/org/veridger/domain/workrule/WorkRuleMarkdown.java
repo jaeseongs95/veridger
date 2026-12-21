@@ -58,11 +58,14 @@ public final class WorkRuleMarkdown {
         if (LANG_EN.equals(trimmed) || LANG_KO.equals(trimmed)) {
             return trimmed;
         }
-        throw ValidationException.invalid("lang", ValidationReason.UNKNOWN_VALUE, trimmed);
+        throw ValidationException.invalid("lang", ValidationReason.UNKNOWN_VALUE, List.of(LANG_EN, LANG_KO), trimmed);
     }
 
     /** A heading of the levels that give this document its structure (the document, a set, a rule): one to three {@code #}. */
     private static final Pattern STRUCTURE_HEADING = Pattern.compile("(?m)^( {0,3})(#{1,3})(?=[ \\t]|$)");
+
+    /** The underline of a Setext heading: {@code =} makes the line above it a heading of level one, {@code -} of level two. */
+    private static final Pattern SETEXT_UNDERLINE = Pattern.compile("^( {0,3})(=+|-+)([ \\t]*)$");
 
     /** A title on one line: a title stored before titles had to be one line keeps its line breaks out of the heading. */
     private static String oneLine(String title) {
@@ -70,11 +73,18 @@ public final class WorkRuleMarkdown {
     }
 
     /**
-     * The body with its headings of the structure levels escaped ({@code \\#}), so that a body cannot start a rule, a set or a
-     * document of its own in the rendered text; deeper headings stay headings.
+     * The body with its headings of the structure levels escaped, so that a body cannot start a rule, a set or a document of its
+     * own in the rendered text: an ATX heading of one to three {@code #} becomes {@code \\#}, and a Setext underline ({@code ===}
+     * or {@code ---}) below a line of text becomes {@code \\===} or {@code \\---}. Deeper ATX headings stay headings.
      */
     static String withoutStructureHeadings(String body) {
-        return STRUCTURE_HEADING.matcher(body).replaceAll("$1\\\\$2");
+        String[] lines = STRUCTURE_HEADING.matcher(body).replaceAll("$1\\\\$2").split("\n", -1);
+        for (int i = 1; i < lines.length; i++) {
+            if (!lines[i - 1].isBlank()) {
+                lines[i] = SETEXT_UNDERLINE.matcher(lines[i]).replaceFirst("$1\\\\$2$3");
+            }
+        }
+        return String.join("\n", lines);
     }
 
     /** Renders the effective rules snapshot to deterministic Markdown text (LF, single trailing newline). */

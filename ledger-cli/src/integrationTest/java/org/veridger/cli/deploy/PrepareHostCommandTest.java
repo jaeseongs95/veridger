@@ -111,7 +111,7 @@ class PrepareHostCommandTest {
         assertThat(mode(root.resolve("etc/veridger/drivers"))).isEqualTo("rwxr-xr-x");
         assertThat(mode(root.resolve("etc/veridger/secrets"))).isEqualTo("rwx------");
         // SPL-005: one folder per use below the secrets, the service user's alone
-        for (String folder : List.of("common", "admin", "mcp", "tool")) {
+        for (String folder : List.of("common", "admin", "mcp")) {
             assertThat(mode(root.resolve("etc/veridger/secrets/" + folder))).as(folder).isEqualTo("rwx------");
         }
         // ATA-036, SPL-004: the key folder beside the secrets (in no configuration tree), the data folder and the attachment folder
@@ -123,7 +123,7 @@ class PrepareHostCommandTest {
         assertThat(mode(root.resolve("var/lib/veridger/attachments"))).isEqualTo("rwx------");
         UserPrincipal serviceUser = Files.getOwner(tmp);
         for (String folder : List.of("etc/veridger/secrets", "etc/veridger/secrets/common", "etc/veridger/secrets/admin",
-                "etc/veridger/secrets/mcp", "etc/veridger/secrets/tool", "etc/veridger/attachment-keys",
+                "etc/veridger/secrets/mcp", "etc/veridger/attachment-keys",
                 "etc/veridger/driver-state", "etc/veridger/update",
                 "var/lib/veridger", "var/lib/veridger/attachments")) {
             assertThat(Files.getOwner(root.resolve(folder))).as(folder).isEqualTo(serviceUser);
@@ -329,7 +329,7 @@ class PrepareHostCommandTest {
             assertThat(acl.stream().map(AclEntry::principal)).as(folder.toString()).containsExactlyInAnyOrder(system, administrators, service);
         }
         for (Path folder : List.of(home.resolve("etc/secrets"), home.resolve("etc/secrets/common"), home.resolve("etc/secrets/admin"),
-                home.resolve("etc/secrets/mcp"), home.resolve("etc/secrets/tool"), home.resolve("etc/attachment-keys"))) {
+                home.resolve("etc/secrets/mcp"), home.resolve("etc/attachment-keys"))) {
             List<AclEntry> acl = Files.getFileAttributeView(folder, AclFileAttributeView.class).getAcl();
             assertThat(acl).as("the installing user and the service account only: %s", folder).hasSize(2);
             assertThat(acl.stream().map(AclEntry::principal)).as(folder.toString()).contains(service).doesNotContain(system, administrators);

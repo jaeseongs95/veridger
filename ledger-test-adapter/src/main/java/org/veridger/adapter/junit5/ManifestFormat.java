@@ -167,15 +167,24 @@ public final class ManifestFormat {
          */
         public void addInvocationAttempt(String invocationBucket, Outcome outcome, Long attemptDurationMs,
                 String rawMessage) {
+            addAggregatedInvocation(invocationBucket, outcome, false, 1, attemptDurationMs, rawMessage);
+        }
+
+        /**
+         * Records an already folded result (outcome, flaky flag and attempt count) in {@code invocationBucket}, with the
+         * rules of {@link #addInvocationAttempt}: results in distinct non-empty buckets must all succeed.
+         */
+        public void addAggregatedInvocation(String invocationBucket, Outcome outcome, boolean wasFlaky, int attemptCount,
+                Long attemptDurationMs, String rawMessage) {
             if (invocationBucket == null || invocationBucket.isEmpty()) {
-                addAttempt(outcome, attemptDurationMs, rawMessage);
+                addAggregated(outcome, wasFlaky, attemptCount, attemptDurationMs, rawMessage);
                 return;
             }
             if (subFolds == null) {
                 subFolds = new LinkedHashMap<>();
             }
             ResultFold bucket = subFolds.computeIfAbsent(invocationBucket, ignored -> new ResultFold(testRef));
-            bucket.addAttempt(outcome, attemptDurationMs, rawMessage);
+            bucket.addAggregated(outcome, wasFlaky, attemptCount, attemptDurationMs, rawMessage);
         }
 
         public void addAggregated(Outcome outcome, boolean wasFlaky, int attemptCount, Long attemptDurationMs,
@@ -232,14 +241,7 @@ public final class ManifestFormat {
             if (subFolds != null && !subFolds.isEmpty()) {
                 return foldSubInvocations();
             }
-            int tries = Math.clamp(attempts, 1, MAX_ATTEMPTS);
-            if (passed) {
-                boolean flaky = failed;
-                int finalTries = flaky ? Math.max(2, tries) : tries;
-                return new ResultEntry(testRef, Outcome.PASS, flaky, finalTries, durationMs, flaky ? failMessage : null);
-            }
-            Outcome finalOutcome = worst == null ? Outcome.SKIP : worst;
-            return new ResultEntry(testRef, finalOutcome, false, tries, durationMs, worstMessage);
+            return toRootResult();
         }
 
         private ResultEntry foldSubInvocations() {
@@ -417,7 +419,8 @@ public final class ManifestFormat {
         }
         String collapsed = Normalizer.normalize(
                 raw.replace("\r\n", " ").replace('\r', ' ').replace('\n', ' ').replace('\t', ' '),
-                Normalizer.Form.NFC).strip();
+                Normalizer.Form.NFC);
+        collapsed = stripEdges(collapsed);
         if (collapsed.isEmpty()) {
             return null;
         }
@@ -425,7 +428,7 @@ public final class ManifestFormat {
         if (cleaned.isEmpty()) {
             return null;
         }
-        String clipped = clipCodePoints(cleaned, maxCodePoints).strip();
+        String clipped = stripEdges(clipCodePoints(cleaned, maxCodePoints));
         return clipped.isEmpty() ? null : clipped;
     }
 
@@ -440,7 +443,8 @@ public final class ManifestFormat {
         }
         String normalized = Normalizer.normalize(
                 raw.replace("\r\n", "\n").replace('\r', '\n'),
-                Normalizer.Form.NFC).strip();
+                Normalizer.Form.NFC);
+        normalized = stripEdges(normalized);
         if (normalized.isEmpty()) {
             return null;
         }
@@ -448,7 +452,7 @@ public final class ManifestFormat {
         if (cleaned.isEmpty()) {
             return null;
         }
-        String clipped = clipCodePoints(cleaned, maxCodePoints).strip();
+        String clipped = stripEdges(clipCodePoints(cleaned, maxCodePoints));
         return clipped.isEmpty() ? null : clipped;
     }
 
@@ -489,7 +493,7 @@ public final class ManifestFormat {
         if (raw == null) {
             return null;
         }
-        String normalized = raw.strip().replace('\\', '/');
+        String normalized = stripEdges(raw).replace('\\', '/');
         while (normalized.startsWith("./")) {
             normalized = normalized.substring(2);
         }
@@ -550,7 +554,7 @@ public final class ManifestFormat {
             if (joinedLength > 0) {
                 joinedLength++;
             }
-            joinedLength += tag.length();
+            joinedLength += tag.codePointCount(0, tag.length());
         }
         if (joinedLength > MAX_TAGS_JOINED_CHARS) {
             throw new IllegalArgumentException("joined tags exceed " + MAX_TAGS_JOINED_CHARS + " characters");
@@ -699,7 +703,42 @@ public final class ManifestFormat {
             }
             i += Character.charCount(cp);
         }
-        return sb.toString().strip();
+        return stripEdges(sb.toString());
+    }
+
+    private static boolean isVisibleEdgeChar(int cp) {
+        return !(Character.isWhitespace(cp)
+                || Character.getType(cp) == Character.SPACE_SEPARATOR
+                || cp == 0x3164 // HANGUL FILLER
+                || cp == 0x115F // HANGUL CHOSEONG FILLER
+                || cp == 0x1160 // HANGUL JUNGSEONG FILLER
+                || cp == 0xFFA0 // HALFWIDTH HANGUL FILLER
+                || cp == 0x2800 // BRAILLE PATTERN BLANK
+                || cp == 0x034F); // COMBINING GRAPHEME JOINER
+    }
+
+    static String stripEdges(String text) {
+        if (text == null || text.isEmpty()) {
+            return "";
+        }
+        int len = text.length();
+        int start = 0;
+        while (start < len) {
+            int cp = text.codePointAt(start);
+            if (isVisibleEdgeChar(cp)) {
+                break;
+            }
+            start += Character.charCount(cp);
+        }
+        int end = len;
+        while (end > start) {
+            int cp = text.codePointBefore(end);
+            if (isVisibleEdgeChar(cp)) {
+                break;
+            }
+            end -= Character.charCount(cp);
+        }
+        return text.substring(start, end);
     }
 
     private static String clipCodePoints(String value, int maxCodePoints) {

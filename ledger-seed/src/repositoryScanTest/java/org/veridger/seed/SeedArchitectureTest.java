@@ -115,10 +115,9 @@ class SeedArchitectureTest {
 
     @Test
     @VeridgerCase(testRef = "org.veridger.seed.ArchitectureTest.noOneXOrRetiredRequestKeyReferences()")
-    @DisplayName("ARC-1X-01 .. ARC-1X-03 / OPK-017 no 1.x references or retired request key names")
+    @DisplayName("ARC-1X-01, ARC-1X-03 / OPK-017 no 1.x references or retired request key names")
     void noOneXOrRetiredRequestKeyReferences() {
         NoOneXRules.noClassNamedAfterOneX().check(MAIN);
-        NoOneXRules.noDependencyOnTheMigrationTool().check(MAIN);
         assertThat(NoOneXRules.oneXTextInMainSources()).isEmpty();
         assertThat(NoOneXRules.retiredRequestKeyTextInMainSources()).isEmpty();
     }

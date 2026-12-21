@@ -47,8 +47,7 @@ Veridger는 AI 에이전트와 운영자가 함께 쓰는 작업 장부입니다
 1. [최신 릴리스](https://github.com/jaeseongs95/veridger/releases/latest)를 내려받고 Java 25, PostgreSQL, JDBC 드라이버를 준비합니다. Windows에서는 WinSW 2.12.0도 필요하며, 설치기는 관리자만 바꿀 수 있는 폴더(예: `C:\Program Files` 아래)에 설치한 Java를 실행합니다. 이 저장소의 CI는 PostgreSQL 18에서 검증하며, 제품은 실행 시 최소 버전을 검사하지 않고 그보다 낮은 버전은 시험하지 않았습니다.
 2. 운영체제에 맞는 설치기를 실행합니다. [Linux 설치](docs/installation.ko.md#linux-서버) · [Windows 설치](docs/installation.ko.md#windows-개인-pc-또는-서버)
 3. 관리자 화면에서 프로젝트를 만들고 에이전트를 `/mcp`에 연결합니다. 클라이언트 훅을 설치하고 `host-key-register`로 PC의 호스트 키를 등록한 뒤 해당 세션에 필요한 권한을 부여합니다. [클라이언트 설정](docs/client-hooks.ko.md)
-4. 1.x에서 오셨나요? [마이그레이션 가이드](docs/migration.ko.md)를 따릅니다. `import-1x`는 옛 1.x 스키마를 그대로 두며, 2.0을 받아들인 뒤 `retire-1x`로 제거합니다. 되돌릴 수 없으므로 먼저 1.x 데이터베이스를 `pg_dump`로 백업하고 그 복원을 시험합니다. `import-1x`는 한 번만 실행하며, 다시 가져오려면 `migrate`와 `setup`만 마친 스키마에서 시작합니다(마이그레이션 가이드의 "다시 가져오기").
-5. 17.x에서 올리시나요? 18.x는 17.0.2(스키마 버전 `V56`)에서 바로 업그레이드합니다. 16.x 이하 설치는 먼저 17.0.2를 설치하고 그 `migrate`를 한 번 실행합니다. 이주 전에 데이터베이스를 백업합니다. 클라이언트(훅과 `ledger-cli`)는 서버와 주 버전이 같아야 합니다. [호환성과 지원](docs/compatibility.ko.md)을 참조합니다.
+4. 17.x에서 올리시나요? 18.x는 17.0.2(스키마 버전 `V56`)에서 바로 업그레이드합니다. 16.x 이하 설치는 먼저 17.0.2를 설치하고 그 `migrate`를 한 번 실행합니다. 이주 전에 데이터베이스를 백업합니다. 클라이언트(훅과 `ledger-cli`)는 서버와 주 버전이 같아야 합니다. 1.x 설치는 업그레이드할 수 없습니다. [호환성과 지원](docs/compatibility.ko.md#업그레이드-경로)을 참조합니다.
 
 ## 문서
 

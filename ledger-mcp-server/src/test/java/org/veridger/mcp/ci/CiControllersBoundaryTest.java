@@ -157,8 +157,8 @@ class CiControllersBoundaryTest {
         when(syncService.syncAsCi(eq(CALLER), any())).thenReturn(manifestStaged);
 
         ResponseEntity<IngestResponse> manifestResp = full.ingest("Bearer vdc_ok",
-                new IngestRequest("   ", "ms_1", null, "manifest", null, null, "TEST_NDJSON", 1024L, "a".repeat(64),
-                        "op-0", "  "));
+                new IngestRequest("   ", "ms_1", null, null, null, null, "manifest", null, null, "TEST_NDJSON", 1024L,
+                        "a".repeat(64), "op-0", "  "));
         assertThat(manifestResp.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(manifestResp.getBody().uploadTicket()).isNotBlank();
         assertThat(manifestResp.getBody().transferUrl()).isEqualTo("https://mcp.example");
@@ -171,8 +171,8 @@ class CiControllersBoundaryTest {
                 false, 1, 0, 0, 0, 0, 1, 1, 0, 1L, CALLER.authorId().value(), null, "STAGED", openUpload);
         when(syncService.resultsAsCi(eq(CALLER), any())).thenReturn(resStaged);
         assertThat(openNoTransfer.ingest("Bearer vdc_ok",
-                new IngestRequest("DEMO", "ms_1", null, "results", "rk", "linux", "TEST_NDJSON", 1024L, "a".repeat(64),
-                        "op-1", "custom reason")).getBody().transferUrl()).isNull();
+                new IngestRequest("DEMO", "ms_1", null, null, null, null, "results", "rk", "linux", "TEST_NDJSON", 1024L,
+                        "a".repeat(64), "op-1", "custom reason")).getBody().transferUrl()).isNull();
 
         // Already parsed / expired / null-stagedUntil / missing ticket issuer -> ticket fields null
         for (Upload closedUpload : List.of(
@@ -183,12 +183,12 @@ class CiControllersBoundaryTest {
                     "DEMO", "ms_1", "run_1", "rk", false, 1, 0, 0, 0, 0, 1, 1, 0, 1L,
                     CALLER.authorId().value(), null, "STAGED", closedUpload));
             assertThat(full.ingest("Bearer vdc_ok",
-                    new IngestRequest(null, "ms_1", null, null, "rk", null, "TEST_NDJSON", 10L, "a".repeat(64),
-                            "op-closed", null)).getBody().uploadTicket()).isNull();
+                    new IngestRequest(null, "ms_1", null, null, null, null, null, "rk", null, "TEST_NDJSON", 10L,
+                            "a".repeat(64), "op-closed", null)).getBody().uploadTicket()).isNull();
         }
         assertThat(noIngest.ingest("Bearer vdc_ok",
-                new IngestRequest("DEMO", "ms_1", null, null, "rk", null, "TEST_NDJSON", 10L, "a".repeat(64),
-                        "op-no-ingest", null)).getBody().uploadTicket()).isNull();
+                new IngestRequest("DEMO", "ms_1", null, null, null, null, null, "rk", null, "TEST_NDJSON", 10L,
+                        "a".repeat(64), "op-no-ingest", null)).getBody().uploadTicket()).isNull();
 
         // results: inline items without ingestId -> syncService.resultsAsCi; with ingestId when ingestService disabled -> TEST_INGEST_OFF
         ResultsRequest inlineResults = new ResultsRequest("DEMO", "ms_1", null, "rk", "linux", "  ",
@@ -264,8 +264,8 @@ class CiControllersBoundaryTest {
                     () -> full.results("Bearer vdc_ok", new ResultsRequest("DEMO", "ms_1", null, "rk", "linux", null,
                             List.of(new ResultItem("c1", "suite::k1", "PASS", false, 1, 12L, "ok")), key, "r")));
             assertValidation400("operation_key", reason,
-                    () -> full.ingest("Bearer vdc_ok", new IngestRequest("DEMO", "ms_1", null, "results", "rk", null,
-                            "TEST_NDJSON", 10L, "a".repeat(64), key, "r")));
+                    () -> full.ingest("Bearer vdc_ok", new IngestRequest("DEMO", "ms_1", null, null, null, null,
+                            "results", "rk", null, "TEST_NDJSON", 10L, "a".repeat(64), key, "r")));
             assertValidation400("operation_key", reason,
                     () -> full.sync("Bearer vdc_ok", new SyncRequest("DEMO", "ms_1", null, null, null, null, "ing_1",
                             null, null, null, key, "r")));
@@ -316,8 +316,8 @@ class CiControllersBoundaryTest {
         // Unknown ingest kinds (including typo) -> ValidationException (kind, UNKNOWN_VALUE), HTTP 400 VALIDATION_FAILED
         for (String badKind : List.of("bogus_kind", "manfiest")) {
             assertValidation400("kind", ValidationReason.UNKNOWN_VALUE,
-                    () -> controller.ingest("Bearer vdc_ok", new IngestRequest("DEMO", "ms_1", null, badKind, "rk",
-                            "linux", "TEST_NDJSON", 10L, "a".repeat(64), "op-bad", "r")));
+                    () -> controller.ingest("Bearer vdc_ok", new IngestRequest("DEMO", "ms_1", null, null, null, null,
+                            badKind, "rk", "linux", "TEST_NDJSON", 10L, "a".repeat(64), "op-bad", "r")));
         }
 
         verifyNoInteractions(syncService, ingestService, manifestService);
@@ -332,13 +332,13 @@ class CiControllersBoundaryTest {
                 List.of("ms_1"), 0, 0, 0, 0, 0, 0, 0, 1L, CALLER.authorId().value(), null, upload));
 
         for (String resultsKind : Arrays.asList("results", "RESULTS", null, "   ")) {
-            assertThat(controller.ingest("Bearer vdc_ok", new IngestRequest("DEMO", "ms_1", null, resultsKind, "rk",
-                    "linux", "TEST_NDJSON", 10L, "a".repeat(64), "op-r", "r")).getStatusCode())
+            assertThat(controller.ingest("Bearer vdc_ok", new IngestRequest("DEMO", "ms_1", null, null, null, null,
+                    resultsKind, "rk", "linux", "TEST_NDJSON", 10L, "a".repeat(64), "op-r", "r")).getStatusCode())
                     .isEqualTo(HttpStatus.OK);
         }
         for (String manifestKind : List.of("manifest", "MANIFEST")) {
-            assertThat(controller.ingest("Bearer vdc_ok", new IngestRequest("DEMO", "ms_1", null, manifestKind, null,
-                    null, "MANIFEST_NDJSON", 10L, "a".repeat(64), "op-m", "r")).getStatusCode())
+            assertThat(controller.ingest("Bearer vdc_ok", new IngestRequest("DEMO", "ms_1", null, null, null, null,
+                    manifestKind, null, null, "MANIFEST_NDJSON", 10L, "a".repeat(64), "op-m", "r")).getStatusCode())
                     .isEqualTo(HttpStatus.OK);
         }
         verify(syncService, times(4)).resultsAsCi(eq(CALLER), any());
@@ -354,6 +354,50 @@ class CiControllersBoundaryTest {
             assertThat(ex.issues().getFirst().reason()).isEqualTo(expectedReason);
             assertThat(McpHttpExceptionAdvice.status(ex)).isEqualTo(HttpStatus.BAD_REQUEST);
         });
+    }
+
+    @Test
+    @DisplayName("CiTestsController stages a manifest for the union of milestone_id, milestone, milestone_ids and milestones "
+            + "with unlink_missing as sent and answers every staged milestone; a results file refuses the keys of a manifest")
+    void manifestIngestTakesEveryMilestoneKeyAndResultsRefuseThem() {
+        CiAuthService ciAuth = mock(CiAuthService.class);
+        TestSyncService syncService = mock(TestSyncService.class);
+        when(ciAuth.authenticateBearer("vdc_ok")).thenReturn(Optional.of(CALLER));
+        CiTestsController controller = new CiTestsController(ciAuth, syncService, providerOf(mock(TestIngestService.class)),
+                providerOf(mock(TestManifestService.class)), providerOf(null), providerOf(null), FIXED_CLOCK);
+        Upload upload = new Upload("ing_9", 10L, "a".repeat(64), "MANIFEST_NDJSON", 0L, TestIngestState.STAGED.name(),
+                NOW.plusSeconds(60));
+        org.mockito.ArgumentCaptor<org.veridger.application.write.TestSyncCommand> staged = org.mockito.ArgumentCaptor
+                .forClass(org.veridger.application.write.TestSyncCommand.class);
+        when(syncService.syncAsCi(eq(CALLER), staged.capture())).thenReturn(new TestSyncResult(WriteStatus.COMMITTED,
+                "DEMO", List.of("ms_1", "ms_2", "ms_3", "ms_4"), 0, 0, 0, 0, 0, 0, 0, null, CALLER.authorId().value(),
+                null, upload));
+
+        IngestResponse answer = controller.ingest("Bearer vdc_ok", new IngestRequest("DEMO", "ms_1", "v1",
+                List.of("ms_3"), List.of("v4"), Boolean.TRUE, "manifest", null, null, "MANIFEST_NDJSON", 10L,
+                "a".repeat(64), "op-many", "r")).getBody();
+
+        org.veridger.application.write.TestSyncCommand command = staged.getValue();
+        assertThat(command.milestoneId()).isEqualTo("ms_1");
+        assertThat(command.milestone()).isEqualTo("v1");
+        assertThat(command.milestoneIds()).containsExactly("ms_3");
+        assertThat(command.milestones()).containsExactly("v4");
+        assertThat(command.unlinkMissing()).isTrue();
+        assertThat(command.upload().size()).isEqualTo(10L);
+        assertThat(answer.milestoneId()).isEqualTo("ms_1");
+        assertThat(answer.milestoneIds()).containsExactly("ms_1", "ms_2", "ms_3", "ms_4");
+
+        assertValidation400("milestone_ids", ValidationReason.EXISTS_ONLY_FOR,
+                () -> controller.ingest("Bearer vdc_ok", new IngestRequest("DEMO", "ms_1", null, List.of("ms_3"), null,
+                        null, "results", "rk", null, "TEST_NDJSON", 10L, "a".repeat(64), "op-r1", "r")));
+        assertValidation400("milestones", ValidationReason.EXISTS_ONLY_FOR,
+                () -> controller.ingest("Bearer vdc_ok", new IngestRequest("DEMO", "ms_1", null, List.of(), List.of("v4"),
+                        null, "results", "rk", null, "TEST_NDJSON", 10L, "a".repeat(64), "op-r2", "r")));
+        assertValidation400("unlink_missing", ValidationReason.EXISTS_ONLY_FOR,
+                () -> controller.ingest("Bearer vdc_ok", new IngestRequest("DEMO", "ms_1", null, null, null,
+                        Boolean.FALSE, "results", "rk", null, "TEST_NDJSON", 10L, "a".repeat(64), "op-r3", "r")));
+        verify(syncService, times(1)).syncAsCi(eq(CALLER), any());
+        verify(syncService, times(0)).resultsAsCi(eq(CALLER), any());
     }
 
     @Test

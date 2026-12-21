@@ -9,7 +9,13 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.Signature;
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -22,10 +28,17 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.veridger.application.admin.MilestoneService;
 import org.veridger.application.admin.ProjectAttributeService;
+import org.veridger.application.ci.CiOidcExchangeService;
 import org.veridger.application.ci.CiTokenService;
+import org.veridger.application.ci.OidcJwtVerifier;
+import org.veridger.application.ci.OidcKeySource;
+import org.veridger.application.ci.OidcTrustService;
 import org.veridger.application.json.LedgerJson;
 import org.veridger.attestation.ProductVersion;
+import org.veridger.domain.model.OidcClaimRule;
 import org.veridger.domain.model.ProjectAttrInput;
+import org.veridger.domain.rule.OidcClaimMatch;
+import org.veridger.domain.rule.OidcTrustState;
 import org.veridger.domain.value.Sha256;
 import org.veridger.mcp.support.Calls;
 import org.veridger.mcp.support.McpServerTest;
@@ -33,6 +46,7 @@ import org.veridger.mcp.support.McpSession;
 import org.veridger.mcp.support.RawHttp;
 import org.veridger.mcp.support.RawHttp.Header;
 import org.veridger.mcp.support.Scenario;
+import org.veridger.mcp.tool.TestOutputs;
 import org.veridger.mcp.tool.WriteOutputs;
 import org.veridger.testing.TestOwners;
 import tools.jackson.databind.JsonNode;
@@ -41,10 +55,14 @@ import tools.jackson.databind.json.JsonMapper;
 /**
  * End-to-end HTTP verification of {@code /api/ci/**} endpoints: file staging, chunked transfer via
  * {@code /tests/ingest-chunk}, publish via {@code /api/ci/tests/results}, immediate mid-upload revocation enforcement,
- * and cross-surface isolation rejecting CI credentials on {@code /mcp} and {@code /api/ci/tests/sync}.
+ * cross-surface isolation rejecting CI credentials on {@code /mcp} and {@code /api/ci/tests/sync}, and the sync of an
+ * OIDC credential that a protected trust policy allows to sync.
  */
 @McpServerTest
 class CiHttpApiTest {
+
+    private static final String OIDC_ISSUER = "https://oidc.example.test";
+    private static final String OIDC_AUDIENCE = "veridger:test-server";
 
     private static HttpClient http;
 
@@ -65,6 +83,15 @@ class CiHttpApiTest {
 
     @Autowired
     private CiTokenService ciTokens;
+
+    @Autowired
+    private OidcTrustService trusts;
+
+    @Autowired
+    private CiOidcExchangeService exchanges;
+
+    @Autowired
+    private Clock clock;
 
     @BeforeAll
     static void openClient() {
@@ -324,6 +351,132 @@ class CiHttpApiTest {
         assertThat(retry.statusCode()).isEqualTo(200);
         assertThat(mapper.readTree(retry.body()).get("ingest_id").asString())
                 .isEqualTo(mapper.readTree(first.body()).get("ingest_id").asString());
+    }
+
+    @Test
+    @DisplayName("an OIDC credential allowed to sync posts to /api/ci/tests/sync: every v2 field of a case is stored as sent, "
+            + "the cases link to the union of milestone_id, milestone, milestone_ids and milestones, a disabled case counts "
+            + "its disabled links, and /api/ci/tests/ingest stages a manifest for the same kind of union")
+    void anOidcSyncStoresEveryFieldAndLinksEveryMilestone(McpSession session, Scenario scenario) throws Exception {
+        String project = scenario.projectId();
+        attrs.set(project, List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null, TestOwners.OWNER);
+        Map<String, String> ids = new LinkedHashMap<>();
+        for (String name : List.of("ci-sync-a", "ci-sync-b", "ci-sync-c", "ci-sync-d")) {
+            milestones.add(project, name, null);
+            ids.put(name, milestones.list(project, true).stream().filter(m -> name.equals(m.name())).findFirst()
+                    .orElseThrow().id());
+        }
+        String bearer = "Bearer " + oidcSyncToken(project);
+
+        Map<String, Object> full = new LinkedHashMap<>();
+        full.put("kind", "SEC");
+        full.put("test_ref", "ci.sync.full");
+        full.put("title", "CI title");
+        full.put("purpose", "CI purpose");
+        full.put("preconditions", "CI preconditions");
+        full.put("steps", "CI steps");
+        full.put("expected_result", "CI expected result");
+        full.put("priority", "P3");
+        full.put("framework", "ci-fw");
+        full.put("path", "src/CiSyncTest.java");
+        full.put("tags", List.of("ci-b", "ci-a"));
+        full.put("disabled", false);
+        Map<String, Object> off = Map.of("kind", "UNIT", "test_ref", "ci.sync.off", "title", "CI off title",
+                "purpose", "CI off purpose", "disabled", true);
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("operation_key", "ci-sync-" + UUID.randomUUID());
+        body.put("project_id", project);
+        body.put("milestone_id", ids.get("ci-sync-a"));
+        body.put("milestone", "ci-sync-b");
+        body.put("milestone_ids", List.of(ids.get("ci-sync-c")));
+        body.put("milestones", List.of("ci-sync-d"));
+        body.put("source_ref", "refs/heads/main");
+        body.put("cases", List.of(full, off));
+
+        HttpResponse<String> synced = postJson("/api/ci/tests/sync", bearer, body);
+
+        assertThat(synced.statusCode()).as(synced.body()).isEqualTo(200);
+        assertThat(synced.headers().firstValue("Cache-Control")).contains("no-store");
+        JsonNode answer = mapper.readTree(synced.body());
+        assertThat(answer.get("project_id").asString()).isEqualTo(project);
+        assertThat(answer.get("milestone_ids").valueStream().map(JsonNode::asString).toList())
+                .containsExactlyInAnyOrderElementsOf(ids.values());
+        assertThat(answer.get("total_cases").asInt()).isEqualTo(2);
+        assertThat(answer.get("new_cases").asInt()).isEqualTo(2);
+        assertThat(answer.get("updated_cases").asInt()).isZero();
+        assertThat(answer.get("unlinked").asInt()).isZero();
+        assertThat(answer.get("renamed").asInt()).isZero();
+        assertThat(answer.get("disabled").asInt()).as("the four links of the disabled case").isEqualTo(4);
+        assertThat(answer.get("author").asString()).startsWith("ci-oidc:");
+
+        TestOutputs.Case stored = session.ok("ledger_tests", Map.of("project", project, "view", "catalog",
+                "contains", "ci.sync.full"), TestOutputs.Tests.class).cases().getFirst();
+        assertThat(stored.kind()).isEqualTo("SEC");
+        assertThat(stored.testRef()).isEqualTo("ci.sync.full");
+        assertThat(stored.title()).isEqualTo("CI title");
+        assertThat(stored.purpose()).isEqualTo("CI purpose");
+        assertThat(stored.preconditions()).isEqualTo("CI preconditions");
+        assertThat(stored.steps()).isEqualTo("CI steps");
+        assertThat(stored.expectedResult()).isEqualTo("CI expected result");
+        assertThat(stored.priority()).isEqualTo("P3");
+        assertThat(stored.framework()).isEqualTo("ci-fw");
+        assertThat(stored.sourcePath()).isEqualTo("src/CiSyncTest.java");
+        assertThat(stored.tags()).containsExactly("ci-a", "ci-b");
+        assertThat(stored.milestoneIds()).containsExactlyInAnyOrderElementsOf(ids.values());
+
+        // a manifest file is staged for the union of the milestone keys as well
+        Map<String, Object> manifest = new LinkedHashMap<>();
+        manifest.put("operation_key", "ci-manifest-" + UUID.randomUUID());
+        manifest.put("project_id", project);
+        manifest.put("kind", "manifest");
+        manifest.put("milestone_id", ids.get("ci-sync-a"));
+        manifest.put("milestone_ids", List.of(ids.get("ci-sync-c")));
+        manifest.put("milestones", List.of("ci-sync-d"));
+        manifest.put("size", 64);
+        manifest.put("sha256", "b".repeat(64));
+        HttpResponse<String> staged = postJson("/api/ci/tests/ingest", bearer, manifest);
+        assertThat(staged.statusCode()).as(staged.body()).isEqualTo(200);
+        JsonNode stagedJson = mapper.readTree(staged.body());
+        assertThat(stagedJson.get("ingest_id").asString()).isNotBlank();
+        assertThat(stagedJson.get("milestone_ids").valueStream().map(JsonNode::asString).toList())
+                .containsExactlyInAnyOrder(ids.get("ci-sync-a"), ids.get("ci-sync-c"), ids.get("ci-sync-d"));
+    }
+
+    /** A credential of an OIDC trust policy of the project that allows test_sync (a protected exact claim rule). */
+    private String oidcSyncToken(String project) throws Exception {
+        trusts.create(new OidcTrustService.SavePolicyCommand(project, "ci sync", OIDC_ISSUER, OIDC_AUDIENCE,
+                "job:release-*", List.of(new OidcClaimRule("branch", OidcClaimMatch.EXACT, "main", 1)), true, false,
+                "branch", "sha", OidcTrustState.ACTIVE), TestOwners.OWNER);
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+        generator.initialize(2048);
+        KeyPair pair = generator.generateKeyPair();
+        OidcKeySource keys = (issuer, kid, allowPrivate) -> List.of(
+                new OidcKeySource.VerificationKey("rsa-1", "RS256", pair.getPublic()));
+        Instant now = clock.instant();
+        Map<String, Object> claims = new LinkedHashMap<>();
+        claims.put("iss", OIDC_ISSUER);
+        claims.put("aud", OIDC_AUDIENCE);
+        claims.put("sub", "job:release-1");
+        claims.put("branch", "main");
+        claims.put("sha", "deadbeef");
+        claims.put("iat", now.getEpochSecond());
+        claims.put("exp", now.plusSeconds(300).getEpochSecond());
+        claims.put("jti", "ci-http-" + UUID.randomUUID());
+        String header = b64Url(ledgerJson.write(Map.of("alg", "RS256", "kid", "rsa-1", "typ", "JWT")).text()
+                .getBytes(StandardCharsets.UTF_8));
+        String payload = b64Url(ledgerJson.write(claims).text().getBytes(StandardCharsets.UTF_8));
+        Signature signature = Signature.getInstance("SHA256withRSA");
+        signature.initSign(pair.getPrivate());
+        signature.update((header + "." + payload).getBytes(StandardCharsets.US_ASCII));
+        String jwt = header + "." + payload + "." + b64Url(signature.sign());
+        CiOidcExchangeService.ExchangeResult exchanged = exchanges.withVerifier(
+                new OidcJwtVerifier(keys, ledgerJson, clock)).exchange(project, jwt, null);
+        assertThat(exchanged.scopes()).contains("test_sync");
+        return exchanged.accessToken();
+    }
+
+    private static String b64Url(byte[] bytes) {
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
     private HttpResponse<String> postChunk(String ticket, String ingestId, long sequence, String sha256, byte[] chunk)

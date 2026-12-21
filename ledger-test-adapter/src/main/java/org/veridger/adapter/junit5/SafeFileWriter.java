@@ -12,6 +12,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.List;
 import java.util.Locale;
@@ -111,10 +112,18 @@ final class SafeFileWriter {
     }
 
     /**
-     * Deletes a plain regular file at {@code rawPath} if it exists, without following symbolic links or touching
-     * directories. Used to clear stale output files before a new test plan runs or after a fatal adapter error.
+     * Clears a stale output at {@code rawPath}, a plain regular file, without following symbolic links or touching
+     * directories, before a new test plan runs or after a fatal adapter error: deletes it, and when it cannot be deleted
+     * (a folder that refuses the removal of its entries), empties it, so that what is left is a file without a header,
+     * which the server refuses, never the content of an earlier run.
+     *
+     * @throws IOException when the file can be neither deleted nor emptied; the failure to empty it is suppressed
      */
-    static void deletePlainFileIfExists(String rawPath) throws IOException {
+    static void clearStaleOutput(String rawPath) throws IOException {
+        clearStaleOutput(rawPath, Files::deleteIfExists);
+    }
+
+    static void clearStaleOutput(String rawPath, TempCleaner deleter) throws IOException {
         if (rawPath == null || rawPath.isBlank()) {
             return;
         }
@@ -127,7 +136,17 @@ final class SafeFileWriter {
         if (attrs.isSymbolicLink() || attrs.isOther() || attrs.isDirectory()) {
             return;
         }
-        Files.deleteIfExists(target);
+        try {
+            deleter.deleteIfExists(target);
+        } catch (IOException notDeleted) {
+            try {
+                Files.write(target, new byte[0], StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING,
+                        LinkOption.NOFOLLOW_LINKS);
+            } catch (IOException notEmptied) {
+                notDeleted.addSuppressed(notEmptied);
+                throw notDeleted;
+            }
+        }
     }
 
     static Path writeLinesAtomically(String rawPath, List<String> lines,

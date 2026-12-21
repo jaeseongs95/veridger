@@ -175,6 +175,53 @@ class WriteSchemaTest {
     }
 
     @Test
+    @DisplayName("MCW-016: the kind of a batch operation is the kind of that operation: the active TEST_CASE_KIND codes "
+            + "fill the kind of test_case_save only, the kind of link, record_deliverable, test_scope and test_waiver "
+            + "names no test case kind")
+    void theKindOfABatchOperationBelongsToThatOperation(McpSession session) {
+        SchemaView batch = input(session, "ledger_batch");
+        List<CodeRow> testCaseKinds = CodeListing.active(session, "TEST_CASE_KIND");
+
+        SchemaView testCaseKind = opProperty(batch, "test_case_save", "kind");
+        assertThat(testCaseKind.allowed()).isEqualTo(CodeListing.codes(testCaseKinds));
+        assertThat(testCaseKind.description()).contains(testCaseKinds.stream().map(CodeListing::line)
+                .toArray(String[]::new));
+        for (String op : List.of("link", "record_deliverable", "test_scope", "test_waiver")) {
+            SchemaView kind = opProperty(batch, op, "kind");
+            assertThat(kind.allowed()).as("enumeration of the kind of %s", op).isEmpty();
+            assertThat(String.valueOf(kind.description())).as("description of the kind of %s", op)
+                    .doesNotContain(testCaseKinds.stream().map(CodeListing::line).toArray(String[]::new));
+        }
+        // the closed sets of test_case_save stay its own as well
+        assertThat(opProperty(batch, "test_case_save", "priority").allowed()).containsExactly("P1", "P2", "P3");
+        assertThat(opProperty(batch, "test_case_save", "state").allowed()).containsExactly("ACTIVE", "RETIRED");
+    }
+
+    /** The property of the batch operation {@code op}, wherever the schema keeps the variant (inline, $ref or allOf). */
+    static SchemaView opProperty(SchemaView batch, String op, String property) {
+        SchemaView ops = deref(batch, deref(batch, batch.properties().get("ops")).items());
+        List<SchemaView> parts = ops.anyOf().stream()
+                .map(branch -> parts(batch, branch))
+                .filter(branchParts -> branchParts.stream().anyMatch(part -> part.properties().containsKey("op")
+                        && (op.equals(part.properties().get("op").constant())
+                                || List.of(op).equals(part.properties().get("op").allowed()))))
+                .findFirst().orElseThrow(() -> new AssertionError("no variant op=" + op));
+        return parts.stream().map(part -> part.properties().get(property)).filter(java.util.Objects::nonNull)
+                .map(found -> deref(batch, found))
+                .findFirst().orElseThrow(() -> new AssertionError("op=" + op + " has no " + property));
+    }
+
+    private static List<SchemaView> parts(SchemaView root, SchemaView branch) {
+        List<SchemaView> parts = new java.util.ArrayList<>(List.of(branch, deref(root, branch)));
+        branch.allOf().forEach(part -> parts.add(deref(root, part)));
+        return parts;
+    }
+
+    private static SchemaView deref(SchemaView root, SchemaView node) {
+        return node.ref() == null ? node : root.defs().get(node.ref().substring("#/$defs/".length()));
+    }
+
+    @Test
     @DisplayName("MCW-DIR-01: ledger_link says which relation kinds are directed: its description, the descriptions of a and b, and the line of every relation kind in the list of kinds (GIVEN: a is the subject; otherwise no direction)")
     void linkStatesWhichKindsAreDirected(McpSession session) {
         String description = session.tool("ledger_link").description();

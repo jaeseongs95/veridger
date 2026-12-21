@@ -85,8 +85,7 @@ public record PreparedFile(String fileName, long size, String sha256, String med
     }
 
     private static UsageException unreadable(Path file, IOException cause) {
-        LOG.debug("The file {} could not be read.", file, cause);
-        return new UsageException(ErrorCode.ATTACHMENTS_FILE_INVALID, String.valueOf(file),
+        return new UsageException(ErrorCode.ATTACHMENTS_FILE_INVALID, cause, String.valueOf(file),
                 cause.getClass().getSimpleName());
     }
 

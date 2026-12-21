@@ -40,10 +40,17 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
  * <p>The filter writes no answer itself: a refusal goes to the {@link HandlerExceptionResolver} of the dispatcher, whose one
  * HTTP error advice in each server renders it. A body over the limit is the exception of {@link #tooLarge()}, a {@code Content-Type}
  * or a charset that cannot be read is {@link HttpMediaTypeNotSupportedException} (415), and a form body sent without a length that is
- * not a valid form ({@link FormBody}) is an {@link ErrorResponseException} with 400, as the container answers the same body sent
- * with a length.
+ * not a valid form ({@link FormBody}), or that holds more parameters than the container takes ({@link #MAX_PARAMETERS}), is an
+ * {@link ErrorResponseException} with 400, as the container answers the same body sent with a length.
  */
 public abstract class BoundedBodyFilter extends OncePerRequestFilter {
+
+    /**
+     * The most parameters a request may have, of its query and of a form body together: the {@code maxParameterCount} of the
+     * connector of Tomcat 11, which {@code server.tomcat.max-parameter-count} sets and neither server changes. The container
+     * applies it to a form body sent with a length; this filter applies it to one sent without.
+     */
+    public static final int MAX_PARAMETERS = 1000;
 
     private final long maxBytes;
     private final HandlerExceptionResolver errors;
@@ -81,10 +88,16 @@ public abstract class BoundedBodyFilter extends OncePerRequestFilter {
         Charset charset;
         try {
             type = mediaType(request);
-            charset = charset(request, type);
-        } catch (InvalidMediaTypeException | IllegalCharsetNameException | UnsupportedCharsetException invalid) {
+        } catch (InvalidMediaTypeException invalid) {
             errors.resolveException(request, response, null,
-                    new HttpMediaTypeNotSupportedException("Unsupported character encoding"));
+                    new HttpMediaTypeNotSupportedException("Invalid Content-Type: " + invalid.getMessage()));
+            return;
+        }
+        try {
+            charset = charset(request, type);
+        } catch (IllegalCharsetNameException | UnsupportedCharsetException invalid) {
+            errors.resolveException(request, response, null,
+                    new HttpMediaTypeNotSupportedException("Unsupported character encoding: " + invalid.getMessage()));
             return;
         }
         long declared = request.getContentLengthLong();
@@ -108,7 +121,9 @@ public abstract class BoundedBodyFilter extends OncePerRequestFilter {
         }
         Map<String, List<String>> form = null;
         if (type != null && MediaType.APPLICATION_FORM_URLENCODED.equalsTypeAndSubtype(type)) {
-            form = FormBody.parse(body, charset);
+            // the body was taken, so the container reads only the query: its parameters count against the same number
+            int queryParameters = request.getParameterMap().values().stream().mapToInt(values -> values.length).sum();
+            form = FormBody.parse(body, charset, Math.max(0, MAX_PARAMETERS - queryParameters));
             if (form == null) {
                 errors.resolveException(request, response, null, new ErrorResponseException(HttpStatus.BAD_REQUEST));
                 return;

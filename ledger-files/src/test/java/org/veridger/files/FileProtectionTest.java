@@ -164,11 +164,28 @@ class FileProtectionTest {
             assertThat(attribute.value()).isEqualTo(acl.entries(true));
         });
         assertThat(acl.fileAttributes()).singleElement().extracting(FileAttribute::value).isEqualTo(acl.entries(false));
-        assertThat(acl.openExposure(path(files, "/folder", acl.entries(true).toArray(AclEntry[]::new)))).isEmpty();
+        assertThat(acl.openExposure(folder(files, "/folder", acl.entries(true).toArray(AclEntry[]::new)))).isEmpty();
         assertThat(acl.openExposure(path(files, "/wider", fullControl(OWNER), allow(OTHER, EnumSet.of(AclEntryPermission.WRITE_DATA)))))
                 .contains(new Exposure.AclPrincipal("other"));
-        assertThat(new FileProtection.Acl(OWNER).openExposure(path(files, "/read", acl.entries(true).toArray(AclEntry[]::new))))
+        assertThat(new FileProtection.Acl(OWNER).openExposure(folder(files, "/read", acl.entries(true).toArray(AclEntry[]::new))))
                 .as("without the reader its entry is an exposure").contains(new Exposure.AclPrincipal("other"));
+    }
+
+    @Test
+    @DisplayName("the reader of a file may read it as the ACL of a file grants it, and no more: the right to run it, which the read "
+            + "of a folder holds, is an exposure on a file")
+    void theReaderOfAFileHasTheReadOfAFile() throws IOException {
+        InMemoryFileSystem files = new InMemoryFileSystem(InMemoryFileSystem.ACL);
+        FileProtection.Acl acl = new FileProtection.Acl(OWNER, OTHER, false);
+
+        assertThat(acl.openExposure(path(files, "/file", acl.entries(false).toArray(AclEntry[]::new)))).isEmpty();
+        assertThat(acl.openExposure(path(files, "/runnable", fullControl(OWNER), allow(OTHER, ServicePrincipalAcl.READ_FOLDER))))
+                .contains(new Exposure.AclPrincipal("other"));
+        assertThat(acl.openExposure(folder(files, "/listed", fullControl(OWNER), allow(OTHER, ServicePrincipalAcl.READ_FOLDER))))
+                .as("on a folder the same entry is the read the reader is given").isEmpty();
+        Path inherited = path(files, "/inherited", acl.entries(true).toArray(AclEntry[]::new));
+        assertThat(acl.settle(inherited, false)).as("settling a file puts the read of a file in its place").isEmpty();
+        assertThat(files.node(inherited).acl).isEqualTo(acl.entries(false));
     }
 
     @Test
@@ -261,9 +278,23 @@ class FileProtectionTest {
         assertThat(PrivateTemp.directory(temp, "voldir-")).isDirectory();
     }
 
+    @Test
+    @DisplayName("an exposure says in one set of words what is open, for every user of the module: the empty ACL, the mode, the account")
+    void anExposureDescribesWhatIsOpen() {
+        assertThat(new Exposure.EmptyAcl().describe()).isEqualTo("an ACL without an entry");
+        assertThat(new Exposure.PosixMode("rw-r-----").describe()).isEqualTo("rw-r-----");
+        assertThat(new Exposure.AclPrincipal("other").describe()).isEqualTo("an ACL that allows other");
+    }
+
     private static Path path(InMemoryFileSystem files, String name, AclEntry... acl) {
         Path path = files.path(name);
         files.add(path, false).acl.addAll(List.of(acl));
+        return path;
+    }
+
+    private static Path folder(InMemoryFileSystem files, String name, AclEntry... acl) {
+        Path path = files.path(name);
+        files.add(path, true).acl.addAll(List.of(acl));
         return path;
     }
 }

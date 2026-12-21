@@ -48,6 +48,16 @@ class Ed25519Test {
     }
 
     @Test
+    @DisplayName("the two keys of one pair are a pair; keys of two pairs, and a key of another algorithm on either side, are KEY_INVALID")
+    void aPairIsCheckedBySigning() {
+        Ed25519Jws.requirePair(SIGNER.getPrivate(), SIGNER.getPublic());
+        assertRefused(() -> Ed25519Jws.requirePair(SIGNER.getPrivate(), OTHER_SIGNER.getPublic()), Reason.KEY_INVALID);
+        assertRefused(() -> Ed25519Jws.requirePair(OTHER_SIGNER.getPrivate(), SIGNER.getPublic()), Reason.KEY_INVALID);
+        assertRefused(() -> Ed25519Jws.requirePair(FOREIGN.getPrivate(), SIGNER.getPublic()), Reason.KEY_INVALID);
+        assertRefused(() -> Ed25519Jws.requirePair(SIGNER.getPrivate(), FOREIGN.getPublic()), Reason.KEY_INVALID);
+    }
+
+    @Test
     @DisplayName("the token and the JWS refuse the same non-canonical signature text, and the same key of another algorithm, for the same reason")
     void tokenAndJwsAgree() {
         AttestationToken token = AttestationToken.sign(new AttestationClaims("claude:s1", "ledger_save", "r1",

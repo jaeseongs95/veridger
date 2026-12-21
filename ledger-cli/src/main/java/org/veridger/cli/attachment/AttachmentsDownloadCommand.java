@@ -46,7 +46,6 @@ public class AttachmentsDownloadCommand implements Command {
     private static final String PLAN = "plan";
     private static final String OUT = "out";
     private static final String URL = "url";
-    private static final Duration TIMEOUT = Duration.ofSeconds(120);
     /** How long the body of the answer may deliver nothing before the transfer is given up. */
     private static final Duration IDLE = Duration.ofSeconds(30);
     private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
@@ -108,7 +107,7 @@ public class AttachmentsDownloadCommand implements Command {
             String body = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(PathGuards.readPlainFile(path, MAX_PLAN_BYTES))).toString();
             plan = json.readValue(body.startsWith("\uFEFF") ? body.substring(1) : body, DownloadPlan.class);
         } catch (IOException | JacksonException invalid) {
-            throw invalid(path, "expected the artifact_read data object");
+            throw invalid(path, "expected the artifact_read data object", invalid);
         }
         if (plan == null || plan.size() == null || plan.size() < 0 || plan.sha256() == null
                 || !SHA256.matcher(plan.sha256()).matches() || !TransferHttp.validTicket(plan.downloadTicket())) {
@@ -147,8 +146,8 @@ public class AttachmentsDownloadCommand implements Command {
 
     /** Streams the answer into {@code temporary}, never more bytes than the plan declares. */
     private void receive(DownloadPlan plan, URI base, Path target, Path temporary) throws IOException {
-        HttpRequest request = TransferHttp.request(TransferHttp.at(base, TransferHttp.DOWNLOAD_PATH)).timeout(TIMEOUT)
-                .header(TransferHttp.DOWNLOAD_HEADER, plan.downloadTicket()).GET().build();
+        HttpRequest request = TransferHttp.request(TransferHttp.at(base, TransferHttp.DOWNLOAD_PATH))
+                .timeout(TransferHttp.CALL_TIMEOUT).header(TransferHttp.DOWNLOAD_HEADER, plan.downloadTicket()).GET().build();
         try (HttpClient client = TransferHttp.client();
                 InputStream body = transfer.send(client, request, base).body();
                 IdleInput input = new IdleInput(body, idleTimeout);

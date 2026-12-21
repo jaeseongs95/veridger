@@ -35,7 +35,7 @@ class TestCaseTextTest {
         assertThat(TestCaseText.requiredTitle("Verify APP-S-0063 login", "title"))
                 .isEqualTo("Verify APP-S-0063 login");
         assertThat(reasonOf(() -> TestCaseText.requiredTitle("line1\nline2", "title")))
-                .isEqualTo(ValidationReason.TEST_TEXT_CONTROL);
+                .isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
         assertThat(reasonOf(() -> TestCaseText.requiredTitle("a".repeat(301), "title")))
                 .isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
 
@@ -44,7 +44,7 @@ class TestCaseTextTest {
         assertThat(reasonOf(() -> TestCaseText.requiredPurpose(null, "purpose"))).isEqualTo(ValidationReason.REQUIRED);
         assertThat(reasonOf(() -> TestCaseText.requiredPurpose("  ", "purpose"))).isEqualTo(ValidationReason.MUST_NOT_BE_BLANK);
         assertThat(reasonOf(() -> TestCaseText.requiredPurpose("bad\u202Ebidi", "purpose")))
-                .isEqualTo(ValidationReason.TEST_TEXT_CONTROL);
+                .isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
         assertThat(reasonOf(() -> TestCaseText.requiredPurpose("a".repeat(2001), "purpose")))
                 .isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
 
@@ -61,10 +61,10 @@ class TestCaseTextTest {
         assertThat(TestCaseText.clipPurpose("a\u0000\u007F\u2066\u200Bb")).isEqualTo("ab");
         assertThat(reasonOf(() -> TestCaseText.requiredTitle(null, "title"))).isEqualTo(ValidationReason.REQUIRED);
         assertThat(reasonOf(() -> TestCaseText.requiredTitle("  ", "title"))).isEqualTo(ValidationReason.MUST_NOT_BE_BLANK);
-        assertThat(reasonOf(() -> TestCaseText.requiredPurpose("bad\u007Fdel", "purpose"))).isEqualTo(ValidationReason.TEST_TEXT_CONTROL);
-        assertThat(reasonOf(() -> TestCaseText.requiredPurpose("bad\u2066lri", "purpose"))).isEqualTo(ValidationReason.TEST_TEXT_CONTROL);
-        assertThat(reasonOf(() -> TestCaseText.requiredPurpose("bad\u2028ls", "purpose"))).isEqualTo(ValidationReason.TEST_TEXT_CONTROL);
-        assertThat(TestCaseText.optionalPriority(" p1 ", "priority")).isEqualTo(TestCasePriority.P1);
+        assertThat(reasonOf(() -> TestCaseText.requiredPurpose("bad\u007Fdel", "purpose"))).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
+        assertThat(reasonOf(() -> TestCaseText.requiredPurpose("bad\u2066lri", "purpose"))).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
+        assertThat(reasonOf(() -> TestCaseText.requiredPurpose("bad\u2028ls", "purpose"))).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
+        assertThat(TestCaseText.optionalPriority(" P1 ", "priority")).isEqualTo(TestCasePriority.P1);
         assertThat(TestCaseText.optionalPriority(" ", "priority")).isNull();
         assertThat(TestCaseText.optionalTestRef(" ", "test_ref")).isNull();
         assertThat(TestCaseText.optionalTestRef("com.acme.A.test()", "test_ref").value()).isEqualTo("com.acme.A.test()");
@@ -137,12 +137,67 @@ class TestCaseTextTest {
             assertThat(TestCaseText.optionalPriority(inv, "priority")).isNull();
             assertThat(TestCaseText.clipTitle(inv)).isEmpty();
             assertThat(TestCaseText.clipPurpose(inv)).isEmpty();
-            assertThat(org.veridger.domain.model.GrantPreset.stripUnicodeWhitespace(inv)).isEmpty();
+            assertThat(VisibleText.text("name", inv, false, true)).isNull();
             assertThat(org.veridger.domain.model.GrantPreset.normalizeNameKey(inv)).isEmpty();
         }
         // GrantPreset filler consistency with visible name
         assertThat(org.veridger.domain.model.GrantPreset.normalizeNameKey("admin\u3164"))
                 .isEqualTo(org.veridger.domain.model.GrantPreset.normalizeNameKey("admin"));
         assertThat(TestCaseText.requiredTitle("\u00A0hello\u3164", "title")).isEqualTo("hello");
+    }
+
+    @Test
+    @DisplayName("a control character at an edge of a test case text is refused with CONTAINS_CONTROL_CHAR, never stripped away; white space only is MUST_NOT_BE_BLANK")
+    void controlCharactersAtEdgesAreRefused() {
+        for (String raw : List.of("title\u000B", "\u001Ftitle", "\ttitle", "title\r", "\t", "\u000B", "\u001C\u001D")) {
+            ValidationException title = catchThrowableOfType(ValidationException.class,
+                    () -> TestCaseText.requiredTitle(raw, "title"));
+            assertThat(title.issues().getFirst().reason()).as("title %s", raw).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
+            assertThat(title.issues().getFirst().path()).isEqualTo("title");
+            assertThat(reasonOf(() -> TestCaseKey.of(raw, "test_ref"))).as("test_ref %s", raw)
+                    .isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
+        }
+        for (String raw : List.of("purpose\u000B", "\u001Fpurpose", "\u000C", "purpose\u0085")) {
+            assertThat(reasonOf(() -> TestCaseText.requiredPurpose(raw, "purpose"))).as("purpose %s", raw)
+                    .isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
+        }
+        assertThat(catchThrowableOfType(ValidationException.class, () -> TestCaseText.requiredTitle("\u001Ftitle", "title"))
+                .issues().getFirst().reasonArgs()).containsExactly("U+001F");
+        assertThat(reasonOf(() -> TestCaseText.requiredPurpose("\t\n \n", "purpose"))).isEqualTo(ValidationReason.MUST_NOT_BE_BLANK);
+        assertThat(TestCaseText.requiredPurpose("\n\tStep one\n", "purpose")).isEqualTo("Step one");
+    }
+
+    @Test
+    @DisplayName("priority and tags follow one rule for every channel: the exact priority token, blank tags refused, at most 100 tags of at most 1000 characters (code points) joined")
+    void priorityAndTagsRule() {
+        assertThat(TestCaseText.optionalPriority("\u00A0P2\u3000", "priority")).isEqualTo(TestCasePriority.P2);
+        assertThat(TestCaseText.optionalPriority(null, "priority")).isNull();
+        assertThat(reasonOf(() -> TestCaseText.optionalPriority("p1", "priority"))).isEqualTo(ValidationReason.UNKNOWN_VALUE);
+        assertThat(reasonOf(() -> TestCaseText.optionalPriority("P1\t", "priority")))
+                .isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
+
+        assertThat(TestCaseText.tags("tags", null)).isNull();
+        assertThat(TestCaseText.tags("tags", List.of())).isNull();
+        assertThat(TestCaseText.tags("tags", List.of("b", " a ", "b"))).isEqualTo("a,b");
+        ValidationException blank = catchThrowableOfType(ValidationException.class,
+                () -> TestCaseText.tags("cases[0].tags", List.of("a", "   ")));
+        assertThat(blank.issues().getFirst().path()).isEqualTo("cases[0].tags[1]");
+        assertThat(blank.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_NOT_BE_BLANK);
+        assertThat(reasonOf(() -> TestCaseText.tags("tags", List.of("a,b")))).isEqualTo(ValidationReason.MUST_MATCH);
+
+        List<String> hundred = java.util.stream.IntStream.range(0, TestCaseText.MAX_TAG_COUNT).mapToObj(i -> "t" + i).toList();
+        assertThat(TestCaseText.tags("tags", hundred).split(",")).hasSize(TestCaseText.MAX_TAG_COUNT);
+        List<String> tooMany = java.util.stream.IntStream.rangeClosed(0, TestCaseText.MAX_TAG_COUNT).mapToObj(i -> "t" + i).toList();
+        ValidationException count = catchThrowableOfType(ValidationException.class, () -> TestCaseText.tags("tags", tooMany));
+        assertThat(count.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_HOLD_ITEMS);
+        assertThat(count.issues().getFirst().reasonArgs()).containsExactly("0", "100");
+
+        String astral = "\uD83D\uDE80";
+        String fullAstral = TestCaseText.tags("tags", List.of(astral.repeat(500), "b".repeat(499)));
+        assertThat(fullAstral.codePointCount(0, fullAstral.length())).isEqualTo(TestCaseText.MAX_TAGS);
+        ValidationException joined = catchThrowableOfType(ValidationException.class,
+                () -> TestCaseText.tags("tags", List.of("a".repeat(500), "b".repeat(500))));
+        assertThat(joined.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_BE_AT_MOST_CHARS);
+        assertThat(joined.issues().getFirst().reasonArgs()).containsExactly("1000");
     }
 }

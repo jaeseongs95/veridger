@@ -91,6 +91,16 @@ class DeployParametersTest {
 
         values.remove(DeployOptions.ADMIN_HOST);
         assertThat(DeployTestBeans.parameters(values).mcpPort()).isEqualTo(9000);
+
+        for (String forbidden : new String[] { "", "public", "pg_ledger", "pg_" }) {
+            Map<String, String> badSchema = good();
+            badSchema.put(DeployOptions.SCHEMA, forbidden);
+            assertThatThrownBy(() -> DeployTestBeans.parameters(badSchema)).as("schema=" + forbidden)
+                    .isInstanceOfSatisfying(UsageException.class, refused -> {
+                        assertThat(refused.code()).isEqualTo(ErrorCode.INVALID_DEPLOY_VALUE);
+                        assertThat(refused.arguments()).containsExactly(DeployOptions.SCHEMA);
+                    });
+        }
     }
 
     @Test

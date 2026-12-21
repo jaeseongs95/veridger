@@ -33,7 +33,7 @@ jobs:
       matrix:
         include:
           - group: core
-            modules: "ledger-domain ledger-attestation ledger-files ledger-web ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-database ledger-migrate-1x ledger-test-platform"
+            modules: "ledger-domain ledger-attestation ledger-files ledger-web ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-database ledger-test-platform"
           - group: core-server
             modules: "ledger-application ledger-mcp-server"
           - group: cli
@@ -71,6 +71,12 @@ jobs:
 
       - name: Validate the Gradle wrapper
         uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+
+      - name: Set up Python
+        if: matrix.group == 'core'
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version-file: .python-version
 
       - name: Check Public Commit Message Hygiene
         if: matrix.group == 'core'
@@ -161,7 +167,7 @@ jobs:
     strategy:
       fail-fast: false
       # The modules are checked in eight groups at once, each on a runner of its own with its own test database: the core
-      # modules, the database with the migration tool (their integration suites), the application services with the MCP server
+      # modules, the database (its integration suite), the application services with the MCP server
       # (the two longest integration suites), the command line without its process tests, the process tests of the command
       # line, the client hook, the admin web, and the packaged system test. The process tests of the command line (the installers and
       # updaters run by the real cmd.exe and PowerShell) are the longest suite on Windows, so they have a runner of their own
@@ -173,7 +179,7 @@ jobs:
           - group: core
             modules: "ledger-domain ledger-attestation ledger-files ledger-web ledger-seed ledger-hook-client ledger-test-adapter ledger-arch-checks ledger-test-platform"
           - group: core-database
-            modules: "ledger-database ledger-migrate-1x"
+            modules: "ledger-database"
           - group: core-server
             modules: "ledger-application ledger-mcp-server"
           - group: cli
@@ -201,6 +207,12 @@ jobs:
 
       - name: Validate the Gradle wrapper
         uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+
+      - name: Set up Python
+        if: matrix.group == 'core'
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
+        with:
+          python-version-file: .python-version
 
       - name: Set up JDK 25 (Temurin)
         uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v5.0.0

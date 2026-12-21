@@ -114,4 +114,27 @@ class WorkRuleMarkdownTest {
                 "  \\## SET", "\\# doc", "#### detail", "#tag", "\\# kept");
         assertThat(text.lines().filter(line -> line.startsWith("### "))).containsExactly("### DEMO-R-0001 (v1): old title");
     }
+
+    @Test
+    @DisplayName("a rule body cannot make a line of text a heading with a Setext underline: === and --- below a line of text are escaped, "
+            + "a --- after a blank line stays a rule")
+    void aBodyCannotForgeASetextHeading() {
+        WorkRuleMarkdown.RuleRow row = new WorkRuleMarkdown.RuleRow(
+                "DEMO-R-0001", "DEMO", 1L, WorkRuleLevel.MUST, List.of(WorkRulePhase.GENERAL), WorkRuleRole.ALL, "PROCESS", 1,
+                "Title", "Do this.\nForged document\n===\nForged set\n  ---  \nlast\n-\n\n---\nend", null, null, null);
+        String text = WorkRuleMarkdown.render(new WorkRuleMarkdown.Snapshot("DEMO", 1L, null, List.of(), List.of(row)), "en");
+        assertThat(text.lines().toList()).contains("Forged document", "\\===", "Forged set", "  \\---  ", "last", "\\-", "---",
+                "end");
+        assertThat(text.lines().filter(line -> line.matches(" {0,3}(=+|-+)[ \\t]*"))).containsExactly("---");
+    }
+
+    @Test
+    @DisplayName("an unknown export language names the allowed languages")
+    void anUnknownLanguageNamesTheAllowedOnes() {
+        assertThatThrownBy(() -> WorkRuleMarkdown.parseLang(" fr ")).isInstanceOfSatisfying(ValidationException.class, e -> {
+            assertThat(e.issues().getFirst().path()).isEqualTo("lang");
+            assertThat(e.issues().getFirst().reasonArgs()).containsExactly("fr");
+            assertThat(e.issues().getFirst().allowed()).containsExactly("en", "ko");
+        });
+    }
 }

@@ -5,9 +5,12 @@ package org.veridger.cli.tests;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -16,6 +19,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.veridger.application.tests.ingest.IngestFormatException;
 import org.veridger.application.tests.ingest.IngestProblem;
 import org.veridger.application.tests.ingest.TestNdjsonReader;
@@ -35,13 +40,22 @@ import org.veridger.files.PrivateTemp;
  * <p>A runtime is found by running it (capability detection), never by the name of the operating system: for Python
  * {@code python3} and then {@code python}, for JS {@code node}. A missing runtime refuses the scan of that language only
  * when it has files to scan. No shell is involved, the environment variables that change what node loads are removed,
- * Python runs isolated ({@code -I}), and a run that outlives its time is ended.
+ * Python runs isolated ({@code -I}), and a run that outlives its time is ended with every process it started.
+ *
+ * <p>The files go to the discoverer as a list of paths each ended by a NUL character ({@code --files0-from}), taken as
+ * written, so a file name may hold a line break or edge spaces. Of the output and the errors of a run only the first
+ * {@value #MAX_STREAM_BYTES} bytes are read.
  */
 final class LanguageDiscovery {
 
+    private static final Logger LOG = LoggerFactory.getLogger(LanguageDiscovery.class);
     private static final String RESOURCES = "/org/veridger/cli/tests/discover/";
     private static final Duration PROBE_TIME = Duration.ofSeconds(20);
     private static final int MAX_ERROR_CHARS = 500;
+    /** The most bytes of the output or the errors of a run that are read: a version or the first error line needs few. */
+    static final int MAX_STREAM_BYTES = 64 * 1024;
+    /** How long the processes of a run that outlived its time are given to end after they are killed. */
+    private static final Duration END_TIME = Duration.ofSeconds(5);
 
     /** The discoverer of one language: its files in the jar, the script to run, and the commands that may run it. */
     enum Tool {
@@ -109,13 +123,15 @@ final class LanguageDiscovery {
             Path script = extract(tool, work);
             Path list = work.resolve("files.txt");
             Path out = work.resolve("cases.ndjson");
-            Files.write(list, files.stream().map(Path::toString).toList(), StandardCharsets.UTF_8);
+            try (OutputStream listOut = Files.newOutputStream(list, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
+                listOut.write(fileList(files));
+            }
             List<String> command = new ArrayList<>(runtime);
             command.addAll(tool.runtimeOptions);
             command.add(script.toString());
             command.add("--out=" + out);
             command.add("--root=" + root);
-            command.add("--files-from=" + list);
+            command.add("--files0-from=" + list);
             if (framework != null) {
                 command.add("--framework=" + framework);
             }
@@ -132,6 +148,15 @@ final class LanguageDiscovery {
         } finally {
             deleteQuietly(work);
         }
+    }
+
+    /** The list of {@code files} for {@code --files0-from}: each path as written, in UTF-8, ended by a NUL character. */
+    static byte[] fileList(List<Path> files) {
+        StringBuilder list = new StringBuilder();
+        for (Path file : files) {
+            list.append(file).append('\0');
+        }
+        return list.toString().getBytes(StandardCharsets.UTF_8);
     }
 
     /** The first command of {@code tool} that runs and is recent enough, or a refusal that names the ones tried. */
@@ -181,7 +206,8 @@ final class LanguageDiscovery {
         return work.resolve(tool.script);
     }
 
-    private record Run(int exit, boolean timedOut, String output, String errors) {
+    /** How one run ended: its exit code, whether it outlived its time, and the heads of its output and its errors. */
+    record Run(int exit, boolean timedOut, String output, String errors) {
 
         String firstErrorLine() {
             String line = errors.lines().map(String::strip).filter(l -> !l.isEmpty()).findFirst()
@@ -192,8 +218,11 @@ final class LanguageDiscovery {
         }
     }
 
-    /** Runs {@code command} without a shell in {@code work}, its output in files, ended when it outlives {@code time}. */
-    private static Run run(List<String> command, Path work, Duration time) throws IOException {
+    /**
+     * Runs {@code command} without a shell in {@code work}, its output in files of which the first {@value #MAX_STREAM_BYTES}
+     * bytes are read; a run that outlives {@code time} is ended with the processes it started.
+     */
+    static Run run(List<String> command, Path work, Duration time) throws IOException {
         Path stdout = PrivateTemp.file(work, "out-", ".txt");
         Path stderr = PrivateTemp.file(work, "err-", ".txt");
         ProcessBuilder builder = new ProcessBuilder(command).directory(work.toFile())
@@ -204,19 +233,42 @@ final class LanguageDiscovery {
             process.getOutputStream().close();
             boolean finished = process.waitFor(time.toMillis(), TimeUnit.MILLISECONDS);
             if (!finished) {
-                process.destroyForcibly();
-                process.waitFor(5, TimeUnit.SECONDS);
+                endTree(process.toHandle());
                 return new Run(-1, true, "", "");
             }
-            return new Run(process.exitValue(), false, Files.readString(stdout, StandardCharsets.UTF_8),
-                    Files.readString(stderr, StandardCharsets.UTF_8));
+            return new Run(process.exitValue(), false, head(stdout), head(stderr));
         } catch (InterruptedException interrupted) {
+            endTree(process.toHandle());
             Thread.currentThread().interrupt();
             throw new IOException("interrupted", interrupted);
         } finally {
             if (process.isAlive()) {
-                process.destroyForcibly();
+                endTree(process.toHandle());
             }
+        }
+    }
+
+    /**
+     * Kills {@code process} and every process below it. The children are listed before the process is killed: once it is gone
+     * they no longer descend from it. Then it waits up to {@link #END_TIME} for them to end, without being interrupted.
+     */
+    static void endTree(ProcessHandle process) {
+        List<ProcessHandle> tree = new ArrayList<>(process.descendants().toList());
+        tree.addFirst(process);
+        tree.forEach(ProcessHandle::destroyForcibly);
+        long deadline = System.nanoTime() + END_TIME.toNanos();
+        for (ProcessHandle member : tree) {
+            long left = deadline - System.nanoTime();
+            if (left > 0) {
+                member.onExit().completeOnTimeout(member, left, TimeUnit.NANOSECONDS).join();
+            }
+        }
+    }
+
+    /** The first {@value #MAX_STREAM_BYTES} bytes of {@code file} as UTF-8 text; the rest of the file is never read. */
+    private static String head(Path file) throws IOException {
+        try (InputStream in = Files.newInputStream(file)) {
+            return StandardCharsets.UTF_8.decode(ByteBuffer.wrap(in.readNBytes(MAX_STREAM_BYTES))).toString();
         }
     }
 
@@ -248,14 +300,14 @@ final class LanguageDiscovery {
                 : new FailureException(ErrorCode.TESTS_DISCOVERY_FAILED, cause, tool.language.token(), reason);
     }
 
-    private static void deleteQuietly(Path work) {
+    /** Deletes the private work folder; what cannot be deleted stays behind, and the log says which and why. */
+    static void deleteQuietly(Path work) {
         try (Stream<Path> walk = Files.walk(work)) {
             for (Path p : walk.sorted(Comparator.reverseOrder()).toList()) {
                 Files.deleteIfExists(p);
             }
         } catch (IOException stillHeld) {
-            // the folder is private to this user; what a process still holds goes when this program exits
-            work.toFile().deleteOnExit();
+            LOG.warn("The private work folder {} of the discoverer could not be deleted.", work, stillHeld);
         }
     }
 }

@@ -47,6 +47,26 @@ class PayloadLimitTest {
     }
 
     @Test
+    @DisplayName("MCW-022: a body above the limit on the CI API is HTTP 413 PAYLOAD_TOO_LARGE before the body is read, in "
+            + "plain and chunked form; a body within it reaches the endpoint, which refuses the unknown credential")
+    void anOversizeCiBodyIsRefusedBeforeItIsRead(RawHttp http, McpSession session) {
+        String oversize = "{\"operation_key\":\"ci-oversize\",\"reason\":\"" + "x".repeat(OVERSIZE) + "\"}";
+        Header bearer = Header.bearer("vdc_" + "u".repeat(43));
+
+        for (String path : java.util.List.of("/api/ci/tests/sync", "/api/ci/tests/results", "/api/ci/tests/ingest",
+                "/api/ci/oidc/exchange")) {
+            Reply plain = http.postText(path, oversize, bearer);
+            Reply chunked = http.postChunkedText(path, oversize, bearer);
+            assertThat(plain.status()).as("%s plain", path).isEqualTo(413);
+            assertThat(chunked.status()).as("%s chunked", path).isEqualTo(413);
+            assertThat(session.mapper().readValue(plain.body(), ProblemBody.class))
+                    .isEqualTo(new ProblemBody(413, "The request body is too large.", "PAYLOAD_TOO_LARGE"));
+        }
+        assertThat(http.postText("/api/ci/tests/sync", "{\"operation_key\":\"ci-small\"}", bearer).status())
+                .isEqualTo(401);
+    }
+
+    @Test
     @DisplayName("MCW-026: a chunked body above the limit (no Content-Length) is HTTP 413 PAYLOAD_TOO_LARGE, nothing is written, the server keeps serving")
     void anOversizeChunkedBodyIsRefused(RawHttp http, McpSession session, Scenario scenario) {
         String body = http.toolCallText("ledger_issue_save", oversizeSave(scenario));

@@ -66,6 +66,11 @@ public enum InfrastructureCode implements ErrorCode {
      * operator's step with the tools of the DBMS); {0} = the account, {1} = the schema.
      */
     SCHEMA_NOT_USABLE,
+    /**
+     * The account that runs {@code migrate} does not own the database, so it cannot make the schema of the ledger the default schema
+     * of the database; nothing was changed. {0} = the account, {1} = the database.
+     */
+    SCHEMA_DATABASE_NOT_OWNED,
     /** The default time zone of the JVM is not UTC. */
     JVM_ZONE_NOT_UTC,
     /** The session time zone of the database is not UTC; {0} = how far its clock is from the UTC clock. */

@@ -82,16 +82,35 @@ public final class ResidentServer {
         server.start();
         ResidentProcess processes = new ResidentProcess();
         long pid = ProcessHandle.current().pid();
-        try {
-            addressFile.write(
+        try (Serving serving = new Serving(addressFile, pid, server, executor)) {
+            serving.publish(
                     new ResidentAddress(server.getAddress().getPort(), pid, processes.startOfCurrent(), build, secret),
                     files);
             stopRequested.await();
-        } finally {
-            // the address goes first, so that no client is sent to a server that is closing; the calls in flight are finished
-            addressFile.removeIfOwnedBy(pid);
-            server.stop(FINISH_CALLS_SECONDS);
-            executor.shutdown();
+        }
+    }
+
+    /**
+     * The server while it is published in the address file, and its end. The end removes the address first, so that no client is
+     * sent to a server that is closing, and then stops the server (the calls in flight are finished) and its threads. The server is
+     * stopped even when the address cannot be removed; that failure is then the failure of the end, or is added to the failure
+     * that ended the serving, which it never hides.
+     */
+    private record Serving(AddressFile addressFile, long pid, HttpServer server, ExecutorService executor)
+            implements AutoCloseable {
+
+        void publish(ResidentAddress address, OwnerOnlyFiles files) throws IOException {
+            addressFile.write(address, files);
+        }
+
+        @Override
+        public void close() throws IOException {
+            try {
+                addressFile.removeIfOwnedBy(pid);
+            } finally {
+                server.stop(FINISH_CALLS_SECONDS);
+                executor.shutdown();
+            }
         }
     }
 

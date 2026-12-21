@@ -38,6 +38,7 @@ import org.veridger.cli.secret.SecretInput;
 import org.veridger.cli.secret.SystemProcessUser;
 import org.veridger.cli.setup.AttachmentKeySetup;
 import org.veridger.database.schema.GrantApplier;
+import org.veridger.database.schema.SchemaProperties;
 import org.veridger.files.AclAccess;
 import org.veridger.files.FileKind;
 import org.veridger.files.PathGuards;
@@ -78,7 +79,7 @@ public final class HostDatabaseUpdate {
     private record Database(String url, String appAccount, String schema) {
         private Database {
             endpoint(url);
-            if (!GrantApplier.isAccountName(appAccount) || (!schema.isEmpty() && !schema.matches("[a-z][a-z0-9_]{0,29}"))) {
+            if (!GrantApplier.isAccountName(appAccount) || schema == null || !schema.matches(SchemaProperties.NAME_PATTERN)) {
                 throw new IllegalArgumentException("Invalid database application account or schema");
             }
         }
@@ -216,7 +217,7 @@ public final class HostDatabaseUpdate {
         var properties = new Properties();
         properties.load(new ByteArrayInputStream(readSettings(settingsFile, "Refused unsafe host migration settings file")));
         Database database = new Database(properties.getProperty("url"), properties.getProperty("appAccount"),
-                properties.getProperty("schema", ""));
+                properties.getProperty("schema", SchemaProperties.DEFAULT_NAME));
         Path pgDump = Path.of(properties.getProperty("pgDump", ""));
         requirePgDump(pgDump);
         String owner = properties.getProperty("owner");
@@ -405,7 +406,7 @@ public final class HostDatabaseUpdate {
         var keys = List.of("ledger.jdbc.url", "ledger.jdbc.username", "ledger.schema.name");
         Properties properties = readSettingsProperties(settings, keys);
         return new Database(properties.getProperty(keys.get(0)), properties.getProperty(keys.get(1)),
-                properties.getProperty(keys.get(2), ""));
+                properties.getProperty(keys.get(2), SchemaProperties.DEFAULT_NAME));
     }
 
     private static Properties readSettingsProperties(Path settings, List<String> keys) throws IOException {
@@ -608,10 +609,8 @@ public final class HostDatabaseUpdate {
                 "--ledger.jdbc.pool-size=2", "--ledger.jdbc.driver.jar=" + config.directory().resolve("postgresql.jar"),
                 "--ledger.jdbc.driver.class-name=" + POSTGRES_DRIVER,
                 "--ledger.jdbc.driver.sha256=" + Objects.requireNonNull(config.driverHash()), "migrate",
-                "--owner-account=" + config.owner(), "--app-account=" + config.database().appAccount(), "--stdin"));
-        if (!config.database().schema().isEmpty()) {
-            arguments.add("--ledger.schema.name=" + config.database().schema());
-        }
+                "--owner-account=" + config.owner(), "--app-account=" + config.database().appAccount(),
+                "--ledger.schema.name=" + config.database().schema(), "--stdin"));
         HostUpdateProcess.migrate(arguments, config.directory(), config.secret(), backup.resolve("migration.log"),
                 MIGRATION_LIMIT);
     }

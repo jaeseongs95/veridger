@@ -64,7 +64,8 @@ class MigrateCommandTest {
     }
 
     private Outcome run(Cli cli, RecordingOutput output, String... args) {
-        return cli.withDatabase(database.dataSource()).asProcessUser(USER)
+        return cli.withDatabase(database.dataSource()).withArguments("--ledger.schema.name=" + database.schemaName())
+                .asProcessUser(USER)
                 .run(tmp.resolve("secrets"), null, output, args);
     }
 

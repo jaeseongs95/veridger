@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
@@ -15,6 +16,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.veridger.adapter.junit5.VeridgerCase;
+import org.veridger.testing.files.FaultFileSystem;
+import org.veridger.testing.files.FaultFileSystem.Operation;
 import org.veridger.testing.files.InMemoryFileSystem;
 
 /** ARC-033: the kind of a file system is decided by its attribute views, per file system, per volume and per path. */
@@ -100,5 +103,22 @@ class FileKindTest {
         assertThat(FileKind.hasDosView(existing(noDosVolume, "/v"))).isFalse();
         assertThat(FileKind.hasDosView(existing(dosVolume, "/v"))).isTrue();
         assertThat(FileKind.hasDosView(existing(dosVolume, "/v").resolve("not-yet"))).isTrue();
+    }
+
+    @Test
+    @DisplayName("a part of the path that cannot be read is an error, not a missing part: the volume of a folder above it is never "
+            + "taken in its place")
+    void aPartThatCannotBeReadIsAnError(@TempDir Path temp) throws IOException {
+        Path real = Files.createDirectory(temp.resolve("closed"));
+        FaultFileSystem files = new FaultFileSystem(FileSystems.getDefault()).failing(Operation.READ_ATTRIBUTES, real::equals);
+        Path closed = files.wrap(real);
+
+        for (Path path : List.of(closed, closed.resolve("missing.txt"))) {
+            assertThatThrownBy(() -> FileKind.of(path)).as("%s", path).isInstanceOf(IOException.class)
+                    .isNotInstanceOf(NoSuchFileException.class).hasMessageContaining("simulated");
+            assertThatThrownBy(() -> FileKind.hasDosView(path)).as("%s", path).isInstanceOf(IOException.class)
+                    .hasMessageContaining("simulated");
+        }
+        assertThat(FileKind.of(files.wrap(temp))).as("a readable part is still known").isEqualTo(FileKind.of(temp));
     }
 }

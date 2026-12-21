@@ -100,6 +100,24 @@ class WireTest {
                         + Wire.MAX_ANSWER_STREAM_BYTES);
     }
 
+    @Test
+    @DisplayName("a call or an answer beyond a limit is refused when it is encoded, before a byte is sent: too many words, a word, the standard input, the standard output or the standard error over its limit")
+    void refusesToSendWhatIsOutsideTheLimits() throws IOException {
+        assertThatThrownBy(() -> wire.encode(new HookCall(java.util.Collections.nCopies(Wire.MAX_ARGUMENTS + 1, "w"),
+                new byte[0]))).isInstanceOf(IOException.class).hasMessageContaining("words");
+        assertThatThrownBy(() -> wire.encode(new HookCall(List.of("w".repeat(Wire.MAX_ARGUMENT_BYTES + 1)), new byte[0])))
+                .isInstanceOf(Wire.LimitExceededException.class).hasMessageContaining("a word of the call");
+        assertThatThrownBy(() -> wire.encode(new HookCall(List.of("codex"), new byte[Wire.MAX_STDIN_BYTES + 1])))
+                .isInstanceOf(Wire.LimitExceededException.class).hasMessageContaining("the standard input of the call");
+        assertThatThrownBy(() -> wire.encode(new HookAnswer(0, new byte[Wire.MAX_ANSWER_STREAM_BYTES + 1], new byte[0])))
+                .isInstanceOf(Wire.LimitExceededException.class).hasMessageContaining("the standard output of the answer");
+        assertThatThrownBy(() -> wire.encode(new HookAnswer(0, new byte[0], new byte[Wire.MAX_ANSWER_STREAM_BYTES + 1])))
+                .isInstanceOf(Wire.LimitExceededException.class).hasMessageContaining("the standard error of the answer");
+        // at the limits the call is sent
+        assertThat(wire.encode(new HookCall(java.util.Collections.nCopies(Wire.MAX_ARGUMENTS, "w".repeat(Wire.MAX_ARGUMENT_BYTES)),
+                new byte[0]))).isNotEmpty();
+    }
+
     /** The start of an answer body: the exit code and the length of the standard output, with no content after them. */
     private static byte[] answerHead(int stdoutLength) throws IOException {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();

@@ -44,14 +44,14 @@ public final class SecretProtection {
      */
     public void requireOwnerOnlyAccess(Path path) throws IOException {
         delegate.openExposure(path).ifPresent(exposure -> {
-            throw new FailureException(ErrorCode.LOOSE_PERMISSIONS, path.toString(), describe(exposure));
+            throw new FailureException(ErrorCode.LOOSE_PERMISSIONS, path.toString(), exposure.describe());
         });
     }
 
     /** For a path this process has just created, before a byte of a secret is written: makes the protection certain. */
     public void settle(Path path) throws IOException {
         delegate.settle(path, true).ifPresent(exposure -> {
-            throw new FailureException(ErrorCode.LOOSE_PERMISSIONS, path.toString(), describe(exposure));
+            throw new FailureException(ErrorCode.LOOSE_PERMISSIONS, path.toString(), exposure.describe());
         });
     }
 
@@ -67,13 +67,5 @@ public final class SecretProtection {
                         false))
                 .orElseThrow(() -> new FailureException(ErrorCode.NON_POSIX_FILESYSTEM, directory.toString()));
         return new SecretProtection(chosen);
-    }
-
-    private static String describe(FileProtection.Exposure exposure) {
-        return switch (exposure) {
-            case FileProtection.Exposure.EmptyAcl _ -> "an ACL without an entry";
-            case FileProtection.Exposure.PosixMode(var mode) -> mode;
-            case FileProtection.Exposure.AclPrincipal(var principal) -> "an ACL that allows " + principal;
-        };
     }
 }

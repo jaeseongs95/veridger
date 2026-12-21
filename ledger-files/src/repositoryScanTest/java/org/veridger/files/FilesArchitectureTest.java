@@ -128,13 +128,6 @@ class FilesArchitectureTest {
     }
 
     @Test
-    @VeridgerCase(kind = "MIG", testRef = ARCHITECTURE_TEST + "arc1x02_noDependencyOnTheMigrationTool()")
-    @DisplayName("ARC-1X-02 no class of the module depends on the migration tool")
-    void noDependencyOnTheMigrationTool() {
-        NoOneXRules.noDependencyOnTheMigrationTool().check(MAIN);
-    }
-
-    @Test
     @VeridgerCase(testRef = ARCHITECTURE_TEST + "arc1x03_noOneXTextInMainSources()")
     @DisplayName("ARC-1X-03 no main source or resource of the module names 1.x")
     void noOneXTextInMainSources() {

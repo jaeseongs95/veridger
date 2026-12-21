@@ -12,7 +12,8 @@ requires-python = ">=3.10"
 dependencies = ["pytest>=7.0"]
 
 [project.entry-points.pytest11]
-veridger = "veridger_pytest"
+# named as the module, so "-p veridger_pytest" names the plugin that the installed package already loads
+veridger_pytest = "veridger_pytest"
 
 [tool.setuptools]
 py-modules = ["veridger_pytest", "veridger_sdk"]

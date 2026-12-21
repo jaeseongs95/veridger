@@ -5,6 +5,7 @@ package org.veridger.cli.schema;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -110,7 +111,7 @@ class SchemaMigrationRepairRefusalTest {
         SchemaMigrator migrator = mock(SchemaMigrator.class);
         when(migrator.migrate()).thenReturn(List.of());
         MilestoneOrderBackfill backfill = mock(MilestoneOrderBackfill.class);
-        when(backfill.backfill()).thenThrow(failure);
+        doThrow(failure).when(backfill).backfill(any());
         TestCaseV17Backfill testCasesV17 = mock(TestCaseV17Backfill.class);
         SchemaMigration migration = new SchemaMigration(provider(migrator), provider(mock(GrantApplier.class)),
                 provider((PendingDriverAudit) null), provider(mock(MilestoneNameRepairService.class)),

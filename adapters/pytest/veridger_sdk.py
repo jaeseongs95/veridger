@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Lightweight, zero-dependency Python decorator SDK for Veridger v17 QA test cases.
+"""Lightweight, zero-dependency Python decorator SDK for Veridger QA test cases.
 
 Works with pytest and unittest without requiring network access or pytest installation at import time.
 Metadata attached by ``@veridger_case`` is recognized identically by the pytest runtime plugin
@@ -31,10 +31,25 @@ LEDGER_ID_PATTERN = re.compile(
 _CASE_KIND_RE = re.compile(r"^[A-Z][A-Z0-9_]{0,31}$")
 _PRIORITIES = frozenset({"P1", "P2", "P3"})
 _CONTROLLING_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"})
+_INVISIBLE_EDGE_EXTRA = frozenset({0x3164, 0x115F, 0x1160, 0xFFA0, 0x2800, 0x034F})
 
 
 def is_controlling(ch: str) -> bool:
     return unicodedata.category(ch) in _CONTROLLING_CATEGORIES
+
+
+def _is_invisible_edge(ch: str) -> bool:
+    return ch.isspace() or unicodedata.category(ch) == "Zs" or ord(ch) in _INVISIBLE_EDGE_EXTRA
+
+
+def _strip_edges(text: str) -> str:
+    start = 0
+    end = len(text)
+    while start < end and _is_invisible_edge(text[start]):
+        start += 1
+    while end > start and _is_invisible_edge(text[end - 1]):
+        end -= 1
+    return text[start:end]
 
 
 def check_identifier(raw: str, field_name: str) -> str:
@@ -75,7 +90,8 @@ def _validate_kind(kind: str | None) -> str | None:
     return trimmed
 
 
-def _validate_priority(priority: str | None) -> str | None:
+def validate_priority(priority: str | None) -> str | None:
+    """``P1``, ``P2`` or ``P3``; None or blank is no priority, anything else is refused."""
     if priority is None:
         return None
     if not isinstance(priority, str):
@@ -88,36 +104,40 @@ def _validate_priority(priority: str | None) -> str | None:
     return trimmed
 
 
-def _sanitize_qa_single_line(raw: str | None, max_chars: int) -> str | None:
+def sanitize_qa_single_line(raw: str | None, max_chars: int) -> str | None:
+    """Single-line QA prose: line breaks and tabs become spaces, control and Bidi characters are dropped, ledger IDs are
+    kept; at most ``max_chars`` code points."""
     if raw is None:
         return None
     if not isinstance(raw, str):
         raise ValueError("QA text field must be a string")
-    collapsed = unicodedata.normalize(
+    collapsed = _strip_edges(unicodedata.normalize(
         "NFC",
         raw.replace("\r\n", " ").replace("\r", " ").replace("\n", " ").replace("\t", " "),
-    ).strip()
+    ))
     if not collapsed:
         return None
-    cleaned = "".join(ch for ch in collapsed if not is_controlling(ch)).strip()
+    cleaned = _strip_edges("".join(ch for ch in collapsed if not is_controlling(ch)))
     if not cleaned:
         return None
-    clipped = cleaned[:max_chars].strip()
+    clipped = _strip_edges(cleaned[:max_chars])
     return clipped or None
 
 
-def _sanitize_qa_multi_line(raw: str | None, max_chars: int) -> str | None:
+def sanitize_qa_multi_line(raw: str | None, max_chars: int) -> str | None:
+    """Multi-line QA prose: LF and TAB are kept, other control and Bidi characters are dropped, ledger IDs are kept; at
+    most ``max_chars`` code points."""
     if raw is None:
         return None
     if not isinstance(raw, str):
         raise ValueError("QA text field must be a string")
-    normalized = unicodedata.normalize("NFC", raw.replace("\r\n", "\n").replace("\r", "\n")).strip()
+    normalized = _strip_edges(unicodedata.normalize("NFC", raw.replace("\r\n", "\n").replace("\r", "\n")))
     if not normalized:
         return None
-    cleaned = "".join(ch for ch in normalized if ch in ("\n", "\t") or not is_controlling(ch)).strip()
+    cleaned = _strip_edges("".join(ch for ch in normalized if ch in ("\n", "\t") or not is_controlling(ch)))
     if not cleaned:
         return None
-    clipped = cleaned[:max_chars].strip()
+    clipped = _strip_edges(cleaned[:max_chars])
     return clipped or None
 
 
@@ -140,6 +160,7 @@ def normalize_tags(tags: Iterable[str | None] | str | None) -> tuple[str, ...]:
     ordered = tuple(sorted(unique))
     if len(ordered) > MAX_TAG_COUNT:
         raise ValueError(f"more than {MAX_TAG_COUNT} tags on one case")
+    # code points, as the server counts the joined tags (its column counts characters); len() counts code points
     if len(",".join(ordered)) > MAX_TAGS_JOINED_CHARS:
         raise ValueError(f"joined tags exceed {MAX_TAGS_JOINED_CHARS} characters")
     return ordered
@@ -161,12 +182,12 @@ def case_meta(
     return {
         "kind": _validate_kind(kind),
         "test_ref": _validate_test_ref(test_ref),
-        "title": _sanitize_qa_single_line(title, MAX_TITLE_CHARS),
-        "purpose": _sanitize_qa_multi_line(purpose, MAX_PURPOSE_CHARS),
-        "preconditions": _sanitize_qa_multi_line(preconditions, MAX_PRECONDITIONS_CHARS),
-        "steps": _sanitize_qa_multi_line(steps, MAX_STEPS_CHARS),
-        "expected_result": _sanitize_qa_multi_line(expected_result, MAX_EXPECTED_RESULT_CHARS),
-        "priority": _validate_priority(priority),
+        "title": sanitize_qa_single_line(title, MAX_TITLE_CHARS),
+        "purpose": sanitize_qa_multi_line(purpose, MAX_PURPOSE_CHARS),
+        "preconditions": sanitize_qa_multi_line(preconditions, MAX_PRECONDITIONS_CHARS),
+        "steps": sanitize_qa_multi_line(steps, MAX_STEPS_CHARS),
+        "expected_result": sanitize_qa_multi_line(expected_result, MAX_EXPECTED_RESULT_CHARS),
+        "priority": validate_priority(priority),
         "tags": normalize_tags(tags),
     }
 
@@ -183,7 +204,7 @@ def veridger_case(
     priority: str | None = None,
     tags: Iterable[str] | None = None,
 ) -> Callable[[_F], _F]:
-    """Attach Veridger v17 QA test case metadata to a test function or class.
+    """Attach Veridger QA test case metadata to a test function or class.
 
     Example::
 

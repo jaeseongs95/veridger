@@ -117,7 +117,7 @@ class HostUpdaterHealthWaitTest {
     }
 
     @Test
-    @DisplayName("UPD-WAIT-01 the updater waits for MCP and then Admin, rolls back with the reason of the wait, and the ceiling is a number below the unit timeout")
+    @DisplayName("UPD-WAIT-01 the updater waits for MCP and then Admin, rolls back with the reason of the wait, and the unit timeout covers the database backup (4 h) and migration (2 h) of host-update and both waits, so systemd never ends the updater before its rollback")
     void theUpdaterUsesTheWaitAndKeepsTheCeilingBelowTheUnitTimeout() {
         String script = Repository.read(UPDATER);
         assertThat(script).contains("wait_for_health \"$SVC\" \"$MCP_PORT\" MCP || rollback \"$HEALTH_FAILURE\"",
@@ -129,8 +129,11 @@ class HostUpdaterHealthWaitTest {
         assertThat(ceiling.find()).isTrue();
         int seconds = Integer.parseInt(ceiling.group(1));
         String installer = Repository.read("deploy/install.sh");
-        assertThat(installer).contains("TimeoutStartSec=30min");
-        assertThat(2 * seconds).as("the two waits stay below the 30 minutes of the updater unit").isLessThan(30 * 60);
+        java.util.regex.Matcher timeout = java.util.regex.Pattern.compile("(?m)^TimeoutStartSec=(\\d+)h$").matcher(installer);
+        assertThat(timeout.find()).as("the updater unit names its timeout in hours").isTrue();
+        int unitSeconds = Integer.parseInt(timeout.group(1)) * 3600;
+        assertThat(4 * 3600 + 2 * 3600 + 2 * seconds).as("backup, migration and the two waits stay below the updater unit timeout")
+                .isLessThan(unitSeconds);
         assertThat(seconds).as("far above the longest measured start (about 40 s)").isGreaterThanOrEqualTo(300);
     }
 

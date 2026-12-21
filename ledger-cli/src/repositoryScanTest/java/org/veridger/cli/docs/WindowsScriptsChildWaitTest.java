@@ -44,7 +44,7 @@ class WindowsScriptsChildWaitTest {
     }
 
     @Test
-    @DisplayName("each run of a child names its time limit: two minutes for ssh-keygen and the hook smoke test, ten for the schema plan of the updater")
+    @DisplayName("each run of a child names its time limit: two minutes for ssh-keygen and the hook smoke test, ten for the schema plan of the updater, and for the database backup and migration of the updater a quarter of an hour above the limits of their database commands (4 h 15 min and 2 h 15 min)")
     void everyRunHasALimit() {
         List<String> limits = new ArrayList<>();
         for (String script : SCRIPTS) {
@@ -60,6 +60,20 @@ class WindowsScriptsChildWaitTest {
             }
         }
         assertThat(limits).containsExactlyInAnyOrder("install.cmd 120", "install-hook.cmd 120", "install-hook.cmd 120",
-                "veridger-updater.cmd 120", "veridger-updater.cmd 600");
+                "veridger-updater.cmd 120", "veridger-updater.cmd 600", "veridger-updater.cmd 15300", "veridger-updater.cmd 8100");
+    }
+
+    @Test
+    @DisplayName("the PowerShell part of the updater runs no Java directly (& $java): every run of ledger-cli.jar goes through the child process helper and its time limit")
+    void theUpdaterRunsNoJavaWithoutALimit() {
+        List<String> direct = new ArrayList<>();
+        String[] lines = Repository.read("deploy/veridger-updater.cmd").split("\\R", -1);
+        for (int i = 0; i < lines.length; i++) {
+            String code = lines[i].strip();
+            if (!code.startsWith("#") && code.matches("(?i)^&\\s*\\$java\\b.*")) {
+                direct.add((i + 1) + " " + code);
+            }
+        }
+        assertThat(direct).as("direct runs of Java in veridger-updater.cmd").isEmpty();
     }
 }

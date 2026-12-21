@@ -4,6 +4,7 @@ package org.veridger.mcp.reflection;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonSubTypes;
+import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import java.lang.reflect.AnnotatedElement;
 import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
@@ -103,10 +104,20 @@ public final class ToolBindings {
             collectRecord(parameter, here, inner, codes, choices);
         } else {
             JsonSubTypes subTypes = inner.getAnnotation(JsonSubTypes.class);
-            if (subTypes != null) {
+            JsonTypeInfo typeInfo = inner.getAnnotation(JsonTypeInfo.class);
+            if (subTypes != null && typeInfo != null) {
+                // a component of a variant is the place of that variant only: two variants may hold a key of the
+                // same name with another meaning (the kind of a link is no kind of a test case)
+                String key = typeInfo.property().isEmpty() ? typeInfo.use().getDefaultPropertyName()
+                        : typeInfo.property();
                 for (JsonSubTypes.Type sub : subTypes.value()) {
+                    if (sub.name().isEmpty()) {
+                        throw new IllegalStateException("a variant of " + inner.getName() + " without a name: "
+                                + sub.value().getName());
+                    }
                     if (sub.value().isRecord()) {
-                        collectRecord(parameter, here, sub.value(), codes, choices);
+                        collectRecord(parameter, SlotPath.variant(here, key, sub.name()), sub.value(), codes,
+                                choices);
                     }
                 }
             }

@@ -12,10 +12,11 @@ import org.veridger.domain.error.ValidationReason;
  * field that is blank becomes {@code null}; a required field that is blank is rejected. A column never holds
  * an empty string. Fields marked trimmed are stored stripped.
  *
- * <p>The characters follow the one policy of human-entered text, {@link VisibleText}: a value without a visible glyph (white space,
- * Hangul fillers, combining marks only) is blank, and a control, format (bidirectional), surrogate, unassigned or private-use
- * character is refused with {@link ValidationReason#CONTAINS_CONTROL_CHAR}. A field of one line also refuses line breaks and tabs;
- * a field of many lines keeps LF and TAB and stores CR LF and CR as LF.
+ * <p>The characters follow the one policy of human-entered text, {@link VisibleText#text}: the value is put in Unicode NFC, a
+ * control, format (bidirectional), surrogate, unassigned or private-use character is refused with
+ * {@link ValidationReason#CONTAINS_CONTROL_CHAR} before anything is stripped, and a value without a visible glyph (white space,
+ * Hangul fillers, combining marks only) is blank. A field of one line also refuses line breaks and tabs; a field of many lines
+ * keeps LF and TAB and stores CR LF and CR as LF.
  */
 public enum TextRule {
     TITLE(300, false, Lines.ONE),
@@ -148,32 +149,24 @@ public enum TextRule {
 
     /** As {@link #optional(String)} reporting {@code fieldPath} when too long. */
     public String optional(String fieldPath, String raw) {
-        String value = normalized(raw);
-        if (value == null) {
-            return null;
-        }
-        int bad = VisibleText.firstDisallowed(value, multiLine());
-        if (bad >= 0) {
-            throw ValidationException.invalid(fieldPath, ValidationReason.CONTAINS_CONTROL_CHAR, VisibleText.codePointName(bad));
-        }
-        if (value.codePointCount(0, value.length()) > max) {
-            throw ValidationException.invalid(fieldPath, ValidationReason.MUST_BE_AT_MOST_CHARS, String.valueOf(max));
-        }
-        return value;
+        return VisibleText.text(fieldPath, raw, multiLine(), trimmed, max);
     }
 
     /**
      * The value as {@link #optional} stores it, without the checks of its characters and length: {@code null} when it is absent or
-     * has no visible glyph ({@link VisibleText#hasVisibleGlyph}), else with CR LF and CR as LF in a field of many lines, and
-     * stripped of invisible edge characters ({@link VisibleText#stripEdges}: white space such as U+3000, Hangul fillers) when the
-     * field is trimmed.
+     * has no visible glyph ({@link VisibleText#hasVisibleGlyph}), else in Unicode NFC with CR LF and CR as LF in a field of many
+     * lines, and stripped of invisible edge characters ({@link VisibleText#stripEdges}: white space such as U+3000, Hangul
+     * fillers) when the field is trimmed.
      * For a caller that only looks a stored value up by it; a value that is too long matches no stored value.
      */
     public String normalized(String raw) {
-        if (!VisibleText.hasVisibleGlyph(raw)) {
+        if (raw == null) {
             return null;
         }
-        String value = multiLine() ? raw.replace("\r\n", "\n").replace('\r', '\n') : raw;
+        String value = VisibleText.normalize(raw, multiLine());
+        if (!VisibleText.hasVisibleGlyph(value)) {
+            return null;
+        }
         return trimmed ? VisibleText.stripEdges(value) : value;
     }
 

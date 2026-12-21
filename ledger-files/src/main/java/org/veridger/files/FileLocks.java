@@ -28,12 +28,24 @@ import java.util.concurrent.TimeoutException;
  * Another thread of this process: the operating system lock belongs to the whole process, so a second lock of the same file in
  * one process would be refused at once ({@link java.nio.channels.OverlappingFileLockException}) instead of waiting; a semaphore of
  * the file, taken first and within the same limit, makes the threads of one process wait their turn.
+ *
+ * <p>The semaphore of a file is found by the real path of the file, as the operating system lock is: two names of one file (a
+ * folder reached through a junction or a link) share one turn. It is kept only while a thread holds or waits for it, so the
+ * table does not grow with every lock file that ever was.
  */
 public final class FileLocks {
 
-    private static final Map<Path, Semaphore> IN_PROCESS = new ConcurrentHashMap<>();
+    private static final Map<Path, Turn> IN_PROCESS = new ConcurrentHashMap<>();
+    private static final Duration LONGEST = Duration.ofNanos(Long.MAX_VALUE);
 
     private FileLocks() {
+    }
+
+    /** The turn of one file within this process, and how many threads hold or wait for it; changed only inside the map. */
+    private static final class Turn {
+
+        private final Semaphore semaphore = new Semaphore(1);
+        private int users;
     }
 
     /** The lock of one file and the channel it was taken on, both held until {@link #close}. */
@@ -41,12 +53,14 @@ public final class FileLocks {
 
         private final AsynchronousFileChannel channel;
         private final FileLock lock;
-        private final Semaphore turn;
+        private final Path key;
+        private final Turn turn;
         private boolean released;
 
-        private Held(AsynchronousFileChannel channel, FileLock lock, Semaphore turn) {
+        private Held(AsynchronousFileChannel channel, FileLock lock, Path key, Turn turn) {
             this.channel = channel;
             this.lock = lock;
+            this.key = key;
             this.turn = turn;
         }
 
@@ -64,7 +78,7 @@ public final class FileLocks {
             try {
                 channel.close();
             } finally {
-                turn.release();
+                release(key, turn);
             }
         }
     }
@@ -76,50 +90,119 @@ public final class FileLocks {
         private static final long serialVersionUID = 1L;
 
         public Busy(Path file, Duration limit) {
-            super("the lock " + file + " was held by another program or thread for more than " + limit.toMillis() + " ms");
+            super("the lock " + file + " was held by another program or thread for more than " + millisOf(limit) + " ms");
+        }
+
+        private static long millisOf(Duration limit) {
+            return limit.compareTo(Duration.ofMillis(Long.MAX_VALUE)) >= 0 ? Long.MAX_VALUE : limit.toMillis();
         }
     }
 
     /**
      * The exclusive lock of the lock file {@code file}, which must exist (its protection is made by the caller that creates it) and
-     * is never a link, once it is free. When {@code limit} passes first it throws {@link Busy}.
+     * is never a link, once it is free. When {@code limit} passes first it throws {@link Busy}. A limit that is already spent (zero
+     * or negative, as a deadline that has passed gives) does not wait; a limit beyond what the clock can count waits as long as it
+     * can count.
      */
     public static Held lock(Path file, Duration limit) throws IOException {
-        Path key = file.toAbsolutePath().normalize();
-        long end = System.nanoTime() + limit.toNanos();
-        Semaphore turn = IN_PROCESS.computeIfAbsent(key, ignored -> new Semaphore(1));
+        long started = System.nanoTime();
+        long limitNanos = nanosOf(limit);
+        Path key = realName(file);
+        Turn turn = enter(key);
         boolean ours;
         try {
-            ours = turn.tryAcquire(Math.max(0, end - System.nanoTime()), TimeUnit.NANOSECONDS);
+            ours = turn.semaphore.tryAcquire(remaining(started, limitNanos), TimeUnit.NANOSECONDS);
         } catch (InterruptedException interrupted) {
+            leave(key);
             Thread.currentThread().interrupt();
             throw new IOException("interrupted while waiting for the lock " + key, interrupted);
         }
         if (!ours) {
+            leave(key);
             throw new Busy(key, limit);
         }
+        AsynchronousFileChannel channel;
         try {
-            AsynchronousFileChannel channel = AsynchronousFileChannel.open(key, StandardOpenOption.READ, StandardOpenOption.WRITE,
-                    LinkOption.NOFOLLOW_LINKS);
-            return new Held(channel, processLock(key, channel, limit, Math.max(0, end - System.nanoTime())), turn);
+            channel = AsynchronousFileChannel.open(key, StandardOpenOption.READ, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
         } catch (IOException | RuntimeException failure) {
-            turn.release();
+            release(key, turn);
+            throw failure;
+        }
+        try {
+            return new Held(channel, processLock(key, channel, limit, remaining(started, limitNanos)), key, turn);
+        } catch (IOException | RuntimeException failure) {
+            try {
+                channel.close();
+            } catch (IOException closeFailure) {
+                failure.addSuppressed(closeFailure);
+            } finally {
+                release(key, turn);
+            }
             throw failure;
         }
     }
 
+    /** The nanoseconds of {@code limit}: none for a spent limit, the most the clock can count for a longer one. */
+    private static long nanosOf(Duration limit) {
+        if (limit.isNegative()) {
+            return 0;
+        }
+        return limit.compareTo(LONGEST) >= 0 ? Long.MAX_VALUE : limit.toNanos();
+    }
+
+    /**
+     * The name of {@code file} with the links and junctions of its folders resolved and its own name as the file system spells it,
+     * but the file itself not followed: a link there is still refused when the channel is opened.
+     */
+    private static Path realName(Path file) throws IOException {
+        Path absolute = file.toAbsolutePath();
+        Path folder = absolute.getParent();
+        Path named = folder == null ? absolute : folder.toRealPath().resolve(absolute.getFileName());
+        return named.toRealPath(LinkOption.NOFOLLOW_LINKS);
+    }
+
+    /** The nanoseconds left of {@code limitNanos} counted from {@code started}, never negative. */
+    private static long remaining(long started, long limitNanos) {
+        return Math.max(0, limitNanos - (System.nanoTime() - started));
+    }
+
+    /** The turn of {@code key}, made when no thread holds or waits for it, counted as used by one more thread. */
+    private static Turn enter(Path key) {
+        return IN_PROCESS.compute(key, (ignored, known) -> {
+            Turn turn = known == null ? new Turn() : known;
+            turn.users++;
+            return turn;
+        });
+    }
+
+    /** One thread less uses the turn of {@code key}; the last one takes it out of the table. */
+    private static void leave(Path key) {
+        IN_PROCESS.computeIfPresent(key, (ignored, turn) -> --turn.users == 0 ? null : turn);
+    }
+
+    private static void release(Path key, Turn turn) {
+        turn.semaphore.release();
+        leave(key);
+    }
+
+    /** Whether {@code file}, which must exist, has a turn now: a thread of this process holds or waits for its lock. */
+    static boolean hasTurn(Path file) throws IOException {
+        return IN_PROCESS.containsKey(realName(file));
+    }
+
+    /** Asks the operating system for the lock; a failure leaves the channel open for the caller to close. */
     private static FileLock processLock(Path key, AsynchronousFileChannel channel, Duration limit, long remainingNanos)
             throws IOException {
         Future<FileLock> waiting = channel.lock();
         try {
             return waiting.get(remainingNanos, TimeUnit.NANOSECONDS);
         } catch (TimeoutException outOfTime) {
-            throw closing(channel, new Busy(key, limit));
+            throw new Busy(key, limit);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            throw closing(channel, new IOException("interrupted while waiting for the lock " + key, interrupted));
+            throw new IOException("interrupted while waiting for the lock " + key, interrupted);
         } catch (ExecutionException failed) {
-            throw closing(channel, unwrap(failed.getCause(), key, limit));
+            throw unwrap(failed.getCause(), key, limit);
         }
     }
 
@@ -134,15 +217,5 @@ public final class FileLocks {
             throw runtime;
         }
         return new IOException(cause);
-    }
-
-    /** Closes the channel, which cancels a pending request, keeping a failure to close with the reason the lock was not had. */
-    private static IOException closing(AsynchronousFileChannel channel, IOException reason) {
-        try {
-            channel.close();
-        } catch (IOException closeFailure) {
-            reason.addSuppressed(closeFailure);
-        }
-        return reason;
     }
 }

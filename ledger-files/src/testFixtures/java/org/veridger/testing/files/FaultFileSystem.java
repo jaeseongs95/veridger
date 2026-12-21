@@ -4,6 +4,7 @@ package org.veridger.testing.files;
 
 import java.io.IOException;
 import java.net.URI;
+import java.nio.channels.AsynchronousFileChannel;
 import java.nio.channels.FileChannel;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.file.AccessMode;
@@ -40,6 +41,8 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Predicate;
@@ -72,6 +75,7 @@ public final class FaultFileSystem extends FileSystem {
     private BiFunction<Path, LinkOption[], Path> realPathOverride;
     private Function<String, IOException> lookupFailure = _ -> null;
     private final List<String> calls = new ArrayList<>();
+    private final List<AsynchronousFileChannel> asynchronousChannels = new CopyOnWriteArrayList<>();
 
     public FaultFileSystem(FileSystem delegate) {
         this.delegate = delegate;
@@ -139,6 +143,11 @@ public final class FaultFileSystem extends FileSystem {
     /** The faulted operations that were asked for, in order ({@code <operation> <file name>}). */
     public List<String> calls() {
         return List.copyOf(calls);
+    }
+
+    /** Every asynchronous file channel opened on this file system, in order, so a test can see which were closed. */
+    public List<AsynchronousFileChannel> asynchronousChannels() {
+        return List.copyOf(asynchronousChannels);
     }
 
     private void check(Operation operation, Path path) throws IOException {
@@ -270,6 +279,16 @@ public final class FaultFileSystem extends FileSystem {
             boolean writes = options.contains(StandardOpenOption.WRITE) || options.contains(StandardOpenOption.APPEND);
             check(writes ? Operation.WRITE : Operation.READ, path);
             return real.newFileChannel(real(path), options, attrs);
+        }
+
+        @Override
+        public AsynchronousFileChannel newAsynchronousFileChannel(Path path, Set<? extends OpenOption> options,
+                ExecutorService executor, FileAttribute<?>... attrs) throws IOException {
+            boolean writes = options.contains(StandardOpenOption.WRITE) || options.contains(StandardOpenOption.APPEND);
+            check(writes ? Operation.WRITE : Operation.READ, path);
+            AsynchronousFileChannel channel = real.newAsynchronousFileChannel(real(path), options, executor, attrs);
+            asynchronousChannels.add(channel);
+            return channel;
         }
 
         @Override

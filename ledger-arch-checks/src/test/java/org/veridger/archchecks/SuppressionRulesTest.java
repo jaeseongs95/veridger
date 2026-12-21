@@ -32,12 +32,13 @@ class SuppressionRulesTest {
     private static final Set<String> SKIPPED_DIRECTORIES = Set.of(".git", ".gradle", ".idea", ".kotlin", ".venv",
             "__pycache__", "build", "node_modules", "out");
     private static final Set<String> TEXT_EXTENSIONS = Set.of("java", "kt", "kts", "gradle", "properties", "yml", "yaml", "py",
-            "js", "html", "sh", "cmd", "ps1", "sql", "xml", "toml");
+            "js", "mjs", "cjs", "ts", "mts", "cts", "tsx", "css", "md", "html", "sh", "cmd", "ps1", "sql", "xml", "toml");
 
     /** Markers that tell a tool to look away, in any text file (comments included). */
     private static final List<String> INLINE_MARKERS = List.of("NOSONAR", "noinspection", "@SuppressFBWarnings",
             "CHECKSTYLE:OFF", "spotless:off", "# noqa", "# nosec", "# pylint: disable", "# type: ignore",
-            "# pragma: no cover", "# pyright: ignore", "eslint-disable", "istanbul ignore", "c8 ignore", "v8 ignore");
+            "# pragma: no cover", "# pyright: ignore", "eslint-disable", "istanbul ignore", "c8 ignore", "v8 ignore",
+            "@ts-ignore", "@ts-expect-error", "@ts-nocheck", "node:coverage", "//nolint", "#[allow", "NOLINT");
 
     /** SonarQube settings that keep code out of, or findings away from, the analysis. */
     private static final List<String> SONAR_SWITCHES = List.of("sonar.exclusions", "sonar.global.exclusions",
@@ -170,6 +171,9 @@ class SuppressionRulesTest {
         Path root = BuildScriptRulesTest.repoRoot();
         List<String> problems = new ArrayList<>();
         for (Path file : textFiles()) {
+            if (file.getFileName().toString().endsWith(".md")) {
+                continue;
+            }
             String text = read(file);
             for (String setting : SONAR_SWITCHES) {
                 if (text.contains(setting)) {
@@ -244,9 +248,10 @@ class SuppressionRulesTest {
                 .containsExactly("@java.lang.SuppressWarnings");
         assertThat(suppressingAnnotations("@edu.umd.cs.findbugs.annotations.SuppressFBWarnings\nclass F {}"))
                 .containsExactly("@edu.umd.cs.findbugs.annotations.SuppressFBWarnings");
-        assertThat(inlineMarkersIn("x = 1 # pragma: no cover\ny = 2 # pyright: ignore\n// eslint-disable\n/* istanbul ignore next */\n/* c8 ignore next */\n/* v8 ignore next */"))
+        assertThat(inlineMarkersIn("x = 1 # pragma: no cover\ny = 2 # pyright: ignore\n// eslint-disable\n/* istanbul ignore next */\n/* c8 ignore next */\n/* v8 ignore next */\n// @ts-ignore\n// @ts-expect-error\n// @ts-nocheck\n/* node:coverage disable */\n//nolint\n#[allow(dead_code)]\n// NOLINT"))
                 .containsExactly("# pragma: no cover", "# pyright: ignore", "eslint-disable",
-                        "istanbul ignore", "c8 ignore", "v8 ignore");
+                        "istanbul ignore", "c8 ignore", "v8 ignore",
+                        "@ts-ignore", "@ts-expect-error", "@ts-nocheck", "node:coverage", "//nolint", "#[allow", "NOLINT");
         assertThat(isSelfPath(SELF_RELATIVE_PATH)).isTrue();
         assertThat(isSelfPath("ledger-domain/src/main/java/org/veridger/domain/SuppressionRulesTest.java")).isFalse();
     }

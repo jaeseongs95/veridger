@@ -169,13 +169,16 @@ class DeployRendererTest {
     }
 
     @Test
-    @DisplayName("INS-016 the schema keys are written only when they are given; the loopback hosts are the only ones without host names")
+    @DisplayName("INS-016 the default schema name ledger is always written; the loopback hosts are the only ones without host names")
     void ins016_optionalKeysAreAbsentWhenNotGiven() throws IOException {
         List<RenderedFile> files = render(values());
 
-        assertThat(List.of(yaml(file(files, "/etc/veridger/application.yaml")).getPropertyNames()))
-                .containsExactlyInAnyOrder("ledger.jdbc.url", "ledger.jdbc.username", "ledger.attachments.directory",
+        EnumerablePropertySource<?> shared = yaml(file(files, "/etc/veridger/application.yaml"));
+        assertThat(List.of(shared.getPropertyNames()))
+                .containsExactlyInAnyOrder("ledger.jdbc.url", "ledger.jdbc.username", "ledger.schema.name",
+                        "ledger.attachments.directory",
                         "ledger.attachments.key-directory");
+        assertThat(shared.getProperty("ledger.schema.name")).isEqualTo("ledger");
         assertThat(List.of(yaml(file(files, "/etc/veridger/mcp.yaml")).getPropertyNames())).containsExactlyInAnyOrder(
                 "server.port", "ledger.mcp.allowed-hosts[0]", "ledger.mcp.allowed-hosts[1]");
         assertThat(List.of(yaml(file(files, "/etc/veridger/admin.yaml")).getPropertyNames()))
@@ -352,7 +355,7 @@ class DeployRendererTest {
                 placeholder -> "ledger.secrets.home".equals(placeholder) ? HOME + "/etc" : linuxHost(placeholder));
         assertThat(windows).contains("optional:file:" + HOME + "/etc/application.yaml",
                 "optional:configtree:" + HOME + "/etc/secrets/common/", "optional:configtree:" + HOME + "/etc/secrets/mcp/")
-                .doesNotContain("secrets/admin", "secrets/tool");
+                .doesNotContain("secrets/admin");
     }
 
     // ---- INS-032: Windows ----

@@ -144,10 +144,15 @@ public final class TestKindMap {
         return new TestKindMap(rules);
     }
 
-    /** The kind declared on the test when there is one, else the kind of its source path. */
+    /**
+     * The kind declared on the test when there is one, else the kind of its source path.
+     *
+     * @throws IllegalArgumentException when the declared kind is not upper case letters, digits and {@code _} starting with
+     *         a letter (at most 32), the rule that the JavaScript and pytest adapters apply to a declared kind
+     */
     public String resolve(String declaredKind, String relativePath) {
         if (declaredKind != null && !declaredKind.isBlank()) {
-            return declaredKind.strip();
+            return ManifestFormat.normalizeCaseKind(declaredKind);
         }
         return kindOf(relativePath);
     }

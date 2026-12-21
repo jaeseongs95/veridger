@@ -43,6 +43,8 @@ class TestAdapterBoundaryTest {
     /** The test task runs classes in parallel; a nested launch runs its fixture classes one after another (a shared clock). */
     private static final String PARALLEL_ENABLED = "junit.jupiter.execution.parallel.enabled";
 
+    private static final String VERSION = ManifestFormat.DEFAULT_TOOL_VERSION;
+
     @TempDir
     Path tmp;
 
@@ -216,12 +218,12 @@ class TestAdapterBoundaryTest {
         // Wrong format_version type (string) and value (1).
         Path badVerStr = tmp.resolve("bad-ver-str.ndjson");
         Files.writeString(badVerStr, "{\"format_version\":\"2\",\"kind\":\"header\"}\n", StandardCharsets.UTF_8);
-        assertThatThrownBy(() -> VeridgerNdjsonMerger.mergeManifests(List.of(badVerStr), out.toString(), "t", "17.0.0"))
+        assertThatThrownBy(() -> VeridgerNdjsonMerger.mergeManifests(List.of(badVerStr), out.toString(), "t", VERSION))
                 .isInstanceOf(IllegalArgumentException.class);
 
         Path badVerNum = tmp.resolve("bad-ver-num.ndjson");
         Files.writeString(badVerNum, "{\"format_version\":1,\"kind\":\"header\"}\n", StandardCharsets.UTF_8);
-        assertThatThrownBy(() -> VeridgerNdjsonMerger.mergeManifests(List.of(badVerNum), out.toString(), "t", "17.0.0"))
+        assertThatThrownBy(() -> VeridgerNdjsonMerger.mergeManifests(List.of(badVerNum), out.toString(), "t", VERSION))
                 .isInstanceOf(IllegalArgumentException.class);
 
         // Merge manifests filling null optional QA fields/path from second file and combining disabled flags both ways.
@@ -241,7 +243,7 @@ class TestAdapterBoundaryTest {
                 {"format_version":2,"kind":"case","case_kind":"UNIT","test_ref":"pkg.A.t2()","title":"T2","purpose":"P2","disabled":false}
                 """,
                 StandardCharsets.UTF_8);
-        int mergedCount = VeridgerNdjsonMerger.mergeManifests(List.of(m1, m2), out.toString(), "t", "17.0.0");
+        int mergedCount = VeridgerNdjsonMerger.mergeManifests(List.of(m1, m2), out.toString(), "t", VERSION);
         assertThat(mergedCount).isEqualTo(2);
         String mergedText = Files.readString(out, StandardCharsets.UTF_8);
         assertThat(mergedText)
@@ -268,7 +270,7 @@ class TestAdapterBoundaryTest {
                 """,
                 StandardCharsets.UTF_8);
         Path outRes = tmp.resolve("merged-res.ndjson");
-        assertThat(VeridgerNdjsonMerger.mergeResults(List.of(r1), outRes.toString(), "t", "17.0.0")).isEqualTo(1);
+        assertThat(VeridgerNdjsonMerger.mergeResults(List.of(r1), outRes.toString(), "t", VERSION)).isEqualTo(1);
         assertThat(Files.readString(outRes, StandardCharsets.UTF_8)).contains("\"attempts\":2");
 
         // Strict JSON parser boundaries: truncated value, short unicode escape, scientific notation, EOF expect.
@@ -340,7 +342,7 @@ class TestAdapterBoundaryTest {
         VeridgerTestExecutionListener.Config c1 = new VeridgerTestExecutionListener.Config(
                 "   ", tmp.resolve("r.ndjson").toString(), null, "   ", "   ", "   ", null);
         VeridgerTestExecutionListener.Config c2 = new VeridgerTestExecutionListener.Config(
-                tmp.resolve("m.ndjson").toString(), tmp.resolve("r.ndjson").toString(), tmp, "junit5", "t", "17.0.0",
+                tmp.resolve("m.ndjson").toString(), tmp.resolve("r.ndjson").toString(), tmp, "junit5", "t", VERSION,
                 List.of());
         assertThat(c1.manifestOut()).isNull();
         assertThat(c1.projectRoot()).isNotNull();
@@ -393,7 +395,7 @@ class TestAdapterBoundaryTest {
         AtomicLong nonIncreasingClock = new AtomicLong(1000L);
         VeridgerTestExecutionListener listener = new VeridgerTestExecutionListener(
                 new VeridgerTestExecutionListener.Config(manifestOnly.toString(), resultsOut.toString(),
-                        RepoRoot.path(), "junit5", "t", "17.0.0", List.of(RepoRoot.TEST_SOURCES)),
+                        RepoRoot.path(), "junit5", "t", VERSION, List.of(RepoRoot.TEST_SOURCES)),
                 () -> nonIncreasingClock.getAndAdd(-5L));
 
         listener.testPlanExecutionStarted(plan);
@@ -420,7 +422,7 @@ class TestAdapterBoundaryTest {
         Path onlyManifestFile = tmp.resolve("only-manifest.ndjson");
         VeridgerTestExecutionListener manifestListener = new VeridgerTestExecutionListener(
                 new VeridgerTestExecutionListener.Config(onlyManifestFile.toString(), null,
-                        RepoRoot.path(), "junit5", "t", "17.0.0", List.of(RepoRoot.TEST_SOURCES)),
+                        RepoRoot.path(), "junit5", "t", VERSION, List.of(RepoRoot.TEST_SOURCES)),
                 () -> 0L);
         manifestListener.testPlanExecutionStarted(plan);
         manifestListener.testPlanExecutionFinished(plan);

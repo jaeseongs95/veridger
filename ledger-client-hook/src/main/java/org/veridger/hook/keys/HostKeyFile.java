@@ -7,22 +7,15 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
-import java.security.InvalidKeyException;
-import java.security.KeyFactory;
 import java.security.KeyPair;
-import java.security.KeyPairGenerator;
-import java.security.NoSuchAlgorithmException;
 import java.security.PrivateKey;
 import java.security.PublicKey;
-import java.security.Signature;
-import java.security.SignatureException;
-import java.security.spec.InvalidKeySpecException;
-import java.security.spec.PKCS8EncodedKeySpec;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
 import java.util.Objects;
 import org.veridger.attestation.AttestationException;
+import org.veridger.attestation.Ed25519Jws;
 import org.veridger.attestation.PublicKeys;
 import org.veridger.attestation.Sha256Hex;
 import org.veridger.hook.keys.HostKeyException.Reason;
@@ -48,12 +41,10 @@ import org.veridger.hook.keys.HostKeyException.Reason;
  */
 record HostKeyFile(String server) {
 
-    private static final String ALGORITHM = "Ed25519";
     private static final String SERVER_PREFIX = "server=";
     private static final String PRIVATE_PREFIX = "private-key=";
     private static final String PUBLIC_PREFIX = "public-key=";
     private static final String FILE_SUFFIX = ".key";
-    private static final String PROBE = "veridger-mcp/host-key/probe";
     private static final int LINES = 3;
 
     /**
@@ -78,11 +69,7 @@ record HostKeyFile(String server) {
 
     /** A new key pair for this file. */
     KeyPair newKeyPair() {
-        try {
-            return KeyPairGenerator.getInstance(ALGORITHM).generateKeyPair();
-        } catch (NoSuchAlgorithmException failure) {
-            throw new IllegalStateException("This JDK has no Ed25519 key pair generator", failure);
-        }
+        return Ed25519Jws.generateKeyPair();
     }
 
     /** The key of this file for a pair. */
@@ -144,22 +131,19 @@ record HostKeyFile(String server) {
         return line.substring(prefix.length());
     }
 
+    /**
+     * The private key of the file: the canonical PKCS#8 encoding of an Ed25519 key in standard base64, exactly as this file
+     * writes it, read by the one decoder of the attestation module. Text around the key or another encoding of it is corrupt.
+     */
     private static PrivateKey privateKey(String base64) {
-        byte[] der;
-        try {
-            der = Base64.getDecoder().decode(base64);
-        } catch (IllegalArgumentException notBase64) {
-            // the cause is not kept: its message names a character of the key text
+        if (!Objects.equals(base64, base64.strip())) {
             throw new HostKeyException(Reason.CORRUPT);
         }
         try {
-            return KeyFactory.getInstance(ALGORITHM).generatePrivate(new PKCS8EncodedKeySpec(der));
-        } catch (NoSuchAlgorithmException failure) {
-            throw new IllegalStateException("This JDK has no Ed25519 key factory", failure);
-        } catch (InvalidKeySpecException failure) {
-            throw new HostKeyException(Reason.CORRUPT, failure);
-        } finally {
-            Arrays.fill(der, (byte) 0);
+            return Ed25519Jws.decodePrivateKey(base64);
+        } catch (AttestationException notACanonicalKey) {
+            // the cause is not kept: the message of a base64 failure inside it names a character of the key text
+            throw new HostKeyException(Reason.CORRUPT);
         }
     }
 
@@ -173,22 +157,10 @@ record HostKeyFile(String server) {
 
     /** A fixed message signed with the private key must verify with the public key: the two belong together. */
     private static void requirePair(PrivateKey privateKey, PublicKey publicKey) {
-        byte[] probe = PROBE.getBytes(StandardCharsets.US_ASCII);
         try {
-            Signature signer = Signature.getInstance(ALGORITHM);
-            signer.initSign(privateKey);
-            signer.update(probe);
-            byte[] signature = signer.sign();
-            Signature verifier = Signature.getInstance(ALGORITHM);
-            verifier.initVerify(publicKey);
-            verifier.update(probe);
-            if (!verifier.verify(signature)) {
-                throw new HostKeyException(Reason.KEY_MISMATCH);
-            }
-        } catch (NoSuchAlgorithmException failure) {
-            throw new IllegalStateException("This JDK has no Ed25519 signature", failure);
-        } catch (InvalidKeyException | SignatureException failure) {
-            throw new HostKeyException(Reason.KEY_MISMATCH, failure);
+            Ed25519Jws.requirePair(privateKey, publicKey);
+        } catch (AttestationException mismatch) {
+            throw new HostKeyException(Reason.KEY_MISMATCH, mismatch);
         }
     }
 }

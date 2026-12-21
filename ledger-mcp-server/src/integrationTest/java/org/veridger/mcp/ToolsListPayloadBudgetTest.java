@@ -65,8 +65,10 @@ class ToolsListPayloadBudgetTest {
         // catalog ceiling.
         assertThat(cohortChars).as("34-tool cohort chars (%s vs 13.1.1 %s)", cohortChars, PRE_OPTIMIZATION_34_TOOL_CHARS)
                 .isLessThanOrEqualTo(162_000);
-        // 50-tool full catalog must remain within the 240,000-char ceiling.
+        // 50-tool full catalog must remain within the 240,000 ceiling, counted in characters and in the UTF-8 bytes that
+        // cross the wire (a description with a character outside ASCII costs more bytes than characters)
         assertThat(allChars).as("50-tool full catalog chars").isLessThanOrEqualTo(240_000);
+        assertThat(allBytes).as("50-tool full catalog UTF-8 bytes").isLessThanOrEqualTo(240_000);
     }
 
     @Test

@@ -60,7 +60,8 @@ class CriterionVersionLinksMigrateTest {
     }
 
     private Outcome run(Cli cli, RecordingOutput output, String... args) {
-        return cli.withDatabase(database.dataSource()).asProcessUser("alice").run(tmp.resolve("secrets"), null, output, args);
+        return cli.withDatabase(database.dataSource()).withArguments("--ledger.schema.name=" + database.schemaName())
+                .asProcessUser("alice").run(tmp.resolve("secrets"), null, output, args);
     }
 
     /** The shipped schema files up to {@code last}, applied by the migrator of the tests. */

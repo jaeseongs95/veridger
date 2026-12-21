@@ -36,8 +36,10 @@ The installers do four more things after they have written the configuration of 
 
 The hook is two programs that lie next to each other in the plugin folder. The hosts run the **light client**,
 `ledger-client-hook.jar`, which serves all clients; the first argument selects the client:
-`java -jar ledger-client-hook.jar claude`, `codex` or `antigravity`. It loads nothing but `java.base` (no Spring, no Jackson, no
-logging library) and, for every call, carries the input of the host over the loopback to the **resident program**,
+`java -jar ledger-client-hook.jar claude`, `codex` or `antigravity`. Its code uses no JDK module beyond `java.base` and no Spring,
+Jackson or logging library; the jar also holds the file protection of `ledger-files` and JNA. A call to a running resident program
+loads no JNA class: JNA is loaded on Windows only, when the client starts the resident program. For every call the client
+carries the input of the host over the loopback to the **resident program**,
 `ledger-hook-resident.jar` (a Spring Boot application), and prints what that answers. What the host sees did not change: the host
 JSON on the standard input, only the answer on the standard output (no JVM line, no log line), the exit codes and what a failure
 means. The plugin directories are in `clients/claude`, `clients/codex` and `clients/antigravity` (see the README of each). For guided installation or upgrades, run `deploy/install-hook.sh` (Linux) or `deploy\install-hook.cmd` (Windows). They download the hook JARs of their own release and verify the signature of `SHA256SUMS` (see Verifying a release in the installation guide) and then both digests. They then safely merge Codex, Claude and Antigravity hook configurations with backups, start the resident program, and run a live smoke test. The hook

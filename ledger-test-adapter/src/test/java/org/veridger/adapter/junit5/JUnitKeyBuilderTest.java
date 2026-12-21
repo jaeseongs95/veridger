@@ -3,11 +3,15 @@
 package org.veridger.adapter.junit5;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Objects;
 import java.util.Set;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
@@ -68,6 +72,50 @@ class JUnitKeyBuilderTest {
         class Inner {
             void innerMethod() {
                 // fixture signature only
+            }
+        }
+    }
+
+    /** A class that loads, but one of whose methods names a class that the loader of {@link HidingLoader} cannot find. */
+    static class LinkageFixture {
+        void target() {
+            // fixture signature only
+        }
+
+        void needsMissing(MissingDependency dependency) {
+            Objects.requireNonNull(dependency);
+        }
+    }
+
+    static class MissingDependency {
+    }
+
+    /** Defines {@link LinkageFixture} itself and cannot find {@link MissingDependency}: the fixture loads but cannot be linked. */
+    private static final class HidingLoader extends ClassLoader {
+        HidingLoader() {
+            super(JUnitKeyBuilderTest.class.getClassLoader());
+        }
+
+        @Override
+        protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+            if (name.equals(MissingDependency.class.getName())) {
+                throw new ClassNotFoundException(name);
+            }
+            if (!name.equals(LinkageFixture.class.getName())) {
+                return super.loadClass(name, resolve);
+            }
+            synchronized (getClassLoadingLock(name)) {
+                Class<?> loaded = findLoadedClass(name);
+                if (loaded != null) {
+                    return loaded;
+                }
+                byte[] bytes;
+                try (InputStream in = getParent().getResourceAsStream(name.replace('.', '/') + ".class")) {
+                    bytes = Objects.requireNonNull(in, name).readAllBytes();
+                } catch (IOException unreadable) {
+                    throw new ClassNotFoundException(name, unreadable);
+                }
+                return defineClass(name, bytes, 0, bytes.length);
             }
         }
     }
@@ -236,5 +284,36 @@ class JUnitKeyBuilderTest {
                 TestDescriptor.Type.TEST, Set.of()));
         assertThat(builder.keyOf(arrayIdent)).isEqualTo(FixtureClass.class.getName()
                 + ".arrayAndNestedParams(String[], int[][], byte[], Entry, Entry[], boolean[], char[], double[], float[], long[], short[])");
+    }
+
+    @Test
+    @DisplayName("A test class that loads but cannot be linked fails the key with its LinkageError instead of passing for a missing class")
+    void aLinkageErrorPropagates() {
+        TestIdentifier target = TestIdentifier.from(new StubDescriptor(
+                UniqueId.forEngine("junit-jupiter").append("method", "target()"), "target()",
+                MethodSource.from(LinkageFixture.class.getName(), "target"), TestDescriptor.Type.TEST, Set.of()));
+        JUnitKeyBuilder builder = new JUnitKeyBuilder(tmp, null, TestKindMap.parse(""));
+        Thread thread = Thread.currentThread();
+        ClassLoader original = thread.getContextClassLoader();
+        thread.setContextClassLoader(new HidingLoader());
+        try {
+            assertThatThrownBy(() -> builder.keyOf(target)).isInstanceOf(LinkageError.class)
+                    .hasMessageContaining(MissingDependency.class.getName().replace('.', '/'));
+        } finally {
+            thread.setContextClassLoader(original);
+        }
+    }
+
+    @Test
+    @DisplayName("A declared kind is held to the kind code rule, as the JavaScript and pytest adapters hold it; a valid one wins over the kind map")
+    void aDeclaredKindIsValidated() {
+        TestKindMap kinds = TestKindMap.parse("** = INT\n");
+        assertThat(kinds.resolve(" SEC ", "src/test/java/A.java")).isEqualTo("SEC");
+        assertThat(kinds.resolve(null, "src/test/java/A.java")).isEqualTo("INT");
+        for (String invalid : new String[] { "it", "Int", "1UNIT", "UNIT-1", "A".repeat(33) }) {
+            assertThatThrownBy(() -> kinds.resolve(invalid, "src/test/java/A.java")).as(invalid)
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("invalid case_kind");
+        }
     }
 }

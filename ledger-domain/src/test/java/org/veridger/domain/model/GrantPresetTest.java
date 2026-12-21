@@ -74,30 +74,4 @@ class GrantPresetTest {
         assertThat(GrantPreset.normalizeNameKey(hangulNfd)).isEqualTo("구현 에이전트");
         assertThat(GrantPreset.normalizeNameKey("E\u0301clair")).isEqualTo(GrantPreset.normalizeNameKey("\u00C9clair"));
     }
-
-    @Test
-    @VeridgerCase(testRef = "org.veridger.domain.GrantPresetTest.unicodeWhitespaceAndDisallowedCodePoints()")
-    @DisplayName("stripUnicodeWhitespace and firstDisallowedCodePoint enforce clean single-line Unicode text")
-    void unicodeWhitespaceAndDisallowedCodePoints() {
-        assertThat(GrantPreset.stripUnicodeWhitespace(null)).isEmpty();
-        assertThat(GrantPreset.stripUnicodeWhitespace("")).isEmpty();
-        assertThat(GrantPreset.stripUnicodeWhitespace("\u00A0\u3000Alpha\u3000\u00A0")).isEqualTo("Alpha");
-        assertThat(GrantPreset.stripUnicodeWhitespace("\u00A0\u202F")).isEmpty();
-
-        // Valid ASCII, Hangul, accented Latin, and supplementary plane characters pass
-        assertThat(GrantPreset.firstDisallowedCodePoint(null)).isEmpty();
-        assertThat(GrantPreset.firstDisallowedCodePoint("구현 에이전트 v1.0 (\uD83D\uDD12)")).isEmpty();
-
-        // Disallowed categories: Cc, Cf (ZWSP, BiDi RLO, BOM), Cs (lone surrogate), Co, Cn, Zl, Zp
-        assertThat(GrantPreset.firstDisallowedCodePoint("a\tb")).hasValue('\t');
-        assertThat(GrantPreset.firstDisallowedCodePoint("a\nb")).hasValue('\n');
-        assertThat(GrantPreset.firstDisallowedCodePoint("a\u200Bb")).hasValue(0x200B);
-        assertThat(GrantPreset.firstDisallowedCodePoint("\u202EAdmin")).hasValue(0x202E);
-        assertThat(GrantPreset.firstDisallowedCodePoint("\uFEFFAdmin")).hasValue(0xFEFF);
-        assertThat(GrantPreset.firstDisallowedCodePoint("a\uD800b")).hasValue(0xD800);
-        assertThat(GrantPreset.firstDisallowedCodePoint("a\uE000b")).hasValue(0xE000);
-        assertThat(GrantPreset.firstDisallowedCodePoint("a\u0378b")).hasValue(0x0378);
-        assertThat(GrantPreset.firstDisallowedCodePoint("a\u2028b")).hasValue(0x2028);
-        assertThat(GrantPreset.firstDisallowedCodePoint("a\u2029b")).hasValue(0x2029);
-    }
 }

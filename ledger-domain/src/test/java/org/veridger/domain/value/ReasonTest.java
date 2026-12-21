@@ -12,6 +12,9 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.domain.DomainFixtures;
 import org.veridger.domain.Expect;
 import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationException;
+import org.veridger.domain.error.ValidationIssue;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.HistoryEntry;
 import org.veridger.domain.rule.ActorAssurance;
 import org.veridger.domain.rule.Channel;
@@ -58,5 +61,29 @@ class ReasonTest {
                 Expect.failsWith(ValidationCode.REASON_INVALID, () -> create(reason));
             }
         }
+    }
+
+    @Test
+    @DisplayName("a reason follows the one rule of human-entered text: control and bidirectional characters are CONTAINS_CONTROL_CHAR, invisible characters do not count, NFC and LF are stored")
+    void reasonFollowsTheVisibleTextRule() {
+        for (String bad : List.of("\u202E" + "x".repeat(10), "x".repeat(10) + "\u0007", "x".repeat(10) + "\u000B",
+                "\u001F" + "x".repeat(10), "x".repeat(5) + "\u200B" + "x".repeat(5))) {
+            var caught = (ValidationException) Expect.failsWith(ValidationCode.REASON_INVALID, () -> Reason.validated(bad));
+            ValidationIssue issue = caught.issues().getFirst();
+            assertThat(issue.path()).as(bad).isEqualTo("reason");
+            assertThat(issue.reason()).as(bad).isEqualTo(ValidationReason.CONTAINS_CONTROL_CHAR);
+        }
+        for (String blank : List.of("\u3164".repeat(10), "\u00A0".repeat(12), "\u2800".repeat(10), "\u0301".repeat(10),
+                "\u3000\u115F\u1160\uFFA0\u034F".repeat(3))) {
+            var caught = (ValidationException) Expect.failsWith(ValidationCode.REASON_INVALID, () -> Reason.validated(blank));
+            assertThat(caught.issues().getFirst().reason()).as(blank).isEqualTo(ValidationReason.MUST_BE_CHARS_RANGE);
+        }
+        assertThat(Reason.validated("\u3164 " + "e\u0301".repeat(10) + "\r\nend \u00A0")).isEqualTo("\u00E9".repeat(10) + "\nend");
+        assertThat(Reason.validated("line one\tand\nline two")).isEqualTo("line one\tand\nline two");
+
+        var waiver = (ValidationException) Expect.failsWith(ValidationCode.VALIDATION_FAILED,
+                () -> Reason.validated("rules_waived_reason", "x".repeat(10) + "\u2066"));
+        assertThat(waiver.issues().getFirst().path()).isEqualTo("rules_waived_reason");
+        assertThat(waiver.issues().getFirst().reasonArgs()).containsExactly("U+2066");
     }
 }

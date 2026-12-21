@@ -23,9 +23,9 @@ import org.veridger.testing.SourceRules;
 import org.veridger.testing.TestSources;
 
 /**
- * the light client that a host starts for every tool call loads java.base and the file protection of
- * {@code ledger-files} and nothing else: no Spring, no Jackson, no logging library, no module of the JDK beyond java.base
- * (the loaded classes of a real start are checked by the process test of the hook module).
+ * the light client that a host starts for every tool call uses java.base, the file protection of {@code ledger-files} and, in
+ * its Windows process boundary only, JNA, and nothing else: no Spring, no Jackson, no logging library, no module of the JDK
+ * beyond java.base (the loaded classes of a real call are checked by the process test of the hook module).
  */
 class ArchitectureTest {
 
@@ -143,9 +143,9 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("ARC-036 catch rules: no empty catch, no broad catch outside WindowsIsolatedProcess")
+    @DisplayName("ARC-036 catch rules: no empty catch and no broad catch, the native boundary included")
     void catchRules() {
-        assertThat(CodingScan.catchProblems(Set.of("WindowsIsolatedProcess.java"), null, TestSources.mainAndTestJavaRoots())).isEmpty();
+        assertThat(CodingScan.catchProblems(Set.of(), null, TestSources.mainAndTestJavaRoots())).isEmpty();
     }
 
     @Test
@@ -159,12 +159,6 @@ class ArchitectureTest {
     @DisplayName("ARC-1X-01 no class or package of the module is named after 1.x")
     void arc1x01_noClassNamedAfterOneX() {
         NoOneXRules.noClassNamedAfterOneX().check(classes);
-    }
-
-    @Test
-    @DisplayName("ARC-1X-02 no class of the module depends on the migration tool")
-    void arc1x02_noDependencyOnTheMigrationTool() {
-        NoOneXRules.noDependencyOnTheMigrationTool().check(classes);
     }
 
     @Test

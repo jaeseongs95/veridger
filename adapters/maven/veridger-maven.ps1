@@ -3,6 +3,9 @@
 # File-only Maven wrapper (Windows PowerShell) for the Veridger JUnit 5 test client adapter.
 # Passes Veridger system properties to Maven Surefire/Failsafe without making any network calls itself.
 # The kind of each case comes from the test or from veridger-test-kinds.txt at -ProjectRoot, which is required.
+# The wrapper only passes the settings: the adapter must be on the Maven test class path, for example with the
+# veridger-tests profile (pass -Pveridger-tests as an extra argument). It deletes the named files before Maven runs and
+# fails when Maven ends without writing them, so a file of an earlier run never passes for this one.
 
 [CmdletBinding()]
 param(
@@ -19,6 +22,18 @@ $ErrorActionPreference = 'Stop'
 
 if ([string]::IsNullOrWhiteSpace($ManifestOut) -and [string]::IsNullOrWhiteSpace($ResultsOut)) {
     throw "veridger-maven: at least one of -ManifestOut or -ResultsOut is required"
+}
+
+# Deletes the file of an earlier run (a link is removed, never followed); a directory in its place is refused.
+foreach ($output in @($ManifestOut, $ResultsOut)) {
+    if ([string]::IsNullOrWhiteSpace($output) -or -not (Test-Path -LiteralPath $output)) {
+        continue
+    }
+    $item = Get-Item -LiteralPath $output -Force
+    if ($item.PSIsContainer -and -not $item.LinkType) {
+        throw "veridger-maven: the output path is a directory: $output"
+    }
+    Remove-Item -LiteralPath $output -Force
 }
 
 $mvnArgs = New-Object System.Collections.Generic.List[string]

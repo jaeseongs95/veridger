@@ -68,4 +68,18 @@ class CodeAttributesTest {
                 null, null, 1, CodeState.ACTIVE, CodeDirection.CANONICAL, AuthorId.OWNER, null);
         assertThat(code.attributes()).isEqualTo(CodeAttributes.NONE);
     }
+
+    @Test
+    @DisplayName("CommonCode English text without a visible glyph falls back to the Korean text, as the text rule judges blank")
+    void commonCodeEnglishTextFallsBackWhenItHasNoVisibleGlyph() {
+        CommonCode filler = new CommonCode(CodeGroup.PROJECT_KIND, CodeValue.of("WEB"), "웹", "\u3164",
+                "웹 설명", "\u00A0", 1, CodeState.ACTIVE, CodeDirection.CANONICAL, AuthorId.OWNER);
+        assertThat(filler.nameEn()).isEqualTo("웹");
+        assertThat(filler.descriptionEn()).isEqualTo("웹 설명");
+
+        CommonCode given = new CommonCode(CodeGroup.PROJECT_KIND, CodeValue.of("WEB"), "웹", " Web ",
+                "웹 설명", "Web text", 1, CodeState.ACTIVE, CodeDirection.CANONICAL, AuthorId.OWNER);
+        assertThat(given.nameEn()).isEqualTo("Web");
+        assertThat(given.descriptionEn()).isEqualTo("Web text");
+    }
 }

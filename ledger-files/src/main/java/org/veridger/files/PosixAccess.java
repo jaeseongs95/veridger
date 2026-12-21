@@ -34,9 +34,10 @@ public final class PosixAccess {
      * Gives {@code path} {@code mode} and, when they are given, the owner and the group, as {@code install -m -o -g} did.
      *
      * @throws FileSystemException when {@code path} is a symbolic link
+     * @throws IOException when the file system has no POSIX permissions
      */
     public static void give(Path path, String mode, UserPrincipal owner, GroupPrincipal group) throws IOException {
-        PosixFileAttributeView view = Files.getFileAttributeView(path, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+        PosixFileAttributeView view = requireView(path);
         PosixFileAttributes attributes = view.readAttributes();
         if (attributes.isSymbolicLink() || attributes.isOther()) {
             throw new FileSystemException(path.toString(), null, "symbolic link or reparse point");
@@ -67,9 +68,10 @@ public final class PosixAccess {
      * Puts the owner, the group and the mode of {@code path} back as {@link #read} found them; what is as it was is not touched.
      *
      * @throws FileSystemException when {@code path} is now a symbolic link
+     * @throws IOException when the file system has no POSIX permissions
      */
     public static void restore(Path path, State saved) throws IOException {
-        PosixFileAttributeView view = Files.getFileAttributeView(path, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+        PosixFileAttributeView view = requireView(path);
         PosixFileAttributes now = view.readAttributes();
         if (now.isSymbolicLink() || now.isOther()) {
             throw new FileSystemException(path.toString(), null, "symbolic link or reparse point");
@@ -81,5 +83,14 @@ public final class PosixAccess {
             view.setGroup(saved.group());
         }
         FileModes.apply(path, saved.mode());
+    }
+
+    /** The POSIX view of {@code path} itself, or an {@code IOException} where the file system has none (as {@link AclAccess}). */
+    private static PosixFileAttributeView requireView(Path path) throws IOException {
+        PosixFileAttributeView view = Files.getFileAttributeView(path, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
+        if (view == null) {
+            throw new IOException("the owner, group and mode of the path cannot be accessed: the file system has no POSIX permissions");
+        }
+        return view;
     }
 }

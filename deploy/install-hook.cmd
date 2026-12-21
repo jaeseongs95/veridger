@@ -153,7 +153,10 @@ echo install-hook.cmd: missing value for option
 exit /b 1
 
 :parsed
-"%VH_SYS32%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "$s=[System.IO.File]::ReadAllText($env:VH_SELF,[System.Text.Encoding]::UTF8); $m='#'+'__VERIDGER_HOOK_PS__'; $i=$s.IndexOf($m); $b=[Environment]::GetFolderPath('LocalApplicationData'); if(-not $b -or -not (Test-Path -LiteralPath $b)){$b=[Environment]::GetFolderPath('CommonApplicationData')}; $d=[System.IO.Path]::Combine($b,'veridger-ps-'+[guid]::NewGuid().ToString('N')); [System.IO.Directory]::CreateDirectory($d)|Out-Null; $f=[System.IO.Path]::Combine($d,'run.ps1'); try{[System.IO.File]::WriteAllText($f,$s.Substring($i+$m.Length),[System.Text.Encoding]::UTF8); $global:LASTEXITCODE=0; & $f; exit $LASTEXITCODE} finally{Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue}"
+rem The PowerShell part runs from a new folder that gets an access list of its own when it is made (no inherited entry; full
+rem control for SYSTEM and Administrators when elevated, else SYSTEM and the user), checked before the part is written into it:
+rem below ProgramData every user could otherwise write into the folder of a script that runs with administrator rights.
+"%VH_SYS32%\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "$s=[System.IO.File]::ReadAllText($env:VH_SELF,[System.Text.Encoding]::UTF8); $m='#'+'__VERIDGER_HOOK_PS__'; $i=$s.IndexOf($m); $b=[Environment]::GetFolderPath('LocalApplicationData'); if(-not $b -or -not (Test-Path -LiteralPath $b)){$b=[Environment]::GetFolderPath('CommonApplicationData')}; $d=[System.IO.Path]::Combine($b,'veridger-ps-'+[guid]::NewGuid().ToString('N')); $u=[System.Security.Principal.WindowsIdentity]::GetCurrent(); $o=if((New-Object System.Security.Principal.WindowsPrincipal($u)).IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)){New-Object System.Security.Principal.SecurityIdentifier('S-1-5-32-544')}else{$u.User}; $y=New-Object System.Security.Principal.SecurityIdentifier('S-1-5-18'); $a=New-Object System.Security.AccessControl.DirectorySecurity; $a.SetAccessRuleProtection($true,$false); $a.SetOwner($o); foreach($p in @($y,$o)){$a.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($p,'FullControl','ContainerInherit,ObjectInherit','None','Allow')))}; if(Test-Path -LiteralPath $d){[Console]::Error.WriteLine('install-hook.cmd: the folder for the PowerShell part exists already'); exit 1}; [System.IO.Directory]::CreateDirectory($d,$a)|Out-Null; $f=[System.IO.Path]::Combine($d,'run.ps1'); try{$c=Get-Acl -LiteralPath $d; if(((Get-Item -LiteralPath $d -Force).Attributes -band [System.IO.FileAttributes]::ReparsePoint) -or -not $c.AreAccessRulesProtected -or $c.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $o.Value -or @($c.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier])|Where-Object{$_.IsInherited -or @($y.Value,$o.Value) -notcontains $_.IdentityReference.Value}).Count -gt 0){[Console]::Error.WriteLine('install-hook.cmd: the folder for the PowerShell part did not get an access list of its own'); exit 1}; [System.IO.File]::WriteAllText($f,$s.Substring($i+$m.Length),[System.Text.Encoding]::UTF8); $global:LASTEXITCODE=0; & $f; exit $LASTEXITCODE} finally{Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue}"
 exit /b %ERRORLEVEL%
 #__VERIDGER_HOOK_PS__
 $ErrorActionPreference = 'Stop'
@@ -524,7 +527,10 @@ try {
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
     $tmpFile = Join-Path $dir ((Split-Path $file -Leaf) + '.' + [guid]::NewGuid().ToString('N') + '.tmp')
     try {
-      [System.IO.File]::WriteAllText($tmpFile, (($doc | ConvertTo-Json -Depth 12) + [Environment]::NewLine), $utf8NoBom)
+      # the bytes reach the disk (Flush with flushToDisk) before the file takes the place of the configuration
+      $bytes = $utf8NoBom.GetBytes((($doc | ConvertTo-Json -Depth 12) + [Environment]::NewLine))
+      $stream = New-Object System.IO.FileStream($tmpFile, [System.IO.FileMode]::CreateNew, [System.IO.FileAccess]::Write, [System.IO.FileShare]::None)
+      try { $stream.Write($bytes, 0, $bytes.Length); $stream.Flush($true) } finally { $stream.Dispose() }
       if (Test-Path -LiteralPath $file) {
         [System.IO.File]::Replace($tmpFile, $file, [NullString]::Value)
       } else {
@@ -534,22 +540,41 @@ try {
       if (Test-Path -LiteralPath $tmpFile) { Remove-Item -Force -LiteralPath $tmpFile -ErrorAction SilentlyContinue }
     }
   }
+  # The text of a stored hook command: the script of a PowerShell -EncodedCommand decoded, else the command as it is. An encoded
+  # part that is no base64 is kept as it is, with a warning, so one damaged entry does not stop the reading of the others.
+  function Get-HookCommandText($command) {
+    if ($command -match '^(?:[A-Za-z]:\\[^\s"]+?\\)?powershell\.exe -NoProfile -NonInteractive -EncodedCommand ([A-Za-z0-9+/=]+)$') {
+      try {
+        return [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($Matches[1]))
+      } catch [System.FormatException] {
+        Write-Warning ('install-hook.cmd: skipped unreadable encoded hook command: ' + $_.Exception.Message)
+      }
+    }
+    return $command
+  }
   function Update-PreToolUse($file, $client, $cmdText) {
     $dir = Split-Path $file -Parent
     if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
     $doc = Load-JsonObj $file
+    # "hooks" is an object and its "PreToolUse" an array when they have a value (null is no value): any other value is refused,
+    # not replaced
+    $hooksObj = [pscustomobject]@{}
+    if ($doc.PSObject.Properties['hooks'] -and $null -ne $doc.hooks) {
+      if (-not (Test-JsonObj $doc.hooks)) { throw ($file + ': expected "hooks" to be a JSON object') }
+      $hooksObj = $doc.hooks
+    }
+    $existing = @()
+    if ($hooksObj.PSObject.Properties['PreToolUse'] -and $null -ne $hooksObj.PreToolUse) {
+      if ($hooksObj.PreToolUse -isnot [array]) { throw ($file + ': expected "hooks.PreToolUse" to be a JSON array') }
+      $existing = @($hooksObj.PreToolUse)
+    }
     if (Test-Path -LiteralPath $file) { Copy-Item -Force -LiteralPath $file -Destination ($file + '.bak') }
-    $hooksObj = if ($doc.PSObject.Properties['hooks'] -and (Test-JsonObj $doc.hooks)) { $doc.hooks } else { [pscustomobject]@{} }
-    $existing = if ($hooksObj.PSObject.Properties['PreToolUse'] -and $hooksObj.PreToolUse) { @($hooksObj.PreToolUse) } else { @() }
     $kept = @($existing | Where-Object {
       $keep = $true
       if ($_ -and $_.PSObject.Properties['hooks'] -and $_.hooks) {
         foreach ($h in @($_.hooks)) {
           if ($h -and $h.PSObject.Properties['command']) {
-            $oldCommand = [string]$h.command
-            if ($oldCommand -match '^(?:[A-Za-z]:\\[^\s"]+?\\)?powershell\.exe -NoProfile -NonInteractive -EncodedCommand ([A-Za-z0-9+/=]+)$') {
-              try { $oldCommand = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($Matches[1])) } catch { Write-Warning ('install-hook.cmd: skipped unreadable encoded hook command: ' + $_.Exception.Message) }
-            }
+            $oldCommand = Get-HookCommandText ([string]$h.command)
             if ($oldCommand -like '*ledger-client-hook.jar*') { $keep = $false }
           }
         }
@@ -789,9 +814,7 @@ try {
       foreach ($h in @($entry.hooks)) {
         if ($h -and $h.PSObject.Properties['command']) {
           $text = [string]$h.command
-          $decoded = $text
-          if ($text -match '^(?:[A-Za-z]:\\[^\s"]+?\\)?powershell\.exe -NoProfile -NonInteractive -EncodedCommand ([A-Za-z0-9+/=]+)$') { $decoded = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($Matches[1])) }
-          if ($decoded -like '*ledger-client-hook.jar*') { return $text }
+          if ((Get-HookCommandText $text) -like '*ledger-client-hook.jar*') { return $text }
         }
       }
     }

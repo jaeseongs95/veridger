@@ -3,7 +3,6 @@
 package org.veridger.domain.value;
 
 import java.nio.charset.StandardCharsets;
-import java.text.Normalizer;
 import java.util.Objects;
 import java.util.regex.Pattern;
 import org.veridger.domain.error.ValidationException;
@@ -44,24 +43,17 @@ public record TestCaseKey(String value) {
     }
 
     /**
-     * Checks a text that a selector or a key carries: trimmed, NFC, not blank, no control or bidirectional character and no
-     * ledger id; returns the normalized text.
+     * Checks a text that a selector or a key carries under the one policy of human-entered text ({@link VisibleText#text}): NFC,
+     * no control or bidirectional character (refused before the edges are stripped), not blank, trimmed, and no ledger id;
+     * returns the normalized text.
      */
     public static String check(String raw, String path) {
         if (raw == null) {
             throw ValidationException.invalid(path, ValidationReason.REQUIRED);
         }
-        String text = normalized(raw);
-        if (text.isEmpty() || !VisibleText.hasVisibleGlyph(text)) {
+        String text = VisibleText.text(path, raw, false, true);
+        if (text == null) {
             throw ValidationException.invalid(path, ValidationReason.MUST_NOT_BE_BLANK);
-        }
-        for (int i = 0; i < text.length(); ) {
-            int cp = text.codePointAt(i);
-            if (controlling(cp)) {
-                throw ValidationException.invalid(path, ValidationReason.TEST_KEY_CONTROL,
-                        String.format("U+%04X", cp));
-            }
-            i += Character.charCount(cp);
         }
         if (LEDGER_ID.matcher(text).find()) {
             throw ValidationException.invalid(path, ValidationReason.TEST_KEY_LEDGER_ID);
@@ -83,11 +75,7 @@ public record TestCaseKey(String value) {
     }
 
     private static String normalized(String raw) {
-        return VisibleText.stripEdges(Normalizer.normalize(raw, Normalizer.Form.NFC));
-    }
-
-    private static boolean controlling(int cp) {
-        return VisibleText.isDisallowedSingleLine(cp);
+        return VisibleText.stripEdges(VisibleText.normalize(raw, false));
     }
 
     /** The SHA-256 of the key, in lower-case hex. */

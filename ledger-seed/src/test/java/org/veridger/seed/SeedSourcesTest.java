@@ -76,7 +76,33 @@ class SeedSourcesTest {
                 Arguments.of(HEADER + "\nAAA\t첫째\tFi\u0007rst\t설명\tDescription", 2, "control character"),
                 Arguments.of(HEADER + "\nAAA\t첫째\tFirst\t설\u007f명\tDescription", 2, "control character"),
                 Arguments.of(HEADER + "\nAAA\t첫째\tFirst\t설명\tDe\u001fscription", 2, "control character"),
+                Arguments.of(HEADER + "\nAAA\t\u00A0첫째\tFirst\t설명\tDescription", 2, "white space"),
+                Arguments.of(HEADER + "\nAAA\t첫째\u202F\tFirst\t설명\tDescription", 2, "white space"),
+                Arguments.of(HEADER + "\nAAA\t\u2007\tFirst\t설명\tDescription", 2, "white space"),
+                Arguments.of(HEADER + "\nAAA\t\u3164\tFirst\t설명\tDescription", 2, "white space"),
+                Arguments.of(HEADER + "\nAAA\t\u2800\tFirst\t설명\tDescription", 2, "white space"),
+                Arguments.of(HEADER + "\nAAA\t\u0301\tFirst\t설명\tDescription", 2, "white space"),
+                Arguments.of(HEADER + "\nAAA\t\u200B첫째\tFirst\t설명\tDescription", 2, "control character"),
+                Arguments.of(HEADER + "\nAAA\t첫\u202E째\tFirst\t설명\tDescription", 2, "control character"),
+                Arguments.of(HEADER + "\nAAA\t\uFEFF첫째\tFirst\t설명\tDescription", 2, "control character"),
+                Arguments.of(HEADER + "\nAAA\t첫\u2028째\tFirst\t설명\tDescription", 2, "control character"),
+                Arguments.of(HEADER + "\nAAA\t첫\u2029째\tFirst\t설명\tDescription", 2, "control character"),
                 Arguments.of(HEADER + "\n" + GOOD + "\n\n" + GOOD, 4, "twice"));
+    }
+
+    @Test
+    @DisplayName("the lengths of the seed count characters (code points): a name of 200 and a description of 500 characters "
+            + "outside the basic plane are accepted, one more is refused")
+    void lengthsCountCodePoints() {
+        String astral = "\uD83D\uDE80";
+        String good = String.join("\t", "AAA", astral.repeat(200), "First", astral.repeat(500), "Description");
+        assertThat(codes(HEADER + "\n" + good)).singleElement()
+                .satisfies(code -> assertThat(code.nameKo()).isEqualTo(astral.repeat(200)));
+        String tooLong = String.join("\t", "AAA", astral.repeat(201), "First", "설명", "Description");
+        assertThatThrownBy(() -> codes(HEADER + "\n" + tooLong)).isInstanceOf(SeedUnavailableException.class)
+                .hasMessageContaining("longer than 200");
+        assertThat(defaults("instance-name=" + astral.repeat(200))).containsEntry("instance-name", astral.repeat(200));
+        assertThat(defaults("instance-name=e\u0301")).containsEntry("instance-name", "e\u0301");
     }
 
     @ParameterizedTest
@@ -119,6 +145,14 @@ class SeedSourcesTest {
                 Arguments.of("instance-name=" + "v".repeat(201), 1, "longer than 200"),
                 Arguments.of("instance-name=de\u0007mo", 1, "control character"),
                 Arguments.of("instance-name=de\tmo", 1, "control character"),
+                Arguments.of("instance-name=\u00A0demo", 1, "white space"),
+                Arguments.of("instance-name=demo\u202F", 1, "white space"),
+                Arguments.of("instance-name=\u3164", 1, "white space"),
+                Arguments.of("instance-name=\u2800", 1, "white space"),
+                Arguments.of("instance-name=\u0301", 1, "white space"),
+                Arguments.of("instance-name=\u200Bdemo", 1, "control character"),
+                Arguments.of("instance-name=de\u202Emo", 1, "control character"),
+                Arguments.of("instance-name=de\u2028mo", 1, "control character"),
                 Arguments.of("# first\ninstance-name=demo\ninstance-name=other", 3, "twice"));
     }
 

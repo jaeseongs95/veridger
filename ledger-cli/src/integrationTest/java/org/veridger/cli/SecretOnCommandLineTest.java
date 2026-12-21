@@ -56,13 +56,11 @@ class SecretOnCommandLineTest {
         return Stream.of(
                 Arguments.of("ledger.jdbc.password", "ledger.jdbc.password"),
                 Arguments.of("ledger.mcp.token", "ledger.mcp.token"),
-                Arguments.of("ledger.import.source.password", "ledger.import.source.password"),
                 Arguments.of("ledger.admin.token", "ledger.admin.token"),
                 Arguments.of("ledger.admin.agent-token", "ledger.admin.agent-token"),
                 // the spellings of the relaxed binding of Spring Boot (case, camel case, underscore, a dash in the middle of a word)
                 Arguments.of("LEDGER.JDBC.PASSWORD", "ledger.jdbc.password"),
                 Arguments.of("ledger.mcp.Token", "ledger.mcp.token"),
-                Arguments.of("ledger.import.source.pass-word", "ledger.import.source.password"),
                 Arguments.of("ledger.admin.agentToken", "ledger.admin.agent-token"),
                 Arguments.of("ledger.admin.agent_token", "ledger.admin.agent-token"),
                 // the client secret of an OpenID Connect registration, whatever the id of the registration is
@@ -81,7 +79,7 @@ class SecretOnCommandLineTest {
     static Stream<Arguments> urlsWithPassword() {
         return Stream.of(
                 Arguments.of("ledger.jdbc.url", "jdbc:postgresql://db.example/ledger?user=a&password=" + URL_PASSWORD),
-                Arguments.of("ledger.import.source.url", "jdbc:postgresql://db.example/old?PASSWORD=" + URL_PASSWORD),
+                Arguments.of("some.other.url", "jdbc:postgresql://db.example/old?PASSWORD=" + URL_PASSWORD),
                 Arguments.of("ledger.jdbc.url", "jdbc:postgresql://db.example/ledger?password=" + URL_PASSWORD + "&ssl=true"),
                 Arguments.of("some.other.setting", "JDBC:sqlserver://db.example:1433;databaseName=x;password=" + URL_PASSWORD),
                 Arguments.of("ledger.jdbc.url", "jdbc:h2:mem:x;user=a; Password =" + URL_PASSWORD),
@@ -235,7 +233,7 @@ class SecretOnCommandLineTest {
     @Test
     @DisplayName("no text of either bundle offers a secret as an option: the usage line of mcp-check and MCP_TOKEN_MISSING name secret-set ledger.mcp.token only, and no value of a bundle spells --ledger.<secret>=")
     void noTextOffersASecretOnTheCommandLine() throws IOException {
-        Pattern argvSecret = Pattern.compile("--(ledger\\.(jdbc\\.password|mcp\\.token|import\\.source\\.password|admin\\.token|"
+        Pattern argvSecret = Pattern.compile("--(ledger\\.(jdbc\\.password|mcp\\.token|admin\\.token|"
                 + "admin\\.agent-token)|spring\\.security\\.oauth2\\.client\\.registration\\.\\S*client-secret|spring\\.application\\.json)");
         for (String file : List.of("messages.properties", "messages_ko.properties")) {
             Properties messages = bundle(file);

@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.regex.Pattern;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
+import org.veridger.database.schema.SchemaProperties;
 
 /**
  * The plain forms a deployment value may have, as the regular expressions of the Jakarta constraints of
@@ -31,7 +32,7 @@ public final class DeployForms {
      * refused. The one platform that allows a space ({@code Program Files}) adds it for the Java runtime only
      * ({@link WindowsPlatform}).
      */
-    static final String NAME_CHARACTERS = "\\p{L}\\p{M}\\p{N}._+()-";
+    static final String NAME_CHARACTERS = "\\p{L}\\p{M}\\p{N}._+\\(\\)-";
 
     /**
      * A path segment of plain characters ({@link #NAME_CHARACTERS}); {@code .} and {@code ..} are no segment (they would
@@ -51,7 +52,7 @@ public final class DeployForms {
      * user name of a Linux system is at most 32 and the admin service adds {@code -admin}).
      */
     static final String NAME = "[a-z](?:[a-z0-9-]{0,21}[a-z0-9])?";
-    static final String SCHEMA ="[a-z][a-z0-9_]{0,29}";
+    static final String SCHEMA = SchemaProperties.NAME_PATTERN;
 
     private DeployForms() {
     }

@@ -150,6 +150,10 @@ class DeployGoldenTest {
                 .replaceAll("(?m)^ReadWritePaths=([^\\n]*)/driver-state \\1/update$", "ReadWritePaths=$1");
     }
 
+    private static String withoutDefaultSchema(String content) {
+        return content.replaceAll("(?m)^  schema:\\n    name: 'ledger'\\n", "");
+    }
+
     /** The SHA-256 of path and content of every rendered file, in the order the renderer gives them. */
     private static String digest(List<RenderedFile> files) {
         try {
@@ -158,8 +162,8 @@ class DeployGoldenTest {
                 digest.update((withOldInstanceName(file.path()) + "\u0000"
                         + withOldInstanceName(withSingleSecretsTree(
                                 withOldOwnersExample(withRemovedLongTextLine(
-                                        withoutDriverStateIsolation(
-                                                withoutExitOnOom(withoutUpdateDirectory(withoutAttachments(file.content()))))))))
+                                        withoutDefaultSchema(withoutDriverStateIsolation(
+                                                withoutExitOnOom(withoutUpdateDirectory(withoutAttachments(file.content())))))))))
                         + "\u0000")
                         .getBytes(StandardCharsets.UTF_8));
             }
@@ -190,6 +194,9 @@ class DeployGoldenTest {
         assertThat(actual).isEqualTo(BEFORE_SETUP);
         targets().forEach((name, values) -> {
             List<RenderedFile> rendered = DeployTestBeans.render(values);
+            RenderedFile appYaml = rendered.stream()
+                    .filter(f -> f.path().endsWith("/application.yaml")).findFirst().orElseThrow();
+            assertThat(appYaml.content()).as("default schema in %s", name).contains("  schema:\n    name: 'ledger'\n");
             RenderedFile adminYaml = rendered.stream()
                     .filter(f -> f.path().endsWith("/admin.yaml")).findFirst().orElseThrow();
             assertThat(adminYaml.content()).as("update.directory and driver-state in %s", name)

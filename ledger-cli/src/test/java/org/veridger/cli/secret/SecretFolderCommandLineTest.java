@@ -26,12 +26,10 @@ class SecretFolderCommandLineTest {
         return Stream.of(
                 Arguments.of("ledger.jdbc.password", "ledger.jdbc.password"),
                 Arguments.of("ledger.mcp.token", "ledger.mcp.token"),
-                Arguments.of("ledger.import.source.password", "ledger.import.source.password"),
                 Arguments.of("ledger.admin.token", "ledger.admin.token"),
                 Arguments.of("ledger.admin.agent-token", "ledger.admin.agent-token"),
                 Arguments.of("LEDGER.JDBC.PASSWORD", "ledger.jdbc.password"),
                 Arguments.of("ledger.mcp.Token", "ledger.mcp.token"),
-                Arguments.of("ledger.import.source.pass-word", "ledger.import.source.password"),
                 Arguments.of("ledger.admin.agentToken", "ledger.admin.agent-token"),
                 Arguments.of("ledger.admin.agent_token", "ledger.admin.agent-token"),
                 Arguments.of("ledger.admin.AGENT-TOKEN", "ledger.admin.agent-token"),

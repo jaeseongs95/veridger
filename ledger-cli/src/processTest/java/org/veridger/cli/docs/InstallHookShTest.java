@@ -269,6 +269,19 @@ class InstallHookShTest {
     }
 
     @Test
+    @DisplayName("a host configuration whose \"hooks\" is no object, or whose \"hooks.PreToolUse\" is no array (null stays no value), is refused with a message that names the field; the file stays as it was and no backup is written")
+    void aConfigurationWithHooksOfAnotherShapeIsRefused(@TempDir Path tmp) throws Exception {
+        requirePosix();
+        Path base = Files.createDirectories(tmp.resolve("base"));
+        Map<String, String> env = environment(tmp, base, "Linux");
+        Path config = Files.createDirectories(base.resolve("home/.codex")).resolve("hooks.json");
+        RefusedHookShapes.assertEachIsRefused(config, () -> {
+            Run run = install(tmp, env, javaBin(), "--hosts=codex", "--no-autostart");
+            return new RefusedHookShapes.Outcome(run.exit(), run.output());
+        });
+    }
+
+    @Test
     @DisplayName("on macOS the installer writes a launchd agent (RunAtLoad, AbandonProcessGroup, the arguments of the start) and bootstraps it into the gui domain of the user after removing an older one")
     void macAgent(@TempDir Path tmp) throws Exception {
         requirePosix();

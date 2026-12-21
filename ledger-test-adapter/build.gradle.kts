@@ -22,6 +22,8 @@ dependencies {
         suite(testFixtures(project(":ledger-files")))
     }
     repositoryScanTestImplementation(libs.archunit)
+    // src/processTest starts JVMs of its own whose JUnit Platform launcher finds the listener through the service loader.
+    processTestImplementation("org.junit.platform:junit-platform-launcher")
     // The contract vectors that every producer of a manifest shares are read as JSON.
     testImplementation("tools.jackson.core:jackson-databind")
 }
@@ -59,6 +61,9 @@ tasks.named<Test>("repositoryScanTest") {
 // process of the Gradle installation of this build, offline, with the packaged adapter and the JUnit jars of the test JVM. The
 // scripts under test are inputs.
 tasks.named<Test>("processTest") {
+    useJUnitPlatform {
+        excludeTags("veridger-fixture")
+    }
     val adapterJar = tasks.jar.flatMap { it.archiveFile }
     inputs.file(adapterJar).withPropertyName("adapterJar").withPathSensitivity(PathSensitivity.NONE)
     inputs.files(rootProject.layout.projectDirectory.dir("adapters/gradle")).withPropertyName("gradleScripts")

@@ -2,6 +2,9 @@
 
 package org.veridger.cli.support;
 
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
 import javax.sql.DataSource;
@@ -86,13 +89,45 @@ public final class TestLedgerDatabase implements AutoCloseable {
     public DataSource applicationDataSource(boolean letIn) {
         if (letIn) {
             if (copy != null) {
-                jdbc.execute("GRANT USAGE ON SCHEMA " + copy.schema() + " TO " + appAccount());
+                allowUsage(copy.schema(), appAccount());
             } else {
                 schema.allowUsage(appAccount());
             }
         }
         return copy != null ? new SchemaDataSource(copy.app(), copy.schema())
                 : TestDatabase.scoped(TestDatabase.shared().appPool(), schema.name());
+    }
+
+    private void allowUsage(String targetSchema, String grantee) {
+        try (Connection connection = dataSource.getConnection()) {
+            boolean previous = connection.getAutoCommit();
+            connection.setAutoCommit(false);
+            try {
+                setConfig(connection, "ledger.schema", targetSchema);
+                setConfig(connection, "ledger.grantee", grantee.toLowerCase(java.util.Locale.ROOT));
+                try (PreparedStatement grant = connection.prepareStatement(
+                        "DO $$ BEGIN EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I', "
+                                + "current_setting('ledger.schema'), current_setting('ledger.grantee')); END $$")) {
+                    grant.execute();
+                }
+                connection.commit();
+            } catch (SQLException failure) {
+                connection.rollback();
+                throw failure;
+            } finally {
+                connection.setAutoCommit(previous);
+            }
+        } catch (SQLException failure) {
+            throw new IllegalStateException("failed to grant schema usage to " + grantee, failure);
+        }
+    }
+
+    private static void setConfig(Connection connection, String key, String value) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("SELECT set_config(?, ?, true)")) {
+            statement.setString(1, key);
+            statement.setString(2, value);
+            statement.execute();
+        }
     }
 
     /** The rows of an ANSI query (the column names are the lower-case names of PostgreSQL). */

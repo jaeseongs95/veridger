@@ -71,4 +71,44 @@ class SignedTicketsEdgeTest {
         String nullPayload = tickets.seal(null);
         assertThat(tickets.open(nullPayload, SampleClaims.class, SampleClaims::expiresAt)).isEmpty();
     }
+
+    @Test
+    @DisplayName("open takes a ticket only in the canonical base64url text that seal writes: a padded part or a last "
+            + "character with other stray bits names the same bytes and is still refused")
+    void onlyTheCanonicalTextOfATicketOpens() {
+        SignedTickets tickets = new SignedTickets(clock, json);
+        SampleClaims claims = new SampleClaims("author-1", NOW.getEpochSecond() + 60L);
+        String valid = tickets.seal(claims);
+        int dot = valid.indexOf('.');
+        String payloadPart = valid.substring(0, dot);
+        String sigPart = valid.substring(dot + 1);
+        assertThat(tickets.open(valid, SampleClaims.class, SampleClaims::expiresAt)).contains(claims);
+
+        // an HMAC-SHA-256 signature is 32 bytes: 43 characters whose last one carries two stray bits
+        assertThat(sigPart).hasSize(43);
+        for (String variant : variants(sigPart)) {
+            assertThat(java.util.Base64.getUrlDecoder().decode(variant))
+                    .as("the variant %s names the same bytes", variant)
+                    .isEqualTo(java.util.Base64.getUrlDecoder().decode(sigPart));
+            assertThat(tickets.open(payloadPart + "." + variant, SampleClaims.class, SampleClaims::expiresAt))
+                    .as("signature %s", variant).isEmpty();
+        }
+        for (String variant : variants(payloadPart)) {
+            assertThat(tickets.open(variant + "." + sigPart, SampleClaims.class, SampleClaims::expiresAt))
+                    .as("payload %s", variant).isEmpty();
+        }
+    }
+
+    /** Other texts of the same bytes: with padding, and with the stray bits of the last character set otherwise. */
+    private static java.util.List<String> variants(String canonical) {
+        String alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        int rest = canonical.length() % 4;
+        if (rest == 0) {
+            return java.util.List.of();
+        }
+        char last = canonical.charAt(canonical.length() - 1);
+        char stray = alphabet.charAt(alphabet.indexOf(last) ^ 1);
+        return java.util.List.of(canonical + "=".repeat(4 - rest),
+                canonical.substring(0, canonical.length() - 1) + stray);
+    }
 }

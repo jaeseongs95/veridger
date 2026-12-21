@@ -13,6 +13,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.value.Reason;
 
 /** The texts of a work rule. */
 class WorkRuleTextTest {
@@ -29,7 +30,7 @@ class WorkRuleTextTest {
     void textValidationBoundaries() {
         assertThatThrownBy(() -> WorkRuleText.requiredTitle(null))
                 .isInstanceOfSatisfying(ValidationException.class, e -> assertSingleReason(e, "title", ValidationReason.REQUIRED));
-        assertThatThrownBy(() -> WorkRuleText.requiredTitle("   \t  "))
+        assertThatThrownBy(() -> WorkRuleText.requiredTitle("   \u3000  "))
                 .isInstanceOfSatisfying(ValidationException.class, e -> assertSingleReason(e, "title", ValidationReason.REQUIRED));
 
         assertThatThrownBy(() -> WorkRuleText.requiredBody(null))
@@ -49,7 +50,7 @@ class WorkRuleTextTest {
         assertThatThrownBy(() -> WorkRuleText.requiredReason("reason", null))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.code()).isEqualTo(ValidationCode.REASON_INVALID));
-        assertThatThrownBy(() -> WorkRuleText.requiredReason("reason", "x".repeat(WorkRuleText.MAX_REASON + 1)))
+        assertThatThrownBy(() -> WorkRuleText.requiredReason("reason", "x".repeat(Reason.MAX + 1)))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.code()).isEqualTo(ValidationCode.REASON_INVALID));
         assertThat(WorkRuleText.optionalWaivedReason("   ")).isNull();
@@ -109,6 +110,33 @@ class WorkRuleTextTest {
         assertThat(WorkRuleText.requiredTitle("\u3164 Test first \u3000")).isEqualTo("Test first");
         assertThat(WorkRuleText.requiredBody("line 1\r\n\tline 2")).isEqualTo("line 1\n\tline 2");
         assertThat(WorkRuleText.optionalSourceQuote("\u3164")).isNull();
+    }
+
+    @Test
+    @DisplayName("a control character at an edge of a work rule text is refused, never stripped away, and a waiver reason is held to the reason rule")
+    void controlCharactersAtEdgesAreRefused() {
+        for (String title : List.of("\u000BTitle", "Title\u001F", "   \t  ", "Title\r")) {
+            assertThatThrownBy(() -> WorkRuleText.requiredTitle(title)).as(title)
+                    .isInstanceOfSatisfying(ValidationException.class,
+                            e -> assertSingleReason(e, "title", ValidationReason.CONTAINS_CONTROL_CHAR));
+        }
+        assertThatThrownBy(() -> WorkRuleText.requiredSetName("\u001CSet"))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertSingleReason(e, "name", ValidationReason.CONTAINS_CONTROL_CHAR));
+        assertThatThrownBy(() -> WorkRuleText.optionalAdrRef("DEMO-ADR-0001\u000B"))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertSingleReason(e, "adr_ref", ValidationReason.CONTAINS_CONTROL_CHAR));
+        assertThatThrownBy(() -> WorkRuleText.requiredBody("\u000Bbody"))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertSingleReason(e, "body", ValidationReason.CONTAINS_CONTROL_CHAR));
+        assertThat(WorkRuleText.requiredTitle("Cafe\u0301")).isEqualTo("Caf\u00E9");
+        assertThat(WorkRuleText.optionalWaivedReason("\u3164\u3000")).isNull();
+        assertThatThrownBy(() -> WorkRuleText.optionalWaivedReason("\u3164".repeat(12) + "\u202E"))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertSingleReason(e, "rules_waived_reason", ValidationReason.CONTAINS_CONTROL_CHAR));
+        assertThatThrownBy(() -> WorkRuleText.requiredReason("rules_waived_reason", "\u3164".repeat(12)))
+                .isInstanceOfSatisfying(ValidationException.class,
+                        e -> assertSingleReason(e, "rules_waived_reason", ValidationReason.MUST_BE_CHARS_RANGE));
     }
 
     @Test

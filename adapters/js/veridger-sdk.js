@@ -24,10 +24,10 @@ function validateMetaKeys(keys, locationLabel) {
   const prefix = locationLabel ? `veridgerCase (${locationLabel})` : 'veridgerCase';
   for (const key of keys) {
     if (key === 'key') {
-      throw new TypeError(`${prefix}: legacy v16 field 'key' is not supported in v17; rename to 'testRef'`);
+      throw new TypeError(`${prefix}: the old field 'key' is no longer read; rename it to 'testRef'`);
     }
     if (key === 'name') {
-      throw new TypeError(`${prefix}: legacy v16 field 'name' is not supported in v17; rename to 'title'`);
+      throw new TypeError(`${prefix}: the old field 'name' is no longer read; rename it to 'title'`);
     }
     if (!ALLOWED_META_KEYS.has(key)) {
       throw new TypeError(`${prefix}: unknown metadata field '${key}'`);
@@ -86,7 +86,7 @@ function normalizeMeta(meta) {
 }
 
 /**
- * Attaches Veridger v17 QA test case metadata (case kind, stable testRef, title, purpose, preconditions, steps,
+ * Attaches Veridger QA test case metadata (case kind, stable testRef, title, purpose, preconditions, steps,
  * expectedResult, priority, tags) to a Jest, Vitest, or node:test callback with zero runtime network calls and
  * zero external dependencies.
  *

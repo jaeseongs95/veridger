@@ -5,9 +5,15 @@ package org.veridger.files;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.nio.channels.AsynchronousFileChannel;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.channels.OverlappingFileLockException;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -17,6 +23,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.veridger.testing.files.FaultFileSystem;
 
 class FileLocksTest {
 
@@ -70,5 +77,50 @@ class FileLocksTest {
         try (FileLocks.Held mine = FileLocks.lock(file, Duration.ofMillis(200))) {
             assertThat(mine.lock().isValid()).isTrue();
         }
+    }
+
+    @Test
+    @DisplayName("the turn of a file is kept only while a thread holds or waits for it: a closed, failed or timed out lock leaves none")
+    void aTurnIsNotKeptAfterItsLastUser() throws Exception {
+        Path file = Files.createFile(dir.resolve("turn.lck"));
+        try (FileLocks.Held held = FileLocks.lock(file, Duration.ofSeconds(5))) {
+            assertThat(held.lock().isValid() && FileLocks.hasTurn(file)).isTrue();
+            assertThatThrownBy(() -> FileLocks.lock(file, Duration.ZERO)).isInstanceOf(FileLocks.Busy.class);
+            assertThat(FileLocks.hasTurn(file)).as("the holder still has it after the waiter gave up").isTrue();
+        }
+        assertThat(FileLocks.hasTurn(file)).as("the last user took the turn out of the table").isFalse();
+        try (FileLocks.Held again = FileLocks.lock(file, Duration.ofSeconds(5))) {
+            assertThat(again.lock().isValid()).isTrue();
+        }
+        assertThat(FileLocks.hasTurn(file)).isFalse();
+    }
+
+    @Test
+    @DisplayName("a limit longer than the clock can count waits as long as it can, and a spent (negative) limit does not wait")
+    void aLimitBeyondTheClockIsTheLongestWait() throws Exception {
+        Path file = Files.createFile(dir.resolve("long.lck"));
+        for (Duration longest : new Duration[] {Duration.ofMillis(Long.MAX_VALUE), Duration.ofSeconds(Long.MAX_VALUE)}) {
+            try (FileLocks.Held held = FileLocks.lock(file, longest)) {
+                assertThat(held.lock().isValid()).isTrue();
+                assertThatThrownBy(() -> FileLocks.lock(file, Duration.ofMillis(-1))).isInstanceOf(FileLocks.Busy.class);
+            }
+        }
+        assertThat(FileLocks.hasTurn(file)).isFalse();
+        assertThat(new FileLocks.Busy(file, Duration.ofSeconds(Long.MAX_VALUE))).as("a Busy of the longest limit can still be told")
+                .hasMessageContaining(Long.MAX_VALUE + " ms");
+    }
+
+    @Test
+    @DisplayName("when the operating system refuses the lock at once, the channel that asked for it is closed and the turn is given back")
+    void aRefusedLockClosesItsChannel() throws Exception {
+        FaultFileSystem files = new FaultFileSystem(FileSystems.getDefault());
+        Path real = Files.createFile(dir.resolve("refused.lck"));
+        Path file = files.wrap(real);
+        try (FileChannel other = FileChannel.open(real, StandardOpenOption.WRITE); FileLock outside = other.lock()) {
+            assertThat(outside.isValid()).isTrue();
+            assertThatThrownBy(() -> FileLocks.lock(file, Duration.ofSeconds(5))).isInstanceOf(OverlappingFileLockException.class);
+        }
+        assertThat(files.asynchronousChannels()).hasSize(1).noneMatch(AsynchronousFileChannel::isOpen);
+        assertThat(FileLocks.hasTurn(file)).isFalse();
     }
 }

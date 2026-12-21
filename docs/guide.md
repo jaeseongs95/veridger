@@ -32,7 +32,7 @@ for a client is stated in the release notes ([1.0.0](release-notes/1.0.0.md), [1
 | [Operations and incident response](operations.md) | Install, migrate, back up, recover, and diagnose service failures. |
 | [Compatibility and support](compatibility.md) | Check the upgrade path, which clients work with a server, how parts are deprecated, which releases get fixes, and the supported platforms. |
 
-[Ledger concepts](concepts.md) · [Installation and configuration](installation.md) · [Migration from 1.x](migration.md) · [Development and testing](development.md)
+[Ledger concepts](concepts.md) · [Installation and configuration](installation.md) · [Development and testing](development.md)
 
 <details>
 <summary>Links from the previous guide</summary>
@@ -52,9 +52,6 @@ for a client is stated in the release notes ([1.0.0](release-notes/1.0.0.md), [1
 - <a id="ledger-cli"></a>[ledger-cli](administration.md#ledger-cli)
 - <a id="admin-web"></a>[Admin web](administration.md#admin-web)
 - <a id="client-hooks"></a>[Client hooks](client-hooks.md#client-hooks)
-- <a id="upgrading-from-1x"></a>[Upgrading from 1.x](migration.md#upgrading-from-1x)
-- <a id="what-the-import-does"></a>[What the import does](migration.md#what-the-import-does)
-- <a id="settings-of-the-1x-source"></a>[Settings of the 1.x source](migration.md#settings-of-the-1x-source)
 - <a id="build-and-test"></a>[Build and test](development.md#build-and-test)
 - <a id="the-test-database"></a>[The test database](development.md#the-test-database)
 - <a id="optional-properties-for-machines-with-few-resources"></a>[Optional properties for machines with few resources](development.md#optional-properties-for-machines-with-few-resources)

@@ -180,6 +180,41 @@ class UploadClientBoundaryTest {
     }
 
     @Test
+    @DisplayName("when the status cannot be read after a chunk fails, the stop names the position the server last acknowledged, not the start of the file")
+    void aFailedStatusProbeKeepsTheAcknowledgedPosition() throws IOException {
+        byte[] content = new byte[AttachmentProperties.CHUNK_BYTES + 128];
+        new Random(31).nextBytes(content);
+        Path file = Files.write(tmp.resolve("probe-fails.bin"), content);
+        String attachmentId = UUID.randomUUID().toString();
+        String uploadId = UUID.randomUUID().toString();
+        String sha = Sha256.ofBytes(content).hex();
+        AtomicInteger posts = new AtomicInteger();
+        AtomicInteger gets = new AtomicInteger();
+
+        try (TransferTestServer server = TransferTestServer.start(request -> {
+            if ("GET".equals(request.method())) {
+                if (gets.incrementAndGet() == 1) {
+                    return Reply.json(200, statusJson(attachmentId, 0, "probe-fails.bin", "STAGING",
+                            content.length, sha, 0, 0));
+                }
+                // the question after the failure is refused too
+                return Reply.json(403, "{\"code\":\"TICKET_EXPIRED\"}");
+            }
+            if (posts.incrementAndGet() == 1) {
+                return Reply.json(200, "{\"sequence\":0,\"received\":" + AttachmentProperties.CHUNK_BYTES + "}");
+            }
+            return Reply.truncated("{\"sequence\":1".getBytes(StandardCharsets.UTF_8));
+        })) {
+            UploadClient.Outcome outcome = uploadClient().send(file, uploadId, TICKET, server.url());
+
+            assertThat(outcome).isEqualTo(new UploadClient.Stopped("ATTACHMENTS_TRANSFER_FAILED",
+                    AttachmentProperties.CHUNK_BYTES, 1L));
+            assertThat(posts).hasValue(2);
+            assertThat(gets).hasValue(2);
+        }
+    }
+
+    @Test
     @DisplayName("reports failed transfer when status response stream is truncated before completion")
     void truncatedStatusBodyFailsTransfer() throws IOException {
         Path file = Files.writeString(tmp.resolve("truncated.bin"), "abc", StandardCharsets.UTF_8);

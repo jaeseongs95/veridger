@@ -13,7 +13,6 @@ import java.text.MessageFormat;
 import java.time.Clock;
 import java.util.List;
 import java.util.Properties;
-import java.util.regex.Pattern;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -23,7 +22,6 @@ import org.veridger.cli.ErrorCode;
 import org.veridger.cli.FailureException;
 import org.veridger.cli.OperatorStepException;
 import org.veridger.cli.support.TestLedgerDatabase;
-import org.veridger.database.schema.GrantApplier;
 import org.veridger.database.schema.SchemaProperties;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
@@ -34,9 +32,6 @@ import org.veridger.testing.database.TestSchemaServices;
  * as, may not use: the operator's step, named with the account and the schema, instead of a raw failure of the database.
  */
 class SchemaReadinessAccessTest {
-
-    private static final Pattern DBMS = Pattern.compile("(?i)postgres|mysql|mariadb|oracle|sql server|h2|sqlite|db2");
-    private static final Pattern SCHEMA_USAGE_SQL = Pattern.compile("(?i)GRANT\\s+USAGE|USAGE\\s+ON\\s+SCHEMA");
 
     private static SchemaReadiness readiness(DataSource app, String schema) {
         SchemaProperties properties = new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, schema);
@@ -53,11 +48,13 @@ class SchemaReadinessAccessTest {
     }
 
     @Test
-    @DisplayName("FUP-34: an owner command on a migrated and granted schema that the application account may not use stops with the operator step SCHEMA_NOT_USABLE (exit code 3) naming the account and the schema, whose guidance in both languages names neither migrate nor a DBMS; once the account may use the schema the check passes")
+    @DisplayName("FUP-34: an owner command on a migrated and granted schema that the application account may not use stops with the operator step SCHEMA_NOT_USABLE (exit code 3) naming the account and the schema, whose guidance in both languages names migrate --app-account; once the account may use the schema the check passes")
     void anUnusableSchemaIsTheOperatorsStep() throws IOException {
         try (TestLedgerDatabase database = TestLedgerDatabase.migrated()) {
             String account = database.appAccount();
-            new GrantApplier(database.dataSource()).apply(account);
+            TestSchemaServices.grants(database.dataSource()).apply(account);
+            // GrantApplier grants schema usage too; revoke it to test the operator-step refusal path.
+            database.update("REVOKE USAGE ON SCHEMA " + database.schemaName() + " FROM " + account);
             DataSource app = database.applicationDataSource(false);
 
             Throwable refused = catchThrowable(readiness(app, database.schemaName())::require);
@@ -69,9 +66,7 @@ class SchemaReadinessAccessTest {
             for (String name : List.of("messages.properties", "messages_ko.properties")) {
                 String text = bundle(name).getProperty(ErrorCode.SCHEMA_NOT_USABLE.messageKey());
                 String shown = new MessageFormat(text).format(step.arguments().toArray());
-                assertThat(shown).as(name).contains(account, database.schemaName(), "setup").doesNotContain("migrate");
-                assertThat(DBMS.matcher(text).find()).as(name).isFalse();
-                assertThat(SCHEMA_USAGE_SQL.matcher(text).find()).as(name).isFalse();
+                assertThat(shown).as(name).contains(account, database.schemaName(), "migrate --app-account=", "setup");
             }
 
             readiness(database.applicationDataSource(true), database.schemaName()).require();

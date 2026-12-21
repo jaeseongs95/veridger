@@ -55,6 +55,16 @@ class SystemFolderTest {
             exit 7\r
             """;
 
+    /** The PowerShell part of SYF-05: the access list of the folder it runs from, one line each, then exit 7. */
+    private static final String FOLDER_PROBE = """
+            $acl = Get-Acl -LiteralPath $PSScriptRoot\r
+            Write-Output ('PROTECTED=' + $acl.AreAccessRulesProtected)\r
+            $owner = $acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value\r
+            Write-Output ('OWNER=' + $owner)\r
+            foreach ($r in $acl.GetAccessRules($true, $true, [System.Security.Principal.SecurityIdentifier])) { Write-Output ('RULE=' + $r.IdentityReference.Value + ' inherited=' + $r.IsInherited + ' ' + $r.AccessControlType) }\r
+            exit 7\r
+            """;
+
     /** A quoted powershell.exe, sc.exe or schtasks.exe below the folder of a variable of the batch part. */
     private static final Pattern QUOTED_PROGRAM = Pattern.compile(
             "(?i)\"%(\\w+)%\\\\(?:WindowsPowerShell\\\\v1\\.0\\\\powershell|sc|schtasks)\\.exe\"");
@@ -104,6 +114,26 @@ class SystemFolderTest {
         return new Result(process.exitValue(), output);
     }
 
+    /**
+     * The start of a run of a copy of the script whose PowerShell part is {@code part}: cmd.exe of the system folder with the
+     * copy and the arguments (words separated by a space), in {@code tmp}, with the environment of the sandbox of the test.
+     */
+    private static ProcessBuilder withPowerShellPart(String script, String marker, String part, String arguments, Path tmp)
+            throws Exception {
+        String text = Repository.read(script);
+        int at = text.indexOf("\r\n" + marker + "\r\n");
+        assertThat(at).as(script).isPositive();
+        Path copy = Files.writeString(tmp.resolve(Path.of(script).getFileName()),
+                text.substring(0, at) + "\r\n" + marker + "\r\n" + part, StandardCharsets.UTF_8);
+        List<String> command = new ArrayList<>(List.of(system32().resolve("cmd.exe").toString(), "/d", "/c", copy.toString()));
+        if (!arguments.isEmpty()) {
+            command.addAll(List.of(arguments.split(" ")));
+        }
+        ProcessBuilder builder = new ProcessBuilder(command).directory(tmp.toFile());
+        InstallerSandbox.in(tmp.resolve("sandbox")).apply(builder);
+        return builder;
+    }
+
     @ParameterizedTest(name = "{0}")
     @CsvSource({ "deploy/install-hook.cmd, #__VERIDGER_HOOK_PS__, 7, ''",
             "deploy/install.cmd, #__VERIDGER_INSTALL_PS__, 1, jars winsw.exe driver.jar org.postgresql.Driver owner app jdbc:x",
@@ -112,19 +142,10 @@ class SystemFolderTest {
     void theBatchPartStartsThePowerShellOfTheSystemWithItsOwnModules(String script, String marker, int exit, String arguments,
             @TempDir Path tmp) throws Exception {
         requireWindows();
-        String text = Repository.read(script);
-        int at = text.indexOf("\r\n" + marker + "\r\n");
-        assertThat(at).as(script).isPositive();
-        Path copy = Files.writeString(tmp.resolve(Path.of(script).getFileName()),
-                text.substring(0, at) + "\r\n" + marker + "\r\n" + PROBE, StandardCharsets.UTF_8);
         Path probe = Files.writeString(tmp.resolve("probe.txt"), "the file of the probe\n", StandardCharsets.UTF_8);
         String expected = HexFormat.of().withUpperCase().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(probe)));
         Path decoy = decoyRoot(tmp);
-        List<String> command = new ArrayList<>(List.of(system32().resolve("cmd.exe").toString(), "/d", "/c", copy.toString()));
-        if (!arguments.isEmpty()) {
-            command.addAll(List.of(arguments.split(" ")));
-        }
-        ProcessBuilder builder = new ProcessBuilder(command).directory(tmp.toFile());
+        ProcessBuilder builder = withPowerShellPart(script, marker, PROBE, arguments, tmp);
         ChildEnvironment.put(builder.environment(), "SystemRoot", decoy.toString());
         ChildEnvironment.put(builder.environment(), "windir", decoy.toString());
         ChildEnvironment.put(builder.environment(), "__APPDIR__", decoy.resolve("System32") + "\\");
@@ -133,7 +154,6 @@ class SystemFolderTest {
                 .map(Map.Entry::getValue).findFirst().orElse("");
         ChildEnvironment.put(builder.environment(), "PSModulePath", modulesOfPowerShell7(tmp) + ";" + inherited);
         ChildEnvironment.put(builder.environment(), "PSM_PROBE", probe.toString());
-        InstallerSandbox.in(tmp.resolve("sandbox")).apply(builder);
 
         Result result = run(builder);
 
@@ -143,6 +163,28 @@ class SystemFolderTest {
                 .doesNotContain(decoy.toString().toLowerCase(Locale.ROOT))
                 .doesNotContain("not recognized");
         assertThat(result.output()).as(script).contains("HASH=" + expected).doesNotContain("Get-FileHash");
+        assertThat(result.exit()).as(result.output()).isEqualTo(exit);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({ "deploy/install-hook.cmd, #__VERIDGER_HOOK_PS__, 7, ''",
+            "deploy/install.cmd, #__VERIDGER_INSTALL_PS__, 1, jars winsw.exe driver.jar org.postgresql.Driver owner app jdbc:x",
+            "deploy/veridger-updater.cmd, #__VERIDGER_UPDATER_PS__, 7, ''" })
+    @DisplayName("SYF-05 the folder each Windows script writes its PowerShell part into has an access list of its own: no inherited entry, and full control only for SYSTEM and its owner (Administrators when elevated, else the user); no other account, such as Users or Authenticated Users, may write into it")
+    void thePowerShellPartRunsFromAFolderOnlyItsOwnerCanChange(String script, String marker, int exit, String arguments,
+            @TempDir Path tmp) throws Exception {
+        requireWindows();
+        Result result = run(withPowerShellPart(script, marker, FOLDER_PROBE, arguments, tmp));
+
+        List<String> lines = result.output().lines().map(String::strip).toList();
+        assertThat(lines).as(result.output()).contains("PROTECTED=True");
+        String owner = lines.stream().filter(line -> line.startsWith("OWNER=")).map(line -> line.substring("OWNER=".length()))
+                .findFirst().orElseThrow();
+        List<String> rules = lines.stream().filter(line -> line.startsWith("RULE=")).toList();
+        assertThat(rules).as(result.output()).isNotEmpty()
+                .allMatch(rule -> rule.endsWith(" inherited=False Allow"))
+                .allMatch(rule -> rule.startsWith("RULE=S-1-5-18 ") || rule.startsWith("RULE=" + owner + " "))
+                .noneMatch(rule -> rule.startsWith("RULE=S-1-5-32-545 ") || rule.startsWith("RULE=S-1-5-11 "));
         assertThat(result.exit()).as(result.output()).isEqualTo(exit);
     }
 

@@ -135,9 +135,12 @@ public class UploadClient {
 
     private Outcome sendAndVerify(HttpClient client, URI base, String ticket, Path file, String uploadId,
             String attachmentId, int seq, PreparedFile.Measure local, long offset, long sequence) {
+        Position acknowledged = new Position(offset, sequence);
         try {
-            sendChunks(file, local.size(), offset, sequence,
-                    (seqNo, received, data) -> sendChunk(client, base, ticket, uploadId, seqNo, data, received));
+            sendChunks(file, local.size(), offset, sequence, (seqNo, received, data) -> {
+                sendChunk(client, base, ticket, uploadId, seqNo, data, received);
+                acknowledged.advance(received, seqNo + 1);
+            });
             requireUnchanged(file, local);
             return new Sent(uploadId, attachmentId, seq, local.size());
         } catch (FailureException interrupted) {
@@ -145,7 +148,23 @@ public class UploadClient {
                 throw interrupted;
             }
             LOG.debug("Chunk upload interrupted for {}; probing server status.", uploadId, interrupted);
-            return stopped(client, base, ticket, uploadId, local.size(), interrupted.code().name());
+            return stopped(client, base, ticket, uploadId, local.size(), interrupted.code().name(), acknowledged);
+        }
+    }
+
+    /** How far the server acknowledged a file in this run: the bytes it holds and the number of the next chunk. */
+    private static final class Position {
+        private long received;
+        private long nextSequence;
+
+        Position(long received, long nextSequence) {
+            this.received = received;
+            this.nextSequence = nextSequence;
+        }
+
+        void advance(long newReceived, long newNextSequence) {
+            received = newReceived;
+            nextSequence = newNextSequence;
         }
     }
 
@@ -184,7 +203,12 @@ public class UploadClient {
         }
     }
 
-    private Outcome stopped(HttpClient client, URI base, String ticket, String uploadId, long size, String causeCode) {
+    /**
+     * Where an interrupted upload stands: as the server tells it, or, when that question fails too, as far as the server
+     * acknowledged chunks in this run, so the position a rerun resumes from is never lost.
+     */
+    private Outcome stopped(HttpClient client, URI base, String ticket, String uploadId, long size, String causeCode,
+            Position acknowledged) {
         try {
             UploadStatusPayload status = readStatus(client, base, uploadId, ticket);
             long received = status.received() == null ? 0L : status.received();
@@ -195,8 +219,9 @@ public class UploadClient {
             }
             return new Stopped(causeCode, received, nextSeq);
         } catch (FailureException probeFailed) {
-            LOG.debug("Status probe after upload interruption also failed for {}.", uploadId, probeFailed);
-            return new Stopped(causeCode, 0L, 0L);
+            LOG.warn("The status of upload {} could not be read after the interruption; it stands where the server last "
+                    + "acknowledged a chunk.", uploadId, probeFailed);
+            return new Stopped(causeCode, acknowledged.received, acknowledged.nextSequence);
         }
     }
 

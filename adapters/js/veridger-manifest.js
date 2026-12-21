@@ -28,6 +28,7 @@ const CASE_KIND_RE = /^[A-Z][A-Z0-9_]{0,31}$/;
 const PRIORITY_SET = new Set(['P1', 'P2', 'P3']);
 const CONTROLLING_RE = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}]/u;
 const CONTROLLING_GLOBAL_RE = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}]/gu;
+const INVISIBLE_EDGE_CHAR_RE = /[\s\p{Zs}\u001C-\u001F\u115F\u1160\u3164\uFFA0\u2800\u034F]/u;
 const ANSI_ESCAPE_RE = /\u001B\[[0-?]{0,32}[ -/]{0,8}[@-~]/g;
 const FRAMEWORK_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/;
 
@@ -118,23 +119,34 @@ function stripControllingMultiLine(text) {
   return text.replace(CONTROLLING_GLOBAL_RE, (ch) => (ch === '\n' || ch === '\t' ? ch : ''));
 }
 
+function stripEdges(text) {
+  let start = 0;
+  let end = text.length;
+  while (start < end && INVISIBLE_EDGE_CHAR_RE.test(text[start])) {
+    start++;
+  }
+  while (end > start && INVISIBLE_EDGE_CHAR_RE.test(text[end - 1])) {
+    end--;
+  }
+  return text.slice(start, end);
+}
+
 function sanitizeQaSingleLine(raw, maxCodePoints) {
   if (raw == null) {
     return null;
   }
-  const collapsed = String(raw)
+  const collapsed = stripEdges(String(raw)
     .replace(/\r\n/g, ' ')
     .replace(/[\r\n\t]/g, ' ')
-    .normalize('NFC')
-    .trim();
+    .normalize('NFC'));
   if (collapsed.length === 0) {
     return null;
   }
-  const cleaned = collapsed.replace(CONTROLLING_GLOBAL_RE, '').trim();
+  const cleaned = stripEdges(collapsed.replace(CONTROLLING_GLOBAL_RE, ''));
   if (cleaned.length === 0) {
     return null;
   }
-  const clipped = clipCodePoints(cleaned, maxCodePoints).trim();
+  const clipped = stripEdges(clipCodePoints(cleaned, maxCodePoints));
   return clipped.length === 0 ? null : clipped;
 }
 
@@ -142,19 +154,18 @@ function sanitizeQaMultiLine(raw, maxCodePoints) {
   if (raw == null) {
     return null;
   }
-  const normalized = String(raw)
+  const normalized = stripEdges(String(raw)
     .replace(/\r\n/g, '\n')
     .replace(/\r/g, '\n')
-    .normalize('NFC')
-    .trim();
+    .normalize('NFC'));
   if (normalized.length === 0) {
     return null;
   }
-  const cleaned = stripControllingMultiLine(normalized).trim();
+  const cleaned = stripEdges(stripControllingMultiLine(normalized));
   if (cleaned.length === 0) {
     return null;
   }
-  const clipped = clipCodePoints(cleaned, maxCodePoints).trim();
+  const clipped = stripEdges(clipCodePoints(cleaned, maxCodePoints));
   return clipped.length === 0 ? null : clipped;
 }
 
@@ -192,7 +203,7 @@ function sanitizePath(filePath, projectRoot) {
   if (filePath == null) {
     return null;
   }
-  let candidate = String(filePath).trim();
+  let candidate = stripEdges(String(filePath));
   if (candidate.length === 0) {
     return null;
   }
@@ -210,7 +221,7 @@ function sanitizePath(filePath, projectRoot) {
   while (candidate.startsWith('./')) {
     candidate = candidate.slice(2);
   }
-  const cleaned = maskLedgerIds(candidate).replace(CONTROLLING_GLOBAL_RE, '').trim();
+  const cleaned = stripEdges(maskLedgerIds(candidate).replace(CONTROLLING_GLOBAL_RE, ''));
   if (cleaned.length === 0) {
     return null;
   }
@@ -268,7 +279,8 @@ function normalizeTags(rawTags) {
   if (sorted.length > MAX_TAG_COUNT) {
     throw new Error(`more than ${MAX_TAG_COUNT} tags on one case`);
   }
-  if (sorted.join(',').length > MAX_TAGS_JOINED_CHARS) {
+  // code points, as the server counts the joined tags (its column counts characters), not the UTF-16 units of .length
+  if ([...sorted.join(',')].length > MAX_TAGS_JOINED_CHARS) {
     throw new Error(`joined tags exceed ${MAX_TAGS_JOINED_CHARS} characters`);
   }
   return sorted;
@@ -598,10 +610,18 @@ function validateSafePath(rawPath, label) {
   if (isDriveRelativePath(rawPath) || isDriveRelativePath(raw)) {
     throw new Error(`drive-relative ${kind}s are not permitted`);
   }
-  const rawSegments = rawPath.split(/[\\/]+/).filter((segment) => segment.length > 0);
-  for (const seg of rawSegments) {
+  const rawParts = raw.split(/[\\/]+/);
+  for (let i = 0; i < rawParts.length; i++) {
+    const seg = rawParts[i];
+    if (seg.length === 0) {
+      continue;
+    }
     if (isReservedWindowsName(seg)) {
       throw new Error(`reserved device name in ${kind}: ${seg}`);
+    }
+    const isDrive = i === 0 && /^[A-Za-z]:$/.test(seg);
+    if (seg.includes(':') && !isDrive) {
+      throw new Error(`alternate data streams are not permitted in ${kind}: ${seg}`);
     }
   }
   rejectLinksSteppedOutOf(raw, kind);
@@ -755,6 +775,28 @@ function normalizeDerivedTestRef(raw, contextLabel) {
     return normalizeTestRef(masked);
   }
   return normalizeTestRef(raw);
+}
+
+const HOOK_SUFFIX = '#hook';
+
+/**
+ * The test_ref of the failure of the hooks of a suite or a file whose own test_ref `baseRef` (a normalized one) already
+ * names a case: `baseRef#hook`, with the end of `baseRef` cut at a whole code point when the whole would pass
+ * MAX_KEY_BYTES, so a long name never costs the output file.
+ */
+function hookTestRef(baseRef, contextLabel) {
+  const budget = MAX_KEY_BYTES - Buffer.byteLength(HOOK_SUFFIX, 'utf8');
+  let kept = '';
+  let bytes = 0;
+  for (const ch of baseRef) {
+    const size = Buffer.byteLength(ch, 'utf8');
+    if (bytes + size > budget) {
+      break;
+    }
+    kept += ch;
+    bytes += size;
+  }
+  return normalizeDerivedTestRef(`${kept}${HOOK_SUFFIX}`, contextLabel);
 }
 
 function writeNdjsonAtomically(rawPath, lines) {
@@ -947,20 +989,20 @@ function loadTestKindMap(projectRoot) {
     bytes = readPlainFileSync(file, TEST_KIND_MAP_MAX_BYTES);
   } catch (e) {
     if (e && e.code === 'ENOENT') {
-      throw new Error(`the test kind map ${file} is missing: create it with one '<glob> = <KIND>' rule per line (for example '**/src/integrationTest/** = INT')`);
+      throw new Error(`the test kind map ${file} is missing: create it with one '<glob> = <KIND>' rule per line (for example '**/src/integrationTest/** = INT')`, { cause: e });
     }
-    throw new Error(`the test kind map ${file}: ${e && e.message}`);
+    throw new Error(`the test kind map ${file}: ${e && e.message}`, { cause: e });
   }
   let text;
   try {
     text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  } catch (_notUtf8) {
-    throw new Error(`the test kind map ${file} is not UTF-8 text`);
+  } catch (notUtf8) {
+    throw new Error(`the test kind map ${file} is not UTF-8 text`, { cause: notUtf8 });
   }
   try {
     return parseTestKindMap(text);
   } catch (e) {
-    throw new Error(`the test kind map ${file}: ${e.message}`);
+    throw new Error(`the test kind map ${file}: ${e.message}`, { cause: e });
   }
 }
 
@@ -1036,6 +1078,7 @@ module.exports = {
   MAX_CASES,
   normalizeTestRef,
   normalizeDerivedTestRef,
+  hookTestRef,
   normalizeCaseKind,
   combineResultsByRef,
   normalizePriority,

@@ -9,7 +9,7 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
 /**
- * Optional lightweight metadata annotation for linking JUnit test methods or classes to Veridger v17 QA test case
+ * Optional lightweight metadata annotation for linking JUnit test methods or classes to Veridger QA test case
  * specifications (case kind, stable test reference, title, purpose, preconditions, steps, expected result, priority,
  * and tags) without making network calls.
  *
@@ -36,7 +36,10 @@ import java.lang.annotation.Target;
 @Target({ElementType.METHOD, ElementType.TYPE})
 public @interface VeridgerCase {
 
-    /** Optional uppercase test case kind code ({@code ^[A-Z][A-Z0-9_]{0,31}$}, defaults to {@code UNIT}). */
+    /**
+     * Optional uppercase test case kind code ({@code ^[A-Z][A-Z0-9_]{0,31}$}); without one, the kind is the one that
+     * {@value TestKindMap#FILE_NAME} gives the source path of the test.
+     */
     String kind() default "";
 
     /** Optional stable runner reference (at most 512 UTF-8 bytes; must not contain control characters or ledger IDs). */
