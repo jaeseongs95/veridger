@@ -23,6 +23,7 @@ import org.veridger.application.write.SaveService;
 import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.WriteResult.RecordDeliverableResult;
 import org.veridger.application.write.WriteResult.SaveResult;
+import org.veridger.apptest.SigningAttestationVerifier;
 import org.veridger.database.repository.CriterionRepository;
 import org.veridger.database.repository.AttachmentRepository;
 import org.veridger.database.repository.HistoryRepository;
@@ -75,6 +76,10 @@ public final class Scenario {
         // the projects of the tests that are about it ({@link #requireVerification})
         ctx.bean(VerificationRepository.class).setVerifyRequired(projectId, false);
         List.of(AUTHOR, REVIEWER, ISSUE_ONLY, NOGRANT).forEach(ctx::enroll);
+        // the host key that signs the plain authors is registered here, outside any service call: registered on the first
+        // call instead, the first of several concurrent calls would ask for a second connection (the transaction of its own)
+        // while it held the connection of its call, and the others would wait for it holding theirs, so a small pool ran dry
+        ctx.bean(SigningAttestationVerifier.class).enroll();
         GrantService grants = ctx.bean(GrantService.class);
         grants.grant(new GrantCommand(AUTHOR, projectId,
                 List.of("issue", "spec", "task", "deliverable", "verify"), null, null), TestOwners.OWNER);
