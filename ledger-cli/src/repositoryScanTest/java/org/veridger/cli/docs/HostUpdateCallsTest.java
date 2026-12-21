@@ -28,9 +28,9 @@ import org.springframework.core.io.ClassPathResource;
 import org.veridger.cli.CliCommand;
 
 /**
- * The installers and the updaters call {@code host-update} of ledger-cli.jar with the named options of the operation, as the
- * usage line of {@code host-update} (the source) lists them, and never with the positional words of the earlier releases. The
- * scripts are read as text; running them needs root or an elevated prompt (the process tests run their parts).
+ * The thin updaters call {@code host-update apply} of {@code ledger-cli.jar} with the named options listed in the
+ * usage line of {@code host-update} (never positional words), and the thin installers delegate directly to
+ * {@code ledger-cli.jar install} rather than invoking {@code host-update} sub-operations directly.
  */
 class HostUpdateCallsTest {
 
@@ -39,14 +39,16 @@ class HostUpdateCallsTest {
     /** The name of an option written {@code --name=}, in any quoting of the four scripts. */
     private static final Pattern OPTION = Pattern.compile("--([a-z][a-z-]*)=");
     /**
-     * A word right after the operation that is a value and no option: a variable or a quoted variable of sh and cmd, or a
-     * variable that PowerShell quotes into the argument string.
+     * A word right after the operation that is a value and no option: a variable or a quoted variable of sh and cmd.
      */
     private static final Pattern POSITIONAL = Pattern.compile("host-update (provision|plan|backup|migrate|init-attachment-key|apply)"
-            + " +(\"[$%]|\\$[A-Za-z]|%[A-Za-z]|' *\\+ *\\(& \\$quote \\$)");
+            + " +(\"[$%]|\\$[A-Za-z]|%[A-Za-z])");
 
-    /** The required options of each operation, read from the usage line of host-update in the English bundle. */
-    private static Map<String, Set<String>> operations() {
+    private record OperationOptions(Set<String> required, Set<String> optional) {
+    }
+
+    /** The required and optional valued options of each operation, read from usage.host-update in messages.properties. */
+    private static Map<String, OperationOptions> operations() {
         Properties bundle = new Properties();
         try (InputStream stream = new ClassPathResource("messages.properties").getInputStream()) {
             bundle.load(new InputStreamReader(stream, StandardCharsets.UTF_8));
@@ -55,54 +57,103 @@ class HostUpdateCallsTest {
         }
         String usage = bundle.getProperty(CliCommand.HOST_UPDATE.usageKey());
         String syntax = usage.substring("host-update ".length(), usage.indexOf("   "));
-        Map<String, Set<String>> operations = new LinkedHashMap<>();
+        Map<String, OperationOptions> operations = new LinkedHashMap<>();
         for (String form : syntax.split(" \\| ")) {
             String operation = form.substring(0, form.indexOf(' '));
             Set<String> required = new TreeSet<>();
+            Set<String> optional = new TreeSet<>();
             Matcher option = Pattern.compile("(?<!\\[)--([a-z][a-z-]*)=").matcher(form);
             while (option.find()) {
                 required.add(option.group(1));
             }
-            operations.put(operation, required);
+            Matcher opt = Pattern.compile("\\[--([a-z][a-z-]*)=").matcher(form);
+            while (opt.find()) {
+                optional.add(opt.group(1));
+            }
+            operations.put(operation, new OperationOptions(required, optional));
         }
         assertThat(operations).as("operations of the usage line").containsOnlyKeys("provision", "plan", "backup", "migrate",
                 "init-attachment-key", "apply");
         return operations;
     }
 
+    /** Collects a single logical command line, joining POSIX backslash line continuations. */
+    private static List<String> logicalLines(String text) {
+        List<String> result = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        for (String line : text.lines().toList()) {
+            String stripped = line.stripTrailing();
+            if (stripped.endsWith("\\")) {
+                current.append(stripped, 0, stripped.length() - 1).append(' ');
+            } else {
+                current.append(stripped);
+                result.add(current.toString());
+                current.setLength(0);
+            }
+        }
+        if (!current.isEmpty()) {
+            result.add(current.toString());
+        }
+        return result;
+    }
+
     @ParameterizedTest
-    @ValueSource(strings = {"deploy/install.sh", "deploy/install.cmd", "deploy/veridger-updater.sh", "deploy/veridger-updater.cmd"})
-    @DisplayName("every host-update call of the installers and updaters gives exactly the named options its operation requires (and at most --stdin besides), and no positional value")
-    void everyCallGivesTheNamedOptionsOfItsOperation(String script) {
-        Map<String, Set<String>> operations = operations();
+    @ValueSource(strings = {"deploy/veridger-updater.sh", "deploy/veridger-updater.cmd"})
+    @DisplayName("every host-update call of the thin updaters invokes apply with all required named options, only known optional options, and no positional value")
+    void everyUpdaterCallTargetsApplyWithValidNamedOptions(String script) {
+        Map<String, OperationOptions> operations = operations();
         List<String> calls = new ArrayList<>();
-        for (String line : Repository.read(script).lines().toList()) {
+        for (String line : logicalLines(Repository.read(script))) {
+            String trimmed = line.strip();
+            if (trimmed.startsWith("#") || trimmed.toLowerCase(java.util.Locale.ROOT).startsWith("rem ")) {
+                continue;
+            }
             Matcher call = CALL.matcher(line);
             if (!call.find()) {
                 continue;
             }
             calls.add(line);
+            assertThat(call.group(1)).as("operation in %s", script).isEqualTo("apply");
             assertThat(POSITIONAL.matcher(line).find()).as("positional value in %s: %s", script, line).isFalse();
             Set<String> given = new TreeSet<>();
             Matcher option = OPTION.matcher(call.group(2));
             while (option.find()) {
                 given.add(option.group(1));
             }
-            assertThat(given).as("options of %s in %s", call.group(1), line).isEqualTo(operations.get(call.group(1)));
+            OperationOptions expected = operations.get("apply");
+            Set<String> allowed = new TreeSet<>(expected.required());
+            allowed.addAll(expected.optional());
+            assertThat(given).as("required options of apply in %s", script).containsAll(expected.required());
+            assertThat(allowed).as("allowed options of apply in %s", script).containsAll(given);
             boolean stdin = Stream.of("--stdin", "$STDIN", "%STDIN%").anyMatch(call.group(2)::contains);
-            assertThat(stdin && !"provision".equals(call.group(1))).as("--stdin outside provision: %s", line).isFalse();
+            assertThat(stdin).as("--stdin passed to apply: %s", line).isFalse();
         }
         assertThat(calls).as("host-update calls of %s", script).isNotEmpty();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"deploy/install.sh", "deploy/install.cmd"})
+    @DisplayName("the thin installers delegate directly to ledger-cli.jar install and make no direct host-update calls")
+    void installersDelegateDirectlyToInstallCommand(String script) {
+        List<String> code = logicalLines(Repository.read(script)).stream()
+                .map(String::strip)
+                .filter(line -> !line.isEmpty() && !line.startsWith("#")
+                        && !line.toLowerCase(java.util.Locale.ROOT).startsWith("rem "))
+                .toList();
+        assertThat(code).noneMatch(line -> CALL.matcher(line).find());
+        assertThat(code).anyMatch(line -> line.contains("ledger-cli.jar"));
+        assertThat(code).anyMatch(line -> line.contains("--jars="));
+        assertThat(code).anyMatch(line -> line.contains("ledger-cli.jar\" install") || line.contains("install --jars="));
+    }
+
     @Test
-    @DisplayName("the Linux updater runs the backup and the migration of the installed ledger-cli.jar under a time limit of its own (timeout), a quarter of an hour above the limit of the database command: 4 h 15 min and 2 h 15 min")
-    void theLinuxUpdaterLimitsTheBackupAndTheMigration() {
-        List<String> calls = Repository.read("deploy/veridger-updater.sh").lines()
-                .filter(line -> line.contains("host-update backup") || line.contains("host-update migrate"))
-                .map(String::strip).toList();
-        assertThat(calls).hasSize(2);
-        assertThat(calls).anyMatch(line -> line.startsWith("if ! timeout --kill-after=30 15300 \"$JAVA\" -jar ") && line.contains("host-update backup"))
-                .anyMatch(line -> line.startsWith("timeout --kill-after=30 8100 \"$JAVA\" -jar ") && line.contains("host-update migrate"));
+    @DisplayName("the Linux updater hands off via exec to ledger-cli.jar host-update apply with a health-ceiling option")
+    void theLinuxUpdaterDelegatesViaExec() {
+        List<String> calls = logicalLines(Repository.read("deploy/veridger-updater.sh")).stream()
+                .map(String::strip)
+                .filter(line -> line.startsWith("exec ") && line.contains("host-update apply"))
+                .toList();
+        assertThat(calls).hasSize(2)
+                .allSatisfy(line -> assertThat(line).contains("\"$LIB/ledger-cli.jar\"").contains("--health-ceiling="));
     }
 }

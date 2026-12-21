@@ -135,12 +135,14 @@ mkdir dist
 cp ledger-cli/build/libs/ledger-cli.jar ledger-mcp-server/build/libs/ledger-mcp-server.jar ledger-admin-web/build/libs/ledger-admin-web.jar dist/
 ```
 
-- **설치기가 하는 일.** 설치기는 얇습니다. Java가 할 수 없는 것만 직접 실행하고, 나머지는 모두 `ledger-cli`의 명령입니다. 호스트의 파일 작업은 Java가
-  합니다. `render-deploy --check`가 모든 옵션을 먼저 검증하고, `prepare-host`가 폴더를 소유자·모드·ACL과 함께 만들고, jar와 드라이버 jar를 복사하고, 서비스 정의와
-  설정을 씁니다(`application.yaml`과 서비스별 파일 하나씩이 한 디렉터리에 놓입니다. 운영자의 설정은 그곳의 `local.yaml`에 두며, 마지막에 읽고 교체하지 않습니다).
-  이어서 설치기는 `ledger-cli`로 비밀을 저장합니다. 앱 계정의 데이터베이스 비밀번호(숨김 입력), `ledger.admin.token`과 `ledger.mcp.token`(생성하며 그 단계의 끝에
-  한 번만 표시), 복사본 `ledger.admin.agent-token`입니다. 그리고 드라이버를 등록하고, DDL 계정으로 `setup`을 실행하고(스키마, 부여, 시드 코드. 첫 설정 참조), 두 서비스를 시작합니다. Java가 할 수 없어
-  스크립트에 남는 것은 운영체제 사용자 생성(`useradd`), 그 사용자로 명령 시작(`runuser`), 서비스 관리자(`systemctl`, WinSW, `sc.exe`)입니다.
+- **설치기가 하는 일.** 설치 스크립트(`deploy/install.sh`, `deploy/install.cmd`)는 기본 시스템 도구만 쓰는 얇은 pre-jar 부트스트랩입니다. Java를 찾고, 필요하면
+  HTTPS로 릴리스 파일을 내려받고, `SHA256SUMS`의 Ed25519 서명과 릴리스 줄을 검증한 뒤, 비공개 스테이징 디렉터리(Linux `umask 077`, Windows `icacls.exe`)에
+  복사하고 그 안에서 모든 SHA-256 해시(Windows에서는 `certutil.exe`로 WinSW 2.12.0 해시 포함)를 다시 검증한 다음 `ledger-cli.jar install`로 직접 넘깁니다.
+  전체 설치 트랜잭션은 Java가 수행합니다. 옵션 검증(`render-deploy --check`), 폴더와 소유자·모드·ACL 생성(`prepare-host`), jar와 드라이버 jar 복사, 서비스 정의와
+  설정 기록(`application.yaml`과 서비스별 파일 하나씩이 한 디렉터리에 놓입니다. 운영자의 설정은 그곳의 `local.yaml`에 두며, 마지막에 읽고 교체하지 않습니다),
+  Linux 서비스 사용자 생성(`useradd`)과 Java 실행 확인(`runuser`), 비밀 저장(앱 계정 데이터베이스 비밀번호 숨김 입력, 한 번 표시되는 `ledger.admin.token`과
+  `ledger.mcp.token`, 복사본 `ledger.admin.agent-token`), 드라이버 등록, DDL 계정 `setup` 실행(스키마, 부여, 시드 코드. 첫 설정 참조), 호스트 업데이터 설치,
+  두 서비스 등록과 시작(`systemctl`, WinSW, `sc.exe`, `schtasks.exe`), 상태 확인, 실패 시 롤백까지 모두 처리합니다.
   Java 25 확인은 JVM이 합니다. jar는 Java 25용으로 컴파일되어 다른 런타임은 읽지 못합니다. 설치기는 Java, JDBC 드라이버, WinSW를
   내려받거나 설치하지 않습니다. `--jars`를 생략할 때만 릴리스 파일을 내려받으며, 그때에도 `SHA256SUMS`의 서명과 모든 SHA-256
   해시를 검증하기 전에는 내려받은 파일을 실행하지 않습니다(릴리스 검증 참조). 더 새로운 jar로 다시 실행하면 업그레이드입니다. 파일과 서비스는 교체되고, 스키마와 권한은 다시 적용되며, 비밀·토큰·데이터는 유지됩니다. 새 주 버전은 직전 주 버전의 마지막 릴리스에서만 업그레이드하며(18.x는 17.0.2, 스키마 버전 `V56`에서: 설치가 `V56` 미만이면 먼저 17.0.2의 `migrate`를 한 번 실행), `migrate`는 더 오래된 데이터베이스를 아무것도 바꾸기 전에 거부합니다. [업그레이드 경로](compatibility.ko.md#업그레이드-경로)를 참조합니다. 중간에 멈춘 실행도 같은 방법으로 고칩니다. 같은 옵션으로 다시 실행하면 됩니다(비밀을 저장하는 명령은
@@ -155,6 +157,9 @@ cp ledger-cli/build/libs/ledger-cli.jar ledger-mcp-server/build/libs/ledger-mcp-
 | `--java=<path>` | Java 25 런타임. 기본값은 시스템 폴더(`/usr/local/sbin`, `/usr/local/bin`, `/usr/sbin`, `/usr/bin`, `/sbin`, `/bin`)의 `java`이며(설치기와 호스트 업데이터는 시작할 때의 `PATH`와 관계없이 모든 프로그램을 이 폴더에서 실행하고 임시 파일은 `/tmp` 아래에 둡니다), 서비스 사용자도 실행하므로 모든 계정이 실행할 수 있는 경로(`/home` 아래가 아닌 곳)여야 하고, 스크립트가 서비스 사용자를 만든 직후, 다른 것을 만들기 전에 이를 확인합니다 |
 | `--jars=<dir>` | 선택: jar 세 개가 있는 디렉터리. 생략하면 릴리스 jar를 내려받고 `SHA256SUMS`의 서명과 모든 해시를 검증합니다(릴리스 검증 참조). `SHA256SUMS` 또는 `SHA256SUMS.sig`가 있는 디렉터리도 같은 방식으로 검증하며, 직접 빌드한 jar 디렉터리에는 둘 다 없으므로 그대로 사용합니다 |
 | `--pg-dump=<path>` | 선택. 호스트에 설치된 `pg_dump` 절대 경로를 지정하여 PostgreSQL 스키마 자동 업데이트를 활성화합니다 |
+| `--updater=<file>` | 선택. 스테이징하고 설치할 호스트 업데이터 스크립트 경로(기본값은 설치기 옆이나 `--jars` 안의 사본) |
+| `--service-account=<account>` | 선택. `ledger-cli.jar install`에 전달할 서비스 계정 재지정(기본값은 Linux에서 인스턴스 이름, Windows에서 LocalService) |
+| `--non-interactive` | 선택. 대화형 질의 없이 `ledger-cli.jar install`을 실행하며, 필수 값이 빠지면 묻지 않고 실패합니다 |
 | `--version=<tag>` | 선택: `--jars` 생략 시 내려받을 릴리스 태그(`vX.Y.Z` 또는 `latest`), 기본값은 스크립트가 속한 릴리스입니다(릴리스의 설치기는 그 릴리스에 고정되며, `latest`는 직접 지정해야 하고 같은 방식으로 검증합니다) |
 | `--repo=<owner/name>` | 선택: `--jars` 생략 시 릴리스를 내려받을 GitHub 저장소, 기본값 `jaeseongs95/veridger` |
 | `--driver-jar=<file>` | JDBC 드라이버 jar |
@@ -223,18 +228,17 @@ cp ledger-cli/build/libs/ledger-cli.jar ledger-mcp-server/build/libs/ledger-mcp-
   릴리스를 쓸 때 설치기 옆의 복사본도 `SHA256SUMS`와 대조합니다.
 - **버전 하한.** 호스트 업데이터는 설치된 버전보다 새롭지 않은 릴리스를 거부합니다. 설치된 버전은 jar 폴더의 `.installed-version`에서,
   없으면 설치된 jar의 매니페스트에서 읽습니다. `X.Y.Z` 버전을 담지 않은 버전 파일이나 매니페스트를 읽을 수 없는 jar는 업데이트를
-  멈춥니다. 알 수 없는 하한을 하한 없음으로 취급하지 않습니다. `install.sh`는 업데이터를 설치할 때 버전을 기록하며, (Linux 업데이터에
-  필요한) `python3`가 없거나 버전을 읽을 수 없으면 멈춥니다. 업데이터는 스키마 업데이트의 데이터베이스 백업과 마이그레이션을 각각
-  4시간 15분, 2시간 15분의 시간 제한으로 실행하고(데이터베이스 명령의 제한보다 15분 길며, Linux에서는 coreutils의 `timeout`을
-  씁니다), Linux 업데이터의 systemd 유닛은 7시간을 허용합니다. 그래서 긴 백업은 유닛의 종료가 아니라 업데이터의 롤백으로 끝납니다.
-- **서비스가 쓸 수 있는 폴더.** 서비스 계정은 업데이트 폴더(Windows의 `etc\update`와 그 아래 `etc\update\staged`)를 수정할 수 있어서,
-  업데이터의 두 단계 사이에 staged 폴더 자리에 디렉터리 정션을 놓을 수 있었습니다. 그래서 `SYSTEM`으로 도는 Windows 호스트 업데이터
-  (`veridger-updater.cmd`)는 실행하는 내내 `etc\update`와 `etc\update\staged`를 `FILE_SHARE_DELETE` 없이 열어 둡니다. 실행 중에는
-  두 폴더의 이름을 바꾸거나 지우거나 정션으로 바꿀 수 없고, 서비스는 그 안에서 파일을 만들고 이름을 바꾸고 지우는 일을 그대로 할 수
-  있습니다. 그 안의 파일은 확인한 핸들(일반 파일, 재분석 지점 아님, 링크 1개, 기대한 경로)로만 읽고 복사하고 지우며, 상태는 새 파일로
-  쓴 뒤 `status.properties` 위로 이름을 바꿉니다. 확인에 실패한 파일은 읽지도 지우지도 않습니다. Linux 업데이터는 링크를 따라가지 않는
-  파일 기술자로 같은 보장을 합니다. 작은 도우미를 컴파일하는 컴파일러와 서명 확인은 `SYSTEM`과 관리자만 쓸 수 있는 폴더에만 쓰고, 공유
-  임시 폴더에는 쓰지 않습니다. 요청이 없으면 업데이터는 곧바로 끝나고 아무것도 컴파일하지 않습니다.
+  멈춥니다. 알 수 없는 하한을 하한 없음으로 취급하지 않습니다. `ledger-cli.jar install`은 업데이터를 설치할 때 버전을 기록하며 버전을
+  읽을 수 없으면 멈춥니다. `install.sh`와 `veridger-updater.sh`는 별도의 스크립트 런타임을 요구하지 않습니다. 업데이터는 스키마
+  업데이트의 데이터베이스 백업과 마이그레이션을 각각 4시간 15분, 2시간 15분의 시간 제한으로 실행하고(데이터베이스 명령의 제한보다 15분 김),
+  Linux 업데이터의 systemd 유닛은 7시간을 허용합니다. 그래서 긴 백업은 유닛의 종료가 아니라 업데이터의 롤백으로 끝납니다.
+- **서비스가 쓸 수 있는 폴더.** 두 호스트 업데이터(`veridger-updater.sh`, `veridger-updater.cmd`)는 인자와 비링크 경로를 검증한 뒤
+  `ledger-cli.jar host-update apply`로 직접 넘기는 얇은 실행기입니다. 서비스 계정이 업데이트 폴더(Windows의 `etc\update`와 그 아래
+  `etc\update\staged`)를 수정할 수 있으므로 `host-update apply`는 실행 내내 고정 디렉터리 핸들(Windows에서는 `FILE_SHARE_DELETE` 없이,
+  Linux에서는 링크를 따라가지 않는 파일 기술자로)로 `etc`, `lib`, 업데이트 디렉터리를 열어 두어 실행 중 이름 변경·삭제·링크나 정션
+  치환을 막습니다. 서비스가 쓸 수 있는 업데이트 디렉터리 안의 `SHA256SUMS`는 신뢰하지 않고, 고정 Ed25519 키로 HTTPS에서 받은 `SHA256SUMS`와
+  `SHA256SUMS.sig`를 검증하며, 스테이징된 JAR를 비공개 작업 디렉터리로 복사한 뒤 해시를 대조하고, `status.properties`를 원자적으로
+  기록하며, `request.properties`가 없으면 즉시 끝납니다.
 - **직접 빌드한 jar.** `--jars`로 준 디렉터리에 `SHA256SUMS`와 `SHA256SUMS.sig`가 모두 없으면 그대로 사용합니다. 직접 빌드한 것은
   서명이 없기 때문입니다. 둘 중 하나라도 있으면 둘 다 있어야 하며, 서명과 모든 해시를 검증합니다.
 - **직접 확인.** 내려받은 파일을 직접 확인하려면 다음을 실행합니다(Windows에서는 두 번째 명령을 `cmd.exe`에서 실행합니다. `<`가 파일을 바꾸지 않고 넘깁니다).
@@ -309,7 +313,7 @@ https://github.com/winsw/winsw/releases/tag/v2.12.0 , 64비트 Windows에서는 
 
 | 인자 | 뜻 |
 |---|---|
-| `--java <java-exe>` | 필수이며 맨 처음 인자로만 줄 수 있음(`--stdin`, `--download`보다 앞). 설치기를 실행하고 서비스를 등록할 `java.exe`입니다. `PATH`에서 Java를 찾지 않습니다. 공백이 있는 경로는 따옴표로 감쌉니다(거부되는 경로 참조) |
+| `--java <java-exe>` | 필수(위치 기반 호출에서는 맨 처음 인자인 `--java <java-exe>`, 이름 지정 플래그 호출에서는 `--jars=<dir>`·`--non-interactive`와 함께 `--java=<java-exe>`). 설치기를 실행하고 서비스를 등록할 `java.exe`입니다. `PATH`에서 Java를 찾지 않습니다. 공백이 있는 경로는 따옴표로 감쌉니다(거부되는 경로 참조) |
 | `[--stdin]` | 선택이며 `--java <java-exe>` 바로 다음에만 줄 수 있음. 비밀번호를 터미널 대신 표준 입력에서 읽음(먼저 앱 계정의 비밀번호, 아직 저장되어 있지 않을 때만, 그다음 DDL 계정의 비밀번호). `install.sh --stdin`과 같으며 나머지 인자의 순서는 그대로임 |
 | `<jars-dir>` | jar 세 개가 있는 디렉터리 |
 | `<winsw-exe>` | WinSW 2.12.0의 실행 파일(위 참조) |
@@ -333,9 +337,9 @@ deploy\install.cmd --java "C:\Program Files\Java\jdk-25\bin\java.exe" dist <wins
 
 설치기는 모든 단계를 `--java`의 Java로 실행하고 서비스도 그 Java로 등록합니다. 설치기는 관리자 권한으로 실행되므로 관리자만 바꿀 수 있는 곳의 프로그램만 실행하며, `PATH`에서 Java를 가져오지 않습니다. `--java`는 매번(`--download`와 함께일 때도) 맨 앞에 줍니다.
 
-경로는 관리자만 바꿀 수 있는, 실제로 있는 `java.exe` 파일이어야 합니다. 스크립트는 다른 어떤 일보다 먼저 이를 확인하고, 파일이 없거나 디렉터리이거나 이름이 다르거나 거부되는 문자가 있거나, 경로 중간에 링크나 정션이 있거나, SYSTEM, Administrators, TrustedInstaller가 아닌 계정이 파일, 그 폴더, JDK 폴더를 소유하거나 바꿀 수 있거나 그 위의 폴더를 바꿔치기할 수 있으면 메시지를 내고 멈춥니다. JDK 설치 프로그램으로 `C:\Program Files` 아래에 설치한 JDK는 통과하고, 사용자 프로필이나 로그인한 모든 사용자가 바꿀 수 있는 드라이브 폴더에 풀어 둔 JDK는 통과하지 못합니다. 그럴 때는 `C:\Program Files` 아래에 설치합니다.
+경로는 거부되는 문자나 재분석 지점(파일 및 모든 상위 폴더)이 없고 절대 드라이브 경로에 실제로 존재하는 `java.exe` 파일이어야 하며, `install.cmd`가 스테이징 전에 먼저 검사합니다. 기본 배치 도구는 지역화된 ACL 주체 이름을 해석하지 않으므로, 관리자만 바꿀 수 있는 위치(예: 사용자 프로필이나 누구나 쓸 수 있는 폴더가 아닌 `C:\Program Files` 아래)에 JDK를 설치하는 것은 운영자의 책임입니다.
 
-설치기는 어떤 jar도 실행하기 전에 릴리스 파일(jar, 호스트 업데이터, `SHA256SUMS`와 그 서명), WinSW, JDBC 드라이버를 SYSTEM과 Administrators만 바꿀 수 있는 `C:\ProgramData` 아래의 새 폴더로 복사하고(접근 목록은 아무것도 상속하지 않으며, 이미 있는 폴더나 링크·정션은 거부합니다), 그 사본에서 릴리스 파일의 서명과 모든 해시, WinSW의 SHA-256을 다시 검증한 뒤 사본만 실행하고 설치합니다. 성공하든 실패하든 끝날 때 그 폴더를 지웁니다. 서비스는 SYSTEM과 Administrators만 바꿀 수 있는 `C:\ProgramData\<name>`에서 그 사본을 씁니다.
+설치기는 어떤 jar도 실행하기 전에 스테이징 폴더(관리자 권한이면 `C:\ProgramData`, 아니면 `%LOCALAPPDATA%`)를 만들어 `icacls.exe`로 상속을 끊고 SYSTEM과 Administrators(비관리자 실행 시 현재 사용자 SID 포함)만 허용하도록 보호합니다(`mkdir`와 `icacls.exe` 사이에 좁은 창이 있습니다). 이어서 재분석 지점을 따라가지 않고 릴리스 파일(jar, 호스트 업데이터, `SHA256SUMS`와 그 서명), WinSW, JDBC 드라이버를 복사하고, 그 폴더 안에서 서명(`OpenSSH\ssh-keygen.exe`)과 WinSW 2.12.0을 포함한 모든 해시(`certutil.exe`)를 검증한 뒤 검증된 사본만 `ledger-cli.jar install`로 넘깁니다. 성공하든 실패하든 끝날 때 그 폴더를 지웁니다. 서비스는 `prepare-host`가 SYSTEM과 Administrators로 권한을 제한한 `C:\ProgramData\<name>`에서 그 사본을 씁니다.
 
 JDBC 드라이버는 사용자의 것입니다. Veridger의 서명이 이를 보증하지 않으며, 출처는 운영자가 책임집니다. 설치기는 링크나 정션인 드라이버와, 파일 이름에 글자·숫자·`. _ + -` 이외의 문자가 있는 드라이버를 거부하고, 설치하는 사본의 SHA-256을 출력합니다(`The JDBC driver <name> that is installed has SHA-256 <digest>.`). 이 값을 드라이버 배포처가 알려 주는 SHA-256과, 또는 믿을 수 있는 컴퓨터에서 배포처로부터 HTTPS로 내려받은 사본에 `Get-FileHash -Algorithm SHA256 <file>`로 구한 값과 비교합니다. 다르면 제거하고 올바른 파일로 다시 설치합니다.
 
@@ -344,7 +348,7 @@ JDBC 드라이버는 사용자의 것입니다. Veridger의 서명이 이를 보
 - **직접 빌드한 jar는 검증하지 않습니다.** `SHA256SUMS`와 그 서명이 없는 jar 디렉터리는 그대로 설치합니다(직접 빌드한 것은 서명되어 있지 않습니다). 설치기를 실행하기 전에 관리자만 바꿀 수 있는 폴더로 빌드하거나 jar를 복사하고, 또는 서명된 릴리스를 설치합니다(`--download`, 또는 릴리스 파일이 든 jar 디렉터리).
 - **설치기 자신은 놓인 곳에서 실행됩니다.** `install.cmd`는 실행 중에 자기 파일을 읽으므로, 관리자 권한 없는 사용자 프로그램도 바꿀 수 있는 폴더(다운로드 폴더, 바탕 화면)에 둔 사본은 그 폴더만큼만 안전합니다. `install.cmd`와 `veridger-updater.cmd`를 관리자만 바꿀 수 있는 폴더(예: `C:\Program Files` 아래의 새 폴더)에 두고 그곳에서 실행합니다.
 
-릴리스를 내려받아 `SHA256SUMS`의 서명과 모든 해시를 검증하는 대화형 설치는 `deploy\install.cmd --java <java-exe> --download [vX.Y.Z|latest]`로 실행합니다(기본값은 스크립트의 릴리스). Windows가 선택 기능으로 제공하는 OpenSSH 클라이언트의 `ssh-keygen.exe`가 필요합니다. 설치기는 관리 웹 업데이트를 위한 호스트 업데이터 스크립트(`veridger-updater.cmd`)도 작업 스케줄러에 함께 등록합니다.
+릴리스를 내려받아 `SHA256SUMS`의 서명과 모든 해시를 검증하는 대화형 설치는 `deploy\install.cmd --java <java-exe> --download [vX.Y.Z|latest]`로 실행합니다(기본값은 스크립트의 릴리스). Windows 기본 시스템 도구(`curl.exe`, 선택 기능인 OpenSSH 클라이언트의 `OpenSSH\ssh-keygen.exe`, `certutil.exe`, `icacls.exe`, `whoami.exe`, `net.exe`)만 씁니다. 설치기는 관리 웹 업데이트를 위한 호스트 업데이터 스크립트(`veridger-updater.cmd`)도 작업 스케줄러에 함께 등록합니다.
 
 #### 거부되는 경로
 

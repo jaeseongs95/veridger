@@ -4,20 +4,24 @@ package org.veridger.cli.deploy;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
-import java.util.Objects;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.ConfigurableEnvironment;
+import org.veridger.cli.install.InstallOptions;
+import org.veridger.cli.install.InstallPlan;
+import org.veridger.cli.install.InstallPrompts;
 import org.veridger.cli.seed.InstallDefaults;
+import org.veridger.cli.support.RecordingOutput;
 import org.veridger.seed.SeedBundle;
 
 /**
@@ -105,13 +109,27 @@ class HostDefaultsTest {
     }
 
     @Test
-    @DisplayName("install.cmd puts the home of an instance where DeployLayout says (C:/ProgramData/<name>), so the tool finds it without an option")
-    void theInstallerOfWindowsUsesTheHomeRootOfTheLayout() throws java.io.IOException {
-        Path root = Path.of(Objects.requireNonNull(System.getProperty("ledger.docs.root"), "set by the test task of ledger-cli"));
-        String installer = Files.readString(root.resolve("deploy/install.cmd"), StandardCharsets.UTF_8);
+    @DisplayName("ledger-cli install places a Windows instance under DeployLayout.WINDOWS_HOME_ROOT/<name> when --home is omitted")
+    void theInstallerOfWindowsUsesTheHomeRootOfTheLayout(@TempDir Path tempDir) {
+        InstallPlan plan = InstallOptions.parseAndResolve(
+                new DefaultApplicationArguments(
+                        "--platform=windows",
+                        "--name=" + INSTANCE,
+                        "--jars=" + tempDir.resolve("jars"),
+                        "--winsw=" + tempDir.resolve("winsw.exe"),
+                        "--java=C:/Java/bin/java.exe",
+                        "--driver-jar=" + tempDir.resolve("postgresql.jar"),
+                        "--driver-class=org.postgresql.Driver",
+                        "--owner-account=ledger_owner",
+                        "--app-account=ledger_app",
+                        "--jdbc-url=jdbc:postgresql://127.0.0.1:5432/veridger",
+                        "--non-interactive"),
+                InstallOptions.DefaultsSource.packaged(),
+                new InstallPrompts(new RecordingOutput(), () -> java.io.InputStream.nullInputStream(), () -> false),
+                tempDir);
 
-        assertThat(installer).contains("set \"HOME=" + DeployLayout.WINDOWS_HOME_ROOT + "/%NAME%\"")
-                .contains("set \"WHOME=" + DeployLayout.WINDOWS_HOME_ROOT.replace('/', '\\') + "\\%NAME%\"");
+        assertThat(plan.layout().etc()).isEqualTo(DeployLayout.windows(INSTANCE).etc());
+        assertThat(plan.options().home()).isEqualTo(DeployLayout.WINDOWS_HOME_ROOT + "/" + INSTANCE);
     }
 
     @Test

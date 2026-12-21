@@ -819,7 +819,8 @@ class DocsTest {
         int jars = rows.indexOf(rows.stream().filter(row -> row.startsWith("| `<jars-dir>` |")).findFirst().orElseThrow());
 
         assertThat(stdin).isEqualTo(jars - 1);
-        assertThat(Repository.read("deploy/install.cmd")).contains("rem   deploy\\install.cmd --java <java-exe> [--stdin] <jars-dir> ");
+        assertThat(Repository.read("deploy/install.cmd"))
+                .contains("Usage: deploy\\install.cmd --java ^<path-to-java.exe^> [--stdin]");
     }
 
     @ParameterizedTest

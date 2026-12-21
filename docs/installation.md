@@ -150,15 +150,18 @@ mkdir dist
 cp ledger-cli/build/libs/ledger-cli.jar ledger-mcp-server/build/libs/ledger-mcp-server.jar ledger-admin-web/build/libs/ledger-admin-web.jar dist/
 ```
 
-- **What an installer does.** The installers are thin: they start only what Java cannot do, and everything else is a command of
-  `ledger-cli`. Java does the work on the files of the host: `render-deploy --check` validates every option first, and
-  `prepare-host` creates the folders with their owners, modes and ACLs, copies the jars and the driver jar and writes the service
-  definitions and the settings (`application.yaml` and one file per service in one directory; your own settings belong in
-  `local.yaml` there, which is read last and never replaced). The installer then has the secrets stored by `ledger-cli`: the
-  database password of the application account (hidden input), `ledger.admin.token` and `ledger.mcp.token` (generated, shown once,
-  at the end of their step) and the copy `ledger.admin.agent-token`; it registers the driver, runs `setup` with the DDL account (the
-  schema, the grants and the seed codes, see First setup) and starts the two services. What stays in the scripts, because Java cannot do it, is creating the operating system user (`useradd`),
-  starting a command as that user (`runuser`) and the service managers (`systemctl`, WinSW and `sc.exe`).
+- **What an installer does.** The installer scripts (`deploy/install.sh`, `deploy/install.cmd`) are thin pre-jar bootstraps that use
+  native system tools only: they locate Java, optionally download release files over HTTPS, verify the Ed25519 signature of
+  `SHA256SUMS` and its release line, copy the files into a private staging directory (`umask 077` on Linux, `icacls.exe` on Windows),
+  re-verify every SHA-256 digest inside that directory (plus WinSW 2.12.0 via `certutil.exe` on Windows), and hand off directly to
+  `ledger-cli.jar install`. Java then executes the full install transaction: option checks (`render-deploy --check`), creating the
+  folders with their owners, modes and ACLs (`prepare-host`), copying the jars and driver jar, writing the service definitions and
+  settings (`application.yaml` and one file per service in one directory; your own settings belong in `local.yaml` there, which is read
+  last and never replaced), creating the Linux service user (`useradd`) and verifying Java access (`runuser`), storing the secrets
+  (the database password of the application account via hidden input, `ledger.admin.token` and `ledger.mcp.token`, shown once, and
+  `ledger.admin.agent-token`), registering the driver, running `setup` with the DDL account (the schema, the grants and the seed codes,
+  see First setup), installing the host updater, registering and starting the two services (`systemctl`, WinSW, `sc.exe` and
+  `schtasks.exe`), checking health, and rolling back on failure.
   The Java 25 check is the JVM's own: the jars are compiled for Java 25, and no other runtime loads them. The installer never
   downloads or installs Java, the JDBC driver or WinSW. It downloads the release files only when `--jars` is omitted, and then
   it runs nothing of them before the signature of `SHA256SUMS` and every SHA-256 digest have been verified (see Verifying a
@@ -179,6 +182,9 @@ The options of `deploy/install.sh` are given as `--name=value`; the ones it does
 | `--version=<tag>` | optional: release tag to download when `--jars` is omitted (`vX.Y.Z` or `latest`), default the release that the script belongs to (the installer of a release pins that release; `latest` has to be asked for and is verified in the same way) |
 | `--repo=<owner/name>` | optional: GitHub repository to download releases from when `--jars` is omitted, default `jaeseongs95/veridger` |
 | `--pg-dump=<path>` | optional: enable automatic PostgreSQL schema updates using this absolute path to `pg_dump` |
+| `--updater=<file>` | optional: path to the host updater script to stage and install (defaults to the copy beside the installer or in `--jars`) |
+| `--service-account=<account>` | optional: service account override used by `ledger-cli.jar install` (defaults to the instance name on Linux and LocalService on Windows) |
+| `--non-interactive` | optional: run `ledger-cli.jar install` without interactive prompts; fail instead of asking when required values are missing |
 | `--driver-jar=<file>` | the JDBC driver jar |
 | `--driver-class=<class>` | the driver class, which must accept the JDBC URL (for the PostgreSQL JDBC driver, `org.postgresql.Driver`) |
 | `--owner-account=<account>` | the DDL account (its password is asked for) |
@@ -253,21 +259,19 @@ The release files are run with the rights of the host (the installers as root or
 - **The version floor.** The host updater refuses a release that is not newer than the installed one. It reads the installed
   version from `.installed-version` in the folder of the jars, or else from the manifest of an installed jar. A version file that
   names no version `X.Y.Z`, or a jar whose manifest cannot be read, stops the update: an unknown floor is never taken as no floor.
-  `install.sh` records the version when it installs the updater, and stops when `python3` (which the Linux updater needs) is
-  missing or the version cannot be read. The updater runs the database backup and migration of a schema update with time limits
-  of 4 h 15 min and 2 h 15 min (a quarter of an hour above the limits of their database commands; on Linux with `timeout` of
-  coreutils), and the systemd unit of the Linux updater allows 7 hours, so that a long backup ends in the rollback of the updater
-  and not in the end of the unit.
-- **The folders of the service.** The service account can modify the update folder (`etc\update` on Windows, with the folder
-  `etc\update\staged` below it) and could put a directory junction where the staged folder was between two steps of the updater.
-  The Windows host updater (`veridger-updater.cmd`, which runs as `SYSTEM`) therefore holds `etc\update` and `etc\update\staged`
-  open without `FILE_SHARE_DELETE` for the whole run: neither folder can be renamed, deleted, nor replaced by a junction while it
-  runs, and the service can still create, rename and delete files in them. It reads, copies and deletes the files in them only
-  through handles that it has checked (a regular file, no reparse point, one link, the expected path), and it writes the status
-  as a new file that it renames over `status.properties`; a file that fails a check is neither read nor deleted. The Linux
-  updater gives the same guarantee with file descriptors that do not follow links. The compiler of the small helper and the
-  signature check write only into a folder that only `SYSTEM` and the administrators can use, never into the shared temporary
-  folder. When there is no request, the updater ends at once and compiles nothing.
+  `ledger-cli.jar install` records the version when it installs the updater and stops when the version cannot be read; neither
+  `install.sh` nor `veridger-updater.sh` requires a separate scripting runtime. The updater runs the database backup and migration of
+  a schema update with time limits of 4 h 15 min and 2 h 15 min (a quarter of an hour above the limits of their database commands),
+  and the systemd unit of the Linux updater allows 7 hours, so that a long backup ends in the rollback of the updater and not in the
+  end of the unit.
+- **The folders of the service.** Both host updaters (`veridger-updater.sh`, `veridger-updater.cmd`) are thin launchers that validate
+  arguments and non-link paths and hand off directly to `ledger-cli.jar host-update apply`. Because the service account can modify the
+  update folder (`etc\update` on Windows, with `etc\update\staged` below it), `host-update apply` holds `etc`, `lib` and the update
+  directories open with pinned directory handles (without `FILE_SHARE_DELETE` on Windows, and with descriptors that do not follow
+  links on Linux) for the whole run: they cannot be renamed, deleted, or replaced by a link or junction while it runs. It never trusts
+  a `SHA256SUMS` file inside the service-writable update directory, downloads and verifies `SHA256SUMS` and `SHA256SUMS.sig` over
+  HTTPS with the pinned Ed25519 key, copies staged JARs into a private work directory before checking digests, writes
+  `status.properties` atomically, and returns immediately when no `request.properties` is present.
 - **Your own jars.** With `--jars` a directory with no `SHA256SUMS` and no `SHA256SUMS.sig` is used as it is: a build of your own
   is not signed. A directory that carries either file has to carry both, and the signature and every digest are verified.
 - **By hand.** To check a download yourself (on Windows run the second command in `cmd.exe`, whose `<` passes the file unchanged):
@@ -351,7 +355,7 @@ is not signed, so the installer takes only a file whose SHA-256 is one of these 
 
 | Argument | Meaning |
 |---|---|
-| `--java <java-exe>` | required, and only as the very first argument (before `--stdin` and `--download`): the `java.exe` that runs the installer and with which the services are registered; the `PATH` is not searched for a Java. A path with a space is put in quotes (see Paths that are refused) |
+| `--java <java-exe>` | required (`--java <java-exe>` first for positional usage, or `--java=<java-exe>` with named flags such as `--jars=<dir>` and `--non-interactive`): the `java.exe` that runs the installer and with which the services are registered; the `PATH` is not searched for a Java. A path with a space is put in quotes (see Paths that are refused) |
 | `[--stdin]` | optional, and only right after `--java <java-exe>`: read the passwords from standard input instead of the terminal (first the application account, only while its password is not stored, then the DDL account), as `install.sh --stdin` does; the other arguments keep their order |
 | `<jars-dir>` | the directory that holds the three jars |
 | `<winsw-exe>` | an executable of WinSW 2.12.0 (see above) |
@@ -376,9 +380,9 @@ deploy\install.cmd --java "C:\Program Files\Java\jdk-25\bin\java.exe" dist <wins
 
 The installer runs the Java of `--java` for every step and registers the services with it; it never takes a Java from the `PATH`: it runs with administrator rights, so what it runs comes only from places that administrators alone can change. Give `--java` first, every time (also with `--download`).
 
-The path has to be an existing `java.exe` file that only administrators can change; the script checks that before anything else happens and stops with a message when it is not (no such file, a directory, another name, a character that is refused, a link or junction on the way, or an account other than SYSTEM, Administrators and TrustedInstaller that owns or may change the file, its folder or the folder of the JDK, or may replace a folder above them). A JDK installed below `C:\Program Files` by its installer passes; a JDK unpacked into your user profile or into a folder of a drive that every signed-in user may change does not: install it below `C:\Program Files` instead.
+The path has to be an existing `java.exe` file at an absolute drive path with no refused characters or reparse points on the file or any ancestor; `install.cmd` checks those before staging anything. Native batch tooling does not parse localized ACL principal names, so you are responsible for installing the JDK in a directory that only administrators can change (for example below `C:\Program Files`, not under a user profile or a world-writable folder).
 
-Before any jar runs, the installer copies the release files (the jars, the host updater, `SHA256SUMS` and its signature), WinSW and the JDBC driver into a new folder below `C:\ProgramData` that only SYSTEM and Administrators may change (its access list inherits nothing; a folder that is there already, or a link or junction, is refused), checks the signature and every digest of the release files and the SHA-256 of WinSW again on those copies, and runs and installs only the copies; it removes the folder when it ends, whether it succeeded or not. The services find the copies in `C:\ProgramData\<name>`, which only SYSTEM and Administrators may change.
+Before any jar runs, the installer creates a staging folder (`C:\ProgramData` when elevated, `%LOCALAPPDATA%` when non-elevated), protects it with `icacls.exe` (dropping inheritance and granting only SYSTEM and Administrators, plus the current user SID when non-elevated; note the narrow window between `mkdir` and `icacls.exe`), copies the release files (the jars, the host updater, `SHA256SUMS` and its signature), WinSW and the JDBC driver without following reparse points, checks the signature (`OpenSSH\ssh-keygen.exe`) and every digest (`certutil.exe`) including WinSW 2.12.0 inside that folder, and hands off only the verified copies to `ledger-cli.jar install`; it removes the folder when it ends, whether it succeeded or not. The services find the copies in `C:\ProgramData\<name>`, which `prepare-host` restricts to SYSTEM and Administrators.
 
 The JDBC driver is yours: no signature of Veridger covers it, and you are responsible for where it comes from. The installer refuses a driver that is a link or junction or whose file name has a character other than letters, digits and `. _ + -`, and prints the SHA-256 of the copy it installs (`The JDBC driver <name> that is installed has SHA-256 <digest>.`). Compare that value with the SHA-256 that the publisher of the driver gives, or with the digest that `Get-FileHash -Algorithm SHA256 <file>` shows on a computer you trust for a copy you downloaded there over HTTPS from the publisher; if they differ, uninstall and install again with the right file.
 
@@ -387,7 +391,7 @@ The JDBC driver is yours: no signature of Veridger covers it, and you are respon
 - **Jars you built yourself are not checked.** A jars directory without `SHA256SUMS` and its signature is installed as it is (a build of your own is not signed). Build into, or copy the jars to, a folder that only administrators can change before you run the installer, or install a signed release (`--download`, or a jars directory with the files of a release).
 - **The installer itself runs from where it is.** `install.cmd` reads itself while it runs, so a copy in a folder that programs of your user without administrator rights can change (the Downloads folder, the desktop) is only as safe as that folder. Put `install.cmd` and `veridger-updater.cmd` in a folder that only administrators can change (for example a new folder below `C:\Program Files`) and run them from there.
 
-For an interactive installation that downloads the release and verifies the signature of `SHA256SUMS` and every digest, run `deploy\install.cmd --java <java-exe> --download [vX.Y.Z|latest]` (the default is the release of the script). It needs `ssh-keygen.exe`, the OpenSSH Client that Windows provides as an optional feature. The installer also registers the host updater script (`veridger-updater.cmd`) as a Scheduled Task for Admin Web updates.
+For an interactive installation that downloads the release and verifies the signature of `SHA256SUMS` and every digest, run `deploy\install.cmd --java <java-exe> --download [vX.Y.Z|latest]` (the default is the release of the script). It uses native Windows system tools only (`curl.exe`, `OpenSSH\ssh-keygen.exe` from the optional OpenSSH Client feature, `certutil.exe`, `icacls.exe`, `whoami.exe` and `net.exe`). The installer also registers the host updater script (`veridger-updater.cmd`) as a Scheduled Task for Admin Web updates.
 
 #### Paths that are refused
 

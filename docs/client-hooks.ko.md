@@ -18,7 +18,7 @@
 
 플러그인과 수동 설치 절차는 호스트별 문서에 있습니다. 수동으로 설치할 때는 `ledger-client-hook.jar`와 `ledger-hook-resident.jar`를 같은 폴더에 둡니다.
 
-설치기는 호스트 설정을 쓴 뒤에 네 가지를 더 합니다.
+두 설치기(`deploy/install-hook.sh`, `deploy/install-hook.cmd`)는 기본 시스템 도구만(`curl`/`curl.exe`, `ssh-keygen`/`ssh-keygen.exe`, `sha256sum`/`shasum`/`certutil.exe`, `umask 077`/`icacls.exe`) 쓰는 얇은 pre-jar 부트스트랩입니다. 비공개 스테이징 디렉터리에서 릴리스 서명, 릴리스 줄, SHA-256 해시를 검증한 뒤 `ledger-hook-resident.jar install-hook`으로 직접 넘기며, Java 명령이 백업과 함께 호스트 설정을 병합하고 네 가지를 더 합니다.
 
 - **로그인 때 시작.** 상주 프로그램은 PC를 다시 시작하면 사라집니다. 설치기는 이를 다시 띄우도록 등록합니다. Windows에서는 현재 사용자의 작업 스케줄러 작업 `Veridger Hook Resident`(로그온 트리거, 실행 수준 `LeastPrivilege`, 숨김, 시간 제한 없음, 인스턴스 하나이며 `javaw.exe -jar ledger-client-hook.jar start`를 실행), Linux에서는 systemd 사용자 서비스 `veridger-hook-resident`(`~/.config/systemd/user/`, `systemctl --user enable`로 활성화. `KillMode=process`이므로 `start`가 실패해도 아직 시작 중인 프로그램은 함께 끝나지 않음. 사용자 서비스는 사용자의 첫 로그인 때 시작하며 `loginctl enable-linger <user>`를 실행하면 부팅 때 시작), macOS에서는 launchd 에이전트 `org.veridger.hook-resident`(`~/Library/LaunchAgents/`, `RunAtLoad`)입니다. 등록에는 이번 설치의 jar가 적히므로 설치나 갱신마다 다시 씁니다. 등록에 실패하면 경고만 하고 설치는 계속하며, PC를 다시 시작한 뒤 호스트의 첫 호출이 이전처럼 프로그램을 띄웁니다. `--no-autostart`는 아무것도 등록하지 않고 이전 설치의 등록을 지웁니다.
 - **`ledger-cli` 명령 설치.** 첨부 파일은 `ledger-cli attachments-upload`와 `attachments-download`로 전송하므로, 설치기는 릴리스의 `ledger-cli.jar`도 훅 jar처럼 검증해 `~/.local/share/veridger-cli/<version>`(Windows: `%LOCALAPPDATA%\Programs\veridger-cli\<version>`)에 두고, 설치에 쓴 Java로 그 jar를 실행하는 `ledger-cli` 명령을 씁니다. `~/.local/bin`의 스크립트이거나, 모든 사용자의 `PATH`에 있는 `%LOCALAPPDATA%\Microsoft\WindowsApps`의 `ledger-cli.cmd`입니다(`PATH`는 고치지 않습니다). `--cli-bin=<dir>`은 명령을 다른 폴더에 쓰며, 그 폴더가 `PATH`에 없으면 설치기가 경고합니다. 설치기가 쓰지 않은 같은 이름의 파일은 `ledger-cli.backup`(`ledger-cli.cmd.backup`)으로 보관합니다. 직접 만든 jar 폴더(`--jars`)에 `ledger-cli.jar`가 없으면 명령을 설치하지 않습니다. 전송할 서버 주소는 `artifact_begin`과 `artifact_read` 데이터의 `transferUrl`로 오므로, 소유자가 설정한 서버에서는 명령에 `--url`이 필요 없습니다.
@@ -41,7 +41,7 @@ JNA도 함께 들어 있습니다. 실행 중인 상주 프로그램을 부르�
 상주 프로그램을 띄울 때만 불러옵니다. 클라이언트는 호출마다 호스트의 입력을 루프백으로 **상주 프로그램**
 `ledger-hook-resident.jar`(Spring Boot 애플리케이션)에 보내고 그 답을 출력합니다. 호스트가 보는 것은 바뀌지 않았습니다. 표준 입력은
 호스트 JSON이고, 표준 출력에는 답만 나가며(JVM 줄도 로그 줄도 없음), 종료 코드와 실패의 의미도 같습니다. 플러그인 디렉터리는
-`clients/claude`, `clients/codex`, `clients/antigravity`에 있습니다(각 README 참조). 안내형 설치나 업그레이드는 `deploy/install-hook.sh`(Linux) 또는 `deploy\install-hook.cmd`(Windows)로 실행할 수 있으며, 자신의 릴리스에 해당하는 두 훅 JAR를 내려받아 `SHA256SUMS`의 서명(설치 안내의 릴리스 검증 참조)과 두 해시를 검증하고 백업을 남기며 Codex·Claude·Antigravity 설정을 안전하게 병합하고 상주 프로그램을 띄운 뒤 스모크 테스트까지 수행합니다. 훅에는 클라이언트 호스트의 `PATH`에 Java 25
+`clients/claude`, `clients/codex`, `clients/antigravity`에 있습니다(각 README 참조). 안내형 설치나 업그레이드는 `deploy/install-hook.sh`(Linux) 또는 `deploy\install-hook.cmd`(Windows)로 실행할 수 있으며, 자신의 릴리스에 해당하는 훅 JAR를 내려받아 비공개 스테이징 디렉터리에서 `SHA256SUMS`의 서명(설치 안내의 릴리스 검증 참조)과 해시를 검증한 뒤 `ledger-hook-resident.jar install-hook`에 넘겨 백업을 남기며 Codex·Claude·Antigravity 설정을 안전하게 병합하고 상주 프로그램을 띄운 뒤 스모크 테스트까지 수행합니다. 훅에는 클라이언트 호스트의 `PATH`에 Java 25
 런타임이 필요하며, 훅이 없거나 실패하면 모든 읽기·쓰기·첨부 호출은 `HOST_ATTESTATION_REQUIRED`로 거절됩니다.
 
 훅은 Veridger의 서명 대상 49개 도구 전체에 서명합니다. 쓰기·세션 도구 23종(`ledger_whoami`, `ledger_rule_drafts`, `ledger_test_case_save` 포함), 읽기 도구 21종, 첨부 도구 5종(`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status`, `artifact_read`)이며, 도구 이름은 `mcp__<server>__ledger_<op>` 또는 `mcp__<server>__<server>_ledger_<op>`입니다(Codex Apps는 `mcp__codex_apps__app_<app>_ledger_<op>`). `downloadTicket`으로 인가하는 `artifact_download_chunk`와 Veridger 외 도구만 변경 없이 통과합니다.

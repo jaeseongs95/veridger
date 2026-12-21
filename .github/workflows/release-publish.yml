@@ -255,7 +255,7 @@ jobs:
             grep -qxF "RELEASE_SIGNING_KEY='$pinned'" "$script"
           done
           for script in deploy/install.cmd deploy/install-hook.cmd deploy/veridger-updater.cmd; do
-            grep -qF "\$releaseSigningKey = '$pinned'" "$script"
+            grep -qF "set \"RELEASE_SIGNING_KEY=$pinned\"" "$script"
           done
           allowed="$RUNNER_TEMP/allowed_signers"
           printf 'veridger-release namespaces="veridger-release" %s\n' "$pinned" > "$allowed"

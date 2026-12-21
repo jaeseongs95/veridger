@@ -96,7 +96,7 @@ class ReleasePublishWorkflowTest {
         assertThat(remove).isLessThan(verify);
         assertThat(verify).isLessThan(draft);
         assertThat(sign).contains("--draft", "--verify-tag", "grep -qxF \"RELEASE_SIGNING_KEY='$pinned'\"",
-                "grep -qF \"\\$releaseSigningKey = '$pinned'\"", "SHA256SUMS.sig", "echo \"# veridger-release $TAG\"");
+                "grep -qF \"set \\\"RELEASE_SIGNING_KEY=$pinned\\\"\"", "SHA256SUMS.sig", "echo \"# veridger-release $TAG\"");
         // the build hands the assets over as an artifact and the sign job takes them from it
         assertThat(build).contains("actions/upload-artifact@", "name: release-assets", "if-no-files-found: error");
         assertThat(sign).contains("actions/download-artifact@", "name: release-assets");
@@ -133,6 +133,7 @@ class ReleasePublishWorkflowTest {
         }
         assertThat(Repository.read("deploy/install.sh")).contains("ledger-cli.jar ledger-mcp-server.jar ledger-admin-web.jar",
                 "veridger-updater.sh");
-        assertThat(Repository.read("deploy/veridger-updater.sh")).contains("SHA256SUMS.sig");
+        assertThat(Repository.read("ledger-cli/src/main/java/org/veridger/cli/deploy/HostUpdateApplyService.java"))
+                .contains("SHA256SUMS.sig");
     }
 }

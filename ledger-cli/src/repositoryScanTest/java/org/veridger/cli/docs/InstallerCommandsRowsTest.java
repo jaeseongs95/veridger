@@ -49,52 +49,30 @@ class InstallerCommandsRowsTest {
         return wordsAsWritten(script, commentStart).stream().map(word -> word.toLowerCase(Locale.ROOT)).toList();
     }
 
-    /**
-     * The one use of the name pg_dump that the option --pg-dump of 6.0.0 allows (docs/installation.md): the variable
-     * PG_DUMP carries the absolute path that the script hands to host-update provision of ledger-cli.jar; the script
-     * itself never starts pg_dump.
-     */
-    private static final Pattern PG_DUMP_VARIABLE_LINE = Pattern.compile(
-            "PG_DUMP=\\$\\{VERIDGER_PG_DUMP:-\\}"
-                    + "|--pg-dump=\\*\\) PG_DUMP=\\$\\{arg#\\*=\\} ;;"
-                    + "|(el)?if \\[ -n \"\\$PG_DUMP\" \\]; then"
-                    + "|\"\\$JAVA\" \\$JVM_OPTS -jar \"\\$LIB/ledger-cli\\.jar\" host-update provision --lib=\"\\$LIB\" --etc=\"\\$ETC\" --driver-jar=\"\\$DRIVER_JAR\" --pg-dump=\"\\$PG_DUMP\" .*");
-
     @Test
-    @DisplayName("INS-023: install.sh starts no wget, git, apt, yum, dnf, zypper, pip, npm, psql, pg_dump, createuser, createdb, certbot or cloudflared, names no Cloudflare, and installs no database or package (no apt-get, rpm, dpkg, apk, brew, snap)")
+    @DisplayName("INS-023: install.sh starts only native bootstrap tools and ledger-cli.jar, never package managers, database tools, scripting engines, or Cloudflare")
     void ins023_theShellInstallerStartsNoForbiddenCommand() {
         Set<String> forbidden = Set.of("wget", "git", "apt", "apt-get", "yum", "dnf", "zypper", "pip", "pip3", "npm", "psql",
-                "createuser", "createdb", "certbot", "cloudflared", "rpm", "dpkg", "apk", "brew", "snap");
+                "createuser", "createdb", "certbot", "cloudflared", "rpm", "dpkg", "apk", "brew", "snap",
+                "powershell", "powershell.exe", "pwsh", "python", "python3");
         List<String> code = words("deploy/install.sh", "#");
 
-        assertThat(code).as("the scan read the code of the script").contains("systemctl", "useradd", "runuser");
+        assertThat(code).as("the scan read the code of the script").contains("curl", "ssh-keygen", "sha256sum", "ledger-cli.jar");
         assertThat(code.stream().filter(forbidden::contains)).isEmpty();
         assertThat(Repository.read("deploy/install.sh").toLowerCase(Locale.ROOT)).doesNotContain("cloudflare");
-
-        // pg_dump: the command in lower case is never started; the variable PG_DUMP (the path of the option --pg-dump)
-        // stands only where the option allows it
         assertThat(wordsAsWritten("deploy/install.sh", "#")).doesNotContain("pg_dump");
-        List<String> pgDumpLines = codeLines("deploy/install.sh", "#").stream()
-                .filter(line -> line.contains("PG_DUMP")).toList();
-        assertThat(pgDumpLines).as("the code lines with the variable PG_DUMP").isNotEmpty()
-                .allSatisfy(line -> assertThat(PG_DUMP_VARIABLE_LINE.matcher(line).matches()).as(line).isTrue());
     }
 
     @Test
-    @DisplayName("INS-033: install.cmd starts java, sc.exe (query and config), the WinSW copies of the services, powershell, schtasks, copy and rmdir, and no package installer, no registry command, no Cloudflare, no icacls and no mkdir")
+    @DisplayName("INS-033: install.cmd starts only stock Windows bootstrap tools, copy, rmdir, and ledger-cli.jar, never scripting engines, package installers, registry tools, takeown, cacls, or Cloudflare")
     void ins033_theWindowsInstallerStartsOnlyTheAllowedCommands() {
-        Set<String> forbidden = Set.of("winget", "choco", "chocolatey", "scoop", "msiexec", "reg", "regedit", "icacls", "cacls",
-                "takeown", "mkdir", "md", "cloudflared", "cloudflare");
+        Set<String> forbidden = Set.of("winget", "choco", "chocolatey", "scoop", "msiexec", "reg", "regedit", "cacls",
+                "takeown", "cloudflared", "cloudflare", "powershell", "powershell.exe", "pwsh", "python", "python3");
         List<String> code = words("deploy/install.cmd", "rem ");
 
-        assertThat(code).as("the commands that the installer starts").contains("sc.exe", "powershell.exe", "schtasks.exe",
-                "copy", "rmdir");
+        assertThat(code).as("the commands that the installer starts")
+                .contains("curl.exe", "ssh-keygen.exe", "certutil.exe", "icacls.exe", "copy", "rmdir", "ledger-cli.jar");
         assertThat(code.stream().filter(forbidden::contains)).isEmpty();
-        for (int i = 0; i + 1 < code.size(); i++) {
-            if ("sc.exe".equals(code.get(i))) {
-                assertThat(code.get(i + 1)).as("the verb after sc.exe").isIn("query", "config");
-            }
-        }
         assertThat(Repository.read("deploy/install.cmd").toLowerCase(Locale.ROOT)).doesNotContain("cloudflare");
     }
 }
