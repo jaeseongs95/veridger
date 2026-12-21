@@ -38,6 +38,32 @@ def _read_ndjson(path: Path) -> list[dict]:
     return [json.loads(line) for line in text.splitlines() if line.strip()]
 
 
+def _collect_runtime_and_static(
+    tmp_path: Path, suite: Path, markers: str
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    runtime_out = tmp_path / "runtime.ndjson"
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(ADAPTER_DIR) + os.pathsep + env.get("PYTHONPATH", "")
+    collected = subprocess.run(
+        [sys.executable, "-B", "-m", "pytest", "-p", "veridger_pytest", "--collect-only", "-q",
+         f"--rootdir={tmp_path}", f"--veridger-manifest={runtime_out}", f"--veridger-project-root={tmp_path}",
+         "-o", f"markers={markers}", str(suite)],
+        cwd=str(tmp_path), env=env, capture_output=True, text=True, check=False,
+        stdin=subprocess.DEVNULL,
+    )
+    assert collected.returncode == 0, collected.stdout + collected.stderr
+
+    static_out = tmp_path / "static.ndjson"
+    discovered = subprocess.run(
+        [sys.executable, "-I", "-B", str(ADAPTER_DIR / "veridger_discover.py"), f"--out={static_out}",
+         f"--root={tmp_path}", str(suite)],
+        cwd=str(tmp_path), capture_output=True, text=True, check=False,
+        stdin=subprocess.DEVNULL,
+    )
+    assert discovered.returncode == 0, discovered.stdout + discovered.stderr
+    return _read_ndjson(runtime_out)[1:], _read_ndjson(static_out)[1:]
+
+
 def test_key_normalization_ledger_id_hygiene_and_sanitization() -> None:
     assert vp.FORMAT_VERSION == 2
     assert vp.DEFAULT_TOOL_VERSION == PACKAGE_VERSION
@@ -174,7 +200,7 @@ def test_safe_atomic_writer_rejects_unc_reserved_names_and_links(tmp_path: Path,
     with pytest.raises(OSError):
         vp.write_ndjson_atomically(str(link_dir / "escaped.ndjson"), [vp.format_header_line()])
     assert not (real_dir / "escaped.ndjson").exists()
-    # a .. that steps back out of the link is refused, though the normalized path holds no link
+    # a parent-directory segment that steps back out of the link is refused, though the normalized path holds no link
     with pytest.raises(OSError, match="step back out"):
         vp.validate_output_path(f"{link_dir}{os.sep}..{os.sep}stepped.ndjson")
     # a root-relative path with a leading separator resolves against the drive root even when os.path.isabs returns False
@@ -1048,19 +1074,21 @@ def test_a_module_that_cannot_be_collected_tests_that_share_a_ref_and_a_skipped_
     assert shared["shared.ref"]["tags"] == ["first", "second"], "a case carries the tags of every test that shares it"
 
     # a test that a marker skips never reaches a setup hook: its report still carries the case from a worker
-    seen: list[list] = []
-
     class Recorder:
+        def __init__(self) -> None:
+            self.seen: list[list[Any]] = []
+
         def pytest_runtest_logreport(self, report: Any) -> None:
             if report.when == "setup" and report.nodeid.endswith("test_skipped"):
-                seen.append(list(report.user_properties))
+                self.seen.append(list(report.user_properties))
 
+    recorder = Recorder()
     monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw0")
     pytest.main([str(tmp_path / "test_shared.py"), *common, f"--veridger-manifest={tmp_path / 'w.ndjson'}"],
-                plugins=[Recorder()])
+                plugins=[recorder])
     assert not (tmp_path / "w.ndjson").exists(), "a worker writes nothing"
-    handed = [json.loads(value) for props in seen for key, value in props if key == "_veridger_meta"]
-    assert len(handed) == 1, seen
+    handed = [json.loads(value) for props in recorder.seen for key, value in props if key == "_veridger_meta"]
+    assert len(handed) == 1, recorder.seen
     assert handed[0]["test_ref"] == "auth.skipped"
     assert handed[0]["case_kind"] == "SEC"
     assert handed[0]["tags"] == ["sec"]
@@ -1267,29 +1295,9 @@ def test_static_discovery_writes_the_case_lines_of_the_runtime_plugin(tmp_path: 
     suite = tests_dir / "test_parity.py"
     suite.write_text(_PARITY_SOURCE, encoding="utf-8")
 
-    runtime_out = tmp_path / "runtime.ndjson"
-    env = dict(os.environ)
-    env["PYTHONPATH"] = str(ADAPTER_DIR) + os.pathsep + env.get("PYTHONPATH", "")
-    collected = subprocess.run(
-        [sys.executable, "-B", "-m", "pytest", "-p", "veridger_pytest", "--collect-only", "-q",
-         f"--rootdir={tmp_path}", f"--veridger-manifest={runtime_out}", f"--veridger-project-root={tmp_path}",
-         "-o", "markers=slow module_tag checkout", str(suite)],
-        cwd=str(tmp_path), env=env, capture_output=True, text=True, check=False,
-        stdin=subprocess.DEVNULL,
-    )
-    assert collected.returncode == 0, collected.stdout + collected.stderr
-
-    static_out = tmp_path / "static.ndjson"
-    discovered = subprocess.run(
-        [sys.executable, "-I", "-B", str(ADAPTER_DIR / "veridger_discover.py"), f"--out={static_out}",
-         f"--root={tmp_path}", str(suite)],
-        cwd=str(tmp_path), capture_output=True, text=True, check=False,
-        stdin=subprocess.DEVNULL,
-    )
-    assert discovered.returncode == 0, discovered.stdout + discovered.stderr
-
-    runtime = sorted(_read_ndjson(runtime_out)[1:], key=lambda c: c["test_ref"])
-    static = sorted(_read_ndjson(static_out)[1:], key=lambda c: c["test_ref"])
+    runtime_rows, static_rows = _collect_runtime_and_static(tmp_path, suite, "slow module_tag checkout")
+    runtime = sorted(runtime_rows, key=lambda c: c["test_ref"])
+    static = sorted(static_rows, key=lambda c: c["test_ref"])
     assert static == runtime
     refs = [c["test_ref"] for c in static]
     assert "tests.test_parity.TestGoodStore.test_round_trip" in refs
@@ -1356,9 +1364,9 @@ def test_static_discovery_never_reads_through_a_link_or_a_device_name(tmp_path: 
     listing = project / "files.txt"
     listing.write_text(str(project / "linked" / "test_secret.py") + "\n", encoding="utf-8")
 
-    def discover(*args: str) -> subprocess.CompletedProcess[str]:
+    def discover(*cli_args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run([sys.executable, "-I", "-B", str(ADAPTER_DIR / "veridger_discover.py"),
-                               f"--out={tmp_path / 'out.ndjson'}", *args],
+                               f"--out={tmp_path / 'out.ndjson'}", *cli_args],
                               cwd=str(project), capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL)
 
     refusals = {
@@ -1446,7 +1454,7 @@ def test_a_cleanup_failure_is_said_when_the_error_cannot_carry_a_note(
     real_unlink = Path.unlink
     leaked: list[Path] = []
 
-    def fail_replace(src: Any, dst: Any) -> None:
+    def fail_replace(src: Any, _dst: Any) -> None:
         leaked.append(Path(src))
         raise NoNotes("rename refused")
 
@@ -1515,28 +1523,11 @@ class TestMarked:
 def test_static_discovery_reads_the_pytestmark_that_python_leaves(tmp_path: Path) -> None:
     suite = tmp_path / "test_marks.py"
     suite.write_text(_PYTESTMARK_SOURCE, encoding="utf-8")
-    runtime_out = tmp_path / "runtime.ndjson"
-    env = dict(os.environ)
-    env["PYTHONPATH"] = str(ADAPTER_DIR) + os.pathsep + env.get("PYTHONPATH", "")
-    collected = subprocess.run(
-        [sys.executable, "-B", "-m", "pytest", "-p", "veridger_pytest", "--collect-only", "-q",
-         f"--rootdir={tmp_path}", f"--veridger-manifest={runtime_out}", f"--veridger-project-root={tmp_path}",
-         "-o", "markers=first_mod second_mod third_mod first_cls second_cls", str(suite)],
-        cwd=str(tmp_path), env=env, capture_output=True, text=True, check=False,
-        stdin=subprocess.DEVNULL,
+    runtime_rows, static_rows = _collect_runtime_and_static(
+        tmp_path, suite, "first_mod second_mod third_mod first_cls second_cls"
     )
-    assert collected.returncode == 0, collected.stdout + collected.stderr
-    static_out = tmp_path / "static.ndjson"
-    discovered = subprocess.run(
-        [sys.executable, "-I", "-B", str(ADAPTER_DIR / "veridger_discover.py"), f"--out={static_out}",
-         f"--root={tmp_path}", str(suite)],
-        cwd=str(tmp_path), capture_output=True, text=True, check=False,
-        stdin=subprocess.DEVNULL,
-    )
-    assert discovered.returncode == 0, discovered.stdout + discovered.stderr
-
-    static = {c["test_ref"]: c["tags"] for c in _read_ndjson(static_out)[1:]}
-    runtime = {c["test_ref"]: c["tags"] for c in _read_ndjson(runtime_out)[1:]}
+    static = {c["test_ref"]: c["tags"] for c in static_rows}
+    runtime = {c["test_ref"]: c["tags"] for c in runtime_rows}
     assert static == runtime
     assert static == {
         "test_marks.test_module_level": ["second_mod", "third_mod"],

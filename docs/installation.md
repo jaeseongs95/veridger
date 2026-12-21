@@ -251,29 +251,29 @@ The release files are run with the rights of the host (the installers as root or
   missing the script stops and tells you to add the OpenSSH Client. When ssh-keygen refuses a signature, the first line of what it
   said is part of the message.
 - **The host updater.** The host updater (`veridger-updater.sh`, `veridger-updater.cmd`) verifies the signature and the release
-  line of the `SHA256SUMS` that it fetches for the requested version, and the admin web verifies them before it stages anything.
-  A host updater does not replace itself: the installer installs the updater of the release it installs, and an update from the
-  admin web is never a major upgrade (the admin web sends you to the installer for that), so every move to 11.0.0 runs the
-  installer. An installation that was made before 11.0.0 keeps its old updater, which does not verify signatures, until the
-  installer of 11.0.0 or later has been run once again on that host: run it after you have upgraded, and do not rely on the
-  Update button of an older installation. When the signed `SHA256SUMS` lists the updater, the installer has to download it,
-  and it has to match; the copy that lies beside the installer is checked against `SHA256SUMS` too when a verified release is used.
+  line of the `SHA256SUMS` that it fetches for the requested version. The admin web also verifies them before staging anything.
+  A host updater does not replace itself; the installer installs the updater of its own release. An update from the admin web
+  is never a major upgrade (the admin web sends you to the installer for that). Every move to 11.0.0 therefore runs the
+  installer. An installation made before 11.0.0 keeps its old updater, which does not verify signatures, until the installer of
+  11.0.0 or later runs again on that host. Run it after upgrading, and do not rely on the Update button of an older
+  installation. When the signed `SHA256SUMS` lists the updater, the installer downloads it and verifies that it matches. When
+  using a verified release, the copy beside the installer is also checked against `SHA256SUMS`.
 - **The version floor.** The host updater refuses a release that is not newer than the installed one. It reads the installed
   version from `.installed-version` in the folder of the jars, or else from the manifest of an installed jar. A version file that
   names no version `X.Y.Z`, or a jar whose manifest cannot be read, stops the update: an unknown floor is never taken as no floor.
   `ledger-cli.jar install` records the version when it installs the updater and stops when the version cannot be read; neither
-  `install.sh` nor `veridger-updater.sh` requires a separate scripting runtime. The updater runs the database backup and migration of
-  a schema update with time limits of 4 h 15 min and 2 h 15 min (a quarter of an hour above the limits of their database commands),
-  and the systemd unit of the Linux updater allows 7 hours, so that a long backup ends in the rollback of the updater and not in the
-  end of the unit.
+  `install.sh` nor `veridger-updater.sh` requires a separate scripting runtime. During a schema update, the updater limits the
+  database backup to 4 h 15 min and the migration to 2 h 15 min. Each limit is 15 minutes above the underlying database command
+  limit. The systemd unit of the Linux updater allows 7 hours, so a long backup ends in updater rollback instead of unit
+  termination.
 - **The folders of the service.** Both host updaters (`veridger-updater.sh`, `veridger-updater.cmd`) are thin launchers that validate
-  arguments and non-link paths and hand off directly to `ledger-cli.jar host-update apply`. Because the service account can modify the
-  update folder (`etc\update` on Windows, with `etc\update\staged` below it), `host-update apply` holds `etc`, `lib` and the update
-  directories open with pinned directory handles (without `FILE_SHARE_DELETE` on Windows, and with descriptors that do not follow
-  links on Linux) for the whole run: they cannot be renamed, deleted, or replaced by a link or junction while it runs. It never trusts
-  a `SHA256SUMS` file inside the service-writable update directory, downloads and verifies `SHA256SUMS` and `SHA256SUMS.sig` over
-  HTTPS with the pinned Ed25519 key, copies staged JARs into a private work directory before checking digests, writes
-  `status.properties` atomically, and returns immediately when no `request.properties` is present.
+  arguments and non-link paths and hand off directly to `ledger-cli.jar host-update apply`. The service account can modify the
+  update folder (`etc\update` on Windows, with `etc\update\staged` below it). For the whole run, `host-update apply` therefore
+  holds `etc`, `lib`, and the update directories open with pinned directory handles. Windows omits `FILE_SHARE_DELETE`, and Linux
+  uses descriptors that do not follow links, preventing rename, deletion, or replacement by a link or junction. It never trusts a
+  `SHA256SUMS` file inside the service-writable update directory. Instead, it downloads and verifies `SHA256SUMS` and
+  `SHA256SUMS.sig` over HTTPS with the pinned Ed25519 key. It copies staged JARs into a private work directory before checking
+  digests, writes `status.properties` atomically, and returns immediately when no `request.properties` is present.
 - **Your own jars.** With `--jars` a directory with no `SHA256SUMS` and no `SHA256SUMS.sig` is used as it is: a build of your own
   is not signed. A directory that carries either file has to carry both, and the signature and every digest are verified.
 - **By hand.** To check a download yourself (on Windows run the second command in `cmd.exe`, whose `<` passes the file unchanged):

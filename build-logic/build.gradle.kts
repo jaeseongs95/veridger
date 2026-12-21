@@ -10,9 +10,9 @@ tasks.withType<JavaCompile>().configureEach {
 }
 
 // The entries of the version catalog that the convention plugins apply to the modules (the BOMs, the patched libraries and their
-// versions, the PIT versions), as the constants of a generated class org.veridger.gradle.Catalog. They are read here through the
-// type-safe accessors of the catalog, so a renamed or removed entry fails this script when Gradle compiles it, and the plugins
-// compile against constants instead of looking entries up by name when a module applies them.
+// versions, the PIT versions), as the constants of a generated class org.veridger.gradle.Catalog. They are read here through
+// the type-safe accessors of the catalog, so a renamed or removed entry fails this script when Gradle compiles it. The plugins
+// then compile against constants instead of looking entries up by name when a module applies them.
 val catalogConstants: Map<String, String> = buildMap {
     fun library(name: String, library: Provider<MinimalExternalModuleDependency>) = library.get().let {
         put(name, "${it.module.group}:${it.module.name}:${it.versionConstraint.requiredVersion}")
@@ -71,6 +71,10 @@ dependencies {
     // the build script classpath (plugins { ... apply false }). Taking them at run time from there keeps one copy of each plugin.
     compileOnly(libs.pitest.gradle.plugin)
     compileOnly(libs.sonarqube.gradle.plugin)
+    // JSpecify (Apache-2.0, version from the Boot BOM) writes the nullness of the code down: @NullMarked on a package and
+    // @Nullable where null is a value. The compiler and the IDE read the annotations; the plugin jar does not ship them.
+    compileOnly(platform(libs.spring.boot.bom))
+    compileOnly("org.jspecify:jspecify")
 }
 
 tasks.withType<Test>().configureEach {

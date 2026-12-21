@@ -83,9 +83,9 @@ public class DatabaseTestsPlugin implements Plugin<Project> {
             test.getOutputs().upToDateWhen(_ -> false);
             test.getOutputs().doNotCacheIf("the state of the test database is an input that Gradle cannot see", _ -> true);
             test.usesService(testDatabase);
-            // The integration tests run in two test JVMs at the same time, each with databases of its own copied from the template and
-            // its tests one after the other (the Spring and database tests are never run at the same time in one JVM). Two keep the
-            // connections of a run within the budget of the test instance (max_connections 100) while another database task runs
+            // The integration tests run in two test JVMs at the same time, each with databases of its own copied from the template.
+            // Within each JVM, tests run one after the other (Spring and database tests never run concurrently in one JVM). Two keep
+            // the connections of a run within the budget of the test instance (max_connections 100) while another database task runs
             // beside them; -Pledger.test.forks=N sets another number for every test task.
             if (test.getName().equals(TestSuites.INTEGRATION) && BuildProperties.ledgerTestProperty(project, "ledger.test.forks").isEmpty()) {
                 test.setMaxParallelForks(INTEGRATION_FORKS);

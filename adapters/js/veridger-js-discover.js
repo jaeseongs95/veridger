@@ -276,8 +276,8 @@ function isHex(text) {
 }
 
 /**
- * The value of the escape sequence whose backslash is at source[start - 1], as JavaScript gives it to the running test
- * (\n \r \t \b \f \v \0, \xHH, \uHHHH, \u{H...}, a line continuation, any other character as itself), with the index after it.
+ * Reads the value of the escape sequence whose backslash is at source[start - 1], returning it with the index after it.
+ * Matches JavaScript escape rules (\n \r \t \b \f \v \0, \xHH, \uHHHH, \u{H...}, line continuations, and any other character as itself).
  */
 function readEscape(source, start) {
   const len = source.length;
@@ -506,6 +506,13 @@ function findNextPropertyComma(tokens, start, limit) {
   return limit;
 }
 
+/**
+ * @param {Array<{ type: string, value: string }>} tokens
+ * @param {number} openBraceIndex
+ * @param {number} endIndex
+ * @param {{ strictVeridgerCase?: boolean }} [options]
+ * @returns {Record<string, unknown>}
+ */
 function parseSimpleObjectLiteral(tokens, openBraceIndex, endIndex, options) {
   const strictMeta = Boolean(options && options.strictVeridgerCase);
   const out = {};
@@ -623,6 +630,13 @@ function parseSuiteCall(tokens, openParenIndex) {
   return { bodyOpenBrace: -1, expressionStart: -1, expressionEnd: -1, optionsDisabled };
 }
 
+function arrowBodyInfo(tokens, param, bodyIdx, end) {
+  if (bodyIdx < end && tokens[bodyIdx].type === 'punctuator' && tokens[bodyIdx].value === '{') {
+    return { param, bodyOpenBrace: bodyIdx, bodyEnd: skipBalanced(tokens, bodyIdx, '{', '}') };
+  }
+  return { param, bodyOpenBrace: -1, bodyEnd: -1, expressionStart: bodyIdx < end ? bodyIdx : -1, expressionEnd: end };
+}
+
 /**
  * The callback in tokens[start, end): its first parameter and either its block body (bodyOpenBrace, bodyEnd) or, for an arrow
  * with an expression body, the range of that expression (expressionStart, expressionEnd); null when the argument is no function.
@@ -665,11 +679,7 @@ function extractCallbackInfo(tokens, start, end) {
     for (let m = afterParams; m + 1 < end; m++) {
       if (tokens[m].type === 'punctuator' && tokens[m].value === '='
           && tokens[m + 1].type === 'punctuator' && tokens[m + 1].value === '>') {
-        const bodyIdx = m + 2;
-        if (bodyIdx < end && tokens[bodyIdx].type === 'punctuator' && tokens[bodyIdx].value === '{') {
-          return { param, bodyOpenBrace: bodyIdx, bodyEnd: skipBalanced(tokens, bodyIdx, '{', '}') };
-        }
-        return { param, bodyOpenBrace: -1, bodyEnd: -1, expressionStart: bodyIdx < end ? bodyIdx : -1, expressionEnd: end };
+        return arrowBodyInfo(tokens, param, m + 2, end);
       }
     }
     return null;
@@ -678,12 +688,7 @@ function extractCallbackInfo(tokens, start, end) {
   if (tokens[k].type === 'ident' && k + 2 < end
       && tokens[k + 1].type === 'punctuator' && tokens[k + 1].value === '='
       && tokens[k + 2].type === 'punctuator' && tokens[k + 2].value === '>') {
-    const param = tokens[k].value;
-    const bodyIdx = k + 3;
-    if (bodyIdx < end && tokens[bodyIdx].type === 'punctuator' && tokens[bodyIdx].value === '{') {
-      return { param, bodyOpenBrace: bodyIdx, bodyEnd: skipBalanced(tokens, bodyIdx, '{', '}') };
-    }
-    return { param, bodyOpenBrace: -1, bodyEnd: -1, expressionStart: bodyIdx < end ? bodyIdx : -1, expressionEnd: end };
+    return arrowBodyInfo(tokens, tokens[k].value, k + 3, end);
   }
   return null;
 }
@@ -1051,9 +1056,9 @@ function templateSegments(template) {
 }
 
 /**
- * The matcher of a `.each`/`.for` title: test(name) is true when the name is the title with any text for each placeholder.
- * It finds the fixed texts in order, each at its first place after the one before (which is enough for placeholders that
- * match any text), so a name is checked in time linear in its length for each fixed text, never by backtracking.
+ * Returns a matcher for a `.each`/`.for` title where test(name) is true when name matches the title with any text for each placeholder.
+ * It finds the fixed texts in order, each at its first position after the previous one, which suffices for wildcard placeholders.
+ * Matching therefore runs in linear time for each fixed text, without backtracking.
  */
 function templatePattern(template) {
   const segments = templateSegments(template);

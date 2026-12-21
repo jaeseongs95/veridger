@@ -34,17 +34,21 @@ Both installers (`deploy/install-hook.sh`, `deploy/install-hook.cmd`) are thin p
 
 ## Client hooks
 
-The hook is two programs that lie next to each other in the plugin folder. The hosts run the **light client**,
+The hook consists of two programs placed side by side in the plugin folder. Hosts run the **light client**,
 `ledger-client-hook.jar`, which serves all clients; the first argument selects the client:
-`java -jar ledger-client-hook.jar claude`, `codex` or `antigravity`. Its code uses no JDK module beyond `java.base` and no Spring,
-Jackson or logging library; the jar also holds the file protection of `ledger-files` and JNA. A call to a running resident program
-loads no JNA class: JNA is loaded on Windows only, when the client starts the resident program. For every call the client
-carries the input of the host over the loopback to the **resident program**,
-`ledger-hook-resident.jar` (a Spring Boot application), and prints what that answers. What the host sees did not change: the host
-JSON on the standard input, only the answer on the standard output (no JVM line, no log line), the exit codes and what a failure
-means. The plugin directories are in `clients/claude`, `clients/codex` and `clients/antigravity` (see the README of each). For guided installation or upgrades, run `deploy/install-hook.sh` (Linux) or `deploy\install-hook.cmd` (Windows). They download the hook JARs of their own release and verify the signature of `SHA256SUMS` (see Verifying a release in the installation guide) and then the digests in a private staging directory, before delegating to `ledger-hook-resident.jar install-hook` to merge Codex, Claude and Antigravity hook configurations with backups, start the resident program, and run a live smoke test. The hook
-needs a Java 25 runtime on the `PATH` of the client host; with no hook, or a failing hook, every read, write and attachment call is refused with
-`HOST_ATTESTATION_REQUIRED`.
+`java -jar ledger-client-hook.jar claude`, `codex` or `antigravity`. It uses no JDK module beyond `java.base` and no Spring,
+Jackson, or logging library. The jar also bundles the file protection code from `ledger-files` and JNA. A call to a running
+resident program loads no JNA class: JNA loads on Windows only when the client starts the resident program. For every call,
+the client forwards the host input over loopback to the **resident program**, `ledger-hook-resident.jar` (a Spring Boot
+application), and prints the response. What the host sees stays unchanged: the host JSON on standard input, only the answer
+on standard output (no JVM line or log line), the exit codes, and the failure meanings. The plugin directories live in
+`clients/claude`, `clients/codex`, and `clients/antigravity` (see each README). For guided installation or upgrades, run
+`deploy/install-hook.sh` (Linux) or `deploy\install-hook.cmd` (Windows). These installers download the hook JARs for their
+release into a private staging directory. They verify the `SHA256SUMS` signature (see Verifying a release in the installation
+guide) and then verify each digest. Finally, they delegate to `ledger-hook-resident.jar install-hook` to back up and merge
+Codex, Claude, and Antigravity hook configurations, start the resident program, and run a live smoke test. The hook needs a
+Java 25 runtime on the client host's `PATH`. Without a hook or when a hook fails, every read, write, and attachment call is
+refused with `HOST_ATTESTATION_REQUIRED`.
 
 The hook signs all 49 attested Veridger tools: the 23 write and session tools (including `ledger_whoami`, `ledger_rule_drafts`, and `ledger_test_case_save`), all 21 read tools, and the five attachment tools (`artifact_begin`, `artifact_chunk`, `artifact_finish`, `artifact_status`, `artifact_read`), named `mcp__<server>__ledger_<op>` or `mcp__<server>__<server>_ledger_<op>` (Codex Apps: `mcp__codex_apps__app_<app>_ledger_<op>`). Only `artifact_download_chunk` (authorized by its `downloadTicket`) and non-Veridger tools pass unchanged.
 The value of `_hostAttestation` is a signed token, `ala5.<clientVersion>.<author>.<tool>.<operationKey>.<argumentsDigest>.<issuedAt>.<keyId>.<signature>`. The client version is the release of the hook (`MAJOR.MINOR.PATCH`). The author is `<vendor>:<session-id>` (for example

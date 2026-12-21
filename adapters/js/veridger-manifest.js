@@ -562,7 +562,7 @@ function isObjectManagerPath(raw) {
 }
 
 /**
- * Refuses a `..` of the given path that steps back out of a symbolic link or a junction: a POSIX system resolves the
+ * Refuses a parent-directory segment of the given path that steps back out of a symbolic link or a junction: a POSIX system resolves the
  * link before its parent, so the folder reached would not be the one the normalized path names.
  */
 function rejectLinksSteppedOutOf(raw, kind) {

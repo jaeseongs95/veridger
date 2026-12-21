@@ -28,7 +28,7 @@ public abstract class VerifyRuntimeClasspath extends DefaultTask {
             "org.projectlombok", "info.picocli", "org.springframework.shell", "org.zeroturnaround");
 
     /**
-     * The test platform is test code only: the support that the tests of every module share. It connects to the test PostgreSQL
+     * The test platform holds code used only for tests: the support that the tests of every module share. It connects to the test PostgreSQL
      * instance, so its runtime classpath holds the PostgreSQL driver; in return no module may have it on the runtime classpath of its
      * main code ({@link #getRuntimeProjects()}).
      */
@@ -49,7 +49,7 @@ public abstract class VerifyRuntimeClasspath extends DefaultTask {
     @Input
     public abstract SetProperty<String> getRuntimeProjects();
 
-    /** Groups that are allowed on this module although they are forbidden on the others (the test PostgreSQL driver of the test platform). */
+    /** Groups that are allowed on this module, although they are forbidden on the others (the test PostgreSQL driver of the test platform). */
     @Input
     public abstract SetProperty<String> getAllowedGroups();
 

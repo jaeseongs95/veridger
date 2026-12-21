@@ -237,7 +237,7 @@ try {
     });
     assert.strictEqual(fs.existsSync(path.join(realDir, 'escape.ndjson')), false);
     assert.strictEqual(fs.existsSync(path.join(nestedReal, 'escape.ndjson')), false);
-    // a .. that steps back out of the link is refused, though the normalized path holds no link
+    // a parent-directory segment that steps back out of the link is refused, though the normalized path holds no link
     assert.throws(() => manifest.validateOutputPath(`${linkDir}${path.sep}..${path.sep}stepped.ndjson`), /step back out/);
     assert.strictEqual(manifest.validateOutputPath(path.join(tmpRoot, 'plain-out.ndjson')), path.join(tmpRoot, 'plain-out.ndjson'));
 
@@ -1568,6 +1568,18 @@ try {
     assert.strictEqual(unlinkCalls, 0);
   });
 
+  function runVitestV3Report(projectRoot, prefix, mod) {
+    const mOut = path.join(projectRoot, 'out', `${prefix}-m.ndjson`);
+    const rOut = path.join(projectRoot, 'out', `${prefix}-r.ndjson`);
+    const reporter = new VeridgerVitestReporter({ manifestOut: mOut, resultsOut: rOut });
+    reporter.onInit({ config: { root: projectRoot } });
+    reporter.onTestRunEnd(Object.freeze([mod]), Object.freeze([]), 'failed');
+    return {
+      cases: new Map(readNdjson(mOut).slice(1).map((c) => [c.test_ref, c])),
+      results: new Map(readNdjson(rOut).slice(1).map((r) => [r.test_ref, r]))
+    };
+  }
+
   test('the Vitest 3/4 reporter reads the TestModule, TestSuite and TestCase objects of both versions as static discovery names them', () => {
     const projectRoot = kindRoot('vitest34-api');
     const specFile = path.join(projectRoot, 'src', 'cart.spec.js');
@@ -1601,13 +1613,7 @@ try {
       ['3', vitestModule({ moduleId: specFile, children })],
       ['4', vitestModule({ moduleId: specFile, relativeModuleId: 'src/cart.spec.js', children })]
     ]) {
-      const mOut = path.join(projectRoot, 'out', `v${version}-m.ndjson`);
-      const rOut = path.join(projectRoot, 'out', `v${version}-r.ndjson`);
-      const reporter = new VeridgerVitestReporter({ manifestOut: mOut, resultsOut: rOut });
-      reporter.onInit({ config: { root: projectRoot } });
-      reporter.onTestRunEnd(Object.freeze([mod]), Object.freeze([]), 'failed');
-      const cases = new Map(readNdjson(mOut).slice(1).map((c) => [c.test_ref, c]));
-      const results = new Map(readNdjson(rOut).slice(1).map((r) => [r.test_ref, r]));
+      const { cases, results } = runVitestV3Report(projectRoot, `v${version}`, mod);
       assert.deepStrictEqual([...cases.keys()].filter((ref) => ref !== 'Cart Totals').sort(), statics, version);
       assert.strictEqual(cases.get('cart.adds').case_kind, 'SEC', version);
       assert.deepStrictEqual(cases.get('cart.adds').tags, ['sec'], version);
@@ -1674,13 +1680,7 @@ try {
       ['3', vitestModule({ moduleId: specFile, children })],
       ['4', vitestModule({ moduleId: specFile, relativeModuleId: 'src/regions.spec.js', children })]
     ]) {
-      const mOut = path.join(projectRoot, 'out', `v${version}-each-m.ndjson`);
-      const rOut = path.join(projectRoot, 'out', `v${version}-each-r.ndjson`);
-      const reporter = new VeridgerVitestReporter({ manifestOut: mOut, resultsOut: rOut });
-      reporter.onInit({ config: { root: projectRoot } });
-      reporter.onTestRunEnd(Object.freeze([mod]), Object.freeze([]), 'failed');
-      const cases = new Map(readNdjson(mOut).slice(1).map((c) => [c.test_ref, c]));
-      const results = new Map(readNdjson(rOut).slice(1).map((r) => [r.test_ref, r]));
+      const { cases, results } = runVitestV3Report(projectRoot, `v${version}-each`, mod);
       assert.deepStrictEqual([...cases.keys()].filter((ref) => ref !== 'Outer Region us > edge').sort(), statics, version);
       const shipsCase = cases.get('Outer Region %s > edge ships > %i');
       assert.strictEqual(shipsCase.case_kind, 'INT', version);

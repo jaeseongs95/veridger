@@ -118,7 +118,7 @@ def mask_ledger_ids(text: str | None) -> str | None:
 
 
 def _strip_controlling(text: str) -> str:
-    return veridger_sdk._strip_edges("".join(ch for ch in text if not is_controlling(ch)))
+    return veridger_sdk.strip_edges("".join(ch for ch in text if not is_controlling(ch)))
 
 
 def sanitize_framework(raw: str | None) -> str | None:
@@ -153,7 +153,7 @@ def sanitize_path(
 ) -> str | None:
     if file_path is None:
         return None
-    candidate = veridger_sdk._strip_edges(str(file_path))
+    candidate = veridger_sdk.strip_edges(str(file_path))
     if not candidate:
         return None
     if project_root is not None:
@@ -564,7 +564,7 @@ def _is_object_manager_path(raw: str) -> bool:
 
 
 def _reject_links_stepped_out_of(raw: str, label: str) -> None:
-    """Refuses a ``..`` of ``raw`` that steps back out of a symbolic link or a junction: a POSIX system resolves the link
+    """Refuses a parent-directory segment of ``raw`` that steps back out of a symbolic link or a junction: a POSIX system resolves the link
     before its parent, so the folder reached would not be the one the normalized path names."""
     absolute = os.path.join(os.getcwd(), raw)
     drive, rest = os.path.splitdrive(absolute)

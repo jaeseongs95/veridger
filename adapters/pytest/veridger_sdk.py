@@ -42,7 +42,7 @@ def _is_invisible_edge(ch: str) -> bool:
     return ch.isspace() or unicodedata.category(ch) == "Zs" or ord(ch) in _INVISIBLE_EDGE_EXTRA
 
 
-def _strip_edges(text: str) -> str:
+def strip_edges(text: str) -> str:
     start = 0
     end = len(text)
     while start < end and _is_invisible_edge(text[start]):
@@ -111,16 +111,16 @@ def sanitize_qa_single_line(raw: str | None, max_chars: int) -> str | None:
         return None
     if not isinstance(raw, str):
         raise ValueError("QA text field must be a string")
-    collapsed = _strip_edges(unicodedata.normalize(
+    collapsed = strip_edges(unicodedata.normalize(
         "NFC",
         raw.replace("\r\n", " ").replace("\r", " ").replace("\n", " ").replace("\t", " "),
     ))
     if not collapsed:
         return None
-    cleaned = _strip_edges("".join(ch for ch in collapsed if not is_controlling(ch)))
+    cleaned = strip_edges("".join(ch for ch in collapsed if not is_controlling(ch)))
     if not cleaned:
         return None
-    clipped = _strip_edges(cleaned[:max_chars])
+    clipped = strip_edges(cleaned[:max_chars])
     return clipped or None
 
 
@@ -131,13 +131,13 @@ def sanitize_qa_multi_line(raw: str | None, max_chars: int) -> str | None:
         return None
     if not isinstance(raw, str):
         raise ValueError("QA text field must be a string")
-    normalized = _strip_edges(unicodedata.normalize("NFC", raw.replace("\r\n", "\n").replace("\r", "\n")))
+    normalized = strip_edges(unicodedata.normalize("NFC", raw.replace("\r\n", "\n").replace("\r", "\n")))
     if not normalized:
         return None
-    cleaned = _strip_edges("".join(ch for ch in normalized if ch in ("\n", "\t") or not is_controlling(ch)))
+    cleaned = strip_edges("".join(ch for ch in normalized if ch in ("\n", "\t") or not is_controlling(ch)))
     if not cleaned:
         return None
-    clipped = _strip_edges(cleaned[:max_chars])
+    clipped = strip_edges(cleaned[:max_chars])
     return clipped or None
 
 

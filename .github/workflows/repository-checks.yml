@@ -178,14 +178,18 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
-      # The modules are checked in eight groups at once, each on a runner of its own with its own test database: the core
-      # modules, the database (its integration suite), the application services with the MCP server
-      # (the two longest integration suites), the command line without its process tests, the process tests of the command
-      # line, the client hook, the admin web, and the packaged system test. The process tests of the command line (the installers and
-      # updaters run by the real cmd.exe and PowerShell) are the longest suite on Windows, so they have a runner of their own
-      # (their classes run four at a time in one test JVM, see ledger-cli/build.gradle.kts). The client hook has a runner of its own too: its
-      # process tests run after every other test of the build (the real time limit of a hook call), so beside the command line
-      # they would wait for all of its tests. A group with tasks runs those tasks instead of the check of its modules.
+      # Eight groups run in parallel. Each uses its own runner and test database.
+      # Groups cover the core modules, the database (integration suite), and the application services with the MCP server
+      # (the two longest integration suites).
+      # Separate groups run the command line unit checks, the command line process tests, the client hook, the admin web,
+      # and the packaged system test.
+      # The command line process tests run installers and updaters under real cmd.exe and PowerShell.
+      # Because they are the longest Windows suite, they have a dedicated runner.
+      # Their classes run four at a time in one test JVM (see ledger-cli/build.gradle.kts).
+      # The client hook also has a dedicated runner.
+      # Its process tests wait for every other test in the build because they enforce a real hook timeout.
+      # Running them beside the command line suite would make them wait for all command line tests.
+      # A group with explicit tasks runs those tasks instead of the default module check.
       matrix:
         include:
           - group: core
