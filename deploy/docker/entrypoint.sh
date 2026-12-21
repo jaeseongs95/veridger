@@ -79,11 +79,16 @@ if [ "$COMPONENT" = "cli" ] && [ -n "${VERIDGER_CLI_STDIN_FILE:-}" ]; then
         *) fail "VERIDGER_CLI_STDIN_FILE must reside under ${SECRETS_DIR}/" ;;
     esac
     case "$STDIN_FILE" in
-        *'/../'*|*'..') fail "VERIDGER_CLI_STDIN_FILE must not contain parent traversal" ;;
+        *'/../'*|*'/..') fail "VERIDGER_CLI_STDIN_FILE must not contain parent traversal" ;;
     esac
     [ ! -L "$STDIN_FILE" ] || fail "VERIDGER_CLI_STDIN_FILE must not be a symbolic link"
-    [ -f "$STDIN_FILE" ] && [ -r "$STDIN_FILE" ] || fail "VERIDGER_CLI_STDIN_FILE is missing or unreadable"
-    exec java "$@" < "$STDIN_FILE"
+    REAL_STDIN=$(readlink -f -- "$STDIN_FILE") || fail "VERIDGER_CLI_STDIN_FILE could not be resolved"
+    case "$REAL_STDIN" in
+        "${SECRETS_DIR}/"*) ;;
+        *) fail "VERIDGER_CLI_STDIN_FILE must resolve inside ${SECRETS_DIR}/" ;;
+    esac
+    [ -f "$REAL_STDIN" ] && [ -r "$REAL_STDIN" ] || fail "VERIDGER_CLI_STDIN_FILE is missing or unreadable"
+    exec java "$@" < "$REAL_STDIN"
 fi
 
 exec java "$@"

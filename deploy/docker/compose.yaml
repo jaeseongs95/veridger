@@ -11,7 +11,7 @@ name: veridger
 # PostgreSQL runs on a dedicated bridge network and publishes ONLY on host loopback 127.0.0.1.
 # Secrets are mounted strictly as files under /run/secrets/*; never pass secrets on CLI args or
 # plain environment variables. On standalone Docker Compose (Linux), set host secret file owners
-# to 10001:10001 with mode 0400 (postgres_password readable by PostgreSQL UID 70 in Alpine).
+# to 10001:10001 with mode 0400 (postgres:18-alpine reads postgres_password as root before dropping to UID 70).
 #
 # Pin image digests for production deployments:
 #   VERIDGER_IMAGE=ghcr.io/jaeseongs95/veridger:<version>@sha256:<digest>

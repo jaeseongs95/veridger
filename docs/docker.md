@@ -17,18 +17,18 @@ The root `Dockerfile` builds `ledger-mcp-server.jar`, `ledger-admin-web.jar`, an
 
 ```sh
 docker build \
-  --build-arg VERIDGER_VERSION=17.0.2 \
+  --build-arg VERIDGER_VERSION=18.0.0 \
   --build-arg VERIDGER_REVISION="$(git rev-parse HEAD)" \
   --build-arg VERIDGER_CREATED="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-  -t veridger:17.0.2 .
+  -t veridger:18.0.0 .
 ```
 
-To pin immutable base image digests for reproducible builds, pass `--build-arg JDK_IMAGE=eclipse-temurin:25-jdk-alpine@sha256:<digest>` and `--build-arg JRE_IMAGE=eclipse-temurin:25-jre-alpine@sha256:<digest>`.
+To pin immutable base image digests for reproducible builds, pass `--build-arg JDK_IMAGE=eclipse-temurin:25-jdk-noble@sha256:<digest>` and `--build-arg JRE_IMAGE=eclipse-temurin:25-jre-noble@sha256:<digest>`.
 
 **Check:** confirm the image user is `10001:10001` and all three JARs are present and read-only (`0444`).
 
 ```sh
-docker run --rm --entrypoint sh veridger:17.0.2 -c 'id && ls -l /opt/veridger/lib'
+docker run --rm --entrypoint sh veridger:18.0.0 -c 'id && ls -l /opt/veridger/lib'
 ```
 
 ## 2. Prepare directories, configuration, and file-based secrets
@@ -53,11 +53,11 @@ Never pass secret values on command-line arguments, in `.env`, or in `JAVA_OPTS`
    install -d -m 0700 secrets
    ```
 
-   Edit `.env` to set `VERIDGER_IMAGE=veridger:17.0.2` if you built locally, or pin a published digest from `ghcr.io/jaeseongs95/veridger`.
+   Edit `.env` to set `VERIDGER_IMAGE=veridger:18.0.0` if you built locally, or pin a published digest from `ghcr.io/jaeseongs95/veridger`.
 
 2. Place your JDBC driver JAR in `config/drivers/` (for example `config/drivers/postgresql.jar`) and verify its SHA-256 against your publisher's digest.
 
-3. Create `config/application.yaml`, `config/mcp.yaml`, `config/admin.yaml`, and an empty `config/local.yaml` so Docker mounts regular files rather than directories. Adjust host names, ports, and accounts to match `.env` and your reverse proxy:
+3. Create `config/application.yaml`, `config/mcp.yaml`, `config/admin.yaml`, and an empty `config/local.yaml` so Docker mounts regular files rather than directories, keeping `config/local.yaml` readable by container UID `10001` (for example `touch config/local.yaml && chmod 0644 config/local.yaml`, or `sudo chown root:10001 config/local.yaml && chmod 0640 config/local.yaml`). Adjust host names, ports, and accounts to match `.env` and your reverse proxy:
 
    ```yaml
    # config/application.yaml
@@ -106,7 +106,6 @@ Never pass secret values on command-line arguments, in `.env`, or in `JAVA_OPTS`
 
    ```sh
    umask 077
-   touch config/local.yaml
    openssl rand -base64 32 > secrets/postgres_password
    openssl rand -base64 32 > secrets/db_owner_password
    openssl rand -base64 32 > secrets/ledger.jdbc.password

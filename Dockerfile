@@ -3,12 +3,12 @@
 # Multi-stage container image for Veridger (mcp-server, admin-web, and cli).
 # To pin immutable base digests for reproducible builds, override JDK_IMAGE and JRE_IMAGE:
 #   docker build \
-#     --build-arg JDK_IMAGE=eclipse-temurin:25-jdk-alpine@sha256:<digest> \
-#     --build-arg JRE_IMAGE=eclipse-temurin:25-jre-alpine@sha256:<digest> \
+#     --build-arg JDK_IMAGE=eclipse-temurin:25-jdk-noble@sha256:<digest> \
+#     --build-arg JRE_IMAGE=eclipse-temurin:25-jre-noble@sha256:<digest> \
 #     -t veridger:<version> .
 
-ARG JDK_IMAGE=eclipse-temurin:25-jdk-alpine
-ARG JRE_IMAGE=eclipse-temurin:25-jre-alpine
+ARG JDK_IMAGE=eclipse-temurin:25-jdk-noble
+ARG JRE_IMAGE=eclipse-temurin:25-jre-noble
 
 FROM ${JDK_IMAGE} AS builder
 
@@ -64,9 +64,11 @@ LABEL org.opencontainers.image.title="Veridger" \
       org.opencontainers.image.revision="${VERIDGER_REVISION}" \
       org.opencontainers.image.created="${VERIDGER_CREATED}"
 
-RUN apk add --no-cache ca-certificates tzdata \
-    && addgroup -g 10001 -S veridger \
-    && adduser -u 10001 -G veridger -S -D -H -s /sbin/nologin veridger \
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates tzdata wget \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd -g 10001 -r veridger \
+    && useradd -u 10001 -g veridger -r -M -s /usr/sbin/nologin veridger \
     && install -d -o root -g root -m 0755 \
         /opt/veridger/lib \
         /opt/veridger/bin \

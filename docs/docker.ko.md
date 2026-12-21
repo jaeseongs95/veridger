@@ -17,18 +17,18 @@
 
 ```sh
 docker build \
-  --build-arg VERIDGER_VERSION=17.0.2 \
+  --build-arg VERIDGER_VERSION=18.0.0 \
   --build-arg VERIDGER_REVISION="$(git rev-parse HEAD)" \
   --build-arg VERIDGER_CREATED="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-  -t veridger:17.0.2 .
+  -t veridger:18.0.0 .
 ```
 
-재현 가능한 빌드를 위해 베이스 이미지 다이제스트를 고정하려면 `--build-arg JDK_IMAGE=eclipse-temurin:25-jdk-alpine@sha256:<digest>`와 `--build-arg JRE_IMAGE=eclipse-temurin:25-jre-alpine@sha256:<digest>`를 함께 지정합니다.
+재현 가능한 빌드를 위해 베이스 이미지 다이제스트를 고정하려면 `--build-arg JDK_IMAGE=eclipse-temurin:25-jdk-noble@sha256:<digest>`와 `--build-arg JRE_IMAGE=eclipse-temurin:25-jre-noble@sha256:<digest>`를 함께 지정합니다.
 
 **확인:** 이미지 사용자가 `10001:10001`이고 JAR 세 개가 읽기 전용(`0444`)으로 들어 있는지 확인합니다.
 
 ```sh
-docker run --rm --entrypoint sh veridger:17.0.2 -c 'id && ls -l /opt/veridger/lib'
+docker run --rm --entrypoint sh veridger:18.0.0 -c 'id && ls -l /opt/veridger/lib'
 ```
 
 ## 2. 디렉터리, 설정, 파일 기반 비밀 값 준비
@@ -53,11 +53,11 @@ docker run --rm --entrypoint sh veridger:17.0.2 -c 'id && ls -l /opt/veridger/li
    install -d -m 0700 secrets
    ```
 
-   로컬에서 빌드했다면 `.env`의 `VERIDGER_IMAGE=veridger:17.0.2`를 맞추고, 배포된 이미지를 쓴다면 `ghcr.io/jaeseongs95/veridger` 다이제스트를 고정합니다.
+   로컬에서 빌드했다면 `.env`의 `VERIDGER_IMAGE=veridger:18.0.0`를 맞추고, 배포된 이미지를 쓴다면 `ghcr.io/jaeseongs95/veridger` 다이제스트를 고정합니다.
 
 2. JDBC 드라이버 JAR를 `config/drivers/`(예: `config/drivers/postgresql.jar`)에 두고 배포처가 공개한 SHA-256 다이제스트와 비교합니다.
 
-3. Docker가 디렉터리 대신 일반 파일로 마운트하도록 `config/application.yaml`, `config/mcp.yaml`, `config/admin.yaml`과 빈 `config/local.yaml`을 만듭니다. 호스트 이름, 포트, 계정은 `.env`와 역방향 프록시에 맞춥니다.
+3. Docker가 디렉터리 대신 일반 파일로 마운트하도록 `config/application.yaml`, `config/mcp.yaml`, `config/admin.yaml`과 빈 `config/local.yaml`을 만들고, `config/local.yaml`은 컨테이너 UID `10001`이 읽을 수 있도록 권한을 줍니다(예: `touch config/local.yaml && chmod 0644 config/local.yaml` 또는 `sudo chown root:10001 config/local.yaml && chmod 0640 config/local.yaml`). 호스트 이름, 포트, 계정은 `.env`와 역방향 프록시에 맞춥니다.
 
    ```yaml
    # config/application.yaml
@@ -106,7 +106,6 @@ docker run --rm --entrypoint sh veridger:17.0.2 -c 'id && ls -l /opt/veridger/li
 
    ```sh
    umask 077
-   touch config/local.yaml
    openssl rand -base64 32 > secrets/postgres_password
    openssl rand -base64 32 > secrets/db_owner_password
    openssl rand -base64 32 > secrets/ledger.jdbc.password
