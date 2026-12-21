@@ -57,29 +57,29 @@ public record InstallOptions(
         boolean stdin,
         boolean nonInteractive) {
 
-    public static final String NAME = DeployOptions.NAME;
+    public static final String OPTION_NAME = DeployOptions.NAME;
     public static final String PLATFORM = DeployOptions.PLATFORM;
-    public static final String HOME = DeployOptions.HOME;
+    public static final String OPTION_HOME = DeployOptions.HOME;
     public static final String JAVA = DeployOptions.JAVA;
-    public static final String JARS = "jars";
-    public static final String WINSW = DeployOptions.WINSW;
+    public static final String OPTION_JARS = "jars";
+    public static final String OPTION_WINSW = DeployOptions.WINSW;
     public static final String DRIVER_JAR = "driver-jar";
     public static final String DRIVER_CLASS = "driver-class";
     public static final String OWNER_ACCOUNT = "owner-account";
     public static final String APP_ACCOUNT = DeployOptions.APP_ACCOUNT;
     public static final String JDBC_URL = DeployOptions.JDBC_URL;
-    public static final String SCHEMA = DeployOptions.SCHEMA;
+    public static final String OPTION_SCHEMA = DeployOptions.SCHEMA;
     public static final String MCP_PORT = DeployOptions.MCP_PORT;
     public static final String ADMIN_PORT = DeployOptions.ADMIN_PORT;
     public static final String MCP_HOST = DeployOptions.MCP_HOST;
     public static final String ADMIN_HOST = DeployOptions.ADMIN_HOST;
     public static final String PG_DUMP = "pg-dump";
-    public static final String REPO = "repo";
+    public static final String OPTION_REPO = "repo";
     public static final String SERVICE_ACCOUNT = "service-account";
-    public static final String UPDATER = "updater";
-    public static final String VERSION = "version";
-    public static final String ROOT = DeployOptions.ROOT;
-    public static final String STDIN = "stdin";
+    public static final String OPTION_UPDATER = "updater";
+    public static final String OPTION_VERSION = "version";
+    public static final String OPTION_ROOT = DeployOptions.ROOT;
+    public static final String OPTION_STDIN = "stdin";
     public static final String NON_INTERACTIVE = "non-interactive";
 
     public static final String DEFAULT_DRIVER_CLASS = "org.postgresql.Driver";
@@ -93,20 +93,18 @@ public record InstallOptions(
     private static final Pattern DRIVER_FILE_NAME = Pattern.compile("^[\\p{L}\\p{M}\\p{N}._+-]+\\.jar$");
     private static final Pattern DRIVER_CLASS_NAME = Pattern.compile("^[A-Za-z_][A-Za-z0-9_$.]*$");
     private static final Pattern REPO_PATTERN = Pattern.compile("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$");
-    private static final Pattern LINUX_ABSOLUTE_PATH = Pattern.compile(
-            "^/(?!\\.{1,2}(?:/|$))[\\p{L}\\p{M}\\p{N}._+()-]+(?:/(?!\\.{1,2}(?:/|$))[\\p{L}\\p{M}\\p{N}._+()-]+)*$");
-    private static final Pattern WINDOWS_JAVA_PATH = Pattern.compile(
-            "^[A-Za-z]:/(?!\\.{1,2}(?:/|$))[ \\p{L}\\p{M}\\p{N}._+()-]+(?:/(?!\\.{1,2}(?:/|$))[ \\p{L}\\p{M}\\p{N}._+()-]+)*$");
+    private static final Pattern LINUX_PATH_SEGMENT = Pattern.compile("^[\\p{L}\\p{M}\\p{N}._+()-]+$");
+    private static final Pattern WINDOWS_PATH_SEGMENT = Pattern.compile("^[ \\p{L}\\p{M}\\p{N}._+()-]+$");
     private static final Pattern FORBIDDEN_JAVA_CHARS = Pattern.compile("[\"'%&|^!;<>`=*?{}\\[\\]\\r\\n\\x00]");
     private static final Pattern FORBIDDEN_SERVICE_ACCOUNT_CHARS = Pattern.compile("[\"'`\\r\\n\\x00;&|<>^%$!]");
     private static final Pattern VERSION_TAG = Pattern.compile("^v([0-9]+\\.[0-9]+\\.[0-9]+)$");
 
     /** Complete set of declared CLI option names for {@code Command.options()}. */
     public static final Set<String> NAMES = Set.of(
-            NAME, PLATFORM, HOME, JAVA, JARS, WINSW, DRIVER_JAR, DRIVER_CLASS,
-            OWNER_ACCOUNT, APP_ACCOUNT, JDBC_URL, SCHEMA, MCP_PORT, ADMIN_PORT,
-            MCP_HOST, ADMIN_HOST, PG_DUMP, REPO, SERVICE_ACCOUNT, UPDATER,
-            VERSION, ROOT, STDIN, NON_INTERACTIVE);
+            OPTION_NAME, PLATFORM, OPTION_HOME, JAVA, OPTION_JARS, OPTION_WINSW, DRIVER_JAR, DRIVER_CLASS,
+            OWNER_ACCOUNT, APP_ACCOUNT, JDBC_URL, OPTION_SCHEMA, MCP_PORT, ADMIN_PORT,
+            MCP_HOST, ADMIN_HOST, PG_DUMP, OPTION_REPO, SERVICE_ACCOUNT, OPTION_UPDATER,
+            OPTION_VERSION, OPTION_ROOT, OPTION_STDIN, NON_INTERACTIVE);
 
     /** Supplies default instance name and loopback ports from the packaged seed bundle. */
     public interface DefaultsSource {
@@ -167,19 +165,19 @@ public record InstallOptions(
         Objects.requireNonNull(prompts, "prompts");
         Objects.requireNonNull(probePath, "probePath");
 
-        boolean stdin = CliOptions.flag(arguments, STDIN);
+        boolean stdin = CliOptions.flag(arguments, OPTION_STDIN);
         boolean nonInteractive = CliOptions.flag(arguments, NON_INTERACTIVE);
         boolean canPrompt = !stdin && !nonInteractive && prompts.canPrompt();
 
         String rawPlatform = CliOptions.valueOrNull(arguments, PLATFORM);
         InstallPlatform.Kind platformKind = resolvePlatform(rawPlatform, probePath);
 
-        String name = valueOrDefault(CliOptions.valueOrNull(arguments, NAME), defaults.instanceName());
-        DeployForms.requireName(name, NAME);
+        String name = valueOrDefault(CliOptions.valueOrNull(arguments, OPTION_NAME), defaults.instanceName());
+        DeployForms.requireName(name, OPTION_NAME);
 
-        String home = CliOptions.valueOrNull(arguments, HOME);
+        String home = CliOptions.valueOrNull(arguments, OPTION_HOME);
         if (platformKind == InstallPlatform.Kind.LINUX && home != null) {
-            throw new UsageException(ErrorCode.INVALID_DEPLOY_VALUE, HOME);
+            throw new UsageException(ErrorCode.INVALID_DEPLOY_VALUE, OPTION_HOME);
         }
         String normalizedHome = null;
         if (platformKind == InstallPlatform.Kind.WINDOWS) {
@@ -191,17 +189,17 @@ public record InstallOptions(
         String rawJava = CliOptions.valueOrNull(arguments, JAVA);
         String javaPath = resolveJava(rawJava, platformKind);
 
-        String rawJars = CliOptions.valueOrNull(arguments, JARS);
-        Path jars = requireSafePath(rawJars, JARS);
+        String rawJars = CliOptions.valueOrNull(arguments, OPTION_JARS);
+        Path jars = requireSafePath(rawJars, OPTION_JARS);
 
-        String rawWinsw = CliOptions.valueOrNull(arguments, WINSW);
+        String rawWinsw = CliOptions.valueOrNull(arguments, OPTION_WINSW);
         if (rawWinsw == null && platformKind == InstallPlatform.Kind.WINDOWS && canPrompt) {
             rawWinsw = prompts.read("Path to winsw.exe", null);
         }
         if (platformKind == InstallPlatform.Kind.LINUX && rawWinsw != null) {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
-        Path winsw = platformKind == InstallPlatform.Kind.WINDOWS ? requireSafePath(rawWinsw, WINSW) : null;
+        Path winsw = platformKind == InstallPlatform.Kind.WINDOWS ? requireSafePath(rawWinsw, OPTION_WINSW) : null;
 
         String jdbcUrl = CliOptions.valueOrNull(arguments, JDBC_URL);
         if (jdbcUrl == null && canPrompt) {
@@ -237,9 +235,9 @@ public record InstallOptions(
         }
         appAccount = requireAccount(appAccount, APP_ACCOUNT);
 
-        String schema = CliOptions.valueOrNull(arguments, SCHEMA);
+        String schema = CliOptions.valueOrNull(arguments, OPTION_SCHEMA);
         if (schema != null && !schema.matches(SchemaProperties.NAME_PATTERN)) {
-            throw new UsageException(ErrorCode.INVALID_DEPLOY_VALUE, SCHEMA);
+            throw new UsageException(ErrorCode.INVALID_DEPLOY_VALUE, OPTION_SCHEMA);
         }
 
         int mcpPort = resolvePort(CliOptions.valueOrNull(arguments, MCP_PORT), defaults.mcpPort(), MCP_PORT);
@@ -269,7 +267,7 @@ public record InstallOptions(
             }
         }
 
-        String repo = valueOrDefault(CliOptions.valueOrNull(arguments, REPO), DEFAULT_REPO);
+        String repo = valueOrDefault(CliOptions.valueOrNull(arguments, OPTION_REPO), DEFAULT_REPO);
         if (!REPO_PATTERN.matcher(repo).matches()) {
             throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
         }
@@ -277,10 +275,10 @@ public record InstallOptions(
         String rawServiceAccount = CliOptions.valueOrNull(arguments, SERVICE_ACCOUNT);
         String serviceAccount = validateServiceAccount(rawServiceAccount);
 
-        String rawUpdater = CliOptions.valueOrNull(arguments, UPDATER);
+        String rawUpdater = CliOptions.valueOrNull(arguments, OPTION_UPDATER);
         Path updater = rawUpdater == null ? null : CliPaths.given(rawUpdater, ErrorCode.INVALID_OPTION_VALUE);
 
-        String version = CliOptions.valueOrNull(arguments, VERSION);
+        String version = CliOptions.valueOrNull(arguments, OPTION_VERSION);
         if (version != null && !"latest".equals(version)) {
             var matcher = VERSION_TAG.matcher(version);
             if (!matcher.matches() || SemVer.parse(matcher.group(1)).isEmpty()) {
@@ -288,7 +286,7 @@ public record InstallOptions(
             }
         }
 
-        String rawRoot = CliOptions.valueOrNull(arguments, ROOT);
+        String rawRoot = CliOptions.valueOrNull(arguments, OPTION_ROOT);
         Path root = rawRoot == null ? null : CliPaths.given(rawRoot, ErrorCode.INVALID_OPTION_VALUE);
 
         InstallOptions options = new InstallOptions(
@@ -381,16 +379,37 @@ public record InstallOptions(
         }
         CliPaths.given(candidate, ErrorCode.INVALID_OPTION_VALUE);
         String normalized = toForwardSlashes(candidate);
-        Pattern form = platformKind == InstallPlatform.Kind.WINDOWS ? WINDOWS_JAVA_PATH : LINUX_ABSOLUTE_PATH;
-        if (!form.matcher(normalized).matches()) {
+        if (!isPlatformAbsolute(platformKind, normalized)) {
             throw new UsageException(ErrorCode.INVALID_DEPLOY_VALUE, JAVA);
         }
         return normalized;
     }
 
     private static boolean isPlatformAbsolute(InstallPlatform.Kind platformKind, String normalizedPath) {
-        Pattern form = platformKind == InstallPlatform.Kind.WINDOWS ? WINDOWS_JAVA_PATH : LINUX_ABSOLUTE_PATH;
-        return form.matcher(normalizedPath).matches();
+        if (platformKind == InstallPlatform.Kind.WINDOWS) {
+            return normalizedPath.length() > 3
+                    && isAsciiLetter(normalizedPath.charAt(0))
+                    && normalizedPath.charAt(1) == ':'
+                    && normalizedPath.charAt(2) == '/'
+                    && hasValidPathSegments(normalizedPath.substring(3), WINDOWS_PATH_SEGMENT);
+        }
+        return normalizedPath.length() > 1
+                && normalizedPath.charAt(0) == '/'
+                && hasValidPathSegments(normalizedPath.substring(1), LINUX_PATH_SEGMENT);
+    }
+
+    private static boolean isAsciiLetter(char c) {
+        return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z');
+    }
+
+    private static boolean hasValidPathSegments(String rest, Pattern segmentPattern) {
+        for (String segment : rest.split("/", -1)) {
+            if (segment.isEmpty() || ".".equals(segment) || "..".equals(segment)
+                    || !segmentPattern.matcher(segment).matches()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static Path requireSafePath(@Nullable String raw, String option) {

@@ -294,6 +294,11 @@ public class SqlBuilder {
         return statement + " " + generateLimit(parameter);
     }
 
+    /** Wraps a fixed lateral subquery carrying an {@code ORDER BY} clause with the row limit and enclosing fixed SQL. */
+    public String wrapLateralLimit(String prefix, String inner, String parameter, String suffix) {
+        return prefix + applyLimit(inner, parameter) + suffix;
+    }
+
     /**
      * Refuses a JDBC URL that does not name PostgreSQL (no connection is made); the refusal names the URL without its password.
      *

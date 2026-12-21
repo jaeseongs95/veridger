@@ -12,7 +12,7 @@ import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.LinkedHashSet;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
@@ -36,7 +36,9 @@ import org.springframework.stereotype.Component;
 public final class SystemHostCommands implements HostCommands {
 
     private static final Logger LOG = LoggerFactory.getLogger(SystemHostCommands.class);
-    private static final Duration GRACE = Duration.ofSeconds(10);
+    private static final Duration DEFAULT_GRACE = Duration.ofSeconds(10);
+    private static final Waiter DEFAULT_WAITER =
+            (running, limit) -> running.waitFor(limit.toMillis(), TimeUnit.MILLISECONDS);
     private static final int DRAIN_CHUNK_BYTES = 8192;
     private static final int MAX_ARRAY_BYTES = Integer.MAX_VALUE - 8;
 
@@ -50,25 +52,17 @@ public final class SystemHostCommands implements HostCommands {
         boolean await(Process running, Duration limit) throws IOException, InterruptedException;
     }
 
-    private final Waiter waiter;
-    private final Duration grace;
-
     public SystemHostCommands() {
-        this((running, limit) -> running.waitFor(limit.toMillis(), TimeUnit.MILLISECONDS));
-    }
-
-    SystemHostCommands(Waiter waiter) {
-        this(waiter, GRACE);
-    }
-
-    SystemHostCommands(Waiter waiter, Duration grace) {
-        this.waiter = Objects.requireNonNull(waiter, "waiter");
-        this.grace = Objects.requireNonNull(grace, "grace");
     }
 
     @Override
     public CommandResult run(CommandSpec spec) throws IOException, InterruptedException {
+        return run(spec, DEFAULT_WAITER);
+    }
+
+    CommandResult run(CommandSpec spec, Waiter waiter) throws IOException, InterruptedException {
         Objects.requireNonNull(spec, "spec");
+        Objects.requireNonNull(waiter, "waiter");
         ProcessBuilder builder = new ProcessBuilder(spec.arguments());
         builder.directory(spec.workingDirectory().toFile());
         sanitizeEnvironment(builder.environment(), spec.strippedEnvPrefixes(), spec.environmentOverrides());
@@ -81,7 +75,7 @@ public final class SystemHostCommands implements HostCommands {
         if (logFile != null) {
             return runWithLogFile(builder, logFile, spec.timeout(), stdinFile == null, waiter);
         }
-        return runCaptured(builder, spec.timeout(), spec.maxOutputBytes(), stdinFile == null, waiter, grace);
+        return runCaptured(builder, spec.timeout(), spec.maxOutputBytes(), stdinFile == null, waiter);
     }
 
     private static CommandResult runWithLogFile(ProcessBuilder builder, Path logFile, Duration timeout,
@@ -104,7 +98,7 @@ public final class SystemHostCommands implements HostCommands {
     }
 
     private static CommandResult runCaptured(ProcessBuilder builder, Duration timeout, long maxOutputBytes,
-            boolean closeStdin, Waiter waiter, Duration grace) throws IOException, InterruptedException {
+            boolean closeStdin, Waiter waiter) throws IOException, InterruptedException {
         Process running = builder.start();
         DrainTask stdout = startDrainer("host-cmd-stdout", running.getInputStream(), maxOutputBytes);
         DrainTask stderr = startDrainer("host-cmd-stderr", running.getErrorStream(), maxOutputBytes);
@@ -125,7 +119,7 @@ public final class SystemHostCommands implements HostCommands {
             if (running.isAlive()) {
                 endProcessTree(running);
             }
-            finishDrainers(stdout, stderr, grace, primary);
+            finishDrainers(stdout, stderr, DEFAULT_GRACE, primary);
         }
         IOException failure = ioFailure(stdout.output());
         if (failure == null) {
@@ -218,51 +212,54 @@ public final class SystemHostCommands implements HostCommands {
 
     /**
      * Requests graceful termination of the child and its descendants, then forcibly terminates any survivors after
-     * {@link #GRACE}. If the calling thread is interrupted, survivors are terminated immediately and the interrupt flag
+     * {@link #DEFAULT_GRACE}. If the calling thread is interrupted, survivors are terminated immediately and the interrupt flag
      * is restored so the caller observes the original interruption or failure.
      */
-    private static void endProcessTree(Process running) {
-        Set<ProcessHandle> tree = new LinkedHashSet<>(running.descendants().toList());
-        tree.forEach(ProcessHandle::destroy);
+    static void endProcessTree(Process running) {
+        Map<ProcessHandle, CompletableFuture<ProcessHandle>> exits = new LinkedHashMap<>();
+        trackDescendants(running, exits);
+        exits.keySet().forEach(ProcessHandle::destroy);
         running.destroy();
         boolean interrupted = false;
         try {
-            if (!running.waitFor(GRACE.toMillis(), TimeUnit.MILLISECONDS)) {
-                tree.addAll(running.descendants().toList());
+            if (!running.waitFor(DEFAULT_GRACE.toMillis(), TimeUnit.MILLISECONDS)) {
+                trackDescendants(running, exits);
                 running.destroyForcibly();
             }
         } catch (InterruptedException stop) {
             Thread.currentThread().interrupt();
             interrupted = true;
-            tree.addAll(running.descendants().toList());
+            trackDescendants(running, exits);
             running.destroyForcibly();
         }
-        tree.addAll(running.descendants().toList());
-        tree.stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
+        trackDescendants(running, exits);
+        exits.keySet().stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
         if (!interrupted) {
             try {
-                running.waitFor(GRACE.toMillis(), TimeUnit.MILLISECONDS);
-                long deadlineNanos = System.nanoTime() + GRACE.toNanos();
-                for (ProcessHandle descendant : tree) {
+                running.waitFor(DEFAULT_GRACE.toMillis(), TimeUnit.MILLISECONDS);
+                long deadlineNanos = System.nanoTime() + DEFAULT_GRACE.toNanos();
+                for (Map.Entry<ProcessHandle, CompletableFuture<ProcessHandle>> entry : exits.entrySet()) {
                     long remainingNanos = deadlineNanos - System.nanoTime();
                     if (remainingNanos <= 0L) {
                         break;
                     }
-                    if (descendant.isAlive()) {
-                        try {
-                            descendant.onExit().get(remainingNanos, TimeUnit.NANOSECONDS);
-                        } catch (ExecutionException failed) {
-                            throw new IllegalStateException("Failed waiting for terminated child process", failed);
-                        } catch (TimeoutException stillExiting) {
-                            descendant.destroyForcibly();
-                            break;
-                        }
+                    try {
+                        entry.getValue().get(remainingNanos, TimeUnit.NANOSECONDS);
+                    } catch (ExecutionException failed) {
+                        throw new IllegalStateException("Failed waiting for terminated child process", failed);
+                    } catch (TimeoutException stillExiting) {
+                        entry.getKey().destroyForcibly();
+                        break;
                     }
                 }
             } catch (InterruptedException stop) {
                 Thread.currentThread().interrupt();
             }
         }
+    }
+
+    private static void trackDescendants(Process running, Map<ProcessHandle, CompletableFuture<ProcessHandle>> exits) {
+        running.descendants().forEach(descendant -> exits.computeIfAbsent(descendant, ProcessHandle::onExit));
     }
 
     private static boolean awaitUntil(CompletableFuture<byte[]> future, long deadlineNanos) {

@@ -572,7 +572,7 @@ public class TestRunRepository {
             return Map.of();
         }
         String inner = includeCi ? FLAKY_IN_WINDOW_ALL_INNER : FLAKY_IN_WINDOW_NO_CI_INNER;
-        String sql = FLAKY_IN_WINDOW_PREFIX + sqlBuilder.applyLimit(inner, ":window") + FLAKY_IN_WINDOW_SUFFIX;
+        String sql = sqlBuilder.wrapLateralLimit(FLAKY_IN_WINDOW_PREFIX, inner, ":window", FLAKY_IN_WINDOW_SUFFIX);
         Map<String, Integer> out = new HashMap<>();
         for (List<String> chunk : InLists.chunks(caseIds)) {
             jdbc.sql(sql).param("project", project).param("milestone", milestone)

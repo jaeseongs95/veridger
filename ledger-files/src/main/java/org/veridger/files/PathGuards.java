@@ -35,7 +35,7 @@ public final class PathGuards {
      * superscript digits ({@code COM¹}, {@code LPT³}). Refused on every system, so that a path names the same thing everywhere.
      */
     private static final Pattern RESERVED_NAME = Pattern.compile(
-            "^(?:CON|PRN|AUX|NUL|CONIN\\$|CONOUT\\$|COM[0-9\\u00B9\\u00B2\\u00B3]|LPT[0-9\\u00B9\\u00B2\\u00B3])[ .]*(?:[.:].*)?$",
+            "^(?:CON|PRN|AUX|NUL|CONIN\\$|CONOUT\\$|COM[0-9\\u00B9\\u00B2\\u00B3]|LPT[0-9\\u00B9\\u00B2\\u00B3]) *(?:[.:].*)?$",
             Pattern.CASE_INSENSITIVE);
 
     /** A drive of Windows as the first segment of a path ({@code C:}); a colon anywhere else names a data stream. */

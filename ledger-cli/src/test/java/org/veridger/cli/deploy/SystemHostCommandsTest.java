@@ -178,13 +178,14 @@ class SystemHostCommandsTest {
     @DisplayName("terminates child and descendant processes when timeout expires")
     void terminatesProcessTreeOnTimeout(@TempDir Path temp) throws IOException, InterruptedException {
         Path grandchildPidFile = temp.resolve("grandchild.pid");
-        SystemHostCommands timeoutCommands = new SystemHostCommands((_, _) -> {
-            Waits.untilOrFail("grandchild pid file", Duration.ofSeconds(15),
-                    () -> Files.isRegularFile(grandchildPidFile) && Files.size(grandchildPidFile) > 0);
-            return false;
-        });
-        CommandResult result = timeoutCommands.run(CommandSpec.forJava(
-                childCommand("spawn-and-hang", grandchildPidFile.toString()), temp, Duration.ofSeconds(15), 4096));
+        CommandResult result = commands.run(
+                CommandSpec.forJava(childCommand("spawn-and-hang", grandchildPidFile.toString()), temp,
+                        Duration.ofSeconds(15), 4096),
+                (_, _) -> {
+                    Waits.untilOrFail("grandchild pid file", Duration.ofSeconds(15),
+                            () -> Files.isRegularFile(grandchildPidFile) && Files.size(grandchildPidFile) > 0);
+                    return false;
+                });
         assertThat(result.timedOut()).isTrue();
         assertThat(result.succeeded()).isFalse();
         assertThat(result.exitCode()).isEqualTo(-1);

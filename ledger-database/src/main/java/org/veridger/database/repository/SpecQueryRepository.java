@@ -50,36 +50,31 @@ public class SpecQueryRepository {
             + AttentionSql.condition(AttentionKind.SPEC_COMPLETED_NOT_VERIFIED, HistoryEntity.SPEC);
     private static final String WHERE_ATT = BASE_WHERE + ATT_COMPLETED;
 
-    private static final String SEEK_CREATED_DESC =
-            " AND created_at <= :dateAfter AND (created_at < :dateAfter OR (created_at = :dateAfter AND id < :dateAfterId))";
-    private static final String SEEK_CREATED_ASC =
-            " AND created_at >= :dateAfter AND (created_at > :dateAfter OR (created_at = :dateAfter AND id > :dateAfterId))";
-    private static final String SEEK_UPDATED_DESC =
-            " AND updated_at <= :dateAfter AND (updated_at < :dateAfter OR (updated_at = :dateAfter AND id < :dateAfterId))";
-    private static final String SEEK_UPDATED_ASC =
-            " AND updated_at >= :dateAfter AND (updated_at > :dateAfter OR (updated_at = :dateAfter AND id > :dateAfterId))";
-    private static final String ORDER_CREATED_DESC = " ORDER BY created_at DESC, id DESC";
-    private static final String ORDER_CREATED_ASC = " ORDER BY created_at ASC, id ASC";
-    private static final String ORDER_UPDATED_DESC = " ORDER BY updated_at DESC, id DESC";
-    private static final String ORDER_UPDATED_ASC = " ORDER BY updated_at ASC, id ASC";
+    private static final String PAGE_CREATED_DESC = PAGE_SELECT + BASE_WHERE + QuerySeekSql.ORDER_CREATED_DESC;
+    private static final String PAGE_CREATED_DESC_AFTER =
+            PAGE_SELECT + BASE_WHERE + QuerySeekSql.SEEK_CREATED_DESC + QuerySeekSql.ORDER_CREATED_DESC;
+    private static final String PAGE_CREATED_ASC = PAGE_SELECT + BASE_WHERE + QuerySeekSql.ORDER_CREATED_ASC;
+    private static final String PAGE_CREATED_ASC_AFTER =
+            PAGE_SELECT + BASE_WHERE + QuerySeekSql.SEEK_CREATED_ASC + QuerySeekSql.ORDER_CREATED_ASC;
+    private static final String PAGE_UPDATED_DESC = PAGE_SELECT + BASE_WHERE + QuerySeekSql.ORDER_UPDATED_DESC;
+    private static final String PAGE_UPDATED_DESC_AFTER =
+            PAGE_SELECT + BASE_WHERE + QuerySeekSql.SEEK_UPDATED_DESC + QuerySeekSql.ORDER_UPDATED_DESC;
+    private static final String PAGE_UPDATED_ASC = PAGE_SELECT + BASE_WHERE + QuerySeekSql.ORDER_UPDATED_ASC;
+    private static final String PAGE_UPDATED_ASC_AFTER =
+            PAGE_SELECT + BASE_WHERE + QuerySeekSql.SEEK_UPDATED_ASC + QuerySeekSql.ORDER_UPDATED_ASC;
 
-    private static final String PAGE_CREATED_DESC = PAGE_SELECT + BASE_WHERE + ORDER_CREATED_DESC;
-    private static final String PAGE_CREATED_DESC_AFTER = PAGE_SELECT + BASE_WHERE + SEEK_CREATED_DESC + ORDER_CREATED_DESC;
-    private static final String PAGE_CREATED_ASC = PAGE_SELECT + BASE_WHERE + ORDER_CREATED_ASC;
-    private static final String PAGE_CREATED_ASC_AFTER = PAGE_SELECT + BASE_WHERE + SEEK_CREATED_ASC + ORDER_CREATED_ASC;
-    private static final String PAGE_UPDATED_DESC = PAGE_SELECT + BASE_WHERE + ORDER_UPDATED_DESC;
-    private static final String PAGE_UPDATED_DESC_AFTER = PAGE_SELECT + BASE_WHERE + SEEK_UPDATED_DESC + ORDER_UPDATED_DESC;
-    private static final String PAGE_UPDATED_ASC = PAGE_SELECT + BASE_WHERE + ORDER_UPDATED_ASC;
-    private static final String PAGE_UPDATED_ASC_AFTER = PAGE_SELECT + BASE_WHERE + SEEK_UPDATED_ASC + ORDER_UPDATED_ASC;
-
-    private static final String PAGE_ATT_CREATED_DESC = PAGE_SELECT + WHERE_ATT + ORDER_CREATED_DESC;
-    private static final String PAGE_ATT_CREATED_DESC_AFTER = PAGE_SELECT + WHERE_ATT + SEEK_CREATED_DESC + ORDER_CREATED_DESC;
-    private static final String PAGE_ATT_CREATED_ASC = PAGE_SELECT + WHERE_ATT + ORDER_CREATED_ASC;
-    private static final String PAGE_ATT_CREATED_ASC_AFTER = PAGE_SELECT + WHERE_ATT + SEEK_CREATED_ASC + ORDER_CREATED_ASC;
-    private static final String PAGE_ATT_UPDATED_DESC = PAGE_SELECT + WHERE_ATT + ORDER_UPDATED_DESC;
-    private static final String PAGE_ATT_UPDATED_DESC_AFTER = PAGE_SELECT + WHERE_ATT + SEEK_UPDATED_DESC + ORDER_UPDATED_DESC;
-    private static final String PAGE_ATT_UPDATED_ASC = PAGE_SELECT + WHERE_ATT + ORDER_UPDATED_ASC;
-    private static final String PAGE_ATT_UPDATED_ASC_AFTER = PAGE_SELECT + WHERE_ATT + SEEK_UPDATED_ASC + ORDER_UPDATED_ASC;
+    private static final String PAGE_ATT_CREATED_DESC = PAGE_SELECT + WHERE_ATT + QuerySeekSql.ORDER_CREATED_DESC;
+    private static final String PAGE_ATT_CREATED_DESC_AFTER =
+            PAGE_SELECT + WHERE_ATT + QuerySeekSql.SEEK_CREATED_DESC + QuerySeekSql.ORDER_CREATED_DESC;
+    private static final String PAGE_ATT_CREATED_ASC = PAGE_SELECT + WHERE_ATT + QuerySeekSql.ORDER_CREATED_ASC;
+    private static final String PAGE_ATT_CREATED_ASC_AFTER =
+            PAGE_SELECT + WHERE_ATT + QuerySeekSql.SEEK_CREATED_ASC + QuerySeekSql.ORDER_CREATED_ASC;
+    private static final String PAGE_ATT_UPDATED_DESC = PAGE_SELECT + WHERE_ATT + QuerySeekSql.ORDER_UPDATED_DESC;
+    private static final String PAGE_ATT_UPDATED_DESC_AFTER =
+            PAGE_SELECT + WHERE_ATT + QuerySeekSql.SEEK_UPDATED_DESC + QuerySeekSql.ORDER_UPDATED_DESC;
+    private static final String PAGE_ATT_UPDATED_ASC = PAGE_SELECT + WHERE_ATT + QuerySeekSql.ORDER_UPDATED_ASC;
+    private static final String PAGE_ATT_UPDATED_ASC_AFTER =
+            PAGE_SELECT + WHERE_ATT + QuerySeekSql.SEEK_UPDATED_ASC + QuerySeekSql.ORDER_UPDATED_ASC;
 
     private static final String COUNT_BASE = "SELECT COUNT(*) " + BASE_WHERE;
     private static final String COUNT_ATT = "SELECT COUNT(*) " + WHERE_ATT;
@@ -110,7 +105,7 @@ public class SpecQueryRepository {
         if (after != null) {
             stmt = order.bindSeek(stmt, after.at(), after.id().value());
         }
-        List<SpecSummary> fetched = stmt.query((rs, n) -> {
+        List<SpecSummary> fetched = stmt.query((rs, _) -> {
             String rawParent = rs.getString("parent_id");
             return new SpecSummary(SpecId.of(rs.getString("id")), rawParent == null ? null : SpecId.of(rawParent),
                     rs.getString("title"), SpecStatus.valueOf(rs.getString("status")), rs.getString("priority"),

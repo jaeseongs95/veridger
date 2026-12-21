@@ -5,7 +5,6 @@ package org.veridger.cli.deploy;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -19,8 +18,6 @@ import java.util.concurrent.TimeUnit;
  */
 final class HostUpdateProcess {
     private static final Set<String> JAVA_OPTIONS = Set.of("JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS");
-    /** How long a child asked to end is given before it is ended forcibly. */
-    private static final Duration GRACE = Duration.ofSeconds(10);
 
     private HostUpdateProcess() {
     }
@@ -71,39 +68,7 @@ final class HostUpdateProcess {
             }
         } finally {
             if (running.isAlive()) {
-                end(running);
-            }
-        }
-    }
-
-    /**
-     * Asks the child and what it started to end, then ends what is left after the grace. An interrupt does not stop the end: what
-     * is left is then ended forcibly at once, and the interrupt is kept for the caller, so the failure that made the child end is
-     * the one that is reported.
-     */
-    private static void end(Process running) {
-        Set<ProcessHandle> tree = new LinkedHashSet<>(running.descendants().toList());
-        tree.forEach(ProcessHandle::destroy);
-        running.destroy();
-        boolean interrupted = false;
-        try {
-            if (!running.waitFor(GRACE.toMillis(), TimeUnit.MILLISECONDS)) {
-                tree.addAll(running.descendants().toList());
-                running.destroyForcibly();
-            }
-        } catch (InterruptedException stop) {
-            Thread.currentThread().interrupt();
-            interrupted = true;
-            tree.addAll(running.descendants().toList());
-            running.destroyForcibly();
-        }
-        tree.addAll(running.descendants().toList());
-        tree.stream().filter(ProcessHandle::isAlive).forEach(ProcessHandle::destroyForcibly);
-        if (!interrupted) {
-            try {
-                running.waitFor(GRACE.toMillis(), TimeUnit.MILLISECONDS);
-            } catch (InterruptedException stop) {
-                Thread.currentThread().interrupt();
+                SystemHostCommands.endProcessTree(running);
             }
         }
     }
