@@ -230,7 +230,7 @@ kept with the counts it was decided on, and `ledger_attention` lists the issue o
 that is published after the completion lists it as `RESOLVED_THEN_FAILED` or
 `DONE_THEN_FAILED` until a later result meets the case or a reviewer waives it. The two gates are separate, so a completion may need both
 reasons. A waiver reason does not meet the cases: a milestone with an active enabled linked case that is neither met nor waived
-by a reviewer stays `BLOCKED` and is not closed. A waiver applies to a specific (milestone, case) link and ends (`EXPIRED`) if the case is retired, disabled, unlinked, or has its `test_ref` changed. On `ledger_test_sync` re-sync, omitting optional fields (`preconditions`, `steps`, `expected_result`, `priority`, `framework`, `path`, `tags`) retains existing stored values; to clear an optional field explicitly, call `ledger_test_case_save` with `""` (or `[]` for `tags`).
+by a reviewer stays `BLOCKED` and is not closed. A waiver applies to a specific (milestone, case) link and ends (`EXPIRED`) if the case is retired, disabled, unlinked, or has its `test_ref` changed. A case that comes back into the count of a milestone (reactivated, enabled again, or linked again) or whose `test_ref` changes counts only results published after that change: its waivers end and it is not run until a new result arrives. A change of `path` (`source_path`) or `tags` names the same automated test, so its results and waivers stay. On `ledger_test_sync` re-sync, omitting optional fields (`preconditions`, `steps`, `expected_result`, `priority`, `framework`, `path`, `tags`) retains existing stored values; to clear an optional field explicitly, call `ledger_test_case_save` with `""` (or `[]` for `tags`).
 
 ## Project permissions
 

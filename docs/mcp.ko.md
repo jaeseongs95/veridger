@@ -211,7 +211,7 @@ ID를 모르면 `ledger_search`, ID를 알면 `ledger_get`, 조치 대기 목록
 `DONE_TESTS_WAIVED`로 나옵니다. 완료 뒤에 게시된 결과에서 범위의 케이스가 실패하면, 이후
 결과가 그 케이스를 충족하거나 검수자가 면제할 때까지 `RESOLVED_THEN_FAILED` 또는 `DONE_THEN_FAILED`로 나옵니다. 두 게이트는 따로라서 완료에 두 사유가 모두 필요할 수 있습니다. 면제 사유가 케이스를 충족시키지는 않으므로,
 충족되지도 검수자가 면제하지도 않은 활성 연결 케이스가 있는 마일스톤은 `BLOCKED`로 남고
-종료되지 않습니다. 면제는 특정 (마일스톤, 케이스) 연결에 적용되며, 케이스가 폐기·비활성화·연결 해제되거나 `test_ref`가 바뀌면 만료(`EXPIRED`)됩니다. `ledger_test_sync` 재동기화 시 선택 필드(`preconditions`, `steps`, `expected_result`, `priority`, `framework`, `path`, `tags`)를 생략하면 기존 저장 값이 유지되며, 선택 필드를 명시적으로 비우려면 `ledger_test_case_save`에 `""`(태그는 `[]`)를 전달합니다.
+종료되지 않습니다. 면제는 특정 (마일스톤, 케이스) 연결에 적용되며, 케이스가 폐기·비활성화·연결 해제되거나 `test_ref`가 바뀌면 만료(`EXPIRED`)됩니다. 케이스가 마일스톤 집계에 다시 들어오거나(재활성화, 다시 활성화, 다시 연결) `test_ref`가 바뀌면 그 뒤에 게시된 결과만 셉니다. 면제는 만료되고, 새 결과가 올 때까지 미실행입니다. `path`(`source_path`)나 `tags`가 바뀌어도 가리키는 자동화 테스트는 같으므로 결과와 면제가 유지됩니다. `ledger_test_sync` 재동기화 시 선택 필드(`preconditions`, `steps`, `expected_result`, `priority`, `framework`, `path`, `tags`)를 생략하면 기존 저장 값이 유지되며, 선택 필드를 명시적으로 비우려면 `ledger_test_case_save`에 `""`(태그는 `[]`)를 전달합니다.
 
 ## 프로젝트 권한
 

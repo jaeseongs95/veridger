@@ -1334,4 +1334,63 @@ class TestCaseV17Test {
             assertThat(coordinator.backfill()).isEmpty();
         }
     }
+
+    @Test
+    @DisplayName("V17-07b: every way back into the count of a milestone runs the case again (a console reactivation, a reactivation with a new test_ref in one save) and ends an approved waiver; a change of source_path or tags names the same automated test, so its result stays")
+    void reactivationPathsResetAndPathOrTagChangesKeepTheResult(Scenario s) {
+        enable(s);
+        String ms1Id = milestoneId(s, MS1);
+        TestSyncService sync = s.bean(TestSyncService.class);
+        ConsoleTestService console = s.bean(ConsoleTestService.class);
+        TestCaseRepository caseRepo = s.bean(TestCaseRepository.class);
+        TestStandings standings = s.bean(TestStandings.class);
+        TestCaseSaveResult beta = sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
+                Scenario.uuid(), s.projectId(), null, null, "UNIT", "Beta case", "Beta purpose",
+                null, null, null, "P1", "v1707b::beta", "junit", "src/BetaTest.java", List.of("core"),
+                null, List.of(ms1Id), null, Scenario.REASON));
+
+        // 1. source_path and tags do not change which automated test the case runs: the result of that test stays
+        pass(s, MS1, "v1707b::beta");
+        assertThat(standings.of(s.projectId(), ms1Id).get(beta.id())).isEqualTo(TestStanding.MET);
+        TestCaseRepository.Case stored = caseRepo.findCase(s.projectId(), beta.id()).orElseThrow();
+        console.editCase(TestOwners.OWNER, new EditCaseCommand(s.projectId(), beta.id(), stored.version(), stored.title(),
+                stored.purpose(), null, null, null, "P1", stored.testRef(), stored.framework(), "src/moved/BetaTest.java",
+                "core,moved", null, "move the source of the test", Scenario.uuid()));
+        assertThat(caseRepo.findCase(s.projectId(), beta.id()).orElseThrow().sourcePath()).isEqualTo("src/moved/BetaTest.java");
+        assertThat(standings.of(s.projectId(), ms1Id).get(beta.id())).isEqualTo(TestStanding.MET);
+
+        // 2. a reactivation in the console runs the case again
+        stored = caseRepo.findCase(s.projectId(), beta.id()).orElseThrow();
+        console.editCase(TestOwners.OWNER, new EditCaseCommand(s.projectId(), beta.id(), stored.version(), stored.title(),
+                stored.purpose(), null, null, null, "P1", stored.testRef(), stored.framework(), stored.sourcePath(),
+                stored.tags(), "RETIRED", "retire in the console", Scenario.uuid()));
+        stored = caseRepo.findCase(s.projectId(), beta.id()).orElseThrow();
+        console.editCase(TestOwners.OWNER, new EditCaseCommand(s.projectId(), beta.id(), stored.version(), stored.title(),
+                stored.purpose(), null, null, null, "P1", stored.testRef(), stored.framework(), stored.sourcePath(),
+                stored.tags(), "ACTIVE", "reactivate in the console", Scenario.uuid()));
+        assertThat(standings.of(s.projectId(), ms1Id).get(beta.id())).isEqualTo(TestStanding.NOT_RUN);
+
+        // 3. an approved waiver ends when the case leaves and comes back, and a reactivation that also names a new
+        // test_ref in the same save counts neither the old result nor the waiver
+        var waiver = (org.veridger.application.write.WriteResult.TestWaiverResult) s.bean(BatchService.class).batch(
+                Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.TestWaiver(s.projectId(), "request", ms1Id,
+                        null, null, "v1707b::beta", "NOT_RUN", null, null, Scenario.REASON))).results().getFirst();
+        s.bean(org.veridger.application.write.ReviewService.class).review(Scenario.REVIEWER,
+                new org.veridger.application.write.TransitionCommand(Scenario.uuid(), "test_waiver", waiver.waiverId(),
+                        waiver.version(), "APPROVED", Scenario.REASON, null, null, null));
+        assertThat(standings.of(s.projectId(), ms1Id).get(beta.id())).isEqualTo(TestStanding.WAIVED);
+        pass(s, MS1, "v1707b::beta");
+        stored = caseRepo.findCase(s.projectId(), beta.id()).orElseThrow();
+        TestCaseSaveResult retired = sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
+                Scenario.uuid(), s.projectId(), beta.id(), stored.version(), null, null, null, null, null, null, null,
+                null, null, null, null, "RETIRED", null, null, Scenario.REASON));
+        TestCaseSaveResult back = sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
+                Scenario.uuid(), s.projectId(), beta.id(), retired.version(), null, null, null, null, null, null, null,
+                "v1707b::gamma", null, null, null, "ACTIVE", null, null, Scenario.REASON));
+        assertThat(back.state()).isEqualTo("ACTIVE");
+        assertThat(caseRepo.findCase(s.projectId(), beta.id()).orElseThrow().testRef()).isEqualTo("v1707b::gamma");
+        assertThat(standings.of(s.projectId(), ms1Id).get(beta.id())).isEqualTo(TestStanding.NOT_RUN);
+        assertThat(s.ctx().jdbc().sql("SELECT state FROM test_case_waiver WHERE id = ?").param(waiver.waiverId())
+                .query(String.class).single()).isEqualTo("EXPIRED");
+    }
 }

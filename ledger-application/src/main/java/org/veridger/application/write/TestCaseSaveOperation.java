@@ -356,6 +356,8 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
                 scopes.removeCaseFromMilestone(project.value(), lm.milestoneId(), caseId);
             }
         } else {
+            // a case that comes back into the count or runs another automated test counts only results published from now on;
+            // a new source_path or new tags name the same test, so its results and waivers stay (docs/mcp.md, test gates)
             if (reactivating || refChanged) {
                 String expireReason = reactivating ? "test case reactivated" : "test_ref changed";
                 for (TestCaseRepository.CaseMilestone lm : activeLinked) {
