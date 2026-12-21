@@ -1,0 +1,472 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.cli.install;
+
+import java.io.IOException;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.util.Objects;
+import java.util.Set;
+import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
+import org.springframework.boot.ApplicationArguments;
+import org.veridger.cli.CliOptions;
+import org.veridger.cli.CliPaths;
+import org.veridger.cli.ErrorCode;
+import org.veridger.cli.FailureException;
+import org.veridger.cli.UsageException;
+import org.veridger.cli.deploy.DeployForms;
+import org.veridger.cli.deploy.DeployLayout;
+import org.veridger.cli.deploy.DeployOptions;
+import org.veridger.cli.secret.SecretFolder;
+import org.veridger.database.schema.GrantApplier;
+import org.veridger.database.schema.SchemaProperties;
+import org.veridger.release.SemVer;
+import org.veridger.seed.SeedBundle;
+import org.veridger.seed.SeedUnavailableException;
+
+/**
+ * Parses and validates all post-verification options accepted by {@code ledger-cli install}.
+ *
+ * <p>No secret (database password, admin token, or MCP token) is ever accepted on the command line: JDBC URLs are
+ * screened through {@link SecretFolder#carriesPassword(String)} and rejected without echoing the value.
+ */
+public record InstallOptions(
+        String name,
+        InstallPlatform.Kind platformKind,
+        @Nullable String home,
+        String javaPath,
+        Path jars,
+        @Nullable Path winsw,
+        Path driverJar,
+        String driverClass,
+        String ownerAccount,
+        String appAccount,
+        String jdbcUrl,
+        @Nullable String schema,
+        int mcpPort,
+        int adminPort,
+        @Nullable String mcpHost,
+        @Nullable String adminHost,
+        @Nullable Path pgDump,
+        String repo,
+        @Nullable String serviceAccount,
+        @Nullable Path updater,
+        @Nullable String version,
+        @Nullable Path root,
+        boolean stdin,
+        boolean nonInteractive) {
+
+    public static final String NAME = DeployOptions.NAME;
+    public static final String PLATFORM = DeployOptions.PLATFORM;
+    public static final String HOME = DeployOptions.HOME;
+    public static final String JAVA = DeployOptions.JAVA;
+    public static final String JARS = "jars";
+    public static final String WINSW = DeployOptions.WINSW;
+    public static final String DRIVER_JAR = "driver-jar";
+    public static final String DRIVER_CLASS = "driver-class";
+    public static final String OWNER_ACCOUNT = "owner-account";
+    public static final String APP_ACCOUNT = DeployOptions.APP_ACCOUNT;
+    public static final String JDBC_URL = DeployOptions.JDBC_URL;
+    public static final String SCHEMA = DeployOptions.SCHEMA;
+    public static final String MCP_PORT = DeployOptions.MCP_PORT;
+    public static final String ADMIN_PORT = DeployOptions.ADMIN_PORT;
+    public static final String MCP_HOST = DeployOptions.MCP_HOST;
+    public static final String ADMIN_HOST = DeployOptions.ADMIN_HOST;
+    public static final String PG_DUMP = "pg-dump";
+    public static final String REPO = "repo";
+    public static final String SERVICE_ACCOUNT = "service-account";
+    public static final String UPDATER = "updater";
+    public static final String VERSION = "version";
+    public static final String ROOT = DeployOptions.ROOT;
+    public static final String STDIN = "stdin";
+    public static final String NON_INTERACTIVE = "non-interactive";
+
+    public static final String DEFAULT_DRIVER_CLASS = "org.postgresql.Driver";
+    public static final String DEFAULT_OWNER_ACCOUNT = "ledger_owner";
+    public static final String DEFAULT_APP_ACCOUNT = "ledger_app";
+    public static final String DEFAULT_REPO = "jaeseongs95/veridger";
+
+    static final int MIN_PORT = 1024;
+    static final int MAX_PORT = 65535;
+
+    private static final Pattern DRIVER_FILE_NAME = Pattern.compile("^[\\p{L}\\p{M}\\p{N}._+-]+\\.jar$");
+    private static final Pattern DRIVER_CLASS_NAME = Pattern.compile("^[A-Za-z_][A-Za-z0-9_$.]*$");
+    private static final Pattern REPO_PATTERN = Pattern.compile("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$");
+    private static final Pattern LINUX_ABSOLUTE_PATH = Pattern.compile(
+            "^/(?!\\.{1,2}(?:/|$))[\\p{L}\\p{M}\\p{N}._+()-]+(?:/(?!\\.{1,2}(?:/|$))[\\p{L}\\p{M}\\p{N}._+()-]+)*$");
+    private static final Pattern WINDOWS_JAVA_PATH = Pattern.compile(
+            "^[A-Za-z]:/(?!\\.{1,2}(?:/|$))[ \\p{L}\\p{M}\\p{N}._+()-]+(?:/(?!\\.{1,2}(?:/|$))[ \\p{L}\\p{M}\\p{N}._+()-]+)*$");
+    private static final Pattern FORBIDDEN_JAVA_CHARS = Pattern.compile("[\"'%&|^!;<>`=*?{}\\[\\]\\r\\n\\x00]");
+    private static final Pattern FORBIDDEN_SERVICE_ACCOUNT_CHARS = Pattern.compile("[\"'`\\r\\n\\x00;&|<>^%$!]");
+    private static final Pattern VERSION_TAG = Pattern.compile("^v([0-9]+\\.[0-9]+\\.[0-9]+)$");
+
+    /** Complete set of declared CLI option names for {@code Command.options()}. */
+    public static final Set<String> NAMES = Set.of(
+            NAME, PLATFORM, HOME, JAVA, JARS, WINSW, DRIVER_JAR, DRIVER_CLASS,
+            OWNER_ACCOUNT, APP_ACCOUNT, JDBC_URL, SCHEMA, MCP_PORT, ADMIN_PORT,
+            MCP_HOST, ADMIN_HOST, PG_DUMP, REPO, SERVICE_ACCOUNT, UPDATER,
+            VERSION, ROOT, STDIN, NON_INTERACTIVE);
+
+    /** Supplies default instance name and loopback ports from the packaged seed bundle. */
+    public interface DefaultsSource {
+        String instanceName();
+
+        int mcpPort();
+
+        int adminPort();
+
+        static DefaultsSource packaged() {
+            return new PackagedDefaultsSource();
+        }
+    }
+
+    private static final class PackagedDefaultsSource implements DefaultsSource {
+
+        private final SeedBundle bundle = SeedBundle.packaged();
+
+        @Override
+        public String instanceName() {
+            return readDefault("instance-name");
+        }
+
+        @Override
+        public int mcpPort() {
+            return parseDefaultPort("mcp-port");
+        }
+
+        @Override
+        public int adminPort() {
+            return parseDefaultPort("admin-port");
+        }
+
+        private String readDefault(String key) {
+            try {
+                return bundle.installDefault(key);
+            } catch (SeedUnavailableException unavailable) {
+                throw new FailureException(ErrorCode.SEED_UNAVAILABLE, unavailable, unavailable.getMessage());
+            }
+        }
+
+        private int parseDefaultPort(String key) {
+            String raw = readDefault(key);
+            try {
+                return Integer.parseInt(raw);
+            } catch (NumberFormatException invalid) {
+                throw new FailureException(ErrorCode.SEED_UNAVAILABLE, invalid,
+                        "install default " + key + " is not a valid port number");
+            }
+        }
+    }
+
+    /** Parses, optionally prompts for missing required inputs, validates all fields, and returns an {@link InstallPlan}. */
+    public static InstallPlan parseAndResolve(ApplicationArguments arguments, DefaultsSource defaults,
+            InstallPrompts prompts, Path probePath) {
+        Objects.requireNonNull(arguments, "arguments");
+        Objects.requireNonNull(defaults, "defaults");
+        Objects.requireNonNull(prompts, "prompts");
+        Objects.requireNonNull(probePath, "probePath");
+
+        boolean stdin = CliOptions.flag(arguments, STDIN);
+        boolean nonInteractive = CliOptions.flag(arguments, NON_INTERACTIVE);
+        boolean canPrompt = !stdin && !nonInteractive && prompts.canPrompt();
+
+        String rawPlatform = CliOptions.valueOrNull(arguments, PLATFORM);
+        InstallPlatform.Kind platformKind = resolvePlatform(rawPlatform, probePath);
+
+        String name = valueOrDefault(CliOptions.valueOrNull(arguments, NAME), defaults.instanceName());
+        DeployForms.requireName(name, NAME);
+
+        String home = CliOptions.valueOrNull(arguments, HOME);
+        if (platformKind == InstallPlatform.Kind.LINUX && home != null) {
+            throw new UsageException(ErrorCode.INVALID_DEPLOY_VALUE, HOME);
+        }
+        String normalizedHome = null;
+        if (platformKind == InstallPlatform.Kind.WINDOWS) {
+            String candidateHome = home != null ? home : DeployLayout.WINDOWS_HOME_ROOT + "/" + name;
+            CliPaths.given(candidateHome, ErrorCode.INVALID_OPTION_VALUE);
+            normalizedHome = toForwardSlashes(candidateHome);
+        }
+
+        String rawJava = CliOptions.valueOrNull(arguments, JAVA);
+        String javaPath = resolveJava(rawJava, platformKind);
+
+        String rawJars = CliOptions.valueOrNull(arguments, JARS);
+        Path jars = requireSafePath(rawJars, JARS);
+
+        String rawWinsw = CliOptions.valueOrNull(arguments, WINSW);
+        if (rawWinsw == null && platformKind == InstallPlatform.Kind.WINDOWS && canPrompt) {
+            rawWinsw = prompts.read("Path to winsw.exe", null);
+        }
+        if (platformKind == InstallPlatform.Kind.LINUX && rawWinsw != null) {
+            throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
+        }
+        Path winsw = platformKind == InstallPlatform.Kind.WINDOWS ? requireSafePath(rawWinsw, WINSW) : null;
+
+        String jdbcUrl = CliOptions.valueOrNull(arguments, JDBC_URL);
+        if (jdbcUrl == null && canPrompt) {
+            jdbcUrl = prompts.read("JDBC URL (e.g. jdbc:postgresql://127.0.0.1:5432/veridger)", null);
+        }
+        jdbcUrl = requireNonNullOption(jdbcUrl);
+        if (SecretFolder.carriesPassword(jdbcUrl)) {
+            throw new UsageException(ErrorCode.SECRET_ON_COMMAND_LINE, JDBC_URL);
+        }
+
+        String rawDriverJar = CliOptions.valueOrNull(arguments, DRIVER_JAR);
+        if (rawDriverJar == null && canPrompt) {
+            rawDriverJar = prompts.read("Path to JDBC driver JAR", null);
+        }
+        Path driverJar = requireSafePath(rawDriverJar, DRIVER_JAR);
+        requireDriverFileName(driverJar);
+
+        String driverClass = CliOptions.valueOrNull(arguments, DRIVER_CLASS);
+        if (driverClass == null && canPrompt) {
+            driverClass = prompts.read("JDBC driver class", DEFAULT_DRIVER_CLASS);
+        }
+        driverClass = requireDriverClass(driverClass);
+
+        String ownerAccount = CliOptions.valueOrNull(arguments, OWNER_ACCOUNT);
+        if (ownerAccount == null && canPrompt) {
+            ownerAccount = prompts.read("Database DDL owner account", DEFAULT_OWNER_ACCOUNT);
+        }
+        ownerAccount = requireAccount(ownerAccount, OWNER_ACCOUNT);
+
+        String appAccount = CliOptions.valueOrNull(arguments, APP_ACCOUNT);
+        if (appAccount == null && canPrompt) {
+            appAccount = prompts.read("Database application account", DEFAULT_APP_ACCOUNT);
+        }
+        appAccount = requireAccount(appAccount, APP_ACCOUNT);
+
+        String schema = CliOptions.valueOrNull(arguments, SCHEMA);
+        if (schema != null && !schema.matches(SchemaProperties.NAME_PATTERN)) {
+            throw new UsageException(ErrorCode.INVALID_DEPLOY_VALUE, SCHEMA);
+        }
+
+        int mcpPort = resolvePort(CliOptions.valueOrNull(arguments, MCP_PORT), defaults.mcpPort(), MCP_PORT);
+        int adminPort = resolvePort(CliOptions.valueOrNull(arguments, ADMIN_PORT), defaults.adminPort(), ADMIN_PORT);
+        if (mcpPort == adminPort) {
+            throw new UsageException(ErrorCode.INVALID_DEPLOY_VALUE, ADMIN_PORT);
+        }
+
+        String mcpHost = optionalHost(CliOptions.valueOrNull(arguments, MCP_HOST), MCP_HOST);
+        String adminHost = optionalHost(CliOptions.valueOrNull(arguments, ADMIN_HOST), ADMIN_HOST);
+        if (mcpHost != null && Objects.equals(mcpHost, adminHost)) {
+            throw new UsageException(ErrorCode.INVALID_DEPLOY_VALUE, ADMIN_HOST);
+        }
+
+        String rawPgDump = CliOptions.valueOrNull(arguments, PG_DUMP);
+        Path pgDump = null;
+        if (rawPgDump != null) {
+            pgDump = CliPaths.given(rawPgDump, ErrorCode.INVALID_OPTION_VALUE);
+            if (!isPlatformAbsolute(platformKind, toForwardSlashes(rawPgDump))) {
+                throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
+            }
+            if (!DEFAULT_DRIVER_CLASS.equals(driverClass)) {
+                throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
+            }
+            if (ownerAccount.equalsIgnoreCase(appAccount)) {
+                throw new UsageException(ErrorCode.INVALID_DEPLOY_VALUE, OWNER_ACCOUNT);
+            }
+        }
+
+        String repo = valueOrDefault(CliOptions.valueOrNull(arguments, REPO), DEFAULT_REPO);
+        if (!REPO_PATTERN.matcher(repo).matches()) {
+            throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
+        }
+
+        String rawServiceAccount = CliOptions.valueOrNull(arguments, SERVICE_ACCOUNT);
+        String serviceAccount = validateServiceAccount(rawServiceAccount);
+
+        String rawUpdater = CliOptions.valueOrNull(arguments, UPDATER);
+        Path updater = rawUpdater == null ? null : CliPaths.given(rawUpdater, ErrorCode.INVALID_OPTION_VALUE);
+
+        String version = CliOptions.valueOrNull(arguments, VERSION);
+        if (version != null && !"latest".equals(version)) {
+            var matcher = VERSION_TAG.matcher(version);
+            if (!matcher.matches() || SemVer.parse(matcher.group(1)).isEmpty()) {
+                throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
+            }
+        }
+
+        String rawRoot = CliOptions.valueOrNull(arguments, ROOT);
+        Path root = rawRoot == null ? null : CliPaths.given(rawRoot, ErrorCode.INVALID_OPTION_VALUE);
+
+        InstallOptions options = new InstallOptions(
+                name, platformKind, normalizedHome, javaPath, jars, winsw, driverJar, driverClass,
+                ownerAccount, appAccount, jdbcUrl, schema, mcpPort, adminPort, mcpHost, adminHost,
+                pgDump, repo, serviceAccount, updater, version, root, stdin, nonInteractive);
+        return buildPlan(options);
+    }
+
+    /** Builds a concrete {@link InstallPlan} from validated {@link InstallOptions}. */
+    public static InstallPlan buildPlan(InstallOptions options) {
+        Objects.requireNonNull(options, "options");
+        DeployLayout layout = options.platformKind() == InstallPlatform.Kind.WINDOWS
+                ? DeployLayout.windows(options.name(), options.windowsHome(options.name()))
+                : DeployLayout.linux(options.name());
+        Path root = options.root();
+        Path lib = InstallFiles.hostPath(options.platformKind(), root, layout.lib());
+        Path etc = InstallFiles.hostPath(options.platformKind(), root, layout.etc());
+        Path data = InstallFiles.hostPath(options.platformKind(), root, layout.data());
+        Path logs = layout.logs() == null ? null : InstallFiles.hostPath(options.platformKind(), root, layout.logs());
+        Path unitDir = options.platformKind() == InstallPlatform.Kind.LINUX
+                ? InstallFiles.hostPath(options.platformKind(), root, DeployLayout.UNIT_DIRECTORY)
+                : null;
+        String serviceAccount = options.serviceAccount() != null
+                ? options.serviceAccount()
+                : options.platformKind() == InstallPlatform.Kind.WINDOWS
+                        ? DeployLayout.WINDOWS_SERVICE_ACCOUNT
+                        : layout.serviceUser();
+        Path updaterSource = options.updater();
+        if (updaterSource == null) {
+            Path candidate = options.jars().resolve(options.platformKind().updaterFileName());
+            if (InstallFiles.isPlainEntryPresent(candidate)) {
+                updaterSource = candidate;
+            }
+        }
+        String driverFileName = requireDriverFileName(options.driverJar());
+        return new InstallPlan(options, options.platformKind(), layout, lib, etc, data, logs, unitDir, root,
+                options.javaPath(), options.jars(), options.driverJar(), driverFileName, options.winsw(),
+                options.pgDump(), updaterSource, serviceAccount, options.mcpPort(), options.adminPort(),
+                options.repo());
+    }
+
+    String windowsHome(String instanceName) {
+        return home != null ? home : DeployLayout.WINDOWS_HOME_ROOT + "/" + instanceName;
+    }
+
+    static void requireValidPort(int port, String option) {
+        if (port < MIN_PORT || port > MAX_PORT) {
+            throw new UsageException(ErrorCode.INVALID_DEPLOY_VALUE, option);
+        }
+    }
+
+    static String requireDriverFileName(Path driverJar) {
+        Path fileNamePath = driverJar.getFileName();
+        if (fileNamePath == null) {
+            throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
+        }
+        String fileName = fileNamePath.toString();
+        if (!DRIVER_FILE_NAME.matcher(fileName).matches()) {
+            throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
+        }
+        return fileName;
+    }
+
+    private static InstallPlatform.Kind resolvePlatform(@Nullable String rawPlatform, Path probePath) {
+        if (rawPlatform != null) {
+            try {
+                return InstallPlatform.Kind.parse(rawPlatform);
+            } catch (IllegalArgumentException invalid) {
+                throw new UsageException(ErrorCode.INVALID_DEPLOY_VALUE, invalid, PLATFORM);
+            }
+        }
+        try {
+            return InstallPlatform.Kind.detectFrom(probePath);
+        } catch (IOException unreadable) {
+            throw new FailureException(ErrorCode.HOST_UPDATE_FAILED, unreadable,
+                    "cannot determine host platform from file system capabilities");
+        }
+    }
+
+    private static String resolveJava(@Nullable String rawJava, InstallPlatform.Kind platformKind) {
+        String candidate = rawJava;
+        if (candidate == null) {
+            candidate = ProcessHandle.current().info().command()
+                    .filter(cmd -> !cmd.isBlank())
+                    .orElseThrow(() -> new UsageException(ErrorCode.MISSING_ARGUMENT));
+        }
+        if (FORBIDDEN_JAVA_CHARS.matcher(candidate).find()) {
+            throw new UsageException(ErrorCode.INVALID_DEPLOY_VALUE, JAVA);
+        }
+        CliPaths.given(candidate, ErrorCode.INVALID_OPTION_VALUE);
+        String normalized = toForwardSlashes(candidate);
+        Pattern form = platformKind == InstallPlatform.Kind.WINDOWS ? WINDOWS_JAVA_PATH : LINUX_ABSOLUTE_PATH;
+        if (!form.matcher(normalized).matches()) {
+            throw new UsageException(ErrorCode.INVALID_DEPLOY_VALUE, JAVA);
+        }
+        return normalized;
+    }
+
+    private static boolean isPlatformAbsolute(InstallPlatform.Kind platformKind, String normalizedPath) {
+        Pattern form = platformKind == InstallPlatform.Kind.WINDOWS ? WINDOWS_JAVA_PATH : LINUX_ABSOLUTE_PATH;
+        return form.matcher(normalizedPath).matches();
+    }
+
+    private static Path requireSafePath(@Nullable String raw, String option) {
+        if (raw == null || raw.isBlank()) {
+            throw new UsageException(ErrorCode.MISSING_ARGUMENT);
+        }
+        try {
+            return CliPaths.given(raw, ErrorCode.INVALID_OPTION_VALUE);
+        } catch (InvalidPathException invalid) {
+            throw new UsageException(ErrorCode.INVALID_OPTION_VALUE, invalid, option);
+        }
+    }
+
+    private static String requireNonNullOption(@Nullable String value) {
+        if (value == null || value.isBlank()) {
+            throw new UsageException(ErrorCode.MISSING_ARGUMENT);
+        }
+        return value;
+    }
+
+    private static String requireDriverClass(@Nullable String raw) {
+        String value = requireNonNullOption(raw);
+        if (!DRIVER_CLASS_NAME.matcher(value).matches()) {
+            throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
+        }
+        return value;
+    }
+
+    private static String requireAccount(@Nullable String raw, String option) {
+        String value = requireNonNullOption(raw);
+        if (!GrantApplier.isAccountName(value)) {
+            throw new UsageException(ErrorCode.INVALID_DEPLOY_VALUE, option);
+        }
+        return value;
+    }
+
+    private static int resolvePort(@Nullable String raw, int defaultPort, String option) {
+        int port;
+        if (raw == null) {
+            port = defaultPort;
+        } else {
+            try {
+                port = Integer.parseInt(raw.strip());
+            } catch (NumberFormatException invalid) {
+                throw new UsageException(ErrorCode.INVALID_DEPLOY_VALUE, invalid, option);
+            }
+        }
+        requireValidPort(port, option);
+        return port;
+    }
+
+    private static @Nullable String optionalHost(@Nullable String raw, String option) {
+        if (raw == null) {
+            return null;
+        }
+        if (!DeployForms.isHostName(raw)) {
+            throw new UsageException(ErrorCode.INVALID_DEPLOY_VALUE, option);
+        }
+        return raw;
+    }
+
+    private static @Nullable String validateServiceAccount(@Nullable String raw) {
+        if (raw == null) {
+            return null;
+        }
+        if (raw.isBlank() || raw.startsWith("-") || FORBIDDEN_SERVICE_ACCOUNT_CHARS.matcher(raw).find()) {
+            throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
+        }
+        return raw;
+    }
+
+    private static String valueOrDefault(@Nullable String value, String fallback) {
+        return value != null && !value.isBlank() ? value : fallback;
+    }
+
+    private static String toForwardSlashes(String path) {
+        return path.replace('\\', '/');
+    }
+}

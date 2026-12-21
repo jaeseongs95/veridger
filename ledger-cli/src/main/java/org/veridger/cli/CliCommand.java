@@ -54,6 +54,8 @@ public enum CliCommand implements CommandName {
     PREPARE_HOST("prepare-host"),
     INSTALL_DEFAULT("install-default"),
     /** Runs without the application context ({@link LedgerCliApplication}). */
+    INSTALL("install"),
+    /** Runs without the application context ({@link LedgerCliApplication}). */
     HOST_UPDATE("host-update");
 
     private final String cliName;
@@ -75,7 +77,7 @@ public enum CliCommand implements CommandName {
         return switch (this) {
             case SECRET_SET, TOKEN_GENERATE, ATTACHMENTS_PREPARE, ATTACHMENTS_SEND, ATTACHMENTS_UPLOAD,
                     ATTACHMENTS_DOWNLOAD, TESTS_CONVERT, TESTS_SCAN, TESTS_UPLOAD, TESTS_STATUS, TESTS_SYNC, MCP_CHECK, RENDER_DEPLOY,
-                    PREPARE_HOST, INSTALL_DEFAULT, HOST_UPDATE -> false;
+                    PREPARE_HOST, INSTALL_DEFAULT, INSTALL, HOST_UPDATE -> false;
             default -> true;
         };
     }

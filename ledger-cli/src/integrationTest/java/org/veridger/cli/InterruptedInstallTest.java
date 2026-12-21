@@ -99,7 +99,8 @@ class InterruptedInstallTest {
                     || command == CliCommand.TESTS_STATUS || command == CliCommand.TESTS_SYNC
                     || command == CliCommand.MCP_CHECK
                     || command == CliCommand.RENDER_DEPLOY || command == CliCommand.PREPARE_HOST
-                    || command == CliCommand.INSTALL_DEFAULT || command == CliCommand.HOST_UPDATE;
+                    || command == CliCommand.INSTALL_DEFAULT || command == CliCommand.INSTALL
+                    || command == CliCommand.HOST_UPDATE;
             assertThat(command.usesDatabase()).as(command.cliName()).isEqualTo(!without);
         }
     }

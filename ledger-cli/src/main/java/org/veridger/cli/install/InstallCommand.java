@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.cli.install;
+
+import java.io.InputStream;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.function.Supplier;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.stereotype.Component;
+import org.veridger.cli.CliCommand;
+import org.veridger.cli.CliOutput;
+import org.veridger.cli.Command;
+import org.veridger.cli.CommandName;
+import org.veridger.cli.ErrorCode;
+import org.veridger.cli.UsageException;
+import org.veridger.cli.deploy.HostCommands;
+import org.veridger.cli.deploy.SystemHostCommands;
+import org.veridger.cli.secret.StandardInput;
+
+/**
+ * {@code install --jars=<dir> --driver-jar=<file> --driver-class=<class> --owner-account=<account>
+ * --app-account=<account> --jdbc-url=<url> [...]}.
+ *
+ * <p>Runs standalone without booting the Spring application context (via {@code StandaloneCommand.run(...)}) so
+ * broken host configuration files never block installation or upgrade recovery. All child process invocations are
+ * delegated through {@link HostCommands} with sanitized environments and secret-free command lines.
+ */
+@Component
+public final class InstallCommand implements Command {
+
+    private final InstallOptions.DefaultsSource defaults;
+    private final InstallPrompts prompts;
+    private final Function<InstallPlatform.Kind, InstallWorkflow> workflowFactory;
+
+    @Autowired
+    public InstallCommand(CliOutput output) {
+        this(output, StandardInput::ofProcess, new SystemHostCommands(), InstallOptions.DefaultsSource.packaged());
+    }
+
+    InstallCommand(CliOutput output, Supplier<InputStream> standardInput, HostCommands commands,
+            InstallOptions.DefaultsSource defaults) {
+        this(defaults,
+                InstallPrompts.interactive(output, standardInput),
+                kind -> {
+                    SystemInstallPlatform platform = new SystemInstallPlatform(kind, commands);
+                    SystemInstallStepRunner steps = new SystemInstallStepRunner(commands, platform, standardInput);
+                    return new InstallWorkflow(platform, steps, output);
+                });
+    }
+
+    InstallCommand(InstallOptions.DefaultsSource defaults, InstallPrompts prompts,
+            Function<InstallPlatform.Kind, InstallWorkflow> workflowFactory) {
+        this.defaults = Objects.requireNonNull(defaults, "defaults");
+        this.prompts = Objects.requireNonNull(prompts, "prompts");
+        this.workflowFactory = Objects.requireNonNull(workflowFactory, "workflowFactory");
+    }
+
+    @Override
+    public CommandName name() {
+        return CliCommand.INSTALL;
+    }
+
+    @Override
+    public Set<String> options() {
+        return InstallOptions.NAMES;
+    }
+
+    @Override
+    public void run(List<String> operands, ApplicationArguments arguments) {
+        if (!operands.isEmpty()) {
+            throw new UsageException(ErrorCode.TOO_MANY_ARGUMENTS);
+        }
+        Path probePath = Path.of(".").toAbsolutePath();
+        InstallPlan plan = InstallOptions.parseAndResolve(arguments, defaults, prompts, probePath);
+        workflowFactory.apply(plan.platformKind()).execute(plan);
+    }
+}

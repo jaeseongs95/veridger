@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Objects;
 
 import org.veridger.cli.deploy.HostUpdateCommand;
+import org.veridger.cli.install.InstallCommand;
 import org.veridger.database.time.JvmZone;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -35,6 +36,10 @@ public class LedgerCliApplication {
         JvmZone.pinUtc();
         if (CliHelp.answer(args, program(), StreamCliOutput::help)) {
             return; // nothing has started a thread: the JVM ends with exit code 0
+        }
+        if (args.length > 0 && Objects.equals(CliCommand.INSTALL.cliName(), args[0])) {
+            StreamCliOutput output = new StreamCliOutput();
+            System.exit(StandaloneCommand.run(new InstallCommand(output), args, program().basenames(), output));
         }
         if (args.length > 0 && Objects.equals(CliCommand.HOST_UPDATE.cliName(), args[0])) {
             StreamCliOutput output = new StreamCliOutput();
