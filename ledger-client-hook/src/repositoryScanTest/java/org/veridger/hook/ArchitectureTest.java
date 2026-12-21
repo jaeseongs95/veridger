@@ -129,12 +129,13 @@ class ArchitectureTest {
     }
 
     @Test
-    @DisplayName("HK-052 the hook logs with SLF4J only: no java.util.logging, no printStackTrace, no System.out or System.err access anywhere (the answer to the host is made by the light client from the bytes of the call)")
+    @DisplayName("HK-052 the resident hook logs with SLF4J only: no java.util.logging, no printStackTrace, and no System.out or System.err outside Main (which emits install-hook CLI output)")
     void loggingOnlyWithSlf4j() {
         noClasses().should().dependOnClassesThat().resideInAPackage("java.util.logging..")
                 .orShould().callMethod(Throwable.class, "printStackTrace")
                 .check(hook);
-        noClasses().should().accessField(System.class, "out")
+        noClasses().that().doNotHaveFullyQualifiedName("org.veridger.hook.Main")
+                .should().accessField(System.class, "out")
                 .orShould().accessField(System.class, "err")
                 .check(hook);
     }

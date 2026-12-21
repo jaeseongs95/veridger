@@ -1,0 +1,405 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.hook.install;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystemException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.veridger.hook.Client;
+import org.veridger.hook.install.HookAutostart.AutostartEntry;
+import org.veridger.hook.install.HookAutostart.SchedulerKind;
+import org.veridger.hook.install.HookInstallEnvironment.CommandStyle;
+import org.veridger.hook.install.HookInstallEnvironment.PosixShell;
+import org.veridger.hook.install.HookInstallEnvironment.ResidentControl;
+import org.veridger.hook.install.HookInstallEnvironment.SmokeResult;
+import org.veridger.hook.install.HookInstallEnvironment.SmokeRunner;
+import org.veridger.hook.install.HookInstallEnvironment.WindowsShells;
+import org.veridger.hook.install.HookInstallWorkflow.InstallResult;
+import org.veridger.hook.install.HookWrapperWriter.WrapperKind;
+import org.veridger.testing.DirectoryLinks;
+import tools.jackson.databind.json.JsonMapper;
+
+class HookInstallWorkflowTest {
+
+    private static final String PS_EXE = "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe";
+    private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final HookConfigMerger MERGER = new HookConfigMerger(JSON);
+
+    @TempDir
+    Path temp;
+
+    @Test
+    @DisplayName("completes POSIX install end-to-end returning verified with jars, configs, wrapper, systemd unit, and smoke checks")
+    void posixEndToEndVerified() throws Exception {
+        Path jarsDir = seedJars(true);
+        Path homeDir = temp.resolve("home");
+        Path dataDir = temp.resolve("data");
+        Path configDir = temp.resolve("config");
+        Path cliBin = temp.resolve("bin");
+        Path javaExe = temp.resolve("java");
+
+        List<String> order = new ArrayList<>();
+        FakeAutostart autostart = new FakeAutostart(SchedulerKind.SYSTEMD_USER);
+        ResidentControl resident = new RecordingResident(order, 0, 0);
+        Map<Client, String> smokedCommands = new LinkedHashMap<>();
+        SmokeRunner smoke = (client, storedCommand, eventJson, _) -> {
+            order.add("smoke:" + client.argument());
+            smokedCommands.put(client, storedCommand);
+            return smokeOk(client, eventJson);
+        };
+        RecordingOutput output = new RecordingOutput();
+        HookInstallEnvironment env = environment(
+                homeDir, dataDir, configDir, cliBin, javaExe,
+                new PosixShell(), WrapperKind.POSIX, List.of(), autostart, resident, smoke);
+        HookInstallOptions options = HookInstallOptions.parse(List.of(
+                "--jars=" + jarsDir, "--version=v18.0.0", "--hosts=codex,claude,antigravity"));
+
+        InstallResult result = HookInstallWorkflow.execute(options, env, output);
+
+        assertThat(result.status()).isEqualTo("verified");
+        assertThat(result.hookJar()).isEqualTo(
+                dataDir.resolve("veridger-hook").resolve("18.0.0").resolve("ledger-client-hook.jar"));
+        assertThat(Files.readString(result.hookJar(), StandardCharsets.UTF_8)).isEqualTo("client-jar");
+        assertThat(Files.readString(result.residentJar(), StandardCharsets.UTF_8)).isEqualTo("resident-jar");
+        assertThat(result.cliJar()).isNotNull();
+        assertThat(Files.readString(Objects.requireNonNull(result.cliJar()), StandardCharsets.UTF_8))
+                .isEqualTo("cli-jar");
+        assertThat(result.cliWrapper()).isEqualTo(cliBin.resolve("ledger-cli"));
+        assertThat(Files.readString(Objects.requireNonNull(result.cliWrapper()), StandardCharsets.UTF_8))
+                .contains("18.0.0");
+        assertThat(result.updatedConfigs()).hasSize(3);
+        assertThat(autostart.registered).hasSize(1);
+        assertThat(autostart.registered.getFirst().definitionFile())
+                .isEqualTo(HookAutostartFiles.systemdUnitPath(configDir));
+        assertThat(autostart.registered.getFirst().definitionFile()).exists();
+        assertThat(smokedCommands.keySet()).containsExactly(Client.CODEX, Client.CLAUDE, Client.ANTIGRAVITY);
+        for (Client client : smokedCommands.keySet()) {
+            assertThat(MERGER.readStoredCommand(HookInstallWorkflow.configPathFor(homeDir, client), client))
+                    .contains(smokedCommands.get(client));
+        }
+        assertThat(order.indexOf("stop")).isLessThan(order.indexOf("start"));
+        assertThat(order.indexOf("start")).isLessThan(order.indexOf("smoke:codex"));
+        assertThat(result.warnings()).anyMatch(warning -> warning.contains("not on your PATH"));
+        assertThat(output.stdout).anyMatch(line -> line.contains("verified"));
+        assertThat(output.stdout).anyMatch(line -> line.contains("/hooks"));
+    }
+
+    @Test
+    @DisplayName("completes Windows-style install with Git Bash absent, % in data path, SCHTASKS, and cmd wrapper")
+    void windowsStyleEndToEndWithPercentPath() throws Exception {
+        Path jarsDir = seedJars(true);
+        Path homeDir = temp.resolve("win-home");
+        Path dataDir = temp.resolve("data-100%");
+        Path configDir = temp.resolve("win-config");
+        Path cliBin = Files.createDirectories(temp.resolve("win-bin"));
+        Path javaExe = temp.resolve("java.exe");
+
+        FakeAutostart autostart = new FakeAutostart(SchedulerKind.SCHTASKS);
+        RecordingOutput output = new RecordingOutput();
+        HookInstallEnvironment env = environment(
+                homeDir, dataDir, configDir, cliBin, javaExe,
+                new WindowsShells(PS_EXE, null), WrapperKind.WINDOWS_CMD, List.of(cliBin),
+                autostart, new RecordingResident(new ArrayList<>(), 0, 0),
+                (client, _, eventJson, _) -> smokeOk(client, eventJson));
+        HookInstallOptions options = HookInstallOptions.parse(List.of(
+                "--jars=" + jarsDir, "--version=v18.1.0", "--hosts=codex,claude,gemini"));
+
+        InstallResult result = HookInstallWorkflow.execute(options, env, output);
+
+        assertThat(result.status()).isEqualTo("verified");
+        assertThat(result.warnings()).isEmpty();
+        assertThat(result.cliWrapper()).isEqualTo(cliBin.resolve("ledger-cli.cmd"));
+        assertThat(Files.readString(Objects.requireNonNull(result.cliWrapper()), StandardCharsets.UTF_8))
+                .contains("data-100%%");
+        assertThat(autostart.registered).hasSize(1);
+        assertThat(autostart.registered.getFirst().definitionFile()).isNull();
+        String agyStored = MERGER.readStoredCommand(
+                HookInstallWorkflow.configPathFor(homeDir, Client.ANTIGRAVITY), Client.ANTIGRAVITY).orElseThrow();
+        assertThat(agyStored).contains("-EncodedCommand ");
+        String claudeStored = MERGER.readStoredCommand(
+                HookInstallWorkflow.configPathFor(homeDir, Client.CLAUDE), Client.CLAUDE).orElseThrow();
+        assertThat(claudeStored).contains("-EncodedCommand ");
+    }
+
+    @Test
+    @DisplayName("supports --no-autostart, --no-cli, --no-smoke, and LAUNCHD plist registration")
+    void togglesAndLaunchd() throws Exception {
+        Path jarsDir = seedJars(false);
+        Path homeDir = temp.resolve("home");
+        Path dataDir = temp.resolve("data");
+        Path configDir = temp.resolve("config");
+        Path cliBin = temp.resolve("bin");
+        Path javaExe = temp.resolve("java");
+
+        Path unit = HookAutostartFiles.writeSystemdUnit(
+                configDir, javaExe, HookInstallWorkflow.JVM_FLAGS, Path.of("/old/hook.jar"));
+        Path plist = HookAutostartFiles.writeLaunchdPlist(
+                homeDir, HookAutostartFiles.AUTOSTART_LABEL, javaExe,
+                HookInstallWorkflow.JVM_FLAGS, Path.of("/old/hook.jar"));
+        FakeAutostart removing = new FakeAutostart(SchedulerKind.SYSTEMD_USER);
+        removing.registeredNames.add(HookAutostartFiles.AUTOSTART_NAME);
+
+        HookInstallEnvironment removeEnv = environment(
+                homeDir, dataDir, configDir, cliBin, javaExe,
+                new PosixShell(), WrapperKind.POSIX, List.of(), removing,
+                new RecordingResident(new ArrayList<>(), 0, 0),
+                (_, _, _, _) -> {
+                    throw new AssertionError("smoke runner must not run with --no-smoke");
+                });
+        InstallResult skipped = HookInstallWorkflow.execute(
+                HookInstallOptions.parse(List.of("--jars=" + jarsDir, "--no-autostart", "--no-smoke")),
+                removeEnv, new RecordingOutput());
+        assertThat(skipped.status()).isEqualTo("installed");
+        assertThat(skipped.cliWrapper()).isNull();
+        assertThat(removing.removedNames).containsExactly(HookAutostartFiles.AUTOSTART_NAME);
+        assertThat(unit).doesNotExist();
+        assertThat(plist).doesNotExist();
+
+        FakeAutostart launchd = new FakeAutostart(SchedulerKind.LAUNCHD);
+        HookInstallEnvironment launchdEnv = environment(
+                homeDir, dataDir, configDir, cliBin, javaExe,
+                new PosixShell(), WrapperKind.POSIX, List.of(), launchd,
+                new RecordingResident(new ArrayList<>(), 0, 0),
+                (client, _, eventJson, _) -> smokeOk(client, eventJson));
+        HookInstallWorkflow.execute(
+                HookInstallOptions.parse(List.of("--jars=" + jarsDir, "--no-cli", "--hosts=claude")),
+                launchdEnv, new RecordingOutput());
+        assertThat(launchd.registered).hasSize(1);
+        assertThat(launchd.registered.getFirst().name()).isEqualTo(HookAutostartFiles.AUTOSTART_LABEL);
+        assertThat(launchd.registered.getFirst().definitionFile()).exists();
+    }
+
+    @Test
+    @DisplayName("warns without failing when autostart scheduler is absent or registration fails")
+    void autostartWarningsDoNotFailInstall() throws Exception {
+        Path jarsDir = seedJars(false);
+        Path homeDir = temp.resolve("home");
+        Path dataDir = temp.resolve("data");
+        Path configDir = temp.resolve("config");
+        Path cliBin = temp.resolve("bin");
+        Path javaExe = temp.resolve("java");
+
+        HookInstallEnvironment noneEnv = environment(
+                homeDir, dataDir, configDir, cliBin, javaExe,
+                new PosixShell(), WrapperKind.POSIX, List.of(), new FakeAutostart(SchedulerKind.NONE),
+                new RecordingResident(new ArrayList<>(), 0, 0),
+                (client, _, eventJson, _) -> smokeOk(client, eventJson));
+        InstallResult noneResult = HookInstallWorkflow.execute(
+                HookInstallOptions.parse(List.of("--jars=" + jarsDir, "--hosts=claude")),
+                noneEnv, new RecordingOutput());
+        assertThat(noneResult.status()).isEqualTo("verified");
+        assertThat(noneResult.warnings()).anyMatch(warning -> warning.contains("no supported user autostart"));
+
+        FakeAutostart failing = new FakeAutostart(SchedulerKind.SYSTEMD_USER);
+        failing.registerFailure = new IOException("no user bus");
+        HookInstallEnvironment failEnv = environment(
+                homeDir, dataDir, configDir, cliBin, javaExe,
+                new PosixShell(), WrapperKind.POSIX, List.of(), failing,
+                new RecordingResident(new ArrayList<>(), 0, 0),
+                (client, _, eventJson, _) -> smokeOk(client, eventJson));
+        InstallResult failResult = HookInstallWorkflow.execute(
+                HookInstallOptions.parse(List.of("--jars=" + jarsDir, "--hosts=claude")),
+                failEnv, new RecordingOutput());
+        assertThat(failResult.status()).isEqualTo("verified");
+        assertThat(failResult.warnings()).anyMatch(warning -> warning.contains("no user bus"));
+    }
+
+    @Test
+    @DisplayName("fails install on resident start error, smoke failure, missing jars, bad JSON, and linked dirs")
+    void failurePaths() throws Exception {
+        Path jarsDir = seedJars(false);
+        Path homeDir = temp.resolve("home");
+        Path dataDir = temp.resolve("data");
+        Path configDir = temp.resolve("config");
+        Path cliBin = temp.resolve("bin");
+        Path javaExe = temp.resolve("java");
+        RecordingOutput output = new RecordingOutput();
+
+        HookInstallEnvironment startFailEnv = environment(
+                homeDir, dataDir, configDir, cliBin, javaExe,
+                new PosixShell(), WrapperKind.POSIX, List.of(), new FakeAutostart(SchedulerKind.NONE),
+                new RecordingResident(new ArrayList<>(), 0, 3),
+                (client, _, eventJson, _) -> smokeOk(client, eventJson));
+        assertThatThrownBy(() -> HookInstallWorkflow.execute(
+                HookInstallOptions.parse(List.of("--jars=" + jarsDir, "--hosts=codex")), startFailEnv, output))
+                .isInstanceOf(HookInstallException.class)
+                .hasMessageContaining("exit code 3");
+        assertThat(output.stderr).anyMatch(line -> line.contains("host configs updated"));
+
+        HookInstallEnvironment smokeFailEnv = environment(
+                homeDir, dataDir, configDir, cliBin, javaExe,
+                new PosixShell(), WrapperKind.POSIX, List.of(), new FakeAutostart(SchedulerKind.NONE),
+                new RecordingResident(new ArrayList<>(), 0, 0),
+                (_, _, _, _) -> new SmokeResult(0, "{\"_hostAttestation\":\"ala5.1.wrong.sig\"}", ""));
+        assertThatThrownBy(() -> HookInstallWorkflow.execute(
+                HookInstallOptions.parse(List.of("--jars=" + jarsDir, "--hosts=codex")),
+                smokeFailEnv, new RecordingOutput()))
+                .isInstanceOf(HookInstallException.class)
+                .hasMessageContaining("smoke test failed");
+
+        Path emptyJars = Files.createDirectories(temp.resolve("empty-jars"));
+        assertThatThrownBy(() -> HookInstallWorkflow.execute(
+                HookInstallOptions.parse(List.of("--jars=" + emptyJars)),
+                smokeFailEnv, new RecordingOutput()))
+                .isInstanceOf(HookInstallException.class)
+                .hasMessageContaining("ledger-client-hook.jar not found");
+
+        Path linkJars = temp.resolve("link-jars");
+        DirectoryLinks.createDirectoryLink(linkJars, jarsDir);
+        assertThatThrownBy(() -> HookInstallWorkflow.execute(
+                HookInstallOptions.parse(List.of("--jars=" + linkJars)),
+                smokeFailEnv, new RecordingOutput()))
+                .isInstanceOf(FileSystemException.class);
+    }
+
+    @Test
+    @DisplayName("HookInstallCommand maps help, usage errors, failures, and success to exit codes")
+    void commandExitCodes() throws IOException {
+        Path jarsDir = seedJars(false);
+        HookInstallEnvironment env = environment(
+                temp.resolve("h"), temp.resolve("d"), temp.resolve("c"), temp.resolve("b"), temp.resolve("java"),
+                new PosixShell(), WrapperKind.POSIX, List.of(), new FakeAutostart(SchedulerKind.NONE),
+                new RecordingResident(new ArrayList<>(), 0, 0),
+                (client, _, eventJson, _) -> smokeOk(client, eventJson));
+
+        RecordingOutput helpOut = new RecordingOutput();
+        assertThat(HookInstallCommand.run(List.of("--help"), env, helpOut)).isZero();
+        assertThat(helpOut.stdout).containsExactly(HookInstallOptions.USAGE);
+
+        RecordingOutput usageOut = new RecordingOutput();
+        assertThat(HookInstallCommand.run(List.of("--bad"), env, usageOut)).isEqualTo(2);
+        assertThat(usageOut.stderr).anyMatch(line -> line.contains("unknown option"));
+
+        RecordingOutput missingJarsOut = new RecordingOutput();
+        assertThat(HookInstallCommand.run(List.of("--hosts=codex"), env, missingJarsOut)).isEqualTo(1);
+        assertThat(missingJarsOut.stderr).anyMatch(line -> line.contains("--jars=<dir> is required"));
+
+        RecordingOutput okOut = new RecordingOutput();
+        assertThat(HookInstallCommand.run(List.of("--jars=" + jarsDir, "--hosts=codex"), env, okOut)).isZero();
+        assertThat(okOut.stdout).anyMatch(line -> line.contains("verified"));
+    }
+
+    private Path seedJars(boolean includeCli) throws IOException {
+        Path jarsDir = Files.createDirectories(temp.resolve("jars-" + includeCli));
+        Files.writeString(jarsDir.resolve("ledger-client-hook.jar"), "client-jar", StandardCharsets.UTF_8);
+        Files.writeString(jarsDir.resolve("ledger-hook-resident.jar"), "resident-jar", StandardCharsets.UTF_8);
+        if (includeCli) {
+            Files.writeString(jarsDir.resolve("ledger-cli.jar"), "cli-jar", StandardCharsets.UTF_8);
+        }
+        return jarsDir;
+    }
+
+    private static HookInstallEnvironment environment(
+            Path homeDir,
+            Path dataDir,
+            Path configDir,
+            Path cliBin,
+            Path javaExe,
+            CommandStyle style,
+            WrapperKind wrapperKind,
+            List<Path> pathEntries,
+            HookAutostart autostart,
+            ResidentControl resident,
+            SmokeRunner smoke) {
+        return new HookInstallEnvironment(
+                homeDir, dataDir, configDir, cliBin, javaExe, style,
+                wrapperKind, StandardCharsets.UTF_8, pathEntries, autostart, resident, smoke, JSON);
+    }
+
+    private static SmokeResult smokeOk(Client client, String eventJson) {
+        String author = switch (client) {
+            case CODEX -> "codex:install-smoke";
+            case CLAUDE -> "claude:install-smoke";
+            case ANTIGRAVITY -> "gemini:install-smoke";
+        };
+        assertThat(eventJson).contains("install-smoke");
+        String part = Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(author.getBytes(StandardCharsets.UTF_8));
+        String json = "{\"hookSpecificOutput\":{\"updatedInput\":{\"_hostAttestation\":\"ala5.1."
+                + part + ".sig\"}}}";
+        return new SmokeResult(0, json, "");
+    }
+
+    private record RecordingResident(List<String> order, int stopCode, int startCode) implements ResidentControl {
+        @Override
+        public int stop(Path javaExecutable, Path hookJar) {
+            order.add("stop");
+            return stopCode;
+        }
+
+        @Override
+        public int start(Path javaExecutable, List<String> jvmFlags, Path hookJar) {
+            order.add("start");
+            return startCode;
+        }
+    }
+
+    private static final class FakeAutostart implements HookAutostart {
+
+        private final SchedulerKind kind;
+        private final List<AutostartEntry> registered = new ArrayList<>();
+        private final List<String> registeredNames = new ArrayList<>();
+        private final List<String> removedNames = new ArrayList<>();
+        private @Nullable IOException registerFailure;
+
+        FakeAutostart(SchedulerKind kind) {
+            this.kind = kind;
+        }
+
+        @Override
+        public SchedulerKind kind() {
+            return kind;
+        }
+
+        @Override
+        public void register(AutostartEntry entry) throws IOException {
+            if (registerFailure != null) {
+                throw registerFailure;
+            }
+            registered.add(entry);
+            registeredNames.add(entry.name());
+        }
+
+        @Override
+        public void remove(String name) {
+            removedNames.add(name);
+            registeredNames.remove(name);
+        }
+
+        @Override
+        public boolean isRegistered(String name) {
+            return registeredNames.contains(name);
+        }
+    }
+
+    private static final class RecordingOutput implements HookInstallOutput {
+
+        private final List<String> stdout = new ArrayList<>();
+        private final List<String> stderr = new ArrayList<>();
+
+        @Override
+        public void stdout(String line) {
+            stdout.add(line);
+        }
+
+        @Override
+        public void stderr(String line) {
+            stderr.add(line);
+        }
+    }
+}

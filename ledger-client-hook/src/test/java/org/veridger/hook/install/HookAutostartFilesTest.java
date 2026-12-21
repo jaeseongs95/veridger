@@ -1,0 +1,126 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.hook.install;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.veridger.hook.install.HookAutostart.AutostartEntry;
+import org.veridger.hook.install.HookAutostart.SchedulerKind;
+
+class HookAutostartFilesTest {
+
+    @TempDir
+    Path temp;
+
+    @Test
+    @DisplayName("escapes systemd command words and XML text and rejects control breaks")
+    void escapesWordsAndXml() {
+        assertThat(HookAutostartFiles.systemdWord("/opt/a\\b\"c%d$e/java"))
+                .isEqualTo("\"/opt/a\\\\b\\\"c%%d$$e/java\"");
+        assertThat(HookAutostartFiles.xmlText("/opt/a&b<c>d\"e'f/java"))
+                .isEqualTo("/opt/a&amp;b&lt;c&gt;d&quot;e&apos;f/java");
+        assertThatThrownBy(() -> HookAutostartFiles.systemdWord("a\nb"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> HookAutostartFiles.xmlText("a\rb"))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("renders systemd user unit with escaped ExecStart and ExecStop lines")
+    void rendersSystemdUnit() {
+        String unit = HookAutostartFiles.renderSystemdUnit(
+                "/opt/100%$java/bin/java",
+                HookInstallWorkflow.JVM_FLAGS,
+                "/home/alice/my dir/ledger-client-hook.jar");
+
+        assertThat(unit)
+                .contains("[Unit]")
+                .contains("Description=" + HookAutostartFiles.DESCRIPTION)
+                .contains("Type=oneshot")
+                .contains("RemainAfterExit=yes")
+                .contains("TimeoutStartSec=120")
+                .contains("KillMode=process")
+                .contains("ExecStart=\"/opt/100%%$$java/bin/java\" \"-XX:+UseSerialGC\" \"-XX:TieredStopAtLevel=1\" "
+                        + "\"-XX:-UsePerfData\" \"-Xlog:disable\" \"-jar\" "
+                        + "\"/home/alice/my dir/ledger-client-hook.jar\" start\n")
+                .contains("ExecStop=\"/opt/100%%$$java/bin/java\" \"-XX:+UseSerialGC\" \"-XX:TieredStopAtLevel=1\" "
+                        + "\"-XX:-UsePerfData\" \"-Xlog:disable\" \"-jar\" "
+                        + "\"/home/alice/my dir/ledger-client-hook.jar\" stop\n")
+                .contains("WantedBy=default.target");
+    }
+
+    @Test
+    @DisplayName("renders launchd plist with XML-escaped arguments and AbandonProcessGroup")
+    void rendersLaunchdPlist() {
+        String plist = HookAutostartFiles.renderLaunchdPlist(
+                HookAutostartFiles.AUTOSTART_LABEL,
+                "/opt/a&b/java",
+                HookInstallWorkflow.JVM_FLAGS,
+                "/Users/alice/<hook>/ledger-client-hook.jar");
+
+        assertThat(plist)
+                .startsWith("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
+                .contains("<key>Label</key><string>" + HookAutostartFiles.AUTOSTART_LABEL + "</string>")
+                .contains("<string>/opt/a&amp;b/java</string>")
+                .contains("<string>/Users/alice/&lt;hook&gt;/ledger-client-hook.jar</string>")
+                .contains("<string>start</string>")
+                .contains("<key>RunAtLoad</key><true/>")
+                .contains("<key>AbandonProcessGroup</key><true/>");
+    }
+
+    @Test
+    @DisplayName("writes and deletes definition files without creating absent parents on delete")
+    void writesAndDeletesFiles() throws IOException {
+        Path configDir = temp.resolve("config");
+        Path homeDir = temp.resolve("home");
+        Path unit = HookAutostartFiles.writeSystemdUnit(
+                configDir, Path.of("/usr/bin/java"), HookInstallWorkflow.JVM_FLAGS, Path.of("/opt/hook.jar"));
+        assertThat(Files.readString(unit, StandardCharsets.UTF_8)).contains("[Service]");
+
+        Path plist = HookAutostartFiles.writeLaunchdPlist(
+                homeDir, HookAutostartFiles.AUTOSTART_LABEL, Path.of("/usr/bin/java"),
+                HookInstallWorkflow.JVM_FLAGS, Path.of("/opt/hook.jar"));
+        assertThat(Files.readString(plist, StandardCharsets.UTF_8)).contains("<plist version=\"1.0\">");
+
+        HookAutostartFiles.deleteIfExists(unit);
+        HookAutostartFiles.deleteIfExists(plist);
+        assertThat(unit).doesNotExist();
+        assertThat(plist).doesNotExist();
+
+        Path missingDir = temp.resolve("never-created");
+        HookAutostartFiles.deleteIfExists(missingDir.resolve("unit.service"));
+        assertThat(missingDir).doesNotExist();
+    }
+
+    @Test
+    @DisplayName("builds AutostartEntry with safe names and prefers sibling javaw.exe for SCHTASKS")
+    void buildsEntriesAndPrefersJavaw() throws IOException {
+        Path javaBin = Files.createDirectories(temp.resolve("jdk").resolve("bin"));
+        Path javaExe = javaBin.resolve("java.exe");
+        Path javawExe = javaBin.resolve("javaw.exe");
+        Files.writeString(javaExe, "java", StandardCharsets.UTF_8);
+        Files.writeString(javawExe, "javaw", StandardCharsets.UTF_8);
+
+        AutostartEntry schtasks = HookAutostartFiles.buildEntry(
+                SchedulerKind.SCHTASKS, javaExe, List.of("-Xlog:disable"),
+                Path.of("hook.jar"), temp, null);
+        assertThat(schtasks.name()).isEqualTo(HookAutostartFiles.AUTOSTART_NAME);
+        assertThat(schtasks.command().getFirst()).isEqualTo(javawExe.toString());
+
+        AutostartEntry launchd = HookAutostartFiles.buildEntry(
+                SchedulerKind.LAUNCHD, javaExe, List.of("-Xlog:disable"),
+                Path.of("hook.jar"), temp, temp.resolve("agent.plist"));
+        assertThat(launchd.name()).isEqualTo(HookAutostartFiles.AUTOSTART_LABEL);
+        assertThat(launchd.command().getFirst()).isEqualTo(javaExe.toString());
+        assertThat(launchd.definitionFile()).isEqualTo(temp.resolve("agent.plist"));
+    }
+}

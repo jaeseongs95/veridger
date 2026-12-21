@@ -76,6 +76,7 @@ class SystemHookAutostartTest {
         autostart.remove("veridger-hook");
 
         assertThat(recorded).containsExactly(
+                List.of(systemctl.toString(), "--user", "daemon-reload"),
                 List.of(systemctl.toString(), "--user", "enable", "--now", "veridger-hook.service"),
                 List.of(systemctl.toString(), "--user", "is-enabled", "veridger-hook.service"),
                 List.of(systemctl.toString(), "--user", "disable", "--now", "veridger-hook.service"));

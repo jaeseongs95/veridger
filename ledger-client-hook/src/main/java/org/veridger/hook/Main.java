@@ -4,19 +4,28 @@ package org.veridger.hook;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import org.veridger.hook.install.HookInstallBootstrap;
+import org.veridger.hook.install.HookInstallCommand;
+import org.veridger.hook.install.HookInstallOutput;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.Banner;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.WebApplicationType;
-import org.springframework.context.aot.AotApplicationContextInitializer;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
+import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.aot.AotApplicationContextInitializer;
 import org.springframework.context.support.GenericApplicationContext;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.io.support.ResourcePropertySource;
 import org.springframework.util.ClassUtils;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Entry point of {@code java -jar ledger-hook-resident.jar start <state-folder> <build>}, the resident program of the hook that
@@ -47,12 +56,44 @@ public final class Main {
     }
 
     static int execute(StandardEnvironment environment, ClassLoader loader, String[] args) throws Exception {
+        if (args.length > 0 && HookInstallCommand.COMMAND.equals(args[0])) {
+            return runInstallHook(environment, List.of(args).subList(1, args.length));
+        }
         HookLoggingSystem.initialize(environment.getPropertySources());
         if (ClassUtils.isPresent(AOT_INITIALIZER, loader)) {
             return runAheadOfTime(environment, loader, args);
         }
         return runDynamic(environment, args);
     }
+
+    private static int runInstallHook(StandardEnvironment environment, List<String> args) {
+        Map<String, String> hostValues = new LinkedHashMap<>();
+        for (String key : List.of("HOME", "USERPROFILE", "LOCALAPPDATA", "XDG_DATA_HOME", "XDG_CONFIG_HOME",
+                "SystemRoot", "WINDIR", "PATH", "SHELL", "CLAUDE_CODE_GIT_BASH_PATH", "user.home", "java.home")) {
+            String value = environment.getProperty(key);
+            if (value != null) {
+                hostValues.put(key, value);
+            }
+        }
+        HookInstallOutput output = HookInstallOutput.of(System.out::println, System.err::println);
+        SpringApplication application = new SpringApplication(InstallJsonConfiguration.class);
+        application.setEnvironment(environment);
+        application.setWebApplicationType(WebApplicationType.NONE);
+        application.setBannerMode(Banner.Mode.OFF);
+        application.setLogStartupInfo(false);
+        application.setAddCommandLineProperties(false);
+        application.setAddConversionService(false);
+        application.setRegisterShutdownHook(false);
+        application.setInitializers(List.of());
+        application.setListeners(List.of());
+        try (ConfigurableApplicationContext context = application.run()) {
+            return HookInstallBootstrap.runFromHost(args, hostValues, context.getBean(JsonMapper.class), output);
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @ImportAutoConfiguration(JacksonAutoConfiguration.class)
+    static class InstallJsonConfiguration {}
 
     private static int runAheadOfTime(StandardEnvironment environment, ClassLoader loader, String[] args)
             throws Exception {

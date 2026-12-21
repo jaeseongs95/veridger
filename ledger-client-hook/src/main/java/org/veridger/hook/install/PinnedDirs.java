@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package org.veridger.hook.install;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.util.Objects;
+import org.veridger.files.PathGuards;
+import org.veridger.files.PinnedDirectory;
+
+/**
+ * Shared {@link PinnedDirectory} opening helpers that refuse symbolic links and reparse points along every ancestor
+ * segment before creating missing directories or touching files inside them.
+ */
+final class PinnedDirs {
+
+    private PinnedDirs() {
+    }
+
+    /** Creates missing directories safely after verifying existing ancestors, then opens and pins {@code directory}. */
+    static PinnedDirectory openOrCreate(Path directory) throws IOException {
+        Objects.requireNonNull(directory, "directory");
+        Path absolute = directory.toAbsolutePath();
+        PathGuards.requirePlainDirectories(absolute, false);
+        Files.createDirectories(absolute);
+        return PinnedDirectory.open(absolute);
+    }
+
+    /** Opens and pins an existing plain directory. */
+    static PinnedDirectory openExisting(Path directory) throws IOException {
+        Objects.requireNonNull(directory, "directory");
+        return PinnedDirectory.open(directory.toAbsolutePath());
+    }
+
+    /**
+     * Deletes {@code file} inside its pinned parent directory when present, without creating missing parents and
+     * without following links or reparse points.
+     */
+    static void deleteFileIfExists(Path file) throws IOException {
+        Objects.requireNonNull(file, "file");
+        Path absolute = file.toAbsolutePath();
+        Path parent = absolute.getParent();
+        Path fileName = absolute.getFileName();
+        if (parent == null || fileName == null) {
+            throw new IllegalArgumentException("file path must have a parent directory and file name: " + file);
+        }
+        PathGuards.requirePlainDirectories(parent, false);
+        try (PinnedDirectory dir = PinnedDirectory.open(parent)) {
+            dir.deleteIfExists(fileName.toString());
+        } catch (NoSuchFileException absent) {
+            return;
+        }
+    }
+
+    /** Returns the single file name segment of {@code path}, rejecting root-only paths. */
+    static String requireFileName(Path path) {
+        Path fileName = path.toAbsolutePath().getFileName();
+        if (fileName == null) {
+            throw new IllegalArgumentException("path must name a file: " + path);
+        }
+        return fileName.toString();
+    }
+
+    /** Returns the parent directory of {@code path}, rejecting root-only paths. */
+    static Path requireParent(Path path) {
+        Path parent = path.toAbsolutePath().getParent();
+        if (parent == null) {
+            throw new IllegalArgumentException("path must have a parent directory: " + path);
+        }
+        return parent;
+    }
+
+    /** Rejects NUL and line break characters that could break command lines, unit files, or batch wrappers. */
+    static void rejectControlBreaks(String value, String label) {
+        Objects.requireNonNull(value, label);
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c == '\0' || c == '\r' || c == '\n') {
+                throw new IllegalArgumentException(label + " must not contain NUL or line breaks");
+            }
+        }
+    }
+}

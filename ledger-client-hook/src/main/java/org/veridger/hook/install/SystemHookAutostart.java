@@ -69,8 +69,12 @@ public final class SystemHookAutostart implements HookAutostart {
             case SCHTASKS -> List.of(
                     exe.toString(), "/Create", "/F", "/TN", entry.name(),
                     "/SC", "ONLOGON", "/TR", formatCommandLine(entry.command()));
-            case SYSTEMD_USER -> List.of(
-                    exe.toString(), "--user", "enable", "--now", serviceUnit(entry.name()));
+            case SYSTEMD_USER -> {
+                CommandOutput reload = runner.run(
+                        List.of(exe.toString(), "--user", "daemon-reload"), DEFAULT_TIMEOUT);
+                requireSucceeded(reload, "autostart daemon-reload");
+                yield List.of(exe.toString(), "--user", "enable", "--now", serviceUnit(entry.name()));
+            }
             case LAUNCHD -> {
                 Path definitionFile = entry.definitionFile();
                 if (definitionFile == null) {
@@ -249,13 +253,35 @@ public final class SystemHookAutostart implements HookAutostart {
         }
     }
 
+    /** Runs a command through this boundary with optional UTF-8 standard input and bounded combined output. */
+    public static CommandOutput runCommand(List<String> command, Duration timeout, @Nullable String stdinText)
+            throws IOException, InterruptedException {
+        Objects.requireNonNull(command, "command");
+        Objects.requireNonNull(timeout, "timeout");
+        return ProcessCommandRunner.run(command, timeout, stdinText, true);
+    }
+
+    /** Runs a command through this boundary capturing stdout and stderr separately for smoke verification. */
+    public static HookInstallEnvironment.SmokeResult runSmokeCommand(List<String> command, String eventJson,
+            Duration timeout) throws IOException, InterruptedException {
+        Objects.requireNonNull(command, "command");
+        Objects.requireNonNull(eventJson, "eventJson");
+        Objects.requireNonNull(timeout, "timeout");
+        return ProcessCommandRunner.runSeparate(command, eventJson, timeout);
+    }
+
     private static final class ProcessCommandRunner implements CommandRunner {
 
         @Override
         public CommandOutput run(List<String> command, Duration timeout) throws IOException, InterruptedException {
-            ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true);
+            return run(command, timeout, null, true);
+        }
+
+        static CommandOutput run(List<String> command, Duration timeout, @Nullable String stdinText,
+                boolean mergeStreams) throws IOException, InterruptedException {
+            ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(mergeStreams);
             Process process = builder.start();
-            process.getOutputStream().close();
+            writeStdinAndClose(process, stdinText);
             BoundedCollector collector = new BoundedCollector(process.getInputStream());
             Thread reader = Thread.ofVirtual().name("hook-autostart-output").start(collector);
             boolean timedOut = false;
@@ -275,6 +301,47 @@ public final class SystemHookAutostart implements HookAutostart {
                 throw failure;
             }
             return new CommandOutput(timedOut ? -1 : process.exitValue(), collector.text(), timedOut);
+        }
+
+        static HookInstallEnvironment.SmokeResult runSeparate(List<String> command, String stdinText, Duration timeout)
+                throws IOException, InterruptedException {
+            ProcessBuilder builder = new ProcessBuilder(command);
+            Process process = builder.start();
+            writeStdinAndClose(process, stdinText);
+            BoundedCollector stdout = new BoundedCollector(process.getInputStream());
+            BoundedCollector stderr = new BoundedCollector(process.getErrorStream());
+            Thread outReader = Thread.ofVirtual().name("hook-smoke-stdout").start(stdout);
+            Thread errReader = Thread.ofVirtual().name("hook-smoke-stderr").start(stderr);
+            boolean timedOut = false;
+            try {
+                if (!process.waitFor(timeout.toMillis(), TimeUnit.MILLISECONDS)) {
+                    timedOut = true;
+                    endProcessTree(process);
+                }
+            } finally {
+                if (process.isAlive()) {
+                    endProcessTree(process);
+                }
+                joinBounded(outReader);
+                joinBounded(errReader);
+            }
+            IOException failure = stdout.failure();
+            if (failure == null) {
+                failure = stderr.failure();
+            }
+            if (!timedOut && failure != null) {
+                throw failure;
+            }
+            String errText = timedOut ? "smoke command timed out" : stderr.text();
+            return new HookInstallEnvironment.SmokeResult(timedOut ? -1 : process.exitValue(), stdout.text(), errText);
+        }
+
+        private static void writeStdinAndClose(Process process, @Nullable String stdinText) throws IOException {
+            try (var stdin = process.getOutputStream()) {
+                if (stdinText != null) {
+                    stdin.write(stdinText.getBytes(StandardCharsets.UTF_8));
+                }
+            }
         }
 
         private static void endProcessTree(Process process) {
