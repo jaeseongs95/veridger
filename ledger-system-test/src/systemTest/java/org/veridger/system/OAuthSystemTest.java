@@ -112,10 +112,6 @@ class OAuthSystemTest {
         adminToken = extractPrintedToken(adminTokenGen.out());
 
         String ownerPw = database.ownerPassword().orElseThrow();
-        JavaProcess.Result firstSetup = cli(true, ownerPw + "\n", "setup", "--owner-account=" + database.user(),
-                "--stdin", "--app-account=" + database.appUser());
-        assertThat(firstSetup.exit()).isEqualTo(3);
-        owner.grantUsageOnSchema(schema, database.appUser());
         assertZero(cli(true, ownerPw + "\n", "setup", "--owner-account=" + database.user(), "--stdin",
                 "--app-account=" + database.appUser()));
         assertZero(cli(true, null, "project-add", "oauthproj", "OAP", "OAuth E2E Project"));

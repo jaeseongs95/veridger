@@ -26,15 +26,10 @@ import org.veridger.testing.database.TestDatabaseSettings;
 final class OwnerDatabase {
 
     private static final String SET_SCHEMA_VAR = "SELECT pg_catalog.set_config('ledger.schema', ?, true)";
-    private static final String SET_SCHEMA_AND_GRANTEE_VARS =
-            "SELECT pg_catalog.set_config('ledger.schema', ?, true), pg_catalog.set_config('ledger.grantee', lower(?), true)";
     private static final String SET_SCHEMA_AND_TABLE_VARS =
             "SELECT pg_catalog.set_config('ledger.schema', ?, true), pg_catalog.set_config('ledger.table', ?, true)";
     private static final String SET_SCHEMA_SEARCH_PATH =
             "SELECT pg_catalog.set_config('search_path', pg_catalog.quote_ident(?), true)";
-    private static final String GRANT_USAGE_ON_SCHEMA =
-            "DO $$ BEGIN EXECUTE pg_catalog.format('GRANT USAGE ON SCHEMA %I TO %I', "
-                    + "pg_catalog.current_setting('ledger.schema'), pg_catalog.current_setting('ledger.grantee')); END $$";
     private static final String DROP_SCHEMA_IF_EXISTS =
             "DO $$ BEGIN EXECUTE pg_catalog.format('DROP SCHEMA IF EXISTS %I CASCADE', "
                     + "pg_catalog.current_setting('ledger.schema')); END $$";
@@ -88,19 +83,6 @@ final class OwnerDatabase {
 
     OwnerDatabase(TestDatabaseSettings settings) {
         this.settings = settings;
-    }
-
-    /** Grants {@code USAGE} on {@code schema} to {@code account} using transaction-local identifier formatting. */
-    void grantUsageOnSchema(String schema, String account) {
-        runInTransaction(connection -> {
-            try (PreparedStatement args = connection.prepareStatement(SET_SCHEMA_AND_GRANTEE_VARS);
-                    Statement statement = connection.createStatement()) {
-                args.setString(1, schema);
-                args.setString(2, account);
-                executeSetting(args);
-                statement.execute(GRANT_USAGE_ON_SCHEMA);
-            }
-        });
     }
 
     /** Drops {@code schema} and its dependents if it exists, using transaction-local identifier formatting. */

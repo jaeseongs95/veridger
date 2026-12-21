@@ -27,12 +27,12 @@ import org.veridger.testing.database.TestDatabase;
 import org.veridger.testing.database.TestDatabaseSettings;
 
 /**
- * End-to-end tests of {@code setup}, the first setup of the ledger
- * database, run on the packaged {@code ledger-cli.jar} as a process against the real DBMS, the way the installers run it: the
- * schema is migrated, the application account is checked (the step of the DBMS that the operator does, {@code GRANT USAGE ON
- * SCHEMA}, is not done yet: exit code 3 and no code added), the operator does it, the next run adds the 14 seed codes and
- * reports equal counts and digests, and a third run reports no change. The steps depend on each other and run in the order of
- * their ids. The layout of the instance is that of the host ({@link InstalledInstance}); nothing that needs root runs.
+ * End-to-end tests of {@code setup}, the first setup of the ledger database, run on the packaged {@code ledger-cli.jar} as a
+ * process against the real DBMS, the way the installers run it: {@code setup} without {@code --app-account} migrates the schema
+ * and stops with exit code 3 (no seed code added) because the application account has no {@code USAGE} on the schema yet;
+ * running {@code setup} with {@code --app-account} grants schema usage and table rights, adds the 14 seed codes and reports
+ * equal counts and digests; and a repeat run reports no change. The steps depend on each other and run in the order of their
+ * ids. The layout of the instance is that of the host ({@link InstalledInstance}); nothing that needs root runs.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 @TestMethodOrder(MethodOrderer.OrderAnnotation.class)
@@ -116,9 +116,9 @@ class SetupSystemTest {
 
     @Test
     @Order(3)
-    @DisplayName("(2): setup before the operator has let the application account use the schema: exit 3, the schema is migrated, no code is added")
+    @DisplayName("(2): setup without --app-account leaves the application account without schema usage: exit 3, the schema is migrated, no code is added")
     void setupStopsAtTheOperatorStep() {
-        JavaProcess.Result result = setup();
+        JavaProcess.Result result = setupWithoutAppAccount();
 
         assertThat(result.exit()).as(result.streams()).isEqualTo(3);
         assertThat(owner.schemaExists(schema)).isTrue();
@@ -129,11 +129,8 @@ class SetupSystemTest {
 
     @Test
     @Order(4)
-    @DisplayName("(3): after the operator's GRANT USAGE, setup adds the 14 seed codes and reports equal counts and equal digests")
+    @DisplayName("(3): setup with --app-account grants schema usage, adds the 14 seed codes, and reports equal counts and equal digests")
     void setupAfterTheOperatorStep() {
-        // the step of the DBMS that the grant template leaves to the operator: the account may look into the schema
-        owner.grantUsageOnSchema(schema, database.appUser());
-
         JavaProcess.Result result = setup();
 
         assertThat(result.exit()).as(result.streams()).isZero();
@@ -171,6 +168,14 @@ class SetupSystemTest {
                         + "password of the owner account from its standard input"));
         return cli(ownerPassword + "\n", "setup", "--owner-account=" + database.user(), "--stdin",
                 "--app-account=" + database.appUser());
+    }
+
+    /** {@code setup} through the DDL account without {@code --app-account}, so no schema usage grant is applied. */
+    private JavaProcess.Result setupWithoutAppAccount() {
+        String ownerPassword = database.ownerPassword().orElseThrow(() -> new IllegalStateException(
+                "the system test needs the password file of the owner (ledger.test.jdbc-password-file): setup reads the "
+                        + "password of the owner account from its standard input"));
+        return cli(ownerPassword + "\n", "setup", "--owner-account=" + database.user(), "--stdin");
     }
 
     /** What a run of setup could change, as text. */

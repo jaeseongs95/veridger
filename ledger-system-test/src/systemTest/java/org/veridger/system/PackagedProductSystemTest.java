@@ -265,8 +265,6 @@ class PackagedProductSystemTest {
         assertThat(privileges("history")).containsExactlyInAnyOrder("SELECT", "INSERT");
         assertThat(privileges("issue")).contains("SELECT", "INSERT", "UPDATE").doesNotContain("DELETE");
         assertThat(privileges("spec")).contains("SELECT", "INSERT", "UPDATE").doesNotContain("DELETE");
-        // the step of the DBMS that the grant template leaves to the operator: the account may look into the schema
-        owner.grantUsageOnSchema(schema, database.appUser());
     }
 
     @Test
