@@ -8,8 +8,9 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
 import javax.sql.DataSource;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.jdbc.datasource.DelegatingDataSource;
@@ -21,19 +22,24 @@ public final class RecordingDataSource extends DelegatingDataSource {
     public record Binding(String sql, String setter, Class<?> type) {
     }
 
-    private final List<String> statements = new CopyOnWriteArrayList<>();
-    private final List<Binding> bindings = new CopyOnWriteArrayList<>();
+    // adding is constant time (a write of 100,000 rows binds millions of parameters); reading copies under the lock
+    private final List<String> statements = Collections.synchronizedList(new ArrayList<>());
+    private final List<Binding> bindings = Collections.synchronizedList(new ArrayList<>());
 
     public RecordingDataSource(DataSource target) {
         super(target);
     }
 
     public List<String> statements() {
-        return List.copyOf(statements);
+        synchronized (statements) {
+            return List.copyOf(statements);
+        }
     }
 
     public List<Binding> bindings() {
-        return List.copyOf(bindings);
+        synchronized (bindings) {
+            return List.copyOf(bindings);
+        }
     }
 
     public void clear() {

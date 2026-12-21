@@ -8,8 +8,9 @@ import java.lang.reflect.Proxy;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
 import javax.sql.DataSource;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -30,14 +31,17 @@ public final class RecordingDataSource extends DelegatingDataSource {
         }
     }
 
-    private final List<String> statements = new CopyOnWriteArrayList<>();
+    // adding is constant time however many statements a test runs; reading copies under the lock
+    private final List<String> statements = Collections.synchronizedList(new ArrayList<>());
 
     public RecordingDataSource(DataSource target) {
         super(target);
     }
 
     public List<String> statements() {
-        return List.copyOf(statements);
+        synchronized (statements) {
+            return List.copyOf(statements);
+        }
     }
 
     public void clear() {

@@ -419,6 +419,7 @@ public class TestRunRepository {
     public void applyRun(String project, String milestone, Run run, long publishSeq, Instant at) {
         java.time.LocalDateTime when = UtcTime.toDb(at);
         boolean nonCi = run.source() != TestRunSource.CI;
+        int added;
         if (nonCi) {
             jdbc.sql("UPDATE test_case_state SET "
                     + "outcome = (SELECT r.outcome FROM test_result r WHERE r.run_id = :run "
@@ -437,7 +438,7 @@ public class TestRunRepository {
                     + "AND EXISTS (SELECT 1 FROM test_result r WHERE r.run_id = :run AND r.case_id = test_case_state.case_id)")
                     .param("run", run.id()).param("seq", publishSeq).param("at", when)
                     .param("project", project).param("milestone", milestone).update();
-            jdbc.sql("INSERT INTO test_case_state (project_id, milestone_id, case_id, outcome, flaky_flag, "
+            added = jdbc.sql("INSERT INTO test_case_state (project_id, milestone_id, case_id, outcome, flaky_flag, "
                     + "last_run_id, publish_seq, result_at, non_ci_outcome, non_ci_flaky_flag, non_ci_run_id, "
                     + "non_ci_publish_seq, non_ci_result_at) "
                     + "SELECT :project, :milestone, r.case_id, r.outcome, r.flaky_flag, :run, :seq, :at, "
@@ -461,7 +462,7 @@ public class TestRunRepository {
                     + "AND EXISTS (SELECT 1 FROM test_result r WHERE r.run_id = :run AND r.case_id = test_case_state.case_id)")
                     .param("run", run.id()).param("seq", publishSeq).param("at", when)
                     .param("project", project).param("milestone", milestone).update();
-            jdbc.sql("INSERT INTO test_case_state (project_id, milestone_id, case_id, outcome, flaky_flag, "
+            added = jdbc.sql("INSERT INTO test_case_state (project_id, milestone_id, case_id, outcome, flaky_flag, "
                     + "last_run_id, publish_seq, result_at) SELECT :project, :milestone, r.case_id, r.outcome, "
                     + "r.flaky_flag, :run, :seq, :at FROM test_result r WHERE r.run_id = :run "
                     + "AND EXISTS (SELECT 1 FROM test_case_milestone tcm WHERE tcm.project_id = :project "
@@ -471,6 +472,8 @@ public class TestRunRepository {
                     .param("project", project).param("milestone", milestone)
                     .param("run", run.id()).param("seq", publishSeq).param("at", when).update();
         }
+        // the first run of a large milestone writes a state row for each case, which the standings read next
+        PlannerStatistics.refreshAfter(jdbc, "test_case_state", added);
     }
 
     /** Runs that are still OPEN or SEALED and began before {@code before}, oldest first. */

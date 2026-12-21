@@ -214,7 +214,10 @@ public class TestCaseRepository {
 
     // ---- catalog writes
 
-    /** Adds new test cases to the catalog, {@value #BATCH} rows per batch. */
+    /**
+     * Adds new test cases to the catalog, {@value #BATCH} rows per batch. A large addition refreshes the planner statistics
+     * of the table ({@link PlannerStatistics}), as the reads of the same transaction choose their plans by them.
+     */
     public void insertCases(List<Case> cases) {
         String sql = "INSERT INTO test_case (" + CASE_COLUMNS + ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
                 + "?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
@@ -244,6 +247,7 @@ public class TestCaseRepository {
             ps.setString(23, c.updatedBy());
             ps.setObject(24, UtcTime.toDb(c.updatedAt()));
         });
+        PlannerStatistics.refreshAfter(jdbc, "test_case", cases.size());
     }
 
     /** Optimistically updates mutable fields of a test case; returns false on version conflict. */
@@ -355,7 +359,7 @@ public class TestCaseRepository {
         return out;
     }
 
-    /** Inserts new case-milestone links in batches. */
+    /** Inserts new case-milestone links in batches; a large insertion refreshes the planner statistics of the table. */
     public void linkCases(List<MilestoneLink> links) {
         batchJdbc.batchUpdate("INSERT INTO test_case_milestone (project_id, case_id, milestone_id, disabled_flag, "
                 + "linked_seq, linked_by, linked_at) VALUES (?, ?, ?, ?, ?, ?, ?)", links, BATCH, (ps, l) -> {
@@ -367,6 +371,7 @@ public class TestCaseRepository {
                     ps.setString(6, l.linkedBy());
                     ps.setObject(7, UtcTime.toDb(l.linkedAt()));
                 });
+        PlannerStatistics.refreshAfter(jdbc, "test_case_milestone", links.size());
     }
 
     /** Updates disabled flag and {@code linked_seq} on an existing case-milestone link. */
