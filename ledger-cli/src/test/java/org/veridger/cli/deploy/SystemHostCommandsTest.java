@@ -220,21 +220,24 @@ class SystemHostCommandsTest {
         private SampleChild() {
         }
 
-        static void main(String[] args) throws IOException, InterruptedException {
-            String mode = args[0];
-            switch (mode) {
-                case "echo" -> {
+        @FunctionalInterface
+        private interface ChildMode {
+            void run(String[] args) throws IOException, InterruptedException;
+        }
+
+        private static final Map<String, ChildMode> MODES = Map.of(
+                "echo", ignored -> {
                     System.out.print("stdout-line");
                     System.err.print("stderr-line");
-                }
-                case "fail" -> System.exit(7);
-                case "flood" -> {
+                },
+                "fail", ignored -> System.exit(7),
+                "flood", ignored -> {
                     String block = "X".repeat(1024);
                     for (int i = 0; i < 128; i++) {
                         System.out.print(block);
                     }
-                }
-                case "flood-both" -> {
+                },
+                "flood-both", ignored -> {
                     Thread stderrWriter = Thread.ofPlatform().start(() -> {
                         String errBlock = "E".repeat(1024);
                         for (int i = 0; i < 256; i++) {
@@ -248,14 +251,14 @@ class SystemHostCommandsTest {
                     }
                     System.out.flush();
                     stderrWriter.join();
-                }
-                case "env" -> {
+                },
+                "env", args -> {
                     long pathCount = System.getenv().keySet().stream()
                             .filter(key -> key.toUpperCase(java.util.Locale.ROOT).startsWith("PATH"))
                             .count();
                     System.out.print("pathCount=" + pathCount + ";override=" + System.getenv(args[1]));
-                }
-                case "stdin" -> {
+                },
+                "stdin", ignored -> {
                     StringBuilder buffer = new StringBuilder();
                     try (var reader = new InputStreamReader(System.in, StandardCharsets.UTF_8)) {
                         char[] chunk = new char[1024];
@@ -267,8 +270,8 @@ class SystemHostCommandsTest {
                     String input = buffer.toString();
                     System.out.println(input);
                     System.err.println("stderr-stdin");
-                }
-                case "spawn-and-hang" -> {
+                },
+                "spawn-and-hang", args -> {
                     Path pidFile = Path.of(args[1]);
                     Process grandchild = new ProcessBuilder(
                             ProcessHandle.current().info().command().orElseThrow(),
@@ -279,9 +282,13 @@ class SystemHostCommandsTest {
                     Files.writeString(tmpPid, Long.toString(grandchild.pid()), StandardCharsets.UTF_8);
                     Files.move(tmpPid, pidFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
                     new CountDownLatch(1).await();
-                }
-                case "hang" -> new CountDownLatch(1).await();
-                default -> { }
+                },
+                "hang", ignored -> new CountDownLatch(1).await());
+
+        static void main(String[] args) throws IOException, InterruptedException {
+            ChildMode mode = MODES.get(args[0]);
+            if (mode != null) {
+                mode.run(args);
             }
         }
     }

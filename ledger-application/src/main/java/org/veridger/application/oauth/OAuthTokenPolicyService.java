@@ -45,7 +45,7 @@ public class OAuthTokenPolicyService {
 
     /** Raw database row mapped to Java types; null durations mean "use local.yaml / built-in defaults". */
     public record StoredTokenPolicy(@Nullable Duration accessTokenTtl, @Nullable Duration refreshTokenTtl,
-            @Nullable String updatedBy, Instant updatedAt) {
+            @Nullable String updatedBy, @Nullable Instant updatedAt) {
 
         public boolean overridden() {
             return accessTokenTtl != null && refreshTokenTtl != null;
@@ -54,7 +54,7 @@ public class OAuthTokenPolicyService {
 
     /** Effective policy resolved from the database override with fallback to {@code local.yaml} / built-in defaults. */
     public record EffectiveTokenPolicy(Duration accessTokenTtl, Duration refreshTokenTtl, boolean overridden,
-            @Nullable String updatedBy, Instant updatedAt) {
+            @Nullable String updatedBy, @Nullable Instant updatedAt) {
     }
 
     private final OAuthTokenPolicyRepository repository;

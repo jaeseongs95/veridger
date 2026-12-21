@@ -108,13 +108,6 @@ public class Labels {
             "HELD", "tests.planState.HELD",
             "ABANDONED", "tests.planState.ABANDONED");
 
-    private static final Map<String, String> SESSION_HOST_KEYS = Map.of(
-            "claude", "grants.hostName.claude",
-            "codex", "grants.hostName.codex",
-            "gemini", "grants.hostName.gemini",
-            "oauth", "grants.hostName.oauth",
-            "antigravity", "grants.hostName.antigravity");
-
     private static final Map<String, String> OAUTH_SCOPE_NAME_KEYS = Map.of(
             "mcp_tools", "oauth.scopeName.mcp_tools",
             "offline_access", "oauth.scopeName.offline_access");
@@ -951,8 +944,7 @@ public class Labels {
         if (!StringUtils.hasText(host)) {
             return "";
         }
-        String key = SESSION_HOST_KEYS.get(host.strip().toLowerCase(Locale.ROOT));
-        return key == null ? host : message(key, host);
+        return message("grants.hostName." + host.strip().toLowerCase(Locale.ROOT), host);
     }
 
     /** Canonical display name for a test framework token ({@code junit}, {@code pytest}, {@code node-test}, etc.). */

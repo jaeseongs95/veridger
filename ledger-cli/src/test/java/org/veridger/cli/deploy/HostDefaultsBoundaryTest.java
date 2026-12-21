@@ -126,13 +126,16 @@ class HostDefaultsBoundaryTest {
             return (Path) Proxy.newProxyInstance(Path.class.getClassLoader(), new Class<?>[] {Path.class},
                     (_, method, args) -> {
                         String name = method.getName();
-                        return switch (name) {
-                            case "getFileSystem" -> this;
-                            case "toString" -> full;
-                            case "equals" -> args[0] != null && full.equals(args[0].toString());
-                            case "hashCode" -> full.hashCode();
-                            default -> throw new UnsupportedOperationException(name);
-                        };
+                        Map<String, java.util.function.Supplier<Object>> handlers = Map.of(
+                                "getFileSystem", () -> this,
+                                "toString", () -> full,
+                                "equals", () -> args[0] != null && full.equals(args[0].toString()),
+                                "hashCode", full::hashCode);
+                        java.util.function.Supplier<Object> handler = handlers.get(name);
+                        if (handler != null) {
+                            return handler.get();
+                        }
+                        throw new UnsupportedOperationException(name);
                     });
         }
 

@@ -99,16 +99,17 @@ class IdsTest {
                 TransitionCode.PROJECT_MOVE_FORBIDDEN);
     }
 
+    private static final Map<String, String> COUNTER_QUERIES = Map.of(
+            "next_issue_no", "SELECT next_issue_no FROM project WHERE id = ?",
+            "next_spec_no", "SELECT next_spec_no FROM project WHERE id = ?",
+            "next_task_no", "SELECT next_task_no FROM project WHERE id = ?");
+
     private static long counter(Scenario s, String column) {
-        return switch (column) {
-            case "next_issue_no" -> s.ctx().jdbc().sql("SELECT next_issue_no FROM project WHERE id = ?")
-                    .param(s.projectId()).query(Long.class).single();
-            case "next_spec_no" -> s.ctx().jdbc().sql("SELECT next_spec_no FROM project WHERE id = ?")
-                    .param(s.projectId()).query(Long.class).single();
-            case "next_task_no" -> s.ctx().jdbc().sql("SELECT next_task_no FROM project WHERE id = ?")
-                    .param(s.projectId()).query(Long.class).single();
-            default -> throw new IllegalArgumentException("Unexpected project counter column: " + column);
-        };
+        String query = COUNTER_QUERIES.get(column);
+        if (query == null) {
+            throw new IllegalArgumentException("Unexpected project counter column: " + column);
+        }
+        return s.ctx().jdbc().sql(query).param(s.projectId()).query(Long.class).single();
     }
 
     @Test

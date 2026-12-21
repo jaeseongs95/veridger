@@ -286,11 +286,11 @@ public final class OAuthUriPolicy {
 
     /** Whether {@code raw} is a valid concrete redirect URI whose host is loopback ({@code 127.0.0.1}, {@code [::1]}, or {@code localhost}). */
     public static boolean isLoopbackRedirectUri(@Nullable String raw) {
-        String checked = validateRedirectUri(raw).orElse(null);
-        if (checked == null) {
+        Optional<String> checked = validateRedirectUri(raw);
+        if (checked.isEmpty()) {
             return false;
         }
-        URI parsed = URI.create(checked);
+        URI parsed = URI.create(checked.orElseThrow());
         String host = parsed.getHost().toLowerCase(Locale.ROOT);
         return LOOPBACK_HOSTS.contains(host);
     }
@@ -302,11 +302,11 @@ public final class OAuthUriPolicy {
      * {@code allowedHttpsHosts}. When {@code allowedHttpsHosts} is empty, only loopback redirects are allowed.
      */
     public static boolean isAllowedDcrRedirectUri(@Nullable String raw, @Nullable List<String> allowedHttpsHosts) {
-        String checked = validateRedirectUri(raw).orElse(null);
-        if (checked == null) {
+        Optional<String> checked = validateRedirectUri(raw);
+        if (checked.isEmpty()) {
             return false;
         }
-        URI parsed = URI.create(checked);
+        URI parsed = URI.create(checked.orElseThrow());
         String host = parsed.getHost().toLowerCase(Locale.ROOT);
         if (LOOPBACK_HOSTS.contains(host)) {
             return true;

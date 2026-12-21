@@ -137,15 +137,18 @@ class MilestoneLockRaceTest {
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM milestone_item WHERE milestone_id = ?")
                 .param(milestoneId(s)).query(Long.class).single())
                 .as("a record was added to a closed milestone").isZero();
-        long stored = switch (entity) {
-            case "issue" -> s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue WHERE project_id = ? AND title = ?")
-                    .param(s.projectId()).param(title).query(Long.class).single();
-            case "spec" -> s.ctx().jdbc().sql("SELECT COUNT(*) FROM spec WHERE project_id = ? AND title = ?")
-                    .param(s.projectId()).param(title).query(Long.class).single();
-            case "task" -> s.ctx().jdbc().sql("SELECT COUNT(*) FROM task WHERE project_id = ? AND title = ?")
-                    .param(s.projectId()).param(title).query(Long.class).single();
-            default -> throw new IllegalArgumentException("Unexpected entity: " + entity);
-        };
+        Map<String, java.util.function.LongSupplier> countQueries = Map.of(
+                "issue", () -> s.ctx().jdbc().sql("SELECT COUNT(*) FROM issue WHERE project_id = ? AND title = ?")
+                        .param(s.projectId()).param(title).query(Long.class).single(),
+                "spec", () -> s.ctx().jdbc().sql("SELECT COUNT(*) FROM spec WHERE project_id = ? AND title = ?")
+                        .param(s.projectId()).param(title).query(Long.class).single(),
+                "task", () -> s.ctx().jdbc().sql("SELECT COUNT(*) FROM task WHERE project_id = ? AND title = ?")
+                        .param(s.projectId()).param(title).query(Long.class).single());
+        java.util.function.LongSupplier countQuery = countQueries.get(entity);
+        if (countQuery == null) {
+            throw new IllegalArgumentException("Unexpected entity: " + entity);
+        }
+        long stored = countQuery.getAsLong();
         assertThat(stored)
                 .as("the refused create stored its record").isZero();
     }

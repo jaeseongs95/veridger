@@ -4,7 +4,6 @@ package org.veridger.database.repository;
 
 import java.sql.Types;
 import java.time.Instant;
-import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -18,7 +17,7 @@ import org.veridger.database.time.UtcTime;
 public class OAuthTokenPolicyRepository {
 
     public record PolicyRow(@Nullable Integer accessTtlSeconds, @Nullable Integer refreshTtlSeconds,
-            @Nullable String updatedBy, Instant updatedAt) {
+            @Nullable String updatedBy, @Nullable Instant updatedAt) {
     }
 
     private final JdbcClient jdbc;
@@ -30,13 +29,13 @@ public class OAuthTokenPolicyRepository {
     public PolicyRow readPolicy() {
         return jdbc.sql("SELECT access_ttl_seconds, refresh_ttl_seconds, updated_by, updated_at "
                         + "FROM oauth_token_policy WHERE id = 1")
-                .query((rs, n) -> {
+                .query((rs, _) -> {
                     int rawAccess = rs.getInt("access_ttl_seconds");
                     Integer access = rs.wasNull() ? null : rawAccess;
                     int rawRefresh = rs.getInt("refresh_ttl_seconds");
                     Integer refresh = rs.wasNull() ? null : rawRefresh;
                     return new PolicyRow(access, refresh, rs.getString("updated_by"),
-                            Objects.requireNonNull(UtcTime.read(rs, "updated_at")));
+                            UtcTime.read(rs, "updated_at"));
                 })
                 .single();
     }

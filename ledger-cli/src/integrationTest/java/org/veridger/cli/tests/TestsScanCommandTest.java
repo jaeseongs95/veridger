@@ -577,42 +577,42 @@ class TestsScanCommandTest {
             String ingestId, long[] declaredSize, String[] declaredSha, String[] declaredFormat,
             ByteArrayOutputStream uploadedBytes, List<String> seenPaths) {
         seenPaths.add(req.method() + " " + req.path());
-        return switch (req.path()) {
-            case "/api/ci/tests/ingest" -> {
-                if (!Objects.equals("Bearer " + expectedToken, req.headers().get("authorization"))) {
-                    yield Reply.of(401, new byte[0]);
-                }
-                var body = mapper.readTree(req.body());
-                declaredSize[0] = body.path("size").asLong();
-                declaredSha[0] = body.path("sha256").asString();
-                declaredFormat[0] = body.path("format").asString();
-                yield Reply.json(200, "{\"ingest_id\":\"" + ingestId
-                        + "\",\"state\":\"STAGED\",\"size\":" + declaredSize[0] + ",\"sha256\":\"" + declaredSha[0]
-                        + "\",\"upload_ticket\":\"" + ticket + "\"}");
-            }
-            case "/tests/ingest-chunk" -> {
-                if (!Objects.equals(ticket, req.headers().get("x-veridger-upload"))) {
-                    yield Reply.of(403, new byte[0]);
-                }
-                if ("GET".equals(req.method())) {
-                    yield Reply.json(200, "{\"ingestId\":\"" + ingestId + "\",\"state\":\"STAGED\",\"size\":"
+        java.util.Map<String, java.util.function.Supplier<Reply>> routes = java.util.Map.of(
+                "/api/ci/tests/ingest", () -> {
+                    if (!Objects.equals("Bearer " + expectedToken, req.headers().get("authorization"))) {
+                        return Reply.of(401, new byte[0]);
+                    }
+                    var body = mapper.readTree(req.body());
+                    declaredSize[0] = body.path("size").asLong();
+                    declaredSha[0] = body.path("sha256").asString();
+                    declaredFormat[0] = body.path("format").asString();
+                    return Reply.json(200, "{\"ingest_id\":\"" + ingestId
+                            + "\",\"state\":\"STAGED\",\"size\":" + declaredSize[0] + ",\"sha256\":\"" + declaredSha[0]
+                            + "\",\"upload_ticket\":\"" + ticket + "\"}");
+                },
+                "/tests/ingest-chunk", () -> {
+                    if (!Objects.equals(ticket, req.headers().get("x-veridger-upload"))) {
+                        return Reply.of(403, new byte[0]);
+                    }
+                    if ("GET".equals(req.method())) {
+                        return Reply.json(200, "{\"ingestId\":\"" + ingestId + "\",\"state\":\"STAGED\",\"size\":"
+                                + declaredSize[0] + ",\"sha256\":\"" + declaredSha[0]
+                                + "\",\"received\":" + uploadedBytes.size() + ",\"sequence\":0}");
+                    }
+                    byte[] chunk = req.file();
+                    uploadedBytes.writeBytes(chunk);
+                    return Reply.json(200, "{\"ingestId\":\"" + ingestId + "\",\"state\":\"STAGED\",\"size\":"
                             + declaredSize[0] + ",\"sha256\":\"" + declaredSha[0]
-                            + "\",\"received\":" + uploadedBytes.size() + ",\"sequence\":0}");
-                }
-                byte[] chunk = req.file();
-                uploadedBytes.writeBytes(chunk);
-                yield Reply.json(200, "{\"ingestId\":\"" + ingestId + "\",\"state\":\"STAGED\",\"size\":"
-                        + declaredSize[0] + ",\"sha256\":\"" + declaredSha[0]
-                        + "\",\"received\":" + uploadedBytes.size() + ",\"sequence\":1}");
-            }
-            case "/api/ci/tests/sync" -> {
-                if (!Objects.equals("Bearer " + expectedToken, req.headers().get("authorization"))) {
-                    yield Reply.of(401, new byte[0]);
-                }
-                yield Reply.json(200, "{\"synced\":true,\"ingest_id\":\"" + ingestId + "\",\"cases\":2}");
-            }
-            default -> Reply.of(404, new byte[0]);
-        };
+                            + "\",\"received\":" + uploadedBytes.size() + ",\"sequence\":1}");
+                },
+                "/api/ci/tests/sync", () -> {
+                    if (!Objects.equals("Bearer " + expectedToken, req.headers().get("authorization"))) {
+                        return Reply.of(401, new byte[0]);
+                    }
+                    return Reply.json(200, "{\"synced\":true,\"ingest_id\":\"" + ingestId + "\",\"cases\":2}");
+                });
+        java.util.function.Supplier<Reply> route = routes.get(req.path());
+        return route == null ? Reply.of(404, new byte[0]) : route.get();
     }
 
     @Test
