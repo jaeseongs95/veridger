@@ -58,7 +58,7 @@ final class AttentionSql {
                 + "AND u.published_at > " + completedAt
                 + " AND NOT EXISTS (SELECT 1 FROM test_result r2 JOIN test_run u2 ON u2.id = r2.run_id "
                 + "WHERE u2.project_id = tm.project_id AND u2.milestone_id = tm.milestone_id "
-                + "AND u2.state = 'PUBLISHED' AND u2.publish_seq > tcm.linked_seq AND u2.source <> 'CI' "
+                + "AND u2.state = 'PUBLISHED' AND u2.source <> 'CI' "
                 + "AND r2.case_id = tm.case_id AND u2.publish_seq > u.publish_seq)))))";
     }
 
