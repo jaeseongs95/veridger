@@ -291,7 +291,7 @@ class ModuleRowsTest {
     void arc034_theHookIsOneModuleForThreeClients() {
         noClasses().that().resideInAPackage("org.veridger.hook..").should().dependOnClassesThat().resideInAnyPackage(
                 "org.veridger.domain..", "org.veridger.application..", "org.veridger.database..", "org.veridger.mcp..",
-                "org.veridger.admin..", "org.veridger.cli..", "org.veridger.seed..", "org.veridger.migrate1x..",
+                "org.veridger.admin..", "org.veridger.cli..", "org.veridger.seed..",
                 "java.sql..", "javax.sql..").check(ALL_MAIN);
         assertThat(Stream.of(Client.values()).map(Client::argument).toList())
                 .containsExactly("claude", "codex", "antigravity");

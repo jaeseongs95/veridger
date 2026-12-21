@@ -4,7 +4,6 @@ package org.veridger.gradle;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Set;
 import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
@@ -29,13 +28,6 @@ public class DatabaseTestsPlugin implements Plugin<Project> {
     /** The password file properties and their default files, relative to the root of the repository. */
     static final Map<String, String> PASSWORD_FILES = Map.of("ledger.test.jdbc-password-file", "dev/test-db/owner.pw",
             "ledger.test.app-password-file", "dev/test-db/app.pw");
-
-    /**
-     * Test tasks of a database module, outside the suites by size, that never open the test database: serverTest of ledger-cli runs
-     * mcp-check against an in-process embedded Tomcat without a database. They get no database settings and do not hold the test
-     * database service, so they run beside the database tasks and stay cacheable.
-     */
-    static final Set<String> DATABASE_FREE_TEST_TASKS = Set.of("serverTest");
 
     private static Map<String, String> defaults() {
         Map<String, String> defaults = new LinkedHashMap<>();
@@ -69,7 +61,7 @@ public class DatabaseTestsPlugin implements Plugin<Project> {
         // The small tests (src/test) of a module whose tests are split by size never open the test database: the integration tests
         // (src/integrationTest) do. Until a module is split, its built-in suite holds its database tests.
         project.getTasks().withType(Test.class).configureEach(test -> {
-            if (DATABASE_FREE_TEST_TASKS.contains(test.getName()) || TestSuites.DATABASE_FREE.contains(test.getName())
+            if (TestSuites.DATABASE_FREE.contains(test.getName())
                     || test.getName().equals("test") && project.file("src/" + TestSuites.INTEGRATION + "/java").isDirectory()) {
                 return;
             }

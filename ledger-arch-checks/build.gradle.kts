@@ -15,7 +15,6 @@ dependencies {
     testImplementation(project(":ledger-seed"))
     testImplementation(project(":ledger-hook-client"))
     testImplementation(project(":ledger-client-hook"))
-    testImplementation(project(":ledger-migrate-1x"))
     testImplementation(project(":ledger-test-adapter"))
 
     // The shared architecture and source rules (package org.veridger.testing) of the test platform.

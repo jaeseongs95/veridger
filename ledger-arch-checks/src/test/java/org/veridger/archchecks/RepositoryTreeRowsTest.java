@@ -171,44 +171,6 @@ class RepositoryTreeRowsTest {
         assertThat(v2).doesNotContain("legacy_ref");
     }
 
-    // ---- MIG-034 -------------------------------------------------------------------------------------------------------
-
-    private static final List<String> IMPORT_CLASSES = List.of("LegacyImportService", "LegacySourceRepository");
-
-    @Test
-    @DisplayName("MIG-034: neither LegacyImportService nor LegacySourceRepository is in the main sources of the MCP server, the admin web or the CLI (nor of any other module of the body); both are in ledger-migrate-1x, which the import tool runs")
-    void theImportServiceBelongsToTheTool() throws ClassNotFoundException {
-        List<String> problems = new ArrayList<>();
-        for (Path module : modules()) {
-            if (module.getFileName().toString().contains("migrate-1x")) {
-                continue;
-            }
-            for (Path file : mainFiles(module)) {
-                String name = file.getFileName().toString();
-                for (String type : IMPORT_CLASSES) {
-                    if (name.startsWith(type + ".")) {
-                        problems.add(relative(file) + " is the class " + type);
-                    } else if ((name.endsWith(".java") || name.endsWith(".properties") || name.endsWith(".yaml")
-                            || name.endsWith(".yml")) && read(file).contains(type)) {
-                        problems.add(relative(file) + " names " + type);
-                    }
-                }
-            }
-        }
-        assertThat(problems).isEmpty();
-        assertThat(modules().stream().map(module -> module.getFileName().toString())).contains("ledger-mcp-server",
-                "ledger-admin-web", "ledger-cli", "ledger-migrate-1x");
-
-        assertThat(ROOT.resolve("ledger-migrate-1x/src/main/java/org/veridger/migrate1x/service/LegacyImportService.java"))
-                .isRegularFile();
-        assertThat(ROOT.resolve("ledger-migrate-1x/src/main/java/org/veridger/migrate1x/database/LegacySourceRepository.java"))
-                .isRegularFile();
-        assertThat(Class.forName("org.veridger.migrate1x.service.LegacyImportService").getPackageName())
-                .startsWith("org.veridger.migrate1x");
-        assertThat(Class.forName("org.veridger.migrate1x.database.LegacySourceRepository").getPackageName())
-                .startsWith("org.veridger.migrate1x");
-    }
-
     // ---- BLD-CC-01 -----------------------------------------------------------------------------------------------------
 
     @Test

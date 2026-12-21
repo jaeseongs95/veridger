@@ -16,15 +16,11 @@ import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
- * Rules of version 2.0 about version 1.x (ARC-1X-01 .. 03): the body of the product knows nothing of 1.x. What reads the
- * tables, settings and files of 1.x lives in the separate migration tool, which depends on the body and not the other way
- * round. Each module of the body checks the same three rules on its own classes and sources. The fourth rule (OPK-017)
- * keeps the retired 1.x names of the request key out of the same sources.
+ * Rules about version 1.x (ARC-1X-01, ARC-1X-03): the product knows nothing of 1.x, which no release since 18.0 can
+ * upgrade from. Each module checks the same two rules on its own classes and sources. The third rule (OPK-017) keeps the
+ * retired 1.x names of the request key out of the same sources.
  */
 public final class NoOneXRules {
-
-    /** The package of the migration tool: no class of the body depends on it. */
-    public static final String MIGRATION_TOOL_PACKAGE = "org.veridger.migrate1x..";
 
     /**
      * The name of a class or package that is named after 1.x, whatever the case of "legacy" and "1x" is. The "one-x" spelled
@@ -49,11 +45,6 @@ public final class NoOneXRules {
         return noClasses().should().haveNameMatching(ONE_X_NAME);
     }
 
-    /** ARC-1X-02: no class depends on the migration tool. */
-    public static ArchRule noDependencyOnTheMigrationTool() {
-        return noClasses().should().dependOnClassesThat().resideInAPackage(MIGRATION_TOOL_PACKAGE);
-    }
-
     /**
      * ARC-1X-03: no Java, SQL, properties, YAML or HTML file under the given roots names 1.x. Each problem names the file, the
      * line and the text found; a root that does not exist is a problem too (a rule that finds nothing to scan checks nothing).
@@ -73,8 +64,7 @@ public final class NoOneXRules {
     /**
      * OPK-017: no Java, SQL, properties (the message bundles), YAML or HTML file under the given roots uses a name of the
      * retired request key: {@code request_id} (also in {@code batch_request_id}), {@code RequestId} / {@code requestId} or
-     * {@code REQUEST_ID}. The key of a write is {@code operationKey}; the 1.x names live only in the migration
-     * tool, which does not call this rule. The ordinary words "request id" (a space) are not matched, nor is the kept
+     * {@code REQUEST_ID}. The key of a write is {@code operationKey}. The ordinary words "request id" (a space) are not matched, nor is the kept
      * error code {@code OPERATION_CONFLICT} or the table name {@code request_receipt}. A root that does not exist is a
      * problem too.
      */

@@ -85,7 +85,7 @@ sonar {
 val javaSourceSubprojects = subprojects.filter { it.file("src/main/java").isDirectory && it.path != ":ledger-test-platform" }
 val jacocoAggregateReport = tasks.register<JacocoReport>("jacocoAggregateReport") {
     group = "verification"
-    description = "Generates an aggregated JaCoCo XML coverage report across all subproject test suites (including serverTest and cross-module integration tests)."
+    description = "Generates an aggregated JaCoCo XML coverage report across all subproject test suites (including cross-module integration tests)."
     dependsOn(javaSourceSubprojects.map { it.tasks.matching { t -> t.name == "classes" } })
     mustRunAfter(subprojects.map { it.tasks.withType<Test>() })
     executionData.from(
