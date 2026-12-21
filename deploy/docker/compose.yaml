@@ -1,0 +1,212 @@
+name: veridger
+
+# Veridger Docker Compose deployment (Linux hosts).
+#
+# Both mcp-server and admin-web hardcode binding to 127.0.0.1 inside the JVM (LoopbackOnly),
+# ignoring server.address. On Linux hosts, network_mode: host lets both servers listen directly
+# on the host loopback (127.0.0.1:8765 and 127.0.0.1:8865) so a reverse proxy on the same host
+# terminates TLS and forwards X-Forwarded-For / X-Forwarded-Proto from 127.0.0.1, and admin-web
+# reaches http://127.0.0.1:8765/healthz.
+#
+# PostgreSQL runs on a dedicated bridge network and publishes ONLY on host loopback 127.0.0.1.
+# Secrets are mounted strictly as files under /run/secrets/*; never pass secrets on CLI args or
+# plain environment variables. On standalone Docker Compose (Linux), set host secret file owners
+# to 10001:10001 with mode 0400 (postgres_password readable by PostgreSQL UID 70 in Alpine).
+#
+# Pin image digests for production deployments:
+#   VERIDGER_IMAGE=ghcr.io/jaeseongs95/veridger:<version>@sha256:<digest>
+#   POSTGRES_IMAGE=postgres:18-alpine@sha256:<digest>
+
+x-veridger-hardening: &veridger-hardening
+  image: ${VERIDGER_IMAGE:-ghcr.io/jaeseongs95/veridger:latest}
+  user: "10001:10001"
+  read_only: true
+  tmpfs:
+    - /tmp:rw,noexec,nosuid,size=64m
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  network_mode: host
+
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE:-postgres:18-alpine}
+    restart: unless-stopped
+    environment:
+      TZ: UTC
+      PGTZ: UTC
+      PGDATA: /var/lib/postgresql/18/data
+      POSTGRES_DB: ${POSTGRES_DB:-veridger}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale-provider=builtin --builtin-locale=C.UTF-8 --auth-local=scram-sha-256 --auth-host=scram-sha-256"
+    command:
+      - postgres
+      - -c
+      - timezone=UTC
+      - -c
+      - log_timezone=UTC
+    secrets:
+      - source: postgres_password
+        target: /run/secrets/postgres_password
+    volumes:
+      - veridger-pgdata:/var/lib/postgresql
+    networks:
+      - veridger-internal
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER:-postgres}\" -d \"$${POSTGRES_DB:-veridger}\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+  migrate:
+    <<: *veridger-hardening
+    restart: "no"
+    environment:
+      TZ: UTC
+      VERIDGER_COMPONENT: cli
+      VERIDGER_CLI_STDIN_FILE: /run/secrets/db_owner_password
+      JAVA_OPTS: ${VERIDGER_JAVA_OPTS:-}
+    command:
+      - migrate
+      - --owner-account=${VERIDGER_DB_OWNER_ACCOUNT:-veridger_owner}
+      - --app-account=${VERIDGER_DB_APP_ACCOUNT:-veridger_app}
+      - --stdin
+    secrets:
+      - source: ledger_jdbc_password
+        target: /run/secrets/common/ledger.jdbc.password
+      - source: db_owner_password
+        target: /run/secrets/db_owner_password
+    volumes:
+      - ${VERIDGER_ETC_DIR:-./config}/application.yaml:/etc/veridger/application.yaml:ro
+      - ${VERIDGER_ETC_DIR:-./config}/local.yaml:/etc/veridger/local.yaml:ro
+      - ${VERIDGER_ETC_DIR:-./config}/drivers:/etc/veridger/drivers:ro
+      - veridger-driver-state:/etc/veridger/driver-state:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  mcp-server:
+    <<: *veridger-hardening
+    restart: unless-stopped
+    environment:
+      TZ: UTC
+      VERIDGER_COMPONENT: mcp-server
+      SERVER_PORT: ${VERIDGER_MCP_PORT:-8765}
+      JAVA_OPTS: ${VERIDGER_JAVA_OPTS:-}
+    secrets:
+      - source: ledger_jdbc_password
+        target: /run/secrets/common/ledger.jdbc.password
+      - source: ledger_mcp_token
+        target: /run/secrets/mcp/ledger.mcp.token
+    volumes:
+      - ${VERIDGER_ETC_DIR:-./config}/application.yaml:/etc/veridger/application.yaml:ro
+      - ${VERIDGER_ETC_DIR:-./config}/mcp.yaml:/etc/veridger/mcp.yaml:ro
+      - ${VERIDGER_ETC_DIR:-./config}/local.yaml:/etc/veridger/local.yaml:ro
+      - ${VERIDGER_ETC_DIR:-./config}/drivers:/etc/veridger/drivers:ro
+      - veridger-driver-state:/etc/veridger/driver-state:ro
+      - veridger-attachments:/var/lib/veridger/attachments:rw
+      - veridger-keys:/var/lib/veridger/keys:ro
+      - veridger-oauth-keys:/var/lib/veridger/oauth-keys:rw
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null -T 5 \"http://127.0.0.1:$${SERVER_PORT:-8765}/healthz\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 45s
+
+  admin-web:
+    <<: *veridger-hardening
+    restart: unless-stopped
+    environment:
+      TZ: UTC
+      VERIDGER_COMPONENT: admin-web
+      SERVER_PORT: ${VERIDGER_ADMIN_PORT:-8865}
+      LEDGER_ADMIN_UPDATE_ENABLED: "false"
+      JAVA_OPTS: ${VERIDGER_JAVA_OPTS:-}
+    secrets:
+      - source: ledger_jdbc_password
+        target: /run/secrets/common/ledger.jdbc.password
+      - source: ledger_admin_token
+        target: /run/secrets/admin/ledger.admin.token
+      - source: ledger_admin_agent_token
+        target: /run/secrets/admin/ledger.admin.agent-token
+    volumes:
+      - ${VERIDGER_ETC_DIR:-./config}/application.yaml:/etc/veridger/application.yaml:ro
+      - ${VERIDGER_ETC_DIR:-./config}/admin.yaml:/etc/veridger/admin.yaml:ro
+      - ${VERIDGER_ETC_DIR:-./config}/local.yaml:/etc/veridger/local.yaml:ro
+      - ${VERIDGER_ETC_DIR:-./config}/drivers:/etc/veridger/drivers:ro
+      - veridger-driver-state:/etc/veridger/driver-state:rw
+      - veridger-attachments:/var/lib/veridger/attachments:rw
+      - veridger-keys:/var/lib/veridger/keys:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null -T 5 \"http://127.0.0.1:$${SERVER_PORT:-8865}/healthz\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 45s
+
+  cli:
+    <<: *veridger-hardening
+    profiles: ["cli"]
+    restart: "no"
+    environment:
+      TZ: UTC
+      VERIDGER_COMPONENT: cli
+      JAVA_OPTS: ${VERIDGER_JAVA_OPTS:-}
+    secrets:
+      - source: ledger_jdbc_password
+        target: /run/secrets/common/ledger.jdbc.password
+      - source: ledger_mcp_token
+        target: /run/secrets/mcp/ledger.mcp.token
+    volumes:
+      - ${VERIDGER_ETC_DIR:-./config}/application.yaml:/etc/veridger/application.yaml:ro
+      - ${VERIDGER_ETC_DIR:-./config}/local.yaml:/etc/veridger/local.yaml:ro
+      - ${VERIDGER_ETC_DIR:-./config}/drivers:/etc/veridger/drivers:ro
+      - veridger-driver-state:/etc/veridger/driver-state:rw
+      - veridger-attachments:/var/lib/veridger/attachments:rw
+      - veridger-keys:/var/lib/veridger/keys:rw
+
+networks:
+  veridger-internal:
+    driver: bridge
+
+volumes:
+  # Database data (include in Data backup; exclude OAuth signing keys).
+  veridger-pgdata:
+  # JDBC driver registration state (jdbc-driver.yaml).
+  veridger-driver-state:
+  # Encrypted attachment files (include in Data backup with database).
+  veridger-attachments:
+  # Attachment encryption keys (back up SEPARATELY from database and attachments).
+  veridger-keys:
+  # OAuth 2.1 Ed25519 signing keys (EXCLUDE from every database backup).
+  veridger-oauth-keys:
+
+secrets:
+  postgres_password:
+    file: ${VERIDGER_SECRETS_DIR:-./secrets}/postgres_password
+  db_owner_password:
+    file: ${VERIDGER_SECRETS_DIR:-./secrets}/db_owner_password
+  ledger_jdbc_password:
+    file: ${VERIDGER_SECRETS_DIR:-./secrets}/ledger.jdbc.password
+  ledger_mcp_token:
+    file: ${VERIDGER_SECRETS_DIR:-./secrets}/ledger.mcp.token
+  ledger_admin_token:
+    file: ${VERIDGER_SECRETS_DIR:-./secrets}/ledger.admin.token
+  ledger_admin_agent_token:
+    file: ${VERIDGER_SECRETS_DIR:-./secrets}/ledger.admin.agent-token
