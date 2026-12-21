@@ -207,7 +207,10 @@ tasks.withType<Test>().matching { it.name == "integrationTest" || it.name == "pr
     // ledger.hook.jar is the light client that a host runs, in a staged plugin folder with the resident program next to it
     // (the client finds the program beside itself); ledger.hook.resident.jar is the resident program (Spring Boot jar).
     systemProperty("ledger.hook.jar", layout.buildDirectory.file("client-plugins/codex/lib/$clientJarName").get().asFile.absolutePath)
-    systemProperty("ledger.hook.resident.jar", tasks.bootJar.flatMap { it.archiveFile }.get().asFile.absolutePath)
+    val residentJarFile = tasks.bootJar.flatMap { it.archiveFile }
+    jvmArgumentProviders.add(CommandLineArgumentProvider {
+        listOf("-Dledger.hook.resident.jar=${residentJarFile.get().asFile.absolutePath}")
+    })
     systemProperty("ledger.hook.staging", layout.buildDirectory.dir("client-plugins").get().asFile.absolutePath)
     systemProperty("ledger.hook.clients", rootProject.layout.projectDirectory.dir("clients").asFile.absolutePath)
     // The installers of deploy/ run for real in a test home folder.

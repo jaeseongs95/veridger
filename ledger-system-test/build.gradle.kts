@@ -43,11 +43,20 @@ tasks.named<Test>("systemTest") {
     // The paths are passed in, never guessed. The jars are inputs, so a change of a product jar runs the test again
     // (the database is an input too, which is why the test is never up to date, see the root build).
     inputs.files(cliJar, mcpJar, adminJar, hookRuntime)
-    // the paths are known at configuration time (the archive file of a jar task), no configuration is resolved
-    systemProperty("ledger.cli.jar", cliJar.flatMap { it.archiveFile }.get().asFile.absolutePath)
-    systemProperty("ledger.mcp.jar", mcpJar.flatMap { it.archiveFile }.get().asFile.absolutePath)
-    systemProperty("ledger.admin.jar", adminJar.flatMap { it.archiveFile }.get().asFile.absolutePath)
-    systemProperty("ledger.hook.jar", hookRuntime.get().destinationDir.resolve("ledger-client-hook.jar").absolutePath)
+    // the paths are resolved lazily at execution time so parallel IDE sync does not realize other projects' bootJar tasks
+    // without holding their project locks
+    val cliJarFile = cliJar.flatMap { it.archiveFile }
+    val mcpJarFile = mcpJar.flatMap { it.archiveFile }
+    val adminJarFile = adminJar.flatMap { it.archiveFile }
+    val hookJarFile = project(":ledger-client-hook").layout.buildDirectory.file("hook-runtime/ledger-client-hook.jar")
+    jvmArgumentProviders.add(CommandLineArgumentProvider {
+        listOf(
+            "-Dledger.cli.jar=${cliJarFile.get().asFile.absolutePath}",
+            "-Dledger.mcp.jar=${mcpJarFile.get().asFile.absolutePath}",
+            "-Dledger.admin.jar=${adminJarFile.get().asFile.absolutePath}",
+            "-Dledger.hook.jar=${hookJarFile.get().asFile.absolutePath}",
+        )
+    })
     // The version of the build: the served descriptions of the tools and the instructions carry it.
     systemProperty("ledger.test.project-version", project.version.toString())
     // A bundle of older descriptions (the format of messages/mcp.properties) to check in place of the served ones, to verify

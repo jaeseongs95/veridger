@@ -92,8 +92,12 @@ tasks.withType<Test>().configureEach {
 
 tasks.named<Test>("integrationTest") {
     dependsOn(hookRuntime)
-    // the path of the hook jar is passed in, never guessed (it is the light client of the hook, the resident program is beside it)
-    systemProperty("ledger.hook.jar", hookRuntime.get().destinationDir.resolve("ledger-client-hook.jar").absolutePath)
+    // the path of the hook jar is passed in, never guessed (resolved lazily so parallel IDE sync does not realize
+    // :ledger-client-hook tasks without holding its project lock)
+    val hookJarFile = project(":ledger-client-hook").layout.buildDirectory.file("hook-runtime/ledger-client-hook.jar")
+    jvmArgumentProviders.add(CommandLineArgumentProvider {
+        listOf("-Dledger.hook.jar=${hookJarFile.get().asFile.absolutePath}")
+    })
     // The JDK HttpClient refuses to send a Host header unless the property allows it. The Host allow list test
     // must send a Host that differs from the address it connects to.
     jvmArgs("-Djdk.httpclient.allowRestrictedHeaders=host")
