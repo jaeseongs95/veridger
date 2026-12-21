@@ -2183,6 +2183,9 @@
       align-items: center;
     }
 
+    button,
+    a.button,
+    summary.button,
     .filter-chip-remove,
     .scope-chip-help summary,
     .verification-targets-more {
