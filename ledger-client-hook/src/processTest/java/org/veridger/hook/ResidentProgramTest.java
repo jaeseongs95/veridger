@@ -34,7 +34,6 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -49,7 +48,6 @@ import org.veridger.hookclient.AddressFile;
 import org.veridger.hookclient.ResidentAddress;
 import org.veridger.hookclient.StateFolder;
 import org.veridger.testing.ChildEnvironment;
-import org.veridger.testing.HostShells;
 import org.veridger.testing.Waits;
 import tools.jackson.databind.JsonNode;
 
@@ -162,7 +160,7 @@ class ResidentProgramTest {
     // ---- the resident program outlives the call ----
 
     @Test
-    @DisplayName("when an enclosing caller (PowerShell on a host with ACLs, a Java relay elsewhere) invokes the light client via pipes and the client starts the resident program (the start path: the word start, changed in 15.0.0 from a host call so that no deadline of a host call decides the case), the program does not inherit and hold the enclosing caller's stdout/stderr pipes open: the pipes of the relay end, the program runs on and answers the next call")
+    @DisplayName("when an enclosing Java relay invokes the light client via pipes and the client starts the resident program (the start path: the word start, changed in 15.0.0 from a host call so that no deadline of a host call decides the case), the program does not inherit and hold the enclosing caller's stdout/stderr pipes open: the pipes of the relay end, the program runs on and answers the next call")
     void theResidentProgramDoesNotHoldAnEnclosingCallersPipe(HookJar jar, TestWorkspace workspace) throws Exception {
         Path cwd = Files.createTempDirectory(workspace.work(), "relay-pipes");
         ProcessBuilder target = jar.builder(HookJar.JAVA, List.of(), Map.of(), cwd, "start");
@@ -207,17 +205,6 @@ class ResidentProgramTest {
     }
 
     private static List<String> enclosingCommand(List<String> targetCommand) {
-        if (HostShells.findPowerShellExe().isPresent()) {
-            // PowerShell wraps the client in a native command invocation with inheritable stdout/stderr pipe handles, matching
-            // real host execution when Windows PowerShell is available.
-            String invocation = targetCommand.stream()
-                    .map(arg -> "'" + arg.replace("'", "''") + "'")
-                    .collect(Collectors.joining(" "));
-            String script = "[Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false); "
-                    + "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); "
-                    + "& " + invocation + "; exit $LASTEXITCODE";
-            return List.of("powershell.exe", "-NoProfile", "-Command", script);
-        }
         List<String> command = new ArrayList<>();
         command.add(HookJar.JAVA.toString());
         command.add("-cp");

@@ -42,8 +42,10 @@ class DeployFilesUmaskTest {
 
         Path java = Path.of(System.getProperty("java.home"), "bin", "java");
         Path probeLog = tmp.resolve("probe.log");
+        Path umaskWrapper = Files.writeString(tmp.resolve("run-umask.sh"),
+                "#!/bin/sh\numask 077\nexec \"$@\"\n", StandardCharsets.UTF_8);
         ProcessBuilder builder = new ProcessBuilder(
-                "/bin/sh", "-c", "umask 077 && exec \"$@\"", "--",
+                "/bin/sh", umaskWrapper.toString(),
                 java.toString(), "-Duser.timezone=UTC", UmaskProbe.class.getName(), work.toString())
                 .redirectErrorStream(true)
                 .redirectOutput(probeLog.toFile());

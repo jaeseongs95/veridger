@@ -33,12 +33,10 @@ class ChildEnvironmentRulesTest {
     private static final Pattern NOT_CODE = Pattern.compile("\"(?:\\\\.|[^\"\\\\])*\"|//.*$");
 
     /**
-     * The files that may change the map themselves, each with the number of such changes and the reason. The test of the installer
-     * sandbox makes three names of PATH on purpose, to show that the sandbox keeps one; the system tests have no access to the
-     * fixtures and put only names whose whole family (LEDGER_, SPRING_) they removed without case just before.
+     * The files that may change the map themselves, each with the number of such changes and the reason. The system tests have
+     * no access to the fixtures and put only names whose whole family (LEDGER_, SPRING_) they removed without case just before.
      */
     private static final Map<String, Integer> ALLOWED = Map.of(
-            "ledger-cli/src/processTest/java/org/veridger/cli/docs/InstallerSandboxTest.java", 3,
             "ledger-system-test/src/systemTest/java/org/veridger/system/JavaProcess.java", 1);
 
     private static List<Path> testSources(Path root) {
@@ -88,7 +86,7 @@ class ChildEnvironmentRulesTest {
     }
 
     @Test
-    @DisplayName("HEI-04 no test source puts, adds or removes a variable of a child process through the plain map of ProcessBuilder.environment(); the two files that must are named with their number of changes")
+    @DisplayName("HEI-04 no test source puts, adds or removes a variable of a child process through the plain map of ProcessBuilder.environment(); the file that must is named with its number of changes")
     void childVariablesGoThroughChildEnvironment() throws IOException {
         Path root = BuildScriptRulesTest.repoRoot();
         List<String> problems = new ArrayList<>();
