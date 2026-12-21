@@ -37,7 +37,7 @@ class ReceiptConcurrencyTest {
     }
 
     @Test
-    @DisplayName("SVC-RCP-09: 16 threads with the same operation key commit once and replay or translate DUPLICATE_KEY")
+    @DisplayName("SVC-RCP-09: 16 threads with the same operation key and payload commit once and every other one replays it (no DUPLICATE_KEY: the receipt is reserved by a keyed insert that waits for the first)")
     void rcp09_sameRequestSamePayload(Scenario s) {
         String id = Scenario.uuid();
         List<Callable<SaveResult>> calls = IntStream.range(0, 16)
@@ -45,9 +45,7 @@ class ReceiptConcurrencyTest {
                         create(s, id, "same")))
                 .toList();
         List<Outcome<SaveResult>> outcomes = Parallel.all(calls);
-        assertThat(outcomes).allSatisfy(o -> assertThat(code(o)).isIn(Optional.empty(),
-                Optional.of(ConflictCode.DUPLICATE_KEY)));
-        assertThat(outcomes.stream().filter(Outcome::succeeded)).isNotEmpty();
+        assertThat(outcomes).allSatisfy(o -> assertThat(code(o)).isEmpty());
         assertThat(outcomes.stream().filter(Outcome::succeeded).map(Outcome::value).distinct()).hasSize(1);
         assertThat(s.count("SELECT COUNT(*) FROM issue WHERE project_id = ?", s.projectId())).isEqualTo(1);
         assertThat(s.count("SELECT COUNT(*) FROM history WHERE operation_key = ?", id)).isEqualTo(1);
@@ -55,7 +53,7 @@ class ReceiptConcurrencyTest {
     }
 
     @Test
-    @DisplayName("SVC-RCP-10: 16 threads with 4 payloads under one operation key")
+    @DisplayName("SVC-RCP-10: 16 threads with 4 payloads under one operation key: the payload of the winner replays, every other one is OPERATION_CONFLICT")
     void rcp10_sameRequestFourPayloads(Scenario s) {
         String id = Scenario.uuid();
         List<String> titles = IntStream.range(0, 16).mapToObj(i -> "payload " + (i % 4)).toList();
@@ -70,10 +68,9 @@ class ReceiptConcurrencyTest {
         for (int i = 0; i < titles.size(); i++) {
             Optional<ErrorCode> code = code(outcomes.get(i));
             if (Objects.equals(titles.get(i), winningTitle)) {
-                assertThat(code).isIn(Optional.empty(), Optional.of(ConflictCode.DUPLICATE_KEY));
+                assertThat(code).isEmpty();
             } else {
-                assertThat(code).isIn(Optional.of(ConflictCode.OPERATION_CONFLICT),
-                        Optional.of(ConflictCode.DUPLICATE_KEY));
+                assertThat(code).contains(ConflictCode.OPERATION_CONFLICT);
             }
         }
         assertThat(outcomes.stream().filter(Outcome::succeeded).map(Outcome::value).distinct()).hasSize(1);
