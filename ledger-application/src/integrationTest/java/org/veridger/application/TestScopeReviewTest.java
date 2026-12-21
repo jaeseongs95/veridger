@@ -499,12 +499,12 @@ class TestScopeReviewTest {
                 ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(tagBlocked).reason()).isEqualTo(ValidationReason.TEST_SCOPE_REDUCED);
 
-        // 3) test_case_milestone unlink of a::two must be refused (TEST_SCOPE_REDUCED)
+        // 3) test_case_milestone unlink of a::two under test_gate=Y must be refused (TEST_CASE_UNMET_PROTECTED)
         var unlinkBlocked = Expect.failure(() -> s.bean(LinkService.class).link(Scenario.AUTHOR,
                 new LinkCommand(Scenario.uuid(), "test_case_milestone", caseTwoId, milestoneId, Scenario.REASON,
                         true)),
                 ValidationCode.VALIDATION_FAILED);
-        assertThat(Expect.firstIssue(unlinkBlocked).reason()).isEqualTo(ValidationReason.TEST_SCOPE_REDUCED);
+        assertThat(Expect.firstIssue(unlinkBlocked).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
 
         // Once a::two passes AFTER the return, excluding it is allowed again
         s.ctx().clock().set(s.ctx().clock().instant().plusSeconds(60));

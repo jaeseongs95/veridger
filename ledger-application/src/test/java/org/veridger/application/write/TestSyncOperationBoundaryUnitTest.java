@@ -619,4 +619,42 @@ class TestSyncOperationBoundaryUnitTest {
         assertThat(TestSyncOperation.manifestDigest(List.of(plain, second), List.of()))
                 .isEqualTo(TestSyncOperation.manifestDigest(List.of(second, plain), List.of()));
     }
+
+    @Test
+    @DisplayName("receipt payload distinguishes null, false, and true unlink_missing on both inline and ingest_id sync paths")
+    void receiptPayloadSeparatesNullFalseAndTrueUnlinkMissing() {
+        TestSyncOperation op = new TestSyncOperation(mock(WriteGate.class), mock(ReceiptService.class),
+                mock(Rows.class), mock(IdAllocator.class), mock(CommonCodeRepository.class),
+                mock(ProjectAttributeService.class), mock(TestMilestones.class), mock(TestCaseRepository.class),
+                mock(TestRunRepository.class), mock(TestWaiverRepository.class), mock(TestMilestonePin.class),
+                mock(TestStandings.class), mock(TestScopes.class), mock(HistoryWriter.class), CLOCK,
+                mock(TestIngestRepository.class), provider(mock(TestIngestStore.class)),
+                TestIngestProperties.defaults(), mock(TestIngestRoom.class));
+        TestSyncCommand.CaseInput c1 = new TestSyncCommand.CaseInput("UNIT", "pkg.A.u", "T", "P",
+                null, null, null, null, "junit5", "A.java", List.of(), Boolean.FALSE);
+
+        var inlineNull = op.prepare(new TestSyncCommand("op-u-1", "p1", "ms1", null, null, null, null,
+                List.of(c1), null, null, "r")).payload();
+        var inlineFalse = op.prepare(new TestSyncCommand("op-u-1", "p1", "ms1", null, null, null, Boolean.FALSE,
+                List.of(c1), null, null, "r")).payload();
+        var inlineTrue = op.prepare(new TestSyncCommand("op-u-1", "p1", "ms1", null, null, null, Boolean.TRUE,
+                List.of(c1), null, null, "r")).payload();
+        assertThat(org.veridger.domain.value.CanonicalPayload.digest("TEST_SYNC", inlineNull).hex())
+                .isNotEqualTo(org.veridger.domain.value.CanonicalPayload.digest("TEST_SYNC", inlineFalse).hex())
+                .isNotEqualTo(org.veridger.domain.value.CanonicalPayload.digest("TEST_SYNC", inlineTrue).hex());
+        assertThat(org.veridger.domain.value.CanonicalPayload.digest("TEST_SYNC", inlineFalse).hex())
+                .isNotEqualTo(org.veridger.domain.value.CanonicalPayload.digest("TEST_SYNC", inlineTrue).hex());
+
+        var fileNull = op.prepare(new TestSyncCommand("op-u-2", "p1", null, null, null, null, null,
+                null, null, null, "ing-1", null, "r", List.of(c1))).payload();
+        var fileFalse = op.prepare(new TestSyncCommand("op-u-2", "p1", null, null, null, null, Boolean.FALSE,
+                null, null, null, "ing-1", null, "r", List.of(c1))).payload();
+        var fileTrue = op.prepare(new TestSyncCommand("op-u-2", "p1", null, null, null, null, Boolean.TRUE,
+                null, null, null, "ing-1", null, "r", List.of(c1))).payload();
+        assertThat(org.veridger.domain.value.CanonicalPayload.digest("TEST_SYNC", fileNull).hex())
+                .isNotEqualTo(org.veridger.domain.value.CanonicalPayload.digest("TEST_SYNC", fileFalse).hex())
+                .isNotEqualTo(org.veridger.domain.value.CanonicalPayload.digest("TEST_SYNC", fileTrue).hex());
+        assertThat(org.veridger.domain.value.CanonicalPayload.digest("TEST_SYNC", fileFalse).hex())
+                .isNotEqualTo(org.veridger.domain.value.CanonicalPayload.digest("TEST_SYNC", fileTrue).hex());
+    }
 }

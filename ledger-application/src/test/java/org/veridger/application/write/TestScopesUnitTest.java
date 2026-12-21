@@ -98,5 +98,35 @@ class TestScopesUnitTest {
                 Map.of(active.id(), TestStanding.MET));
         assertThat(msRed.blocks()).isTrue();
         assertThat(msRed.unmetLost()).isEqualTo(1);
+
+        // keeps == true (TAG/KIND still matches) still blocks when resetsState == true and owner was returned before a re-run
+        TestScopeRepository.Owner tagTask = new TestScopeRepository.Owner("TASK", "P-T-0002");
+        TestScopeRepository.Selector tagSel = new TestScopeRepository.Selector("p1", "TASK", "P-T-0002", 1, "ms1",
+                TestSelectorMode.INCLUDE, TestPatternKind.TAG, "fast", "user:a", T0);
+        when(scopes.ownersOfCaseInMilestone("p1", "ms1", active.id())).thenReturn(List.of(tagTask));
+        when(lookup.findAny(List.of("P-T-0002"))).thenReturn(List.of(
+                new EntityLookupRepository.TypedFound(HistoryEntity.TASK,
+                        new EntityLookupRepository.Found("P-T-0002", "p1", "ACTIVE", 1L, "t"))));
+        when(scopes.selectorsOfMilestone("p1", "ms1")).thenReturn(Map.of(tagTask, List.of(tagSel)));
+        when(scopes.memberCount(tagTask)).thenReturn(2);
+        when(testGate.returnedAt(HistoryEntity.TASK, "P-T-0002")).thenReturn(Optional.of(T0));
+        when(standings.ofScope("p1", "ms1", List.of(active.id()), T0))
+                .thenReturn(Map.of(active.id(), TestStanding.NOT_RUN));
+        assertThat(service.checkSingleCaseReduction("p1", "ms1", active, true, TestStanding.MET, false).blocks())
+                .isFalse();
+        TestScopes.ScopeReduction resetBlocked = service.checkSingleCaseReduction("p1", "ms1", active, true,
+                TestStanding.MET, true);
+        assertThat(resetBlocked.blocks()).isTrue();
+        assertThat(resetBlocked.unmetLost()).isEqualTo(1);
+        assertThat(resetBlocked.beforeSize()).isEqualTo(2);
+        assertThat(resetBlocked.afterSize()).isEqualTo(2);
+        assertThat(service.hasUnmetReturnedOwner("p1", "ms1", active.id())).isTrue();
+
+        // Once re-run after return yields MET, both checks pass
+        when(standings.ofScope("p1", "ms1", List.of(active.id()), T0))
+                .thenReturn(Map.of(active.id(), TestStanding.MET));
+        assertThat(service.checkSingleCaseReduction("p1", "ms1", active, true, TestStanding.MET, true).blocks())
+                .isFalse();
+        assertThat(service.hasUnmetReturnedOwner("p1", "ms1", active.id())).isFalse();
     }
 }

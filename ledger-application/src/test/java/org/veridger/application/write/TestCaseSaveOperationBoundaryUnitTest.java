@@ -94,14 +94,18 @@ class TestCaseSaveOperationBoundaryUnitTest {
         TestCaseSaveCommand editWithMsIds = new TestCaseSaveCommand("op-1", "p1", "DEMO-TC-UNIT-0001", 0L, null,
                 "T", "P", null, null, null, null, null, null, null, null, null, List.of("ms1"), List.of(), "r");
         assertThatThrownBy(() -> op.prepare(editWithMsIds))
-                .isInstanceOfSatisfying(ValidationException.class, e ->
-                        assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.EXISTS_ONLY_FOR));
+                .isInstanceOfSatisfying(ValidationException.class, e -> {
+                    assertThat(e.issues().getFirst().path()).isEqualTo("milestone_ids");
+                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.EXISTS_ONLY_FOR);
+                });
 
         TestCaseSaveCommand editWithMsNames = new TestCaseSaveCommand("op-2", "p1", "DEMO-TC-UNIT-0001", 0L, null,
                 "T", "P", null, null, null, null, null, null, null, null, null, List.of(), List.of("1.0"), "r");
         assertThatThrownBy(() -> op.prepare(editWithMsNames))
-                .isInstanceOfSatisfying(ValidationException.class, e ->
-                        assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.EXISTS_ONLY_FOR));
+                .isInstanceOfSatisfying(ValidationException.class, e -> {
+                    assertThat(e.issues().getFirst().path()).isEqualTo("milestones");
+                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.EXISTS_ONLY_FOR);
+                });
 
         // 2. Create with non-blank state -> EXISTS_ONLY_FOR
         TestCaseSaveCommand createWithState = new TestCaseSaveCommand("op-3", "p1", null, null, "UNIT",
@@ -130,7 +134,7 @@ class TestCaseSaveOperationBoundaryUnitTest {
                 .thenReturn(new TestRunRepository.Summary("p1", "ms-act", 1, 1, 0, 0, 0, 1L, 0L));
         when(standings.ofScope("p1", "ms-act", List.of("DEMO-TC-UNIT-0001"), null))
                 .thenReturn(Map.of("DEMO-TC-UNIT-0001", TestStanding.MET));
-        when(scopes.checkSingleCaseReduction(eq("p1"), eq("ms-act"), any(), eq(false), eq(TestStanding.MET)))
+        when(scopes.checkSingleCaseReduction(eq("p1"), eq("ms-act"), any(), eq(false), eq(TestStanding.MET), eq(false)))
                 .thenReturn(new TestScopes.ScopeReduction(0, 1, 0, List.of()));
         when(cases.updateCase(any(), eq(1L))).thenReturn(false);
 

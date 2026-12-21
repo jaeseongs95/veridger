@@ -421,9 +421,16 @@ class CiAuthAndGateIntegrationTest {
 
         testSync.sync(Scenario.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(), s.projectId(), msId, null,
                 null, null, null,
-                List.of(new CaseInput("UNIT", "suite::ciOnly", "ciOnly", "Verify ciOnly", null, null, null, null,
-                        "junit", "Ci.java", null, false)),
+                List.of(
+                        new CaseInput("UNIT", "suite::ciOnly", "ciOnly", "Verify ciOnly", null, null, null, null,
+                                "junit", "Ci.java", null, false),
+                        new CaseInput("UNIT", "suite::disabledInGate", "disabledInGate",
+                                "Verify disabled link is excluded from gate tally", null, null, null, null,
+                                "junit", "Ci.java", null, true)),
                 List.of(), "rev-edit", Scenario.REASON));
+        assertThat(s.count("SELECT COUNT(*) FROM test_case_milestone WHERE project_id = ? AND milestone_id = ? "
+                + "AND disabled_flag = 1", s.projectId(), msId)).isEqualTo(1L);
+        assertThat(s.bean(TestStandings.class).of(s.projectId(), msId)).hasSize(1);
 
         CiTokenService.IssuedToken issued = ciTokens.issue(
                 new CiTokenService.IssueCommand(s.projectId(), msId, "ci-runner", 7), TestOwners.OWNER);

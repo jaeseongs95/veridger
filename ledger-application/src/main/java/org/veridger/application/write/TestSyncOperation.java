@@ -172,7 +172,7 @@ public class TestSyncOperation extends WriteOperation<TestSyncCommand, TestSyncR
                 .text("milestone", c.milestone())
                 .text("milestone_ids", encodeList(c.milestoneIds()))
                 .text("milestones", encodeList(c.milestones()))
-                .text("unlink_missing", Boolean.toString(unlinkMissing));
+                .text("unlink_missing", c.unlinkMissing() == null ? null : Boolean.toString(c.unlinkMissing()));
         if (c.upload() != null) {
             if (c.renames() != null && !c.renames().isEmpty()) {
                 throw ValidationException.invalid("renames", ValidationReason.EXISTS_ONLY_FOR, "cases, ingest_id");

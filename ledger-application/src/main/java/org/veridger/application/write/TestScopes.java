@@ -155,6 +155,17 @@ class TestScopes {
      */
     ScopeReduction checkSingleCaseReduction(String project, String milestone, TestCaseRepository.Case candidateAfter,
             boolean stillEnabledInMilestone, TestStanding currentStanding) {
+        return checkSingleCaseReduction(project, milestone, candidateAfter, stillEnabledInMilestone, currentStanding,
+                false);
+    }
+
+    /**
+     * As {@link #checkSingleCaseReduction(String, String, TestCaseRepository.Case, boolean, TestStanding)}; when
+     * {@code resetsState} is {@code true} (for example a {@code test_ref} change that clears {@code test_case_state}),
+     * open owners that still match {@code candidateAfter} are still checked against their own post-return standing.
+     */
+    ScopeReduction checkSingleCaseReduction(String project, String milestone, TestCaseRepository.Case candidateAfter,
+            boolean stillEnabledInMilestone, TestStanding currentStanding, boolean resetsState) {
         List<TestScopeRepository.Owner> holders = scopes.ownersOfCaseInMilestone(project, milestone,
                 candidateAfter.id());
         if (holders.isEmpty()) {
@@ -177,19 +188,12 @@ class TestScopes {
             }
             List<TestScopeRepository.Selector> ownerSelectors = selectors.getOrDefault(owner, List.of());
             boolean keeps = stillEnabledInMilestone && matchesSingle(rules(ownerSelectors), candidateAfter);
-            if (keeps) {
+            if (keeps && !resetsState) {
                 continue;
             }
-            boolean ownerSatisfied = satisfied;
-            if (ownerSatisfied) {
-                Optional<Instant> returned = testGate.returnedAt(HistoryEntity.valueOf(owner.entity()), owner.id());
-                if (returned.isPresent()) {
-                    ownerSatisfied = standings.ofScope(project, milestone, List.of(candidateAfter.id()),
-                            returned.orElseThrow()).getOrDefault(candidateAfter.id(), TestStanding.NOT_RUN).satisfied();
-                }
-            }
+            boolean ownerSatisfied = satisfied && satisfiedSinceReturn(project, milestone, owner, candidateAfter.id());
             int beforeCount = scopes.memberCount(owner);
-            int afterCount = Math.max(0, beforeCount - 1);
+            int afterCount = keeps ? beforeCount : Math.max(0, beforeCount - 1);
             if (!ownerSatisfied || afterCount == 0) {
                 blocked.add(owner.id());
                 if (!ownerSatisfied) {
@@ -204,6 +208,34 @@ class TestScopes {
         }
         return new ScopeReduction(unmetOwners > 0 ? 1 : 0, maxBefore, minAfter == Integer.MAX_VALUE ? 0 : minAfter,
                 List.copyOf(blocked));
+    }
+
+    /** Whether any open issue or task holding {@code caseId} in {@code milestone} was returned after its latest result. */
+    boolean hasUnmetReturnedOwner(String project, String milestone, String caseId) {
+        List<TestScopeRepository.Owner> holders = scopes.ownersOfCaseInMilestone(project, milestone, caseId);
+        if (holders.isEmpty()) {
+            return false;
+        }
+        Set<String> open = openOwners(holders);
+        if (open.isEmpty()) {
+            return false;
+        }
+        for (TestScopeRepository.Owner owner : holders) {
+            if (open.contains(owner.id()) && !satisfiedSinceReturn(project, milestone, owner, caseId)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean satisfiedSinceReturn(String project, String milestone, TestScopeRepository.Owner owner,
+            String caseId) {
+        Optional<Instant> returned = testGate.returnedAt(HistoryEntity.valueOf(owner.entity()), owner.id());
+        if (returned.isEmpty()) {
+            return true;
+        }
+        return standings.ofScope(project, milestone, List.of(caseId), returned.orElseThrow())
+                .getOrDefault(caseId, TestStanding.NOT_RUN).satisfied();
     }
 
     /**

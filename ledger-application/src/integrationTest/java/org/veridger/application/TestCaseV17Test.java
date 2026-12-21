@@ -1401,6 +1401,11 @@ class TestCaseV17Test {
                 "v1707b::gamma", null, null, null, "ACTIVE", null, null, Scenario.REASON));
         assertThat(back.state()).isEqualTo("ACTIVE");
         assertThat(caseRepo.findCase(s.projectId(), beta.id()).orElseThrow().testRef()).isEqualTo("v1707b::gamma");
+        long publishSeq = s.bean(org.veridger.database.repository.TestRunRepository.class)
+                .summary(s.projectId(), ms1Id).orElseThrow().publishSeq();
+        assertThat(publishSeq).isPositive();
+        assertThat(caseRepo.findMilestoneLink(s.projectId(), beta.id(), ms1Id).orElseThrow().linkedSeq())
+                .isEqualTo(publishSeq);
         assertThat(standings.of(s.projectId(), ms1Id).get(beta.id())).isEqualTo(TestStanding.NOT_RUN);
         assertThat(s.ctx().jdbc().sql("SELECT state FROM test_case_waiver WHERE id = ?").param(waiver.waiverId())
                 .query(String.class).single()).isEqualTo("EXPIRED");

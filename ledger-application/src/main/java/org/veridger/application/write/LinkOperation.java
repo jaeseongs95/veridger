@@ -430,7 +430,9 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
                 if (!existingLink.orElseThrow().disabled()) {
                     TestStanding standing = testStandings.ofScope(project.value(), ms.id(), List.of(kase.id()), null)
                             .getOrDefault(kase.id(), TestStanding.NOT_RUN);
-                    if (attributes.of(project.value()).testGate() && !standing.satisfied()) {
+                    if (attributes.of(project.value()).testGate()
+                            && (!standing.satisfied()
+                                    || testScopes.hasUnmetReturnedOwner(project.value(), ms.id(), kase.id()))) {
                         throw ValidationException.invalid("a", ValidationReason.TEST_CASE_UNMET_PROTECTED, kase.id(),
                                 ms.name());
                     }

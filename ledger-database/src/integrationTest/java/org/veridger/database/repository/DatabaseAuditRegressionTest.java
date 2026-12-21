@@ -98,6 +98,7 @@ class DatabaseAuditRegressionTest {
         AttentionQueryRepository attention = ctx.bean(AttentionQueryRepository.class);
 
         String caseId = code + "-TC-UNIT-0001";
+        long[] seqs = new long[2];
 
         LedgerTestContext.as(Seed.ALICE, () -> ctx.tx(() -> {
             // Resolve the issue at T0 + 10s
@@ -121,6 +122,7 @@ class DatabaseAuditRegressionTest {
 
             // 1) Local FAIL after completion
             long seq1 = runs.nextPublishSeq(s0);
+            seqs[0] = seq1;
             TestRunRepository.Run localFail = new TestRunRepository.Run(code + "-TR-0001", pid, msId, 1,
                     "rk-local-fail", Sha256.ofText("rk1").hex(), "local", TestRunSource.LOCAL, null, null, null, 1,
                     TestRunState.OPEN, null, 0, 0, 0, 0, 0, Seed.ALICE.value(), T0.plusSeconds(20), null, 0);
@@ -134,6 +136,7 @@ class DatabaseAuditRegressionTest {
             // 2) Subsequent CI PASS overwrites test_case_state, while test_ci_gate='N' (default)
             TestRunRepository.Summary s1 = runs.summary(pid, msId).orElseThrow();
             long seq2 = runs.nextPublishSeq(s1);
+            seqs[1] = seq2;
             TestRunRepository.Run ciPass = new TestRunRepository.Run(code + "-TR-0002", pid, msId, 2,
                     "rk-ci-pass", Sha256.ofText("rk2").hex(), "ci", TestRunSource.CI, "sub", "main", "deadbeef", 1,
                     TestRunState.OPEN, null, 0, 0, 0, 0, 0, "ci:bot", T0.plusSeconds(30), null, 0);
@@ -164,6 +167,22 @@ class DatabaseAuditRegressionTest {
         ctx.tx(() -> {
             attrs.replace(pid, ProjectAttrDef.TEST_CI_GATE,
                     List.of(ProjectAttrValue.ofText(ProjectAttrDef.TEST_CI_GATE, "N")), AuthorId.OWNER, T0.plusSeconds(36));
+            return null;
+        });
+        assertThat(attention.page(project.id(), AttentionKind.RESOLVED_THEN_FAILED, MaxRows.of(10), null).rows())
+                .extracting(AttentionQueryRepository.Item::id)
+                .containsExactly(issue.id().value());
+
+        // Relinking at linked_seq == localFail.publish_seq (> 0) hides the alert under strict non_ci_publish_seq > linked_seq
+        assertThat(seqs[0]).isPositive();
+        ctx.tx(() -> {
+            cases.updateMilestoneLink(pid, caseId, msId, false, seqs[0], Seed.ALICE.value(), T0.plusSeconds(37));
+            return null;
+        });
+        assertThat(attention.page(project.id(), AttentionKind.RESOLVED_THEN_FAILED, MaxRows.of(10), null).rows())
+                .isEmpty();
+        ctx.tx(() -> {
+            cases.updateMilestoneLink(pid, caseId, msId, false, 0L, Seed.ALICE.value(), T0.plusSeconds(38));
             return null;
         });
         assertThat(attention.page(project.id(), AttentionKind.RESOLVED_THEN_FAILED, MaxRows.of(10), null).rows())
@@ -208,6 +227,7 @@ class DatabaseAuditRegressionTest {
         AttentionQueryRepository attention = ctx.bean(AttentionQueryRepository.class);
 
         String caseId = code + "-TC-UNIT-0001";
+        long[] seqs = new long[2];
 
         LedgerTestContext.as(Seed.ALICE, () -> ctx.tx(() -> {
             issues.save(issue.transitioned(IssueStatus.RESOLVED, null, T0.plusSeconds(10)));
@@ -240,6 +260,7 @@ class DatabaseAuditRegressionTest {
 
             // 1) Local PASS after completion
             long seq1 = runs.nextPublishSeq(s0);
+            seqs[0] = seq1;
             TestRunRepository.Run localPass = new TestRunRepository.Run(code + "-TR-0001", pid, msId, 1,
                     "rk-local-pass", Sha256.ofText("rk-lp").hex(), "local", TestRunSource.LOCAL, null, null, null, 1,
                     TestRunState.OPEN, null, 0, 0, 0, 0, 0, Seed.ALICE.value(), T0.plusSeconds(20), null, 0);
@@ -253,6 +274,7 @@ class DatabaseAuditRegressionTest {
             // 2) Subsequent CI FAIL after completion while test_ci_gate='N' (default)
             TestRunRepository.Summary s1 = runs.summary(pid, msId).orElseThrow();
             long seq2 = runs.nextPublishSeq(s1);
+            seqs[1] = seq2;
             TestRunRepository.Run ciFail = new TestRunRepository.Run(code + "-TR-0002", pid, msId, 2,
                     "rk-ci-fail", Sha256.ofText("rk-cf").hex(), "ci", TestRunSource.CI, "sub", "main", "cafebabe", 1,
                     TestRunState.OPEN, null, 0, 0, 0, 0, 0, "ci:bot", T0.plusSeconds(30), null, 0);
@@ -283,6 +305,21 @@ class DatabaseAuditRegressionTest {
         assertThat(attention.page(project.id(), AttentionKind.DONE_THEN_FAILED, MaxRows.of(10), null).rows())
                 .extracting(AttentionQueryRepository.Item::id)
                 .containsExactly(task.id().value());
+
+        // Relinking at linked_seq == ciFail.publish_seq (> 0) hides the CI failure under strict publish_seq > linked_seq
+        assertThat(seqs[1]).isPositive();
+        ctx.tx(() -> {
+            cases.updateMilestoneLink(pid, caseId, msId, false, seqs[1], Seed.ALICE.value(), T0.plusSeconds(35));
+            return null;
+        });
+        assertThat(attention.page(project.id(), AttentionKind.RESOLVED_THEN_FAILED, MaxRows.of(10), null).rows())
+                .isEmpty();
+        assertThat(attention.page(project.id(), AttentionKind.DONE_THEN_FAILED, MaxRows.of(10), null).rows())
+                .isEmpty();
+        ctx.tx(() -> {
+            cases.updateMilestoneLink(pid, caseId, msId, false, 0L, Seed.ALICE.value(), T0.plusSeconds(35));
+            return null;
+        });
 
         // Switching back to test_ci_gate='N': CI-only failure alerts disappear again
         ctx.tx(() -> {

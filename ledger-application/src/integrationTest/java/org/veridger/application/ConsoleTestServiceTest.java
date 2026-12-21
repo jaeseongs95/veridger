@@ -317,6 +317,78 @@ class ConsoleTestServiceTest {
     }
 
     @Test
+    @DisplayName("Console reactivation and combined reactivation with test_ref change reset linked_seq, clear state, and expire standing waivers")
+    void consoleReactivationCombinedRefChangeAndWaiverExpiry(Scenario s) {
+        String milestoneId = enableWithMilestone(s);
+        TestSyncService sync = s.bean(TestSyncService.class);
+        ConsoleTestService console = s.bean(ConsoleTestService.class);
+        TestCaseRepository caseRepo = s.bean(TestCaseRepository.class);
+        TestRunRepository runRepo = s.bean(TestRunRepository.class);
+        TestWaiverRepository waivers = s.bean(TestWaiverRepository.class);
+        TestStandings standings = s.bean(TestStandings.class);
+
+        sync.sync(Scenario.AUTHOR, new TestSyncCommand(Scenario.uuid(), s.projectId(), null, MILESTONE,
+                null, null, null, List.of(tc("r::a")), List.of(), "c1", Scenario.REASON));
+        sync.results(Scenario.AUTHOR, new TestResultsCommand(Scenario.uuid(), s.projectId(), milestoneId,
+                null, "run-r1", "linux", List.of(new ResultInput(null, "r::a", "PASS", false, 1, 5L, null)),
+                Scenario.REASON));
+        long seq1 = runRepo.summary(s.projectId(), milestoneId).orElseThrow().publishSeq();
+        assertThat(seq1).isPositive();
+        String caseId = caseRepo.casePage(s.projectId(), milestoneId, null, null, null, null, "r::a", 0L, 10)
+                .getFirst().id();
+        assertThat(standings.of(s.projectId(), milestoneId).get(caseId)).isEqualTo(TestStanding.MET);
+
+        // (a) Console RETIRED -> ACTIVE resets linked_seq to current publishSeq and drops stale PASS
+        TestCaseRepository.Case c = caseRepo.findCase(s.projectId(), caseId).orElseThrow();
+        console.editCase(TestOwners.OWNER, new EditCaseCommand(s.projectId(), c.id(), c.version(), c.title(),
+                c.purpose(), null, null, null, null, c.testRef(), c.framework(), c.sourcePath(), c.tags(),
+                TestCaseState.RETIRED.name(), OWNER_REASON, Scenario.uuid()));
+        c = caseRepo.findCase(s.projectId(), caseId).orElseThrow();
+        console.editCase(TestOwners.OWNER, new EditCaseCommand(s.projectId(), c.id(), c.version(), c.title(),
+                c.purpose(), null, null, null, null, c.testRef(), c.framework(), c.sourcePath(), c.tags(),
+                TestCaseState.ACTIVE.name(), OWNER_REASON, Scenario.uuid()));
+        assertThat(caseRepo.findCase(s.projectId(), caseId).orElseThrow().state()).isEqualTo(TestCaseState.ACTIVE);
+        assertThat(caseRepo.findMilestoneLink(s.projectId(), caseId, milestoneId).orElseThrow().linkedSeq())
+                .isEqualTo(seq1);
+        assertThat(standings.of(s.projectId(), milestoneId).get(caseId)).isEqualTo(TestStanding.NOT_RUN);
+
+        // (b) & (c) Combined reactivation + test_ref change resets linked_seq, deletes test_case_state, and expires a standing waiver on reactivation
+        sync.results(Scenario.AUTHOR, new TestResultsCommand(Scenario.uuid(), s.projectId(), milestoneId,
+                null, "run-r2", "linux", List.of(new ResultInput(null, "r::a", "PASS", false, 1, 5L, null)),
+                Scenario.REASON));
+        long seq2 = runRepo.summary(s.projectId(), milestoneId).orElseThrow().publishSeq();
+        assertThat(seq2).isGreaterThan(seq1);
+        c = caseRepo.findCase(s.projectId(), caseId).orElseThrow();
+        console.editCase(TestOwners.OWNER, new EditCaseCommand(s.projectId(), c.id(), c.version(), c.title(),
+                c.purpose(), null, null, null, null, c.testRef(), c.framework(), c.sourcePath(), c.tags(),
+                TestCaseState.RETIRED.name(), OWNER_REASON, Scenario.uuid()));
+        String legacyWaiverId = Scenario.uuid();
+        java.sql.Timestamp nowTs = java.sql.Timestamp.from(s.ctx().clock().instant());
+        s.ctx().jdbc().sql("INSERT INTO test_case_waiver (id, project_id, milestone_id, case_id, waiver_kind, reason, "
+                + "state, requested_by, requested_at, decided_by, decided_at, decide_reason, version) "
+                + "VALUES (?, ?, ?, ?, 'FAIL', 'pre-existing waiver', 'APPROVED', ?, ?, ?, ?, 'approved', 1)")
+                .params(legacyWaiverId, s.projectId(), milestoneId, caseId, Scenario.AUTHOR, nowTs,
+                        TestOwners.OWNER.value(), nowTs)
+                .update();
+        c = caseRepo.findCase(s.projectId(), caseId).orElseThrow();
+        console.editCase(TestOwners.OWNER, new EditCaseCommand(s.projectId(), c.id(), c.version(), c.title(),
+                c.purpose(), null, null, null, null, "r::a_new", c.framework(), c.sourcePath(), c.tags(),
+                TestCaseState.ACTIVE.name(), OWNER_REASON, Scenario.uuid()));
+        TestCaseRepository.Case after = caseRepo.findCase(s.projectId(), caseId).orElseThrow();
+        assertThat(after.state()).isEqualTo(TestCaseState.ACTIVE);
+        assertThat(after.testRef()).isEqualTo("r::a_new");
+        assertThat(caseRepo.findMilestoneLink(s.projectId(), caseId, milestoneId).orElseThrow().linkedSeq())
+                .isEqualTo(seq2);
+        assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_case_state WHERE project_id = ? AND milestone_id = ? "
+                + "AND case_id = ?").params(s.projectId(), milestoneId, caseId).query(Long.class).single()).isZero();
+        assertThat(standings.of(s.projectId(), milestoneId).get(caseId)).isEqualTo(TestStanding.NOT_RUN);
+        assertThat(waivers.find(legacyWaiverId).orElseThrow()).satisfies(w -> {
+            assertThat(w.state()).isEqualTo(TestWaiverState.EXPIRED);
+            assertThat(w.decideReason()).isEqualTo("test case reactivated");
+        });
+    }
+
+    @Test
     @DisplayName("Keyset unmetPreview and scoped standings distinguish MET, WAIVED, FAIL, NOT_RUN, occasional flaky pass, and UNSTABLE")
     void unmetPreviewAndScopedStandings(Scenario s) {
         String milestoneId = enableWithMilestone(s);

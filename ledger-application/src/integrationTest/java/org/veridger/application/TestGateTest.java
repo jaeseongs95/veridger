@@ -22,13 +22,17 @@ import org.veridger.application.support.LedgerAppContext;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Parallel;
 import org.veridger.application.support.Scenario;
+import org.veridger.application.tests.TestStandings;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
+import org.veridger.application.write.LinkCommand;
+import org.veridger.application.write.LinkService;
 import org.veridger.application.write.RecordDeliverableCommand;
 import org.veridger.application.write.RecordDeliverableService;
 import org.veridger.application.write.ReviewService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
+import org.veridger.application.write.TestCaseSaveCommand;
 import org.veridger.application.write.TestResultsCommand;
 import org.veridger.application.write.TestResultsCommand.ResultInput;
 import org.veridger.application.write.TestSyncCommand;
@@ -40,14 +44,18 @@ import org.veridger.application.write.WriteResult.RecordDeliverableResult;
 import org.veridger.application.write.WriteResult.TestWaiverResult;
 import org.veridger.application.write.WriteResult.TransitionResult;
 import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestCompletionWaiverRepository;
 import org.veridger.domain.error.LedgerException;
 import org.veridger.domain.error.TransitionCode;
+import org.veridger.domain.error.ValidationCode;
+import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.rule.DeliverableTarget;
 import org.veridger.domain.rule.MilestoneReadinessState;
 import org.veridger.domain.rule.MilestoneStatus;
 import org.veridger.domain.rule.TaskState;
+import org.veridger.domain.rule.TestStanding;
 import org.veridger.testing.database.LockWaits;
 import org.veridger.testing.TestOwners;
 
@@ -187,6 +195,70 @@ class TestGateTest {
         later(s);
         publish(s, "PASS", "a::one");
         assertThat(complete(s, task).to()).isEqualTo("COMPLETED");
+    }
+
+    @Test
+    @DisplayName("a post-return test_ref mutation (even when TAG scope still matches) and unlink are blocked until the case is re-run after return")
+    void postReturnTestRefMutationAndUnlinkAreBlockedUntilRerun(Scenario s) {
+        enable(s);
+        TestSyncService sync = s.bean(TestSyncService.class);
+        TestCaseRepository caseRepo = s.bean(TestCaseRepository.class);
+        LinkService links = s.bean(LinkService.class);
+        String msId = readiness(s).id();
+
+        var c1 = sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
+                Scenario.uuid(), s.projectId(), null, null, "UNIT", "Tagged case one", "Verify post-return guard",
+                null, null, null, "P1", "agret::one", "junit", "src/AgRetOneTest.java", List.of("ag-ret"), null,
+                List.of(msId), null, Scenario.REASON));
+        sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
+                Scenario.uuid(), s.projectId(), null, null, "UNIT", "Tagged case two", "Keeps scope non-empty",
+                null, null, null, "P1", "agret::two", "junit", "src/AgRetTwoTest.java", List.of("ag-ret"), null,
+                List.of(msId), null, Scenario.REASON));
+
+        String task = taskIn(s);
+        s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.TestScope(
+                s.projectId(), "task", task, "add", msId, null, "INCLUDE", "TAG", "ag-ret", null, Scenario.REASON)));
+
+        publish(s, "PASS", "agret::one", "agret::two");
+        complete(s, task);
+
+        later(s);
+        String reviewer = s.actorWith("verify");
+        TransitionResult returned = s.bean(ReviewService.class).review(reviewer, s.withEvidence(reviewer,
+                s.move("task", task, s.task(task).version(), "ACTIVE", Scenario.EVIDENCE)));
+        assertThat(returned.reviewReturn()).isTrue();
+
+        later(s);
+        // With test_gate=Y, pre-return PASS does not allow test_ref mutation or unlink
+        var refWhileGated = Expect.failure(() -> sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
+                Scenario.uuid(), s.projectId(), c1.id(), c1.version(), null, null, null, null, null, null, null,
+                "agret::evaded", null, null, List.of("ag-ret"), null, null, null, Scenario.REASON)),
+                ValidationCode.VALIDATION_FAILED);
+        assertThat(Expect.firstIssue(refWhileGated).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
+
+        var unlinkWhileGated = Expect.failure(() -> links.link(Scenario.AUTHOR, new LinkCommand(
+                Scenario.uuid(), "test_case_milestone", c1.id(), msId, Scenario.REASON, true)),
+                ValidationCode.VALIDATION_FAILED);
+        assertThat(Expect.firstIssue(unlinkWhileGated).reason()).isEqualTo(ValidationReason.TEST_CASE_UNMET_PROTECTED);
+
+        // Even with test_gate=N and TAG scope still matching (keeps == true), checkSingleCaseReduction blocks test_ref mutation
+        attribute(s, "test_gate", "N");
+        var refWhileUngated = Expect.failure(() -> sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
+                Scenario.uuid(), s.projectId(), c1.id(), c1.version(), null, null, null, null, null, null, null,
+                "agret::evaded", null, null, List.of("ag-ret"), null, null, null, Scenario.REASON)),
+                ValidationCode.VALIDATION_FAILED);
+        assertThat(Expect.firstIssue(refWhileUngated).reason()).isEqualTo(ValidationReason.TEST_SCOPE_REDUCED);
+        assertThat(caseRepo.findCase(s.projectId(), c1.id()).orElseThrow().testRef()).isEqualTo("agret::one");
+
+        // Re-running after return unlocks test_ref mutation while resetting standing to NOT_RUN for the new ref
+        attribute(s, "test_gate", "Y");
+        later(s);
+        publish(s, "PASS", "agret::one", "agret::two");
+        var renamed = sync.saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
+                Scenario.uuid(), s.projectId(), c1.id(), c1.version(), null, null, null, null, null, null, null,
+                "agret::renamed", null, null, List.of("ag-ret"), null, null, null, Scenario.REASON));
+        assertThat(renamed.version()).isEqualTo(c1.version() + 1L);
+        assertThat(s.bean(TestStandings.class).of(s.projectId(), msId).get(c1.id())).isEqualTo(TestStanding.NOT_RUN);
     }
 
     /** Moves the clock of the test a minute on, so the next write is later than the last. */

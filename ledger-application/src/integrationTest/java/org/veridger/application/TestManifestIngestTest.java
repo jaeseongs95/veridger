@@ -280,13 +280,22 @@ class TestManifestIngestTest {
         String ingestId = staged.upload().ingestId();
         send(s, author, ingestId, 0, firstBytes);
 
+        String syncOpKey = UUID.randomUUID().toString();
         TestSyncResult synced = s.bean(TestSyncFlow.class).sync(author, new TestSyncCommand(
-                UUID.randomUUID().toString(), s.projectId(), null, null, null, null, null, null, null, null,
+                syncOpKey, s.projectId(), null, null, null, null, null, null, null, null,
                 ingestId, "commit multi", Scenario.REASON));
         assertThat(synced.milestoneIds()).containsExactlyInAnyOrderElementsOf(staged.milestoneIds());
         assertThat(synced.newCases()).isEqualTo(2);
         assertThat(synced.linked()).isEqualTo(4);
         assertThat(synced.unlinked()).isEqualTo(2);
+
+        // Reusing the same operation key with explicit unlink_missing=false or true must conflict with null (inherit staged true).
+        Expect.fails(() -> s.bean(TestSyncFlow.class).sync(author, new TestSyncCommand(
+                syncOpKey, s.projectId(), null, null, null, null, Boolean.FALSE, null, null, null,
+                ingestId, "commit multi", Scenario.REASON)), ConflictCode.OPERATION_CONFLICT);
+        Expect.fails(() -> s.bean(TestSyncFlow.class).sync(author, new TestSyncCommand(
+                syncOpKey, s.projectId(), null, null, null, null, Boolean.TRUE, null, null, null,
+                ingestId, "commit multi", Scenario.REASON)), ConflictCode.OPERATION_CONFLICT);
     }
 
     @Test

@@ -372,6 +372,7 @@ class TestRepositoriesBoundaryTest {
         // 2. Mixed LOCAL + CI runs: non-CI state stays isolated in test_case_state and respects publish_seq > linked_seq
         String c1 = code + "-TC-UNIT-0001";
         String c2 = code + "-TC-UNIT-0002";
+        String c3 = code + "-TC-UNIT-0003";
         String rLocal1 = code + "-TR-0001";
         String rCi2 = code + "-TR-0002";
         TestRunRepository.Run localRun = new TestRunRepository.Run(rLocal1, pid, msId, 1, "local-1", sha, "linux",
@@ -382,18 +383,20 @@ class TestRepositoriesBoundaryTest {
                 Seed.ALICE.value(), T0.plusSeconds(10), null, 0);
         ctx.tx(() -> {
             runs.insertRun(localRun);
-            runs.insertShard(rLocal1, 1, sha, 2, Seed.ALICE.value(), T0);
+            runs.insertShard(rLocal1, 1, sha, 3, Seed.ALICE.value(), T0);
             runs.insertResults(rLocal1, List.of(
                     new TestRunRepository.Result(c1, 1, TestOutcome.PASS, false, 1, 5L, null),
-                    new TestRunRepository.Result(c2, 1, TestOutcome.FAIL, false, 1, 5L, "bad")));
-            runs.publish(localRun, 1L, 1, 1, 0, 0, 0, T0);
+                    new TestRunRepository.Result(c2, 1, TestOutcome.FAIL, false, 1, 5L, "bad"),
+                    new TestRunRepository.Result(c3, 1, TestOutcome.PASS, false, 1, 5L, null)));
+            runs.publish(localRun, 1L, 2, 1, 0, 0, 0, T0);
             runs.applyRun(pid, msId, localRun, 1L, T0);
 
             runs.insertRun(ciRun);
-            runs.insertShard(rCi2, 1, sha, 1, Seed.ALICE.value(), T0.plusSeconds(10));
+            runs.insertShard(rCi2, 1, sha, 2, Seed.ALICE.value(), T0.plusSeconds(10));
             runs.insertResults(rCi2, List.of(
-                    new TestRunRepository.Result(c1, 1, TestOutcome.FAIL, false, 1, 5L, "ci fail")));
-            runs.publish(ciRun, 2L, 0, 1, 0, 0, 0, T0.plusSeconds(10));
+                    new TestRunRepository.Result(c1, 1, TestOutcome.FAIL, false, 1, 5L, "ci fail"),
+                    new TestRunRepository.Result(c3, 1, TestOutcome.PASS, false, 1, 5L, null)));
+            runs.publish(ciRun, 2L, 1, 1, 0, 0, 0, T0.plusSeconds(10));
             runs.applyRun(pid, msId, ciRun, 2L, T0.plusSeconds(10));
             return null;
         });
@@ -403,16 +406,31 @@ class TestRepositoriesBoundaryTest {
         assertThat(runs.countedStates(pid, msId, false).get(c1).outcome()).isEqualTo(TestOutcome.PASS);
         assertThat(runs.countedStatesAmong(pid, msId, List.of(c1, c2), false).get(c1).outcome())
                 .isEqualTo(TestOutcome.PASS);
+        assertThat(cases.unmetCandidatesPage(pid, msId, "", 10, true))
+                .extracting(TestCaseRepository.UnmetCandidate::caseId).doesNotContain(c3);
 
-        // Strict publish_seq > linked_seq boundary: when linked_seq == publish_seq (2), neither CI nor non-CI counts
+        // Strict publish_seq > linked_seq boundary: when linked_seq == publish_seq (2), neither CI nor non-CI counts,
+        // and PASS row c3 must reappear as NOT_RUN (outcome null) so mutating > to >= fails.
         ctx.tx(() -> {
             cases.updateMilestoneLink(pid, c1, msId, false, 2L, Seed.ALICE.value(), T0.plusSeconds(20));
+            cases.updateMilestoneLink(pid, c3, msId, false, 2L, Seed.ALICE.value(), T0.plusSeconds(20));
             return null;
         });
         assertThat(runs.countedStates(pid, msId, true)).doesNotContainKey(c1);
         assertThat(runs.countedStates(pid, msId, false)).doesNotContainKey(c1);
-        assertThat(cases.unmetCandidatesPage(pid, msId, "", 10))
-                .extracting(TestCaseRepository.UnmetCandidate::caseId).contains(c1, c2);
+        assertThat(cases.unmetCandidatesPage(pid, msId, "", 10, true))
+                .extracting(TestCaseRepository.UnmetCandidate::caseId, TestCaseRepository.UnmetCandidate::outcome)
+                .contains(
+                        org.assertj.core.groups.Tuple.tuple(c1, null),
+                        org.assertj.core.groups.Tuple.tuple(c2, TestOutcome.FAIL),
+                        org.assertj.core.groups.Tuple.tuple(c3, null));
+        ctx.tx(() -> {
+            cases.updateMilestoneLink(pid, c3, msId, false, 1L, Seed.ALICE.value(), T0.plusSeconds(21));
+            return null;
+        });
+        assertThat(cases.unmetCandidatesPage(pid, msId, "", 10, false))
+                .extracting(TestCaseRepository.UnmetCandidate::caseId, TestCaseRepository.UnmetCandidate::outcome)
+                .contains(org.assertj.core.groups.Tuple.tuple(c3, null));
 
         // APPROVED waiver excludes c2 from unmetCandidatesPage while REQUESTED keeps c1
         String wApproved = UUID.randomUUID().toString();

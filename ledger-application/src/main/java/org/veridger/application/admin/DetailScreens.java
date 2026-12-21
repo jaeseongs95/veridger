@@ -276,11 +276,17 @@ public class DetailScreens {
     private PageModel taskModel(String id) {
         var task = details.task(id);
         TestsCardView testsCard = testsCard(HistoryEntity.TASK, task.id(), task.projectId());
+        List<ChangeSummary> recentChanges = details.recentChanges(HistoryEntity.TASK, task.id());
+        if (recentChanges == null) {
+            recentChanges = List.of();
+        }
         var sessions = pageSessions.of(Stream.of(Stream.of(task.ownerActorId(), task.createdBy(), task.completedBy()),
                 task.deliverables().stream().map(DeliverableView::by),
+                recentChanges.stream().map(ChangeSummary::author),
                 waiverAuthors(testsCard)).flatMap(authors -> authors));
         Map<String, Object> model = new LinkedHashMap<>();
         model.put("task", task);
+        model.put("recentChanges", recentChanges);
         model.put("verification", verifications.forTarget(HistoryEntity.TASK, task.id(), task.projectId(),
                 VERIFICATIONS_SHOWN));
         model.put("testsCard", testsCard);

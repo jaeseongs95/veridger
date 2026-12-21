@@ -137,9 +137,11 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
         if (c.expectedVersion() < 0) {
             throw ValidationException.invalid("expected_version", ValidationReason.MUST_NOT_BE_NEGATIVE);
         }
-        if ((c.milestoneIds() != null && !c.milestoneIds().isEmpty())
-                || (c.milestones() != null && !c.milestones().isEmpty())) {
+        if (c.milestoneIds() != null && !c.milestoneIds().isEmpty()) {
             throw ValidationException.invalid("milestone_ids", ValidationReason.EXISTS_ONLY_FOR, "create");
+        }
+        if (c.milestones() != null && !c.milestones().isEmpty()) {
+            throw ValidationException.invalid("milestones", ValidationReason.EXISTS_ONLY_FOR, "create");
         }
         return new Prepared<>(payload, ctx -> edit(ctx, project, caseId, c));
     }
@@ -426,12 +428,13 @@ public class TestCaseSaveOperation extends WriteOperation<TestCaseSaveCommand, T
             }
             Map<String, TestStanding> cur = standings.ofScope(project, lm.milestoneId(), List.of(existing.id()), null);
             TestStanding standing = cur.getOrDefault(existing.id(), TestStanding.NOT_RUN);
-            if ((retiring || refChanged) && gateOn && !standing.satisfied()) {
+            if ((retiring || refChanged) && gateOn
+                    && (!standing.satisfied() || scopes.hasUnmetReturnedOwner(project, lm.milestoneId(), existing.id()))) {
                 throw ValidationException.invalid(retiring ? "state" : "test_ref",
                         ValidationReason.TEST_CASE_UNMET_PROTECTED, existing.id(), ms.name());
             }
             TestScopes.ScopeReduction reduction = scopes.checkSingleCaseReduction(project, lm.milestoneId(), updated,
-                    updated.state() == TestCaseState.ACTIVE, standing);
+                    updated.state() == TestCaseState.ACTIVE, standing, refChanged);
             if (reduction.blocks()) {
                 throw ValidationException.invalid(scopeField,
                         ValidationReason.TEST_SCOPE_REDUCED, Integer.toString(reduction.unmetLost()),

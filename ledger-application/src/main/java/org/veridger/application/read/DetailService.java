@@ -233,6 +233,11 @@ public class DetailService {
         return criteriaById(List.of(rawId), allowedProjects).get(rawId);
     }
 
+    /** The newest {@value #RECENT_CHANGES} history summaries for one record, for console detail views without widening MCP DTOs. */
+    public List<ChangeSummary> recentChanges(HistoryEntity entity, String rawId) {
+        return recentDigest(entity, rawId).recentChanges();
+    }
+
     /** The details of the issues with the given distinct ids; the first id without an issue (in the order given) is refused. */
     private Map<String, IssueDetail> issuesById(List<String> rawIds, Set<ProjectId> allowedProjects) {
         List<IssueId> ids = rawIds.stream().map(IssueId::of).toList();
