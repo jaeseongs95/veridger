@@ -17,10 +17,14 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
-import java.util.concurrent.atomic.AtomicReference;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
@@ -31,9 +35,14 @@ import org.springframework.stereotype.Component;
 @Component
 public final class SystemHostCommands implements HostCommands {
 
+    private static final Logger LOG = LoggerFactory.getLogger(SystemHostCommands.class);
     private static final Duration GRACE = Duration.ofSeconds(10);
     private static final int DRAIN_CHUNK_BYTES = 8192;
     private static final int MAX_ARRAY_BYTES = Integer.MAX_VALUE - 8;
+
+    /** Running virtual-thread drainer paired with its isolated output future and parent-side pipe stream. */
+    record DrainTask(Thread thread, CompletableFuture<byte[]> output, InputStream source) {
+    }
 
     /** Waits for a running child up to {@code limit}; returns {@code false} when the limit expires. */
     @FunctionalInterface
@@ -42,13 +51,19 @@ public final class SystemHostCommands implements HostCommands {
     }
 
     private final Waiter waiter;
+    private final Duration grace;
 
     public SystemHostCommands() {
         this((running, limit) -> running.waitFor(limit.toMillis(), TimeUnit.MILLISECONDS));
     }
 
     SystemHostCommands(Waiter waiter) {
+        this(waiter, GRACE);
+    }
+
+    SystemHostCommands(Waiter waiter, Duration grace) {
         this.waiter = Objects.requireNonNull(waiter, "waiter");
+        this.grace = Objects.requireNonNull(grace, "grace");
     }
 
     @Override
@@ -66,7 +81,7 @@ public final class SystemHostCommands implements HostCommands {
         if (logFile != null) {
             return runWithLogFile(builder, logFile, spec.timeout(), stdinFile == null, waiter);
         }
-        return runCaptured(builder, spec.timeout(), spec.maxOutputBytes(), stdinFile == null, waiter);
+        return runCaptured(builder, spec.timeout(), spec.maxOutputBytes(), stdinFile == null, waiter, grace);
     }
 
     private static CommandResult runWithLogFile(ProcessBuilder builder, Path logFile, Duration timeout,
@@ -89,37 +104,94 @@ public final class SystemHostCommands implements HostCommands {
     }
 
     private static CommandResult runCaptured(ProcessBuilder builder, Duration timeout, long maxOutputBytes,
-            boolean closeStdin, Waiter waiter) throws IOException, InterruptedException {
+            boolean closeStdin, Waiter waiter, Duration grace) throws IOException, InterruptedException {
         Process running = builder.start();
-        if (closeStdin) {
-            running.getOutputStream().close();
-        }
-        StreamCollector stdout = new StreamCollector(running.getInputStream(), maxOutputBytes);
-        StreamCollector stderr = new StreamCollector(running.getErrorStream(), maxOutputBytes);
-        Thread stdoutThread = Thread.ofVirtual().name("host-cmd-stdout").start(stdout);
-        Thread stderrThread = Thread.ofVirtual().name("host-cmd-stderr").start(stderr);
+        DrainTask stdout = startDrainer("host-cmd-stdout", running.getInputStream(), maxOutputBytes);
+        DrainTask stderr = startDrainer("host-cmd-stderr", running.getErrorStream(), maxOutputBytes);
         boolean timedOut = false;
+        Throwable primary = null;
         try {
+            if (closeStdin) {
+                running.getOutputStream().close();
+            }
             if (!waiter.await(running, timeout)) {
                 timedOut = true;
                 endProcessTree(running);
             }
+        } catch (IOException | InterruptedException failure) {
+            primary = failure;
+            throw failure;
         } finally {
             if (running.isAlive()) {
                 endProcessTree(running);
             }
-            joinBounded(stdoutThread);
-            joinBounded(stderrThread);
+            finishDrainers(stdout, stderr, grace, primary);
         }
-        IOException failure = stdout.failure();
+        IOException failure = ioFailure(stdout.output());
         if (failure == null) {
-            failure = stderr.failure();
+            failure = ioFailure(stderr.output());
         }
         if (!timedOut && failure != null) {
             throw failure;
         }
         int exitCode = timedOut ? -1 : running.exitValue();
-        return new CommandResult(exitCode, stdout.text(), stderr.text(), timedOut);
+        return new CommandResult(exitCode, decodeDone(stdout.output()), decodeDone(stderr.output()), timedOut);
+    }
+
+    static DrainTask startDrainer(String name, InputStream source, long maxOutputBytes) {
+        CompletableFuture<byte[]> output = new CompletableFuture<>();
+        long maxBytes = Math.clamp(maxOutputBytes, 0L, MAX_ARRAY_BYTES);
+        Thread thread = Thread.ofVirtual().name(name).start(() -> {
+            byte[] buffer = new byte[DRAIN_CHUNK_BYTES];
+            ByteArrayOutputStream captured = new ByteArrayOutputStream();
+            long retained = 0L;
+            try (InputStream in = source) {
+                while (!Thread.currentThread().isInterrupted()) {
+                    int read = in.read(buffer);
+                    if (read < 0) {
+                        break;
+                    }
+                    if (read == 0) {
+                        continue;
+                    }
+                    if (retained < maxBytes) {
+                        int keep = (int) Math.min(read, maxBytes - retained);
+                        captured.write(buffer, 0, keep);
+                        retained += keep;
+                    }
+                }
+                output.complete(captured.toByteArray());
+            } catch (IOException readError) {
+                output.completeExceptionally(readError);
+            }
+        });
+        return new DrainTask(thread, output, source);
+    }
+
+    static void finishDrainers(DrainTask stdout, DrainTask stderr, Duration grace, @Nullable Throwable primary) {
+        long deadlineNanos = System.nanoTime() + grace.toNanos();
+        boolean stdoutDone = awaitUntil(stdout.output(), deadlineNanos);
+        boolean stderrDone = awaitUntil(stderr.output(), deadlineNanos);
+        if (!stdoutDone) {
+            cancelAndClose(stdout, primary);
+        }
+        if (!stderrDone) {
+            cancelAndClose(stderr, primary);
+        }
+    }
+
+    private static void cancelAndClose(DrainTask task, @Nullable Throwable primary) {
+        task.output().cancel(false);
+        task.thread().interrupt();
+        try {
+            task.source().close();
+        } catch (IOException closeFailure) {
+            if (primary != null) {
+                primary.addSuppressed(closeFailure);
+            } else {
+                LOG.warn("could not close timed-out process stream {}", task.thread().getName(), closeFailure);
+            }
+        }
     }
 
     private static void sanitizeEnvironment(Map<String, String> environment, Set<String> strippedPrefixes,
@@ -193,71 +265,50 @@ public final class SystemHostCommands implements HostCommands {
         }
     }
 
-    private static void joinBounded(Thread thread) {
+    private static boolean awaitUntil(CompletableFuture<byte[]> future, long deadlineNanos) {
+        if (future.isDone()) {
+            return true;
+        }
+        long remainingNanos = deadlineNanos - System.nanoTime();
+        if (remainingNanos <= 0L) {
+            return false;
+        }
         try {
-            thread.join(GRACE);
+            future.get(remainingNanos, TimeUnit.NANOSECONDS);
+            return true;
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
+            return future.isDone();
+        } catch (ExecutionException | CancellationException finished) {
+            return true;
+        } catch (TimeoutException stillRunning) {
+            return false;
         }
     }
 
-    private static final class StreamCollector implements Runnable {
-
-        private final InputStream source;
-        private final long maxBytes;
-        private final ByteArrayOutputStream captured = new ByteArrayOutputStream();
-        private final AtomicReference<IOException> failure = new AtomicReference<>();
-
-        StreamCollector(InputStream source, long maxBytes) {
-            this.source = source;
-            this.maxBytes = Math.min(maxOutputBytesCap(maxBytes), MAX_ARRAY_BYTES);
+    private static @Nullable IOException ioFailure(CompletableFuture<byte[]> future) {
+        if (!future.isDone() || future.isCancelled() || !future.isCompletedExceptionally()) {
+            return null;
         }
+        Throwable cause = future.exceptionNow();
+        return cause instanceof IOException io ? io : new IOException("Failed draining process stream", cause);
+    }
 
-        private static long maxOutputBytesCap(long maxBytes) {
-            return Math.max(0L, maxBytes);
+    static String decodeDone(CompletableFuture<byte[]> future) {
+        if (!future.isDone() || future.isCancelled() || future.isCompletedExceptionally()) {
+            return "";
         }
-
-        @Override
-        public void run() {
-            byte[] buffer = new byte[DRAIN_CHUNK_BYTES];
-            long retained = 0;
-            try (InputStream in = source) {
-                while (true) {
-                    int read = in.read(buffer);
-                    if (read < 0) {
-                        break;
-                    }
-                    if (read == 0) {
-                        continue;
-                    }
-                    if (retained < maxBytes) {
-                        int keep = (int) Math.min(read, maxBytes - retained);
-                        captured.write(buffer, 0, keep);
-                        retained += keep;
-                    }
-                }
-            } catch (IOException readError) {
-                failure.set(readError);
-            }
+        byte[] bytes = future.resultNow();
+        if (bytes.length == 0) {
+            return "";
         }
-
-        IOException failure() {
-            return failure.get();
-        }
-
-        String text() {
-            byte[] bytes = captured.toByteArray();
-            if (bytes.length == 0) {
-                return "";
-            }
-            try {
-                return StandardCharsets.UTF_8.newDecoder()
-                        .onMalformedInput(CodingErrorAction.REPLACE)
-                        .onUnmappableCharacter(CodingErrorAction.REPLACE)
-                        .decode(ByteBuffer.wrap(bytes)).toString();
-            } catch (CharacterCodingException impossible) {
-                throw new UncheckedIOException(impossible);
-            }
+        try {
+            return StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPLACE)
+                    .onUnmappableCharacter(CodingErrorAction.REPLACE)
+                    .decode(ByteBuffer.wrap(bytes)).toString();
+        } catch (CharacterCodingException impossible) {
+            throw new UncheckedIOException(impossible);
         }
     }
 }

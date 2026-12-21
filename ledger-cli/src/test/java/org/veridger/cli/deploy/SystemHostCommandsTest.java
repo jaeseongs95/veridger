@@ -6,7 +6,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.PipedInputStream;
+import java.io.PipedOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -18,6 +21,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -70,6 +74,73 @@ class SystemHostCommandsTest {
                 childCommand("flood"), temp, Duration.ofSeconds(15), 0));
         assertThat(discarded.succeeded()).isTrue();
         assertThat(discarded.stdout()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("captures large concurrent stdout and stderr floods without corruption or race")
+    void handlesConcurrentLargeStdoutAndStderrFlood(@TempDir Path temp) throws IOException, InterruptedException {
+        CommandResult result = commands.run(CommandSpec.forJava(
+                childCommand("flood-both"), temp, Duration.ofSeconds(60), 65_536));
+        assertThat(result.succeeded())
+                .as("exitCode=%d timedOut=%s", result.exitCode(), result.timedOut())
+                .isTrue();
+        assertThat(result.stdout()).hasSize(65_536).isEqualTo("O".repeat(65_536));
+        assertThat(result.stderr()).hasSize(65_536).isEqualTo("E".repeat(65_536));
+    }
+
+    @Test
+    @DisplayName("drains concurrent 256 KB pipe floods deterministically without child JVM startup timing")
+    void drainsConcurrentLargePipeFloodsDeterministically() throws IOException {
+        int totalBytes = 256 * 1024;
+        int keepBytes = 65_536;
+        PipedInputStream stdoutIn = new PipedInputStream(8192);
+        PipedOutputStream stdoutOut = new PipedOutputStream(stdoutIn);
+        PipedInputStream stderrIn = new PipedInputStream(8192);
+        PipedOutputStream stderrOut = new PipedOutputStream(stderrIn);
+
+        SystemHostCommands.DrainTask stdout = SystemHostCommands.startDrainer("pipe-stdout", stdoutIn, keepBytes);
+        SystemHostCommands.DrainTask stderr = SystemHostCommands.startDrainer("pipe-stderr", stderrIn, keepBytes);
+        CompletableFuture<Void> writeOut = CompletableFuture.runAsync(() -> writeRepeated(stdoutOut, (byte) 'O', totalBytes));
+        CompletableFuture<Void> writeErr = CompletableFuture.runAsync(() -> writeRepeated(stderrOut, (byte) 'E', totalBytes));
+        CompletableFuture.allOf(writeOut, writeErr).join();
+
+        SystemHostCommands.finishDrainers(stdout, stderr, Duration.ofSeconds(10), null);
+
+        assertThat(SystemHostCommands.decodeDone(stdout.output())).isEqualTo("O".repeat(keepBytes));
+        assertThat(SystemHostCommands.decodeDone(stderr.output())).isEqualTo("E".repeat(keepBytes));
+    }
+
+    private static void writeRepeated(PipedOutputStream out, byte value, int totalBytes) {
+        byte[] chunk = new byte[1024];
+        java.util.Arrays.fill(chunk, value);
+        try (PipedOutputStream stream = out) {
+            for (int written = 0; written < totalBytes; written += chunk.length) {
+                stream.write(chunk, 0, Math.min(chunk.length, totalBytes - written));
+            }
+            stream.flush();
+        } catch (IOException ex) {
+            throw new java.io.UncheckedIOException(ex);
+        }
+    }
+
+    @Test
+    @DisplayName("cancels and closes stuck drainers after grace while preserving primary exception and isolating buffers")
+    void cancelsAndClosesStuckStreamsAfterGraceWithoutRace() {
+        BlockingInputStream stdoutStream = new BlockingInputStream();
+        BlockingInputStream stderrStream = new BlockingInputStream();
+        IOException primary = new IOException("primary failure");
+        SystemHostCommands.DrainTask stdout = SystemHostCommands.startDrainer("test-stdout", stdoutStream, 4096);
+        SystemHostCommands.DrainTask stderr = SystemHostCommands.startDrainer("test-stderr", stderrStream, 4096);
+
+        SystemHostCommands.finishDrainers(stdout, stderr, Duration.ofMillis(50), primary);
+
+        assertThat(stdoutStream.closed.get()).isTrue();
+        assertThat(stderrStream.closed.get()).isTrue();
+        assertThat(stdout.output().isCancelled()).isTrue();
+        assertThat(stderr.output().isCancelled()).isTrue();
+        assertThat(SystemHostCommands.decodeDone(stdout.output())).isEmpty();
+        assertThat(SystemHostCommands.decodeDone(stderr.output())).isEmpty();
+        assertThat(primary.getSuppressed()).hasSize(2);
     }
 
     @Test
@@ -161,6 +232,20 @@ class SystemHostCommandsTest {
                 for (int i = 0; i < 128; i++) {
                     System.out.print(block);
                 }
+            } else if ("flood-both".equals(mode)) {
+                Thread stderrWriter = Thread.ofPlatform().start(() -> {
+                    String errBlock = "E".repeat(1024);
+                    for (int i = 0; i < 256; i++) {
+                        System.err.print(errBlock);
+                    }
+                    System.err.flush();
+                });
+                String outBlock = "O".repeat(1024);
+                for (int i = 0; i < 256; i++) {
+                    System.out.print(outBlock);
+                }
+                System.out.flush();
+                stderrWriter.join();
             } else if ("env".equals(mode)) {
                 long pathCount = System.getenv().keySet().stream()
                         .filter(key -> key.toUpperCase(java.util.Locale.ROOT).startsWith("PATH"))
@@ -192,6 +277,36 @@ class SystemHostCommandsTest {
             } else if ("hang".equals(mode)) {
                 new CountDownLatch(1).await();
             }
+        }
+    }
+
+    private static final class BlockingInputStream extends InputStream {
+
+        private final CountDownLatch release = new CountDownLatch(1);
+        private final AtomicBoolean closed = new AtomicBoolean();
+
+        @Override
+        public int read() {
+            return read(new byte[1], 0, 1);
+        }
+
+        @Override
+        public int read(byte[] b, int off, int len) {
+            try {
+                release.await();
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return -1;
+            }
+            b[off] = 'Z';
+            return 1;
+        }
+
+        @Override
+        public void close() throws IOException {
+            closed.set(true);
+            release.countDown();
+            throw new IOException("close failure");
         }
     }
 }

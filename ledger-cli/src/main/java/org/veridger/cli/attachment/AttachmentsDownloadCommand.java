@@ -9,6 +9,8 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -104,8 +106,14 @@ public class AttachmentsDownloadCommand implements Command {
     private DownloadPlan readPlan(Path path) {
         DownloadPlan plan;
         try {
-            String body = StandardCharsets.UTF_8.decode(ByteBuffer.wrap(PathGuards.readPlainFile(path, MAX_PLAN_BYTES))).toString();
+            String body = StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(PathGuards.readPlainFile(path, MAX_PLAN_BYTES)))
+                    .toString();
             plan = json.readValue(body.startsWith("\uFEFF") ? body.substring(1) : body, DownloadPlan.class);
+        } catch (CharacterCodingException badEncoding) {
+            throw invalid(path, "file is not valid UTF-8", badEncoding);
         } catch (IOException | JacksonException invalid) {
             throw invalid(path, "expected the artifact_read data object", invalid);
         }

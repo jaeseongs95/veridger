@@ -5,11 +5,17 @@ package org.veridger.cli.install;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.stream.Stream;
+import javax.xml.XMLConstants;
+import javax.xml.parsers.DocumentBuilderFactory;
+import org.w3c.dom.Document;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -96,7 +102,7 @@ class InstallPlatformAndMetadataTest {
 
     @Test
     @DisplayName("registers Windows updater scheduled task with resolved instance, ports, and repo")
-    void registersWindowsUpdaterTaskWithResolvedPorts() throws IOException, InterruptedException {
+    void registersWindowsUpdaterTaskWithResolvedPorts() throws Exception {
         Path root = Files.createDirectory(tempDir.resolve("root"));
         Path jars = Files.createDirectory(tempDir.resolve("jars"));
         Path winsw = createFile(tempDir.resolve("winsw.exe"), "w");
@@ -113,10 +119,18 @@ class InstallPlatformAndMetadataTest {
                 9123, 9223, null, null, null, "jaeseongs95/veridger", null, updater, null, root, false, true));
 
         List<CommandSpec> calls = new ArrayList<>();
+        List<Path> seenTaskXmlFiles = new ArrayList<>();
+        List<byte[]> capturedXmlBytes = new ArrayList<>();
         SystemInstallPlatform platform = new SystemInstallPlatform(
                 InstallPlatform.Kind.WINDOWS,
                 spec -> {
                     calls.add(spec);
+                    int xmlIndex = spec.arguments().indexOf("/xml");
+                    if (xmlIndex >= 0 && xmlIndex + 1 < spec.arguments().size()) {
+                        Path xmlPath = Path.of(spec.arguments().get(xmlIndex + 1));
+                        seenTaskXmlFiles.add(xmlPath);
+                        capturedXmlBytes.add(Files.readAllBytes(xmlPath));
+                    }
                     return new CommandResult(0, "", "", false);
                 },
                 sys32, List.of());
@@ -124,9 +138,84 @@ class InstallPlatformAndMetadataTest {
         platform.installUpdater(plan, updater);
 
         assertThat(calls).singleElement().satisfies(spec -> assertThat(spec.arguments())
-                .contains("/create", "/f", "/tn", "VeridgerUpdater-acme", "/ru", "SYSTEM", "/sc", "MINUTE", "/mo", "1")
-                .anyMatch(arg -> arg.endsWith("veridger-updater.cmd\" acme 9123 9223 jaeseongs95/veridger")));
+                .contains("/create", "/f", "/tn", "VeridgerUpdater-acme", "/xml")
+                .doesNotContain("/tr", "/ru"));
+        assertThat(seenTaskXmlFiles).singleElement().satisfies(xmlFile -> assertThat(Files.exists(xmlFile)).isFalse());
+        try (Stream<Path> remaining = Files.list(plan.lib())) {
+            assertThat(remaining.map(p -> p.getFileName().toString()).toList())
+                    .noneMatch(name -> name.startsWith(".veridger-task-"));
+        }
+        byte[] xmlBytes = capturedXmlBytes.getFirst();
+        assertThat(xmlBytes).startsWith((byte) 0xFF, (byte) 0xFE);
+        Document doc = parseSecureXml(xmlBytes);
+        assertThat(doc.getDocumentElement().getAttribute("version")).isEqualTo("1.2");
+        assertThat(elementText(doc, "ExecutionTimeLimit")).isEqualTo("PT7H");
+        assertThat(elementText(doc, "Interval")).isEqualTo("PT1M");
+        assertThat(elementText(doc, "StopAtDurationEnd")).isEqualTo("false");
+        assertThat(elementText(doc, "UserId")).isEqualTo("S-1-5-18");
+        assertThat(elementText(doc, "RunLevel")).isEqualTo("HighestAvailable");
+        assertThat(elementText(doc, "MultipleInstancesPolicy")).isEqualTo("IgnoreNew");
+        assertThat(elementText(doc, "DisallowStartIfOnBatteries")).isEqualTo("false");
+        assertThat(elementText(doc, "StopIfGoingOnBatteries")).isEqualTo("false");
+        assertThat(elementText(doc, "Command"))
+                .isEqualTo(plan.lib().resolve("veridger-updater.cmd").toString().replace('/', '\\'));
+        assertThat(elementText(doc, "Arguments")).isEqualTo("acme 9123 9223 jaeseongs95/veridger");
+        assertThat(elementText(doc, "WorkingDirectory")).isEqualTo(plan.lib().toString().replace('/', '\\'));
         assertThat(Files.exists(plan.lib().resolve("veridger-updater.cmd"))).isTrue();
+    }
+
+    @Test
+    @DisplayName("escapes XML special characters in Windows updater task XML and removes temp XML on failure")
+    void escapesXmlAndCleansUpTaskXmlOnFailure() throws Exception {
+        assertThat(SystemInstallPlatform.xmlEscape("a&b<c>d\"e'f"))
+                .isEqualTo("a&amp;b&lt;c&gt;d&quot;e&apos;f");
+        assertThatThrownBy(() -> SystemInstallPlatform.xmlEscape("bad\nvalue"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> SystemInstallPlatform.xmlEscape("bad\u0000value"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> SystemInstallPlatform.xmlEscape("bad\uD800value"))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        Path root = Files.createDirectory(tempDir.resolve("dir&name'1"));
+        Path jars = Files.createDirectory(tempDir.resolve("jars"));
+        Path winsw = createFile(tempDir.resolve("winsw.exe"), "w");
+        Path driver = createFile(tempDir.resolve("pg.jar"), "drv");
+        Path updater = createFile(jars.resolve("veridger-updater.cmd"), "@echo off\n");
+        Path sys32 = Files.createDirectory(tempDir.resolve("sys32"));
+        createFile(sys32.resolve("sc.exe"), "sc");
+        createFile(sys32.resolve("schtasks.exe"), "schtasks");
+
+        InstallPlan plan = InstallOptions.buildPlan(new InstallOptions(
+                "acme", InstallPlatform.Kind.WINDOWS, "C:/ProgramData/acme",
+                "C:/Program Files/jdk-25/bin/java.exe", jars, winsw, driver, "org.postgresql.Driver",
+                "ledger_owner", "ledger_app", "jdbc:postgresql://127.0.0.1:5432/acme", null,
+                9123, 9223, null, null, null, "jaeseongs95/veridger", null, updater, null, root, false, true));
+
+        List<Path> seenTaskXmlFiles = new ArrayList<>();
+        List<byte[]> capturedXmlBytes = new ArrayList<>();
+        SystemInstallPlatform platform = new SystemInstallPlatform(
+                InstallPlatform.Kind.WINDOWS,
+                spec -> {
+                    int xmlIndex = spec.arguments().indexOf("/xml");
+                    Path xmlPath = Path.of(spec.arguments().get(xmlIndex + 1));
+                    seenTaskXmlFiles.add(xmlPath);
+                    capturedXmlBytes.add(Files.readAllBytes(xmlPath));
+                    return new CommandResult(5, "", "access denied", false);
+                },
+                sys32, List.of());
+
+        assertThatThrownBy(() -> platform.installUpdater(plan, updater))
+                .isInstanceOf(IOException.class)
+                .hasMessageContaining("exit 5");
+        assertThat(seenTaskXmlFiles).singleElement().satisfies(xmlFile -> assertThat(Files.exists(xmlFile)).isFalse());
+        byte[] xmlBytes = capturedXmlBytes.getFirst();
+        String rawXml = StandardCharsets.UTF_16LE.decode(ByteBuffer.wrap(xmlBytes, 2, xmlBytes.length - 2)).toString();
+        assertThat(rawXml).contains("dir&amp;name&apos;1");
+        Document doc = parseSecureXml(xmlBytes);
+        assertThat(elementText(doc, "ExecutionTimeLimit")).isEqualTo("PT7H");
+        assertThat(elementText(doc, "Command"))
+                .isEqualTo(plan.lib().resolve("veridger-updater.cmd").toString().replace('/', '\\'));
+        assertThat(elementText(doc, "WorkingDirectory")).isEqualTo(plan.lib().toString().replace('/', '\\'));
     }
 
     @Test
@@ -352,5 +441,19 @@ class InstallPlatformAndMetadataTest {
             jar.flush();
         }
         return jarPath;
+    }
+
+    private static Document parseSecureXml(byte[] xmlBytes) throws Exception {
+        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+        factory.setNamespaceAware(true);
+        factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
+        factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
+        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
+        factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+        return factory.newDocumentBuilder().parse(new ByteArrayInputStream(xmlBytes));
+    }
+
+    private static String elementText(Document doc, String localName) {
+        return doc.getElementsByTagNameNS("*", localName).item(0).getTextContent();
     }
 }

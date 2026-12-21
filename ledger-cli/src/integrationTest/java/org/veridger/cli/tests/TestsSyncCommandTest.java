@@ -3,11 +3,13 @@
 package org.veridger.cli.tests;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
@@ -126,6 +128,35 @@ class TestsSyncCommandTest {
                 .isEqualTo(ExitStatus.USAGE.code());
         assertThat(run(cli, new RecordingOutput(), "tests-sync", "list", file.toString()).exitCode())
                 .isEqualTo(ExitStatus.USAGE.code());
+    }
+
+    @Test
+    @DisplayName("tests-sync plan and TestFileSet.readPlain size regular files from the opened channel and reject directory or link leaves")
+    void readPlainUsesChannelSizeAndRejectsNonRegularLeaves(Cli cli) throws Exception {
+        Path dir = Files.createDirectory(tmp.resolve("leaf-dir"));
+        Path outside = Files.createDirectories(tmp.resolve("outside-leaf"));
+        Files.writeString(outside.resolve("cases.ndjson"), HEADER + testCase("acme::one"), StandardCharsets.UTF_8);
+        Path link = tmp.resolve("leaf-link");
+        org.veridger.testing.DirectoryLinks.createDirectoryLink(link, outside);
+
+        assertThatThrownBy(() -> TestFileSet.readPlain(dir, _ -> { }))
+                .isInstanceOf(FileSystemException.class);
+        assertThatThrownBy(() -> TestFileSet.readPlain(link, _ -> { }))
+                .isInstanceOf(IOException.class);
+
+        Outcome dirPlan = run(cli, new RecordingOutput(), "tests-sync", "plan", dir.toString());
+        assertThat(dirPlan.code()).contains(ErrorCode.TESTS_FILE_INVALID);
+        assertThat(dirPlan.refusal().orElseThrow().getCause()).isInstanceOf(IOException.class);
+
+        Outcome linkPlan = run(cli, new RecordingOutput(), "tests-sync", "plan", link.toString());
+        assertThat(linkPlan.code()).contains(ErrorCode.TESTS_FILE_INVALID);
+        assertThat(linkPlan.refusal().orElseThrow().getCause()).isInstanceOf(IOException.class);
+
+        byte[] payload = (HEADER + testCase("acme::channel")).getBytes(StandardCharsets.UTF_8);
+        Path regular = Files.write(tmp.resolve("channel.ndjson"), payload);
+        long[] readBytes = {0};
+        TestFileSet.readPlain(regular, opened -> readBytes[0] = opened.content().readAllBytes().length);
+        assertThat(readBytes[0]).isEqualTo(payload.length);
     }
 
     @Test

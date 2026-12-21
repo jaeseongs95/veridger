@@ -91,11 +91,30 @@ def test_key_normalization_ledger_id_hygiene_and_sanitization() -> None:
         == "AssertionError: bad value [id]"
     )
     assert len(vp.sanitize_message("x" * 2500) or "") == 2000
-    assert vp.normalize_tags(["slow", "api", "slow", "  "]) == ["api", "slow"]
-    assert vp.normalize_tags(["api", None]) == ["api"]
+    assert vp.normalize_tags(["slow", "api", "slow"]) == ["api", "slow"]
+    with pytest.raises(ValueError, match="must not be blank"):
+        vp.normalize_tags(["api", ""])
+    with pytest.raises(ValueError, match="must not be blank"):
+        vp.normalize_tags(["api", "  "])
+    with pytest.raises(ValueError, match="tags must be a string"):
+        vp.normalize_tags(["api", None])
     from_untyped_code: Any = object()
     with pytest.raises(ValueError, match="tags must be a string"):
         vp.normalize_tags(["api", from_untyped_code])
+
+    def _blank_tag_fn() -> None:
+        pass
+
+    _blank_tag_fn.__veridger_case__ = {"tags": ["   "]}
+    blank_item = SimpleNamespace(
+        nodeid="test_blank.py::test_blank",
+        obj=_blank_tag_fn,
+        cls=None,
+        parent=None,
+        iter_markers=lambda *_a: [],
+    )
+    with pytest.raises(ValueError, match="must not be blank"):
+        vp._collect_item_tags(blank_item)
     with pytest.raises(ValueError):
         vp.normalize_tags(["a,b"])
     with pytest.raises(ValueError):
@@ -797,7 +816,9 @@ def test_shared_contract_vectors_kind_map_and_limits() -> None:
         vp.normalize_test_ref("k" * (limits["maxKeyBytes"] + 1))
 
 
-def _expand_vector_text(value: Any) -> str:
+def _expand_vector_text(value: Any) -> Any:
+    if value is None:
+        return None
     if isinstance(value, str):
         return value
     return str(value.get("before", "")) + str(value["repeat"]) * int(value["count"]) + str(value.get("then", ""))
@@ -1044,6 +1065,173 @@ def test_a_module_that_cannot_be_collected_tests_that_share_a_ref_and_a_skipped_
     assert handed[0]["case_kind"] == "SEC"
     assert handed[0]["tags"] == ["sec"]
     assert handed[0]["disabled"] is True
+
+
+def test_xdist_multi_worker_simulation_preserves_controller_files_and_merges_outcomes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    m_out = tmp_path / "mw-m.ndjson"
+    r_out = tmp_path / "mw-r.ndjson"
+    sentinel_manifest = "SENTINEL-MANIFEST\n"
+    sentinel_results = "SENTINEL-RESULTS\n"
+    m_out.write_text(sentinel_manifest, encoding="utf-8")
+    r_out.write_text(sentinel_results, encoding="utf-8")
+
+    def make_config(worker_input: dict[str, str] | None = None) -> tuple[Any, list[tuple[Any, str]]]:
+        registered: list[tuple[Any, str]] = []
+        opts = {
+            "veridger_manifest": str(m_out),
+            "veridger_results": str(r_out),
+            "veridger_project_root": str(tmp_path),
+            "veridger_framework": None,
+        }
+        attrs: dict[str, Any] = {
+            "getoption": lambda name: opts.get(name),
+            "rootpath": tmp_path,
+            "pluginmanager": SimpleNamespace(register=lambda plugin, name: registered.append((plugin, name))),
+        }
+        if worker_input is not None:
+            attrs["workerinput"] = worker_input
+        return SimpleNamespace(**attrs), registered
+
+    monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw0")
+    cfg_gw0, reg_gw0 = make_config()
+    vp.pytest_configure(cfg_gw0)
+    gw0 = reg_gw0[0][0]
+    assert gw0.is_xdist_worker is True
+
+    monkeypatch.setenv("PYTEST_XDIST_WORKER", "gw1")
+    cfg_gw1, reg_gw1 = make_config()
+    vp.pytest_configure(cfg_gw1)
+    gw1 = reg_gw1[0][0]
+    assert gw1.is_xdist_worker is True
+
+    monkeypatch.delenv("PYTEST_XDIST_WORKER", raising=False)
+    cfg_workerinput, reg_workerinput = make_config(worker_input={"workerid": "gw2"})
+    vp.pytest_configure(cfg_workerinput)
+    assert reg_workerinput[0][0].is_xdist_worker is True
+
+    cfg_ctrl, reg_ctrl = make_config()
+    vp.pytest_configure(cfg_ctrl)
+    controller = reg_ctrl[0][0]
+    assert controller.is_xdist_worker is False
+
+    test_file = tmp_path / "pkg" / "test_mw.py"
+    test_file.parent.mkdir(parents=True, exist_ok=True)
+    test_file.write_text("# stub\n", encoding="utf-8")
+
+    def make_item(nodeid: str, name: str, meta: dict[str, Any] | None, *, skip_marker: bool = False) -> Any:
+        def _fn() -> None:
+            """Worker test purpose."""
+
+        if meta is not None:
+            _fn.__veridger_case__ = meta
+        return SimpleNamespace(
+            nodeid=nodeid,
+            name=name,
+            originalname=name,
+            obj=_fn,
+            function=_fn,
+            cls=None,
+            parent=None,
+            path=test_file,
+            user_properties=[],
+            get_closest_marker=lambda marker_name: object() if (skip_marker and marker_name == "skip") else None,
+            iter_markers=lambda *_a: [],
+        )
+
+    shared_a = make_item(
+        "pkg/test_mw.py::test_shared[1]",
+        "test_shared",
+        {"kind": "INT", "test_ref": "xdist.shared", "title": "Shared matrix", "tags": ["gw0-tag"]},
+    )
+    skipped_item = make_item(
+        "pkg/test_mw.py::test_skipped",
+        "test_skipped",
+        {"kind": "SEC", "test_ref": "xdist.skipped", "title": "Skipped guard", "priority": "P1", "tags": ["sec"]},
+        skip_marker=True,
+    )
+    flaky_item = make_item(
+        "pkg/test_mw.py::test_flaky",
+        "test_flaky",
+        {"test_ref": "xdist.flaky", "title": "Flaky case"},
+    )
+    shared_b = make_item(
+        "pkg/test_mw.py::test_shared[2]",
+        "test_shared",
+        {"kind": "INT", "test_ref": "xdist.shared", "title": "Shared matrix", "tags": ["gw1-tag"]},
+        skip_marker=True,
+    )
+    plain_item = make_item("pkg/test_mw.py::test_plain", "test_plain", None)
+
+    gw0.pytest_collection_modifyitems([shared_a, skipped_item, flaky_item])
+    gw1.pytest_collection_modifyitems([shared_b, plain_item])
+
+    # Workers ignore logreport/collectreport and never write or clobber controller output files.
+    gw0.pytest_runtest_logreport(SimpleNamespace(nodeid=shared_a.nodeid, when="teardown", outcome="passed", duration=0.0))
+    gw0.pytest_collectreport(SimpleNamespace(nodeid="pkg/test_bad.py", failed=True, longreprtext="E   ImportError: no"))
+    gw1.pytest_runtest_logreport(SimpleNamespace(nodeid=plain_item.nodeid, when="teardown", outcome="passed", duration=0.0))
+    finish_session = SimpleNamespace(config=SimpleNamespace(option=SimpleNamespace(collectonly=False)))
+    gw0.pytest_sessionfinish(finish_session)
+    gw1.pytest_sessionfinish(finish_session)
+
+    assert m_out.read_text(encoding="utf-8") == sentinel_manifest
+    assert r_out.read_text(encoding="utf-8") == sentinel_results
+    assert not gw0._folds
+    assert not gw1._folds
+    assert not [ref for ref in gw0._cases if "test_bad" in ref]
+
+    gw0_props = {item.nodeid: list(item.user_properties) for item in (shared_a, skipped_item, flaky_item)}
+    # Simulate execnet serialization turning tuples into lists for gw1.
+    gw1_props = {item.nodeid: [list(pair) for pair in item.user_properties] for item in (shared_b, plain_item)}
+
+    # Deliver interleaved reports from both workers plus a controller collection error.
+    interleaved = [
+        SimpleNamespace(nodeid=shared_a.nodeid, when="setup", outcome="passed", duration=0.005, user_properties=gw0_props[shared_a.nodeid]),
+        SimpleNamespace(nodeid=shared_b.nodeid, when="setup", outcome="passed", duration=0.005, user_properties=gw1_props[shared_b.nodeid]),
+        SimpleNamespace(nodeid=skipped_item.nodeid, when="setup", outcome="skipped", duration=0.0, longrepr=("pkg/test_mw.py", 12, "Skipped: no db"), user_properties=gw0_props[skipped_item.nodeid]),
+        SimpleNamespace(nodeid=flaky_item.nodeid, when="call", outcome="rerun", duration=0.01, longreprtext="E   RuntimeError: transient", user_properties=gw0_props[flaky_item.nodeid]),
+        SimpleNamespace(nodeid=shared_a.nodeid, when="call", outcome="passed", duration=0.01, user_properties=gw0_props[shared_a.nodeid]),
+        SimpleNamespace(nodeid=shared_b.nodeid, when="call", outcome="failed", duration=0.02, longreprtext="E   AssertionError: gw1 broke", user_properties=gw1_props[shared_b.nodeid]),
+        SimpleNamespace(nodeid=plain_item.nodeid, when="call", outcome="passed", duration=0.004, user_properties=gw1_props[plain_item.nodeid]),
+        SimpleNamespace(nodeid=flaky_item.nodeid, when="call", outcome="passed", duration=0.01, user_properties=gw0_props[flaky_item.nodeid]),
+        SimpleNamespace(nodeid=shared_a.nodeid, when="teardown", outcome="passed", duration=0.005, user_properties=gw0_props[shared_a.nodeid]),
+        SimpleNamespace(nodeid=shared_b.nodeid, when="teardown", outcome="passed", duration=0.005, user_properties=gw1_props[shared_b.nodeid]),
+        SimpleNamespace(nodeid=skipped_item.nodeid, when="teardown", outcome="passed", duration=0.0, user_properties=gw0_props[skipped_item.nodeid]),
+        SimpleNamespace(nodeid=flaky_item.nodeid, when="teardown", outcome="passed", duration=0.0, user_properties=gw0_props[flaky_item.nodeid]),
+        SimpleNamespace(nodeid=plain_item.nodeid, when="teardown", outcome="passed", duration=0.0, user_properties=gw1_props[plain_item.nodeid]),
+    ]
+    for report in interleaved:
+        controller.pytest_runtest_logreport(report)
+    controller.pytest_collectreport(SimpleNamespace(nodeid="pkg/test_broken_xdist.py", failed=True, longreprtext="E   ImportError: missing dep"))
+    controller.pytest_sessionfinish(finish_session)
+
+    cases = {c["test_ref"]: c for c in _read_ndjson(m_out)[1:]}
+    results = {r["test_ref"]: r for r in _read_ndjson(r_out)[1:]}
+
+    assert cases["xdist.shared"]["case_kind"] == "INT"
+    assert cases["xdist.shared"]["tags"] == ["gw0-tag", "gw1-tag"]
+    assert cases["xdist.shared"]["disabled"] is True
+    assert cases["xdist.skipped"]["case_kind"] == "SEC"
+    assert cases["xdist.skipped"]["priority"] == "P1"
+    assert cases["xdist.skipped"]["tags"] == ["sec"]
+    assert cases["xdist.skipped"]["disabled"] is True
+    assert cases["pkg/test_broken_xdist.py"]["title"] == "collection of pkg/test_broken_xdist.py"
+
+    assert results["xdist.shared"]["outcome"] == "FAIL"
+    assert "flaky" not in results["xdist.shared"]
+    assert results["xdist.shared"]["attempts"] == 2
+    assert results["xdist.shared"]["duration_ms"] == 50
+    assert results["xdist.shared"]["message"] == "AssertionError: gw1 broke"
+    assert results["xdist.skipped"]["outcome"] == "SKIP"
+    assert results["xdist.skipped"]["message"] == "no db"
+    assert results["xdist.flaky"]["outcome"] == "PASS"
+    assert results["xdist.flaky"]["flaky"] is True
+    assert results["xdist.flaky"]["attempts"] == 2
+    assert results["xdist.flaky"]["message"] == "RuntimeError: transient"
+    assert results["pkg.test_mw.test_plain"]["outcome"] == "PASS"
+    assert results["pkg/test_broken_xdist.py"]["outcome"] == "ERROR"
+    assert "ImportError: missing dep" in results["pkg/test_broken_xdist.py"]["message"]
 
 
 def test_a_result_without_a_collected_case_and_the_path_cache(tmp_path: Path) -> None:

@@ -72,7 +72,7 @@
     ]
   },
   "caseText": {
-    "description": "How a producer cleans a text field of a case before it writes the line, in this order: a one-line field ('title', 'path') turns CR, LF and TAB into spaces, a field of many lines ('purpose', 'preconditions', 'steps', 'expectedResult') turns CR LF and CR into LF; the text is put in Unicode NFC; the characters the field may not hold are dropped (control, format and bidirectional characters, surrogates, unassigned and private-use code points, line and paragraph separators; LF and TAB stay in a field of many lines); the invisible edges are trimmed (white space, space separators, Hangul fillers, U+2800, U+034F); the text is clipped to the limit of the field in code points and trimmed again. A text left with no visible character is null: a title then falls back to the test_ref, a purpose to the title. 'path' also turns '\\\\' into '/' and drops leading './'. Tags: blank tags are dropped, the rest are sorted and made unique; a tag with a comma, more than maxTagCount tags, or tags whose comma-joined text is longer than maxTagsJoinedChars code points (the count of the server, whose column counts characters) are refused.",
+    "description": "How a producer cleans a text field of a case before it writes the line, in this order: a one-line field ('title', 'path') turns CR, LF and TAB into spaces, a field of many lines ('purpose', 'preconditions', 'steps', 'expectedResult') turns CR LF and CR into LF; the text is put in Unicode NFC; the characters the field may not hold are dropped (control, format and bidirectional characters, surrogates, unassigned and private-use code points, line and paragraph separators; LF and TAB stay in a field of many lines); the invisible edges are trimmed (white space, space separators, Hangul fillers, U+2800, U+034F); the text is clipped to the limit of the field in code points and trimmed again. A text left with no visible character is null: a title then falls back to the test_ref, a purpose to the title. 'path' also turns '\\\\' into '/' and drops leading './'. Tags: null and blank tags are refused, the rest are sorted and made unique; a tag with a comma, more than maxTagCount tags, or tags whose comma-joined text is longer than maxTagsJoinedChars code points (the count of the server, whose column counts characters) are refused.",
     "fields": [
       { "name": "inner tab and invisible edges", "field": "title", "input": "  Adds\titem \u00a0", "expect": "Adds item" },
       { "name": "Unicode NFC", "field": "title", "input": "Cafe\u0301 order", "expect": "Caf\u00e9 order" },
@@ -85,7 +85,7 @@
       { "name": "a path with backslashes, a leading ./ and a trailing space", "field": "path", "input": "./web\\e2e/login.spec.ts ", "expect": "web/e2e/login.spec.ts" }
     ],
     "tags": [
-      { "name": "blank tags dropped, the rest sorted and unique", "tags": ["smoke", " ", "", "billing", "smoke"], "expect": ["billing", "smoke"] },
+      { "name": "sorted and unique", "tags": ["smoke", "billing", "smoke"], "expect": ["billing", "smoke"] },
       {
         "name": "509 code points joined, though 1009 UTF-16 code units",
         "tags": [{ "repeat": "\ud83d\ude00", "count": 100, "then": "a" }, { "repeat": "\ud83d\ude00", "count": 100, "then": "b" }, { "repeat": "\ud83d\ude00", "count": 100, "then": "c" }, { "repeat": "\ud83d\ude00", "count": 100, "then": "d" }, { "repeat": "\ud83d\ude00", "count": 100, "then": "e" }],
@@ -93,6 +93,9 @@
       }
     ],
     "invalidTags": [
+      { "why": "an empty tag", "tags": ["smoke", ""] },
+      { "why": "a blank tag", "tags": ["smoke", " "] },
+      { "why": "a null tag", "tags": ["smoke", null] },
       { "why": "a comma inside a tag", "tags": ["a,b"] },
       { "why": "1009 code points joined", "tags": [{ "repeat": "a", "count": 99, "then": "0" }, { "repeat": "a", "count": 99, "then": "1" }, { "repeat": "a", "count": 99, "then": "2" }, { "repeat": "a", "count": 99, "then": "3" }, { "repeat": "a", "count": 99, "then": "4" }, { "repeat": "a", "count": 99, "then": "5" }, { "repeat": "a", "count": 99, "then": "6" }, { "repeat": "a", "count": 99, "then": "7" }, { "repeat": "a", "count": 99, "then": "8" }, { "repeat": "a", "count": 99, "then": "9" }] }
     ]

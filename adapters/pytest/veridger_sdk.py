@@ -142,17 +142,13 @@ def sanitize_qa_multi_line(raw: str | None, max_chars: int) -> str | None:
 
 
 def normalize_tags(tags: Iterable[str | None] | str | None) -> tuple[str, ...]:
-    """The distinct tags in sorted order; a single string is one tag, None or blank items are dropped, other values are refused."""
+    """The distinct tags in sorted order; a single string is one tag, None, blank, and other invalid items are refused."""
     if tags is None:
         return ()
     if isinstance(tags, str):
         tags = (tags,)
     unique: set[str] = set()
     for item in tags:
-        if item is None:
-            continue
-        if isinstance(item, str) and not item.strip():
-            continue
         checked = check_identifier(item, "tags")
         if "," in checked:
             raise ValueError("tag must not contain a comma")

@@ -19,10 +19,12 @@ import org.veridger.cli.deploy.HostCommands;
 import org.veridger.cli.deploy.HostCommands.CommandResult;
 import org.veridger.cli.deploy.HostCommands.CommandSpec;
 import org.veridger.cli.deploy.JvmPreset;
+import org.veridger.cli.TemporaryFile;
 import org.veridger.files.FileKind;
 import org.veridger.files.FileModes;
 import org.veridger.files.PathGuards;
 import org.veridger.files.PosixAccess;
+import org.veridger.files.PrivateTemp;
 
 /**
  * Default {@link InstallPlatform} implementation backed solely by {@link HostCommands} and capability-aware
@@ -39,6 +41,9 @@ final class SystemInstallPlatform implements InstallPlatform {
     private static final String EXECUTABLE_MODE = "rwxr-xr-x";
     private static final String PRIVATE_DIR_MODE = "rwx------";
     private static final Path DEFAULT_WINDOWS_SYSTEM_DIR = Path.of("C:/Windows/System32");
+    private static final byte[] UTF16LE_BOM = { (byte) 0xFF, (byte) 0xFE };
+    private static final String WINDOWS_TASK_EXECUTION_LIMIT = "PT7H";
+    private static final String WINDOWS_TASK_INTERVAL = "PT1M";
 
     private final Kind kind;
     private final HostCommands commands;
@@ -286,6 +291,82 @@ final class SystemInstallPlatform implements InstallPlatform {
         return "\"" + escaped + "\"";
     }
 
+    /** Escapes text for XML 1.0 element content and rejects disallowed control, surrogate, and non-character code points. */
+    static String xmlEscape(String value) {
+        Objects.requireNonNull(value, "value");
+        StringBuilder out = new StringBuilder(value.length());
+        for (int i = 0; i < value.length(); ) {
+            int cp = value.codePointAt(i);
+            if (cp < 0x20 || cp == 0x7F || (cp >= 0xD800 && cp <= 0xDFFF) || cp == 0xFFFE || cp == 0xFFFF) {
+                throw new IllegalArgumentException("XML value contains a disallowed control or non-character code point");
+            }
+            switch (cp) {
+                case '&' -> out.append("&amp;");
+                case '<' -> out.append("&lt;");
+                case '>' -> out.append("&gt;");
+                case '"' -> out.append("&quot;");
+                case '\'' -> out.append("&apos;");
+                default -> out.appendCodePoint(cp);
+            }
+            i += Character.charCount(cp);
+        }
+        return out.toString();
+    }
+
+    static String formatWindowsTaskXml(InstallPlan plan) {
+        Path target = plan.lib().resolve(plan.platformKind().updaterFileName());
+        String description = plan.instanceName() + " host updater with SHA-256 verification";
+        String command = target.toString().replace('/', '\\');
+        String arguments = plan.instanceName() + " " + plan.mcpPort() + " " + plan.adminPort() + " " + plan.repo();
+        String workingDirectory = plan.lib().toString().replace('/', '\\');
+        return "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\n"
+                + "<Task version=\"1.2\" xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\">\n"
+                + "  <RegistrationInfo>\n"
+                + "    <Description>" + xmlEscape(description) + "</Description>\n"
+                + "  </RegistrationInfo>\n"
+                + "  <Triggers>\n"
+                + "    <TimeTrigger>\n"
+                + "      <Repetition>\n"
+                + "        <Interval>" + WINDOWS_TASK_INTERVAL + "</Interval>\n"
+                + "        <StopAtDurationEnd>false</StopAtDurationEnd>\n"
+                + "      </Repetition>\n"
+                + "      <StartBoundary>2000-01-01T00:00:00</StartBoundary>\n"
+                + "      <Enabled>true</Enabled>\n"
+                + "    </TimeTrigger>\n"
+                + "  </Triggers>\n"
+                + "  <Principals>\n"
+                + "    <Principal id=\"Author\">\n"
+                + "      <UserId>S-1-5-18</UserId>\n"
+                + "      <RunLevel>HighestAvailable</RunLevel>\n"
+                + "    </Principal>\n"
+                + "  </Principals>\n"
+                + "  <Settings>\n"
+                + "    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>\n"
+                + "    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>\n"
+                + "    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>\n"
+                + "    <AllowHardTerminate>true</AllowHardTerminate>\n"
+                + "    <StartWhenAvailable>true</StartWhenAvailable>\n"
+                + "    <Enabled>true</Enabled>\n"
+                + "    <ExecutionTimeLimit>" + WINDOWS_TASK_EXECUTION_LIMIT + "</ExecutionTimeLimit>\n"
+                + "  </Settings>\n"
+                + "  <Actions Context=\"Author\">\n"
+                + "    <Exec>\n"
+                + "      <Command>" + xmlEscape(command) + "</Command>\n"
+                + "      <Arguments>" + xmlEscape(arguments) + "</Arguments>\n"
+                + "      <WorkingDirectory>" + xmlEscape(workingDirectory) + "</WorkingDirectory>\n"
+                + "    </Exec>\n"
+                + "  </Actions>\n"
+                + "</Task>\n";
+    }
+
+    private static byte[] encodeUtf16LeWithBom(String xml) {
+        byte[] body = xml.getBytes(StandardCharsets.UTF_16LE);
+        byte[] out = new byte[UTF16LE_BOM.length + body.length];
+        System.arraycopy(UTF16LE_BOM, 0, out, 0, UTF16LE_BOM.length);
+        System.arraycopy(body, 0, out, UTF16LE_BOM.length, body.length);
+        return out;
+    }
+
     static String formatSystemdServiceUnit(InstallPlan plan) {
         Path updaterTarget = plan.lib().resolve(plan.platformKind().updaterFileName());
         return "[Unit]\n"
@@ -342,12 +423,14 @@ final class SystemInstallPlatform implements InstallPlatform {
         Path target = plan.lib().resolve(plan.platformKind().updaterFileName());
         InstallFiles.copyAtomic(updaterSource, target, FileModes.WORLD_READABLE);
         Path schtasks = requireWindowsTool("schtasks.exe");
-        String taskCommand = "\"" + target.toString().replace('/', '\\') + "\" "
-                + plan.instanceName() + " " + plan.mcpPort() + " " + plan.adminPort() + " " + plan.repo();
-        requireSuccess(runTool(plan, List.of(
-                schtasks.toString(), "/create", "/f", "/tn", plan.windowsTaskName(),
-                "/ru", "SYSTEM", "/sc", "MINUTE", "/mo", "1", "/tr", taskCommand)),
-                "schtasks.exe /create " + plan.windowsTaskName());
+        String taskXml = formatWindowsTaskXml(plan);
+        try (TemporaryFile xmlFile = new TemporaryFile(PrivateTemp.file(plan.lib(), ".veridger-task-", ".xml"))) {
+            xmlFile.writeDurably(encodeUtf16LeWithBom(taskXml));
+            requireSuccess(runTool(plan, List.of(
+                    schtasks.toString(), "/create", "/f", "/tn", plan.windowsTaskName(),
+                    "/xml", xmlFile.path().toString())),
+                    "schtasks.exe /create " + plan.windowsTaskName());
+        }
     }
 
     Path requireTool(String name) throws IOException {

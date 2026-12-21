@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -20,6 +21,7 @@ import org.veridger.cli.CliOutput;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 import org.veridger.cli.tests.ScannedTestCase.SourceScanLanguage;
+import org.veridger.domain.error.ValidationException;
 import org.springframework.boot.DefaultApplicationArguments;
 import org.springframework.context.support.StaticMessageSource;
 import tools.jackson.databind.json.JsonMapper;
@@ -244,7 +246,7 @@ class SourceTestScannersBoundaryTest {
         TestKindMap noRules = TestKindMap.parse("");
         TestKindMap e2e = TestKindMap.parse("*.java = E2E\n");
         ScannedTestCase ctrlName = new ScannedTestCase(SourceScanLanguage.JAVA, null, "pkg.T.m()", "junit",
-                "\u0001\u0002", "\u0007", null, null, null, null, "a.java", List.of("", "  ", "tag1"), false);
+                "\u0001\u0002", "\u0007", null, null, null, null, "a.java", List.of("tag1"), false);
         CaseLine line = ctrlName.toCaseLine(null, noRules, 2L);
         assertThat(line.caseKind()).isEqualTo("UNIT");
         assertThat(line.title()).isEqualTo("pkg.T.m()");
@@ -258,6 +260,14 @@ class SourceTestScannersBoundaryTest {
         // normalizeTags boundaries
         assertThat(ScannedTestCase.normalizeTags(null)).isEmpty();
         assertThat(ScannedTestCase.normalizeTags(List.of())).isEmpty();
+        assertThatThrownBy(() -> ScannedTestCase.normalizeTags(Arrays.asList("smoke", null)))
+                .isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> ScannedTestCase.normalizeTags(List.of("")))
+                .isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> ScannedTestCase.normalizeTags(List.of("   ")))
+                .isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> ScannedTestCase.normalizeTags(List.of("\u00A0")))
+                .isInstanceOf(ValidationException.class);
         assertThatThrownBy(() -> ScannedTestCase.normalizeTags(List.of("a,b")))
                 .isInstanceOf(IllegalArgumentException.class);
         List<String> tooMany = new ArrayList<>();

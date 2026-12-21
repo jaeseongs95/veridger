@@ -3,9 +3,7 @@
 package org.veridger.cli.tests;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
@@ -16,7 +14,6 @@ import org.springframework.stereotype.Component;
 import org.veridger.application.tests.ingest.IngestFormatException;
 import org.veridger.application.tests.ingest.IngestProblem;
 import org.veridger.application.tests.ingest.JUnitXmlReader;
-import org.veridger.application.tests.ingest.TestFileInput;
 import org.veridger.application.tests.ingest.TestFileSyntax;
 import org.veridger.application.tests.ingest.TestNdjsonReader;
 import org.veridger.application.tests.ingest.TestRecord;
@@ -217,25 +214,26 @@ public class TestsUploadCommand implements Command {
     /** Reads the whole file as the server will, so a file the server would refuse is refused here first. */
     private Plan checked(Path file) {
         int[] results = {0};
-        TestIngestFormat format;
-        try (InputStream raw = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS);
-                TestFileInput.Opened opened = TestFileInput.open(raw, Files.size(file))) {
-            if (opened.syntax() == TestFileSyntax.JUNIT_XML) {
-                format = TestIngestFormat.JUNIT_XML;
-                XmlCaseMerger merger = new XmlCaseMerger();
-                JUnitXmlReader.read(opened.content(), merger::add);
-                results[0] = merger.size();
-            } else {
-                format = TestIngestFormat.TEST_NDJSON;
-                TestNdjsonReader.read(opened.content(), found -> {
-                    if (found instanceof TestRecord.CaseLine line) {
-                        throw new IngestFormatException(IngestProblem.NOT_RESULTS, line.line());
-                    }
-                    if (found instanceof TestRecord.ResultLine) {
-                        results[0]++;
-                    }
-                });
-            }
+        TestIngestFormat[] format = new TestIngestFormat[1];
+        try {
+            TestFileSet.readPlain(file, opened -> {
+                if (opened.syntax() == TestFileSyntax.JUNIT_XML) {
+                    format[0] = TestIngestFormat.JUNIT_XML;
+                    XmlCaseMerger merger = new XmlCaseMerger();
+                    JUnitXmlReader.read(opened.content(), merger::add);
+                    results[0] = merger.size();
+                } else {
+                    format[0] = TestIngestFormat.TEST_NDJSON;
+                    TestNdjsonReader.read(opened.content(), found -> {
+                        if (found instanceof TestRecord.CaseLine line) {
+                            throw new IngestFormatException(IngestProblem.NOT_RESULTS, line.line());
+                        }
+                        if (found instanceof TestRecord.ResultLine) {
+                            results[0]++;
+                        }
+                    });
+                }
+            });
         } catch (IngestFormatException refused) {
             throw refused(file, refused.problem(), refused.line(), refused);
         } catch (IOException unreadable) {
@@ -244,23 +242,24 @@ public class TestsUploadCommand implements Command {
         if (results[0] == 0) {
             throw refused(file, IngestProblem.NO_RESULTS, 0);
         }
-        return plan(file, format, results[0]);
+        return plan(file, format[0], results[0]);
     }
 
     private void checkManifest(Path file) {
         int[] cases = {0};
-        try (InputStream raw = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS);
-                TestFileInput.Opened opened = TestFileInput.open(raw, Files.size(file))) {
-            if (opened.syntax() != TestFileSyntax.NDJSON) {
-                throw new IngestFormatException(IngestProblem.WRONG_FORMAT, 1);
-            }
-            TestNdjsonReader.read(opened.content(), found -> {
-                if (found instanceof TestRecord.ResultLine line) {
-                    throw new IngestFormatException(IngestProblem.NOT_MANIFEST, line.line());
+        try {
+            TestFileSet.readPlain(file, opened -> {
+                if (opened.syntax() != TestFileSyntax.NDJSON) {
+                    throw new IngestFormatException(IngestProblem.WRONG_FORMAT, 1);
                 }
-                if (found instanceof TestRecord.CaseLine) {
-                    cases[0]++;
-                }
+                TestNdjsonReader.read(opened.content(), found -> {
+                    if (found instanceof TestRecord.ResultLine line) {
+                        throw new IngestFormatException(IngestProblem.NOT_MANIFEST, line.line());
+                    }
+                    if (found instanceof TestRecord.CaseLine) {
+                        cases[0]++;
+                    }
+                });
             });
         } catch (IngestFormatException refused) {
             throw refused(file, refused.problem(), refused.line(), refused);

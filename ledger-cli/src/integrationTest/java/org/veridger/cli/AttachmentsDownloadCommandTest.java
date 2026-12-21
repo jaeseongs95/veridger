@@ -4,6 +4,7 @@ package org.veridger.cli;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -233,6 +234,20 @@ class AttachmentsDownloadCommandTest {
             assertThat(withoutServer(cli, plan, target).code()).contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
         }
         assertThat(target).doesNotExist();
+    }
+
+    @Test
+    void rejectsPlanWithInvalidUtf8Bytes(Cli cli) throws Exception {
+        Path target = directory.resolve("original.txt");
+        Path plan = directory.resolve("invalid-utf8.json");
+        Files.write(plan, new byte[] { '{', (byte) 0xFF, (byte) 0xFE, '}' });
+
+        CliExtension.Outcome outcome = withoutServer(cli, plan, target);
+
+        assertThat(outcome.code()).contains(ErrorCode.ATTACHMENTS_FILE_INVALID);
+        assertThat(outcome.refusal().orElseThrow().getCause()).isInstanceOf(CharacterCodingException.class);
+        assertThat(outcome.refusal().orElseThrow().arguments()).contains("file is not valid UTF-8");
+        assertNothingLeftBehind(target);
     }
 
     private void assertNothingLeftBehind(Path target) throws Exception {

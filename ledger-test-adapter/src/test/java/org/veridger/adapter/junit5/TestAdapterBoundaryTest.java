@@ -150,9 +150,15 @@ class TestAdapterBoundaryTest {
         assertThat(ManifestFormat.sanitizePath("\u0007")).isNull();
         assertThat(ManifestFormat.sanitizePath("a".repeat(ManifestFormat.MAX_PATH_CHARS + 1))).isNull();
 
-        // normalizeTags ignores null and blank elements.
-        assertThat(ManifestFormat.normalizeTags(Arrays.asList(null, "  ", "smoke", "unit")))
+        // normalizeTags rejects null, empty, and blank elements matching the server contract.
+        assertThat(ManifestFormat.normalizeTags(List.of("smoke", "unit")))
                 .containsExactly("smoke", "unit");
+        assertThatThrownBy(() -> ManifestFormat.normalizeTags(Arrays.asList(null, "smoke")))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ManifestFormat.normalizeTags(List.of("", "smoke")))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ManifestFormat.normalizeTags(List.of("  ", "smoke")))
+                .isInstanceOf(IllegalArgumentException.class);
 
         // firstNonBlankLine handles CRLF, leading empty lines, and >64 leading blank lines returning null.
         assertThat(ManifestFormat.sanitizeMessage("\r\n\r\nhello\r\nsecond")).isEqualTo("hello");

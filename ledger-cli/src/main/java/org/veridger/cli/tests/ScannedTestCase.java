@@ -151,11 +151,8 @@ record ScannedTestCase(
             return List.of();
         }
         Set<String> unique = new TreeSet<>();
-        for (String tag : rawTags) {
-            if (tag == null || tag.isBlank()) {
-                continue;
-            }
-            String checked = TestCaseKey.check(tag, "tags");
+        for (int i = 0; i < rawTags.size(); i++) {
+            String checked = TestCaseKey.check(rawTags.get(i), "tags[" + i + "]");
             if (checked.indexOf(',') >= 0) {
                 throw new IllegalArgumentException("tag must not contain a comma: " + checked);
             }

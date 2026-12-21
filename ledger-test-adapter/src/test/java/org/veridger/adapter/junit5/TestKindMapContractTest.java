@@ -107,6 +107,9 @@ class TestKindMapContractTest {
     }
 
     private static String expandVectorText(JsonNode node) {
+        if (node.isNull()) {
+            return null;
+        }
         if (node.isString()) {
             return node.asString();
         }

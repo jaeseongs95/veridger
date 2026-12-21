@@ -3,9 +3,6 @@
 package org.veridger.cli.tests;
 
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
@@ -13,7 +10,6 @@ import org.springframework.boot.ApplicationArguments;
 import org.springframework.stereotype.Component;
 import org.veridger.application.tests.ingest.IngestFormatException;
 import org.veridger.application.tests.ingest.IngestProblem;
-import org.veridger.application.tests.ingest.TestFileInput;
 import org.veridger.application.tests.ingest.TestFileSyntax;
 import org.veridger.application.tests.ingest.TestNdjsonReader;
 import org.veridger.application.tests.ingest.TestRecord;
@@ -90,18 +86,19 @@ public class TestsSyncCommand implements Command {
     /** Reads the whole manifest as the server will, so a manifest the server would refuse is refused here first. */
     private Plan plan(Path file) {
         int[] cases = {0};
-        try (InputStream raw = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS);
-                TestFileInput.Opened opened = TestFileInput.open(raw, Files.size(file))) {
-            if (opened.syntax() != TestFileSyntax.NDJSON) {
-                throw new IngestFormatException(IngestProblem.WRONG_FORMAT, 1);
-            }
-            TestNdjsonReader.read(opened.content(), found -> {
-                if (found instanceof TestRecord.ResultLine line) {
-                    throw new IngestFormatException(IngestProblem.NOT_MANIFEST, line.line());
+        try {
+            TestFileSet.readPlain(file, opened -> {
+                if (opened.syntax() != TestFileSyntax.NDJSON) {
+                    throw new IngestFormatException(IngestProblem.WRONG_FORMAT, 1);
                 }
-                if (found instanceof TestRecord.CaseLine) {
-                    cases[0]++;
-                }
+                TestNdjsonReader.read(opened.content(), found -> {
+                    if (found instanceof TestRecord.ResultLine line) {
+                        throw new IngestFormatException(IngestProblem.NOT_MANIFEST, line.line());
+                    }
+                    if (found instanceof TestRecord.CaseLine) {
+                        cases[0]++;
+                    }
+                });
             });
         } catch (IngestFormatException refused) {
             throw refused(file, refused.problem(), refused.line(), refused);

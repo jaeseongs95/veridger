@@ -3,15 +3,21 @@
 package org.veridger.cli.tests;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.channels.Channels;
+import java.nio.channels.FileChannel;
+import java.nio.file.FileSystemException;
 import java.nio.file.FileSystems;
 import java.nio.file.FileVisitOption;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
+import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.PathMatcher;
 import java.nio.file.SimpleFileVisitor;
+import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -19,6 +25,7 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.TreeSet;
 import org.jspecify.annotations.NonNull;
+import org.veridger.application.tests.ingest.TestFileInput;
 import org.veridger.cli.ErrorCode;
 import org.veridger.cli.UsageException;
 import org.veridger.files.PathGuards;
@@ -38,6 +45,31 @@ public final class TestFileSet {
     public static final int MAX_FILES = 10_000;
 
     private TestFileSet() {
+    }
+
+    /** Consumes an opened plain regular test file within the lifetime of its channel. */
+    @FunctionalInterface
+    interface OpenedConsumer {
+        void accept(TestFileInput.Opened opened) throws IOException;
+    }
+
+    /**
+     * Opens {@code file} without following links, verifies its leaf entry is a plain regular file (neither a symbolic
+     * link nor a reparse point / special file), and passes the size read directly from the opened channel to
+     * {@link TestFileInput#open} so size measurement never races with a second path lookup.
+     */
+    static void readPlain(Path file, OpenedConsumer consumer) throws IOException {
+        try (FileChannel channel = FileChannel.open(file, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
+            BasicFileAttributes attrs = PathGuards.requireNotLink(file);
+            if (!attrs.isRegularFile()) {
+                throw new FileSystemException(file.toString(), null, "not a regular file");
+            }
+            long size = channel.size();
+            try (InputStream raw = Channels.newInputStream(channel);
+                    TestFileInput.Opened opened = TestFileInput.open(raw, size)) {
+                consumer.accept(opened);
+            }
+        }
     }
 
     public static List<Path> expand(List<String> operands) {

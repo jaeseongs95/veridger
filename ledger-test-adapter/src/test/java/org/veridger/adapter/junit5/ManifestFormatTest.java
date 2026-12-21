@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -119,13 +120,19 @@ class ManifestFormatTest {
     }
 
     @Test
-    @DisplayName("Tag normalization deduplicates, sorts, and enforces comma, ledger-ID, count, and joined length limits")
+    @DisplayName("Tag normalization deduplicates, sorts, and rejects null, blank, comma, ledger-ID, count, and joined length violations")
     void tagNormalization() {
-        assertThat(ManifestFormat.normalizeTags(List.of("slow", "api", "slow", "  ", "cafe\u0301")))
+        assertThat(ManifestFormat.normalizeTags(List.of("slow", "api", "slow", "cafe\u0301")))
                 .containsExactly("api", "caf\u00e9", "slow");
         assertThat(ManifestFormat.normalizeTags(null)).isEmpty();
         assertThat(ManifestFormat.normalizeTags(List.of())).isEmpty();
 
+        assertThatThrownBy(() -> ManifestFormat.normalizeTags(Arrays.asList("api", null)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ManifestFormat.normalizeTags(List.of("api", "")))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ManifestFormat.normalizeTags(List.of("api", "  ")))
+                .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> ManifestFormat.normalizeTags(List.of("a,b")))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> ManifestFormat.normalizeTags(List.of("ACME-T-0001")))

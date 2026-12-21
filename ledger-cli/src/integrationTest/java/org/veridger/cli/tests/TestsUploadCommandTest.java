@@ -185,6 +185,28 @@ class TestsUploadCommandTest {
     }
 
     @Test
+    @DisplayName("tests-upload --ci --sync refuses directory and link/junction leaves via channel open before uploading")
+    void rejectsNonRegularLeafOnCiSyncManifest(Cli cli) throws Exception {
+        Path dir = Files.createDirectory(tmp.resolve("manifest-dir"));
+        Path outside = Files.createDirectories(tmp.resolve("outside-manifest"));
+        Files.writeString(outside.resolve("cases.ndjson"),
+                HEADER + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"acme::one\",\"title\":\"one\",\"purpose\":\"one\"}\n",
+                StandardCharsets.UTF_8);
+        Path link = tmp.resolve("manifest-link");
+        org.veridger.testing.DirectoryLinks.createDirectoryLink(link, outside);
+
+        Outcome dirRefused = run(cli, new RecordingOutput(), "tests-upload", "--ci", "--sync", "--project=P1",
+                "--operation-key=sync-dir-1", dir.toString());
+        assertThat(dirRefused.code()).contains(ErrorCode.TESTS_FILE_INVALID);
+        assertThat(dirRefused.refusal().orElseThrow().getCause()).isInstanceOf(IOException.class);
+
+        Outcome linkRefused = run(cli, new RecordingOutput(), "tests-upload", "--ci", "--sync", "--project=P1",
+                "--operation-key=sync-link-1", link.toString());
+        assertThat(linkRefused.code()).contains(ErrorCode.TESTS_FILE_INVALID);
+        assertThat(linkRefused.refusal().orElseThrow().getCause()).isInstanceOf(IOException.class);
+    }
+
+    @Test
     @DisplayName("TCM-CLI-06 send resumes from the chunk the server holds and sends with the ticket of the saved answer alone; a file that is not the declared one, or a saved answer with no ticket, is refused before a byte is sent; tests-status reads where the transfer stands; no output holds the ticket")
     void sendResumesWithTheTicketAlone(Cli cli) throws Exception {
         byte[] bytes = (HEADER + result("acme::one", "PASS") + result("acme::two", "FAIL")).getBytes(StandardCharsets.UTF_8);

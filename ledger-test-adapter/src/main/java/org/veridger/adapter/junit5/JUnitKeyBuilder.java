@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import org.junit.platform.commons.PreconditionViolationException;
@@ -308,11 +309,7 @@ final class JUnitKeyBuilder {
         if (annotation == null) {
             return;
         }
-        for (String tag : annotation.tags()) {
-            if (tag != null && !tag.isBlank()) {
-                out.add(tag);
-            }
-        }
+        Collections.addAll(out, annotation.tags());
     }
 
     /** Returns true when the test method or any enclosing class carries {@code @Disabled} or {@code @Ignore}. */

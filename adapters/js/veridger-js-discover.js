@@ -1107,6 +1107,11 @@ class CaseMetadataMap extends Map {
     this._names.add(name);
   }
 
+  /** Returns the metadata stored strictly under `key`, without matching `.each`/`.for` templates. */
+  getExact(key) {
+    return super.get(key);
+  }
+
   get(key) {
     const exact = super.get(key);
     if (exact !== undefined || typeof key !== 'string' || this._names.has(key)) {
@@ -1210,7 +1215,7 @@ function loadFileCaseMetadata(filePath, options) {
     if (!hasOverride) {
       continue;
     }
-    const existing = byDefaultTitle.get(item._defaultFullName);
+    const existing = byDefaultTitle.getExact(item._defaultFullName);
     if (!existing) {
       byDefaultTitle.set(item._defaultFullName, {
         kind: item._customKind,
@@ -1333,7 +1338,8 @@ function writeDiscoveredManifest(fileInputs, options) {
     throw new Error('--out=<file> is required');
   }
   const framework = opts.framework || null;
-  const tool = opts.tool || (framework ? `veridger-${framework}-discover` : 'veridger-js-discover');
+  const defaultTool = framework ? `veridger-${framework}-discover` : 'veridger-js-discover';
+  const tool = manifest.sanitizeFreeText(opts.tool, manifest.MAX_TOOL_CHARS) || defaultTool;
   const toolVersion = opts.toolVersion || manifest.DEFAULT_TOOL_VERSION;
   const cases = discoverFiles(fileInputs, opts);
   const lines = [manifest.formatHeaderLine(tool, toolVersion)];
@@ -1407,7 +1413,7 @@ function runCli(argv, defaultFramework) {
     out,
     projectRoot,
     framework,
-    tool: tool || (framework ? `veridger-${framework}-discover` : 'veridger-js-discover'),
+    tool,
     toolVersion
   });
 }

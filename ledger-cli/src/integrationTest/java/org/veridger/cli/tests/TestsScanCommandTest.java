@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
@@ -37,6 +38,7 @@ import org.veridger.cli.support.RecordingOutput;
 import org.veridger.cli.support.TransferTestServer.Reply;
 import org.veridger.cli.support.TransferTestServer.Request;
 import org.veridger.cli.support.TransferTestServer;
+import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.value.Sha256;
 import org.veridger.testing.DirectoryLinks;
@@ -841,7 +843,7 @@ class TestsScanCommandTest {
         assertThat(ScannedTestCase.sanitizePath("a".repeat(1005))).isNull();
 
         ScannedTestCase fallbackName = new ScannedTestCase(ScannedTestCase.SourceScanLanguage.JAVA, null, "k::fallback",
-                "junit", "\u0000", null, null, null, null, null, "./src/A.java", List.of(" ", "smoke"), false);
+                "junit", "\u0000", null, null, null, null, null, "./src/A.java", List.of("smoke"), false);
         CaseLine line = fallbackName.toCaseLine("custom-fw", TestKindMap.parse(""), 2L);
         assertThat(line.framework()).isEqualTo("custom-fw");
         assertThat(line.caseKind()).isEqualTo("UNIT");
@@ -850,6 +852,12 @@ class TestsScanCommandTest {
         assertThat(line.path()).isEqualTo("src/A.java");
         assertThat(line.tags()).containsExactly("smoke");
 
+        assertThatThrownBy(() -> ScannedTestCase.normalizeTags(Arrays.asList("smoke", null)))
+                .isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> ScannedTestCase.normalizeTags(List.of("")))
+                .isInstanceOf(ValidationException.class);
+        assertThatThrownBy(() -> ScannedTestCase.normalizeTags(List.of("   ")))
+                .isInstanceOf(ValidationException.class);
         assertThatThrownBy(() -> ScannedTestCase.normalizeTags(List.of("bad,tag")))
                 .isInstanceOf(IllegalArgumentException.class);
         List<String> tooManyTags = IntStream.range(0, 101).mapToObj(i -> "t" + i).toList();

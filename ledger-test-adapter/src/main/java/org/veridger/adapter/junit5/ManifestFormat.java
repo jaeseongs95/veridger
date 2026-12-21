@@ -528,8 +528,8 @@ public final class ManifestFormat {
     }
 
     /**
-     * Normalizes, deduplicates, and sorts tags. Rejects tags containing commas, control characters, or ledger IDs,
-     * and enforces Veridger's tag count and comma-joined character limits.
+     * Normalizes, deduplicates, and sorts tags. Rejects null or blank tags and tags containing commas, control
+     * characters, or ledger IDs, and enforces Veridger's tag count and comma-joined character limits.
      */
     public static List<String> normalizeTags(List<String> rawTags) {
         if (rawTags == null || rawTags.isEmpty()) {
@@ -537,9 +537,6 @@ public final class ManifestFormat {
         }
         Set<String> sorted = new TreeSet<>();
         for (String raw : rawTags) {
-            if (raw == null || raw.isBlank()) {
-                continue;
-            }
             String checked = checkIdentifierText(raw, "tags");
             if (checked.indexOf(',') >= 0) {
                 throw new IllegalArgumentException("tag must not contain a comma");

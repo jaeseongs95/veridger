@@ -91,7 +91,7 @@ function vitestChildren(specs, parent, mod) {
   return specs.map((spec) => {
     const name = spec.suite !== undefined ? spec.suite : spec.test;
     const fullName = parent.type === 'module' ? name : `${parent.fullName} > ${name}`;
-    const options = { mode: spec.mode || 'run', each: false, concurrent: false, shuffle: false, retry: 0, repeats: 0 };
+    const options = { mode: spec.mode || 'run', each: Boolean(spec.each), concurrent: false, shuffle: false, retry: 0, repeats: 0 };
     if (spec.suite !== undefined) {
       const suite = { type: 'suite', name, fullName, parent, module: mod, options, errors: () => spec.errors || [] };
       suite.children = vitestCollection(vitestChildren(spec.children || [], suite, mod));
@@ -147,6 +147,9 @@ try {
     assert.throws(() => manifest.normalizeTestRef('Cart ACME-TC-UNIT-0001 works'));
     assert.throws(() => manifest.normalizeTestRef('Cart ACME-TC-0001 works'));
     assert.throws(() => manifest.normalizeTags(['ACME-TC-SEC-0002']));
+    assert.throws(() => manifest.normalizeTags(['api', null]), /tags is required/);
+    assert.throws(() => manifest.normalizeTags(['api', '']), /tags must not be blank/);
+    assert.throws(() => manifest.normalizeTags(['api', '   ']), /tags must not be blank/);
     assert.strictEqual(
       manifest.maskLedgerIds('see ACME-I-0042, STUDIO-ADR-0001, ACME-TC-E2E-0005'),
       'see [id], [id], [id]'
@@ -1325,9 +1328,11 @@ try {
   });
 
   test('case text sanitization and tag limits follow the shared contract vectors', () => {
-    const expandVector = (value) => (typeof value === 'string'
+    const expandVector = (value) => (value == null
       ? value
-      : `${value.before || ''}${value.repeat.repeat(value.count)}${value.then || ''}`);
+      : (typeof value === 'string'
+        ? value
+        : `${value.before || ''}${value.repeat.repeat(value.count)}${value.then || ''}`));
     const vectors = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'contract', 'manifest-vectors.json'), 'utf8'));
     const { caseText, limits } = vectors;
     for (const entry of caseText.fields) {
@@ -1502,6 +1507,67 @@ try {
     assert.ok(said.includes('cleanup failed'), said);
   });
 
+  test('writeNdjsonAtomically preserves primary errors with non-writable, getter-only, throwing, or falsy values and skips unlink when openSync fails', () => {
+    const projectRoot = kindRoot('cleanup-edges');
+    const outPath = path.join(projectRoot, 'out', 'edges.ndjson');
+    const origOpen = fs.openSync;
+    const origRename = fs.renameSync;
+    const origUnlink = fs.unlinkSync;
+    const origWrite = process.stderr.write;
+
+    const nonWritable = new Error('primary-readonly');
+    Object.defineProperty(nonWritable, 'suppressed', { value: undefined, writable: false, configurable: false });
+    const getterOnly = new Error('primary-getter');
+    Object.defineProperty(getterOnly, 'suppressed', { get: () => undefined, configurable: false });
+    const throwingGetter = new Error('primary-throwing-getter');
+    Object.defineProperty(throwingGetter, 'suppressed', {
+      get: () => { throw new Error('getter-exploded'); },
+      configurable: false
+    });
+    const nullProtoCleanup = Object.assign(Object.create(null), { code: 'EIO' });
+
+    const cases = [
+      { primary: nonWritable, cleanup: new Error('unlink-readonly'), expectText: ['unlink-readonly'] },
+      { primary: getterOnly, cleanup: new Error('unlink-getter'), expectText: ['unlink-getter'] },
+      { primary: throwingGetter, cleanup: new Error('unlink-throwing'), expectText: ['getter-exploded', 'unlink-throwing'] },
+      { primary: '', cleanup: new Error('unlink-falsy'), expectText: ['unlink-falsy'] },
+      { primary: nonWritable, cleanup: nullProtoCleanup, expectText: ['unformattable error'] }
+    ];
+    for (const tc of cases) {
+      const leftover = [];
+      let said = '';
+      fs.renameSync = () => { throw tc.primary; };
+      fs.unlinkSync = (p) => { leftover.push(p); throw tc.cleanup; };
+      process.stderr.write = (chunk) => { said += chunk; return true; };
+      try {
+        assert.throws(() => manifest.writeNdjsonAtomically(outPath, [manifest.formatHeaderLine('test')]),
+          (thrown) => thrown === tc.primary);
+      } finally {
+        fs.renameSync = origRename;
+        fs.unlinkSync = origUnlink;
+        process.stderr.write = origWrite;
+        leftover.filter((p) => fs.existsSync(p)).forEach((p) => fs.unlinkSync(p));
+      }
+      for (const expected of tc.expectText) {
+        assert.ok(said.includes(expected), `expected stderr to include ${expected}, got: ${said}`);
+      }
+    }
+
+    // openSync failing with EEXIST must never unlink a file it did not create
+    const eexist = Object.assign(new Error('already exists'), { code: 'EEXIST' });
+    let unlinkCalls = 0;
+    fs.openSync = () => { throw eexist; };
+    fs.unlinkSync = () => { unlinkCalls++; };
+    try {
+      assert.throws(() => manifest.writeNdjsonAtomically(outPath, [manifest.formatHeaderLine('test')]),
+        (thrown) => thrown === eexist);
+    } finally {
+      fs.openSync = origOpen;
+      fs.unlinkSync = origUnlink;
+    }
+    assert.strictEqual(unlinkCalls, 0);
+  });
+
   test('the Vitest 3/4 reporter reads the TestModule, TestSuite and TestCase objects of both versions as static discovery names them', () => {
     const projectRoot = kindRoot('vitest34-api');
     const specFile = path.join(projectRoot, 'src', 'cart.spec.js');
@@ -1557,6 +1623,94 @@ try {
       assert.strictEqual(results.get('top level').message, 'expected 1 to be 2', version);
       assert.strictEqual(results.get('Cart Totals').outcome, 'ERROR', version);
       assert.strictEqual(results.get('Cart Totals').message, 'afterAll boom', version);
+    }
+  });
+
+  test('a Vitest 3/4 describe.each fixture with literal " > " aligns with static discovery, merges nested metadata, and preserves worst outcomes', () => {
+    const projectRoot = kindRoot('vitest34-describe-each');
+    const specFile = path.join(projectRoot, 'src', 'regions.spec.js');
+    fs.mkdirSync(path.dirname(specFile), { recursive: true });
+    fs.writeFileSync(specFile, [
+      "describe('Outer', () => {",
+      "  describe.each(['eu', 'us'])('Region %s > edge', () => {",
+      "    it.each([1, 2])('ships > %i', veridgerCase({ kind: 'INT', tags: ['regional'] }, () => {}));",
+      "    describe('Nested > sub', () => {",
+      "      it('routes > ok', veridgerCase({ kind: 'SEC', tags: ['nested'] }, () => {}));",
+      '    });',
+      '  });',
+      '});'
+    ].join('\n'), 'utf8');
+    const statics = discover.discoverFiles([specFile], { projectRoot, framework: 'vitest' }).map((c) => c.testRef).sort();
+    assert.deepStrictEqual(statics, [
+      'Outer Region %s > edge Nested > sub routes > ok',
+      'Outer Region %s > edge ships > %i'
+    ]);
+
+    const children = [
+      { suite: 'Outer', children: [
+        { suite: 'Region eu > edge', each: true, children: [
+          { test: 'ships > 1', each: true, state: 'passed', retryCount: 1,
+            errors: [{ name: 'AssertionError', message: 'transient' }],
+            meta: { tags: ['runtime'], veridger: { priority: 'P1' } } },
+          { test: 'ships > 2', each: true, state: 'failed',
+            errors: [{ name: 'AssertionError', message: 'eu row 2 failed' }],
+            meta: { tags: ['eu-row'] } },
+          { suite: 'Nested > sub', children: [
+            { test: 'routes > ok', state: 'passed', retryCount: 1,
+              errors: [{ name: 'AssertionError', message: 'flaky route' }] }
+          ] }
+        ] },
+        { suite: 'Region us > edge', each: true, errors: [{ name: 'Error', message: 'us afterAll boom' }], children: [
+          { test: 'ships > 1', each: true, state: 'failed',
+            errors: [{ name: 'TypeError', message: 'us row 1 crashed' }] },
+          { test: 'ships > 2', each: true, state: 'skipped', note: 'skipped row' },
+          { suite: 'Nested > sub', children: [
+            { test: 'routes > ok', state: 'passed' }
+          ] }
+        ] }
+      ] }
+    ];
+    for (const [version, mod] of [
+      ['3', vitestModule({ moduleId: specFile, children })],
+      ['4', vitestModule({ moduleId: specFile, relativeModuleId: 'src/regions.spec.js', children })]
+    ]) {
+      const mOut = path.join(projectRoot, 'out', `v${version}-each-m.ndjson`);
+      const rOut = path.join(projectRoot, 'out', `v${version}-each-r.ndjson`);
+      const reporter = new VeridgerVitestReporter({ manifestOut: mOut, resultsOut: rOut });
+      reporter.onInit({ config: { root: projectRoot } });
+      reporter.onTestRunEnd(Object.freeze([mod]), Object.freeze([]), 'failed');
+      const cases = new Map(readNdjson(mOut).slice(1).map((c) => [c.test_ref, c]));
+      const results = new Map(readNdjson(rOut).slice(1).map((r) => [r.test_ref, r]));
+      assert.deepStrictEqual([...cases.keys()].filter((ref) => ref !== 'Outer Region us > edge').sort(), statics, version);
+      const shipsCase = cases.get('Outer Region %s > edge ships > %i');
+      assert.strictEqual(shipsCase.case_kind, 'INT', version);
+      assert.strictEqual(shipsCase.priority, 'P1', version);
+      assert.deepStrictEqual(shipsCase.tags, ['eu-row', 'regional', 'runtime'], version);
+      assert.strictEqual(shipsCase.path, 'src/regions.spec.js', version);
+      assert.deepStrictEqual(results.get('Outer Region %s > edge ships > %i'), {
+        format_version: 2,
+        kind: 'result',
+        test_ref: 'Outer Region %s > edge ships > %i',
+        outcome: 'ERROR',
+        attempts: 5,
+        duration_ms: 3,
+        message: 'us row 1 crashed'
+      }, version);
+      const routesCase = cases.get('Outer Region %s > edge Nested > sub routes > ok');
+      assert.strictEqual(routesCase.case_kind, 'SEC', version);
+      assert.deepStrictEqual(routesCase.tags, ['nested'], version);
+      assert.deepStrictEqual(results.get('Outer Region %s > edge Nested > sub routes > ok'), {
+        format_version: 2,
+        kind: 'result',
+        test_ref: 'Outer Region %s > edge Nested > sub routes > ok',
+        outcome: 'PASS',
+        flaky: true,
+        attempts: 3,
+        duration_ms: 2,
+        message: 'flaky route'
+      }, version);
+      assert.strictEqual(results.get('Outer Region us > edge').outcome, 'ERROR', version);
+      assert.strictEqual(results.get('Outer Region us > edge').message, 'us afterAll boom', version);
     }
   });
 
@@ -1763,6 +1917,17 @@ try {
     fs.writeFileSync(list, Buffer.from([0x61, 0xff, 0x00]));
     assert.throws(() => discover.runCli([`--out=${out}`, `--root=${projectRoot}`, `--files0-from=${list}`], 'jest'),
       /invalid --files0-from path/);
+
+    // blank or control-only --tool= falls back to the default tool name
+    const toolSrc = path.join(srcDir, 'plain.test.js');
+    for (const rawTool of ['', '   ', '\u0000\u200B']) {
+      const toolOut = path.join(projectRoot, 'out', 'tool-default.ndjson');
+      assert.strictEqual(
+        discover.runCli([`--out=${toolOut}`, `--root=${projectRoot}`, `--tool=${rawTool}`, toolSrc], 'jest'),
+        1
+      );
+      assert.strictEqual(readNdjson(toolOut)[0].tool, 'veridger-jest-discover');
+    }
   });
 
   process.stdout.write(`ALL ${passed} JS ADAPTER TESTS PASSED\n`);

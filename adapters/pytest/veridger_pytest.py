@@ -867,9 +867,7 @@ def _collect_item_tags(item: Any) -> list[str]:
     for target in _iter_sdk_targets(item):
         meta = _get_sdk_meta(target)
         if meta and meta.get("tags"):
-            for tag in meta["tags"]:
-                if isinstance(tag, str) and tag.strip():
-                    names.append(tag)
+            names.extend(meta["tags"])
     return normalize_tags(names)
 
 

@@ -262,14 +262,7 @@ function normalizeTags(rawTags) {
   }
   const unique = new Set();
   for (const item of rawTags) {
-    if (item == null) {
-      continue;
-    }
-    const str = String(item);
-    if (str.trim().length === 0) {
-      continue;
-    }
-    const checked = checkIdentifierText(str, 'tags');
+    const checked = checkIdentifierText(item, 'tags');
     if (checked.includes(',')) {
       throw new Error('tag must not contain a comma');
     }
@@ -664,8 +657,11 @@ function lstatOrNull(target) {
 }
 
 /** Creates a file that must not exist yet, readable by the owner only, with the text; it is closed whatever happens. */
-function writeNewFile(file, text) {
+function writeNewFile(file, text, onOpen) {
   const fd = fs.openSync(file, 'wx', 0o600);
+  if (onOpen) {
+    onOpen();
+  }
   try {
     fs.writeFileSync(fd, text, 'utf8');
   } catch (err) {
@@ -739,23 +735,67 @@ function rejectSymlinkOrDirectory(target) {
   }
 }
 
+function formatErrorDetail(error) {
+  try {
+    if (error && typeof error === 'object' && typeof error.message === 'string' && error.message.length > 0) {
+      return error.message;
+    }
+    return String(error);
+  } catch (formatErr) {
+    const name = formatErr && typeof formatErr.name === 'string' ? formatErr.name : 'unknown';
+    return `[unformattable error: ${name}]`;
+  }
+}
+
+function tryPushSuppressed(primaryError, secondaryError) {
+  if (primaryError === null || typeof primaryError !== 'object' || !Object.isExtensible(primaryError)) {
+    return false;
+  }
+  try {
+    const desc = Object.getOwnPropertyDescriptor(primaryError, 'suppressed');
+    if (desc === undefined) {
+      Object.defineProperty(primaryError, 'suppressed', {
+        value: [secondaryError],
+        writable: true,
+        enumerable: true,
+        configurable: true
+      });
+      return true;
+    }
+    if ('get' in desc && !desc.get) {
+      return false;
+    }
+    const current = primaryError.suppressed;
+    if (current === undefined) {
+      if ('value' in desc && !desc.writable) {
+        return false;
+      }
+      if (!('value' in desc) && !desc.set) {
+        return false;
+      }
+      primaryError.suppressed = [secondaryError];
+      return Array.isArray(primaryError.suppressed);
+    }
+    if (Array.isArray(current) && Object.isExtensible(current)) {
+      current.push(secondaryError);
+      return true;
+    }
+    return false;
+  } catch (attachErr) {
+    // Never replace primaryError with a secondary attachment error; report both failures to stderr.
+    const attachDetail = formatErrorDetail(attachErr);
+    process.stderr.write(`[veridger-js-adapter] WARN: unable to attach cleanup error: ${attachDetail}\n`);
+    return false;
+  }
+}
+
 function attachSuppressed(primaryError, secondaryError) {
-  if (!primaryError) {
+  // a frozen, primitive, falsy, or non-writable primary error cannot carry it: the secondary failure is said instead,
+  // and the primary one is never replaced or dropped
+  if (tryPushSuppressed(primaryError, secondaryError)) {
     return;
   }
-  // a frozen or primitive primary error cannot carry it: the secondary failure is said instead, and the primary one
-  // is never replaced by a TypeError of this assignment
-  if (typeof primaryError === 'object' && Object.isExtensible(primaryError)
-      && (primaryError.suppressed === undefined || Array.isArray(primaryError.suppressed))) {
-    if (!Array.isArray(primaryError.suppressed)) {
-      primaryError.suppressed = [];
-    }
-    if (Object.isExtensible(primaryError.suppressed)) {
-      primaryError.suppressed.push(secondaryError);
-      return;
-    }
-  }
-  const detail = secondaryError && secondaryError.message ? secondaryError.message : String(secondaryError);
+  const detail = formatErrorDetail(secondaryError);
   process.stderr.write(`[veridger-js-adapter] WARN: a second failure during cleanup: ${detail}\n`);
 }
 
@@ -810,18 +850,23 @@ function writeNdjsonAtomically(rawPath, lines) {
   const unique = `${process.pid}-${crypto.randomUUID()}`;
   const tempPath = path.join(parent, `.veridger-adapter-${unique}.tmp`);
   const payload = lines.join('\n') + '\n';
+  let tempCreated = false;
   try {
-    writeNewFile(tempPath, payload);
+    writeNewFile(tempPath, payload, () => {
+      tempCreated = true;
+    });
     rejectSymlinkOrDirectory(target);
     fs.renameSync(tempPath, target);
     return target;
   } catch (err) {
     // the temporary file is never left behind; a failure of the cleanup is attached to the error that caused it
-    try {
-      fs.unlinkSync(tempPath);
-    } catch (cleanupErr) {
-      if (!cleanupErr || cleanupErr.code !== 'ENOENT') {
-        attachSuppressed(err, cleanupErr);
+    if (tempCreated) {
+      try {
+        fs.unlinkSync(tempPath);
+      } catch (cleanupErr) {
+        if (!cleanupErr || cleanupErr.code !== 'ENOENT') {
+          attachSuppressed(err, cleanupErr);
+        }
       }
     }
     throw err;
@@ -1085,6 +1130,7 @@ module.exports = {
   maskLedgerIds,
   sanitizeQaSingleLine,
   sanitizeQaMultiLine,
+  sanitizeFreeText,
   sanitizeFramework,
   sanitizePath,
   sanitizeMessage,
