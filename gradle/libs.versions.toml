@@ -1,27 +1,27 @@
 # Versions of everything that is not managed by the Spring Boot BOM. Each entry carries its reason.
 [versions]
-springBoot = "4.1.3"
-springAi = "2.0.3"
-# MCP Java SDK: the client of the CLI command mcp-check; this is the version that Spring AI 2.0.3 brings to the server (same SDK on both sides)
-mcpSdk = "2.1.0"
+springBoot = "4.1.4"
+springAi = "2.0.4"
+# MCP Java SDK: the client of the CLI command mcp-check; this is the version that Spring AI 2.0.4 brings to the server (same SDK on both sides)
+mcpSdk = "2.1.1"
 archunit = "1.5.1"
 
 # Spring Security WebAuthn (passkeys): the module is separate from spring-security-web and its version is that of the Spring
-# Security which Spring Boot 4.1.3 manages (7.1.3); it brings WebAuthn4J (webauthn4j-core 0.31.10.RELEASE, Apache-2.0) and, through it,
+# Security which Spring Boot 4.1.4 manages (7.1.4); it brings WebAuthn4J (webauthn4j-core 0.31.10.RELEASE, Apache-2.0) and, through it,
 # Jackson 3 (databind and CBOR) and SLF4J. All Apache-2.0 or MIT: no GPL or AGPL.
-springSecurity = "7.1.3"
+springSecurity = "7.1.4"
 
-# Jackson 3 family (tools.jackson): WebAuthn4J requires Jackson 3.2+ while the Boot 4.1.3 BOM manages 3.1.8.
+# Jackson 3 family (tools.jackson): WebAuthn4J requires Jackson 3.2+ while the Boot 4.1.4 BOM manages 3.1.9.
 # The jackson-bom of this version is declared next to the Boot BOM and selects the patched line in one place.
 jackson = "3.3.1"
 
-# Apache Tomcat embedded modules: overrides the Boot 4.1.3 BOM baseline (11.0.27) to the patched 11.0.30 release.
+# Apache Tomcat embedded modules: overrides the Boot 4.1.4 BOM baseline (11.0.30) to keep the patched 11.0.30 release explicit.
 tomcat = "11.0.30"
 
-# Logback: overrides the Boot 4.1.3 BOM baseline (1.5.38) to the patched 1.6.8 release.
+# Logback: overrides the Boot 4.1.4 BOM baseline (1.5.38) to the patched 1.6.8 release.
 logback = "1.6.8"
 
-# PostgreSQL JDBC driver (test-only; never bundled on any runtime classpath): overrides the Boot 4.1.3 BOM baseline (42.7.14).
+# PostgreSQL JDBC driver (test-only; never bundled on any runtime classpath): matches the Boot 4.1.4 BOM baseline (42.7.15).
 postgresql = "42.7.15"
 
 # Objenesis (Mockito's instantiator, test-only): overrides the transitive 3.3 to 3.6, the release that fixes the type
@@ -51,7 +51,7 @@ pitest-gradle-plugin = { module = "info.solidsoft.gradle.pitest:gradle-pitest-pl
 sonarqube-gradle-plugin = { module = "org.sonarsource.scanner.gradle:sonarqube-gradle-plugin", version.ref = "sonarqube" }
 # The Jackson 3 BOM at the version of the comment of jackson above, declared next to the Boot BOM in build.gradle.kts.
 jackson-bom = { module = "tools.jackson:jackson-bom", version.ref = "jackson" }
-# Spring Security 7.1.3 WebAuthn support (sign-in, registration, the approval check): see the comment above the version of Spring Security.
+# Spring Security 7.1.4 WebAuthn support (sign-in, registration, the approval check): see the comment above the version of Spring Security.
 spring-security-webauthn = { module = "org.springframework.security:spring-security-webauthn", version.ref = "springSecurity" }
 # Patched Apache Tomcat embedded core (constraint applied to every module by the java-module convention of build-logic).
 tomcat-embed-core = { module = "org.apache.tomcat.embed:tomcat-embed-core", version.ref = "tomcat" }
