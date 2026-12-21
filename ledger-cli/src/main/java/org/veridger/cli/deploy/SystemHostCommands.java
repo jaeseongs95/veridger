@@ -17,7 +17,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import org.springframework.stereotype.Component;
 
@@ -168,6 +170,23 @@ public final class SystemHostCommands implements HostCommands {
         if (!interrupted) {
             try {
                 running.waitFor(GRACE.toMillis(), TimeUnit.MILLISECONDS);
+                long deadlineNanos = System.nanoTime() + GRACE.toNanos();
+                for (ProcessHandle descendant : tree) {
+                    long remainingNanos = deadlineNanos - System.nanoTime();
+                    if (remainingNanos <= 0L) {
+                        break;
+                    }
+                    if (descendant.isAlive()) {
+                        try {
+                            descendant.onExit().get(remainingNanos, TimeUnit.NANOSECONDS);
+                        } catch (ExecutionException failed) {
+                            throw new IllegalStateException("Failed waiting for terminated child process", failed);
+                        } catch (TimeoutException stillExiting) {
+                            descendant.destroyForcibly();
+                            break;
+                        }
+                    }
+                }
             } catch (InterruptedException stop) {
                 Thread.currentThread().interrupt();
             }

@@ -35,14 +35,14 @@ import org.veridger.cli.CliCommand;
 class HostUpdateCallsTest {
 
     /** A call: the operation and the rest of the line. */
-    private static final Pattern CALL = Pattern.compile("host-update (provision|plan|backup|migrate|init-attachment-key)\\b(.*)");
+    private static final Pattern CALL = Pattern.compile("host-update (provision|plan|backup|migrate|init-attachment-key|apply)\\b(.*)");
     /** The name of an option written {@code --name=}, in any quoting of the four scripts. */
     private static final Pattern OPTION = Pattern.compile("--([a-z][a-z-]*)=");
     /**
      * A word right after the operation that is a value and no option: a variable or a quoted variable of sh and cmd, or a
      * variable that PowerShell quotes into the argument string.
      */
-    private static final Pattern POSITIONAL = Pattern.compile("host-update (provision|plan|backup|migrate|init-attachment-key)"
+    private static final Pattern POSITIONAL = Pattern.compile("host-update (provision|plan|backup|migrate|init-attachment-key|apply)"
             + " +(\"[$%]|\\$[A-Za-z]|%[A-Za-z]|' *\\+ *\\(& \\$quote \\$)");
 
     /** The required options of each operation, read from the usage line of host-update in the English bundle. */
@@ -66,7 +66,7 @@ class HostUpdateCallsTest {
             operations.put(operation, required);
         }
         assertThat(operations).as("operations of the usage line").containsOnlyKeys("provision", "plan", "backup", "migrate",
-                "init-attachment-key");
+                "init-attachment-key", "apply");
         return operations;
     }
 

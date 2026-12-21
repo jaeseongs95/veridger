@@ -5,6 +5,7 @@ package org.veridger.cli.deploy;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
@@ -57,27 +58,36 @@ public final class HostUpdateCommand implements Command {
     static final String APP_ACCOUNT = "app-account";
     static final String SERVICE_ACCOUNT = "service-account";
     static final String STDIN = "stdin";
+    static final String NAME = HostUpdateApplyOptions.OPTION_NAME;
+    static final String MCP_PORT = HostUpdateApplyOptions.OPTION_MCP_PORT;
+    static final String ADMIN_PORT = HostUpdateApplyOptions.OPTION_ADMIN_PORT;
+    static final String REPO = HostUpdateApplyOptions.OPTION_REPO;
+    static final String HEALTH_CEILING = HostUpdateApplyOptions.OPTION_HEALTH_CEILING;
+    static final String JAVA = HostUpdateApplyOptions.OPTION_JAVA;
 
-    /** The operations, each with the options it requires and the flags it accepts. */
+    /** The operations, each with the options it requires, the optional valued options, and the flags it accepts. */
     enum Operation {
-        PROVISION("provision", List.of(LIB, ETC, DRIVER_JAR, PG_DUMP, OWNER_ACCOUNT, JDBC_URL, APP_ACCOUNT), Set.of(STDIN)),
-        PLAN("plan", List.of(LIB, CANDIDATE, ETC), Set.of()),
-        BACKUP("backup", List.of(LIB, BACKUP_DIRECTORY), Set.of()),
-        MIGRATE("migrate", List.of(LIB, CANDIDATE, BACKUP_DIRECTORY), Set.of()),
-        INIT_ATTACHMENT_KEY("init-attachment-key", List.of(ETC, SERVICE_ACCOUNT), Set.of());
+        PROVISION("provision", List.of(LIB, ETC, DRIVER_JAR, PG_DUMP, OWNER_ACCOUNT, JDBC_URL, APP_ACCOUNT), Set.of(), Set.of(STDIN)),
+        PLAN("plan", List.of(LIB, CANDIDATE, ETC), Set.of(), Set.of()),
+        BACKUP("backup", List.of(LIB, BACKUP_DIRECTORY), Set.of(), Set.of()),
+        MIGRATE("migrate", List.of(LIB, CANDIDATE, BACKUP_DIRECTORY), Set.of(), Set.of()),
+        INIT_ATTACHMENT_KEY("init-attachment-key", List.of(ETC, SERVICE_ACCOUNT), Set.of(), Set.of()),
+        APPLY("apply", List.of(NAME, LIB, ETC, MCP_PORT, ADMIN_PORT, REPO), Set.of(HEALTH_CEILING, JAVA), Set.of());
 
         private final String cliName;
         private final List<String> required;
+        private final Set<String> optional;
         private final Set<String> flags;
 
-        Operation(String cliName, List<String> required, Set<String> flags) {
+        Operation(String cliName, List<String> required, Set<String> optional, Set<String> flags) {
             this.cliName = cliName;
             this.required = required;
+            this.optional = optional;
             this.flags = flags;
         }
 
         boolean accepts(String option) {
-            return required.contains(option) || flags.contains(option);
+            return required.contains(option) || optional.contains(option) || flags.contains(option);
         }
 
         static Optional<Operation> parse(String word) {
@@ -110,7 +120,8 @@ public final class HostUpdateCommand implements Command {
 
     @Override
     public Set<String> options() {
-        return Stream.of(Operation.values()).flatMap(operation -> Stream.concat(operation.required.stream(),
+        return Stream.of(Operation.values()).flatMap(operation -> Stream.concat(
+                Stream.concat(operation.required.stream(), operation.optional.stream()),
                 operation.flags.stream())).collect(Collectors.toUnmodifiableSet());
     }
 
@@ -166,12 +177,54 @@ public final class HostUpdateCommand implements Command {
                     HostDatabaseUpdate.initAttachmentKey(etc, serviceAccount, FileKind.of(etc) == FileKind.POSIX, accounts,
                             posix);
                 }
+                case APPLY -> {
+                    String name = CliOptions.required(arguments, NAME);
+                    Path lib = CliPaths.given(CliOptions.required(arguments, LIB), ErrorCode.INVALID_OPTION_VALUE);
+                    Path etc = CliPaths.given(CliOptions.required(arguments, ETC), ErrorCode.INVALID_OPTION_VALUE);
+                    int mcpPort = positiveInt(arguments, MCP_PORT);
+                    int adminPort = positiveInt(arguments, ADMIN_PORT);
+                    String repo = CliOptions.required(arguments, REPO);
+                    Duration healthCeiling = CliOptions.value(arguments, HEALTH_CEILING)
+                            .map(raw -> Duration.ofSeconds(parsePositiveLong(raw)))
+                            .orElse(HostUpdateApplyOptions.DEFAULT_HEALTH_CEILING);
+                    String rawJava = CliOptions.valueOrNull(arguments, JAVA);
+                    Path javaExe = rawJava == null ? null : CliPaths.given(rawJava, ErrorCode.INVALID_OPTION_VALUE);
+                    HostUpdateApplyOptions options = new HostUpdateApplyOptions(
+                            name, lib, etc, mcpPort, adminPort, repo, healthCeiling, javaExe);
+                    HostUpdateApplyResult result = HostUpdateApplyService.apply(options, output);
+                    if (!result.succeeded()) {
+                        throw new FailureException(ErrorCode.HOST_UPDATE_FAILED, result.detail());
+                    }
+                    if (!result.detail().isBlank()) {
+                        output.info(result.detail());
+                    }
+                }
             }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw new FailureException(ErrorCode.HOST_UPDATE_INTERRUPTED, interrupted);
         } catch (IOException | IllegalArgumentException failure) {
             throw new FailureException(ErrorCode.HOST_UPDATE_FAILED, failure, String.valueOf(failure.getMessage()));
+        }
+    }
+
+    private static int positiveInt(ApplicationArguments arguments, String name) {
+        long value = parsePositiveLong(CliOptions.required(arguments, name));
+        if (value > Integer.MAX_VALUE) {
+            throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
+        }
+        return (int) value;
+    }
+
+    private static long parsePositiveLong(String raw) {
+        try {
+            long value = Long.parseLong(raw);
+            if (value <= 0) {
+                throw new UsageException(ErrorCode.INVALID_OPTION_VALUE);
+            }
+            return value;
+        } catch (NumberFormatException invalid) {
+            throw new UsageException(ErrorCode.INVALID_OPTION_VALUE, invalid);
         }
     }
 
