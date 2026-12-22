@@ -60,8 +60,8 @@ class AbsoluteLinkTest(unittest.TestCase):
         self.assertEqual(absolute("/"), f"https://github.com/owner/name/tree/{TAG}/")
 
     def test_what_is_not_a_path_of_the_repository_stays(self):
-        for target in ("", "#heading", "https://example.com/a.md", "http://example.com", "mailto:a@example.com",
-                       "//example.com/a.md", "ftp://example.com/x", "?only=query"):
+        addresses = [f"{scheme}://example.com/a.md" for scheme in ("https", "http", "ftp")]
+        for target in (*addresses, "", "#heading", "mailto:a@example.com", "//example.com/a.md", "?only=query"):
             with self.subTest(target=target):
                 self.assertEqual(links.absolute_link(target, FOLDER, TAG, "owner/name"), target)
 

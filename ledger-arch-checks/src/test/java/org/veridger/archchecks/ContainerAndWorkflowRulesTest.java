@@ -155,13 +155,17 @@ class ContainerAndWorkflowRulesTest {
     }
 
     @Test
-    @DisplayName("Every health check that reads the loopback address with wget goes past a proxy of the environment")
-    void healthChecksUseNoProxy() {
-        for (Map.Entry<String, Integer> file : Map.of("Dockerfile", 1, COMPOSE, 2).entrySet()) {
-            List<String> calls = read(file.getKey()).lines().filter(line -> line.contains("wget ") && line.contains("127.0.0.1"))
-                    .toList();
-            assertThat(calls).as(file.getKey()).hasSize(file.getValue()).allMatch(line -> line.contains("wget --no-proxy "));
+    @DisplayName("The one health check of the servers is the script of the image, and it goes past a proxy of the environment")
+    void theHealthCheckUsesNoProxy() {
+        assertThat(loopbackCalls("deploy/docker/healthcheck.sh")).hasSize(1).allMatch(line -> line.contains("wget --no-proxy "));
+        assertThat(read("Dockerfile")).contains("CMD [\"/opt/veridger/bin/healthcheck.sh\"]");
+        for (String file : List.of("Dockerfile", COMPOSE)) {
+            assertThat(loopbackCalls(file)).as(file).isEmpty();
         }
+    }
+
+    private static List<String> loopbackCalls(String file) {
+        return read(file).lines().filter(line -> line.contains("wget ") && line.contains("127.0.0.1")).toList();
     }
 
     // ---- the repository checks ----------------------------------------------------------------------------------------

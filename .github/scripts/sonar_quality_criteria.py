@@ -80,7 +80,10 @@ REVISION = re.compile(r"[0-9a-f]{40}")
 
 
 class CriteriaError(Exception):
-    pass
+    """The analysis does not meet the criteria or cannot be judged. The message is printed, so it holds no response data."""
+
+    def __init__(self, message: str):
+        super().__init__(message)
 
 
 def number(text):
@@ -131,7 +134,7 @@ def describe(values, metric):
     return "missing" if value is None else str(value)
 
 
-def check(sonar, task_id, sha):
+def check(sonar: sonar_badges.Sonar, task_id: str, sha: str) -> list[tuple[bool, str]]:
     """Judge the measures of the analysis of ``task_id``, which must be the current analysis of commit ``sha``."""
     task = sonar.analyzed_task(task_id, additional_fields="warnings")
     analysis_id = task["analysisId"]
@@ -172,7 +175,7 @@ def task_warnings(task):
     return found
 
 
-def hotspots_to_review(sonar, branch):
+def hotspots_to_review(sonar: sonar_badges.Sonar, branch: str | None):
     """The number of security hotspots of the project in the status TO_REVIEW as text, or None when it is not reported."""
     params = {"project": sonar.project, "status": "TO_REVIEW", "ps": 1}
     if branch:
@@ -187,7 +190,7 @@ def total(answer):
     return str(count) if type(count) is int and count >= 0 else None
 
 
-def server_suppressions(sonar, branch):
+def server_suppressions(sonar: sonar_badges.Sonar, branch: str | None):
     """The counts of what the server hides from the measures, as text; a count that is not reported is left out."""
     params = {"branch": branch} if branch else {}
     found = {}
@@ -205,7 +208,7 @@ def server_suppressions(sonar, branch):
     return found
 
 
-def stored_exclusion_settings(sonar) -> list[str] | None:
+def stored_exclusion_settings(sonar: sonar_badges.Sonar) -> list[str] | None:
     """The exclusion settings that the server stores for the project or inherits for it, or None when the answer is unusable.
 
     Only the names of the settings are returned: their values (paths of the project) are never printed.

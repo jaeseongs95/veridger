@@ -1,5 +1,5 @@
 # The PostgreSQL of the module tests on a developer machine: the server image, accounts and database of the Ubuntu CI test
-# database (`.github/workflows/repository-checks.yml`), on the address that the build uses by default (127.0.0.1:55432,
+# database (the workflow `repository-checks.yml`), on the address that the build uses by default (127.0.0.1:55432,
 # database ledger_test). Start it with `docker compose -f dev/test-db/compose.yaml up -d --wait`, or from the Services
 # tool window of IntelliJ IDEA; the tests, run by Gradle or from the IDE, then need no setting.
 #

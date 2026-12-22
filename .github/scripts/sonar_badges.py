@@ -60,15 +60,22 @@ mutation ($input: CreateCommitOnBranchInput!) {
 
 
 class BadgeError(Exception):
-    pass
+    """The badges cannot be published. The message is printed, so it never holds an address, a token or response data."""
+
+    def __init__(self, message: str):
+        super().__init__(message)
 
 
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
+def https_opener() -> urllib.request.OpenerDirector:
+    """An opener for HTTPS that follows no redirect: a token goes to the server that was named and to no other one."""
+    opener = urllib.request.OpenerDirector()
+    for handler in (urllib.request.ProxyHandler(), urllib.request.UnknownHandler(), urllib.request.HTTPSHandler(),
+                    urllib.request.HTTPDefaultErrorHandler(), urllib.request.HTTPErrorProcessor()):
+        opener.add_handler(handler)
+    return opener
 
 
-HTTP: urllib.request.OpenerDirector = urllib.request.build_opener(NoRedirect())
+HTTP = https_opener()
 
 
 def request(base, path, token, *, params=None, accept="application/json", payload=None):
@@ -331,7 +338,7 @@ def readme_additions():
     return additions
 
 
-def refresh(sonar, github, task_id, sha, base, runner_temp):
+def refresh(sonar: Sonar, github: GitHub, task_id: str, sha: str, base: str, runner_temp: str) -> None:
     """Commit the badges of the analysis of ``sha`` on ``base``, the commit of the badge branch that the files were read from."""
     if github.head() != base:
         print("The badge branch advanced after it was read. Existing badges preserved.")

@@ -86,10 +86,10 @@ RUN apt-get update \
 COPY --chown=root:root --from=builder /out/ledger-mcp-server.jar /opt/veridger/lib/ledger-mcp-server.jar
 COPY --chown=root:root --from=builder /out/ledger-admin-web.jar /opt/veridger/lib/ledger-admin-web.jar
 COPY --chown=root:root --from=builder /out/ledger-cli.jar /opt/veridger/lib/ledger-cli.jar
-COPY --chown=root:root deploy/docker/entrypoint.sh /opt/veridger/bin/entrypoint.sh
+COPY --chown=root:root deploy/docker/entrypoint.sh deploy/docker/healthcheck.sh /opt/veridger/bin/
 
 RUN chmod 0444 /opt/veridger/lib/*.jar \
-    && chmod 0555 /opt/veridger/bin/entrypoint.sh
+    && chmod 0555 /opt/veridger/bin/*.sh
 
 ENV TZ=UTC \
     VERIDGER_COMPONENT=mcp-server
@@ -102,8 +102,7 @@ USER 10001:10001
 
 WORKDIR /var/lib/veridger
 
-# Both servers bind to 127.0.0.1 only and serve /healthz on their main server port.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=45s --retries=3 \
-    CMD ["sh", "-c", "case \"${VERIDGER_COMPONENT:-mcp-server}\" in mcp-server) port=\"${SERVER_PORT:-8765}\";; admin-web) port=\"${SERVER_PORT:-8865}\";; cli) exit 0;; *) exit 1;; esac; wget --no-proxy -q -O /dev/null -T 5 \"http://127.0.0.1:${port}/healthz\""]
+    CMD ["/opt/veridger/bin/healthcheck.sh"]
 
 ENTRYPOINT ["/opt/veridger/bin/entrypoint.sh"]
