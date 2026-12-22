@@ -5,11 +5,6 @@
 rootProject.name = "build-logic"
 
 dependencyResolutionManagement {
-    // Every repository is declared here once; a project that declares its own fails the build.
-    repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
-    repositories {
-        gradlePluginPortal()
-    }
     versionCatalogs {
         create("libs") {
             from(files("../gradle/libs.versions.toml"))

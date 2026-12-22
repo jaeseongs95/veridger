@@ -2,6 +2,11 @@ plugins {
     `java-gradle-plugin`
 }
 
+// This build is one project, so its repository is declared here, with the stable API of the project.
+repositories {
+    gradlePluginPortal()
+}
+
 // The build runs on JDK 25 (the toolchain of the modules); the plugin classes are compiled for the JVM of the Gradle daemon.
 tasks.withType<JavaCompile>().configureEach {
     options.release = 25
@@ -71,6 +76,9 @@ dependencies {
     // the build script classpath (plugins { ... apply false }). Taking them at run time from there keeps one copy of each plugin.
     compileOnly(libs.pitest.gradle.plugin)
     compileOnly(libs.sonarqube.gradle.plugin)
+    // The tests apply the plugins to a project of ProjectBuilder, without the root build that brings those two at run time.
+    testRuntimeOnly(libs.pitest.gradle.plugin)
+    testRuntimeOnly(libs.sonarqube.gradle.plugin)
     // JSpecify (Apache-2.0, version from the Boot BOM) writes the nullness of the code down: @NullMarked on a package and
     // @Nullable where null is a value. The compiler and the IDE read the annotations; the plugin jar does not ship them.
     compileOnly(platform(libs.spring.boot.bom))
