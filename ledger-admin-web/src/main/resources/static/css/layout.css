@@ -754,9 +754,10 @@
       font-size: var(--text-lg);
     }
 
-    /* every link fits a window of 930px, the height a maximized browser leaves on a screen of 1080px */
+    /* every link fits a window of 930px, the height a maximized browser leaves on a screen of 1080px, and stays on one line
+       with the wide default font of a Linux desktop */
     .sidebar-nav {
-      padding: 6px var(--space-3);
+      padding: 6px var(--space-2);
       gap: 12px;
     }
 

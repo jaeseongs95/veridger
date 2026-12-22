@@ -1783,7 +1783,7 @@ class ResponsiveViewportMatrixScriptTest {
                 })()""");
         assertThat(at1200.path("toggleHidden").asBoolean()).as("1200px menu toggle hidden").isTrue();
         assertThat(at1200.path("sidebarVisible").asBoolean()).as("1200px fixed sidebar visible").isTrue();
-        assertThat(at1200.path("sidebarWidth").asInt()).as("1200px fixed sidebar width").isEqualTo(256);
+        assertThat(at1200.path("sidebarWidth").asInt()).as("1200px fixed sidebar width").isEqualTo(248);
         assertThat(at1200.path("navGroupGap").asDouble()).as("sidebar nav group spacing").isGreaterThanOrEqualTo(12.0);
         assertThat(at1200.path("groupLabelGap").asDouble()).as("sidebar group label bottom spacing").isGreaterThanOrEqualTo(4.0);
         assertThat(at1200.path("navItemGap").asDouble()).as("sidebar sibling item spacing").isGreaterThanOrEqualTo(1.0);
@@ -1831,13 +1831,14 @@ class ResponsiveViewportMatrixScriptTest {
             browser.evaluate("""
                     ((theme) => {
                       document.documentElement.setAttribute("data-theme", theme);
-                      void document.documentElement.offsetHeight;
-                      for (const anim of document.getAnimations({ subtree: true })) {
-                        if (anim instanceof CSSTransition) {
-                          anim.finish();
-                        }
+                      // the end of a transition starts that of a child that inherits the color, so none may be left
+                      const running = () => {
+                        void document.documentElement.offsetHeight;
+                        return document.getAnimations({ subtree: true }).filter((anim) => anim instanceof CSSTransition);
+                      };
+                      for (let left = running(); left.length > 0; left = running()) {
+                        left.forEach((anim) => anim.finish());
                       }
-                      void document.documentElement.offsetHeight;
                       return true;
                     })(%s)""".formatted(quoted(theme)));
             browser.settle();
