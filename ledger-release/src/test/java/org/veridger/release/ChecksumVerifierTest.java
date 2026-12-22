@@ -15,6 +15,9 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.veridger.testing.DirectoryLinks;
 
 class ChecksumVerifierTest {
 
@@ -102,5 +105,37 @@ class ChecksumVerifierTest {
                 .isNotInstanceOf(ChecksumMismatchException.class);
         assertThatThrownBy(() -> verifier.verifyManifestSignature(new byte[] { 1 }, new byte[0]))
                 .isInstanceOf(IOException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { ".", "..", "NUL", "con.jar", "name." })
+    @DisplayName("Refuses a manifest entry that names no plain file")
+    void refusesEntriesThatNameNoPlainFile(String name) {
+        String manifest = "a".repeat(64) + "  " + name + "\n";
+        assertThatThrownBy(() -> new ChecksumVerifier().parseManifest(manifest))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("malformed line in SHA256SUMS manifest");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "ledger-cli.jar", "*ledger-cli.jar", "Ledger-CLI.jar" })
+    @DisplayName("Refuses a manifest that names one file twice, with the same digest or with another one")
+    void refusesDuplicateEntries(String again) {
+        for (String digest : List.of("a".repeat(64), "b".repeat(64))) {
+            String manifest = "a".repeat(64) + "  ledger-cli.jar\n" + digest + "  " + again + "\n";
+            assertThatThrownBy(() -> new ChecksumVerifier().parseManifest(manifest))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageStartingWith("duplicate entry in SHA256SUMS manifest: ");
+        }
+    }
+
+    @Test
+    @DisplayName("Does not compute a digest through a link")
+    void refusesLinks(@TempDir Path dir) throws IOException {
+        Path folder = Files.createDirectory(dir.resolve("folder"));
+        Path link = dir.resolve("artifact.jar");
+        DirectoryLinks.createDirectoryLink(link, folder);
+        assertThatThrownBy(() -> new ChecksumVerifier().sha256(link)).isInstanceOf(IOException.class)
+                .hasMessageContaining("symbolic link or reparse point");
     }
 }

@@ -8,8 +8,8 @@ import com.sun.jna.Pointer;
 import com.sun.jna.Structure;
 import com.sun.jna.ptr.IntByReference;
 import com.sun.jna.win32.StdCallLibrary;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.ClosedDirectoryStreamException;
 import java.nio.file.FileAlreadyExistsException;
@@ -104,7 +104,6 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
     private static final int MAX_PATH_CHARS = 65536;
     private static final int READ_BUFFER_BYTES = 8192;
     private static final int WRITE_CHUNK_BYTES = 65536;
-    private static final int MAX_BYTE_ARRAY_BYTES = Integer.MAX_VALUE - 8;
     private static final int RENAME_ATTEMPTS = 3;
 
     private final Kernel32 kernel;
@@ -184,8 +183,9 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
     }
 
     @Override
-    public byte[] readAllBytes(String name, long maxBytes) throws IOException {
+    public void copyTo(String name, long maxBytes, OutputStream out) throws IOException {
         PinnedDirectory.requireChildName(name);
+        Objects.requireNonNull(out, "out");
         if (maxBytes < 0) {
             throw new IllegalArgumentException("maxBytes must not be negative");
         }
@@ -196,16 +196,17 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
             ByHandleFileInformation info = file.info();
             requirePlainFile(info, target);
             long declaredSize = ((long) info.nFileSizeHigh << 32) | Integer.toUnsignedLong(info.nFileSizeLow);
-            if (declaredSize > maxBytes || declaredSize > MAX_BYTE_ARRAY_BYTES) {
+            if (declaredSize > maxBytes) {
                 throw new FileSystemException(target, null, "larger than " + maxBytes + " bytes");
             }
-            return readBounded(file, maxBytes);
+            copyBounded(file, maxBytes, out);
         }
     }
 
     @Override
-    public void writeAtomic(String name, byte[] content) throws IOException {
+    public void writeAtomic(String name, NewFileMode mode, Content content) throws IOException {
         PinnedDirectory.requireChildName(name);
+        Objects.requireNonNull(mode, "mode");
         Objects.requireNonNull(content, "content");
         ensureOpen();
         verifyUnchanged();
@@ -216,11 +217,14 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
         try (OpenHandle temp = openHandle(kernel, tempPath, GENERIC_WRITE | DELETE, FILE_SHARE_READ, CREATE_NEW,
                 FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_WRITE_THROUGH);
                 Unfinished unfinished = new Unfinished(temp)) {
-            writeAll(temp, content);
+            try (ContentOutput out = new ContentOutput((bytes, offset, length) -> writeAll(temp, bytes, offset, length))) {
+                content.writeTo(out);
+            }
             if (kernel.FlushFileBuffers(temp.pointer) == 0) {
                 throw failure("FlushFileBuffers", Native.getLastError(), tempPath);
             }
             verifyUnchanged();
+            requirePlainFile(temp.info(), tempPath);
             renameToPlainTarget(temp, target);
             unfinished.finish();
         }
@@ -492,8 +496,7 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
 
     // ------------------------------------------------------------------------------------------------ content and rename
 
-    private byte[] readBounded(OpenHandle file, long maxBytes) throws IOException {
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
+    private void copyBounded(OpenHandle file, long maxBytes, OutputStream out) throws IOException {
         byte[] chunk = new byte[READ_BUFFER_BYTES];
         long total = 0;
         try (Memory buffer = new Memory(READ_BUFFER_BYTES)) {
@@ -506,7 +509,7 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
                 if (count == 0) {
                     break;
                 }
-                if (count > maxBytes - total || count > MAX_BYTE_ARRAY_BYTES - total) {
+                if (count > maxBytes - total) {
                     throw new FileSystemException(file.target, null, "larger than " + maxBytes + " bytes");
                 }
                 buffer.read(0, chunk, 0, count);
@@ -514,20 +517,19 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
                 total += count;
             }
         }
-        return out.toByteArray();
     }
 
-    private void writeAll(OpenHandle file, byte[] content) throws IOException {
-        if (content.length == 0) {
+    private void writeAll(OpenHandle file, byte[] content, int from, int length) throws IOException {
+        if (length == 0) {
             return;
         }
-        int bufferSize = Math.min(content.length, WRITE_CHUNK_BYTES);
+        int bufferSize = Math.min(length, WRITE_CHUNK_BYTES);
         try (Memory buffer = new Memory(bufferSize)) {
             IntByReference bytesWritten = new IntByReference();
-            int offset = 0;
-            while (offset < content.length) {
-                int toWrite = Math.min(content.length - offset, bufferSize);
-                buffer.write(0, content, offset, toWrite);
+            int done = 0;
+            while (done < length) {
+                int toWrite = Math.min(length - done, bufferSize);
+                buffer.write(0, content, from + done, toWrite);
                 if (kernel.WriteFile(file.pointer, buffer, toWrite, bytesWritten, Pointer.NULL) == 0) {
                     throw failure("WriteFile", Native.getLastError(), file.target);
                 }
@@ -535,7 +537,7 @@ final class WindowsPinnedDirectory implements PinnedDirectory {
                 if (written <= 0 || written > toWrite) {
                     throw new IOException("WriteFile returned invalid byte count " + written + " for " + file.target);
                 }
-                offset += written;
+                done += written;
             }
         }
     }

@@ -6,34 +6,32 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.UncheckedIOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.file.AtomicMoveNotSupportedException;
-import java.nio.file.Files;
-import java.nio.file.LinkOption;
-import java.nio.file.NoSuchFileException;
+import java.net.http.HttpTimeoutException;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
-import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Duration;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import org.jspecify.annotations.Nullable;
+import org.veridger.files.PathGuards;
+import org.veridger.files.PinnedDirectory;
 import org.veridger.release.ReleaseDownloadException.Reason;
 
 /**
- * Downloads release assets over {@link HttpClient} with manual redirect validation and strict byte caps. Every hop
- * (initial URL and every redirect target) must match the configured scheme, port, userinfo absence, and host
- * allowlist. File downloads stream into a sibling temporary file created with {@code CREATE_NEW} and atomically
- * replace the target on success, deleting the temporary file on any error or size overflow.
+ * Downloads release assets over {@link HttpClient} with manual redirect validation, strict byte caps, and one time limit for
+ * the whole download ({@link ResponseDeadline}). Every hop (initial URL and every redirect target) must match the configured
+ * scheme, port, userinfo absence, and host allowlist. File downloads stream into a sibling temporary file created with
+ * {@code CREATE_NEW} inside the pinned folder of the target ({@link PinnedDirectory}) and atomically replace the target on
+ * success, deleting the temporary file on any error or size overflow.
  */
 public final class ReleaseDownloader implements AutoCloseable {
 
@@ -47,7 +45,7 @@ public final class ReleaseDownloader implements AutoCloseable {
     /** Default TCP/TLS connection timeout. */
     public static final Duration DEFAULT_CONNECT_TIMEOUT = Duration.ofSeconds(15);
 
-    /** Default per-hop HTTP request/response timeout. */
+    /** Default time limit of one download, from the first request to the last byte of the body, redirects included. */
     public static final Duration DEFAULT_REQUEST_TIMEOUT = Duration.ofSeconds(60);
 
     private static final int STREAM_BUFFER_SIZE = 16_384;
@@ -72,7 +70,8 @@ public final class ReleaseDownloader implements AutoCloseable {
 
     /**
      * Creates a downloader that builds and owns an {@link HttpClient} configured with
-     * {@link HttpClient.Redirect#NEVER} and {@code connectTimeout}.
+     * {@link HttpClient.Redirect#NEVER} and {@code connectTimeout}. {@code requestTimeout} limits one whole download, the body
+     * included.
      */
     public ReleaseDownloader(Set<String> allowedHosts, boolean requireHttps, int maxRedirects,
             Duration connectTimeout, Duration requestTimeout) {
@@ -93,6 +92,7 @@ public final class ReleaseDownloader implements AutoCloseable {
     /**
      * Creates a downloader backed by a caller-owned {@link HttpClient}. The client must use
      * {@link HttpClient.Redirect#NEVER} so every redirect target passes URL policy validation before it is contacted.
+     * {@code requestTimeout} limits one whole download, the body included.
      */
     public ReleaseDownloader(HttpClient httpClient, Set<String> allowedHosts, boolean requireHttps,
             int maxRedirects, Duration requestTimeout) {
@@ -117,8 +117,7 @@ public final class ReleaseDownloader implements AutoCloseable {
         if (maxBytes < 0 || maxBytes > MAX_MEMORY_BYTES) {
             throw new IllegalArgumentException("maxBytes must be between 0 and " + MAX_MEMORY_BYTES);
         }
-        HttpResponse<InputStream> response = openOkResponse(url, maxBytes);
-        try (InputStream body = response.body()) {
+        try (InputStream body = openOkBody(url, maxBytes)) {
             ByteArrayOutputStream buffer = new ByteArrayOutputStream();
             readBounded(body, buffer, maxBytes);
             return buffer.toByteArray();
@@ -134,6 +133,9 @@ public final class ReleaseDownloader implements AutoCloseable {
      * Downloads an asset to {@code target} through a sibling temporary file created with {@code CREATE_NEW},
      * enforcing {@code maxBytes} against both {@code Content-Length} and the streamed body. The temporary file
      * is deleted on any failure or overflow, and local filesystem failures raise {@link TargetWriteException}.
+     *
+     * <p>The target is refused before anything is requested when it is no path that {@link PathGuards#userPath} accepts, when
+     * a folder above it is missing or is a link or a junction, or when it exists as anything but a regular file.
      */
     public void downloadToFile(URI url, Path target, long maxBytes)
             throws ReleaseDownloadException, TargetWriteException {
@@ -141,11 +143,21 @@ public final class ReleaseDownloader implements AutoCloseable {
         if (maxBytes < 0) {
             throw new IllegalArgumentException("maxBytes must not be negative");
         }
-        HttpResponse<InputStream> response = openOkResponse(url, maxBytes);
-        try (InputStream body = response.body()) {
-            Path normalizedTarget = target.toAbsolutePath().normalize();
-            ensureTargetWritableFile(normalizedTarget);
-            writeTempAndMove(body, normalizedTarget, maxBytes);
+        String name = requireTargetName(target);
+        try (PinnedDirectory folder = pinFolder(target)) {
+            requireReplaceable(folder, name);
+            downloadInto(folder, name, url, maxBytes);
+        } catch (ReleaseDownloadException | TargetWriteException failure) {
+            throw failure;
+        } catch (IOException closeFailure) {
+            throw new TargetWriteException("could not release the folder of the download target", closeFailure);
+        }
+    }
+
+    private void downloadInto(PinnedDirectory folder, String name, URI url, long maxBytes)
+            throws ReleaseDownloadException, TargetWriteException {
+        try (InputStream body = openOkBody(url, maxBytes)) {
+            writeTempAndMove(body, folder, name, maxBytes);
         } catch (ReleaseDownloadException | TargetWriteException failure) {
             throw failure;
         } catch (IOException closeFailure) {
@@ -161,17 +173,13 @@ public final class ReleaseDownloader implements AutoCloseable {
         }
     }
 
-    private HttpResponse<InputStream> openOkResponse(@Nullable URI url, long maxBytes)
+    private InputStream openOkBody(@Nullable URI url, long maxBytes)
             throws ReleaseDownloadException {
+        ResponseDeadline deadline = ResponseDeadline.after(requestTimeout);
         URI current = url;
         for (int hop = 0; hop <= maxRedirects; hop++) {
             URI valid = validateUri(current);
-            HttpRequest request = HttpRequest.newBuilder(valid)
-                    .GET()
-                    .timeout(requestTimeout)
-                    .header("User-Agent", USER_AGENT)
-                    .build();
-            HttpResponse<InputStream> response = send(request);
+            HttpResponse<InputStream> response = send(valid, deadline);
             int status = response.statusCode();
             if (REDIRECT_STATUSES.contains(status)) {
                 if (hop == maxRedirects) {
@@ -203,21 +211,36 @@ public final class ReleaseDownloader implements AutoCloseable {
                 closeBody(response.body(), invalidLength);
                 throw invalidLength;
             }
-            return response;
+            return deadline.guard(response.body());
         }
         throw new ReleaseDownloadException(Reason.TOO_MANY_REDIRECTS,
                 "too many redirects while downloading release asset");
     }
 
-    private HttpResponse<InputStream> send(HttpRequest request) throws ReleaseDownloadException {
+    private HttpResponse<InputStream> send(URI valid, ResponseDeadline deadline) throws ReleaseDownloadException {
         try {
+            HttpRequest request = HttpRequest.newBuilder(valid)
+                    .GET()
+                    .timeout(deadline.remaining())
+                    .header("User-Agent", USER_AGENT)
+                    .build();
             return httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw new ReleaseDownloadException(Reason.INTERRUPTED, "release download was interrupted", interrupted);
+        } catch (HttpTimeoutException timedOut) {
+            throw timeout(timedOut);
         } catch (IOException ioFailure) {
             throw new ReleaseDownloadException(Reason.NETWORK_ERROR, "failed to download release asset", ioFailure);
+        } catch (IllegalArgumentException unusableAnswer) {
+            // the client parses Content-Length itself and throws this unchecked for a value that is no long
+            throw new ReleaseDownloadException(Reason.INVALID_CONTENT_LENGTH,
+                    "response contains an invalid Content-Length header", unusableAnswer);
         }
+    }
+
+    private static ReleaseDownloadException timeout(HttpTimeoutException cause) {
+        return new ReleaseDownloadException(Reason.TIMEOUT, "release download did not end within its time limit", cause);
     }
 
     private URI validateUri(@Nullable URI uri) throws ReleaseDownloadException {
@@ -329,35 +352,23 @@ public final class ReleaseDownloader implements AutoCloseable {
         }
     }
 
-    private static void writeTempAndMove(InputStream body, Path target, long maxBytes)
+    private static void writeTempAndMove(InputStream body, PinnedDirectory folder, String name, long maxBytes)
             throws ReleaseDownloadException, TargetWriteException {
-        Path parent = target.getParent();
-        if (parent == null) {
-            throw new TargetWriteException("download target has no parent directory",
-                    new IOException("missing parent directory"));
-        }
-        Path tempFile = parent.resolve(".veridger-dl-" + UUID.randomUUID() + ".tmp");
-        boolean moved = false;
-        IOException primaryFailure = null;
-        try {
-            writeToTempFile(body, tempFile, maxBytes);
-            moveIntoPlace(tempFile, target);
-            moved = true;
+        try (TemporaryDownload temporary = new TemporaryDownload(folder)) {
+            writeToTempFile(body, temporary, maxBytes);
+            temporary.placeAs(name);
         } catch (ReleaseDownloadException | TargetWriteException failure) {
-            primaryFailure = failure;
             throw failure;
-        } finally {
-            if (!moved) {
-                deleteTempFile(tempFile, primaryFailure);
-            }
+        } catch (IOException placeFailure) {
+            throw new TargetWriteException("could not move downloaded release asset into place", placeFailure);
         }
     }
 
-    private static void writeToTempFile(InputStream body, Path tempFile, long maxBytes)
+    private static void writeToTempFile(InputStream body, TemporaryDownload temporary, long maxBytes)
             throws ReleaseDownloadException, TargetWriteException {
         OutputStream out;
         try {
-            out = Files.newOutputStream(tempFile, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE);
+            out = temporary.create();
         } catch (IOException openFailure) {
             throw new TargetWriteException("could not create temporary download file", openFailure);
         }
@@ -395,63 +406,51 @@ public final class ReleaseDownloader implements AutoCloseable {
     private static int readNext(InputStream body, byte[] buffer) throws ReleaseDownloadException {
         try {
             return body.read(buffer);
+        } catch (HttpTimeoutException timedOut) {
+            throw timeout(timedOut);
         } catch (IOException readFailure) {
             throw new ReleaseDownloadException(Reason.NETWORK_ERROR,
                     "failed while reading release asset stream", readFailure);
         }
     }
 
-    private static void ensureTargetWritableFile(Path target) throws TargetWriteException {
-        Path parent = target.getParent();
+    /** The plain name of the target file; the path as given must be one that a command would accept from a person. */
+    private static String requireTargetName(Path target) throws TargetWriteException {
+        try {
+            PathGuards.userPath(target.toString());
+            Path name = target.getFileName();
+            return PinnedDirectory.requireChildName(name == null ? null : name.toString());
+        } catch (InvalidPathException refused) {
+            throw new TargetWriteException("download target is not a plain file path",
+                    new IOException(refused.getReason(), refused));
+        }
+    }
+
+    /** Pins the folder of the target; the path is walked as given, so a link before a {@code ..} is seen. */
+    private static PinnedDirectory pinFolder(Path target) throws TargetWriteException {
+        Path parent = target.toAbsolutePath().getParent();
         if (parent == null) {
             throw new TargetWriteException("download target has no parent directory",
                     new IOException("missing parent directory"));
         }
-        if (!Files.isDirectory(parent)) {
-            throw new TargetWriteException("download target parent directory does not exist",
-                    new IOException("parent is not a directory"));
-        }
-        BasicFileAttributes attrs = readExistingAttributes(target);
-        if (attrs != null && (attrs.isSymbolicLink() || attrs.isDirectory() || !attrs.isRegularFile())) {
-            throw new TargetWriteException("download target is not a regular file",
-                    new IOException("target is a directory, link, or special file"));
+        try {
+            return PinnedDirectory.open(parent);
+        } catch (IOException refused) {
+            throw new TargetWriteException("download target directory is missing or is reached through a link", refused);
+        } catch (UnsupportedOperationException unavailable) {
+            throw new TargetWriteException("download target directory cannot be pinned on this host",
+                    new IOException(unavailable));
         }
     }
 
-    private static @Nullable BasicFileAttributes readExistingAttributes(Path target) throws TargetWriteException {
+    private static void requireReplaceable(PinnedDirectory folder, String name) throws TargetWriteException {
         try {
-            return Files.readAttributes(target, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
-        } catch (NoSuchFileException absent) {
-            return null;
-        } catch (IOException readFailure) {
-            throw new TargetWriteException("could not inspect download target", readFailure);
-        }
-    }
-
-    private static void moveIntoPlace(Path tempFile, Path target) throws TargetWriteException {
-        try {
-            Files.move(tempFile, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } catch (AtomicMoveNotSupportedException unsupported) {
-            try {
-                Files.move(tempFile, target, StandardCopyOption.REPLACE_EXISTING);
-            } catch (IOException fallbackFailure) {
-                fallbackFailure.addSuppressed(unsupported);
-                throw new TargetWriteException("could not move downloaded release asset into place", fallbackFailure);
+            Optional<BasicFileAttributes> existing = PathGuards.readPlainIfPresent(folder.path().resolve(name));
+            if (existing.isPresent() && !existing.orElseThrow().isRegularFile()) {
+                throw new IOException("target is a directory or a special file");
             }
-        } catch (IOException moveFailure) {
-            throw new TargetWriteException("could not move downloaded release asset into place", moveFailure);
-        }
-    }
-
-    private static void deleteTempFile(Path tempFile, @Nullable IOException primaryFailure) {
-        try {
-            Files.deleteIfExists(tempFile);
-        } catch (IOException deleteFailure) {
-            if (primaryFailure != null) {
-                primaryFailure.addSuppressed(deleteFailure);
-            } else {
-                throw new UncheckedIOException("could not delete temporary download file", deleteFailure);
-            }
+        } catch (IOException refused) {
+            throw new TargetWriteException("download target is not a regular file", refused);
         }
     }
 

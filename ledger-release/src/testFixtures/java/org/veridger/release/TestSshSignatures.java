@@ -74,6 +74,12 @@ public final class TestSshSignatures {
     /** The binary signature blob with every field given, so that a test can make any field wrong. */
     public static byte[] blob(String magic, int version, byte[] signer, String namespace, String hashAlgorithm,
             String signatureType, byte[] rawSignature, byte[] trailing) {
+        return blob(magic, version, signer, namespace, new byte[0], hashAlgorithm, signatureType, rawSignature, trailing);
+    }
+
+    /** As the other {@code blob}, with the bytes of the reserved field, which no release signature fills. */
+    public static byte[] blob(String magic, int version, byte[] signer, String namespace, byte[] reserved,
+            String hashAlgorithm, String signatureType, byte[] rawSignature, byte[] trailing) {
         try {
             ByteArrayOutputStream inner = new ByteArrayOutputStream();
             DataOutputStream signatureFields = new DataOutputStream(inner);
@@ -85,7 +91,7 @@ public final class TestSshSignatures {
             out.writeInt(version);
             string(out, signer);
             string(out, namespace.getBytes(StandardCharsets.UTF_8));
-            string(out, new byte[0]);
+            string(out, reserved);
             string(out, hashAlgorithm.getBytes(StandardCharsets.US_ASCII));
             string(out, inner.toByteArray());
             out.write(trailing);

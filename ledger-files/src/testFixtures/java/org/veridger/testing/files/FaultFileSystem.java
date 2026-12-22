@@ -13,6 +13,7 @@ import java.nio.channels.FileLock;
 import java.nio.channels.ReadableByteChannel;
 import java.nio.channels.SeekableByteChannel;
 import java.nio.channels.WritableByteChannel;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.AccessMode;
 import java.nio.file.CopyOption;
 import java.nio.file.DirectoryStream;
@@ -22,6 +23,7 @@ import java.nio.file.LinkOption;
 import java.nio.file.OpenOption;
 import java.nio.file.Path;
 import java.nio.file.PathMatcher;
+import java.nio.file.SecureDirectoryStream;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.WatchEvent;
 import java.nio.file.WatchKey;
@@ -67,7 +69,7 @@ public final class FaultFileSystem extends FileSystem {
 
     /** The operations a fault can be put on. */
     public enum Operation {
-        CREATE_DIRECTORY, LIST, READ, WRITE, MOVE, ACCESS, READ_ATTRIBUTES
+        CREATE_DIRECTORY, LIST, READ, WRITE, MOVE, DELETE, ACCESS, READ_ATTRIBUTES
     }
 
     /** An account no installation has: the principal of the grant that {@link #exposed} paths show. */
@@ -77,6 +79,9 @@ public final class FaultFileSystem extends FileSystem {
     private final FileSystem delegate;
     private final Provider provider;
     private final Map<Operation, Predicate<Path>> failures = new HashMap<>();
+    private final Map<Operation, Predicate<Path>> denials = new HashMap<>();
+    private Predicate<Path> full = _ -> false;
+    private long freeBytes;
     private Predicate<Path> links = _ -> false;
     private Predicate<Path> exposed = _ -> false;
     private Predicate<Path> others = _ -> false;
@@ -111,6 +116,19 @@ public final class FaultFileSystem extends FileSystem {
     /** The operation fails with an {@code IOException} on every path the test accepts. */
     public FaultFileSystem failing(Operation operation, Predicate<Path> on) {
         failures.put(operation, on);
+        return this;
+    }
+
+    /** The operation is refused with an {@link AccessDeniedException} on every path the test accepts. */
+    public FaultFileSystem denying(Operation operation, Predicate<Path> on) {
+        denials.put(operation, on);
+        return this;
+    }
+
+    /** A file channel that is opened to write a path the test accepts has room for {@code free} bytes, and then the disk is full. */
+    public FaultFileSystem full(long free, Predicate<Path> on) {
+        this.freeBytes = free;
+        this.full = on;
         return this;
     }
 
@@ -191,6 +209,10 @@ public final class FaultFileSystem extends FileSystem {
         if (failures.getOrDefault(operation, _ -> false).test(real)) {
             calls.add(operation + " " + real.getFileName());
             throw new IOException("simulated " + operation + " failure");
+        }
+        if (denials.getOrDefault(operation, _ -> false).test(real)) {
+            calls.add(operation + " " + real.getFileName());
+            throw new AccessDeniedException(real.toString());
         }
     }
 
@@ -316,6 +338,9 @@ public final class FaultFileSystem extends FileSystem {
             check(writes ? Operation.WRITE : Operation.READ, path);
             FileChannel channel = real.newFileChannel(real(path), options, attrs);
             fileChannels.add(channel);
+            if (writes && full.test(real(path))) {
+                return new FullChannel(channel, freeBytes);
+            }
             return closeFails ? new UnclosableChannel(channel) : channel;
         }
 
@@ -334,28 +359,7 @@ public final class FaultFileSystem extends FileSystem {
                 throws IOException {
             check(Operation.LIST, dir);
             DirectoryStream<Path> inner = real.newDirectoryStream(real(dir), entry -> filter.accept(wrap(entry)));
-            return new DirectoryStream<>() {
-                @Override
-                public Iterator<Path> iterator() {
-                    Iterator<Path> entries = inner.iterator();
-                    return new Iterator<>() {
-                        @Override
-                        public boolean hasNext() {
-                            return entries.hasNext();
-                        }
-
-                        @Override
-                        public Path next() {
-                            return wrap(entries.next());
-                        }
-                    };
-                }
-
-                @Override
-                public void close() throws IOException {
-                    inner.close();
-                }
-            };
+            return inner instanceof SecureDirectoryStream<Path> secure ? new SecureEntries(secure, dir) : new Entries(inner);
         }
 
         @Override
@@ -366,6 +370,7 @@ public final class FaultFileSystem extends FileSystem {
 
         @Override
         public void delete(Path path) throws IOException {
+            check(Operation.DELETE, path);
             real.delete(real(path));
         }
 
@@ -444,19 +449,104 @@ public final class FaultFileSystem extends FileSystem {
         }
     }
 
-    /** A file channel whose close fails after it closed the real channel. */
-    private static final class UnclosableChannel extends FileChannel {
+    /** The entries of a real directory as paths of this file system. */
+    private class Entries implements DirectoryStream<Path> {
 
-        private final FileChannel real;
+        private final DirectoryStream<Path> real;
 
-        UnclosableChannel(FileChannel real) {
+        Entries(DirectoryStream<Path> real) {
+            this.real = real;
+        }
+
+        @Override
+        public Iterator<Path> iterator() {
+            Iterator<Path> entries = real.iterator();
+            return new Iterator<>() {
+                @Override
+                public boolean hasNext() {
+                    return entries.hasNext();
+                }
+
+                @Override
+                public Path next() {
+                    return wrap(entries.next());
+                }
+            };
+        }
+
+        @Override
+        public void close() throws IOException {
+            real.close();
+        }
+    }
+
+    /** As {@link Entries}, for a host that opens the entries relative to the open directory: the same faults, by the full path. */
+    private final class SecureEntries extends Entries implements SecureDirectoryStream<Path> {
+
+        private final SecureDirectoryStream<Path> secure;
+        private final Path directory;
+
+        SecureEntries(SecureDirectoryStream<Path> secure, Path directory) {
+            super(secure);
+            this.secure = secure;
+            this.directory = directory;
+        }
+
+        @Override
+        public SecureDirectoryStream<Path> newDirectoryStream(Path path, LinkOption... options) throws IOException {
+            check(Operation.LIST, directory.resolve(path));
+            return new SecureEntries(secure.newDirectoryStream(real(path), options), directory.resolve(path));
+        }
+
+        @Override
+        public SeekableByteChannel newByteChannel(Path path, Set<? extends OpenOption> options, FileAttribute<?>... attrs)
+                throws IOException {
+            check(options.contains(StandardOpenOption.WRITE) ? Operation.WRITE : Operation.READ, directory.resolve(path));
+            return secure.newByteChannel(real(path), options, attrs);
+        }
+
+        @Override
+        public void deleteFile(Path path) throws IOException {
+            check(Operation.DELETE, directory.resolve(path));
+            secure.deleteFile(real(path));
+        }
+
+        @Override
+        public void deleteDirectory(Path path) throws IOException {
+            check(Operation.DELETE, directory.resolve(path));
+            secure.deleteDirectory(real(path));
+        }
+
+        @Override
+        public void move(Path source, SecureDirectoryStream<Path> targetDirectory, Path target) throws IOException {
+            check(Operation.MOVE, directory.resolve(source));
+            secure.move(real(source),
+                    targetDirectory instanceof SecureEntries wrapped ? wrapped.secure : targetDirectory, real(target));
+        }
+
+        @Override
+        public <V extends FileAttributeView> V getFileAttributeView(Class<V> type) {
+            return secure.getFileAttributeView(type);
+        }
+
+        @Override
+        public <V extends FileAttributeView> V getFileAttributeView(Path path, Class<V> type, LinkOption... options) {
+            return secure.getFileAttributeView(real(path), type, options);
+        }
+    }
+
+    /** A file channel that does everything on the real one. */
+    private static class RealChannel extends FileChannel {
+
+        final FileChannel real;
+
+        RealChannel(FileChannel real) {
             this.real = real;
         }
 
         @Override
         protected void implCloseChannel() throws IOException {
             real.close();
-            throw new IOException("simulated CLOSE failure");
         }
 
         @Override
@@ -539,6 +629,42 @@ public final class FaultFileSystem extends FileSystem {
         @Override
         public @Nullable FileLock tryLock(long position, long size, boolean shared) throws IOException {
             return real.tryLock(position, size, shared);
+        }
+    }
+
+    /** A file channel whose close fails after it closed the real channel. */
+    private static final class UnclosableChannel extends RealChannel {
+
+        UnclosableChannel(FileChannel real) {
+            super(real);
+        }
+
+        @Override
+        protected void implCloseChannel() throws IOException {
+            super.implCloseChannel();
+            throw new IOException("simulated CLOSE failure");
+        }
+    }
+
+    /** A file channel of a disk with {@code free} bytes left: it writes that many and fails on the next one. */
+    private static final class FullChannel extends RealChannel {
+
+        private long free;
+
+        FullChannel(FileChannel real, long free) {
+            super(real);
+            this.free = free;
+        }
+
+        @Override
+        public int write(ByteBuffer from) throws IOException {
+            if (from.hasRemaining() && free == 0) {
+                throw new IOException("simulated full disk");
+            }
+            int written = real.write(from.slice().limit((int) Math.min(free, from.remaining())));
+            from.position(from.position() + written);
+            free -= written;
+            return written;
         }
     }
 

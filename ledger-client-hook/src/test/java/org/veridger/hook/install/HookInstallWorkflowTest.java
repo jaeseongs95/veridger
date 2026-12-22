@@ -5,7 +5,10 @@ package org.veridger.hook.install;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.sun.management.ThreadMXBean;
 import java.io.IOException;
+import java.io.RandomAccessFile;
+import java.lang.management.ManagementFactory;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
@@ -155,6 +158,47 @@ class HookInstallWorkflowTest {
         assertThat(homeDir).doesNotExist();
         assertThat(dataDir).doesNotExist();
         assertThat(order).isEmpty();
+    }
+
+    @Test
+    @DisplayName("an installation takes much less memory than one JAR has bytes: every JAR is copied in pieces")
+    void largeJarsAreNotHeldInMemory() throws Exception {
+        int jarBytes = 32 * 1024 * 1024;
+        Path jarsDir = seedJars(true);
+        for (String jar : List.of("ledger-client-hook.jar", "ledger-hook-resident.jar", "ledger-cli.jar")) {
+            Files.write(jarsDir.resolve(jar), new byte[jarBytes]);
+        }
+        HookInstallEnvironment env = quietEnvironment();
+        HookInstallOptions options = HookInstallOptions.parse(List.of("--jars=" + jarsDir, "--hosts=claude"));
+        ThreadMXBean threads = ManagementFactory.getPlatformMXBean(ThreadMXBean.class);
+
+        long before = threads.getCurrentThreadAllocatedBytes();
+        InstallResult result = HookInstallWorkflow.execute(options, env, new RecordingOutput());
+        long allocated = threads.getCurrentThreadAllocatedBytes() - before;
+
+        assertThat(result.hookJar()).hasSize(jarBytes);
+        assertThat(result.residentJar()).hasSize(jarBytes);
+        assertThat(Objects.requireNonNull(result.cliJar())).hasSize(jarBytes);
+        assertThat(before).as("this JVM counts what a thread allocates").isPositive();
+        assertThat(allocated).isLessThan(jarBytes / 2);
+    }
+
+    @Test
+    @DisplayName("a JAR over the size limit is refused; the installed one stays and no part of the new one is left")
+    void oversizedJarKeepsTheInstalledOne() throws Exception {
+        Path jarsDir = seedJars(false);
+        HookInstallEnvironment env = quietEnvironment();
+        HookInstallOptions options = HookInstallOptions.parse(List.of("--jars=" + jarsDir, "--hosts=claude"));
+        InstallResult installed = HookInstallWorkflow.execute(options, env, new RecordingOutput());
+        try (RandomAccessFile jar = new RandomAccessFile(jarsDir.resolve("ledger-client-hook.jar").toFile(), "rw")) {
+            jar.setLength(128L * 1024 * 1024 + 1);
+        }
+
+        assertThatThrownBy(() -> HookInstallWorkflow.execute(options, env, new RecordingOutput()))
+                .isInstanceOf(FileSystemException.class).hasMessageContaining("larger than");
+
+        assertThat(installed.hookJar()).hasContent("client-jar");
+        assertThat(PinnedDirs.requireParent(installed.hookJar())).isDirectoryNotContaining("glob:**.tmp");
     }
 
     @Test
@@ -355,6 +399,14 @@ class HookInstallWorkflowTest {
             Files.writeString(jarsDir.resolve("ledger-cli.jar"), "cli-jar", StandardCharsets.UTF_8);
         }
         return jarsDir;
+    }
+
+    /** An environment in which every step after the copy of the JARs succeeds. */
+    private HookInstallEnvironment quietEnvironment() {
+        return environment(
+                temp.resolve("home"), temp.resolve("data"), temp.resolve("config"), temp.resolve("bin"), temp.resolve("java"),
+                CommandStyle.POSIX_SHELL, WrapperKind.POSIX, List.of(), new FakeAutostart(SchedulerKind.NONE),
+                new RecordingResident(new ArrayList<>(), 0, 0), (client, _, eventJson, _) -> smokeOk(client, eventJson));
     }
 
     private static HookInstallEnvironment environment(

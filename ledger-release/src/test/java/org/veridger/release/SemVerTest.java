@@ -25,6 +25,14 @@ class SemVerTest {
     }
 
     @Test
+    @DisplayName("Agrees with the shared tag vectors: a number has ASCII digits and no leading zero, and no part is empty")
+    void agreesWithSharedTagVectors() {
+        assertThat(ReleaseOptionVectors.VALID_TAGS).allSatisfy(tag ->
+                assertThat(SemVer.parse(tag)).get().extracting(version -> "v" + version.text()).isEqualTo(tag));
+        assertThat(ReleaseOptionVectors.INVALID_TAGS).allSatisfy(tag -> assertThat(SemVer.parse(tag)).as(tag).isEmpty());
+    }
+
+    @Test
     @DisplayName("Compares major, minor, and patch order and formats canonical text without v prefix")
     void comparesAndFormatsVersions() {
         SemVer base = new SemVer(4, 1, 2);

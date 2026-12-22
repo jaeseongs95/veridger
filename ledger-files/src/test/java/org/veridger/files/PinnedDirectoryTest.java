@@ -8,20 +8,27 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.sun.jna.Native;
 import com.sun.jna.Pointer;
 import com.sun.jna.ptr.IntByReference;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.ClosedDirectoryStreamException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
@@ -31,6 +38,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.jspecify.annotations.Nullable;
+import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.testing.files.InMemoryFileSystem;
 
 class PinnedDirectoryTest {
@@ -286,8 +294,10 @@ class PinnedDirectoryTest {
         FakeKernel32 fake = new FakeKernel32();
         fake.addFile("plain.bin", 1);
         fake.addFile("linked.bin", 2);
+        ByteArrayOutputStream copied = new ByteArrayOutputStream();
         try (PinnedDirectory pinned = WindowsPinnedDirectory.open(fake, STAGED)) {
             for (ThrowingCallable refused : new ThrowingCallable[] {() -> pinned.readAllBytes("linked.bin", 10),
+                    () -> pinned.copyTo("linked.bin", 10, copied),
                     () -> pinned.isRegularFile("linked.bin"), () -> pinned.moveWithin("linked.bin", "other.bin"),
                     () -> pinned.moveWithin("linked.bin", "linked.bin"), () -> pinned.moveWithin("plain.bin", "linked.bin"),
                     () -> pinned.writeAtomic("linked.bin", new byte[] {1}), () -> pinned.deleteIfExists("linked.bin")}) {
@@ -296,6 +306,7 @@ class PinnedDirectoryTest {
             assertThat(pinned.isRegularFile("plain.bin")).isTrue();
             assertThat(pinned.isDirectory("linked.bin")).isFalse();
         }
+        assertThat(copied.size()).as("no byte of a refused file is copied").isZero();
         assertThat(fake.renames).isEmpty();
         assertThat(fake.dispositionDeletes).isZero();
         assertThat(fake.handles).as("every handle is closed").isEmpty();
@@ -413,6 +424,190 @@ class PinnedDirectoryTest {
         aFile.failClose = STAGED_FINAL::equals;
         assertThatThrownBy(() -> openAndFail(aFile, STAGED)).hasMessageContaining("not a directory")
                 .satisfies(PinnedDirectoryTest::suppressesTheCloseFailure);
+    }
+
+    /** Keeps what it gets and the size of the largest piece; {@code failure} is thrown once {@code failAfter} bytes are there. */
+    private static final class Pieces extends OutputStream {
+
+        private final ByteArrayOutputStream content = new ByteArrayOutputStream();
+        private final int failAfter;
+        private final IOException failure = new IOException("no room for the copy");
+        private int largest;
+        private boolean closed;
+
+        Pieces(int failAfter) {
+            this.failAfter = failAfter;
+        }
+
+        @Override
+        public void write(int value) throws IOException {
+            write(new byte[] {(byte) value}, 0, 1);
+        }
+
+        @Override
+        public void write(byte[] bytes, int offset, int length) throws IOException {
+            if (content.size() >= failAfter) {
+                throw failure;
+            }
+            content.write(bytes, offset, length);
+            largest = Math.max(largest, length);
+        }
+
+        @Override
+        public void close() {
+            closed = true;
+        }
+    }
+
+    @Test
+    @DisplayName("copyTo hands a file over in small pieces, refuses one that is larger than the limit, is a directory or is missing, "
+            + "passes a failure of the target on, and leaves the file free afterwards")
+    void copiesAFileInPieces(@TempDir Path temp) throws IOException {
+        byte[] content = new byte[1_000_003];
+        new Random(7).nextBytes(content);
+        Path root = Files.createDirectory(temp.resolve("pinned"));
+        Path file = Files.write(root.resolve("large.bin"), content);
+        Files.createDirectory(root.resolve("folder"));
+        try (PinnedDirectory pinned = PinnedDirectory.open(root); Pieces whole = new Pieces(Integer.MAX_VALUE);
+                Pieces tooLarge = new Pieces(Integer.MAX_VALUE); Pieces noRoom = new Pieces(100_000)) {
+            pinned.copyTo("large.bin", content.length, whole);
+            assertThat(whole.content.toByteArray()).isEqualTo(content);
+            assertThat(whole.largest).as("the largest piece that was in memory").isLessThanOrEqualTo(64 * 1024);
+            assertThat(whole.closed).isFalse();
+
+            assertThatThrownBy(() -> pinned.copyTo("large.bin", content.length - 1, tooLarge))
+                    .isInstanceOf(FileSystemException.class)
+                    .hasMessageContaining("larger than " + (content.length - 1) + " bytes");
+            assertThat(tooLarge.content.size()).isLessThan(content.length);
+
+            assertThatThrownBy(() -> pinned.copyTo("large.bin", content.length, noRoom)).isSameAs(noRoom.failure);
+
+            assertThatThrownBy(() -> pinned.copyTo("folder", 10, whole)).isInstanceOf(FileSystemException.class)
+                    .hasMessageContaining("not a regular file");
+            assertThatThrownBy(() -> pinned.copyTo("missing.bin", 10, whole)).isInstanceOf(NoSuchFileException.class);
+            assertThatThrownBy(() -> pinned.copyTo("large.bin", -1, whole)).isInstanceOf(IllegalArgumentException.class);
+            assertThatThrownBy(() -> pinned.copyTo("../large.bin", 10, whole)).isInstanceOf(InvalidPathException.class);
+
+            // Windows would not delete a file of which a handle is still open without the right to delete
+            Files.delete(file);
+        }
+    }
+
+    @Test
+    @DisplayName("a file that grows past the limit while it is copied is refused, whatever size its handle told first")
+    void refusesAFileThatGrowsWhileItIsCopied() throws IOException {
+        FakeKernel32 fake = new FakeKernel32();
+        fake.addFile("growing.bin", 1);
+        Entry growing = fake.entries.get(STAGED_FINAL + "\\growing.bin");
+        try (PinnedDirectory pinned = WindowsPinnedDirectory.open(fake, STAGED); OutputStream grows = new OutputStream() {
+            @Override
+            public void write(int value) {
+                growing.data = Arrays.copyOf(growing.data, growing.data.length + 1);
+            }
+        }) {
+            assertThatThrownBy(() -> pinned.copyTo("growing.bin", 5, grows)).isInstanceOf(FileSystemException.class)
+                    .hasMessageContaining("larger than 5 bytes");
+        }
+    }
+
+    private static Path onlyNewFile(Path root) throws IOException {
+        try (DirectoryStream<Path> entries = Files.newDirectoryStream(root, ".pinned-*")) {
+            Iterator<Path> found = entries.iterator();
+            Path file = found.next();
+            assertThat(found.hasNext()).as("one new file at a time").isFalse();
+            return file;
+        }
+    }
+
+    @Test
+    @DisplayName("a content that is written in pieces replaces the file at once when it is complete; one that fails, is refused by "
+            + "its writer or meets a folder in place of the file leaves the file as it was and no part of the new one")
+    void replacesAFileByAContentInPieces(@TempDir Path temp) throws IOException {
+        Path root = Files.createDirectory(temp.resolve("pinned"));
+        Path file = Files.writeString(root.resolve("data.bin"), "old");
+        byte[] piece = new byte[70_000];
+        new Random(11).nextBytes(piece);
+        try (PinnedDirectory pinned = PinnedDirectory.open(root)) {
+            IOException stopped = new IOException("the source ended early");
+            assertThatThrownBy(() -> pinned.writeAtomic("data.bin", NewFileMode.PRIVATE, out -> {
+                out.write(piece);
+                throw stopped;
+            })).isSameAs(stopped).satisfies(failure -> assertThat(failure.getSuppressed()).isEmpty());
+            assertThat(file).hasContent("old");
+            assertThat(pinned.listNames()).containsExactly("data.bin");
+
+            List<OutputStream> kept = new ArrayList<>();
+            pinned.writeAtomic("data.bin", NewFileMode.WORLD_READABLE, out -> {
+                kept.add(out);
+                out.write(piece, 0, 40_000);
+                out.write(piece[40_000]);
+                assertThat(file).as("the old file is there until the new one is complete").hasContent("old");
+                out.write(piece, 40_001, piece.length - 40_001);
+            });
+            assertThat(file).hasBinaryContent(piece);
+            assertThatThrownBy(() -> kept.getFirst().write(1)).isInstanceOf(IOException.class)
+                    .hasMessageContaining("has ended");
+            assertThat(file).hasBinaryContent(piece);
+
+            assertThatThrownBy(() -> pinned.writeAtomic("data.bin", NewFileMode.PRIVATE, out -> {
+                out.write(1);
+                Files.delete(file);
+                Files.createDirectory(file);
+            })).isInstanceOfSatisfying(FileSystemException.class, refused -> assertThat(refused.getReason())
+                    .as("Windows, and a host with a directory stream").isIn("not a regular file", "target is a directory"));
+            assertThat(file).isEmptyDirectory();
+            assertThat(pinned.listNames()).containsExactly("data.bin");
+        }
+    }
+
+    @Test
+    @DisplayName("another file that takes the place of the new one while it is written never gets the name: the host refuses to "
+            + "replace an open file, or the write is refused")
+    void aSwappedNewFileNeverGetsTheName(@TempDir Path temp) throws IOException {
+        Path root = Files.createDirectory(temp.resolve("pinned"));
+        Path file = Files.writeString(root.resolve("data.bin"), "old");
+        AtomicBoolean swapped = new AtomicBoolean();
+        boolean refused = false;
+        try (PinnedDirectory pinned = PinnedDirectory.open(root)) {
+            try {
+                pinned.writeAtomic("data.bin", NewFileMode.PRIVATE, out -> {
+                    out.write("new".getBytes(StandardCharsets.UTF_8));
+                    Path written = onlyNewFile(root);
+                    try {
+                        Files.move(Files.writeString(temp.resolve("other"), "another"), written,
+                                StandardCopyOption.REPLACE_EXISTING);
+                        swapped.set(true);
+                    } catch (FileSystemException held) {
+                        assertThat(written).as("the open file is still there: %s", held.getMessage()).exists();
+                    }
+                });
+            } catch (FileSystemException changed) {
+                assertThat(changed).hasMessageContaining("changed while it was written");
+                refused = true;
+            }
+            assertThat(pinned.listNames()).containsExactly("data.bin");
+        }
+        assertThat(file).hasContent(swapped.get() ? "old" : "new");
+        assertThat(refused).as("refused exactly when it was swapped").isEqualTo(swapped.get());
+    }
+
+    @Test
+    @DisplayName("a new file that gets a second name while it is written is refused and deleted, and nothing is renamed")
+    void refusesANewFileWithASecondName() throws IOException {
+        FakeKernel32 fake = new FakeKernel32();
+        fake.addFile("item.bin", 1);
+        try (PinnedDirectory pinned = WindowsPinnedDirectory.open(fake, STAGED)) {
+            assertThatThrownBy(() -> pinned.writeAtomic("item.bin", NewFileMode.PRIVATE, out -> {
+                out.write(7);
+                fake.entries.forEach((path, entry) -> {
+                    if (path.contains(".pinned-")) {
+                        entry.named(2);
+                    }
+                });
+            })).isInstanceOf(FileSystemException.class).hasMessageContaining("hard link");
+        }
+        assertThat(fake.renames).isEmpty();
+        assertThat(fake.entries.keySet()).noneMatch(path -> path.contains(".pinned-"));
     }
 
     private static void suppressesTheCloseFailure(Throwable failure) {

@@ -15,7 +15,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import org.jspecify.annotations.Nullable;
-import org.veridger.files.FileModes;
 import org.veridger.files.PinnedDirectory;
 import org.veridger.hook.Client;
 import org.veridger.hook.install.HookAutostart.AutostartEntry;
@@ -188,12 +187,10 @@ public final class HookInstallWorkflow {
                 }
                 tryStopResident(env, javaExe, absoluteSource.resolve(HOOK_JAR_NAME), warnings, output);
 
-                copyPinnedJar(source, dest, HOOK_JAR_NAME);
-                copyPinnedJar(source, dest, RESIDENT_JAR_NAME);
+                PinnedDirs.copyFile(source, dest, HOOK_JAR_NAME, MAX_JAR_BYTES);
+                PinnedDirs.copyFile(source, dest, RESIDENT_JAR_NAME, MAX_JAR_BYTES);
             }
         }
-        FileModes.apply(hookDestDir.resolve(HOOK_JAR_NAME), FileModes.WORLD_READABLE);
-        FileModes.apply(hookDestDir.resolve(RESIDENT_JAR_NAME), FileModes.WORLD_READABLE);
         return hasCliJar;
     }
 
@@ -204,16 +201,9 @@ public final class HookInstallWorkflow {
             if (!source.isRegularFile(CLI_JAR_NAME)) {
                 throw new HookInstallException(CLI_JAR_NAME + " disappeared from " + jarsDir);
             }
-            copyPinnedJar(source, dest, CLI_JAR_NAME);
+            PinnedDirs.copyFile(source, dest, CLI_JAR_NAME, MAX_JAR_BYTES);
         }
-        FileModes.apply(cliJarDest, FileModes.WORLD_READABLE);
         return cliJarDest;
-    }
-
-    private static void copyPinnedJar(PinnedDirectory source, PinnedDirectory dest, String jarName)
-            throws IOException {
-        byte[] content = source.readAllBytes(jarName, MAX_JAR_BYTES);
-        dest.writeAtomic(jarName, content);
     }
 
     private static void tryStopResident(

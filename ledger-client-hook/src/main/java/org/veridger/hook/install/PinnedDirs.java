@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.Objects;
 import org.veridger.files.PathGuards;
 import org.veridger.files.PinnedDirectory;
+import org.veridger.files.PinnedDirectory.NewFileMode;
 
 /**
  * Shared {@link PinnedDirectory} opening helpers that refuse symbolic links and reparse points along every ancestor
@@ -32,6 +33,15 @@ final class PinnedDirs {
     static PinnedDirectory openExisting(Path directory) throws IOException {
         Objects.requireNonNull(directory, "directory");
         return PinnedDirectory.open(directory.toAbsolutePath());
+    }
+
+    /**
+     * Copies the plain file {@code name} of {@code source} to {@code dest}, whose file of that name it replaces in one step by a
+     * file that everybody can read, and holds no more than a piece of it in memory. A file larger than {@code maxBytes} is
+     * refused. Whatever fails leaves the file in {@code dest} as it was and no new file behind.
+     */
+    static void copyFile(PinnedDirectory source, PinnedDirectory dest, String name, long maxBytes) throws IOException {
+        dest.writeAtomic(name, NewFileMode.WORLD_READABLE, out -> source.copyTo(name, maxBytes, out));
     }
 
     /**

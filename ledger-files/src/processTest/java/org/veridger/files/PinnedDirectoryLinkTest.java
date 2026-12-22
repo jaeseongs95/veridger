@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.sun.jna.Native;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
@@ -224,6 +225,8 @@ class PinnedDirectoryLinkTest {
 
             assertThatThrownBy(() -> pinned.openDirectory("escape")).isInstanceOf(FileSystemException.class);
             assertThatThrownBy(() -> pinned.readAllBytes("escape", 1024)).isInstanceOf(FileSystemException.class);
+            assertThatThrownBy(() -> pinned.copyTo("escape", 1024, OutputStream.nullOutputStream()))
+                    .isInstanceOf(FileSystemException.class);
             assertThatThrownBy(() -> pinned.writeAtomic("escape", new byte[] {1}))
                     .isInstanceOf(FileSystemException.class);
             assertThatThrownBy(() -> pinned.moveWithin("escape", "moved.txt"))

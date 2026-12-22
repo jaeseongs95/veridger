@@ -26,7 +26,7 @@ import java.util.Base64;
  * release key did not vouch for. The same key is pinned in the installers and the host updaters in {@code deploy/}.
  *
  * <p>Only what the release key makes is accepted: an Ed25519 key, the signature namespace {@value #NAMESPACE}, SHA-256 or
- * SHA-512 as the hash of the message, and nothing after the signature. Every other input is rejected.
+ * SHA-512 as the hash of the message, an empty reserved field, and nothing after the signature. Every other input is rejected.
  */
 public final class ReleaseSignatureVerifier {
 
@@ -97,11 +97,14 @@ public final class ReleaseSignatureVerifier {
         }
         byte[] signer = in.string();
         byte[] namespace = in.string();
-        in.string();
+        byte[] reserved = in.string();
         String hashAlgorithm = text(in.string(), StandardCharsets.US_ASCII);
         byte[] signature = in.string();
         if (in.hasMore()) {
             throw new IOException("release signature has data after the signature");
+        }
+        if (reserved.length != 0) {
+            throw new IOException("release signature has data in the reserved field");
         }
         if (!MessageDigest.isEqual(publicKeyBlob, signer)) {
             throw new IOException("release signature is not from the release signing key");

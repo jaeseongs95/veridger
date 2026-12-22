@@ -2,7 +2,9 @@
 
 package org.veridger.files;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
@@ -75,17 +77,78 @@ public sealed interface PinnedDirectory extends AutoCloseable
     PinnedDirectory openDirectory(String name) throws IOException;
 
     /**
-     * Reads all bytes of a direct plain regular file inside this directory without following links or reparse points,
-     * rejecting files larger than {@code maxBytes}.
+     * Copies the bytes of a direct plain regular file inside this directory to {@code out} through one handle that stays open to
+     * the end of the file, without following links or reparse points and without holding the file in memory. A file larger than
+     * {@code maxBytes} is refused, at the latest when the byte after that many is read: what {@code out} got before a failure is
+     * a part of a file and has to be thrown away. A failure of {@code out} is passed on as it is, and {@code out} is not closed.
      */
-    byte[] readAllBytes(String name, long maxBytes) throws IOException;
+    void copyTo(String name, long maxBytes, OutputStream out) throws IOException;
 
     /**
-     * Writes {@code content} to a unique temporary file created exclusively inside this directory, flushes it, and
-     * replaces {@code name} atomically within this directory. Refuses if {@code name} already exists as a symbolic
-     * link, reparse point, or directory.
+     * Reads all bytes of a direct plain regular file inside this directory without following links or reparse points,
+     * rejecting files larger than {@code maxBytes} (or than an array can be). For small files: a large one goes through
+     * {@link #copyTo}.
      */
-    void writeAtomic(String name, byte[] content) throws IOException;
+    default byte[] readAllBytes(String name, long maxBytes) throws IOException {
+        ByteArrayOutputStream content = new ByteArrayOutputStream();
+        copyTo(name, Math.min(maxBytes, Integer.MAX_VALUE - 8), content);
+        return content.toByteArray();
+    }
+
+    /**
+     * Writes {@code content} to a unique temporary file created exclusively inside this directory, flushes it, and replaces
+     * {@code name} by it atomically within this directory. The file stays open from its creation until it has the name, and it
+     * takes the name only if it is still the file that was written: Windows renames it by that handle; elsewhere its entry has to
+     * be the same file before and after the rename. Refuses if {@code name} exists as a symbolic link, reparse point, or
+     * directory, or on Windows as a file with another name, before or after {@code content} is written.
+     *
+     * <p>{@code content} is not held in memory. When it fails, for example because it finds that what it copied is not what it
+     * should be, its failure is passed on, the temporary file is deleted and {@code name} stays as it was.
+     */
+    void writeAtomic(String name, NewFileMode mode, Content content) throws IOException;
+
+    /** As {@link #writeAtomic(String, NewFileMode, Content)}, for a small content and a file that is private to its owner. */
+    default void writeAtomic(String name, byte[] content) throws IOException {
+        requireChildName(name);
+        Objects.requireNonNull(content, "content");
+        writeAtomic(name, NewFileMode.PRIVATE, out -> out.write(content));
+    }
+
+    /** Writes the content of a new file, piece by piece; the stream ends with this call. */
+    @FunctionalInterface
+    interface Content {
+        void writeTo(OutputStream out) throws IOException;
+    }
+
+    /** Who may read a new file where the file system has POSIX permissions; elsewhere the file inherits those of the directory. */
+    enum NewFileMode {
+        /** Its owner alone. */
+        PRIVATE(FileModes.PRIVATE, false),
+        /** Everybody, whatever the umask of the process is. For a directory into which only trusted accounts write. */
+        WORLD_READABLE(FileModes.WORLD_READABLE, true),
+        /**
+         * Everybody whom the umask of the process does not exclude. The file is given its mode when it is created and never
+         * after that, so this is the one for a directory into which another account writes too.
+         */
+        WORLD_READABLE_AS_MASKED(FileModes.WORLD_READABLE, false);
+
+        private final String permissions;
+        private final boolean exact;
+
+        NewFileMode(String permissions, boolean exact) {
+            this.permissions = permissions;
+            this.exact = exact;
+        }
+
+        String permissions() {
+            return permissions;
+        }
+
+        /** Whether the file is given the permissions once more, because the umask may have taken some of them. */
+        boolean exact() {
+            return exact;
+        }
+    }
 
     /**
      * Atomically moves a plain regular file {@code sourceName} to {@code targetName} within this directory, replacing a plain

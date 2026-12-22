@@ -6,17 +6,23 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
+import org.veridger.files.PathGuards;
+import org.veridger.files.PinnedDirectory;
 
 /**
  * Verifies that a {@code SHA256SUMS} manifest is the one the release key signed, parses it, and verifies downloaded
@@ -82,9 +88,16 @@ public final class ChecksumVerifier {
         return Integer.parseInt(matcher.group(1));
     }
 
-    /** Parses a standard {@code sha256sum} manifest into a map of filename to lowercase 64-char hex digest. */
+    /**
+     * Parses a standard {@code sha256sum} manifest into a map of filename to lowercase 64-char hex digest. This is the one
+     * parser of a release manifest, so the refusals are the same for every reader of it.
+     *
+     * @throws IllegalArgumentException when a line has another form, names no plain file ({@code .}, {@code ..}, a device name),
+     *         or names a file that an earlier line named (also in another case, which is the same file on Windows)
+     */
     public Map<String, String> parseManifest(String text) {
         Map<String, String> digests = new LinkedHashMap<>();
+        Set<String> seen = new HashSet<>();
         for (String raw : text.split("\\R")) {
             String line = raw.trim();
             if (line.isEmpty() || line.startsWith("#")) {
@@ -94,22 +107,43 @@ public final class ChecksumVerifier {
             if (!matcher.matches()) {
                 throw new IllegalArgumentException("malformed line in SHA256SUMS manifest");
             }
-            digests.put(matcher.group(2), matcher.group(1).toLowerCase(Locale.ROOT));
+            String name = plainName(matcher.group(2));
+            if (!seen.add(name.toLowerCase(Locale.ROOT))) {
+                throw new IllegalArgumentException("duplicate entry in SHA256SUMS manifest: " + name);
+            }
+            digests.put(name, matcher.group(1).toLowerCase(Locale.ROOT));
         }
         return Map.copyOf(digests);
     }
 
-    /** Computes the lowercase SHA-256 hex digest of {@code file}. */
+    private static String plainName(String name) {
+        try {
+            return PinnedDirectory.requireChildName(name);
+        } catch (InvalidPathException unsafe) {
+            throw new IllegalArgumentException("malformed line in SHA256SUMS manifest", unsafe);
+        }
+    }
+
+    /** Computes the lowercase SHA-256 hex digest of {@code file}, a regular file that is no link. */
     public String sha256(Path file) throws IOException {
         MessageDigest digest = sha256Digest();
         byte[] buffer = new byte[BUFFER_SIZE];
-        try (InputStream in = Files.newInputStream(file)) {
+        requireRegularFile(file);
+        try (InputStream in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
+            // Windows opens a link itself instead of refusing it, so the kind is read again once the file is open
+            requireRegularFile(file);
             int read;
             while ((read = in.read(buffer)) != -1) {
                 digest.update(buffer, 0, read);
             }
         }
         return HexFormat.of().formatHex(digest.digest());
+    }
+
+    private static void requireRegularFile(Path file) throws IOException {
+        if (!PathGuards.requireNotLink(file).isRegularFile()) {
+            throw new IOException("not a regular file: " + file.getFileName());
+        }
     }
 
     /**
@@ -119,16 +153,32 @@ public final class ChecksumVerifier {
      * @throws IOException when the expected digest is malformed or the file cannot be read
      */
     public String verify(Path file, @Nullable String expectedHex) throws IOException {
+        requireDigest(expectedHex);
+        String actual = sha256(file);
+        verifyDigest(String.valueOf(file.getFileName()), actual, expectedHex);
+        return actual;
+    }
+
+    /**
+     * Verifies in constant time that {@code actualHex}, the digest that was computed while {@code fileName} was copied, is
+     * {@code expectedHex}.
+     *
+     * @throws ChecksumMismatchException when it is another one
+     * @throws IOException when the expected digest is malformed
+     */
+    public void verifyDigest(String fileName, String actualHex, @Nullable String expectedHex) throws IOException {
+        byte[] expectedBytes = requireDigest(expectedHex).toLowerCase(Locale.ROOT).getBytes(StandardCharsets.UTF_8);
+        byte[] actualBytes = actualHex.getBytes(StandardCharsets.UTF_8);
+        if (!MessageDigest.isEqual(expectedBytes, actualBytes)) {
+            throw new ChecksumMismatchException("SHA-256 checksum mismatch for " + fileName);
+        }
+    }
+
+    private static String requireDigest(@Nullable String expectedHex) throws IOException {
         if (expectedHex == null || !HEX_64.matcher(expectedHex).matches()) {
             throw new IOException("expected SHA-256 digest is missing or malformed");
         }
-        String actual = sha256(file);
-        byte[] expectedBytes = expectedHex.toLowerCase(Locale.ROOT).getBytes(StandardCharsets.UTF_8);
-        byte[] actualBytes = actual.getBytes(StandardCharsets.UTF_8);
-        if (!MessageDigest.isEqual(expectedBytes, actualBytes)) {
-            throw new ChecksumMismatchException("SHA-256 checksum mismatch for " + file.getFileName());
-        }
-        return actual;
+        return expectedHex;
     }
 
     private static MessageDigest sha256Digest() {

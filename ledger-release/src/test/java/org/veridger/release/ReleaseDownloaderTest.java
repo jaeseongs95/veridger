@@ -6,12 +6,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.sun.net.httpserver.HttpServer;
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.net.Authenticator;
 import java.net.CookieHandler;
 import java.net.InetSocketAddress;
 import java.net.ProxySelector;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpHeaders;
@@ -24,6 +29,7 @@ import java.net.http.HttpResponse.ResponseInfo;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -31,8 +37,10 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Flow;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 import javax.net.ssl.SSLContext;
@@ -47,6 +55,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.veridger.release.ReleaseDownloadException.Reason;
+import org.veridger.testing.DirectoryLinks;
 
 class ReleaseDownloaderTest {
 
@@ -54,6 +63,7 @@ class ReleaseDownloaderTest {
 
     private @Nullable HttpServer server;
     private String baseUrl = "";
+    private final CountDownLatch testEnded = new CountDownLatch(1);
 
     @BeforeEach
     void startServer() throws IOException {
@@ -98,12 +108,14 @@ class ReleaseDownloaderTest {
                 }
             }
         });
+        server.createContext("/trickle", this::sendTrickle);
         server.start();
         baseUrl = "http://127.0.0.1:" + server.getAddress().getPort();
     }
 
     @AfterEach
     void stopServer() {
+        testEnded.countDown();
         if (server != null) {
             server.stop(0);
             server = null;
@@ -135,6 +147,99 @@ class ReleaseDownloaderTest {
         try (ex) {
             ex.getResponseHeaders().add("Location", location);
             ex.sendResponseHeaders(status, -1);
+        }
+    }
+
+    /** Sends the headers at once and then one byte every 20 ms for ten seconds, or until the client is gone or the test ends. */
+    private void sendTrickle(com.sun.net.httpserver.HttpExchange ex) throws IOException {
+        try (ex) {
+            ex.sendResponseHeaders(200, 0);
+            try (OutputStream out = ex.getResponseBody()) {
+                boolean ended = false;
+                for (int i = 0; i < 500 && !ended; i++) {
+                    out.write('x');
+                    out.flush();
+                    ended = testEnded.await(20, TimeUnit.MILLISECONDS);
+                }
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("A body that keeps arriving slowly is given up at the time limit of the whole download and leaves no file")
+    void limitsTheTimeOfTheWholeBody(@TempDir Path dir) {
+        try (ReleaseDownloader downloader = new ReleaseDownloader(Set.of("127.0.0.1"), false, 1,
+                Duration.ofSeconds(5), Duration.ofMillis(600))) {
+            URI slow = URI.create(baseUrl + "/trickle");
+            assertDownloadReason(() -> downloader.downloadBytes(slow, 10_000), Reason.TIMEOUT);
+            assertDownloadReason(() -> downloader.downloadToFile(slow, dir.resolve("slow.jar"), 10_000), Reason.TIMEOUT);
+            assertThat(dir).isEmptyDirectory();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "99999999999999999999", "9223372036854775808", "abc" })
+    @DisplayName("A Content-Length that is no long is a refusal of the header and not an unchecked failure of the HTTP client")
+    void refusesContentLengthThatTheClientCannotParse(String contentLength) throws IOException {
+        try (ServerSocket raw = new ServerSocket()) {
+            raw.bind(new InetSocketAddress("127.0.0.1", 0));
+            CompletableFuture<Void> answered = CompletableFuture.runAsync(() -> answerOnce(raw, contentLength));
+            try (ReleaseDownloader downloader = loopbackDownloader(0)) {
+                URI url = URI.create("http://127.0.0.1:" + raw.getLocalPort() + "/a.jar");
+                assertDownloadReason(() -> downloader.downloadBytes(url, 128), Reason.INVALID_CONTENT_LENGTH);
+            }
+            answered.join();
+        }
+    }
+
+    private static void answerOnce(ServerSocket raw, String contentLength) {
+        try (Socket client = raw.accept();
+                BufferedReader request = new BufferedReader(
+                        new InputStreamReader(client.getInputStream(), StandardCharsets.US_ASCII))) {
+            assertThat(request.lines().takeWhile(line -> !line.isEmpty()).toList()).first().asString().startsWith("GET /a.jar ");
+            client.getOutputStream().write(("HTTP/1.1 200 OK\r\nContent-Length: " + contentLength + "\r\n\r\nbody")
+                    .getBytes(StandardCharsets.US_ASCII));
+            client.getOutputStream().flush();
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
+    }
+
+    @Test
+    @DisplayName("Refuses a target below a directory link, also when a parent step follows the link, and writes nothing behind it")
+    void refusesTargetsReachedThroughALink(@TempDir Path dir) throws Exception {
+        Path outside = Files.createDirectories(dir.resolve("outside/inner"));
+        Path inside = Files.createDirectory(dir.resolve("inside"));
+        Path link = inside.resolve("link");
+        DirectoryLinks.createDirectoryLink(link, outside);
+
+        try (ReleaseDownloader downloader = loopbackDownloader(0)) {
+            URI url = URI.create(baseUrl + "/ok");
+            String linked = "symbolic link or reparse point";
+            Map<Path, String> reasons = Map.of(link.resolve("a.jar"), linked, link, linked,
+                    link.resolve("../a.jar"), "steps back over a link");
+            reasons.forEach((target, reason) -> assertThatThrownBy(() -> downloader.downloadToFile(url, target, 128))
+                        .as(target.toString())
+                        .isInstanceOf(TargetWriteException.class)
+                        .cause().isNotInstanceOf(NoSuchFileException.class).hasMessageContaining(reason));
+        }
+        assertThat(outside).isEmptyDirectory();
+        assertThat(dir.resolve("outside/a.jar")).doesNotExist();
+        assertThat(inside.resolve("a.jar")).doesNotExist();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "NUL", "con.jar", "COM1.jar", "C:relative.jar", "..", "." })
+    @DisplayName("Refuses a target that is a device name, a path relative to a drive, or no file name, before anything is requested")
+    void refusesTargetsThatAreNoPlainFilePath(String target) {
+        HttpClient unreachable = new StubFixedResponseClient(500, Map.of(), new byte[0]);
+        try (ReleaseDownloader downloader = new ReleaseDownloader(unreachable, Set.of("github.com"), true, 0,
+                Duration.ofSeconds(5))) {
+            assertThatThrownBy(() -> downloader.downloadToFile(URI.create("https://github.com/a.jar"), Path.of(target), 128))
+                    .isInstanceOf(TargetWriteException.class)
+                    .hasMessage("download target is not a plain file path");
         }
     }
 

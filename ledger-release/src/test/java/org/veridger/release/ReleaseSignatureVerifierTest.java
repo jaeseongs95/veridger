@@ -137,6 +137,8 @@ class ReleaseSignatureVerifierTest {
                 new byte[0]), "has an unknown magic or version");
         assertRefused(verifier, message, TestSshSignatures.blob("SSHSIG", 1, signer, ns, "sha512", "ssh-ed25519", raw,
                 new byte[] { 0 }), "has data after the signature");
+        assertRefused(verifier, message, TestSshSignatures.blob("SSHSIG", 1, signer, ns, new byte[] { 1 }, "sha512",
+                "ssh-ed25519", raw, new byte[0]), "has data in the reserved field");
         assertRefused(verifier, message, TestSshSignatures.blob("SSHSIG", 1, signer, ns, "sha1", "ssh-ed25519",
                 TestSshSignatures.rawSignature(key, ns, "sha256", message), new byte[0]), "uses an unsupported hash");
         assertRefused(verifier, message, TestSshSignatures.blob("SSHSIG", 1, signer, ns, "sha512", "ssh-rsa", raw,

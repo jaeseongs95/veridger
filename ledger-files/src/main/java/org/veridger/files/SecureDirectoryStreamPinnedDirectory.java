@@ -2,8 +2,8 @@
 
 package org.veridger.files;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.channels.SeekableByteChannel;
@@ -18,6 +18,8 @@ import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributeView;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.nio.file.attribute.FileAttribute;
+import java.nio.file.attribute.PosixFileAttributeView;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -25,6 +27,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
+import org.jspecify.annotations.NullUnmarked;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -34,7 +37,6 @@ import org.jspecify.annotations.Nullable;
 final class SecureDirectoryStreamPinnedDirectory implements PinnedDirectory {
 
     private static final int READ_BUFFER_BYTES = 8192;
-    private static final int MAX_BYTE_ARRAY_BYTES = Integer.MAX_VALUE - 8;
     private static final Path SELF_ENTRY = Path.of(".");
 
     private final Path path;
@@ -113,8 +115,9 @@ final class SecureDirectoryStreamPinnedDirectory implements PinnedDirectory {
     }
 
     @Override
-    public byte[] readAllBytes(String name, long maxBytes) throws IOException {
+    public void copyTo(String name, long maxBytes, OutputStream out) throws IOException {
         PinnedDirectory.requireChildName(name);
+        Objects.requireNonNull(out, "out");
         if (maxBytes < 0) {
             throw new IllegalArgumentException("maxBytes must not be negative");
         }
@@ -128,8 +131,10 @@ final class SecureDirectoryStreamPinnedDirectory implements PinnedDirectory {
             if (before.fileKey() == null || !Objects.equals(before.fileKey(), after.fileKey())) {
                 throw new FileSystemException(path.resolve(name).toString(), null, "file changed while opening");
             }
+            if (after.size() > maxBytes) {
+                throw new FileSystemException(path.resolve(name).toString(), null, "larger than " + maxBytes + " bytes");
+            }
             ByteBuffer buffer = ByteBuffer.allocate(READ_BUFFER_BYTES);
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
             long total = 0;
             while (true) {
                 int read = channel.read(buffer);
@@ -141,7 +146,7 @@ final class SecureDirectoryStreamPinnedDirectory implements PinnedDirectory {
                 }
                 buffer.flip();
                 int chunk = buffer.remaining();
-                if (chunk > maxBytes - total || chunk > MAX_BYTE_ARRAY_BYTES - total) {
+                if (chunk > maxBytes - total) {
                     throw new FileSystemException(
                             path.resolve(name).toString(), null, "larger than " + maxBytes + " bytes");
                 }
@@ -149,38 +154,70 @@ final class SecureDirectoryStreamPinnedDirectory implements PinnedDirectory {
                 total += chunk;
                 buffer.clear();
             }
-            return out.toByteArray();
         }
     }
 
     @Override
-    public void writeAtomic(String name, byte[] content) throws IOException {
+    public void writeAtomic(String name, NewFileMode mode, Content content) throws IOException {
         PinnedDirectory.requireChildName(name);
+        Objects.requireNonNull(mode, "mode");
         Objects.requireNonNull(content, "content");
         ensureOpen();
         verifyUnchanged();
         Path target = Path.of(name);
         requireReplaceableTarget(target);
         Path temp = Path.of(".pinned-" + UUID.randomUUID() + ".tmp");
-        FileAttribute<?>[] creation = FileModes.creation(path, FileModes.PRIVATE);
-        try (Unfinished unfinished = new Unfinished(temp)) {
-            try (SeekableByteChannel channel = stream.newByteChannel(
-                    temp,
-                    Set.of(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS),
-                    creation)) {
-                ByteBuffer buffer = ByteBuffer.wrap(content);
-                while (buffer.hasRemaining()) {
-                    channel.write(buffer);
-                }
-                if (channel instanceof FileChannel fileChannel) {
-                    fileChannel.force(true);
-                }
+        FileAttribute<?>[] creation = FileModes.creation(path, mode.permissions());
+        // the file stays open until it has the name: the key of an open file is given to no other file
+        try (Unfinished unfinished = new Unfinished(temp); SeekableByteChannel channel = stream.newByteChannel(
+                temp,
+                Set.of(StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS),
+                creation)) {
+            Object written = requirePlainRegularFile(temp).fileKey();
+            try (ContentOutput out = new ContentOutput((bytes, offset, length) -> writeAll(channel, bytes, offset, length))) {
+                content.writeTo(out);
+            }
+            requireSameFile(temp, written);
+            if (mode.exact()) {
+                setPermissions(temp, mode.permissions());
+            }
+            if (channel instanceof FileChannel fileChannel) {
+                fileChannel.force(true);
             }
             verifyUnchanged();
             requireReplaceableTarget(target);
+            requireSameFile(temp, written);
             stream.move(temp, stream, target);
+            requireSameFile(target, written);
             unfinished.finish();
         }
+    }
+
+    private static void writeAll(SeekableByteChannel channel, byte[] bytes, int offset, int length) throws IOException {
+        ByteBuffer buffer = ByteBuffer.wrap(bytes, offset, length);
+        while (buffer.hasRemaining()) {
+            channel.write(buffer);
+        }
+    }
+
+    /** Requires the entry {@code child} to be the plain file with this key, not one that took its name since. */
+    private void requireSameFile(Path child, @Nullable Object expected) throws IOException {
+        if (expected == null || !Objects.equals(expected, requirePlainRegularFile(child).fileKey())) {
+            throw new FileSystemException(path.resolve(child.toString()).toString(), null, "file changed while it was written");
+        }
+    }
+
+    /** Relative to the open directory; nothing where the file system has no POSIX permissions. */
+    private void setPermissions(Path child, String permissions) throws IOException {
+        PosixFileAttributeView posix = findPosixView(child);
+        if (posix != null) {
+            posix.setPermissions(PosixFilePermissions.fromString(permissions));
+        }
+    }
+
+    @NullUnmarked
+    private @Nullable PosixFileAttributeView findPosixView(Path child) {
+        return stream.getFileAttributeView(child, PosixFileAttributeView.class, LinkOption.NOFOLLOW_LINKS);
     }
 
     @Override

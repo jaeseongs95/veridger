@@ -7,7 +7,7 @@ import java.io.Serial;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Raised when downloading a release asset fails due to URL policy, redirect limits, HTTP status, size caps,
+ * Raised when downloading a release asset fails due to URL policy, redirect limits, HTTP status, size caps, the time limit,
  * or network I/O. Local destination write failures use {@link TargetWriteException} instead.
  */
 public final class ReleaseDownloadException extends IOException {
@@ -27,6 +27,7 @@ public final class ReleaseDownloadException extends IOException {
         HTTP_STATUS,
         INVALID_CONTENT_LENGTH,
         SIZE_LIMIT_EXCEEDED,
+        TIMEOUT,
         NETWORK_ERROR,
         INTERRUPTED
     }

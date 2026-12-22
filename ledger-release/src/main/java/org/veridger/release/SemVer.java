@@ -7,10 +7,14 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.jspecify.annotations.Nullable;
 
-/** Strict {@code MAJOR.MINOR.PATCH} semantic version parsed from a release tag ({@code v4.1.0} or {@code 4.1.0}). */
+/**
+ * Strict {@code MAJOR.MINOR.PATCH} semantic version parsed from a release tag ({@code v4.1.0} or {@code 4.1.0}). A number has
+ * no leading zero (Semantic Versioning 2.0.0, item 2), so one version has one text.
+ */
 public record SemVer(int major, int minor, int patch) implements Comparable<SemVer> {
 
-    private static final Pattern PATTERN = Pattern.compile("^v?(\\d+)\\.(\\d+)\\.(\\d+)$");
+    private static final String NUMBER = "(0|[1-9][0-9]*)";
+    private static final Pattern PATTERN = Pattern.compile("v?" + NUMBER + "\\." + NUMBER + "\\." + NUMBER);
 
     /** Parses a release version or tag; pre-releases and malformed texts return empty so unstable builds are skipped. */
     public static Optional<SemVer> parse(@Nullable String raw) {
