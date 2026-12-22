@@ -685,7 +685,7 @@ public class TestScreens {
         List<String> failedRunIds = slice.stream().filter(r -> r.state() == TestRunState.FAILED_IMPORT)
                 .map(TestRunRepository.Run::id).toList();
         Map<String, TestIngestRepository.Ingest> ingestByRun = failedRunIds.isEmpty() ? Map.of()
-                : ingests.latestOfRuns(failedRunIds);
+                : ingests.latestOfRuns(project, failedRunIds);
         boolean ciGateOff = isCiGateOff(project);
         List<RunItemView> items = slice.stream()
                 .map(r -> runView(r, milestoneNames, ingestByRun.get(r.id()), ciGateOff)).toList();
@@ -705,7 +705,7 @@ public class TestScreens {
         TestOutcome outcome = parseOutcome(req.outcome());
         String q = cleanQuery(req.q());
         Map<String, String> milestoneNames = milestoneRepo.names(List.of(run.milestoneId()));
-        Optional<TestIngestRepository.Ingest> ingestOpt = ingests.ofRun(runId);
+        Optional<TestIngestRepository.Ingest> ingestOpt = ingests.ofRun(run.projectId(), runId);
         TestIngestRepository.Ingest ingest = ingestOpt.isPresent() ? ingestOpt.orElseThrow() : null;
         RunItemView runView = runView(run, milestoneNames, ingest, isCiGateOff(run.projectId()));
 

@@ -248,7 +248,7 @@ class TestOperationsBoundaryTest {
         TestIngestRepository.Ingest purgedFile = new TestIngestRepository.Ingest("ing-p", "P1", "M1", "ACME-TR-0002",
                 SHA, 20L, TestIngestFormat.TEST_NDJSON, "2", TestIngestState.PURGED, null, null, AUTHOR.value(), NOW, NOW);
         when(runs.runByKey("P1", "rk-up")).thenReturn(Optional.of(pubSame));
-        when(ingests.ofRun("ACME-TR-0002")).thenReturn(Optional.of(purgedFile));
+        when(ingests.ofRun("P1", "ACME-TR-0002")).thenReturn(Optional.of(purgedFile));
         when(standings.of("P1", "M1")).thenReturn(Map.of());
         when(room.answer(purgedFile)).thenReturn(new WriteResult.TestResultsResult.Upload("ing-p", 20L, SHA,
                 "TEST_NDJSON", 20L, "PURGED", null));

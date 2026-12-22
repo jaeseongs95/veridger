@@ -6,6 +6,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -62,6 +63,9 @@ public class TestIngestRepository {
 
     /** Primary key of {@code test_ingest_file}; {@code uq_test_ingest_file_key} on {@code storage_key} still fails. */
     private static final List<String> CHUNK_KEY = List.of("ingest_id", "chunk_no");
+    /** The states of a file whose bytes are kept. Nearly every old row is PURGED, so the reads name the others. */
+    private static final List<String> KEPT = Arrays.stream(TestIngestState.values())
+            .filter(state -> state != TestIngestState.PURGED).map(TestIngestState::name).toList();
 
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
@@ -90,18 +94,20 @@ public class TestIngestRepository {
     }
 
     /** The latest file uploaded for a run (a run key that begins again after a failed file gets a new one). */
-    public Optional<Ingest> ofRun(String runId) {
-        return jdbc.sql(sqlBuilder.applyLimit("SELECT " + COLUMNS + " FROM test_ingest WHERE run_id = :run "
-                + "ORDER BY created_at DESC, id DESC", ":row_count")).param("run", runId).param("row_count", 1)
+    public Optional<Ingest> ofRun(String project, String runId) {
+        return jdbc.sql(sqlBuilder.applyLimit("SELECT " + COLUMNS + " FROM test_ingest "
+                + "WHERE project_id = :project AND run_id = :run ORDER BY created_at DESC, id DESC", ":row_count"))
+                .param("project", project).param("run", runId).param("row_count", 1)
                 .query((rs, _) -> row(rs)).optional();
     }
 
-    /** The latest uploaded file for each run in {@code runIds}, keyed by run id (looked up in chunks). */
-    public Map<String, Ingest> latestOfRuns(Collection<String> runIds) {
+    /** The latest uploaded file for each run of the project in {@code runIds}, keyed by run id (looked up in chunks). */
+    public Map<String, Ingest> latestOfRuns(String project, Collection<String> runIds) {
         Map<String, Ingest> out = new LinkedHashMap<>();
         for (List<String> chunk : InLists.chunks(runIds)) {
-            jdbc.sql("SELECT " + COLUMNS + " FROM test_ingest WHERE run_id IN (:ids) ORDER BY created_at DESC, id DESC")
-                    .param("ids", chunk).query((rs, _) -> row(rs)).list()
+            jdbc.sql("SELECT " + COLUMNS + " FROM test_ingest WHERE project_id = :project AND run_id IN (:ids) "
+                    + "ORDER BY created_at DESC, id DESC")
+                    .param("project", project).param("ids", chunk).query((rs, _) -> row(rs)).list()
                     .forEach(i -> out.putIfAbsent(Objects.requireNonNull(i.runId()), i));
         }
         return out;
@@ -168,8 +174,8 @@ public class TestIngestRepository {
 
     /** The declared bytes of every file whose bytes are kept (any state but PURGED): what the budget counts. */
     public long keptBytes() {
-        return jdbc.sql("SELECT COALESCE(SUM(byte_size), 0) FROM test_ingest WHERE state <> :purged")
-                .param("purged", TestIngestState.PURGED.name()).query(Long.class).single();
+        return jdbc.sql("SELECT COALESCE(SUM(byte_size), 0) FROM test_ingest WHERE state IN (:kept)")
+                .param("kept", KEPT).query(Long.class).single();
     }
 
     public Received received(String ingestId) {
@@ -245,9 +251,9 @@ public class TestIngestRepository {
      * {@code purge_after} (left unfinished), oldest first.
      */
     public List<Ingest> due(Instant now, int limit) {
-        return jdbc.sql(sqlBuilder.applyLimit("SELECT " + COLUMNS + " FROM test_ingest WHERE state <> :purged "
+        return jdbc.sql(sqlBuilder.applyLimit("SELECT " + COLUMNS + " FROM test_ingest WHERE state IN (:kept) "
                 + "AND purge_after < :now ORDER BY purge_after, id", ":row_count"))
-                .param("purged", TestIngestState.PURGED.name()).param("now", UtcTime.toDb(now)).param("row_count", limit)
+                .param("kept", KEPT).param("now", UtcTime.toDb(now)).param("row_count", limit)
                 .query((rs, _) -> row(rs)).list();
     }
 

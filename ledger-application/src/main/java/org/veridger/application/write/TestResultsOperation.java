@@ -275,7 +275,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
                 if (!Objects.equals(run.milestoneId(), milestone.id())) {
                     throw ValidationException.invalid("run_key", ValidationReason.TEST_RUN_KEY_REUSED, run.id());
                 }
-                var file = ingests.ofRun(run.id());
+                var file = ingests.ofRun(project.value(), run.id());
                 boolean sameFile = file.isPresent() && Objects.equals(run.paramsSha256(), params)
                         && Objects.equals(file.orElseThrow().createdBy(), ctx.author().value());
                 switch (run.state()) {

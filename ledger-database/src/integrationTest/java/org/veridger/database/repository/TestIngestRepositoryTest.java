@@ -143,10 +143,11 @@ class TestIngestRepositoryTest {
 
         assertThat(ingests().find("i-1")).contains(first);
         assertThat(ingests().find("none")).isEmpty();
-        assertThat(ingests().ofRun(runIds().get(0))).contains(tie);
-        assertThat(ingests().latestOfRuns(List.of(runIds().get(0), runIds().get(1), "no-run"))).containsExactlyInAnyOrderEntriesOf(
-                Map.of(runIds().get(0), tie, runIds().get(1), other));
-        assertThat(ingests().ofRun("no-run")).isEmpty();
+        assertThat(ingests().ofRun(project(), runIds().get(0))).contains(tie);
+        assertThat(ingests().latestOfRuns(project(), List.of(runIds().get(0), runIds().get(1), "no-run")))
+                .containsExactlyInAnyOrderEntriesOf(Map.of(runIds().get(0), tie, runIds().get(1), other));
+        assertThat(ingests().ofRun(project(), "no-run")).isEmpty();
+        assertThat(ingests().ofRun("no-project", runIds().get(0))).isEmpty();
         assertThat(again.createdAt()).isEqualTo(tie.createdAt());
     }
 
