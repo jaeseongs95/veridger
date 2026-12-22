@@ -5,6 +5,7 @@ package org.veridger.database;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
@@ -169,5 +170,63 @@ class DeliverableQueryRepositoryTest {
         Filter inMilestone = new Filter(project.id(), milestone, null, null, null, null, null, null, null);
         assertThat(idsOf(queries.page(inMilestone, new MaxRows(50), null))).containsExactly(second, first);
         assertThat(queries.count(inMilestone)).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("the list of a project or of a milestone has the deliverables of its issues, specs and tasks alone, in one order over "
+            + "the kinds and the pages, also when records of several kinds and projects have the same id")
+    void theListOfAProject() {
+        Project project = seed.project();
+        Project other = seed.project();
+        Instant start = LedgerTestContext.START;
+        String shared = "shared-" + project.id().value();
+        String issue = seed.issue(project, 1, "issue", start).id().value();
+        String otherIssue = seed.issue(other, 1, "other issue", start).id().value();
+        seed.spec(project, SpecId.of(shared), "spec", start);
+        seed.task(other, TaskId.of(shared), "other task");
+        String task = seed.task(project, TaskId.of("own-" + shared), "task").id().value();
+        long taskFirst = deliver(DeliverableTarget.TASK, task, "document", null, null, start);
+        long foreignTask = deliver(DeliverableTarget.TASK, shared, "document", null, null, start);
+        long specFirst = deliver(DeliverableTarget.SPEC, shared, "document", null, null, start);
+        long issueOnly = deliver(DeliverableTarget.ISSUE, issue, "document", null, null, start);
+        long foreignIssue = deliver(DeliverableTarget.ISSUE, otherIssue, "document", null, null, start);
+        deliver(DeliverableTarget.ISSUE, "gone-" + shared, "document", null, null, start);
+        long specLast = deliver(DeliverableTarget.SPEC, shared, "document", null, null, start);
+        long taskLast = deliver(DeliverableTarget.TASK, task, "document", null, null, start);
+
+        assertThat(pagesOf(of(project))).containsExactly(List.of(taskLast, specLast), List.of(issueOnly, specFirst),
+                List.of(taskFirst));
+        assertThat(queries.count(of(project))).isEqualTo(5);
+        assertThat(pagesOf(of(other))).containsExactly(List.of(foreignIssue, foreignTask));
+
+        String milestone = "ms:" + project.id().value() + ":1.0";
+        milestones.insert(project.id().value(), milestone, "1.0", null);
+        milestones.linkItem(project.id().value(), HistoryEntity.SPEC, shared, milestone);
+        milestones.linkItem(project.id().value(), HistoryEntity.TASK, task, milestone);
+        Filter inMilestone = new Filter(project.id(), milestone, null, null, null, null, null, null, null);
+        assertThat(pagesOf(inMilestone)).containsExactly(List.of(taskLast, specLast), List.of(specFirst, taskFirst));
+        assertThat(queries.count(inMilestone)).isEqualTo(4);
+        assertThat(pagesOf(new Filter(project.id(), milestone, DeliverableTarget.ISSUE, null, null, null, null, null, null)))
+                .containsExactly(List.of());
+        assertThat(pagesOf(new Filter(other.id(), milestone, null, null, null, null, null, null, null)))
+                .as("the milestone of another project").containsExactly(List.of());
+
+        spy.clear();
+        assertThat(pagesOf(new Filter(project.id(), null, DeliverableTarget.SPEC, null, null, null, null, null, null)))
+                .containsExactly(List.of(specLast, specFirst));
+        assertThat(spy.statements()).as("only the specifications are read, by the filters that are given").singleElement().asString()
+                .contains("FROM spec target").doesNotContain("FROM issue", "FROM task", "milestone_item", "d.kind =", "CAST(");
+    }
+
+    /** The ids of every page of two rows. */
+    private List<List<Long>> pagesOf(Filter filter) {
+        List<List<Long>> pages = new ArrayList<>();
+        KeysetPage<Row> page = queries.page(filter, new MaxRows(2), null);
+        pages.add(idsOf(page));
+        while (page.truncated()) {
+            page = queries.page(filter, new MaxRows(2), page.rows().getLast().id());
+            pages.add(idsOf(page));
+        }
+        return pages;
     }
 }

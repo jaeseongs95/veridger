@@ -4,15 +4,16 @@ package org.veridger.database.repository;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.sql.Types;
 import java.time.Instant;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.CheckResult;
 import org.veridger.domain.rule.DeliverableTarget;
-import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.MaxRows;
 import org.veridger.domain.value.ProjectId;
@@ -25,7 +26,11 @@ import org.springframework.stereotype.Repository;
  * deliverable has no project column: its project and the title of its target are read from the issue, specification or task it is
  * about (a specification or task may move to another project, so the project is never read from the text of the id). No
  * attachment file is read: whether a deliverable has files is whether it names an attachment. Values are bind parameters, the SQL
- * is built from fixed fragments.
+ * is built from fixed fragments, and a filter that is not given is not in the statement.
+ *
+ * <p>The list of a project starts from the issues, the specifications and the tasks of the project (of the milestone, when one is
+ * given), one branch each, and finds the deliverables of each by their target. The list of every project reads the deliverables
+ * in their own order and has those whose target does not exist too.
  */
 @Repository
 public class DeliverableQueryRepository {
@@ -53,9 +58,10 @@ public class DeliverableQueryRepository {
             @Nullable Instant checkedAt, @Nullable String attachmentId, String recordedBy, Instant recordedAt) {
     }
 
-    private static final String COLUMNS = "SELECT d.id, d.target_entity, d.target_id, d.kind, d.deliverable_ref, d.location, "
-            + "d.summary, d.check_ref, d.check_result, d.checked_at, d.attachment_id, d.recorded_by, d.recorded_at, "
-            + "COALESCE(i.project_id, s.project_id, t.project_id) AS project_id, "
+    private static final String OWN_COLUMNS = "SELECT d.id, d.target_entity, d.target_id, d.kind, d.deliverable_ref, d.location, "
+            + "d.summary, d.check_ref, d.check_result, d.checked_at, d.attachment_id, d.recorded_by, d.recorded_at, ";
+
+    private static final String COLUMNS = OWN_COLUMNS + "COALESCE(i.project_id, s.project_id, t.project_id) AS project_id, "
             + "COALESCE(i.title, s.title, t.title) AS target_title ";
 
     private static final String TARGETS = "FROM deliverable d "
@@ -63,30 +69,71 @@ public class DeliverableQueryRepository {
             + "LEFT JOIN spec s ON d.target_entity = " + StateParameters.of(DeliverableTarget.SPEC) + " AND s.id = d.target_id "
             + "LEFT JOIN task t ON d.target_entity = " + StateParameters.of(DeliverableTarget.TASK) + " AND t.id = d.target_id";
 
-    /** The milestone holds the target of the deliverable (a milestone item stores the token of the target as its kind). */
-    private static final String IN_MILESTONE = "EXISTS (SELECT 1 FROM milestone_item mi WHERE mi.project_id = :project "
-            + "AND mi.milestone_id = :milestoneId AND mi.item_id = d.target_id AND mi.item_kind = CASE d.target_entity "
-            + "WHEN " + StateParameters.of(DeliverableTarget.ISSUE) + " THEN " + StateParameters.token(HistoryEntity.ISSUE)
-            + " WHEN " + StateParameters.of(DeliverableTarget.SPEC) + " THEN " + StateParameters.token(HistoryEntity.SPEC)
-            + " ELSE " + StateParameters.token(HistoryEntity.TASK) + " END)";
+    /**
+     * The columns of a list of one project, with the place of the row: the newest deliverable comes first. In the order of the id
+     * itself the database may read the deliverables of every project from the newest one until the page is full, which is all of
+     * them for a project that has few.
+     */
+    private static final String TARGET_COLUMNS = OWN_COLUMNS + "target.project_id, target.title AS target_title, -d.id AS place";
 
-    private static final String MATCHING_WHERE = " WHERE "
-            + "(CAST(:project AS VARCHAR) IS NULL OR COALESCE(i.project_id, s.project_id, t.project_id) = :project) "
-            + "AND (CAST(:milestoneId AS VARCHAR) IS NULL OR " + IN_MILESTONE + ") "
-            + "AND (CAST(:target AS VARCHAR) IS NULL OR d.target_entity = :target) "
-            + "AND (CAST(:targetId AS VARCHAR) IS NULL OR d.target_id = :targetId) "
-            + "AND (CAST(:kind AS VARCHAR) IS NULL OR d.kind = :kind) "
-            + "AND (:checkMode = 'ANY' OR (:checkMode = 'NONE' AND d.check_result IS NULL) "
-            + "OR (:checkMode = 'VALUE' AND d.check_result = :check)) "
-            + "AND (:attachedMode = 'ANY' OR (:attachedMode = 'YES' AND d.attachment_id IS NOT NULL) "
-            + "OR (:attachedMode = 'NO' AND d.attachment_id IS NULL)) "
-            + "AND (CAST(:dateFrom AS TIMESTAMP) IS NULL OR d.recorded_at >= :dateFrom) "
-            + "AND (CAST(:dateUntil AS TIMESTAMP) IS NULL OR d.recorded_at < :dateUntil)";
+    /** The targets of one kind in the project, or in the milestone of the project, with their deliverables. */
+    private record Branch(DeliverableTarget target, String ofProject, String ofMilestone) {
 
-    private static final String PAGE_FIRST_SQL = COLUMNS + TARGETS + MATCHING_WHERE + " ORDER BY d.id DESC";
-    private static final String PAGE_AFTER_SQL = COLUMNS + TARGETS + MATCHING_WHERE
-            + " AND d.id < :afterId ORDER BY d.id DESC";
-    private static final String COUNT_SQL = "SELECT COUNT(*) " + TARGETS + MATCHING_WHERE;
+        private static Branch of(DeliverableTarget target, String table) {
+            String kind = StateParameters.of(target);
+            String deliverables = " JOIN deliverable d ON d.target_entity = " + kind + " AND d.target_id = target.id";
+            return new Branch(target,
+                    " FROM " + table + " target" + deliverables + " WHERE target.project_id = :project",
+                    " FROM milestone_item mi JOIN " + table + " target ON target.id = mi.item_id" + deliverables
+                            + " WHERE mi.project_id = :project AND mi.milestone_id = :milestoneId AND mi.item_kind = "
+                            + StateParameters.token(target.historyEntity()) + " AND target.project_id = :project");
+        }
+    }
+
+    private static final List<Branch> BRANCHES = List.of(Branch.of(DeliverableTarget.ISSUE, "issue"),
+            Branch.of(DeliverableTarget.SPEC, "spec"), Branch.of(DeliverableTarget.TASK, "task"));
+
+    /** The conditions of the given filters on the deliverable itself, with their parameters; {@code first} comes before the first. */
+    private static final class Conditions {
+        private final StringBuilder sql = new StringBuilder();
+        private final Map<String, Object> params = new HashMap<>();
+        private final String first;
+
+        private Conditions(String first, Filter filter, @Nullable Long afterId) {
+            this.first = first;
+            add("d.target_id = :targetId", "targetId", filter.targetId());
+            CodeValue kind = filter.kind();
+            add("d.kind = :kind", "kind", kind == null ? null : kind.value());
+            CheckFilter check = filter.check();
+            if (check == CheckFilter.NONE) {
+                add("d.check_result IS NULL");
+            } else {
+                add("d.check_result = :check", "check", check == null ? null : check.name());
+            }
+            Boolean attached = filter.attached();
+            if (attached != null) {
+                add(attached ? "d.attachment_id IS NOT NULL" : "d.attachment_id IS NULL");
+            }
+            add("d.recorded_at >= :dateFrom", "dateFrom", UtcTime.toDb(filter.from()));
+            add("d.recorded_at < :dateUntil", "dateUntil", UtcTime.toDb(filter.until()));
+            add("d.id < :afterId", "afterId", afterId);
+        }
+
+        private void add(String condition) {
+            sql.append(sql.isEmpty() ? first : " AND ").append(condition);
+        }
+
+        private void add(String condition, String name, @Nullable Object value) {
+            if (value != null) {
+                add(condition);
+                params.put(name, value);
+            }
+        }
+    }
+
+    /** A statement without its order, and its parameters. */
+    private record Statement(String sql, Map<String, Object> params) {
+    }
 
     private final JdbcClient jdbc;
     private final SqlBuilder sqlBuilder;
@@ -98,18 +145,22 @@ public class DeliverableQueryRepository {
 
     /** A page of the deliverables that match, newest first, after the deliverable {@code afterId} (none: the first page). */
     public KeysetPage<Row> page(Filter filter, MaxRows maxRows, @Nullable Long afterId) {
-        String sql = afterId == null ? PAGE_FIRST_SQL : PAGE_AFTER_SQL;
-        JdbcClient.StatementSpec spec = bindMatching(jdbc.sql(sqlBuilder.applyLimit(sql, ":row_count"))
-                .param("row_count", maxRows.value() + 1), filter);
-        if (afterId != null) {
-            spec = spec.param("afterId", afterId);
-        }
-        return KeysetPage.of(spec.query((rs, _) -> row(rs)).list(), maxRows.value());
+        ProjectId project = filter.project();
+        Statement matching = project == null ? ofEveryProject(COLUMNS + TARGETS, filter, afterId)
+                : ofProject(TARGET_COLUMNS, filter, project, afterId);
+        String order = project == null ? " ORDER BY d.id DESC" : " ORDER BY place";
+        return KeysetPage.of(jdbc.sql(sqlBuilder.applyLimit(matching.sql() + order, ":row_count"))
+                .params(matching.params()).param("row_count", maxRows.value() + 1)
+                .query((rs, _) -> row(rs)).list(), maxRows.value());
     }
 
     /** How many deliverables match. */
     public long count(Filter filter) {
-        return bindMatching(jdbc.sql(COUNT_SQL), filter).query(Long.class).single();
+        ProjectId project = filter.project();
+        Statement matching = project == null ? ofEveryProject("SELECT d.id FROM deliverable d", filter, null)
+                : ofProject("SELECT d.id", filter, project, null);
+        return jdbc.sql("SELECT COUNT(*) FROM (" + matching.sql() + ") matching").params(matching.params())
+                .query(Long.class).single();
     }
 
     /** One deliverable by its id. */
@@ -118,27 +169,29 @@ public class DeliverableQueryRepository {
                 .query((rs, _) -> row(rs)).optional();
     }
 
-    private static JdbcClient.StatementSpec bindMatching(JdbcClient.StatementSpec spec, Filter filter) {
-        ProjectId filterProject = filter.project();
-        String project = filterProject == null ? null : filterProject.value();
-        String milestoneId = project == null ? null : filter.milestoneId();
-        CheckFilter filterCheck = filter.check();
-        String checkMode = filterCheck == null ? "ANY" : filterCheck == CheckFilter.NONE ? "NONE" : "VALUE";
-        String check = filterCheck != null && filterCheck != CheckFilter.NONE ? filterCheck.name() : null;
-        Boolean filterAttached = filter.attached();
-        String attachedMode = filterAttached == null ? "ANY" : filterAttached ? "YES" : "NO";
-        DeliverableTarget filterTarget = filter.target();
-        CodeValue filterKind = filter.kind();
-        return spec.param("project", project, Types.VARCHAR)
-                .param("milestoneId", milestoneId, Types.VARCHAR)
-                .param("target", filterTarget == null ? null : filterTarget.name(), Types.VARCHAR)
-                .param("targetId", filter.targetId(), Types.VARCHAR)
-                .param("kind", filterKind == null ? null : filterKind.value(), Types.VARCHAR)
-                .param("checkMode", checkMode, Types.VARCHAR)
-                .param("check", check, Types.VARCHAR)
-                .param("attachedMode", attachedMode, Types.VARCHAR)
-                .param("dateFrom", UtcTime.toDb(filter.from()), Types.TIMESTAMP)
-                .param("dateUntil", UtcTime.toDb(filter.until()), Types.TIMESTAMP);
+    /** The deliverables of every project; a milestone belongs to one project and is not used. */
+    private static Statement ofEveryProject(String select, Filter filter, @Nullable Long afterId) {
+        Conditions given = new Conditions(" WHERE ", filter, afterId);
+        DeliverableTarget target = filter.target();
+        given.add("d.target_entity = :target", "target", target == null ? null : target.name());
+        return new Statement(select + given.sql, given.params);
+    }
+
+    private static Statement ofProject(String select, Filter filter, ProjectId project, @Nullable Long afterId) {
+        Conditions given = new Conditions(" AND ", filter, afterId);
+        given.params.put("project", project.value());
+        String milestoneId = filter.milestoneId();
+        if (milestoneId != null) {
+            given.params.put("milestoneId", milestoneId);
+        }
+        StringBuilder sql = new StringBuilder();
+        for (Branch branch : BRANCHES) {
+            if (filter.target() == null || filter.target() == branch.target()) {
+                sql.append(sql.isEmpty() ? "" : " UNION ALL ").append(select)
+                        .append(milestoneId == null ? branch.ofProject() : branch.ofMilestone()).append(given.sql);
+            }
+        }
+        return new Statement(sql.toString(), given.params);
     }
 
     private static Row row(ResultSet rs) throws SQLException {
