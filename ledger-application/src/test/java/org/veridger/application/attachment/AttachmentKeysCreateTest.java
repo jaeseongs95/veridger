@@ -4,42 +4,156 @@ package org.veridger.application.attachment;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.mock;
 
 import java.io.IOException;
+import java.io.Serial;
+import java.io.UncheckedIOException;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.time.Duration;
+import java.util.Arrays;
+import java.util.List;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.util.unit.DataSize;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
+import org.veridger.testing.DirectoryLinks;
+import org.veridger.testing.files.FaultFileSystem;
+import org.veridger.testing.files.FaultFileSystem.Operation;
 
-/** A new key file is written in full or not left behind. */
+/** A new key file is written in full by the handle that made it, or not left behind. */
 class AttachmentKeysCreateTest {
 
-    @Test
-    @DisplayName("a key file that was made but cannot be written is deleted again, and the failure names no key")
-    void anUnwrittenKeyFileIsNotLeft(@TempDir Path temp) throws IOException {
-        Path keyDirectory = Files.createDirectory(temp.resolve("keys"));
-        AttachmentProperties properties = new AttachmentProperties(temp.resolve("att"), keyDirectory, "key-a",
+    @TempDir
+    Path temp;
+
+    private Path keyFolder;
+    private final FaultFileSystem faults = new FaultFileSystem(FileSystems.getDefault());
+
+    @BeforeEach
+    void makeTheKeyFolder() throws IOException {
+        keyFolder = Files.createDirectory(temp.resolve("keys"));
+    }
+
+    private AttachmentKeys keysIn(Path folder, SecureRandom random) {
+        AttachmentProperties properties = new AttachmentProperties(temp.resolve("att"), folder, "key-a",
                 DataSize.ofMegabytes(1), DataSize.ofMegabytes(2), DataSize.ofMegabytes(4), 2, DataSize.ofBytes(0),
                 Duration.ofMinutes(10), Duration.ofHours(1), Duration.ofMinutes(1));
-        PrivateFiles files = mock(PrivateFiles.class);
-        // what is made where the key file belongs cannot be opened for writing: a folder, on every file system and for every account
-        doAnswer(call -> Files.createDirectory(call.getArgument(0))).when(files).createKeyFile(any());
+        return new AttachmentKeys(properties, new PrivateFiles(), random);
+    }
 
-        assertThatThrownBy(() -> new AttachmentKeys(properties, files, new SecureRandom()).create())
-                .isInstanceOfSatisfying(InfrastructureException.class,
-                        failure -> assertThat(failure.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
-        try (Stream<Path> left = Files.list(keyDirectory)) {
-            assertThat(left).as("nothing is left in the key folder").isEmpty();
+    private static boolean isInTheKeyFolder(Path path) {
+        return path.getParent() != null && path.getParent().endsWith("keys");
+    }
+
+    private List<String> namesInTheKeyFolder() throws IOException {
+        try (Stream<Path> files = Files.list(keyFolder)) {
+            return files.map(file -> file.getFileName().toString()).toList();
+        }
+    }
+
+    private void refusedWith(InfrastructureCode code, String argument) throws IOException {
+        AttachmentKeys keys = keysIn(faults.wrap(keyFolder), new SecureRandom());
+        assertThatThrownBy(keys::create).isInstanceOfSatisfying(InfrastructureException.class, failure -> {
+            assertThat(failure.code()).isEqualTo(code);
+            assertThat(failure.args()).singleElement().asString().startsWith(argument);
+        });
+        assertThat(namesInTheKeyFolder()).as("nothing is left in the key folder").isEmpty();
+    }
+
+    @Test
+    @DisplayName("a key file that cannot be made, or whose protection cannot be looked at, is not left, and the failure names no key")
+    void anUnwrittenKeyFileIsNotLeft() throws IOException {
+        faults.failing(Operation.WRITE, AttachmentKeysCreateTest::isInTheKeyFolder);
+        refusedWith(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR, "IOException");
+
+        faults.failing(Operation.WRITE, _ -> false)
+                .failing(Operation.READ_ATTRIBUTES, AttachmentKeysCreateTest::isInTheKeyFolder);
+        refusedWith(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR, "IOException");
+    }
+
+    @Test
+    @DisplayName("a new key file that stays readable by another account is refused before the key is written, and is not left")
+    void anExposedKeyFileIsNotLeft() throws IOException {
+        faults.exposed(AttachmentKeysCreateTest::isInTheKeyFolder);
+
+        refusedWith(InfrastructureCode.ARTIFACT_STORAGE_UNSAFE, "newly created path is exposed: ");
+    }
+
+    @Test
+    @DisplayName("a file of another account that takes the path of the new key file never gets the key")
+    void theKeyNeverGoesToAnotherFile() throws IOException {
+        Path foreign = Files.writeString(temp.resolve("foreign"), "of another account");
+        Predicate<Path> secondOpen = FaultFileSystem.nth(2, AttachmentKeysCreateTest::isInTheKeyFolder);
+        // the first open makes the file; right before a second one by its path the other file stands there
+        faults.failing(Operation.WRITE, path -> {
+            if (secondOpen.test(path)) {
+                standIn(path, foreign);
+            }
+            return false;
+        });
+
+        String keyId = keysIn(faults.wrap(keyFolder), new SecureRandom()).create();
+
+        assertThat(foreign).hasContent("of another account");
+        assertThat(namesInTheKeyFolder()).containsExactly(keyId);
+        assertThat(keysIn(keyFolder, new SecureRandom()).byId(keyId).secret().getEncoded()).hasSize(32);
+    }
+
+    private static void standIn(Path path, Path foreign) {
+        try {
+            Files.delete(path);
+            Files.createLink(path, foreign);
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
+    }
+
+    @Test
+    @DisplayName("a key file that exists is never written over by a new key of the same id")
+    void anExistingKeyIsKept() throws IOException {
+        // the same key id every time, another key every time
+        AttachmentKeys keys = keysIn(keyFolder, new SecureRandom() {
+            @Serial
+            private static final long serialVersionUID = 1L;
+            private byte key;
+
+            @Override
+            public void nextBytes(byte[] bytes) {
+                Arrays.fill(bytes, bytes.length == 32 ? ++key : 0);
+            }
+        });
+        String keyId = keys.create();
+        byte[] first = Files.readAllBytes(keyFolder.resolve(keyId));
+
+        assertThatThrownBy(keys::create).isInstanceOfSatisfying(InfrastructureException.class, failure -> {
+            assertThat(failure.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR);
+            assertThat(failure).hasCauseInstanceOf(FileAlreadyExistsException.class);
+        });
+
+        assertThat(Files.readAllBytes(keyFolder.resolve(keyId))).isEqualTo(first);
+        assertThat(namesInTheKeyFolder()).containsExactly(keyId);
+    }
+
+    @Test
+    @DisplayName("a key folder that the owner set as a link gets the key in the folder it leads to")
+    void aLinkedKeyFolderIsUsed() throws IOException {
+        Path link = temp.resolve("linked-keys");
+        DirectoryLinks.createDirectoryLink(link, keyFolder);
+        try {
+            String keyId = keysIn(link, new SecureRandom()).create();
+
+            assertThat(namesInTheKeyFolder()).containsExactly(keyId);
+        } finally {
+            Files.deleteIfExists(link);
         }
     }
 }

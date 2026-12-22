@@ -24,7 +24,10 @@ import java.util.Set;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.files.FileProtection;
+import org.veridger.files.NewFile;
 import org.veridger.files.PathGuards;
+import org.veridger.files.PinnedDirectory;
+import org.veridger.files.PinnedDirectory.NewFileMode;
 import org.veridger.files.ProcessAccount;
 import org.veridger.files.ServicePrincipalAcl;
 import org.springframework.stereotype.Component;
@@ -179,11 +182,28 @@ public class PrivateFiles {
         requireOwnFile(file);
     }
 
-    /** Creates a new empty private key file (it must not exist); the key folder is set by the owner and may be a link. */
-    public void createKeyFile(Path file) throws IOException {
-        Files.createFile(file, attributesFor(file, false));
-        settle(file);
-        requireFile(file);
+    /**
+     * Writes a new private key file, whose name must be free; the key folder is set by the owner and may be a link. One handle
+     * makes the file, is held while its protection is made certain, writes the key and gives the file its name: the key never goes
+     * into a file that another account put at the path, and a file that could not be written in full is not left behind.
+     */
+    public void writeNewKeyFile(Path file, byte[] key) throws IOException {
+        Path folder = file.toAbsolutePath().getParent().toRealPath();
+        NewFile privateFile = NewFile.of(NewFileMode.PRIVATE).over(NewFile.Existing.NOTHING)
+                .protectedBy(new NewFile.Protection() {
+                    @Override
+                    public FileAttribute<?>[] fileAttributes() {
+                        return attributesFor(folder, false);
+                    }
+
+                    @Override
+                    public void settle(Path created) throws IOException {
+                        PrivateFiles.this.settle(created);
+                    }
+                });
+        try (PinnedDirectory pinned = PinnedDirectory.open(folder)) {
+            pinned.writeAtomic(file.getFileName().toString(), privateFile, out -> out.write(key));
+        }
     }
 
     /**

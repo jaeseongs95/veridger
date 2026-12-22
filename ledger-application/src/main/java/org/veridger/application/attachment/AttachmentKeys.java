@@ -4,12 +4,8 @@ package org.veridger.application.attachment;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.nio.channels.Channels;
 import java.nio.channels.FileChannel;
-import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.Collection;
@@ -103,23 +99,16 @@ public class AttachmentKeys {
 
     /**
      * Creates a new key file (owner only, 256 random bits) and returns its key id. The setting {@code active-key-id} is not
-     * changed: the owner does that, and until then the key is only kept. A file that was made but could not be written in full is
-     * deleted again, so no empty or short key file is left for a later start to read as a missing key.
+     * changed: the owner does that, and until then the key is only kept. The file has its name only once it is written in full
+     * ({@link PrivateFiles#writeNewKeyFile}), so no empty or short key file is left for a later start to read as a missing key.
      */
     public String create() {
         files.ensureDirectory(properties.keyDirectory());
         byte[] bytes = new byte[KEY_BYTES];
         random.nextBytes(bytes);
         String keyId = PREFIX + HexFormat.of().formatHex(keyIdRandom());
-        Path file = fileOf(keyId);
         try {
-            files.createKeyFile(file);
-            try {
-                write(file, bytes);
-            } catch (IOException | RuntimeException unfinished) {
-                discard(file, unfinished);
-                throw unfinished;
-            }
+            files.writeNewKeyFile(fileOf(keyId), bytes);
             return keyId;
         } catch (IOException failure) {
             throw storageFailure(failure);
@@ -140,23 +129,6 @@ public class AttachmentKeys {
     private static InfrastructureException storageFailure(IOException failure) {
         return new InfrastructureException(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR,
                 List.of(failure.getClass().getSimpleName()), failure);
-    }
-
-    private static void write(Path file, byte[] bytes) throws IOException {
-        try (FileChannel channel = FileChannel.open(file, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {
-            // the stream writes until every byte is written; a channel write alone may write fewer
-            Channels.newOutputStream(channel).write(bytes);
-            channel.force(true);
-        }
-    }
-
-    /** Deletes the key file that {@code unfinished} kept from being written; a failure to delete it is kept with that cause. */
-    private static void discard(Path file, Exception unfinished) {
-        try {
-            Files.deleteIfExists(file);
-        } catch (IOException notDeleted) {
-            unfinished.addSuppressed(notDeleted);
-        }
     }
 
     /**

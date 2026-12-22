@@ -168,25 +168,63 @@ class OAuthKeyStoreFaultTest {
     }
 
     @Test
-    @DisplayName("OCV-17: a new key whose file cannot be written, or cannot be moved into place, is OAUTH_KEY_STORAGE_IO_ERROR and leaves neither a temporary file nor a key file")
+    @DisplayName("OCV-17: a new key whose file cannot be made, looked at or moved into place is OAUTH_KEY_STORAGE_IO_ERROR and leaves neither a temporary file nor a key file")
     void aNewKeyThatCannotBeStoredLeavesNothing() throws IOException {
-        // owner-only like the folders the store makes, so that the fault and not the folder is what is refused
-        Path writeFails = OwnerOnly.directory(temp.resolve("write"));
-        // the first write makes the temporary file, the second writes the key into it
-        fs.failing(Operation.WRITE, second(named(".tmp")));
-        OAuthKeyStore store = new OAuthKeyStore();
-        refused(() -> store.prepareOnDisk(fs.wrap(writeFails)), InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR,
-                "IOException");
-        assertThat(filesIn(writeFails)).isEmpty();
-        nothingSigns(store);
+        List<Operation> faulted = new ArrayList<>(List.of(Operation.WRITE, Operation.READ_ATTRIBUTES));
+        if (!ACL_HOST) {
+            // on an ACL host the file is renamed by its open handle, which no file system of the JDK sees
+            faulted.add(Operation.MOVE);
+        }
+        for (Operation operation : faulted) {
+            // owner-only like the folders the store makes, so that the fault and not the folder is what is refused
+            Path keys = OwnerOnly.directory(temp.resolve(operation.name()));
+            FaultFileSystem failing = new FaultFileSystem(FileSystems.getDefault()).failing(operation, named(".tmp"));
+            OAuthKeyStore store = new OAuthKeyStore();
 
-        Path moveFails = OwnerOnly.directory(temp.resolve("move"));
-        FaultFileSystem moving = new FaultFileSystem(FileSystems.getDefault()).failing(Operation.MOVE, named(".tmp"));
-        refused(() -> store.prepareOnDisk(moving.wrap(moveFails)), InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR,
-                "IOException");
-        assertThat(moving.calls()).hasSize(1).allMatch(call -> call.startsWith("MOVE oauth-key-"));
-        assertThat(filesIn(moveFails)).isEmpty();
-        nothingSigns(store);
+            refused(() -> store.prepareOnDisk(failing.wrap(keys)), InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR,
+                    "IOException");
+            assertThat(failing.calls()).as("%s", operation).hasSize(1)
+                    .allMatch(call -> call.startsWith(operation + " "));
+            assertThat(filesIn(keys)).as("%s", operation).isEmpty();
+            nothingSigns(store);
+        }
+    }
+
+    @Test
+    @DisplayName("a file of another account that takes the path of the new key file, before it is written or before it is moved, neither gets the key nor becomes the key file")
+    void anotherFileIsNeverTheKeyFile() throws IOException {
+        Path foreign = Files.writeString(temp.resolve("foreign"), "of another account");
+        Path written = OwnerOnly.directory(temp.resolve("written"));
+        Predicate<Path> secondOpen = second(named(".tmp"));
+        fs.failing(Operation.WRITE, path -> {
+            if (secondOpen.test(path)) {
+                standIn(path, foreign);
+            }
+            return false;
+        });
+        assertThat(new OAuthKeyStore().prepareOnDisk(fs.wrap(written))).hasSize(1);
+        assertThat(foreign).hasContent("of another account");
+
+        Path moved = OwnerOnly.directory(temp.resolve("moved"));
+        FaultFileSystem swapping = new FaultFileSystem(FileSystems.getDefault()).swapsBeforeMove("of another account");
+        OAuthKeyStore store = new OAuthKeyStore();
+        if (ACL_HOST) {
+            // the open handle keeps every other file out
+            assertThat(store.prepareOnDisk(swapping.wrap(moved))).hasSize(1);
+        } else {
+            refused(() -> store.prepareOnDisk(swapping.wrap(moved)), InfrastructureCode.OAUTH_KEY_STORAGE_IO_ERROR,
+                    "FileSystemException");
+            nothingSigns(store);
+        }
+    }
+
+    private static void standIn(Path path, Path foreign) {
+        try {
+            Files.delete(path);
+            Files.createLink(path, foreign);
+        } catch (IOException failure) {
+            throw new UncheckedIOException(failure);
+        }
     }
 
     @Test

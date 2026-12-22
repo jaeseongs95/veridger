@@ -420,7 +420,7 @@ class AttachmentSupportBranchTest {
                 .isInstanceOfSatisfying(InfrastructureException.class,
                         e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
 
-        doThrow(new IOException("key create io")).when(mockFiles).createFile(any());
+        doThrow(new IOException("key create io")).when(mockFiles).writeNewKeyFile(any(), any());
         assertThatThrownBy(mockedKeys::create)
                 .isInstanceOfSatisfying(InfrastructureException.class,
                         e -> assertThat(e.code()).isEqualTo(InfrastructureCode.ARTIFACT_STORAGE_IO_ERROR));
