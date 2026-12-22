@@ -296,6 +296,12 @@ class SystemHostCommandsTest {
             return child.waitFor();
         }
 
+        /** The wait of the process itself: the inherited one asks for the exit code, which is there before the process ended. */
+        @Override
+        public boolean waitFor(long timeout, TimeUnit unit) throws InterruptedException {
+            return child.waitFor(timeout, unit);
+        }
+
         @Override
         public int exitValue() {
             return child.exitValue();
