@@ -128,7 +128,7 @@ class SeedSourcesTest {
                 "admin-port=a=b"));
 
         assertThat(read).containsExactly(Map.entry("mcp-port", "9000"), Map.entry(name, value), Map.entry("admin-port", "a=b"));
-        assertThatThrownBy(() -> read.put("other", "1")).isInstanceOf(UnsupportedOperationException.class);
+        assertThat(read).isUnmodifiable();
     }
 
     static Stream<Arguments> badDefaultsFiles() {

@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -25,11 +26,11 @@ class TestCaseKeyTest {
     @Test
     @VeridgerCase(testRef = "org.veridger.domain.value.TestManagementDomainBoundaryTest.testCaseKeyConstructorAndControlCategoryChecksEnforceNormalizationAndSafety()")
     void testCaseKeyConstructorAndControlCategoryChecksEnforceNormalizationAndSafety() {
-        assertThatThrownBy(() -> new TestCaseKey(null)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new TestCaseKey("")).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new TestCaseKey(" padded ")).isInstanceOf(IllegalArgumentException.class);
-        // NFD decomposed e + combining acute accent is not NFC
-        assertThatThrownBy(() -> new TestCaseKey("te\u0301st")).isInstanceOf(IllegalArgumentException.class);
+        // the last one is decomposed: an e and a combining acute accent are not NFC
+        for (String notNormalized : new @Nullable String[] {null, "", " padded ", "te\u0301st"}) {
+            assertThatThrownBy(() -> new TestCaseKey(notNormalized)).as("%s", notNormalized)
+                    .isInstanceOf(IllegalArgumentException.class);
+        }
 
         assertThat(TestCaseKey.namesLedgerId(null)).isFalse();
         assertThat(TestCaseKey.namesLedgerId("plain.Suite.case()")).isFalse();

@@ -7,6 +7,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -80,14 +84,16 @@ class WaitsTest {
 
     @Test
     @DisplayName("an interrupted wait ends with InterruptedException")
-    void anInterruptedWaitEnds() {
-        Thread.currentThread().interrupt();
-        try {
-            assertThatThrownBy(() -> Waits.until(Duration.ofSeconds(10), () -> false)).isInstanceOf(InterruptedException.class);
-            Thread.currentThread().interrupt();
-            assertThatThrownBy(() -> Waits.hang(Duration.ofSeconds(10))).isInstanceOf(InterruptedException.class);
-        } finally {
-            Thread.interrupted();
+    void anInterruptedWaitEnds() throws Exception {
+        // the interrupts stay on a thread of this test, so none can reach the thread that runs the other tests
+        try (ExecutorService waiting = Executors.newSingleThreadExecutor()) {
+            Future<?> ended = waiting.submit(() -> {
+                Thread.currentThread().interrupt();
+                assertThatThrownBy(() -> Waits.until(Duration.ofSeconds(10), () -> false)).isInstanceOf(InterruptedException.class);
+                Thread.currentThread().interrupt();
+                assertThatThrownBy(() -> Waits.hang(Duration.ofSeconds(10))).isInstanceOf(InterruptedException.class);
+            });
+            ended.get(30, TimeUnit.SECONDS);
         }
     }
 }

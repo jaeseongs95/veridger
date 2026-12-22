@@ -18,7 +18,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Callable;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -136,14 +139,16 @@ class SeedArchitectureTest {
         assertThat(MAIN.contain(SeedArchitectureTest.class)).isFalse();
     }
 
-    private static final class TemporaryFolderMaker {
-        Path make() throws IOException {
+    private static final class TemporaryFolderMaker implements Callable<Path> {
+        @Override
+        public Path call() throws IOException {
             return Files.createTempDirectory("sample");
         }
     }
 
-    private static final class EnvironmentReader {
-        String temp() {
+    private static final class EnvironmentReader implements Supplier<@Nullable String> {
+        @Override
+        public @Nullable String get() {
             return System.getenv("TEMP");
         }
     }

@@ -36,7 +36,7 @@ class ScopeTest {
                 .isEqualTo(Scope.VERIFY);
         assertThat(Scope.forTransition(HistoryEntity.CRITERION, CriterionState.NOT_MET, CriterionState.UNKNOWN))
                 .isEqualTo(Scope.VERIFY);
-        Expect.invalid(() -> Scope.forTransition(HistoryEntity.DELIVERABLE, IssueStatus.OPEN, IssueStatus.DISPUTED));
+        Expect.assertInvalid(() -> Scope.forTransition(HistoryEntity.DELIVERABLE, IssueStatus.OPEN, IssueStatus.DISPUTED));
     }
 
     @DisplayName("VER-39: the stored name of every scope fits the column of a grant (session_grant.grant_scope VARCHAR(16))")

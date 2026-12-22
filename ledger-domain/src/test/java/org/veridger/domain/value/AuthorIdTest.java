@@ -11,7 +11,7 @@ import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.domain.Expect;
 import org.veridger.domain.error.TrustCode;
 
-/** DOM-001, DOM-002, DOM-037: the author of a write, its client and its session, and the authors of CI and OAuth. */
+/** DOM-001, DOM-002, DOM-037: the author of a change, its client and its session, and the authors of CI and OAuth. */
 class AuthorIdTest {
 
     @DisplayName("DOM-001: valid author ids are accepted")

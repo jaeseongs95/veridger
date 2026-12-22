@@ -3,20 +3,21 @@
 package org.veridger.fileguard.samples;
 
 import java.io.IOException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
 import java.util.Set;
 
-/** Sample of the guard test: reads and sets the permissions of a file directly. */
-public final class ChangesThePermissions {
+/** Sample of the guard test: a filter that takes write access for others away, reading and setting the permissions directly. */
+public final class ChangesThePermissions implements DirectoryStream.Filter<Path> {
 
-    public Set<PosixFilePermission> read(Path path) throws IOException {
-        return Files.getPosixFilePermissions(path, LinkOption.NOFOLLOW_LINKS);
-    }
-
-    public void write(Path path, Set<PosixFilePermission> mode) throws IOException {
+    @Override
+    public boolean accept(Path path) throws IOException {
+        Set<PosixFilePermission> mode = Files.getPosixFilePermissions(path, LinkOption.NOFOLLOW_LINKS);
+        boolean open = mode.remove(PosixFilePermission.OTHERS_WRITE);
         Files.setPosixFilePermissions(path, mode);
+        return open;
     }
 }

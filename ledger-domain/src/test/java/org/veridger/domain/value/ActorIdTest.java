@@ -17,7 +17,7 @@ class ActorIdTest {
     @Test
     @VeridgerCase(testRef = "org.veridger.domain.IdentityTest.dom003_sessionKeyKeepsTheClient()")
     void dom003_sessionKeyKeepsTheClient() {
-        assertThat(new SessionKey("claude:1")).isEqualTo(new SessionKey("claude:1"));
+        assertThat(AuthorId.of("claude:1").sessionKey()).isEqualTo(new SessionKey("claude:1"));
         assertThat(new SessionKey("claude:1")).isNotEqualTo(new SessionKey("codex:1"));
         assertThat(ActorId.ofStored("someone")).isInstanceOf(ImportedActorId.class);
         assertThat(ActorId.ofStored("someone").sessionKey()).isNotEqualTo(AuthorId.of("claude:1").sessionKey());

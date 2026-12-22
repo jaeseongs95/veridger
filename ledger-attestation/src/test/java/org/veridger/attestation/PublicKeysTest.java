@@ -23,7 +23,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.veridger.attestation.AttestationException.Reason;
 
-/** ATT-010 .. ATT-012: the text forms of an Ed25519 public key and its fingerprint. */
+/** ATT-010 to ATT-012: the text forms of an Ed25519 public key and its fingerprint. */
 class PublicKeysTest {
 
     @Test

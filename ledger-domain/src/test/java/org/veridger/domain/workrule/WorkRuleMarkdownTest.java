@@ -16,6 +16,31 @@ import org.veridger.domain.error.ValidationReason;
 /** The Markdown of a work rule set. */
 class WorkRuleMarkdownTest {
 
+    /** Two rules of one set: neither has the optional texts, and the second overrides a rule of another set. */
+    private static WorkRuleMarkdown.Snapshot twoRulesOfOneSet() {
+        WorkRuleMarkdown.RuleRow first = new WorkRuleMarkdown.RuleRow(
+                "DEMO-R-0001", "DEMO", 1L, WorkRuleLevel.MUST, List.of(WorkRulePhase.GENERAL),
+                WorkRuleRole.AUTHOR, "PROCESS", 10, "Base rule", "Base body.", null, null, null);
+        WorkRuleMarkdown.RuleRow second = new WorkRuleMarkdown.RuleRow(
+                "DEMO-R-0002", "DEMO", 2L, WorkRuleLevel.SHOULD, List.of(WorkRulePhase.BEFORE_COMPLETE),
+                WorkRuleRole.ALL, "QUALITY", 20, "Override rule", "Override body.", null, null, "SHR-R-0001");
+        return new WorkRuleMarkdown.Snapshot("proj-1", 2L,
+                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", List.of(), List.of(first, second));
+    }
+
+    /** One rule with every optional text but an override, and the digest of its set. */
+    private static WorkRuleMarkdown.Snapshot oneCompleteRule() {
+        WorkRuleMarkdown.RuleRow row = new WorkRuleMarkdown.RuleRow(
+                "DEMO-R-0001", "DEMO", 1L, WorkRuleLevel.MUST,
+                List.of(WorkRulePhase.GENERAL, WorkRulePhase.BEFORE_COMPLETE), WorkRuleRole.ALL,
+                "PROCESS", 1, "Test first", "Run all tests.\nRecord VER.", "DEMO-ADR-0001", "Original quote", null);
+        return new WorkRuleMarkdown.Snapshot(
+                "DEMO", 1L, "8d757552a0ca2dc2e54e1c0c3534ea45117babf1c3b9f8787e0bf7e2868cd9b3",
+                List.of(new WorkRuleCanonical.SetEntry("DEMO", 1L,
+                        "21d8bef39d7bab1ecacad29494f5abbc0789b372f8558d3804f395f32aa4f524")),
+                List.of(row));
+    }
+
     @Test
     @VeridgerCase(testRef = "org.veridger.domain.workrule.WorkRuleDomainBoundaryTest.markdownEmptyHeaderMalformedAndPrefixDiff()")
     @DisplayName("WorkRuleMarkdown handles empty snapshots, null digest, malformed headers/UTF-8, and truncated diffs")
@@ -30,14 +55,7 @@ class WorkRuleMarkdownTest {
         assertThat(emptyKo).contains("rules_sha256=-", "적용 중인 작업 규칙이 없습니다.").endsWith("\n");
 
         // Multi-rule same-set rendering with overrides and absent optional fields (both EN and KO)
-        WorkRuleMarkdown.RuleRow first = new WorkRuleMarkdown.RuleRow(
-                "DEMO-R-0001", "DEMO", 1L, WorkRuleLevel.MUST, List.of(WorkRulePhase.GENERAL),
-                WorkRuleRole.AUTHOR, "PROCESS", 10, "Base rule", "Base body.", null, null, null);
-        WorkRuleMarkdown.RuleRow second = new WorkRuleMarkdown.RuleRow(
-                "DEMO-R-0002", "DEMO", 2L, WorkRuleLevel.SHOULD, List.of(WorkRulePhase.BEFORE_COMPLETE),
-                WorkRuleRole.ALL, "QUALITY", 20, "Override rule", "Override body.", null, null, "SHR-R-0001");
-        WorkRuleMarkdown.Snapshot multiSnap = new WorkRuleMarkdown.Snapshot("proj-1", 2L,
-                "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", List.of(), List.of(first, second));
+        WorkRuleMarkdown.Snapshot multiSnap = twoRulesOfOneSet();
         String multiEn = WorkRuleMarkdown.render(multiSnap, "en");
         String multiKo = WorkRuleMarkdown.render(multiSnap, "ko");
         assertThat(multiEn).contains("## DEMO\n", "- Overrides: `SHR-R-0001`").doesNotContain("- ADR:", "#### Source Quote");
@@ -75,15 +93,7 @@ class WorkRuleMarkdownTest {
     @VeridgerCase(testRef = "org.veridger.domain.workrule.WorkRuleDomainTest.markdownDeterminismAndHeader()")
     @DisplayName("Markdown renderer is deterministic, parses lang header, and locates first diff line")
     void markdownDeterminismAndHeader() {
-        WorkRuleMarkdown.RuleRow row = new WorkRuleMarkdown.RuleRow(
-                "DEMO-R-0001", "DEMO", 1L, WorkRuleLevel.MUST,
-                List.of(WorkRulePhase.GENERAL, WorkRulePhase.BEFORE_COMPLETE), WorkRuleRole.ALL,
-                "PROCESS", 1, "Test first", "Run all tests.\nRecord VER.", "DEMO-ADR-0001", "Original quote", null);
-        WorkRuleMarkdown.Snapshot snap = new WorkRuleMarkdown.Snapshot(
-                "DEMO", 1L, "8d757552a0ca2dc2e54e1c0c3534ea45117babf1c3b9f8787e0bf7e2868cd9b3",
-                List.of(new WorkRuleCanonical.SetEntry("DEMO", 1L,
-                        "21d8bef39d7bab1ecacad29494f5abbc0789b372f8558d3804f395f32aa4f524")),
-                List.of(row));
+        WorkRuleMarkdown.Snapshot snap = oneCompleteRule();
 
         byte[] en1 = WorkRuleMarkdown.renderBytes(snap, "en");
         byte[] en2 = WorkRuleMarkdown.renderBytes(snap, null);

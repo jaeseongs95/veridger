@@ -81,12 +81,7 @@ class AdrTest {
             assertThat(from.token()).isEqualTo(from.name());
         }
         assertThat(AdrStatus.VALID).containsExactlyInAnyOrder(AdrStatus.PROPOSED, AdrStatus.ACCEPTED);
-        assertThatThrownBy(() -> AdrStatus.VALID.remove(AdrStatus.PROPOSED))
-                .isInstanceOf(UnsupportedOperationException.class);
-        assertThatThrownBy(() -> AdrStatus.VALID.add(AdrStatus.REJECTED))
-                .isInstanceOf(UnsupportedOperationException.class);
-        assertThatThrownBy(AdrStatus.VALID::clear)
-                .isInstanceOf(UnsupportedOperationException.class);
+        assertThat(AdrStatus.VALID).isUnmodifiable();
         assertThat(AdrStatus.VALID).containsExactly(AdrStatus.PROPOSED, AdrStatus.ACCEPTED);
         // a record is created under adr_create; it and its links change under adr_update
         assertThat(HistoryEntity.ADR.createScope()).isEqualTo(Scope.ADR_CREATE);

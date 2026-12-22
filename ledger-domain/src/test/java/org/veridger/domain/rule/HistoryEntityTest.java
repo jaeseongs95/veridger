@@ -5,25 +5,12 @@ package org.veridger.domain.rule;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
-import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
-import org.veridger.domain.DomainFixtures;
-import org.veridger.domain.model.HistoryEntry;
-import org.veridger.domain.value.AuthorId;
-import org.veridger.domain.value.JsonDocument;
-import org.veridger.domain.value.OperationKey;
 
 /** DOM-039: the entities of the history and the scopes that write them. */
 class HistoryEntityTest {
-
-    private static HistoryEntry create(String reason) {
-        return new HistoryEntry(null, DomainFixtures.NOW, AuthorId.OWNER, Channel.AUTHOR.login(),
-                ActorAssurance.DECLARED, HistoryEntity.ISSUE, "E2E-I-0001", HistoryOp.CREATE, null, null,
-                JsonDocument.EMPTY_OBJECT, null, reason, null, null, null,
-                new OperationKey(UUID.randomUUID().toString()), null, null);
-    }
 
     @Test
     @VeridgerCase(testRef = "org.veridger.domain.ValueKnowledgeTest.writeScopeOfEveryEntity()")

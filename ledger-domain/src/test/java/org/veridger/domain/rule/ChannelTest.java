@@ -8,7 +8,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 
-/** DOM-038: the channel of a write. */
+/** DOM-038: the channel that a change is made through. */
 class ChannelTest {
 
     @Test

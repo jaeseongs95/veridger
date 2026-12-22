@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.domain.value.CanonicalPayload.Fields;
 
-/** DOM-028: the digest of the canonical payload of a write. */
+/** DOM-028: the digest of the canonical payload of a change. */
 class CanonicalPayloadTest {
 
     /** sha256 of {@code t4:save{k2:idt10:E2E-D-0001k1:vt1:1}}, computed independently with sha256sum. */

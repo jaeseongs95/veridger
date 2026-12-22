@@ -79,7 +79,7 @@ class WellKnownAccountsTest {
     @DisplayName("the service account is looked up by the name the host gives it, and a name of another language is not found")
     void theServiceAccountIsLookedUpByTheHostsName() throws IOException {
         Account service = new Account("NT-AUTORITÄT\\LOKALER DIENST");
-        FileSystem german = new FileSystemWithViews(HOST, FileSystemWithViews.WINDOWS, Map.of(service.getName(), service));
+        FileSystem german = new FileSystemWithViews(Map.of(service.getName(), service));
 
         assertThat(ServicePrincipalAcl.principal(german, WellKnownAccount.SERVICE, GERMAN)).isSameAs(service);
         assertThatThrownBy(() -> ServicePrincipalAcl.principal(german, WellKnownAccount.SERVICE, _ -> "NT AUTHORITY\\LocalService"))

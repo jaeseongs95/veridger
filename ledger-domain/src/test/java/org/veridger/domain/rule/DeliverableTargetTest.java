@@ -5,8 +5,11 @@ package org.veridger.domain.rule;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.ArrayList;
 import java.util.EnumSet;
+import java.util.List;
 import java.util.Locale;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -23,12 +26,12 @@ class DeliverableTargetTest {
         assertThat(DeliverableTarget.ISSUE.historyEntity()).isEqualTo(HistoryEntity.ISSUE);
         assertThat(DeliverableTarget.SPEC.historyEntity()).isEqualTo(HistoryEntity.SPEC);
         assertThat(DeliverableTarget.TASK.historyEntity()).isEqualTo(HistoryEntity.TASK);
-        EnumSet<HistoryEntity> others = EnumSet.complementOf(EnumSet.of(HistoryEntity.ISSUE, HistoryEntity.SPEC, HistoryEntity.TASK));
+        List<@Nullable HistoryEntity> others = new ArrayList<>(
+                EnumSet.complementOf(EnumSet.of(HistoryEntity.ISSUE, HistoryEntity.SPEC, HistoryEntity.TASK)));
+        others.add(null);
         for (HistoryEntity other : others) {
             assertThatThrownBy(() -> DeliverableTarget.of(other)).isInstanceOf(IllegalArgumentException.class)
                     .hasMessage("not a target entity: " + other);
         }
-        assertThatThrownBy(() -> DeliverableTarget.of(null)).isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("not a target entity: null");
     }
 }

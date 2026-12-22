@@ -18,10 +18,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * the release signature of {@code SHA256SUMS}. The vectors in the resources of {@code sshsig/} are made by OpenSSH:
+ * The release signature of {@code SHA256SUMS}. The vectors in the resources of {@code sshsig/} are made by OpenSSH; the public
+ * keys that the first two commands write are the resources {@code signer.pub} and {@code other-signer.pub}, and each comment
+ * names the resource that the other commands write:
  * <pre>
- * ssh-keygen -t ed25519 -N "" -C veridger-test-a -f keyA          # signer.pub is keyA.pub
- * ssh-keygen -t ed25519 -N "" -C veridger-test-b -f keyB          # other-signer.pub is keyB.pub
+ * ssh-keygen -t ed25519 -N "" -C veridger-test-a -f keyA
+ * ssh-keygen -t ed25519 -N "" -C veridger-test-b -f keyB
  * ssh-keygen -Y sign -f keyA -n veridger-release SHA256SUMS       # valid-sha512.sig
  * ssh-keygen -Y sign -f keyA -n veridger-release -O hashalg=sha256 SHA256SUMS   # valid-sha256.sig
  * ssh-keygen -Y sign -f keyB -n veridger-release SHA256SUMS       # other-key.sig

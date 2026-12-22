@@ -23,7 +23,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 
-/** The canonical JSON text of RFC 8785 (JCS) that the arguments digest is taken over: ATT-030 .. ATT-032, ATT-054. */
+/** The canonical JSON text of RFC 8785 (JCS) that the arguments digest is taken over: ATT-030 to ATT-032, ATT-054. */
 class JsonCanonicalizerTest {
 
     static Map<String, @Nullable Object> object(@Nullable Object... pairs) {

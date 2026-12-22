@@ -5,7 +5,9 @@ package org.veridger.domain.model;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.Arrays;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -26,12 +28,11 @@ class CodeAttributesTest {
     @VeridgerCase(testRef = "org.veridger.domain.DomainModelsAndRulesBoundaryTest.codeAttributesEnforcesSlotCountLengthAndGroupChecks()")
     @DisplayName("CodeAttributes enforces slot count, length limits, varargs padding, and group checks")
     void codeAttributesEnforcesSlotCountLengthAndGroupChecks() {
-        assertThatThrownBy(() -> new CodeAttributes(null))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("10");
-        assertThatThrownBy(() -> new CodeAttributes(List.of("only-one")))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("10");
+        for (List<@Nullable String> notTenSlots : Arrays.<@Nullable List<@Nullable String>>asList(null, List.of("only-one"))) {
+            assertThatThrownBy(() -> new CodeAttributes(notTenSlots)).as("%s", notTenSlots)
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("10");
+        }
 
         CodeAttributes padded = CodeAttributes.of("Y", "extra");
         assertThat(padded.get(1)).isEqualTo("Y");

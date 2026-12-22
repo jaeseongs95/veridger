@@ -21,8 +21,9 @@ import org.junit.jupiter.api.io.TempDir;
 import org.veridger.testing.DirectoryLinks;
 
 /**
- * {@link FileLocks} against the lock of another process (a child JVM that holds the file lock until told to let go) and against a
- * second name of the same file (a folder link or junction, which cmd.exe makes where symbolic links are not allowed).
+ * {@link FileLocks} against the lock of another process and against a second name of the same file. The other process is a
+ * child JVM that holds the file lock until told to let go. The second name leads through a folder link, or through a junction,
+ * which cmd.exe makes where symbolic links are not allowed.
  */
 class FileLocksProcessTest {
 

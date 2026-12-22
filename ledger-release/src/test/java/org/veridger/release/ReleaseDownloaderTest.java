@@ -83,7 +83,7 @@ class ReleaseDownloaderTest {
         server.createContext("/redir-userinfo", ex -> sendRedirect(ex, 302, "http://user:pass@127.0.0.1/ok"));
         server.createContext("/redir-no-loc", ex -> sendEmpty(ex, 302));
         server.createContext("/redir-blank-loc", ex -> sendRedirect(ex, 302, "   "));
-        server.createContext("/redir-bad-loc", ex -> sendRedirect(ex, 302, "http://[::1"));
+        server.createContext("/redir-bad-loc", ex -> sendRedirect(ex, 302, "https://[::1"));
         server.createContext("/redir-dup-loc", ex -> {
             try (ex) {
                 ex.getResponseHeaders().add("Location", "/ok");
@@ -323,7 +323,7 @@ class ReleaseDownloaderTest {
         try (ReleaseDownloader strict = ReleaseDownloader.defaultDownloader()) {
             assertDownloadReason(() -> strict.downloadBytes(URI.create("/relative"), 128), Reason.INVALID_URL);
             assertDownloadReason(() -> strict.downloadBytes(URI.create("mailto:ops@example.com"), 128), Reason.INVALID_URL);
-            assertDownloadReason(() -> strict.downloadBytes(URI.create("http://github.com/a.jar"), 128),
+            assertDownloadReason(() -> strict.downloadBytes(withoutTls("https://github.com/a.jar"), 128),
                     Reason.DISALLOWED_SCHEME);
             assertDownloadReason(() -> strict.downloadBytes(URI.create("ftp://github.com/a.jar"), 128),
                     Reason.DISALLOWED_SCHEME);
@@ -337,7 +337,8 @@ class ReleaseDownloaderTest {
                     Reason.DISALLOWED_HOST);
         }
 
-        HttpClient downgradeStub = new StubRedirectClient("http://github.com/downgraded.jar");
+        HttpClient downgradeStub = new StubFixedResponseClient(302,
+                Map.of("Location", List.of(withoutTls("https://github.com/downgraded.jar").toString())), new byte[0]);
         try (ReleaseDownloader downloader = new ReleaseDownloader(downgradeStub,
                 Set.of("github.com"), true, 3, Duration.ofSeconds(5))) {
             assertDownloadReason(() -> downloader.downloadBytes(URI.create("https://github.com/release.jar"), 128),
@@ -494,6 +495,11 @@ class ReleaseDownloaderTest {
         void run() throws IOException;
     }
 
+    /** An address that the policy allows but for its scheme: the same one over plain HTTP. */
+    private static URI withoutTls(String https) {
+        return URI.create(https.replaceFirst("^https:", "http:"));
+    }
+
     private static void assertDownloadReason(ThrowingCall call, Reason expected) {
         assertThatThrownBy(call::run)
                 .isInstanceOf(ReleaseDownloadException.class)
@@ -501,13 +507,7 @@ class ReleaseDownloaderTest {
                 .isEqualTo(expected);
     }
 
-    private static final class StubRedirectClient extends StubFixedResponseClient {
-        StubRedirectClient(String location) {
-            super(302, Map.of("Location", List.of(location)), new byte[0]);
-        }
-    }
-
-    private static class StubFixedResponseClient extends HttpClient {
+    private static final class StubFixedResponseClient extends HttpClient {
         private final int status;
         private final HttpHeaders headers;
         private final byte[] body;

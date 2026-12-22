@@ -33,6 +33,7 @@ import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
@@ -253,33 +254,30 @@ class PinnedDirectoryTest {
             pinned.deleteIfExists("item.bin");
             assertThat(fake.dispositionDeletes).isEqualTo(dispositionBefore + 1);
             assertThat(fake.entries).doesNotContainKey("\\\\?\\C:\\staged\\item.bin");
+            pinned.verifyUnchanged();
+        }
 
-            // Flush failure cleans up temp file without leaving partial entries behind.
-            fake.failFlush = 5;
-            assertThatThrownBy(() -> pinned.writeAtomic("broken.bin", payload)).isInstanceOf(IOException.class);
-            fake.failFlush = 0;
-            assertThat(fake.entries.keySet())
-                    .noneMatch(key -> key.contains(".pinned-") || key.endsWith("broken.bin"));
+        // a flush that fails cleans up the temporary file and leaves no partial entry behind
+        FakeKernel32 full = new FakeKernel32();
+        full.failFlush = 5;
+        try (PinnedDirectory pinned = WindowsPinnedDirectory.open(full, STAGED)) {
+            assertThatThrownBy(() -> pinned.writeAtomic("broken.bin", new byte[] {1})).isInstanceOf(IOException.class);
+        }
+        assertThat(full.entries.keySet()).noneMatch(key -> key.contains(".pinned-") || key.endsWith("broken.bin"));
 
-            // Swap probe file index and verify detection.
-            fake.probeFileIndexLow = 999;
-            assertThatThrownBy(pinned::verifyUnchanged).isInstanceOf(FileSystemException.class);
-            fake.probeFileIndexLow = null;
-
-            // Swap probe volume serial and verify detection.
-            fake.probeVolumeSerial = 777;
-            assertThatThrownBy(pinned::verifyUnchanged).isInstanceOf(FileSystemException.class);
-            fake.probeVolumeSerial = null;
-
-            // Swap probe final path and verify detection.
-            fake.probeFinalPath = "\\\\?\\C:\\swapped";
-            assertThatThrownBy(pinned::verifyUnchanged).isInstanceOf(FileSystemException.class);
-            fake.probeFinalPath = null;
-
-            // Replace probe path with reparse point and verify detection.
-            fake.probeAttributes = WindowsPinnedDirectory.FILE_ATTRIBUTE_DIRECTORY
-                    | WindowsPinnedDirectory.FILE_ATTRIBUTE_REPARSE_POINT;
-            assertThatThrownBy(pinned::verifyUnchanged).isInstanceOf(FileSystemException.class);
+        // the path leads to another file index, another volume, another final path or a link once the folder is open
+        for (Consumer<FakeKernel32> swap : List.<Consumer<FakeKernel32>>of(
+                kernel -> kernel.probeFileIndexLow = 999,
+                kernel -> kernel.probeVolumeSerial = 777,
+                kernel -> kernel.probeFinalPath = "\\\\?\\C:\\swapped",
+                kernel -> kernel.probeAttributes = WindowsPinnedDirectory.FILE_ATTRIBUTE_DIRECTORY
+                        | WindowsPinnedDirectory.FILE_ATTRIBUTE_REPARSE_POINT)) {
+            FakeKernel32 swapped = new FakeKernel32();
+            try (PinnedDirectory pinned = WindowsPinnedDirectory.open(swapped, STAGED)) {
+                pinned.verifyUnchanged();
+                swap.accept(swapped);
+                assertThatThrownBy(pinned::verifyUnchanged).isInstanceOf(FileSystemException.class);
+            }
         }
 
         assertThat(WindowsPinnedDirectory.linkKernel32(() -> {

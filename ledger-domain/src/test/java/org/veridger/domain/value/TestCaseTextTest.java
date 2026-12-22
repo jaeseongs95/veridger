@@ -5,8 +5,11 @@ package org.veridger.domain.value;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -28,10 +31,13 @@ class TestCaseTextTest {
     @DisplayName("TCM-DOM-08 TestCaseText enforces QA field rules, preserves ledger IDs in prose, and blocks control chars")
     void qaTextRules() {
         assertThat(TestCaseText.requiredKindCode(" UNIT ", "kind")).isEqualTo("UNIT");
-        assertThat(reasonOf(() -> TestCaseText.requiredKindCode(null, "kind"))).isEqualTo(ValidationReason.REQUIRED);
-        assertThat(reasonOf(() -> TestCaseText.requiredKindCode("  ", "kind"))).isEqualTo(ValidationReason.MUST_NOT_BE_BLANK);
-        assertThat(reasonOf(() -> TestCaseText.requiredKindCode("unit", "kind"))).isEqualTo(ValidationReason.TEST_CASE_KIND_FORMAT);
-        assertThat(reasonOf(() -> TestCaseText.requiredKindCode("UNIT-1", "kind"))).isEqualTo(ValidationReason.TEST_CASE_KIND_FORMAT);
+        Map<@Nullable String, ValidationReason> refusedKinds = new LinkedHashMap<>();
+        refusedKinds.put(null, ValidationReason.REQUIRED);
+        refusedKinds.put("  ", ValidationReason.MUST_NOT_BE_BLANK);
+        refusedKinds.put("unit", ValidationReason.TEST_CASE_KIND_FORMAT);
+        refusedKinds.put("UNIT-1", ValidationReason.TEST_CASE_KIND_FORMAT);
+        refusedKinds.forEach((kind, reason) -> assertThat(reasonOf(() -> TestCaseText.requiredKindCode(kind, "kind")))
+                .as("%s", kind).isEqualTo(reason));
 
         assertThat(TestCaseText.requiredTitle("Verify APP-S-0063 login", "title"))
                 .isEqualTo("Verify APP-S-0063 login");
@@ -70,7 +76,8 @@ class TestCaseTextTest {
         assertThat(TestCaseText.optionalTestRef(" ", "test_ref")).isNull();
         assertThat(Objects.requireNonNull(TestCaseText.optionalTestRef("com.acme.A.test()", "test_ref")).value()).isEqualTo("com.acme.A.test()");
         assertThat(TestCaseText.refKey("VDG-TC-MANUAL-0001", null)).isEqualTo("manual:VDG-TC-MANUAL-0001");
-        assertThat(TestCaseText.refKey("VDG-TC-UNIT-0001", "abc")).isEqualTo("abc");
+        String testRefHash = TestCaseKey.of("com.acme.A.test()", "test_ref").hash();
+        assertThat(TestCaseText.refKey("VDG-TC-UNIT-0001", testRefHash)).isEqualTo(testRefHash);
         assertThat(TestCaseText.clipTitle("a\nb\tc\u202Ed" + "x".repeat(350))).hasSize(300);
         assertThat(TestCaseText.clipPurpose("a\r\nb\u202Ec" + "x".repeat(2100))).hasSize(2000);
     }

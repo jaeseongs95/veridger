@@ -21,7 +21,7 @@ import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 
-/** DOM-008, DOM-041: the audit reason of a write. */
+/** DOM-008, DOM-041: the audit reason of a change. */
 class ReasonTest {
 
     private static HistoryEntry create(String reason) {

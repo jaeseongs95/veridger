@@ -5,6 +5,7 @@ package org.veridger.domain.workrule;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.adapter.junit5.VeridgerCase;
@@ -12,7 +13,7 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.value.ProjectCode;
 
-/** The ids of work rules, rule sets and proposals. */
+/** The ids of a work rule, a rule set and a proposal. */
 class WorkRuleIdTest {
 
     private static void assertSingleReason(ValidationException e, String field, ValidationReason reason) {
@@ -28,12 +29,11 @@ class WorkRuleIdTest {
         assertThatThrownBy(() -> WorkRuleId.of(null))
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertSingleReason(e, "rule_id", ValidationReason.WORK_RULE_ID_FORMAT));
-        assertThatThrownBy(() -> WorkRuleId.of("overrides_rule_id", null))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertSingleReason(e, "overrides_rule_id", ValidationReason.WORK_RULE_ID_FORMAT));
-        assertThatThrownBy(() -> WorkRuleId.of("overrides_rule_id", "INVALID"))
-                .isInstanceOfSatisfying(ValidationException.class,
-                        e -> assertSingleReason(e, "overrides_rule_id", ValidationReason.WORK_RULE_ID_FORMAT));
+        for (String noId : new @Nullable String[] {null, "INVALID"}) {
+            assertThatThrownBy(() -> WorkRuleId.of("overrides_rule_id", noId)).as("%s", noId)
+                    .isInstanceOfSatisfying(ValidationException.class,
+                            e -> assertSingleReason(e, "overrides_rule_id", ValidationReason.WORK_RULE_ID_FORMAT));
+        }
         assertThat(WorkRuleId.of("overrides_rule_id", "DEMO-R-0001").value()).isEqualTo("DEMO-R-0001");
         assertThat(WorkRuleId.parse(null)).isEmpty();
 

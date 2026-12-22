@@ -27,7 +27,7 @@ import org.junit.jupiter.params.provider.NullSource;
 import org.veridger.adapter.junit5.VeridgerCase;
 import org.veridger.attestation.AttestationException.Reason;
 
-/** The text form of a host attestation token: ATT-001 .. ATT-008, ATT-035, OPK-015, PCS-040, CMP-01, CMP-02. */
+/** The text form of a host attestation token: ATT-001 to ATT-008, ATT-035, OPK-015, PCS-040, CMP-01, CMP-02. */
 class AttestationTokenTest {
 
     private static final String OTHER_ARGUMENTS = ArgumentsDigest.of(Map.of("a", 1));

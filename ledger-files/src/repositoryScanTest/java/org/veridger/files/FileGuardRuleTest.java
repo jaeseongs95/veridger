@@ -21,7 +21,7 @@ import org.veridger.fileguard.samples.UsesTheFilesModule;
 import org.veridger.testing.ArchitectureRules;
 
 /**
- * ARC-033: the structure rule that keeps the questions about the kind of a file system in this module, checked on itself. It refuses
+ * ARC-033: the structure rule that keeps the questions about file system kinds in this module, checked on itself. It refuses
  * each way a class outside the module decides by the kind (and names the class), and it lets pass what a class does with the module:
  * a rule that finds nothing would pass the very code it is made to refuse.
  */

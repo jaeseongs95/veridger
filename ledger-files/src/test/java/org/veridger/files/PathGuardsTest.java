@@ -168,7 +168,7 @@ class PathGuardsTest {
                 assertThatThrownBy(() -> PathGuards.requirePlainDirectories(files.path(refused), false)).as(refused)
                         .isInstanceOf(FileSystemException.class);
             }
-            // a .. over a plain folder is its parent, and . is nothing
+            // a step back over a plain folder leads to its parent, and a single dot is no step
             PathGuards.requirePlainDirectories(files.path("/a/b/./../b"), true);
             assertThatThrownBy(() -> PathGuards.requireNoLinkAncestors(files.path("/a/link/../leaf")))
                     .isInstanceOf(FileSystemException.class);

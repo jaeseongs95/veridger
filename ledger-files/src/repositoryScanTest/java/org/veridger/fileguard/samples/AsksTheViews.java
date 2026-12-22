@@ -3,11 +3,13 @@
 package org.veridger.fileguard.samples;
 
 import java.nio.file.FileSystem;
+import java.util.function.Predicate;
 
 /** Sample of the guard test: asks the file system which attribute views it supports. */
-public final class AsksTheViews {
+public final class AsksTheViews implements Predicate<FileSystem> {
 
-    public boolean hasPosix(FileSystem fileSystem) {
+    @Override
+    public boolean test(FileSystem fileSystem) {
         return fileSystem.supportedFileAttributeViews().contains("posix");
     }
 }

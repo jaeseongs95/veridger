@@ -15,7 +15,7 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 
-/** OPK-014, DOM-007: the operation key of a write and the keys derived from it. */
+/** OPK-014, DOM-007: the operation key of a change and the keys derived from it. */
 class OperationKeyTest {
 
     private static ValidationIssue onlyIssue(LedgerException e) {

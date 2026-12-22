@@ -3,7 +3,6 @@
 package org.veridger.domain.model;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.entry;
 
 import java.time.Instant;
@@ -97,8 +96,8 @@ class ProjectAttributesTest {
         assertThat(attributes.definition("missing")).isEmpty();
         assertThat(attributes.effective()).containsExactly(entry(ProjectAttrDef.KIND, List.of("CLI", "WEB", "API")),
                 entry(ProjectAttrDef.TEST_CASES, List.of("N")));
-        assertThatThrownBy(() -> attributes.effective().put("x", List.of())).isInstanceOf(UnsupportedOperationException.class);
-        assertThatThrownBy(() -> attributes.storedOf(ProjectAttrDef.KIND).clear()).isInstanceOf(UnsupportedOperationException.class);
+        assertThat(attributes.effective()).isUnmodifiable();
+        assertThat(attributes.storedOf(ProjectAttrDef.KIND)).isUnmodifiable();
     }
 
     @Test

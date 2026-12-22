@@ -20,7 +20,7 @@ import org.veridger.testing.files.FaultFileSystem;
 import org.veridger.testing.files.FaultFileSystem.Operation;
 import org.veridger.testing.files.InMemoryFileSystem;
 
-/** ARC-033: the kind of a file system is decided by its attribute views, per file system, per volume and per path. */
+/** ARC-033: the attribute views of a file system decide its kind, per file system, per volume and per path. */
 class FileKindTest {
 
     private static Path existing(InMemoryFileSystem files, String name) {
