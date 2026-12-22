@@ -23,7 +23,7 @@ docker build \
   -t veridger:18.0.0 .
 ```
 
-재현 가능한 빌드를 위해 베이스 이미지 다이제스트를 고정하려면 `--build-arg JDK_IMAGE=eclipse-temurin:25-jdk-noble@sha256:<digest>`와 `--build-arg JRE_IMAGE=eclipse-temurin:25-jre-noble@sha256:<digest>`를 함께 지정합니다.
+`Dockerfile`은 두 베이스 이미지의 다이제스트를 고정하므로 같은 커밋은 언제나 같은 레이어 위에서 빌드됩니다. 베이스 이미지의 새 패치를 받으려면 `docker buildx imagetools inspect eclipse-temurin:25-jre-noble`로 현재 다이제스트를 읽어 `Dockerfile`의 기본값을 바꾸거나, 한 번의 빌드에만 `--build-arg JDK_IMAGE=eclipse-temurin:25-jdk-noble@sha256:<digest>`와 `--build-arg JRE_IMAGE=eclipse-temurin:25-jre-noble@sha256:<digest>`로 지정합니다.
 
 **확인:** 이미지 사용자가 `10001:10001`이고 JAR 세 개가 읽기 전용(`0444`)으로 들어 있는지 확인합니다.
 
@@ -53,7 +53,13 @@ docker run --rm --entrypoint sh veridger:18.0.0 -c 'id && ls -l /opt/veridger/li
    install -d -m 0700 secrets
    ```
 
-   로컬에서 빌드했다면 `.env`의 `VERIDGER_IMAGE=veridger:18.0.0`를 맞추고, 배포된 이미지를 쓴다면 `ghcr.io/jaeseongs95/veridger` 다이제스트를 고정합니다.
+   로컬에서 빌드했다면 `.env`의 `VERIDGER_IMAGE=veridger:18.0.0`를 맞추고, 배포된 이미지를 쓴다면 `ghcr.io/jaeseongs95/veridger` 다이제스트를 고정합니다. `VERIDGER_IMAGE`가 없으면 Compose가 멈춥니다. 배포 태그 `latest`와 `<major>.<minor>`는 더 새로운 릴리스로만 옮겨 가므로, 운영에서는 전체 버전과 다이제스트를 함께 고정합니다.
+
+   배포된 이미지를 쓰기 전에 이 저장소의 릴리스 워크플로가 만든 것인지 확인합니다.
+
+   ```sh
+   gh attestation verify oci://ghcr.io/jaeseongs95/veridger:18.0.0 --repo jaeseongs95/veridger
+   ```
 
 2. JDBC 드라이버 JAR를 `config/drivers/`(예: `config/drivers/postgresql.jar`)에 두고 배포처가 공개한 SHA-256 다이제스트와 비교합니다.
 

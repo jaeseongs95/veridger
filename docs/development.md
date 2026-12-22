@@ -31,7 +31,7 @@ no database and no other process.
 | `integrationTest` | The test database, Spring contexts, loopback HTTP | Two test JVMs at the same time, each test class or Spring context with a database of its own |
 | `processTest` | Child processes: Java programs, shells, a headless browser | Two test JVMs at the same time, unless a module keeps one for tests that measure time. The task runs alone: after every other test task of the run, and one module at a time, because its tests hold the programs to the real time limits of the product |
 | `repositoryScanTest` | The files of the repository, read as text (sources, build files, documents) | Runs again only when the scanned files change |
-| `systemTest` | The packaged jars of the product, installed and started as processes on the test database (`ledger-system-test`) | Two test classes at the same time, each with an installation of its own |
+| `systemTest` | The packaged jars of the product, installed and started as processes on the test database (`ledger-system-test`); the server in a Spring context together with the built client hook, started as a process (`ledger-mcp-server`) | `ledger-system-test` runs two test classes at the same time, each with an installation of its own; `ledger-mcp-server` uses one test JVM |
 
 The tests of `ledger-arch-checks` hold the test code of every module to three rules:
 
@@ -41,12 +41,6 @@ The tests of `ledger-arch-checks` hold the test code of every module to three ru
   a security provider, a logger) is marked `@Isolated` or `@ResourceLock`.
 - Classes for an ArchUnit rule come from `ArchitectureRules` of `ledger-test-platform` (`productionClasses`, `classesWithTests`,
   `classesOf`), which imports a package tree once per test JVM.
-
-A process test that runs a Windows PowerShell script, or the PowerShell part of an installer, on its own runs it in `ShellBatch` of
-`ledger-test-platform`: one Windows PowerShell for each test class (`@RegisterExtension static final ShellBatch POWER_SHELL =
-ShellBatch.powerShell();`), which runs each script with its own arguments, environment variables and folder and puts the
-environment back after it. A test of how a script starts as a user starts it (from `cmd.exe`, with its command line) runs it as a
-process of its own.
 
 `./gradlew check testTimeSummary` runs the tests and then prints the time of each module and suite and the slowest test classes
 (also written to `build/reports/test-times/summary.txt`). After a test run, `./gradlew testTimeSummary` alone sums up the results that
@@ -176,7 +170,7 @@ it must show no token, path, e-mail address or real name. The alternative text a
 
 ## Layout
 
-- `ledger-domain`, `ledger-attestation`, `ledger-files`, `ledger-web`, `ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`,
+- `ledger-domain`, `ledger-attestation`, `ledger-files`, `ledger-release`, `ledger-web`, `ledger-database`, `ledger-application`, `ledger-mcp-server`, `ledger-admin-web`,
   `ledger-cli`, `ledger-seed`, `ledger-hook-client`, `ledger-client-hook`, `ledger-test-adapter`: the modules above, each with `src/main` and `src/test`; `ledger-system-test` and `ledger-arch-checks` have `src/test` only. `ledger-test-platform` contains only test code: the support that the tests of every module share. Its main part needs no module of the product (the shared architecture and source rules, and the `@VeridgerCase` marker of `ledger-test-adapter` that keeps a rewritten test linked to its ledger test case); its feature `database` holds the template and copied test databases and is used by the integration tests only. No main code depends on it.
 - `adapters/`: file-only test client adapter wrappers and plugins for Gradle (`adapters/gradle`), Maven (`adapters/maven`), Jest and Vitest (`adapters/js`), and pytest (`adapters/pytest`).
 - `clients/claude`, `clients/codex`, `clients/antigravity`: the manifests and README of each client plugin; the build stages them with

@@ -93,22 +93,15 @@
   the database session must run in UTC, and a server that finds otherwise does not start (`ledger.schema.require-utc`). Each program
   sets the default time zone of its own JVM to UTC when it starts. A command given as in this README therefore needs no
   `-Duser.timezone=UTC`, whatever time zone the host has; the service definitions of the installers pass the option as well.
-- **ANSI SQL.** The product does not bundle a JDBC driver: the user obtains the JDBC driver of the database of their choice
-  and registers it with `driver-register`. The SQL is ANSI and uses the JDBC standard, and no DBMS-specific feature is used: the
-  schema files have no triggers, procedures, views, sequences, identity columns or boolean columns, and the rules that the database
-  used to enforce are enforced by the application services. A few places differ by product: the row limit of a list, the
-  declaration of the long text column type, the probe that proves the encoding of the database, the write lock of a table, and the
-  insert of a row whose key another row may already hold (insert unless the key is taken, or insert or update). `SqlBuilder` chooses
-  each of them from the product of the connection. The insert unless the key is taken waits for a transaction that is writing the
-  same key and leaves the transaction usable on every product. The insert or update is one statement that cannot fail on a key
-  written at the same moment on PostgreSQL; on a product where it is a `MERGE`, of two transactions that insert the same new
-  key at once one can fail with a duplicate key. PostgreSQL is the
-  database that is tested and guaranteed in this edition. Other products may work but are not tested, and outside these places
-  this edition contains no tailoring for a particular product (collations, session settings). The database must use UTF-8 and compare text case- and accent-sensitively; `migrate` and the startup check refuse a database whose text columns compare identifiers without telling case or accents apart (`DATABASE_COLLATION_INSENSITIVE`).
-  `migrate` proves the encoding before it changes anything: it sends a text of three characters (two Korean letters and an emoji) through a query of the dialect and
+- **PostgreSQL 18 or later, in plain SQL.** The ledger runs on PostgreSQL only. A connection to another product is refused before
+  anything is created or changed (`DATABASE_PRODUCT_UNSUPPORTED`). The product does not bundle a JDBC driver: you obtain the
+  JDBC driver of the database and register it with `driver-register`.
+  The SQL is ANSI SQL through the JDBC standard wherever the standard has a form for it, and the schema files use no DBMS-specific
+  programming: they have no triggers, procedures, views, sequences, identity columns or boolean columns, and the application
+  services enforce the rules instead. The few statements that ANSI SQL has no safe form for are kept in one class, `SqlBuilder`:
+  among them the write lock of a table and the insert of a row whose key another row may already hold.
+  The database must use UTF-8 and compare text case- and accent-sensitively; `migrate` and the startup check refuse a database whose text columns compare identifiers without telling case or accents apart (`DATABASE_COLLATION_INSENSITIVE`).
+  `migrate` proves the encoding before it changes anything: it sends a text of three characters (two Korean letters and an emoji) through a query and
   refuses to go on when the database gives back another length or another text; it does not read the list of character sets of the database.
-  Where a database keeps a default character set for each schema and a character set for the server as well as one for the connection (MariaDB
-  and MySQL do), all three must be utf8mb4: the default character set of the database of the JDBC URL (the schema that is checked), the variable
-  character_set_server and the character set of the connection. `migrate` refuses to go on, before it changes anything, when the first two are not.
 
 A direct MCP caller is authenticated on HTTP by the configured `Bearer` token `ledger.mcp.token`, paired with the host-signed `_hostAttestation`, or, with OAuth turned on, by an OAuth access token that names its `oauth:` author and needs no `_hostAttestation`.

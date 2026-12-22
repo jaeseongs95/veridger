@@ -29,12 +29,12 @@
 | `ledger.jdbc.idle-timeout-ms` | 전체 | 유휴 연결이 풀에 유지되는 최대 시간(밀리초), 기본 600000 |
 | `ledger.jdbc.keepalive-time-ms` | 전체 | 유휴 풀 연결을 점검하는 주기(밀리초, `0`이면 비활성, 그 외 30000 이상), 기본 0 |
 | `ledger.jdbc.driver` | 전체 | `driver-register`가 기록한 등록된 드라이버(jar, 클래스, SHA-256)이며 시작할 때 읽습니다 |
-| `ledger.schema.name` | 전체 | 표를 담는 스키마. 없으면 `migrate`가 만들고, 지정하지 않으면 계정의 기본 스키마입니다 |
+| `ledger.schema.name` | 전체 | 표를 담는 스키마. 기본값은 `ledger`이고, 없으면 `migrate`가 만듭니다. 따옴표 없이 쓰는 30자 이하의 소문자 이름이어야 하며, `public`과 `pg_`로 시작하는 이름은 거부합니다 |
 | `ledger.schema.require-utc` | 서버, CLI | JVM이나 데이터베이스 세션이 UTC가 아니면 시작을 거부합니다. 기본 true |
 | `ledger.mcp.token` | MCP 서버, `mcp-check` | 에이전트의 bearer 토큰, 16자 이상(비밀) |
 | `ledger.mcp.allowed-hosts` | MCP 서버 | 허용하는 `Host` 값, 기본 `127.0.0.1`과 `localhost` |
 | `ledger.mcp.allowed-origins` | MCP 서버 | 허용하는 브라우저 출처, 기본 없음 |
-| `ledger.mcp.max-request-size` | MCP 서버 | 요청 본문의 최대 크기, 기본 1MB |
+| `ledger.mcp.max-request-size` | MCP 서버 | 요청 본문의 최대 크기, 기본 1MB. 첨부 설정이 1 MiB보다 큰 업로드 매니페스트를 허용하면 MCP 엔드포인트만 더 큰 본문을 받으며, 이 값을 기본값보다 작게 설정하면 올리지 않습니다. OAuth와 CI 엔드포인트는 언제나 이 한도를 지킵니다 |
 | `ledger.mcp.code-poll-interval` | MCP 서버 | 다른 프로세스의 코드 변경을 확인하는 주기, 기본 5s |
 | `ledger.mcp.session-idle-timeout` | MCP 서버 | 비활성 Streamable HTTP MCP 세션을 메모리에서 자동 제거하기까지의 유휴 시간, 기본 30m |
 | `ledger.mcp.max-sessions` | MCP 서버 | 메모리에 유지할 수 있는 동시 Streamable HTTP MCP 세션 상한, 기본 1000 |
@@ -89,7 +89,7 @@
 | `ledger.secrets.directory` | `ledger-cli` | 비밀 디렉터리(폴더 `common`, `admin`, `mcp`를 담으며 그 자체는 설정 트리가 아닙니다), 기본값은 `ledger.secrets.home` 아래 `secrets`(Linux에서 `/etc/veridger/secrets`) |
 | `ledger.secrets.instance` | `ledger-cli` | 기본 경로가 따르는 인스턴스 이름, 기본 `veridger` |
 | `ledger.cli.driver.directory` | `ledger-cli` | `driver-register`가 jar를 가져오는 디렉터리, 기본값은 `ledger.secrets.home` 아래 `drivers`(Linux에서 `/etc/veridger/drivers`) |
-| `ledger.cli.driver.file` | `ledger-cli` | `driver-register`가 기록하는 등록 파일, 기본값은 `ledger.secrets.home`의 `jdbc-driver.yaml`(Linux에서 `/etc/veridger/jdbc-driver.yaml`) |
+| `ledger.cli.driver.file` | `ledger-cli` | `driver-register`가 기록하는 등록 파일, 기본값은 `ledger.secrets.home` 아래의 `driver-state/jdbc-driver.yaml`(Linux에서 `/etc/veridger/driver-state/jdbc-driver.yaml`) |
 
 서버는 루프백에서만 수신합니다(MCP `127.0.0.1:8765`, 관리 웹 `127.0.0.1:8865`). 두 서버의 코드에 고정되어 있어 주소를 바꾸는 설정은 없습니다. 외부에
 공개하려면 운영자가 고른 역방향 프록시(HTTPS를 종단함)를 같은 호스트에 두고, 그 프록시가 넘기는 호스트 이름 하나를 서비스의 허용 호스트에
@@ -122,7 +122,7 @@ Docker Engine과 Compose v2 기반 Linux 컨테이너 배포는 [Docker 및 Comp
   따릅니다. 인스턴스는 `--name=<name>`이 다른 이름을 주지 않으면 `veridger`이고, 서비스는 `<name>`과 `<name>-admin`입니다(기본값은 `veridger`와
   `veridger-admin`). Linux 사용자, 디렉터리(`/opt/<name>`, `/etc/<name>`, Windows는 `C:\ProgramData\<name>`), WinSW id가 이름을 따르므로, 두 번째
   인스턴스에는 자기 `--name=<name>`과 자기 포트만 있으면 됩니다.
-- **데이터베이스 계정 둘.** 설치 전에 DBMS의 도구로 만들어 둡니다(계정 생성은 ANSI SQL이 아니며 제품에 속하지 않습니다). 앱 계정은 두 서버와 `ledger-cli`의
+- **데이터베이스 계정 둘.** 설치 전에 원하는 PostgreSQL 도구로 만들어 둡니다(계정 생성은 제품에 속하지 않습니다). 앱 계정은 두 서버와 `ledger-cli`의
   소유자 명령이 함께 쓰며, `migrate`가 `ledger-database/src/main/resources/db-templates/dml-grants.sql`의 최소 권한을 부여합니다(DDL 없음, 이력에
   `UPDATE`와 `DELETE` 없음). DDL 계정은 `migrate`와 `setup`에만 쓰며(장부 스키마를 배치하고 기본 `search_path`를 맞추기 위해 데이터베이스 소유자여야 함),
   비밀번호는 숨김 입력으로 받고 저장하지 않습니다. 데이터베이스의 세션 시간대는 UTC여야 합니다. `migrate --app-account=<account>`가
@@ -130,7 +130,7 @@ Docker Engine과 Compose v2 기반 Linux 컨테이너 배포는 [Docker 및 Comp
 - **PostgreSQL 버전.** 이 저장소의 CI는 PostgreSQL 18에서 검증하며, 모듈 시험에는 18 이상이 필요합니다. 제품은 실행 시 최소 버전을 검사하지 않으므로
   그보다 낮은 버전은 거부하지도 시험하지도 않습니다. 18 이상을 사용합니다.
 - **jar와 드라이버.** `./gradlew assemble`로 jar를 빌드하고(jar만 만듭니다. `./gradlew build`는 시험까지 실행하며 시험에는 별도의 PostgreSQL이 필요합니다. 빌드와 시험 참조), 호스트에 필요한 jar 세 개를 한 디렉터리에 모읍니다.
-  데이터베이스의 JDBC 드라이버는 직접 구하며 그 클래스를 지정합니다. 제품에 동봉되어 있지 않습니다.
+  PostgreSQL JDBC 드라이버는 직접 구하며 그 클래스를 지정합니다. 제품에 동봉되어 있지 않습니다.
 
 ```sh
 mkdir dist
@@ -169,7 +169,7 @@ cp ledger-cli/build/libs/ledger-cli.jar ledger-mcp-server/build/libs/ledger-mcp-
 | `--owner-account=<account>` | DDL 계정(비밀번호를 물어봅니다) |
 | `--app-account=<account>` | 앱 계정 |
 | `--jdbc-url=<url>` | 장부 데이터베이스의 JDBC URL(비밀번호를 넣지 않습니다) |
-| `--schema=<name>` | `ledger.schema.name`, 선택 |
+| `--schema=<name>` | `ledger.schema.name`, 선택. 기본값 `ledger` |
 | `--mcp-port=<n>` | MCP 서버의 루프백 포트, 기본값 8765 |
 | `--admin-port=<n>` | 관리 웹의 루프백 포트, 기본값 8865 |
 | `--mcp-host=<host>` | 선택 옵션입니다. 운영자의 역방향 프록시가 MCP 서버를 위해 `Host` 헤더로 넘기는 호스트 이름 하나(소문자, 포트 없음)이며, MCP 서버의 `Host` 검사가 `127.0.0.1`과 `localhost`(항상 허용)에 더해 허용합니다. 설치 프로그램은 첨부 전송에 쓸 서버 주소 `ledger.attachments.transfer.url`(`https://<host>`)도 `mcp.yaml`에 씁니다. 주지 않으면 서버는 루프백으로만 접근합니다 |
@@ -413,11 +413,8 @@ OpenID Connect로 로그인하고, 첫 패스키는 `passkey-code`로 등록합�
 자기 행을 `FAILED`로 먼저 넣고 마지막에 그 한 행을 `SUCCEEDED`로 바꿉니다. 파일이 실패하면 시도를 되돌리고 행은 `FAILED`로 남으며, 다음 실행은
 이전 행을 바꾸거나 지우지 않고 그 버전을 다음 시도로 다시 적용합니다. `migrate`를 동시에 두 번 실행해도 안전합니다. 두 번째는 데이터베이스에서 첫 번째를
 기다린 뒤 첫 번째가 적용한 것을 건너뜁니다. 적용한 뒤에 바뀐 파일이 있으면 `migrate`는 아무것도 적용하기 전에 멈추고 모든 프로세스도 시작할 때 멈추며,
-그 일로 행을 더하지 않습니다. 데이터베이스의 인코딩은 UTF-8이어야 하며 `migrate`는 아무것도 바꾸기 전에 방언의 탐침 질의로 이를 확인하고, 스키마 파일의 긴 텍스트 타입은 장부의 데이터베이스 방언이 정하며, `migrate`는 연결의 제품 이름에서 방언을 가져옵니다(그에 대한 설정은 없습니다).
-각 선언은 대상 데이터베이스의 공식 문서에서 가져오며, 길이를 생략하면 기본 한도가 작아지는 데이터베이스의 선언에는 길이를 적습니다.
-JDBC 드라이버의 타입 정보는 드라이버가 판단할 수 없는 형태로 보고할 수 있으므로 쓰지 않습니다.
+그 일로 행을 더하지 않습니다. 데이터베이스는 인코딩이 UTF-8인 PostgreSQL이어야 합니다. `migrate`는 아무것도 바꾸기 전에 연결의 제품 이름을 점검하고 탐침 질의로 인코딩을 확인합니다.
 
-장부는 Flyway를 쓰지 않습니다. 최신 Flyway는 DBMS마다 모듈이 있어야 하고 모듈이 없는 데이터베이스는 거부하지만, 장부는 사용자가 드라이버를 등록하는 어떤
-데이터베이스에도 ANSI SQL을 요구하기 때문입니다(실제 검증된 데이터베이스는 PostgreSQL이며, 다른 DBMS 제품은 검증되지 않았습니다). 또 서버가 시작할 때가 아니라 이 명시적인 명령으로 마이그레이션하는 까닭은 서버가 DDL 계정의 비밀번호를
+장부는 Flyway를 쓰지 않습니다. 위에서 설명한 대로 시도와 그 해시를 직접 기록합니다. 또 서버가 시작할 때가 아니라 이 명시적인 명령으로 마이그레이션하는 까닭은 서버가 DDL 계정의 비밀번호를
 갖지 않기 때문입니다. 서버는 시작할 때 스키마를 확인만 하고, 적용하지 않은 파일이 있으면 시작을 거부하며 `ledger-cli migrate`를 알려 줍니다. 그래서
 서버가 침해되어도 스키마는 바뀌지 않습니다.

@@ -32,12 +32,12 @@ configuration tree (Spring Boot makes every file below a tree a property of the 
 | `ledger.jdbc.idle-timeout-ms` | all | how long an idle connection stays in the pool in milliseconds, default 600000 |
 | `ledger.jdbc.keepalive-time-ms` | all | how often idle pooled connections are validated in milliseconds (`0` disables, otherwise at least 30000), default 0 |
 | `ledger.jdbc.driver` | all | the registered driver, written by `driver-register` (jar, class, SHA-256), read at start |
-| `ledger.schema.name` | all | schema that holds the tables; created by `migrate` when missing; absent means the default schema of the account |
+| `ledger.schema.name` | all | schema that holds the tables, default `ledger`; created by `migrate` when missing. An unquoted lower case name of at most 30 characters; `public` and names that start with `pg_` are refused |
 | `ledger.schema.require-utc` | servers, CLI | refuse to start when the JVM or the database session is not UTC, default true |
 | `ledger.mcp.token` | MCP server, `mcp-check` | the bearer token of the agents, at least 16 characters (secret) |
 | `ledger.mcp.allowed-hosts` | MCP server | accepted `Host` values, default `127.0.0.1` and `localhost` |
 | `ledger.mcp.allowed-origins` | MCP server | accepted browser origins, default none |
-| `ledger.mcp.max-request-size` | MCP server | largest request body, default 1MB |
+| `ledger.mcp.max-request-size` | MCP server | largest request body, default 1MB. The MCP endpoint alone accepts a larger body when the attachment settings allow an upload manifest above 1 MiB, unless this limit is set below the default; the OAuth and CI endpoints always keep this limit |
 | `ledger.mcp.code-poll-interval` | MCP server | how often a code change of another process is looked up, default 5s |
 | `ledger.mcp.session-idle-timeout` | MCP server | how long an inactive Streamable HTTP MCP session stays in memory before eviction, default 30m |
 | `ledger.mcp.max-sessions` | MCP server | maximum concurrent Streamable HTTP MCP sessions held in memory, default 1000 |
@@ -92,7 +92,7 @@ configuration tree (Spring Boot makes every file below a tree a property of the 
 | `ledger.secrets.directory` | `ledger-cli` | the secret directory (it holds the folders `common`, `admin` and `mcp` and is itself no configuration tree), default `secrets` below `ledger.secrets.home` (`/etc/veridger/secrets` on Linux) |
 | `ledger.secrets.instance` | `ledger-cli` | the instance name that the default paths follow, default `veridger` |
 | `ledger.cli.driver.directory` | `ledger-cli` | the directory `driver-register` takes a jar from, default `drivers` below `ledger.secrets.home` (`/etc/veridger/drivers` on Linux) |
-| `ledger.cli.driver.file` | `ledger-cli` | the registration file `driver-register` writes, default `jdbc-driver.yaml` in `ledger.secrets.home` (`/etc/veridger/jdbc-driver.yaml` on Linux) |
+| `ledger.cli.driver.file` | `ledger-cli` | the registration file `driver-register` writes, default `driver-state/jdbc-driver.yaml` below `ledger.secrets.home` (`/etc/veridger/driver-state/jdbc-driver.yaml` on Linux) |
 
 The servers listen on loopback only (MCP `127.0.0.1:8765`, admin web `127.0.0.1:8865`), fixed in the code of both: there is no setting
 for the address. To publish them, the operator puts a reverse proxy of their choice, which terminates HTTPS, on the same host and
@@ -135,7 +135,7 @@ What every target has in common:
   another name, and its services are `<name>` and `<name>-admin` (`veridger` and `veridger-admin` by default). The Linux user, the
   directories (`/opt/<name>`, `/etc/<name>`, on Windows `C:\ProgramData\<name>`) and the WinSW ids follow the name. A second instance
   therefore needs only its own `--name=<name>` and its own ports.
-- **Two database accounts**, created beforehand with the tools of your DBMS (creating an account is not ANSI SQL and is not part of the
+- **Two database accounts**, created beforehand with the PostgreSQL tools of your choice (creating an account is not part of the
   product). The application account is used by both servers and by the owner commands of `ledger-cli`; `migrate` gives it the least
   privilege of `ledger-database/src/main/resources/db-templates/dml-grants.sql` (no DDL, no `UPDATE` or `DELETE` on the history). The
   DDL account is used only by `migrate` and `setup` (which owns the database so it can place the ledger schema and set the
@@ -145,7 +145,7 @@ What every target has in common:
 - **PostgreSQL version.** The CI of this repository verifies PostgreSQL 18, and the module tests need 18 or later. The product has no check of a minimum
   version at run time, so an earlier version is neither refused nor tested: use 18 or later.
 - **Jars and the driver.** Build the jars with `./gradlew assemble` (the jars only; `./gradlew build` also runs the tests, which need a PostgreSQL of their own, see Build and test) and collect the three jars of the host in one directory.
-  The JDBC driver of your database is obtained by you, and you name its class; it is not bundled.
+  The PostgreSQL JDBC driver is obtained by you, and you name its class; it is not bundled.
 
 ```sh
 mkdir dist
@@ -192,7 +192,7 @@ The options of `deploy/install.sh` are given as `--name=value`; the ones it does
 | `--owner-account=<account>` | the DDL account (its password is asked for) |
 | `--app-account=<account>` | the application account |
 | `--jdbc-url=<url>` | the JDBC URL of the ledger database (no password in it) |
-| `--schema=<name>` | `ledger.schema.name`, optional |
+| `--schema=<name>` | `ledger.schema.name`, optional; default `ledger` |
 | `--mcp-port=<n>` | the loopback port of the MCP server, default 8765 |
 | `--admin-port=<n>` | the loopback port of the admin web, default 8865 |
 | `--mcp-host=<host>` | optional: the one host name (lower case, no port) that the reverse proxy of the operator passes in the `Host` header for the MCP server; it is allowed in the `Host` check of the MCP server besides `127.0.0.1` and `localhost`, which are always allowed. The installer also writes the address of the server for the transfer of the attachments, `ledger.attachments.transfer.url` (`https://<host>`), into `mcp.yaml`. Without it the server is reached on loopback only |
@@ -468,13 +468,9 @@ When you upgrade a server whose clients still send the plain `<vendor>:<session-
 one row to `SUCCEEDED`; if the file fails, the attempt is rolled back, the row stays `FAILED`, and the next run tries the version again as
 the next attempt without changing or deleting the earlier rows. Two `migrate` runs at the same time are safe: the second waits in the
 database for the first and then skips what the first has applied. A file that was changed after it was applied stops `migrate` before it
-applies anything, and every process at start; no row is added for it. The database must use the encoding UTF-8, which `migrate` proves with a probe query of the dialect before it changes anything, and the long text type of
-the schema files is decided by the database dialect of the ledger, which `migrate` takes from the product name of the connection (there is
-no setting for it). Each declaration is taken from the official documentation of the database it is for, and where a database sets a small
-default limit when the length is left out, the declaration carries a length. The type information of the JDBC driver is not used, because a
-driver may report it in a form that cannot be judged.
+applies anything, and every process at start; no row is added for it. The database must be PostgreSQL and use the encoding UTF-8:
+`migrate` checks the product name of the connection and proves the encoding with a probe query before it changes anything.
 
-The ledger does not use Flyway: a current Flyway release needs a module for each DBMS and refuses a database it has none for, while the
-ledger asks for ANSI SQL on any database whose driver you register (PostgreSQL is the database that is tested; other products are not tested). And the ledger migrates by this explicit command and not when a server
+The ledger does not use Flyway: it records each attempt and its digest itself, as described above. And the ledger migrates by this explicit command and not when a server
 starts, because the servers never hold the password of the DDL account: a server only checks the schema at start and, when files are
 pending, refuses to start and names `ledger-cli migrate`, so a server that is taken over cannot change the schema.

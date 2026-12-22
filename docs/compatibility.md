@@ -18,7 +18,7 @@ A release is `MAJOR.MINOR.PATCH`.
 
 The contract is what a user or a client depends on: the MCP tools with their arguments and results, the error codes, the commands
 and options of `ledger-cli`, the settings, the schema that `migrate` leaves, the form of `_hostAttestation` and the transfer protocol
-of attachments. A breaking change is made only in a major version and is listed in the section `Upgrading & Breaking Changes` of its
+of attachments. A breaking change is made only in a major version and is listed in the section "Upgrading & Breaking Changes" of its
 release note (see [the release note format](RELEASE_NOTES_FORMAT.md)).
 
 ## Upgrade path
@@ -53,6 +53,9 @@ Upgrade step by step:
    application account reads and writes, so the grants of that account are applied again, and a schema version keeps the two
    cases of a test-case alias inside one project: its data checks stop the run before it changes anything when a row would be
    refused, and the message names the check.
+   A test manifest that was uploaded to 17.x for a milestone and not yet applied cannot be applied as it is by 18.x, which stores
+   the list of its milestones in another form. Finish each such `ledger_test_sync` before the upgrade, or name the milestones
+   again in the call that applies the file (`milestone_ids`).
 4. Update the client hook and `ledger-cli` on every client PC to 18.x and start a new agent session so read, write and attachment
    calls carry 18.x `_hostAttestation` tokens.
 
@@ -104,7 +107,7 @@ A deprecated part is marked in every place at once, from one list in the code (`
 | MCP tool and argument descriptions | the description starts, after the version marker, with `DEPRECATED since <release>, removed in <major>.0.0: use <replacement> instead.` |
 | `ledger-cli` | a warning on standard error each time the command or option is used; the command still runs |
 | Settings | a `WARN` line in the log of the service at start, for each deprecated setting that is set |
-| Release notes | the section `Deprecated` of the note of the release that deprecated it, and the section `Removed` of the note of the next major version |
+| Release notes | the section "Deprecated" of the note of the release that deprecated it, and the section "Removed" of the note of the next major version |
 
 16.0.0 and 16.1.0 deprecate nothing. In 16.1.0, Common codes (`/codes`) is omitted from the admin sidebar navigation while keeping direct URL access (`/codes`), HTTP endpoints, and `ledger-cli` (`codes`, `code-set`) intact.
 
@@ -119,7 +122,7 @@ that gets security fixes is listed in [the security policy](../SECURITY.md#suppo
 | Area | Supported | Notes |
 |---|---|---|
 | Java | Java 25 | The jars are compiled for Java 25 (Gradle toolchain); the build needs JDK 25, the server host and every client PC need a Java 25 runtime. |
-| Database | PostgreSQL 18 or later | PostgreSQL 18 or later is the sole supported and tested database. All CI suites, schema migrations (`V1`–`V60` using standard `BIGINT` and `TIMESTAMP` types), and host-updater automatic schema updates are verified on PostgreSQL 18. |
+| Database | PostgreSQL 18 or later | No other product is accepted. All CI suites, schema migrations (`V1`–`V60` using standard `BIGINT` and `TIMESTAMP` types), and host-updater automatic schema updates are verified on PostgreSQL 18. |
 | Server OS | Linux with systemd, Windows (services through WinSW) | The CI runs the tests on Ubuntu and Windows. macOS is not supported as a server. |
 | Client PC | Linux, macOS and Windows | The client hook and `ledger-cli` run on the client PC with Java 25; the hook installers cover the three systems (a systemd user service, a launchd agent, a Scheduled Task). |
 

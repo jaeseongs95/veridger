@@ -23,7 +23,7 @@ docker build \
   -t veridger:18.0.0 .
 ```
 
-To pin immutable base image digests for reproducible builds, pass `--build-arg JDK_IMAGE=eclipse-temurin:25-jdk-noble@sha256:<digest>` and `--build-arg JRE_IMAGE=eclipse-temurin:25-jre-noble@sha256:<digest>`.
+The `Dockerfile` pins the digest of both base images, so the same commit always builds on the same layers. To take a newer patch of a base image, read its current digest with `docker buildx imagetools inspect eclipse-temurin:25-jre-noble` and replace the default in the `Dockerfile`, or pass it for one build with `--build-arg JDK_IMAGE=eclipse-temurin:25-jdk-noble@sha256:<digest>` and `--build-arg JRE_IMAGE=eclipse-temurin:25-jre-noble@sha256:<digest>`.
 
 **Check:** confirm the image user is `10001:10001` and all three JARs are present and read-only (`0444`).
 
@@ -53,7 +53,13 @@ Never pass secret values on command-line arguments, in `.env`, or in `JAVA_OPTS`
    install -d -m 0700 secrets
    ```
 
-   Edit `.env` to set `VERIDGER_IMAGE=veridger:18.0.0` if you built locally, or pin a published digest from `ghcr.io/jaeseongs95/veridger`.
+   Edit `.env` to set `VERIDGER_IMAGE=veridger:18.0.0` if you built locally, or pin a published digest from `ghcr.io/jaeseongs95/veridger`. Compose stops when `VERIDGER_IMAGE` is not set. The published tags `latest` and `<major>.<minor>` move only to a newer release, so pin the full version with its digest in production.
+
+   Before you use a published image, check that the release workflow of this repository built it:
+
+   ```sh
+   gh attestation verify oci://ghcr.io/jaeseongs95/veridger:18.0.0 --repo jaeseongs95/veridger
+   ```
 
 2. Place your JDBC driver JAR in `config/drivers/` (for example `config/drivers/postgresql.jar`) and verify its SHA-256 against your publisher's digest.
 
