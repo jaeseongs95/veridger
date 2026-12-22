@@ -405,7 +405,7 @@ public class ListService {
                 .orElseGet(() -> criteria.page(project, filter, maxRows, dates, null));
         var result = cursors.page(page, PageCursor.Kind.CRITERIA, criteriaKey,
                 r -> new CriterionItem(r.id().value(), r.milestone(), r.milestoneId(), r.goalLabel(), r.code(),
-                        Texts.orEmpty(r.criterionText()), r.state().name(), r.version(), r.createdAt(), r.updatedAt()),
+                        r.criterionText(), r.state().name(), r.version(), r.createdAt(), r.updatedAt()),
                 r -> criterionSortKey(r, dates),
                 r -> r.id().value());
         if (!countMatches) {

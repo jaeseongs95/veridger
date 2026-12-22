@@ -119,21 +119,20 @@ public class AdminSessionService {
         }
 
         /**
-         * Whether a family that signed in with {@code familyMethod} and stored {@code familyCredential} may be restored under
-         * this, the configured sign-in: the same method and, unless it is a passkey, a stored digest equal to the configured
-         * one (compared in constant time). A
-         * family without a digest (written before digests were stored) is never admitted for a token or OpenID Connect
-         * sign-in.
+         * Whether a family that signed in with {@code familyMethod} and stored {@code familyCredential} may not be restored
+         * under this, the configured sign-in: another method or, unless it is a passkey, a stored digest that differs from the
+         * configured one (compared in constant time). A family without a digest (written before digests were stored) is always
+         * refused for a token or OpenID Connect sign-in.
          */
-        boolean admits(AdminSignInMethod familyMethod, @Nullable String familyCredential) {
+        boolean refuses(AdminSignInMethod familyMethod, @Nullable String familyCredential) {
             if (method != familyMethod) {
-                return false;
-            }
-            if (method == AdminSignInMethod.PASSKEY) {
                 return true;
             }
-            return credential != null && familyCredential != null
-                    && MessageDigest.isEqual(credential.getBytes(StandardCharsets.UTF_8),
+            if (method == AdminSignInMethod.PASSKEY) {
+                return false;
+            }
+            return credential == null || familyCredential == null
+                    || !MessageDigest.isEqual(credential.getBytes(StandardCharsets.UTF_8),
                             familyCredential.getBytes(StandardCharsets.UTF_8));
         }
     }
@@ -299,7 +298,7 @@ public class AdminSessionService {
         if (family.revokedAt() != null || !now.isBefore(effectiveExpires)) {
             return new VerifyResult(VerifyStatus.EXPIRED_OR_REVOKED, effectiveExpires);
         }
-        if (!clientMatches(family, clientFamily)) {
+        if (clientDiffers(family, clientFamily)) {
             revokeCompromised(family, AdminSessionRevocationReason.CLIENT_MISMATCH, now);
             return new VerifyResult(VerifyStatus.COMPROMISED, effectiveExpires);
         }
@@ -317,7 +316,7 @@ public class AdminSessionService {
      */
     public RestoreResult restoreAndRotate(@Nullable String rawToken, @Nullable String clientFamily,
             SignInBinding configured) {
-        if (!isWellFormedToken(rawToken)) {
+        if (isMalformedToken(rawToken)) {
             return rejected();
         }
         String tokenHash = hashText(rawToken);
@@ -336,7 +335,7 @@ public class AdminSessionService {
         if (family.revokedAt() != null || !now.isBefore(effectiveExpires)) {
             return rejected();
         }
-        if (!configured.admits(family.signInMethod(), family.credentialBinding())) {
+        if (configured.refuses(family.signInMethod(), family.credentialBinding())) {
             // the audit number before the family row (the order of the locks above); a row only for a revocation
             audit.recordFirstIf(SERVER, OwnerAction.SIGN_IN_CHANGED, shortId(family.familyId()),
                     () -> repository.revokeFamily(family.familyId(), now, SIGN_IN_REVOKER,
@@ -344,7 +343,7 @@ public class AdminSessionService {
                     "familyId=" + family.familyId());
             return rejected();
         }
-        if (!clientMatches(family, clientFamily)) {
+        if (clientDiffers(family, clientFamily)) {
             revokeCompromised(family, AdminSessionRevocationReason.CLIENT_MISMATCH, now);
             return compromised();
         }
@@ -380,7 +379,7 @@ public class AdminSessionService {
             repository.revokeFamily(familyId, now, "self", AdminSessionRevocationReason.LOGOUT);
             return;
         }
-        if (!isWellFormedToken(rawToken)) {
+        if (isMalformedToken(rawToken)) {
             return;
         }
         repository.findToken(hashText(rawToken))
@@ -449,7 +448,7 @@ public class AdminSessionService {
         PolicyRow policy = repository.readPolicy();
         return repository.findLiveFamilies(now).stream()
                 .filter(family -> now.isBefore(effectiveExpiresAt(family, policy)))
-                .filter(family -> !configured.admits(family.signInMethod(), family.credentialBinding()))
+                .filter(family -> configured.refuses(family.signInMethod(), family.credentialBinding()))
                 .toList();
     }
 
@@ -526,10 +525,10 @@ public class AdminSessionService {
         return new SessionPolicy(row.ttlMinutes(), row.updatedBy(), row.updatedAt());
     }
 
-    private static boolean clientMatches(FamilyRow family, @Nullable String clientFamily) {
+    private static boolean clientDiffers(FamilyRow family, @Nullable String clientFamily) {
         byte[] expected = HexFormat.of().parseHex(Objects.requireNonNull(family.clientHash(), "clientHash"));
         byte[] presented = HexFormat.of().parseHex(hashText(normalizeClientFamily(clientFamily)));
-        return MessageDigest.isEqual(expected, presented);
+        return !MessageDigest.isEqual(expected, presented);
     }
 
     private static int unitMultiplier(@Nullable String unit) {
@@ -570,18 +569,18 @@ public class AdminSessionService {
         return Sha256.ofText(text).hex();
     }
 
-    static boolean isWellFormedToken(@Nullable String token) {
+    static boolean isMalformedToken(@Nullable String token) {
         if (token == null || token.length() != TOKEN_TEXT_LENGTH) {
-            return false;
+            return true;
         }
         for (int i = 0; i < token.length(); i++) {
             char c = token.charAt(i);
             boolean ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')
                     || c == '-' || c == '_';
             if (!ok) {
-                return false;
+                return true;
             }
         }
-        return true;
+        return false;
     }
 }

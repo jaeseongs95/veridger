@@ -161,7 +161,7 @@ public final class OAuthUriPolicy {
                 || parsed.getRawQuery() != null || parsed.getRawFragment() != null) {
             return Optional.empty();
         }
-        if (!isValidWildcardPrefixPath(parsed.getRawPath()) || !isValidWildcardPrefixPath(parsed.getPath())) {
+        if (isInvalidWildcardPrefixPath(parsed.getRawPath()) || isInvalidWildcardPrefixPath(parsed.getPath())) {
             return Optional.empty();
         }
         return Optional.of(trimmed);
@@ -226,17 +226,17 @@ public final class OAuthUriPolicy {
         return port < 0 ? 443 : port;
     }
 
-    private static boolean isValidWildcardPrefixPath(String path) {
+    private static boolean isInvalidWildcardPrefixPath(String path) {
         if (path.length() <= 1 || path.contains("//")) {
-            return false;
+            return true;
         }
         String inner = path.substring(1, path.length() - 1);
         for (String segment : inner.split("/", -1)) {
             if (".".equals(segment) || "..".equals(segment)) {
-                return false;
+                return true;
             }
         }
-        return true;
+        return false;
     }
 
     private static Optional<URI> loopbackIpRedirect(String raw) {
@@ -346,20 +346,20 @@ public final class OAuthUriPolicy {
         if (len < 1 || len > 63) {
             return false;
         }
-        if (!isAsciiLowerAlnum(label.charAt(0)) || !isAsciiLowerAlnum(label.charAt(len - 1))) {
+        if (isNoAsciiLowerAlnum(label.charAt(0)) || isNoAsciiLowerAlnum(label.charAt(len - 1))) {
             return false;
         }
         for (int i = 1; i < len - 1; i++) {
             char c = label.charAt(i);
-            if (!isAsciiLowerAlnum(c) && c != '-') {
+            if (isNoAsciiLowerAlnum(c) && c != '-') {
                 return false;
             }
         }
         return true;
     }
 
-    private static boolean isAsciiLowerAlnum(char c) {
-        return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9');
+    private static boolean isNoAsciiLowerAlnum(char c) {
+        return (c < 'a' || c > 'z') && (c < '0' || c > '9');
     }
 
     /** Validates and deduplicates 0 to {@value #MAX_DCR_REDIRECT_HOSTS} exact DCR redirect hostnames. */

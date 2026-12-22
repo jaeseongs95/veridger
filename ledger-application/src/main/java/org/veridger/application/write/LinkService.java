@@ -2,6 +2,7 @@
 
 package org.veridger.application.write;
 
+import org.jspecify.annotations.Nullable;
 import org.veridger.application.write.WriteResult.LinkResult;
 import org.veridger.domain.rule.Channel;
 import org.springframework.stereotype.Service;
@@ -18,7 +19,7 @@ public class LinkService {
         this.operation = operation;
     }
 
-    public LinkResult link(String actor, LinkCommand command) {
+    public LinkResult link(@Nullable String actor, LinkCommand command) {
         return operation.run(actor, Channel.AUTHOR, command);
     }
 }

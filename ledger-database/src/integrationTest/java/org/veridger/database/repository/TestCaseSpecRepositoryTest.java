@@ -62,6 +62,9 @@ class TestCaseSpecRepositoryTest {
                 Map.entry(cases.get(0), List.of(link(0, login), link(0, logout))), Map.entry(cases.get(1), List.of(link(1, logout))));
         assertThat(links.casesOfSpec(logout)).containsExactly(link(0, logout), link(1, logout));
         assertThat(links.specsOfCases("other", cases)).isEmpty();
+        assertThat(links.casesOfSpecs(project, List.of(login, logout, "none"))).containsOnly(
+                Map.entry(login, List.of(link(0, login))), Map.entry(logout, List.of(link(0, logout), link(1, logout))));
+        assertThat(links.casesOfSpecs("other", List.of(login, logout))).isEmpty();
 
         assertThat(links.unlink(project, cases.getFirst(), logout)).isTrue();
         assertThat(links.unlink(project, cases.getFirst(), logout)).isFalse();

@@ -353,19 +353,23 @@ public class WorkRuleReadService {
 
     /** Non-blocking {@code BEFORE_RELEASE} rules checklist for milestone closure screens. */
     public List<RuleItemView> beforeReleaseChecklist(String projectId) {
-        long revNo = read.findHead(projectId).map(HeadRow::revNo).orElse(0L);
+        return effectiveRules(projectId, publishedRev(projectId)).stream()
+                .filter(r -> r.phases().contains(WorkRulePhase.BEFORE_RELEASE)).map(r -> toRuleView(r, true)).toList();
+    }
+
+    /** The published revision of the rules of the project; 0 when nothing was published. */
+    private long publishedRev(String projectId) {
+        return read.findHead(projectId).map(HeadRow::revNo).orElse(0L);
+    }
+
+    /** The rules of a published revision that no other rule of it overrides; none for revision 0. */
+    private List<RuleVerRow> effectiveRules(String projectId, long revNo) {
         if (revNo <= 0) {
             return List.of();
         }
         List<RuleVerRow> all = read.rulesOfProjectRev(projectId, revNo);
         Set<String> overridden = overriddenRuleIds(all, RuleVerRow::ruleId, RuleVerRow::overridesRuleId);
-        List<RuleItemView> out = new ArrayList<>();
-        for (RuleVerRow r : all) {
-            if (!overridden.contains(r.ruleId()) && r.phases().contains(WorkRulePhase.BEFORE_RELEASE)) {
-                out.add(toRuleView(r, true));
-            }
-        }
-        return List.copyOf(out);
+        return all.stream().filter(r -> !overridden.contains(r.ruleId())).toList();
     }
 
     /**
@@ -374,15 +378,9 @@ public class WorkRuleReadService {
      */
     public List<RuleCheckRow> ruleCheckTable(String projectId, @Nullable DeliverableTarget targetEntity,
             @Nullable String targetId, @Nullable String verificationId) {
-        long revNo = read.findHead(projectId).map(HeadRow::revNo).orElse(0L);
-        if (revNo <= 0) {
-            return List.of();
-        }
-        List<RuleVerRow> all = read.rulesOfProjectRev(projectId, revNo);
-        Set<String> overridden = overriddenRuleIds(all, RuleVerRow::ruleId, RuleVerRow::overridesRuleId);
-        List<RuleVerRow> required = all.stream()
-                .filter(r -> !overridden.contains(r.ruleId())
-                        && r.level() == WorkRuleLevel.MUST
+        long revNo = publishedRev(projectId);
+        List<RuleVerRow> required = effectiveRules(projectId, revNo).stream()
+                .filter(r -> r.level() == WorkRuleLevel.MUST
                         && r.phases().contains(WorkRulePhase.BEFORE_COMPLETE)
                         && (r.role() == WorkRuleRole.AUTHOR || r.role() == WorkRuleRole.ALL))
                 .toList();
@@ -541,6 +539,11 @@ public class WorkRuleReadService {
     }
 
     private RuleSetView toSetView(SetRow s) {
+        return setView(read, s);
+    }
+
+    /** The rule set with its published revision and the number of projects that it reaches by a link of its own. */
+    static RuleSetView setView(WorkRuleReadRepository read, SetRow s) {
         Optional<SetRevRow> latest = read.latestSetRev(s.setCode());
         int linkedCount = s.kind() == WorkRuleSetKind.SHARED ? read.linkedProjectsOfSet(s.setCode()).size() : 1;
         Long latestRevNo = latest.isPresent() ? latest.orElseThrow().revNo() : null;

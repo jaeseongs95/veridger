@@ -49,8 +49,6 @@ public class TestReviewOperation extends WriteOperation<TransitionCommand, Trans
 
     /** The entity of a waiver of a case as {@code ledger_review} names it. */
     public static final String WAIVER = "test_waiver";
-    /** The most characters of the reason of a decision. */
-    public static final int MAX_REASON = 1000;
 
     private final WriteGate gate;
     private final Rows rows;

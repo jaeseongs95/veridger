@@ -126,7 +126,7 @@ class MessagesTest {
             MessageFormat korean = new MessageFormat(ko.getString(reason.messageKey()));
             assertThat(korean.getFormatsByArgumentIndex()).as(reason.messageKey()).hasSameSizeAs(
                     english.getFormatsByArgumentIndex());
-            assertThat(english.format(new Object[] {"a", "b", "c"})).as(reason.messageKey()).doesNotContain("{");
+            assertThat(english.format(new Object[] {"a", "b", "c", "d"})).as(reason.messageKey()).doesNotContain("{");
         }
         assertThat(Set.copyOf(en.keySet())).as("no unused key").isEqualTo(expected);
         assertThat(new MessageFormat(en.getString("reason.MUST_BE_AT_MOST_CHARS")).format(new Object[] {"200"}))

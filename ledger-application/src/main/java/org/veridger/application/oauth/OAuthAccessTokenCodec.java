@@ -134,11 +134,11 @@ public class OAuthAccessTokenCodec {
 
         RawClaims raw;
         try {
+            if (!(json.readValue(verified.payloadBytes(), Object.class) instanceof Map)) {
+                return Optional.empty();
+            }
             raw = json.readValue(verified.payloadBytes(), RawClaims.class);
         } catch (JacksonException malformedPayload) {
-            return Optional.empty();
-        }
-        if (raw == null) {
             return Optional.empty();
         }
         long nowEpoch = now.getEpochSecond();

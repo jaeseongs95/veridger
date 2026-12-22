@@ -199,7 +199,7 @@ class WorkRulePlanner {
         boolean globalExceeded = set.allProjects() && maxBytes > WorkRuleText.MAX_CANONICAL_BYTES;
 
         for (String projectId : affectedProjectIds) {
-            ProjectComposition comp = computeProjectComposition(projectId, snapshotCache, Set.of(), Set.of(), null);
+            ProjectComposition comp = computeProjectComposition(projectId, snapshotCache, Set.of(), Set.of());
             compositions.add(comp);
             int totalRules = countRulesInComposition(comp, setCode, sortedActive.size());
             boolean over = comp.totalCanonicalBytes() > WorkRuleText.MAX_CANONICAL_BYTES;
@@ -217,15 +217,15 @@ class WorkRulePlanner {
 
     /** Computes the current published composition for {@code projectId} using current DB state. */
     ProjectComposition computeProjectComposition(String projectId) {
-        return computeProjectComposition(projectId, new HashMap<>(), Set.of(), Set.of(), null);
+        return computeProjectComposition(projectId, new HashMap<>(), Set.of(), Set.of());
     }
 
     /**
      * Computes a project's effective published composition with optional structural overrides (for previewing or
-     * applying link/unlink/reorder/all-projects changes).
+     * applying a change of the sets that every project has).
      */
     ProjectComposition computeProjectComposition(String projectId, Map<String, @Nullable SetSnapshot> snapshotCache,
-            Set<String> addGlobalSets, Set<String> removeGlobalSets, @Nullable List<LinkedSetRow> overrideLinks) {
+            Set<String> addGlobalSets, Set<String> removeGlobalSets) {
         List<SetRow> allGlobal = read.listAllProjectsSets();
         List<String> globalCodes = new ArrayList<>();
         for (SetRow row : allGlobal) {
@@ -248,8 +248,7 @@ class WorkRulePlanner {
             }
         }
 
-        List<LinkedSetRow> linked = overrideLinks != null ? overrideLinks : read.linkedSetsOfProject(projectId);
-        List<LinkedSetRow> sortedLinked = new ArrayList<>(linked);
+        List<LinkedSetRow> sortedLinked = new ArrayList<>(read.linkedSetsOfProject(projectId));
         sortedLinked.sort(Comparator.comparingInt(LinkedSetRow::sortOrder)
                 .thenComparing(LinkedSetRow::setCode, WorkRuleCanonical.BYTE_ORDER));
         for (LinkedSetRow link : sortedLinked) {

@@ -139,14 +139,10 @@ class MilestoneOrderNumberingTest {
     }
 
     @Test
-    @DisplayName("streaming backfill delivers each non-null numbered project in order, skips empty receipt reads, and rejects a null consumer")
-    void streamingBackfillDeliversInOrderAndRejectsNullConsumer() {
+    @DisplayName("streaming backfill delivers each non-null numbered project in order and skips empty receipt reads")
+    void streamingBackfillDeliversInOrder() {
         MilestoneOrderNumbering service = mock(MilestoneOrderNumbering.class);
         MilestoneOrderBackfill backfill = new MilestoneOrderBackfill(service);
-        assertThatThrownBy(() -> backfill.backfill(null))
-                .isInstanceOf(NullPointerException.class)
-                .hasMessage("onNumbered");
-
         List<MilestoneOrderBackfill.Numbered> streamed = new java.util.ArrayList<>();
         when(service.projectsToNumber()).thenReturn(List.of());
         backfill.backfill(streamed::add);

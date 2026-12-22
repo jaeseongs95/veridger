@@ -40,10 +40,10 @@ public class OAuthKeyBootstrapService {
 
     public OAuthKeyBootstrapService(OAuthSigningKeyRepository signingKeys, OAuthKeyRequestRepository keyRequests,
             IdAllocator ids, Clock clock) {
-        this.signingKeys = Objects.requireNonNull(signingKeys, "signingKeys");
-        this.keyRequests = Objects.requireNonNull(keyRequests, "keyRequests");
-        this.ids = Objects.requireNonNull(ids, "ids");
-        this.clock = Objects.requireNonNull(clock, "clock");
+        this.signingKeys = signingKeys;
+        this.keyRequests = keyRequests;
+        this.ids = ids;
+        this.clock = clock;
     }
 
     /** Whether at least one unfulfilled owner key-rotation request is queued. */

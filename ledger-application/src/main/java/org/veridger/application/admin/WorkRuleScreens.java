@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Service;
@@ -168,11 +169,11 @@ public class WorkRuleScreens {
         return drafts.revertDraftsToRevAsOwner(projectSet.setCode(), revNo, actor);
     }
 
-    public long decideProjectProposal(String projectId, String proposalId, @Nullable String decision,
+    public void decideProjectProposal(String projectId, String proposalId, @Nullable String decision,
             @Nullable String reason, long expectedVersion, OwnerIdentity actor, FailurePage<PageModel> failure) {
         failure.show(() -> buildProjectPage(projectId, "proposals", RuleFilter.EMPTY, null, null, null, null));
         boolean accept = parseDecision(decision);
-        return drafts.decideProposalAsOwner(proposalId, accept, reason, expectedVersion, actor);
+        drafts.decideProposalAsOwner(proposalId, accept, reason, expectedVersion, actor);
     }
 
     public void linkSetToProject(String projectId, String setCode, @Nullable Integer sortOrder, OwnerIdentity actor,
@@ -195,9 +196,9 @@ public class WorkRuleScreens {
         sets.reorderLinkedSets(projectId, codes, actor);
     }
 
-    public RuleSetView createSharedSet(CreateSetForm form, OwnerIdentity actor, FailurePage<PageModel> failure) {
+    public void createSharedSet(CreateSetForm form, OwnerIdentity actor, FailurePage<PageModel> failure) {
         failure.show(() -> buildSharedSetsPage(form));
-        return sets.addSharedSet(form.code(), form.name(), actor);
+        sets.addSharedSet(form.code(), form.name(), actor);
     }
 
     public void renameSharedSet(String setCode, String name, OwnerIdentity actor, FailurePage<PageModel> failure) {
@@ -228,14 +229,6 @@ public class WorkRuleScreens {
         drafts.deleteDraftAsOwner(setCode, ruleId, actor);
     }
 
-    public PublishResult publishSharedSet(String setCode, @Nullable Long expectedDraftRev, @Nullable String reason,
-            OwnerIdentity actor, FailurePage<PageModel> failure) {
-        failure.show(() -> buildSharedSetDetailPage(setCode, "publish", RuleFilter.EMPTY, null, null, "publishReason",
-                reason));
-        requireSharedSet(setCode);
-        return publish.publishAsOwner(setCode, reason, expectedDraftRev, actor);
-    }
-
     /**
      * Publishes a shared rule set and invokes {@code requireGlobalReauth} under the work-rule lock when the locked set
      * currently has {@code all_projects} enabled.
@@ -255,12 +248,12 @@ public class WorkRuleScreens {
         return drafts.revertDraftsToRevAsOwner(setCode, revNo, actor);
     }
 
-    public long decideSharedProposal(String setCode, String proposalId, @Nullable String decision,
+    public void decideSharedProposal(String setCode, String proposalId, @Nullable String decision,
             @Nullable String reason, long expectedVersion, OwnerIdentity actor, FailurePage<PageModel> failure) {
         failure.show(() -> buildSharedSetDetailPage(setCode, "proposals", RuleFilter.EMPTY, null, null, null, null));
         requireSharedSet(setCode);
         boolean accept = parseDecision(decision);
-        return drafts.decideProposalAsOwner(proposalId, accept, reason, expectedVersion, actor);
+        drafts.decideProposalAsOwner(proposalId, accept, reason, expectedVersion, actor);
     }
 
     private PageModel buildProjectPage(String projectId, @Nullable String rawTab, RuleFilter filter,
@@ -291,18 +284,9 @@ public class WorkRuleScreens {
                 projectSet.setCode());
         Set<String> overriddenIds = computeOverridden(snapshot.rules());
 
-        List<DraftItemView> draftItems = read.draftsOfSet(projectSet.setCode());
-        PublishPreview preview = publish.previewPublish(projectSet.setCode());
-        List<SetRevView> revisions = read.revisionsOfSet(projectSet.setCode());
-        List<ProposalView> allProposals = read.proposalsOfSet(projectSet.setCode(), null);
-        List<ProposalView> pendingProposals = allProposals.stream()
-                .filter(p -> p.state() == WorkRuleProposalState.PENDING).toList();
-        List<ProposalView> decidedProposals = allProposals.stream()
-                .filter(p -> p.state() != WorkRuleProposalState.PENDING).toList();
+        SetWork work = workOfSet(projectSet.setCode(), fromRev, toRev);
         List<AckView> acks = read.acknowledgementsOfProject(project.id());
         var violations = read.violationsOfProject(project.id());
-
-        RevDiffSelection diffSelection = computeRevDiff(projectSet.setCode(), revisions, fromRev, toRev);
 
         Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("project", project);
@@ -315,16 +299,8 @@ public class WorkRuleScreens {
         model.put("linkedSets", linkedSets);
         model.put("linkedSetOrderCsv", String.join(",", linkedSets.stream().map(LinkedSetView::setCode).toList()));
         model.put("availableSharedSets", availableShared);
-        model.put("drafts", draftItems);
-        model.put("draftCount", draftItems.size());
-        model.put("preview", preview);
+        work.putInto(model);
         model.put("hasLiveRulePublishGrant", read.hasLiveRulePublishGrant(project.id()));
-        model.put("revisions", revisions);
-        model.put("fromRev", diffSelection.fromRev());
-        model.put("toRev", diffSelection.toRev());
-        model.put("revDiff", diffSelection.diff());
-        model.put("pendingProposals", pendingProposals);
-        model.put("decidedProposals", decidedProposals);
         model.put("acks", acks);
         model.put("violations", violations);
         putRuleFormChoices(model, ChoiceLists.projectNamesById(allProjects));
@@ -333,10 +309,7 @@ public class WorkRuleScreens {
         }
 
         var sessions = pageSessions.of(Stream.of(
-                draftItems.stream().map(DraftItemView::originAuthor),
-                revisions.stream().map(SetRevView::publishedBy),
-                allProposals.stream().map(ProposalView::proposedBy),
-                allProposals.stream().map(ProposalView::decidedBy),
+                work.authors(),
                 acks.stream().map(AckView::authorId),
                 snapshot.rules().stream().map(RuleItemView::createdBy)).flatMap(s -> s));
         return new PageModel(model, sessions);
@@ -370,15 +343,7 @@ public class WorkRuleScreens {
         List<String> linkedProjects = read.linkedProjectsOfSet(ruleSet.setCode());
         Map<String, String> projectNames = choices.projectNamesById();
 
-        List<DraftItemView> draftItems = read.draftsOfSet(ruleSet.setCode());
-        PublishPreview preview = publish.previewPublish(ruleSet.setCode());
-        List<SetRevView> revisions = read.revisionsOfSet(ruleSet.setCode());
-        List<ProposalView> allProposals = read.proposalsOfSet(ruleSet.setCode(), null);
-        List<ProposalView> pendingProposals = allProposals.stream()
-                .filter(p -> p.state() == WorkRuleProposalState.PENDING).toList();
-        List<ProposalView> decidedProposals = allProposals.stream()
-                .filter(p -> p.state() != WorkRuleProposalState.PENDING).toList();
-        RevDiffSelection diffSelection = computeRevDiff(ruleSet.setCode(), revisions, fromRev, toRev);
+        SetWork work = workOfSet(ruleSet.setCode(), fromRev, toRev);
 
         Map<String, @Nullable Object> model = new LinkedHashMap<>();
         model.put("ruleSet", ruleSet);
@@ -391,25 +356,14 @@ public class WorkRuleScreens {
         if (ruleSet.state() == WorkRuleSetState.ACTIVE) {
             model.put("togglePreview", sets.previewAllProjectsToggle(ruleSet.setCode(), !ruleSet.allProjects()));
         }
-        model.put("drafts", draftItems);
-        model.put("draftCount", draftItems.size());
-        model.put("preview", preview);
-        model.put("revisions", revisions);
-        model.put("fromRev", diffSelection.fromRev());
-        model.put("toRev", diffSelection.toRev());
-        model.put("revDiff", diffSelection.diff());
-        model.put("pendingProposals", pendingProposals);
-        model.put("decidedProposals", decidedProposals);
+        work.putInto(model);
         putRuleFormChoices(model, projectNames);
         if (extraKey != null) {
             model.put(extraKey, extraValue);
         }
 
         var sessions = pageSessions.of(Stream.of(
-                draftItems.stream().map(DraftItemView::originAuthor),
-                revisions.stream().map(SetRevView::publishedBy),
-                allProposals.stream().map(ProposalView::proposedBy),
-                allProposals.stream().map(ProposalView::decidedBy),
+                work.authors(),
                 allRules.stream().map(RuleItemView::createdBy)).flatMap(s -> s));
         return new PageModel(model, sessions);
     }
@@ -438,6 +392,37 @@ public class WorkRuleScreens {
     }
 
     private record RevDiffSelection(@Nullable Long fromRev, @Nullable Long toRev, @Nullable RuleChanges diff) {
+    }
+
+    /** What both pages of a set show of the work on it: its drafts with what publishing them does, its revisions and proposals. */
+    private record SetWork(List<DraftItemView> drafts, PublishPreview preview, List<SetRevView> revisions,
+            RevDiffSelection diff, List<ProposalView> proposals) {
+
+        void putInto(Map<String, @Nullable Object> model) {
+            model.put("drafts", drafts);
+            model.put("draftCount", drafts.size());
+            model.put("preview", preview);
+            model.put("revisions", revisions);
+            model.put("fromRev", diff.fromRev());
+            model.put("toRev", diff.toRev());
+            model.put("revDiff", diff.diff());
+            Map<Boolean, List<ProposalView>> byPending = proposals.stream()
+                    .collect(Collectors.partitioningBy(p -> p.state() == WorkRuleProposalState.PENDING));
+            model.put("pendingProposals", byPending.get(true));
+            model.put("decidedProposals", byPending.get(false));
+        }
+
+        Stream<@Nullable String> authors() {
+            return Stream.of(drafts.stream().map(DraftItemView::originAuthor),
+                    revisions.stream().map(SetRevView::publishedBy), proposals.stream().map(ProposalView::proposedBy),
+                    proposals.stream().map(ProposalView::decidedBy)).flatMap(s -> s);
+        }
+    }
+
+    private SetWork workOfSet(String setCode, @Nullable Long fromRev, @Nullable Long toRev) {
+        List<SetRevView> revisions = read.revisionsOfSet(setCode);
+        return new SetWork(read.draftsOfSet(setCode), publish.previewPublish(setCode), revisions,
+                computeRevDiff(setCode, revisions, fromRev, toRev), read.proposalsOfSet(setCode, null));
     }
 
     private RevDiffSelection computeRevDiff(String setCode, List<SetRevView> revisions, @Nullable Long fromRev,

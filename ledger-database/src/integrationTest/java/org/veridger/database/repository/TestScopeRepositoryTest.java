@@ -31,6 +31,7 @@ class TestScopeRepositoryTest {
 
     private TestScopeRepository scopes;
     private TestCaseRows rows;
+    private JdbcClient jdbc;
     private RecordingDataSource spy;
     private String project;
     private String milestone;
@@ -42,7 +43,8 @@ class TestScopeRepositoryTest {
         scopes = context.bean(TestScopeRepository.class);
         spy = context.spy();
         Project created = new Seed(context).project();
-        rows = new TestCaseRows(context.bean(JdbcClient.class), created, T0);
+        jdbc = context.bean(JdbcClient.class);
+        rows = new TestCaseRows(jdbc, created, T0);
         project = created.id().value();
         milestone = rows.milestone("1.0", 1);
         issue = new Owner("ISSUE", created.code().value() + "-I-0001");
@@ -71,6 +73,9 @@ class TestScopeRepositoryTest {
         assertThat(scopes.selectorsOfMilestone(project, milestone)).containsExactly(entry(issue, List.of(first, second)),
                 entry(task, List.of(ofTask)));
         assertThat(scopes.selectorsOfMilestone(project, rows.milestone("2.0", 2))).isEmpty();
+        assertThat(scopes.selectorsOfCases(project, List.of("ACME-TC-UNIT-0007", "smoke"))).containsExactly(second);
+        assertThat(scopes.membersAmong(new Owner(second.ownerEntity(), second.ownerId()), List.of("ACME-TC-UNIT-0007")))
+                .as("a rule that names a case does not put it into the scope").isEmpty();
 
         assertThat(scopes.deleteSelector(issue, 1)).isTrue();
         assertThat(scopes.deleteSelector(issue, 1)).isFalse();
@@ -115,6 +120,29 @@ class TestScopeRepositoryTest {
         assertThat(scopes.memberPage(task, ids.get(1), 2)).containsExactly(ids.get(2), ids.get(3));
         assertThat(scopes.memberPage(task, ids.get(3), 2)).containsExactly(ids.get(4));
         assertThat(scopes.memberPage(task, ids.get(4), 2)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("a member that stays is not written again, and the members move with their owner to another milestone")
+    void onlyTheDifferenceIsWritten() {
+        List<String> ids = rows.cases(5);
+        scopes.replaceMembers(task, project, milestone, ids.subList(0, 4));
+        List<String> before = rowVersions();
+
+        scopes.replaceMembers(task, project, milestone, ids.subList(1, 5));
+        assertThat(scopes.members(task)).containsExactlyElementsOf(ids.subList(1, 5));
+        assertThat(rowVersions()).hasSize(4).containsAll(before.subList(1, 4));
+
+        String later = rows.milestone("2.0", 2);
+        scopes.replaceMembers(task, project, later, ids.subList(1, 3));
+        assertThat(scopes.membersOfMilestone(milestone)).isEmpty();
+        assertThat(scopes.membersOfMilestone(later)).containsExactly(entry(task, Set.of(ids.get(1), ids.get(2))));
+    }
+
+    /** The members of the task with the place of their row, which changes when a row is written again. */
+    private List<String> rowVersions() {
+        return jdbc.sql("SELECT case_id || ' ' || CAST(ctid AS TEXT) FROM test_scope_member WHERE owner_id = ? "
+                + "ORDER BY case_id").param(task.id()).query((rs, _) -> rs.getString(1)).list();
     }
 
     @Test

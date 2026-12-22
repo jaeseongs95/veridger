@@ -104,7 +104,7 @@ class SaveAndRowsEdgeTest {
                 customRows, s.bean(CodeRules.class), s.bean(IssueRepository.class), s.bean(SpecRepository.class),
                 s.bean(TaskRepository.class), s.bean(CriterionRepository.class), s.bean(IdAllocator.class),
                 s.bean(HistoryWriter.class), s.ctx().clock(), s.bean(MilestoneRepository.class),
-                s.bean(org.veridger.application.admin.MilestoneRefs.class));
+                s.bean(org.veridger.application.admin.MilestoneRefs.class), s.bean(TestCaseSpecs.class));
     }
 
     @Test
@@ -117,7 +117,7 @@ class SaveAndRowsEdgeTest {
                 s.bean(EntityEditors.class), s.bean(Rows.class), s.bean(CodeRules.class), issues, specs, tasks,
                 s.bean(CriterionRepository.class), s.bean(IdAllocator.class), s.bean(HistoryWriter.class),
                 s.ctx().clock(), s.bean(MilestoneRepository.class),
-                s.bean(org.veridger.application.admin.MilestoneRefs.class));
+                s.bean(org.veridger.application.admin.MilestoneRefs.class), s.bean(TestCaseSpecs.class));
 
         SaveResult issue = s.ctx().tx(() -> operation.run(Scenario.AUTHOR, Channel.AUTHOR,
                 s.create("issue", null, s.issueFields("issued"))));

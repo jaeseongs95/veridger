@@ -153,14 +153,29 @@ public enum ValidationReason {
     TEST_SCOPE_MILESTONE("reason.TEST_SCOPE_MILESTONE"),
     /** {0} = the case: it is not an active enabled member linked to the milestone. */
     TEST_CASE_NOT_IN_MILESTONE("reason.TEST_CASE_NOT_IN_MILESTONE"),
+    /** The parts of a result name one part twice, or one of them is graver than the outcome of the result. */
+    TEST_PARTS_DIFFER("reason.TEST_PARTS_DIFFER"),
     /** {0} = the state of the waiver: only a requested waiver can be decided or withdrawn. */
     TEST_WAIVER_NOT_REQUESTED("reason.TEST_WAIVER_NOT_REQUESTED"),
     /** The milestone has no active linked test cases yet. */
     TEST_MILESTONE_EMPTY("reason.TEST_MILESTONE_EMPTY"),
     /** {0} = the run: the run key was used by that run with other results. */
     TEST_RUN_KEY_REUSED("reason.TEST_RUN_KEY_REUSED"),
-    /** {0} = the reference: two cases of one manifest have the same {@code test_ref} after normalization. */
+    /** {0} = the name: two tests of one list have it. */
     TEST_KEY_TWICE("reason.TEST_KEY_TWICE"),
+    /** {0} = the case number, {1}, {2} = the names of the two tests that carry it, {3} = the suite of the second one. */
+    TEST_NUMBER_ON_TWO_TESTS("reason.TEST_NUMBER_ON_TWO_TESTS"),
+    /** {0} = the case number, {1} = its kind, {2} = the kind that the class of the test declares. */
+    TEST_KIND_DIFFERS("reason.TEST_KIND_DIFFERS"),
+    /**
+     * {0} = the first numbers with the names of their tests, {1} = how many more there are: no case of the project has them. A
+     * number of another project is answered the same, so the answer does not tell whether it exists.
+     */
+    TEST_CASES_NOT_FOUND("reason.TEST_CASES_NOT_FOUND"),
+    /** {0} = the first numbers with the names of their tests, {1} = how many more there are: their cases are retired. */
+    TEST_CASES_RETIRED("reason.TEST_CASES_RETIRED"),
+    /** {0} = the names of the first tests without a case number, {1} = how many more there are: the project refuses them. */
+    TEST_CASE_ID_REQUIRED("reason.TEST_CASE_ID_REQUIRED"),
     /**
      * {0} = the cases not met yet that the change takes from the scope, {1} = the cases of the scope before it, {2} = the cases
      * left after it: a change would empty the test scope of an open issue or task or take cases from it that are not met.
@@ -168,7 +183,7 @@ public enum ValidationReason {
     TEST_SCOPE_REDUCED("reason.TEST_SCOPE_REDUCED"),
     /**
      * {0} = the case id, {1} = the active milestone name or id: an author or CI session cannot unlink, disable, retire,
-     * or clear/mutate {@code test_ref} of an unmet case on a gated active milestone; pass the test or request a waiver.
+     * or turn off the test of an unmet case on a gated active milestone; pass the test or request a waiver.
      */
     TEST_CASE_UNMET_PROTECTED("reason.TEST_CASE_UNMET_PROTECTED"),
     /** {0} = the waiver: a waiver of the case is already asked or approved for the milestone. */

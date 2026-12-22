@@ -99,10 +99,10 @@ public class StatsService {
 
     public StatsService(StatsQueryRepository queries, CommonCodeRepository codes, MilestoneRepository milestones,
             ProjectAttrRepository attributes) {
-        this.queries = Objects.requireNonNull(queries, "queries");
-        this.codes = Objects.requireNonNull(codes, "codes");
-        this.milestones = Objects.requireNonNull(milestones, "milestones");
-        this.attributes = Objects.requireNonNull(attributes, "attributes");
+        this.queries = queries;
+        this.codes = codes;
+        this.milestones = milestones;
+        this.attributes = attributes;
     }
 
     public Stats stats(StatsQuery q) {

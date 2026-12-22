@@ -107,7 +107,8 @@ class CriterionProjectPinRaceTest {
                 mock(org.veridger.database.repository.WorkRuleReadRepository.class),
                 mock(org.veridger.application.workrule.WorkRuleAckGate.class),
                 mock(HistoryRepository.class), mock(HistoryWriter.class),
-                mock(TestCaseRepository.class), mock(TestRunRepository.class), mock(TestWaiverRepository.class),
+                mock(TestCaseRepository.class), mock(TestCaseSpecs.class), mock(TestRunRepository.class),
+                mock(TestWaiverRepository.class),
                 mock(TestMilestonePin.class), mock(TestMilestones.class), mock(TestScopes.class),
                 mock(TestStandings.class), mock(ProjectAttributeService.class),
                 Clock.fixed(Instant.parse("2026-12-04T00:00:00Z"), ZoneOffset.UTC));

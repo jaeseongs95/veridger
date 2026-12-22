@@ -222,7 +222,7 @@ class ProjectDefaultServiceTest {
             assertThat(choice.selected()).isEqualTo(zeta);
             assertThat(choice.projects().getFirst().id()).isEqualTo(zeta);
 
-            var casesScreen = testScreens.cases(new TestScreens.CaseListRequest(null, null, null, null, null, null,
+            var casesScreen = testScreens.cases(new TestScreens.CaseListRequest(null, null, null, null, null, false,
                     null, 10, null));
             assertThat(casesScreen.choice().selected()).isEqualTo(zeta);
             assertThat(casesScreen.choice().projects().getFirst().id()).isEqualTo(zeta);
@@ -233,15 +233,10 @@ class ProjectDefaultServiceTest {
     }
 
     @Test
-    @DisplayName("ProjectService refuses a missing default project repository, setDefault treats 0-row clearIfMatches as an "
-            + "honest no-op, and milestoneNamesById is batched")
+    @DisplayName("setDefault treats 0-row clearIfMatches as an honest no-op, and milestoneNamesById is batched")
     void setDefaultGuardsAndBatchedMilestoneLookup() {
         ProjectRepository projectRepo = mock(ProjectRepository.class);
         OwnerAuditWriter audit = mock(OwnerAuditWriter.class);
-        assertThatThrownBy(() -> new ProjectService(projectRepo, mock(ProjectPinner.class), audit,
-                mock(VerificationRepository.class), mock(ProjectAttributeService.class),
-                mock(WorkRuleEnforcementPolicy.class), mock(WorkRuleSetService.class), null))
-                .isInstanceOf(NullPointerException.class);
 
         // Concurrent clear where clearIfMatches returns false leaves project version and audit untouched
         DefaultProjectRepository defaultRepo = mock(DefaultProjectRepository.class);

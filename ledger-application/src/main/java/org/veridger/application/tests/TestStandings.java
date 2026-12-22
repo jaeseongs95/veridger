@@ -63,7 +63,7 @@ public class TestStandings {
      * does not count.
      */
     public Map<String, TestStanding> of(String project, String milestoneId, @Nullable Instant since) {
-        List<TestCaseRepository.Case> enabled = cases.enabledCasesOfMilestone(project, milestoneId);
+        List<TestCaseRepository.ScopeCandidate> enabled = cases.scopeCandidatesOfMilestone(project, milestoneId);
         if (enabled.isEmpty()) {
             return Map.of();
         }
@@ -72,7 +72,7 @@ public class TestStandings {
         Set<String> waived = new HashSet<>();
         waivers.ofMilestone(project, milestoneId, List.of(TestWaiverState.APPROVED))
                 .forEach(w -> waived.add(w.caseId()));
-        return standings(project, milestoneId, enabled.stream().map(TestCaseRepository.Case::id).toList(), states,
+        return standings(project, milestoneId, enabled.stream().map(TestCaseRepository.ScopeCandidate::id).toList(), states,
                 waived, since, includeCi);
     }
 
@@ -97,8 +97,8 @@ public class TestStandings {
         return out;
     }
 
-    /** One unmet case linked to a milestone: its id, kind code, title, optional testRef, and current standing. */
-    public record UnmetCase(String caseId, String kindCode, String title, @Nullable String testRef, TestStanding standing) {
+    /** One unmet case linked to a milestone: its id, kind code, title, and current standing. */
+    public record UnmetCase(String caseId, String kindCode, String title, TestStanding standing) {
     }
 
     /**
@@ -189,7 +189,7 @@ public class TestStandings {
                 TestStanding standing = TestStanding.of(c.outcome(), c.flaky(), window.getOrDefault(c.caseId(), 0),
                         false);
                 if (!standing.satisfied()) {
-                    out.add(new UnmetCase(c.caseId(), c.kindCode(), c.title(), c.testRef(), standing));
+                    out.add(new UnmetCase(c.caseId(), c.kindCode(), c.title(), standing));
                     if (out.size() == limit) {
                         break;
                     }

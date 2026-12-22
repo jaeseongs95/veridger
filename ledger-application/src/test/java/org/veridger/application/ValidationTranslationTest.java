@@ -9,6 +9,7 @@ import jakarta.validation.Validator;
 import jakarta.validation.ValidatorFactory;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.hibernate.validator.messageinterpolation.ParameterMessageInterpolator;
@@ -24,6 +25,7 @@ import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationIssue;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.BatchOpKind;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * SVC-PRN-13 (the translation of violations into the domain's failure) and the required keys of the batch operations
@@ -80,23 +82,7 @@ class ValidationTranslationTest {
     @EnumSource(BatchOpKind.class)
     @DisplayName("SVC-PRN-10: an operation of a batch without any key violates exactly the required keys that BatchOpKind lists for it (in snake case), each as REQUIRED")
     void prn10_requiredKeys(BatchOpKind kind) {
-        BatchOpInput empty = switch (kind) {
-            case SAVE -> new BatchOpInput.Save(null, null, null, null, null);
-            case TRANSITION -> new BatchOpInput.Transition(null, null, null, null, null, null, null, null, null);
-            case RECORD_DELIVERABLE -> new BatchOpInput.RecordDeliverable(null, null, null, null, null, null, null,
-                    null, null, null, null, null);
-            case RECORD_CASE -> new BatchOpInput.RecordCase(null, null, null, null, null, null, null);
-            case LINK -> new BatchOpInput.Link(null, null, null, null, null);
-            case CORRECT -> new BatchOpInput.Correct(null, null, null);
-            case MILESTONE -> new BatchOpInput.Milestone(null, null, null, null, null, null, null);
-            case RECORD_VERIFICATION -> new BatchOpInput.RecordVerification(null, null, null, null, null, null, null, null,
-                    null);
-            case TEST_SCOPE -> new BatchOpInput.TestScope(null, null, null, null, null, null, null, null, null, null,
-                    null);
-            case TEST_WAIVER -> new BatchOpInput.TestWaiver(null, null, null, null, null, null, null, null, null, null);
-            case TEST_CASE_SAVE -> new BatchOpInput.TestCaseSave(null, null, null, null, null, null, null, null, null,
-                    null, null, null, null, null, null, null, null, null);
-        };
+        BatchOpInput empty = JsonMapper.builder().build().convertValue(Map.of("op", kind.token()), BatchOpInput.class);
 
         final ValidationException failure;
         try (ValidatorFactory factory = newValidatorFactory()) {

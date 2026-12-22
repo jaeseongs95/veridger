@@ -25,6 +25,9 @@ class EntityIdTest {
         Expect.assertInvalid(() -> TaskId.of(" "));
         Expect.assertInvalid(() -> TaskId.of(""));
         Expect.assertInvalid(() -> SpecId.of(" "));
+        Expect.assertInvalid(() -> TaskId.of(null));
+        Expect.assertInvalid(() -> SpecId.of(null));
+        Expect.assertInvalid(() -> CriterionId.of(null));
         assertThat(TaskId.issue(ProjectCode.of("E2E"), 7).value()).isEqualTo("E2E-T-0007");
         assertThat(SpecId.issue(ProjectCode.of("E2E"), 7).value()).isEqualTo("E2E-S-0007");
     }

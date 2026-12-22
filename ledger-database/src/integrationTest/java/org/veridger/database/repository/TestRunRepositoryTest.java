@@ -257,7 +257,7 @@ class TestRunRepositoryTest {
 
     @Test
     @DisplayName("a page of results is in case order after a case, filtered to the unmet ones, to one outcome, or to a text in the id, "
-            + "title, purpose or test reference of the case, the text taken literally")
+            + "title or purpose of the case, the text taken literally")
     void resultsArePaged() {
         Run run = run(1, milestone, TestRunSource.LOCAL, TestRunState.OPEN);
         ctx.txVoid(() -> runs.insertResults(run.id(),
@@ -273,7 +273,7 @@ class TestRunRepositoryTest {
         assertThat(runs.resultPage(run.id(), "", false, null, "100%", 10)).as("a literal percent sign").extracting(Result::caseId)
                 .containsExactly(cases.get(1));
         assertThat(runs.resultPage(run.id(), "", false, null, "n%s", 10)).as("a percent sign is no wildcard").isEmpty();
-        assertThat(runs.resultPage(run.id(), "", false, null, "Suite.case3", 10)).as("test reference").extracting(Result::caseId)
+        assertThat(runs.resultPage(run.id(), "", false, null, "UNIT-0003", 10)).as("number of the case").extracting(Result::caseId)
                 .containsExactly(cases.get(2));
         assertThat(runs.resultPage(run.id(), "", false, null, "purpose 2", 10)).extracting(Result::caseId)
                 .containsExactly(cases.get(1));

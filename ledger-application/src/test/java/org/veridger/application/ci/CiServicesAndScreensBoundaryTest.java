@@ -368,7 +368,7 @@ class CiServicesAndScreensBoundaryTest {
         assertThatThrownBy(() -> service.issue(new IssueCommand("DEMO", "ms_missing", "label", 30), ACTOR))
                 .satisfies(failedWith(LookupCode.NOT_FOUND, "milestone", "ms_missing"));
 
-        assertThatThrownBy(() -> service.issue(new IssueCommand("DEMO", "  ", null, 30), ACTOR))
+        assertThatThrownBy(() -> service.issue(new IssueCommand("DEMO", "  ", "", 30), ACTOR))
                 .satisfies(refusal("label", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> service.issue(new IssueCommand("DEMO", null, "  ", 30), ACTOR))
                 .satisfies(refusal("label", ValidationReason.REQUIRED));

@@ -24,7 +24,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DuplicateKeyException;
@@ -33,6 +32,7 @@ import org.veridger.application.admin.ProjectAttributeService.ValuesPlan;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.tests.TestStandings.UnmetCase;
 import org.veridger.application.workrule.WorkRuleEnforcementPolicy;
+import org.veridger.apptest.TestCases;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.ProjectAttrRepository;
@@ -52,7 +52,6 @@ import org.veridger.domain.rule.AttributeFormat;
 import org.veridger.domain.rule.CodeGroup;
 import org.veridger.domain.rule.CodeState;
 import org.veridger.domain.rule.MilestoneStatus;
-import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
 import org.veridger.domain.rule.TestStanding;
@@ -257,13 +256,6 @@ class ProjectAttributesBoundaryTest {
         verify(standings).refreshAllForProject("P2");
     }
 
-    private static TestCaseRepository.Case activeCase(String id, long no, String title, @Nullable String testRef) {
-        return new TestCaseRepository.Case(id, "P1", "UNIT", no, no, title, "Purpose " + no, null, null, null,
-                TestCasePriority.P2, testRef, testRef == null ? null : "h" + no,
-                testRef == null ? "title:" + no : testRef, "junit5", null, null, null, TestCaseState.ACTIVE, 1L,
-                "author", NOW, "author", NOW);
-    }
-
     @Test
     void testStandingsCoversOfScopeGuardsSinceFilteringAndUnmetPreviewBothCiModesAndPagination() {
         TestCaseRepository cases = mock(TestCaseRepository.class);
@@ -280,18 +272,17 @@ class ProjectAttributesBoundaryTest {
         when(cases.milestoneLinksAmong("P1", "M1", List.of("C1"))).thenReturn(Map.of());
         assertThat(standings.ofScope("P1", "M1", List.of("C1"), null)).isEmpty();
 
-        when(cases.enabledCasesOfMilestone("P1", "M1")).thenReturn(List.of());
+        when(cases.scopeCandidatesOfMilestone("P1", "M1")).thenReturn(List.of());
         assertThat(standings.of("P1", "M1")).isEmpty();
 
-        TestCaseRepository.Case retiredC2 = new TestCaseRepository.Case("C2", "P1", "UNIT", 2L, 2L, "T2", "P2",
-                null, null, null, TestCasePriority.P2, "pkg.A.t2()", "h2", "pkg.A.t2()", "junit5", null, null, null,
-                TestCaseState.RETIRED, 1L, "author", NOW, "author", NOW);
-        when(cases.milestoneLinksAmong("P1", "M1", List.of("C1", "C2"))).thenReturn(Map.of(
-                "C1", new TestCaseRepository.MilestoneLink("P1", "C1", "M1", true, 0L, "author", NOW),
-                "C2", new TestCaseRepository.MilestoneLink("P1", "C2", "M1", false, 0L, "author", NOW)));
-        when(cases.cases(Set.of("C1", "C2"))).thenReturn(Map.of("C1", activeCase("C1", 1, "T1", "pkg.A.t1()"),
-                "C2", retiredC2));
-        assertThat(standings.ofScope("P1", "M1", List.of("C1", "C2"), null)).isEmpty();
+        TestCaseRepository.Case c1 = TestCases.active("P-TC-UNIT-0001", "P1");
+        TestCaseRepository.Case c2 = TestCases.active("P-TC-UNIT-0002", "P1");
+        when(cases.milestoneLinksAmong("P1", "M1", List.of(c1.id(), c2.id()))).thenReturn(Map.of(
+                c1.id(), new TestCaseRepository.MilestoneLink("P1", c1.id(), "M1", true, 0L, "author", NOW),
+                c2.id(), new TestCaseRepository.MilestoneLink("P1", c2.id(), "M1", false, 0L, "author", NOW)));
+        when(cases.cases(Set.of(c1.id(), c2.id())))
+                .thenReturn(TestCases.byId(c1, TestCases.of(c2.id(), "P1", TestCaseState.RETIRED)));
+        assertThat(standings.ofScope("P1", "M1", List.of(c1.id(), c2.id()), null)).isEmpty();
 
         // refreshSummary updates eager test_ms_summary even when there are no enabled cases
         when(runs.ensureSummary("P1", "M1")).thenReturn(new TestRunRepository.Summary("P1", "M1", 0, 0, 0, 0, 0, 4L, 2L));
@@ -323,28 +314,26 @@ class ProjectAttributesBoundaryTest {
                 flagDef(ProjectAttrDef.TEST_CI_GATE, "N"));
         when(projectAttrs.definitions()).thenReturn(defs);
         when(projectAttrs.values("P1")).thenReturn(List.of());
-        TestCaseRepository.Case c1 = activeCase("C1", 1, "T1", "pkg.A.t1()");
-        TestCaseRepository.Case c2 = activeCase("C2", 2, "T2", "pkg.A.t2()");
-        when(cases.enabledCasesOfMilestone("P1", "M1")).thenReturn(List.of(c1, c2));
+        when(cases.scopeCandidatesOfMilestone("P1", "M1")).thenReturn(TestCases.candidates(c1, c2));
         Map<String, TestRunRepository.CaseState> mutableStates = new LinkedHashMap<>();
-        mutableStates.put("C1", new TestRunRepository.CaseState("C1", TestOutcome.PASS, false, "R1", 2, NOW));
-        mutableStates.put("C2", new TestRunRepository.CaseState("C2", TestOutcome.PASS, false, "R2", 3,
+        mutableStates.put(c1.id(), new TestRunRepository.CaseState(c1.id(), TestOutcome.PASS, false, "R1", 2, NOW));
+        mutableStates.put(c2.id(), new TestRunRepository.CaseState(c2.id(), TestOutcome.PASS, false, "R2", 3,
                 NOW.plusSeconds(10)));
         when(runs.countedStates("P1", "M1", false)).thenReturn(mutableStates);
         when(waivers.ofMilestone("P1", "M1", List.of(TestWaiverState.APPROVED))).thenReturn(List.of());
         Map<String, TestStanding> afterSince = standings.of("P1", "M1", NOW);
-        assertThat(afterSince).containsEntry("C1", TestStanding.NOT_RUN).containsEntry("C2", TestStanding.MET);
+        assertThat(afterSince).containsEntry(c1.id(), TestStanding.NOT_RUN).containsEntry(c2.id(), TestStanding.MET);
 
         // 2b. APPROVED waiver on milestone waives a failing case in TestStandings.of
         Map<String, TestRunRepository.CaseState> failingStates = new LinkedHashMap<>();
-        failingStates.put("C1", new TestRunRepository.CaseState("C1", TestOutcome.FAIL, false, "R1", 2, NOW));
+        failingStates.put(c1.id(), new TestRunRepository.CaseState(c1.id(), TestOutcome.FAIL, false, "R1", 2, NOW));
         when(runs.countedStates("P1", "M1", false)).thenReturn(failingStates);
         when(waivers.ofMilestone("P1", "M1", List.of(TestWaiverState.APPROVED))).thenReturn(List.of(
-                new TestWaiverRepository.Waiver("w-ok", "P1", "M1", "C1",
+                new TestWaiverRepository.Waiver("w-ok", "P1", "M1", c1.id(),
                         org.veridger.domain.rule.TestWaiverKind.FAIL, "waived", TestWaiverState.APPROVED,
                         "claude:a", NOW, "claude:r", NOW, "approved", 1L)));
         Map<String, TestStanding> withWaiver = standings.of("P1", "M1");
-        assertThat(withWaiver.get("C1")).isEqualTo(TestStanding.WAIVED);
+        assertThat(withWaiver.get(c1.id())).isEqualTo(TestStanding.WAIVED);
         when(waivers.ofMilestone("P1", "M1", List.of(TestWaiverState.APPROVED))).thenReturn(List.of());
 
         // 3. unmetPreview guards: limit <= 0, includeCi=false keyset empty and non-empty.
@@ -356,18 +345,11 @@ class ProjectAttributesBoundaryTest {
 
         // includeCi=false, keyset unmet candidates return NOT_RUN / FAIL without loading full catalog.
         when(cases.unmetCandidatesPage("P1", "M1", "", 25, false)).thenReturn(List.of(
-                new TestCaseRepository.UnmetCandidate("C1", "UNIT", "T1", "pkg.A.t1()", null, false),
-                new TestCaseRepository.UnmetCandidate("C2", "MANUAL", "C2", null, TestOutcome.FAIL, false)));
-        List<UnmetCase> noCiUnmet = standings.unmetPreview("P1", "M1", 5);
-        assertThat(noCiUnmet).hasSize(2);
-        assertThat(noCiUnmet.getFirst().kindCode()).isEqualTo("UNIT");
-        assertThat(noCiUnmet.getFirst().title()).isEqualTo("T1");
-        assertThat(noCiUnmet.getFirst().testRef()).isEqualTo("pkg.A.t1()");
-        assertThat(noCiUnmet.getFirst().standing()).isEqualTo(TestStanding.NOT_RUN);
-        assertThat(noCiUnmet.get(1).title()).isEqualTo("C2");
-        assertThat(noCiUnmet.get(1).kindCode()).isEqualTo("MANUAL");
-        assertThat(noCiUnmet.get(1).testRef()).isNull();
-        assertThat(noCiUnmet.get(1).standing()).isEqualTo(TestStanding.FAIL);
+                new TestCaseRepository.UnmetCandidate("C1", "UNIT", "T1", null, false),
+                new TestCaseRepository.UnmetCandidate("C2", "MANUAL", "T2", TestOutcome.FAIL, false)));
+        assertThat(standings.unmetPreview("P1", "M1", 5)).containsExactly(
+                new UnmetCase("C1", "UNIT", "T1", TestStanding.NOT_RUN),
+                new UnmetCase("C2", "MANUAL", "T2", TestStanding.FAIL));
 
         // 4. includeCi=true keyset pagination, flaky window filtering (satisfied vs unstable), multi-batch, and early limit stop.
         when(projectAttrs.values("P1")).thenReturn(List.of(
@@ -384,12 +366,12 @@ class ProjectAttributesBoundaryTest {
         Map<String, Integer> page1Window = new LinkedHashMap<>();
         for (int i = 1; i <= 25; i++) {
             String cid = String.format("P-TC-UNIT-%04d", i);
-            page1.add(new TestCaseRepository.UnmetCandidate(cid, "UNIT", "Title " + i, "k" + i, TestOutcome.PASS, true));
+            page1.add(new TestCaseRepository.UnmetCandidate(cid, "UNIT", "Title " + i, TestOutcome.PASS, true));
             page1Window.put(cid, i == 25 ? TestStanding.UNSTABLE_LIMIT : 1);
         }
         List<TestCaseRepository.UnmetCandidate> page2 = List.of(
-                new TestCaseRepository.UnmetCandidate("P-TC-UNIT-0026", "UNIT", "Title 26", "k26", TestOutcome.FAIL, false),
-                new TestCaseRepository.UnmetCandidate("P-TC-UNIT-0027", "UNIT", "Title 27", "k27", null, false));
+                new TestCaseRepository.UnmetCandidate("P-TC-UNIT-0026", "UNIT", "Title 26", TestOutcome.FAIL, false),
+                new TestCaseRepository.UnmetCandidate("P-TC-UNIT-0027", "UNIT", "Title 27", null, false));
         when(cases.unmetCandidatesPage("P1", "M1", "", 25, true)).thenReturn(page1);
         when(runs.flakyInWindow(eq("P1"), eq("M1"), any(), eq(TestStanding.UNSTABLE_WINDOW), eq(true)))
                 .thenReturn(page1Window);
@@ -404,7 +386,7 @@ class ProjectAttributesBoundaryTest {
 
         // 4c. Short batch (< 25) terminates cleanly after emitting fewer than limit.
         when(cases.unmetCandidatesPage("P1", "M1", "", 25, true)).thenReturn(List.of(
-                new TestCaseRepository.UnmetCandidate("P-TC-UNIT-0030", "UNIT", "Title 30", "k30", null, false)));
+                new TestCaseRepository.UnmetCandidate("P-TC-UNIT-0030", "UNIT", "Title 30", null, false)));
         List<UnmetCase> shortBatch = standings.unmetPreview("P1", "M1", 5);
         assertThat(shortBatch).singleElement().satisfies(u -> {
             assertThat(u.caseId()).isEqualTo("P-TC-UNIT-0030");

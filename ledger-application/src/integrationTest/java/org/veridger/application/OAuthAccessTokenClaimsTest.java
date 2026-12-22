@@ -76,6 +76,12 @@ class OAuthAccessTokenClaimsTest {
             claims(iss, aud, "oauth:a", "oc_c", "fam", "mcp:tools", NOW + 61, NOW + 600),
             "null",
             "[1]",
+            "[]",
+            "[" + claims(iss, aud, "oauth:a", "oc_c", "fam", "mcp:tools", NOW, NOW + 600) + "]",
+            "\"\"",
+            "\"text\"",
+            "7",
+            "true",
             "{\"iss\":"
         };
         for (String payload : refused) {

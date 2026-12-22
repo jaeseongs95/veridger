@@ -70,7 +70,7 @@ public class DetailScreens {
     }
 
     /** One unmet case shown in the preview list of the tests card. */
-    public record UnmetScopeCaseView(String caseId, String title, @Nullable String testRef, String standing) {
+    public record UnmetScopeCaseView(String caseId, String title, String standing) {
     }
 
     /** One recorded test gate completion waiver shown on the tests card. */
@@ -348,8 +348,7 @@ public class DetailScreens {
                 : testCases.cases(unmetEntries.stream().map(Map.Entry::getKey).toList());
         List<UnmetScopeCaseView> preview = unmetEntries.stream().map(e -> {
             TestCaseRepository.Case found = cases.get(e.getKey());
-            return new UnmetScopeCaseView(e.getKey(), found == null ? e.getKey() : found.title(),
-                    found == null ? null : found.testRef(), e.getValue().name());
+            return new UnmetScopeCaseView(e.getKey(), found == null ? e.getKey() : found.title(), e.getValue().name());
         }).toList();
         boolean blocks = attrs.testGate() && !tally.satisfied();
         return new TestsCardView(true, true, attrs.testGate(), true, projectId, milestoneId, milestoneName,

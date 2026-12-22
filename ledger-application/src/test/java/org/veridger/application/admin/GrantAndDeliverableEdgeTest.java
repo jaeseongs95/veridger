@@ -13,13 +13,13 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.GrantService.RevokeCommand;
@@ -34,7 +34,6 @@ import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.LedgerSessionRepository;
 import org.veridger.database.repository.ProjectRepository;
 import org.veridger.database.repository.SessionGrantRepository;
-import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.model.LedgerSession;
 import org.veridger.domain.rule.OwnerAction;
@@ -74,8 +73,8 @@ class GrantAndDeliverableEdgeTest {
     }
 
     @Test
-    @DisplayName("FUP-27: deleting a session is refused on the name to confirm when no name is typed or no session is named, "
-            + "and nothing is deleted")
+    @DisplayName("FUP-27: deleting a session is refused on the name to confirm when no name is typed, telling the name, and on "
+            + "the author when no session is named, and nothing is deleted")
     void fup27_deleteNeedsANameAndASession() {
         GrantService grants = mock(GrantService.class);
         SessionAliasService aliases = mock(SessionAliasService.class);
@@ -83,15 +82,10 @@ class GrantAndDeliverableEdgeTest {
                 mock(GrantPresetService.class));
         when(aliases.sessionsFor(List.of(AUTHOR.value()))).thenReturn(List.of());
 
-        for (@Nullable String author : new @Nullable String[] {AUTHOR.value(), null}) {
-            String typed = author == null ? "anything" : null;
-            assertThatThrownBy(() -> screens.deleteSession(author, 1L, typed, GrantScreens.Narrowing.NONE, OWNER, UNREAD))
-                    .as(String.valueOf(author))
-                    .isInstanceOfSatisfying(ValidationException.class, invalid -> {
-                        assertThat(invalid.issues().getFirst().path()).isEqualTo("confirmName");
-                        assertThat(invalid.issues().getFirst().reason()).isEqualTo(ValidationReason.MUST_MATCH);
-                    });
-        }
+        assertThatThrownBy(() -> screens.deleteSession(AUTHOR.value(), 1L, null, GrantScreens.Narrowing.NONE, OWNER, UNREAD))
+                .satisfies(refusal("confirmName", ValidationReason.MUST_MATCH, AUTHOR.value()));
+        assertThatThrownBy(() -> screens.deleteSession(null, 1L, "anything", GrantScreens.Narrowing.NONE, OWNER, UNREAD))
+                .satisfies(refusal("author", ValidationReason.REQUIRED));
         verify(grants, never()).deleteSession(anyString(), anyLong(), any());
     }
 

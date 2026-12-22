@@ -30,6 +30,8 @@ import org.veridger.application.support.Expect;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.MergeFixture;
 import org.veridger.application.support.Scenario;
+import org.veridger.application.support.TestRuns;
+import org.veridger.application.tests.SpecCases;
 import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
 import org.veridger.application.write.LinkCommand;
@@ -355,16 +357,38 @@ class DetailBatchTest {
         // What is counted (no merge, no import, one project, every kind present, linked as featured() does):
         //   issues    11: rows, deliverables, tasks, relations, specs, criteria, task summaries, merge chain (1 level),
         //                 cases, attachments of the cases, milestones
-        //   specs      8: rows, deliverables, transitions, children, tasks, issues, criteria, milestones
+        //   specs      9: rows, deliverables, transitions, children, tasks, issues, criteria, milestones, test cases
         //   tasks      7: rows, deliverables, transitions, issues, specs, criteria, milestones
         //   criteria   5: rows, links, first creation, the archived 12.x links to other versions, the current names of
         //                 their milestones and of the milestones of those links (a criterion keeps only the milestone id)
         // plus one read of the newest five history rows for each issue, spec and criterion (a task has no digest; the
         // read is by id because one read for all the ids reads their whole history).
-        int perKind = 11 + 8 + 7 + 5;
+        int perKind = 11 + 9 + 7 + 5;
         int digestsPerSet = 3;
         assertThat(forFour).as("statements for 4 ids").isEqualTo(perKind + digestsPerSet);
         assertThat(forTwenty).as("statements for 20 ids").isEqualTo(perKind + 5 * digestsPerSet);
+    }
+
+    @Test
+    @DisplayName("the test cases of several specifications are read together: each more specification adds its history digest only, and each keeps its own cases")
+    void theCasesOfSpecificationsAreReadTogether(Scenario s) {
+        TestRuns.enable(s, "15.1.0");
+        List<String> specIds = new ArrayList<>();
+        List<String> caseIds = new ArrayList<>();
+        for (int n = 1; n <= 5; n++) {
+            specIds.add(s.newSpec("spec " + n).id());
+            caseIds.add(TestRuns.newCase(s, "a::case " + n, "15.1.0").id());
+            link(s, "test_case_spec", caseIds.getLast(), specIds.getLast());
+        }
+        link(s, "test_case_spec", caseIds.getFirst(), specIds.getLast());
+
+        int forOne = statementsOfDetails(s, specIds.subList(0, 1));
+        assertThat(statementsOfDetails(s, specIds)).isEqualTo(forOne + 4);
+
+        List<SpecDetail> details = s.bean(DetailService.class).details(s.bean(GetService.class).get(specIds).items()).specs();
+        assertThat(details.get(1).testCases()).extracting(SpecCases.SpecCase::caseId).containsExactly(caseIds.get(1));
+        assertThat(details.getLast().testCases()).extracting(SpecCases.SpecCase::caseId)
+                .containsExactly(caseIds.getFirst(), caseIds.getLast());
     }
 
     @Test

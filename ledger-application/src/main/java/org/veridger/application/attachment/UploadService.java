@@ -433,7 +433,7 @@ public class UploadService {
     @Transactional(readOnly = true)
     public FinishPlan planFinish(String actor, String attachmentId) {
         AuthorId caller = requireWriter(actor);
-        if (!isUuid(attachmentId)) {
+        if (isNoUuid(attachmentId)) {
             throw notFound(attachmentId);
         }
         List<UploadStaging> rows = uploads.findByAttachmentId(attachmentId);
@@ -541,11 +541,6 @@ public class UploadService {
         return status(requireReader(actor, attachmentId));
     }
 
-    @Transactional(readOnly = true)
-    public Status readAttachmentStatus(String attachmentId) {
-        return status(findAttachment(attachmentId));
-    }
-
     private Status status(Attachment attachment) {
         return new Status(
                 "attachment",
@@ -637,15 +632,10 @@ public class UploadService {
     }
 
     private Attachment findAttachment(String attachmentId) {
-        if (!isUuid(attachmentId)) {
+        if (isNoUuid(attachmentId)) {
             throw notFound(attachmentId);
         }
         return attachments.findById(attachmentId).orElseThrow(() -> notFound(attachmentId));
-    }
-
-    @Transactional(readOnly = true)
-    public FileView readFileView(String attachmentId, int seq) {
-        return fileView(findAttachment(attachmentId), seq);
     }
 
     private FileView fileView(Attachment attachment, int seq) {
@@ -665,7 +655,7 @@ public class UploadService {
     /** As above; a ticket binding, when given, has to be what the upload row declares, or the upload is not found. */
     private UploadStaging findOwnedUpload(@Nullable AuthorId caller, @Nullable TicketBinding binding,
             String uploadId) {
-        if (!isUuid(uploadId)) {
+        if (isNoUuid(uploadId)) {
             throw notFound(uploadId);
         }
         UploadStaging row = uploads.findById(uploadId).orElseThrow(() -> notFound(uploadId));
@@ -781,15 +771,15 @@ public class UploadService {
         return false;
     }
 
-    private static boolean isUuid(@Nullable String id) {
+    private static boolean isNoUuid(@Nullable String id) {
         if (id == null) {
-            return false;
+            return true;
         }
         try {
             UUID.fromString(id);
-            return true;
-        } catch (IllegalArgumentException notUuid) {
             return false;
+        } catch (IllegalArgumentException notUuid) {
+            return true;
         }
     }
 

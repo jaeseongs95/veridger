@@ -196,20 +196,20 @@ public class OAuthScreens {
             OAuthSettingService settingService, OAuthKeyAdminService keyAdminService,
             OAuthKeyBootstrapService keyBootstrapService, OAuthKeyStore keyStore, CiTokenService ciTokenService,
             OidcTrustService oidcTrustService, LedgerJson json, GrantPresetService grantPresetService) {
-        this.consentService = Objects.requireNonNull(consentService, "consentService");
-        this.adminService = Objects.requireNonNull(adminService, "adminService");
-        this.tokenPolicyService = Objects.requireNonNull(tokenPolicyService, "tokenPolicyService");
-        this.choices = Objects.requireNonNull(choices, "choices");
-        this.pageSessions = Objects.requireNonNull(pageSessions, "pageSessions");
-        this.clock = Objects.requireNonNull(clock, "clock");
-        this.settingService = Objects.requireNonNull(settingService, "settingService");
-        this.keyAdminService = Objects.requireNonNull(keyAdminService, "keyAdminService");
-        this.keyBootstrapService = Objects.requireNonNull(keyBootstrapService, "keyBootstrapService");
-        this.keyStore = Objects.requireNonNull(keyStore, "keyStore");
-        this.ciTokenService = Objects.requireNonNull(ciTokenService, "ciTokenService");
-        this.oidcTrustService = Objects.requireNonNull(oidcTrustService, "oidcTrustService");
-        this.json = Objects.requireNonNull(json, "json");
-        this.grantPresetService = Objects.requireNonNull(grantPresetService, "grantPresetService");
+        this.consentService = consentService;
+        this.adminService = adminService;
+        this.tokenPolicyService = tokenPolicyService;
+        this.choices = choices;
+        this.pageSessions = pageSessions;
+        this.clock = clock;
+        this.settingService = settingService;
+        this.keyAdminService = keyAdminService;
+        this.keyBootstrapService = keyBootstrapService;
+        this.keyStore = keyStore;
+        this.ciTokenService = ciTokenService;
+        this.oidcTrustService = oidcTrustService;
+        this.json = json;
+        this.grantPresetService = grantPresetService;
     }
 
     /**
@@ -409,11 +409,10 @@ public class OAuthScreens {
     public void revokeClient(@Nullable String clientId, @Nullable String confirmName, YamlCeiling ceiling,
             String mcpResourceUrl, ConsoleQuery query, OwnerIdentity actor, FailurePage<PageModel> failure) {
         failure.show(() -> consolePage(mcpResourceUrl, query, ceiling));
-        boolean otherName = adminService.findClient(clientId).map(OAuthClient::clientName)
-                .filter(name -> confirmName == null || !Objects.equals(confirmName.strip(), name.strip())).isPresent();
-        if (otherName) {
-            throw ValidationException.invalid("confirmName", ValidationReason.MUST_MATCH);
-        }
+        adminService.findClient(clientId).map(client -> client.clientName().strip())
+                .filter(name -> confirmName == null || !Objects.equals(confirmName.strip(), name)).ifPresent(name -> {
+                    throw ValidationException.invalid("confirmName", ValidationReason.MUST_MATCH, name);
+                });
         adminService.revokeClient(clientId, actor);
     }
 
@@ -503,7 +502,7 @@ public class OAuthScreens {
             throw ValidationException.invalid("keyId", ValidationReason.REQUIRED);
         }
         if (confirmKeyId == null || !Objects.equals(confirmKeyId.strip(), keyId.strip())) {
-            throw ValidationException.invalid("confirmKeyId", ValidationReason.MUST_MATCH);
+            throw ValidationException.invalid("confirmKeyId", ValidationReason.MUST_MATCH, keyId.strip());
         }
         keyAdminService.retire(keyId, actor);
     }
@@ -569,7 +568,6 @@ public class OAuthScreens {
     private PageModel consoleModel(String mcpResourceUrl, ConsoleQuery query, ManualClientInput form,
             @Nullable TokenPolicyInput tokenPolicyOverrideForm, @Nullable SettingInput settingOverrideForm,
             YamlCeiling ceiling) {
-        Objects.requireNonNull(ceiling, "ceiling");
         Instant now = clock.instant();
         ConsolePage<OAuthClient> clients = CreatedCursor.decode(query.clientCursor())
                 .map(after -> adminService.clientPage(!query.allClients(), after, query.limit()))
@@ -706,10 +704,7 @@ public class OAuthScreens {
         model.put("auditActorMethods", auditMethods);
     }
 
-    private static String signInMethodLabel(@Nullable String actor) {
-        if (actor == null) {
-            return "unknown";
-        }
+    private static String signInMethodLabel(String actor) {
         if (actor.startsWith("passkey:")) {
             return "PASSKEY";
         }

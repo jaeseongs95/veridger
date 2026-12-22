@@ -240,7 +240,7 @@ class WriteContextAndBatchBufferTest {
 
         // Defer a case (entry is null until flush), a LINK on another entity, wrong entityId, matching LINK, and UNLINK
         BatchBuffer.DeferredCase deferredCase = buffer.deferCase(firstAuthor, issueId, "buffered obs", "ev", "quote",
-                now, null, ChangeSet.empty(), now);
+                now, null, ChangeSet.empty(), now, null);
         assertThat(buffer.latestLinkAuthor(HistoryEntity.ISSUE_SPEC, "I|S")).isEmpty();
 
         long h1 = buffer.deferHistory(firstAuthor,

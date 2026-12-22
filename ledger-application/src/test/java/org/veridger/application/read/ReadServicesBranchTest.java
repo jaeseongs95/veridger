@@ -285,7 +285,7 @@ class ReadServicesBranchTest {
         CriterionQueryRepository.CriterionSummary critDated = new CriterionQueryRepository.CriterionSummary(
                 CriterionId.of("PRJ-C-1"), "m1", "ver-1", "g1", "c1", "text", CriterionState.MET, 1L, T1, T2);
         CriterionQueryRepository.CriterionSummary critNullDate = new CriterionQueryRepository.CriterionSummary(
-                CriterionId.of("PRJ-C-2"), "m1", "ver-1", "g1", "c2", null, CriterionState.UNKNOWN, 1L, null, null);
+                CriterionId.of("PRJ-C-2"), "m1", "ver-1", "g1", "c2", "text 2", CriterionState.UNKNOWN, 1L, null, null);
         when(criterionRepo.page(eq(ProjectId.of("p1")), any(), any(), eq(sortedByCreated), any()))
                 .thenReturn(new KeysetPage<>(List.of(critDated), true))
                 .thenReturn(new KeysetPage<>(List.of(critNullDate), true));
@@ -296,7 +296,7 @@ class ReadServicesBranchTest {
         assertThat(critPage1.nextCursor()).isNotNull();
         Page<CriterionItem> critPage2 = service.criteria(
                 new CriteriaQuery("p1", null, "1.0.0", 1, critPage1.nextCursor(), false), createdOrder);
-        assertThat(critPage2.items().getFirst().criterionText()).isEmpty();
+        assertThat(critPage2.items().getFirst().criterionText()).isEqualTo("text 2");
         assertThat(critPage2.nextCursor()).isNotNull();
 
         // Damaged cursors across issues, specs, tasks, and criteria
@@ -487,18 +487,12 @@ class ReadServicesBranchTest {
     }
 
     @Test
-    @DisplayName("AttentionService refuses a missing collaborator, hydrates mixed entity details, keeps nulls for missing "
-            + "details, and bounds counts")
+    @DisplayName("AttentionService hydrates mixed entity details, keeps nulls for missing details, and bounds counts")
     void attentionServiceBranches() {
         AttentionQueryRepository attentionRepo = mock(AttentionQueryRepository.class);
         EntityLookupRepository lookupRepo = mock(EntityLookupRepository.class);
         MilestoneRepository milestoneRepo = mock(MilestoneRepository.class);
         Cursors cursors = new Cursors();
-
-        assertThatThrownBy(() -> new AttentionService(attentionRepo, cursors, null, milestoneRepo))
-                .isInstanceOf(NullPointerException.class).hasMessage("entityLookup");
-        assertThatThrownBy(() -> new AttentionService(attentionRepo, cursors, lookupRepo, null))
-                .isInstanceOf(NullPointerException.class).hasMessage("milestones");
 
         // hydrates issue, spec, task, criterion, ignores unknown entity, and keeps nulls for missing details
         AttentionService service = new AttentionService(attentionRepo, cursors, lookupRepo, milestoneRepo);

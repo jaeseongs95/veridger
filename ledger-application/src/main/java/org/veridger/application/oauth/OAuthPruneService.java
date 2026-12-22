@@ -2,7 +2,6 @@
 
 package org.veridger.application.oauth;
 
-import java.util.Objects;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -54,11 +53,11 @@ public class OAuthPruneService {
 
     public OAuthPruneService(OAuthAuthCodeRepository authCodes, OAuthTokenRepository tokens,
             OAuthClientRepository clients, OAuthPendingConsentRepository pendingConsents, Clock clock) {
-        this.authCodes = Objects.requireNonNull(authCodes, "authCodes");
-        this.tokens = Objects.requireNonNull(tokens, "tokens");
-        this.clients = Objects.requireNonNull(clients, "clients");
-        this.pendingConsents = Objects.requireNonNull(pendingConsents, "pendingConsents");
-        this.clock = Objects.requireNonNull(clock, "clock");
+        this.authCodes = authCodes;
+        this.tokens = tokens;
+        this.clients = clients;
+        this.pendingConsents = pendingConsents;
+        this.clock = clock;
     }
 
     /** One batch of expired codes, expired/consumed pending consents, and expired/revoked token families; no client is deleted. */

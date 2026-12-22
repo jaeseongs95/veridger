@@ -19,6 +19,9 @@ public record TestCaseId(String value) {
     public static final Pattern FORMAT = Pattern.compile(
             "([A-Z][A-Z0-9_]{0,31})-TC-([A-Z][A-Z0-9_]{0,31})-([0-9]{4," + IssueId.MAX_DIGITS + "})");
 
+    /** The form of an id as the messages name it. */
+    public static final String FORM = "<PROJECT_CODE>-TC-<KIND_CODE>-<number>";
+
     /** Pre-v17.0.0 test case id pattern ({@code <PROJECT_CODE>-TC-<6..18 digits>}) for migration & redirects. */
     public static final Pattern PRE_V17_FORMAT = Pattern.compile(
             "([A-Z][A-Z0-9_]{0,31})-TC-([0-9]{6," + IssueId.MAX_DIGITS + "})");
@@ -31,8 +34,7 @@ public record TestCaseId(String value) {
     }
 
     public static ValidationException malformed() {
-        return ValidationException.invalid("case_id", ValidationReason.TEST_ID_FORMAT,
-                "<PROJECT_CODE>-TC-<KIND_CODE>-<number>");
+        return ValidationException.invalid("case_id", ValidationReason.TEST_ID_FORMAT, FORM);
     }
 
     public static TestCaseId of(@Nullable String value) {

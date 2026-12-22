@@ -140,19 +140,19 @@ public class OAuthConsentService {
             SessionGrantRepository sessionGrants, GrantStateRepository grantState, IdAllocator ids, LedgerJson json,
             OwnerAuditWriter audit, Clock clock, OAuthPendingConsentRepository pendingConsents,
             OAuthSettingRepository settings) {
-        this.clients = Objects.requireNonNull(clients, "clients");
-        this.authCodes = Objects.requireNonNull(authCodes, "authCodes");
-        this.projects = Objects.requireNonNull(projects, "projects");
-        this.projectPinner = Objects.requireNonNull(projectPinner, "projectPinner");
-        this.sessions = Objects.requireNonNull(sessions, "sessions");
-        this.sessionGrants = Objects.requireNonNull(sessionGrants, "sessionGrants");
-        this.grantState = Objects.requireNonNull(grantState, "grantState");
-        this.ids = Objects.requireNonNull(ids, "ids");
-        this.json = Objects.requireNonNull(json, "json");
-        this.audit = Objects.requireNonNull(audit, "audit");
-        this.clock = Objects.requireNonNull(clock, "clock");
-        this.pendingConsents = Objects.requireNonNull(pendingConsents, "pendingConsents");
-        this.settings = Objects.requireNonNull(settings, "settings");
+        this.clients = clients;
+        this.authCodes = authCodes;
+        this.projects = projects;
+        this.projectPinner = projectPinner;
+        this.sessions = sessions;
+        this.sessionGrants = sessionGrants;
+        this.grantState = grantState;
+        this.ids = ids;
+        this.json = json;
+        this.audit = audit;
+        this.clock = clock;
+        this.pendingConsents = pendingConsents;
+        this.settings = settings;
     }
 
     /**
@@ -407,13 +407,7 @@ public class OAuthConsentService {
             String trimmed = candidateId.strip();
             boolean stillLive = pendingConsents.findByConsentId(trimmed)
                     .filter(row -> row.isLive(now))
-                    .filter(row -> Objects.equals(actor.value(), row.ownerIdentity())
-                            && Objects.equals(checked.client().clientId(), row.clientId())
-                            && Objects.equals(checked.redirectUri(), row.redirectUri())
-                            && Objects.equals(checked.state(), row.clientState())
-                            && Objects.equals(checked.codeChallenge(), row.codeChallenge())
-                            && Objects.equals(checked.resourceUri(), row.resourceUri())
-                            && Objects.equals(checked.grantedScopes(), row.grantedScopes()))
+                    .filter(row -> isOfRequest(row, checked, actor))
                     .isPresent();
             if (stillLive) {
                 return trimmed;
@@ -432,17 +426,21 @@ public class OAuthConsentService {
                 .filter(row -> row.isLive(now))
                 .orElseThrow(() -> new ConflictException(ConflictCode.OAUTH_CONSENT_CHANGED,
                         List.of("oauth_pending_consent")));
-        boolean matches = Objects.equals(actor.value(), pending.ownerIdentity())
+        if (!isOfRequest(pending, checked, actor)) {
+            throw new ConflictException(ConflictCode.OAUTH_CONSENT_CHANGED, List.of("oauth_pending_consent"));
+        }
+        return trimmed;
+    }
+
+    /** Whether the consent was made by this owner for exactly this request. */
+    private static boolean isOfRequest(OAuthPendingConsent pending, ValidatedAuthorizeRequest checked, OwnerIdentity actor) {
+        return Objects.equals(actor.value(), pending.ownerIdentity())
                 && Objects.equals(checked.client().clientId(), pending.clientId())
                 && Objects.equals(checked.redirectUri(), pending.redirectUri())
                 && Objects.equals(checked.state(), pending.clientState())
                 && Objects.equals(checked.codeChallenge(), pending.codeChallenge())
                 && Objects.equals(checked.resourceUri(), pending.resourceUri())
                 && Objects.equals(checked.grantedScopes(), pending.grantedScopes());
-        if (!matches) {
-            throw new ConflictException(ConflictCode.OAUTH_CONSENT_CHANGED, List.of("oauth_pending_consent"));
-        }
-        return trimmed;
     }
 
     private List<String> requireOAuthActive() {

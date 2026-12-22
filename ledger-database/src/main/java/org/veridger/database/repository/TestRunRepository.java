@@ -378,7 +378,7 @@ public class TestRunRepository {
 
     /**
      * Results of a run in case-id order after {@code afterCase}, optionally filtered to non-PASS ({@code unmetOnly}), a
-     * single {@code outcome}, or a substring ({@code containsText}) matching case id, title, purpose, or {@code test_ref}.
+     * single {@code outcome}, or a substring ({@code containsText}) matching case id, title or purpose.
      */
     public List<Result> resultPage(String runId, String afterCase, boolean unmetOnly, @Nullable TestOutcome outcome,
             @Nullable String containsText, int limit) {
@@ -398,8 +398,7 @@ public class TestRunRepository {
         if (containsText != null) {
             sql.append(" AND (LOWER(c.id) LIKE LOWER(:contains) ESCAPE '\\'"
                     + " OR LOWER(c.title) LIKE LOWER(:contains) ESCAPE '\\'"
-                    + " OR LOWER(c.purpose) LIKE LOWER(:contains) ESCAPE '\\'"
-                    + " OR (c.test_ref IS NOT NULL AND LOWER(c.test_ref) LIKE LOWER(:contains) ESCAPE '\\'))");
+                    + " OR LOWER(c.purpose) LIKE LOWER(:contains) ESCAPE '\\')");
         }
         sql.append(" ORDER BY r.case_id");
         var spec = jdbc.sql(sqlBuilder.applyLimit(sql.toString(), ":row_count")).param("run", runId)

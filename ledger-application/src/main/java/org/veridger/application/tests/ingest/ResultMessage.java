@@ -14,6 +14,8 @@ public final class ResultMessage {
 
     /** The most characters (code points) that are kept of a message. */
     public static final int MAX_CHARS = 2000;
+    /** The most characters (code points) that are kept of the message of one part of a result. */
+    public static final int MAX_PART_CHARS = 500;
 
     private static final String MASK = "[id]";
     private static final int REPLACEMENT = 0xFFFD;
@@ -21,11 +23,16 @@ public final class ResultMessage {
     private ResultMessage() {
     }
 
+    /** The message of a result: {@link #of(String, int)} of at most {@link #MAX_CHARS} characters. */
+    public static @Nullable String of(@Nullable String raw) {
+        return of(raw, MAX_CHARS);
+    }
+
     /**
-     * {@code raw} with every ledger id masked, its edges stripped and at most {@link #MAX_CHARS} characters kept; a mask is kept
+     * {@code raw} with every ledger id masked, its edges stripped and at most {@code max} characters kept; a mask is kept
      * whole or not at all. A character that cannot be stored ({@link #unstorable}) becomes U+FFFD. Null when nothing is left.
      */
-    public static @Nullable String of(@Nullable String raw) {
+    public static @Nullable String of(@Nullable String raw, int max) {
         if (raw == null) {
             return null;
         }
@@ -36,10 +43,10 @@ public final class ResultMessage {
             return null;
         }
         String text = masked.strip();
-        if (text.codePointCount(0, text.length()) <= MAX_CHARS) {
+        if (text.codePointCount(0, text.length()) <= max) {
             return text;
         }
-        int end = text.offsetByCodePoints(0, MAX_CHARS);
+        int end = text.offsetByCodePoints(0, max);
         int mask = text.lastIndexOf(MASK, end - 1);
         if (mask >= 0 && end < mask + MASK.length()) {
             end = mask;

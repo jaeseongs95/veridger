@@ -83,28 +83,35 @@ class TestScopes {
         return selectors.stream().map(s -> new TestSelector(s.mode(), s.kind(), s.pattern())).toList();
     }
 
-    /** Converts a catalog case to a {@link TestSelector.Candidate} (null-safe for manual cases). */
-    static TestSelector.Candidate candidate(TestCaseRepository.Case c) {
-        return new TestSelector.Candidate(c.testRef(), c.sourcePath(), tags(c.tags()), c.kindCode());
+    /** What the rules of a scope see of a case. */
+    static TestCaseRepository.ScopeCandidate candidate(TestCaseRepository.Case c) {
+        return new TestCaseRepository.ScopeCandidate(c.id(), c.kindCode(), c.tags());
+    }
+
+    private static TestSelector.Candidate asSelected(TestCaseRepository.ScopeCandidate c) {
+        return new TestSelector.Candidate(c.id(), tags(c.tags()), c.kindCode());
     }
 
     /** Selects matching case ids from {@code enabledCases} (caller guarantees cases are ACTIVE & enabled). */
-    Set<String> select(List<TestSelector> selectors, Collection<TestCaseRepository.Case> enabledCases) {
+    Set<String> select(List<TestSelector> selectors, Collection<TestCaseRepository.ScopeCandidate> enabledCases) {
         if (selectors.isEmpty() || enabledCases.isEmpty()) {
             return Set.of();
         }
-        List<TestCaseRepository.Case> picked = TestSelector.select(selectors, enabledCases, TestScopes::candidate);
+        List<TestCaseRepository.ScopeCandidate> picked = TestSelector.select(selectors, enabledCases,
+                TestScopes::asSelected);
         Set<String> out = new LinkedHashSet<>(picked.size());
         picked.forEach(c -> out.add(c.id()));
         return out;
     }
 
-    /** Selects matching active enabled case ids currently linked to {@code (project, milestone)}. */
-    Set<String> select(List<TestSelector> selectors, String project, String milestone) {
-        if (selectors.isEmpty()) {
-            return Set.of();
-        }
-        return select(selectors, cases.enabledCasesOfMilestone(project, milestone));
+    /**
+     * The active enabled cases of the milestone that {@code selector} matches. A scope holds what an INCLUDE matches and no
+     * EXCLUDE does, so these are the only cases that adding or removing the selector can put in or take out.
+     */
+    List<TestCaseRepository.ScopeCandidate> matchedBy(TestScopeRepository.Selector selector) {
+        TestSelector rule = new TestSelector(selector.mode(), selector.kind(), selector.pattern());
+        return cases.scopeCandidatesOfRule(selector.projectId(), selector.milestoneId(), selector.kind(),
+                selector.pattern()).stream().filter(c -> rule.matches(asSelected(c))).toList();
     }
 
     /** Whether {@code selectors} match one single active enabled case. */
@@ -112,7 +119,7 @@ class TestScopes {
         if (selectors.isEmpty() || c.state() != TestCaseState.ACTIVE) {
             return false;
         }
-        return !TestSelector.select(selectors, List.of(c), TestScopes::candidate).isEmpty();
+        return !TestSelector.select(selectors, List.of(candidate(c)), TestScopes::asSelected).isEmpty();
     }
 
     /** Recomputes scope membership for every owner targeting {@code milestone}. */
@@ -122,7 +129,7 @@ class TestScopes {
         if (all.isEmpty()) {
             return;
         }
-        List<TestCaseRepository.Case> enabled = cases.enabledCasesOfMilestone(project, milestone);
+        List<TestCaseRepository.ScopeCandidate> enabled = cases.scopeCandidatesOfMilestone(project, milestone);
         for (Map.Entry<TestScopeRepository.Owner, List<TestScopeRepository.Selector>> e : all.entrySet()) {
             scopes.replaceMembers(e.getKey(), project, milestone, select(rules(e.getValue()), enabled));
         }
@@ -159,17 +166,6 @@ class TestScopes {
      */
     ScopeReduction checkSingleCaseReduction(String project, String milestone, TestCaseRepository.Case candidateAfter,
             boolean stillEnabledInMilestone, @Nullable TestStanding currentStanding) {
-        return checkSingleCaseReduction(project, milestone, candidateAfter, stillEnabledInMilestone, currentStanding,
-                false);
-    }
-
-    /**
-     * As {@link #checkSingleCaseReduction(String, String, TestCaseRepository.Case, boolean, TestStanding)}; when
-     * {@code resetsState} is {@code true} (for example a {@code test_ref} change that clears {@code test_case_state}),
-     * open owners that still match {@code candidateAfter} are still checked against their own post-return standing.
-     */
-    ScopeReduction checkSingleCaseReduction(String project, String milestone, TestCaseRepository.Case candidateAfter,
-            boolean stillEnabledInMilestone, @Nullable TestStanding currentStanding, boolean resetsState) {
         List<TestScopeRepository.Owner> holders = scopes.ownersOfCaseInMilestone(project, milestone,
                 candidateAfter.id());
         if (holders.isEmpty()) {
@@ -191,13 +187,12 @@ class TestScopes {
                 continue;
             }
             List<TestScopeRepository.Selector> ownerSelectors = selectors.getOrDefault(owner, List.of());
-            boolean keeps = stillEnabledInMilestone && matchesSingle(rules(ownerSelectors), candidateAfter);
-            if (keeps && !resetsState) {
+            if (stillEnabledInMilestone && matchesSingle(rules(ownerSelectors), candidateAfter)) {
                 continue;
             }
             boolean ownerSatisfied = satisfied && satisfiedSinceReturn(project, milestone, owner, candidateAfter.id());
             int beforeCount = scopes.memberCount(owner);
-            int afterCount = keeps ? beforeCount : Math.max(0, beforeCount - 1);
+            int afterCount = Math.max(0, beforeCount - 1);
             if (!ownerSatisfied || afterCount == 0) {
                 blocked.add(owner.id());
                 if (!ownerSatisfied) {
@@ -262,12 +257,12 @@ class TestScopes {
     }
 
     /**
-     * Checks whether replacing the active enabled cases of {@code milestone} with {@code afterEnabled} (e.g. during
-     * {@code test_sync} with {@code unlink_missing} or {@code disabled=true}) would drop unmet cases from, or empty,
+     * Checks whether replacing the active enabled cases of {@code milestone} with {@code afterEnabled} (as a
+     * {@code test_sync} that turns tests off does) would drop unmet cases from, or empty,
      * any open issue/task scope in that milestone.
      */
     ScopeReduction checkMilestoneReduction(String project, String milestone,
-            Collection<TestCaseRepository.Case> afterEnabled, Map<String, TestStanding> currentStandings) {
+            Collection<TestCaseRepository.ScopeCandidate> afterEnabled, Map<String, TestStanding> currentStandings) {
         Map<TestScopeRepository.Owner, List<TestScopeRepository.Selector>> selectors = scopes.selectorsOfMilestone(
                 project, milestone);
         if (selectors.isEmpty()) {

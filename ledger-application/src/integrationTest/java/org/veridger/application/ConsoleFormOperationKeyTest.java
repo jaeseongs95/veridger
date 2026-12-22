@@ -38,6 +38,7 @@ import org.veridger.application.read.DetailService;
 import org.veridger.application.read.VerificationReadService;
 import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
+import org.veridger.application.support.TestRuns;
 import org.veridger.application.write.AdrSaveCommand;
 import org.veridger.application.write.AdrService;
 import org.veridger.application.write.BatchOpInput;
@@ -48,9 +49,6 @@ import org.veridger.application.write.RecordVerificationCommand;
 import org.veridger.application.write.RecordVerificationCommand.ItemInput;
 import org.veridger.application.write.RecordVerificationCommand.TargetInput;
 import org.veridger.application.write.RecordVerificationService;
-import org.veridger.application.write.TestSyncCommand;
-import org.veridger.application.write.TestSyncCommand.CaseInput;
-import org.veridger.application.write.TestSyncService;
 import org.veridger.application.write.WriteResult.AdrResult;
 import org.veridger.application.write.WriteResult.SaveResult;
 import org.veridger.application.write.WriteResult.TestCaseSaveResult;
@@ -289,7 +287,7 @@ class ConsoleFormOperationKeyTest {
     private static TestCaseSaveResult storedCase(Scenario s) {
         return s.bean(ConsoleTestService.class).createCase(TestOwners.OWNER, new CreateCaseCommand(s.projectId(),
                 "MANUAL", "Console key case", "Verify the key of the form", null, null, null, null, null, null, null,
-                null, List.of(), Scenario.uuid()));
+                null, List.of(), null, Scenario.uuid()));
     }
 
     private static EditCaseForm editCase(Scenario s, TestCaseSaveResult stored, String key) {
@@ -506,18 +504,11 @@ class ConsoleFormOperationKeyTest {
     // ---- test case waivers ----
 
     private static TestWaiverResult requestedWaiver(Scenario s) {
-        enableTests(s);
-        s.grant(Scenario.AUTHOR, s.projectId(), "issue", "spec", "task", "deliverable", "verify", "test_sync",
-                "test_upload", "test_scope");
-        s.ensureMilestone(MILESTONE);
-        s.bean(TestSyncService.class).sync(Scenario.AUTHOR, new TestSyncCommand(Scenario.uuid(), s.projectId(), null,
-                MILESTONE, null, null, null,
-                List.of(new CaseInput("UNIT", "k::a", "k::a", "Verify k::a", null, null, null, null, "junit", null,
-                        null, null)),
-                List.of(), "c1", Scenario.REASON));
+        TestRuns.enable(s, MILESTONE);
+        TestRuns.sync(s, MILESTONE, "k::a");
         return (TestWaiverResult) s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
-                List.of(new BatchOpInput.TestWaiver(s.projectId(), "request", null, MILESTONE, null, "k::a", "NOT_RUN",
-                        null, null, "waive k::a for now")))
+                List.of(new BatchOpInput.TestWaiver(s.projectId(), "request", null, MILESTONE,
+                        TestRuns.caseId(s, "k::a"), "NOT_RUN", null, null, "waive k::a for now")))
                 .results().getFirst();
     }
 

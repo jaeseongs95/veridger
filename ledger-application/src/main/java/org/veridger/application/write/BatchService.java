@@ -201,12 +201,12 @@ public class BatchService {
                             t.milestone(), t.mode(), t.kind(), t.pattern(), t.selectorNo(), t.reason()), batch);
             case BatchOpInput.TestWaiver w -> testWaiver.run(actor, boundKey, Channel.AUTHOR,
                     new TestWaiverCommand(id, w.projectId(), w.action(), w.milestoneId(), w.milestone(), w.caseId(),
-                            w.testRef(), w.kind(), w.waiverId(), w.expectedVersion(), w.reason()), batch);
+                            w.kind(), w.waiverId(), w.expectedVersion(), w.reason()), batch);
             case BatchOpInput.TestCaseSave tc -> testCaseSave.run(actor, boundKey, Channel.AUTHOR,
                     new TestCaseSaveCommand(id, tc.projectId(), tc.id(), tc.expectedVersion(), tc.kind(), tc.title(),
-                            tc.purpose(), tc.preconditions(), tc.steps(), tc.expectedResult(), tc.priority(),
-                            tc.testRef(), tc.framework(), tc.sourcePath(), tc.tags(), tc.state(), tc.milestoneIds(),
-                            tc.milestones(), tc.reason()), batch);
+                            tc.purpose(), tc.preconditions(), tc.inputs(), tc.steps(), tc.expectedResult(),
+                            tc.postconditions(), tc.environment(), tc.priority(), tc.tags(), tc.state(),
+                            tc.milestoneIds(), tc.milestones(), tc.specIds(), tc.reason()), batch);
         };
     }
 }

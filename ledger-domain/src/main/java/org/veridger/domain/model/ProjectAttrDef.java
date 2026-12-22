@@ -103,7 +103,7 @@ public record ProjectAttrDef(String name, String nameKo, String nameEn, Attribut
     }
 
     /** A definition from its flags as booleans. */
-    public static ProjectAttrDef of(String name, String nameKo, @Nullable String nameEn, AttributeFormat type,
+    public static ProjectAttrDef of(String name, @Nullable String nameKo, @Nullable String nameEn, AttributeFormat type,
             @Nullable CodeGroup codeGroup, boolean multi, boolean main, boolean required, boolean system, int maxCount,
             @Nullable String defaultValue, @Nullable String showWhen, int sortOrder, @Nullable CodeState state,
             long version, ActorId createdBy, @Nullable Instant createdAt) {

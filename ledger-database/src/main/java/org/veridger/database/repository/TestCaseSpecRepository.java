@@ -72,6 +72,19 @@ public class TestCaseSpecRepository {
                 .list();
     }
 
+    /** The links of the specifications of a project, by specification, each list in the order of the cases; one without a link has no entry. */
+    public Map<String, List<Link>> casesOfSpecs(String project, Collection<String> specIds) {
+        Map<String, List<Link>> out = new HashMap<>();
+        for (List<String> chunk : InLists.chunks(specIds)) {
+            jdbc.sql("SELECT project_id, case_id, spec_id, linked_by, linked_at FROM test_case_spec WHERE spec_id IN (:ids) "
+                    + "AND project_id = :project ORDER BY spec_id, case_id").param("ids", chunk).param("project", project)
+                    .query((rs, _) -> new Link(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4),
+                            UtcTime.readPresent(rs, "linked_at")))
+                    .list().forEach(link -> out.computeIfAbsent(link.specId(), _ -> new ArrayList<>()).add(link));
+        }
+        return out;
+    }
+
     /** The links of the cases of a project, by case, each list in the order of the specifications; a case without one has no entry. */
     public Map<String, List<Link>> specsOfCases(String project, Collection<String> caseIds) {
         Map<String, List<Link>> out = new HashMap<>();

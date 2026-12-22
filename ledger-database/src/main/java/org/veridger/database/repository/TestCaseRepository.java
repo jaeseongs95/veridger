@@ -21,6 +21,7 @@ import org.veridger.database.time.UtcTime;
 import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestOutcome;
+import org.veridger.domain.rule.TestPatternKind;
 
 /**
  * Project-owned catalog of test cases ({@code test_case}), their multi-milestone linkage ({@code test_case_milestone}),
@@ -45,6 +46,10 @@ public class TestCaseRepository {
             String linkedBy, Instant linkedAt) {
     }
 
+    /** What the rules of a test scope see of a case. */
+    public record ScopeCandidate(String id, String kindCode, @Nullable String tags) {
+    }
+
     /** Projection of a milestone linked to one case. */
     public record CaseMilestone(String milestoneId, boolean disabled, long linkedSeq, String linkedBy,
             Instant linkedAt) {
@@ -62,8 +67,19 @@ public class TestCaseRepository {
      * A candidate unmet case of a milestone: active, enabled, not waived, and either not run since {@code linked_seq},
      * having a non-PASS latest outcome, or a flaky PASS checked against the unstable window.
      */
-    public record UnmetCandidate(String caseId, String kindCode, String title, @Nullable String testRef,
-            @Nullable TestOutcome outcome, boolean flaky) {
+    public record UnmetCandidate(String caseId, String kindCode, String title, @Nullable TestOutcome outcome, boolean flaky) {
+    }
+
+    /**
+     * What a page of the catalog holds: the cases that match every part that is given. {@code specId} is a specification the case
+     * checks, {@code withoutTest} keeps the cases that no test checks, and {@code contains} is a text in the id, the title or the
+     * purpose, whatever its case.
+     */
+    public record CaseFilter(@Nullable String milestoneId, @Nullable String kindCode, @Nullable TestCaseState state,
+            @Nullable TestCasePriority priority, @Nullable String specId, boolean withoutTest, @Nullable String contains) {
+
+        /** Every case of the project. */
+        public static final CaseFilter ALL = new CaseFilter(null, null, null, null, null, false, null);
     }
 
     static final String CASE_COLUMNS = "id, project_id, kind_code, kind_seq, case_no, title, purpose, preconditions, "
@@ -78,6 +94,15 @@ public class TestCaseRepository {
             + "tc.updated_by, tc.updated_at";
 
     private static final int BATCH = 1000;
+
+    /**
+     * What the rules of a test scope see of the active enabled cases of a milestone. The join names the project of the case too:
+     * with the id alone nothing keeps the read of {@code test_case} from the cases of the other projects.
+     */
+    private static final String CANDIDATES_SQL = "SELECT c.id, c.kind_code, c.case_tags FROM test_case_milestone m "
+            + "JOIN test_case c ON c.project_id = m.project_id AND c.id = m.case_id "
+            + "WHERE m.project_id = :project AND m.milestone_id = :milestone AND m.disabled_flag = 0 "
+            + "AND c.state = :activeState";
 
     private static final List<String> ALIAS_COLUMNS = List.of("project_id", "old_case_id", "new_case_id", "recorded_by",
             "recorded_at");
@@ -161,60 +186,47 @@ public class TestCaseRepository {
                 .query((rs, _) -> caseRow(rs)).optional();
     }
 
-    /**
-     * Filtered catalog page in case-number order after {@code afterNo}, at most {@code limit}: optionally restricted
-     * to a milestone, {@code kindCode}, {@code state}, {@code priority}, {@code framework}, or substring {@code contains}
-     * (matching id, title, purpose, or test_ref case-insensitively).
-     */
-    public List<Case> casePage(String project, @Nullable String milestoneId, @Nullable String kindCode,
-            @Nullable TestCaseState state, @Nullable TestCasePriority priority, @Nullable String framework,
-            @Nullable String contains, long afterNo, int limit) {
+    /** The cases of a project that {@code filter} matches, in case-number order after {@code afterNo}, at most {@code limit}. */
+    public List<Case> casePage(String project, CaseFilter filter, long afterNo, int limit) {
         StringBuilder sql = new StringBuilder("SELECT " + TC_CASE_COLUMNS + " FROM test_case tc");
-        if (milestoneId != null) {
+        Map<String, Object> params = new HashMap<>();
+        if (filter.milestoneId() != null) {
             sql.append(" JOIN test_case_milestone tcm ON tcm.project_id = tc.project_id AND tcm.case_id = tc.id"
                     + " AND tcm.milestone_id = :milestone");
+            params.put("milestone", filter.milestoneId());
+        }
+        if (filter.specId() != null) {
+            sql.append(" JOIN test_case_spec tcs ON tcs.project_id = tc.project_id AND tcs.case_id = tc.id"
+                    + " AND tcs.spec_id = :spec");
+            params.put("spec", filter.specId());
         }
         sql.append(" WHERE tc.project_id = :project AND tc.case_no > :after");
-        if (kindCode != null) {
+        if (filter.kindCode() != null) {
             sql.append(" AND tc.kind_code = :kind");
+            params.put("kind", filter.kindCode());
         }
-        if (state != null) {
+        if (filter.state() != null) {
             sql.append(" AND tc.state = :state");
+            params.put("state", filter.state().token());
         }
-        if (priority != null) {
+        if (filter.priority() != null) {
             sql.append(" AND tc.priority = :priority");
+            params.put("priority", filter.priority().token());
         }
-        if (framework != null) {
-            sql.append(" AND tc.framework = :framework");
+        if (filter.withoutTest()) {
+            sql.append(" AND NOT EXISTS (SELECT 1 FROM test_case_test t WHERE t.project_id = tc.project_id"
+                    + " AND t.case_id = tc.id)");
         }
-        if (contains != null) {
+        if (filter.contains() != null) {
             sql.append(" AND (LOWER(tc.id) LIKE LOWER(:contains) ESCAPE '\\'"
                     + " OR LOWER(tc.title) LIKE LOWER(:contains) ESCAPE '\\'"
-                    + " OR LOWER(tc.purpose) LIKE LOWER(:contains) ESCAPE '\\'"
-                    + " OR (tc.test_ref IS NOT NULL AND LOWER(tc.test_ref) LIKE LOWER(:contains) ESCAPE '\\'))");
+                    + " OR LOWER(tc.purpose) LIKE LOWER(:contains) ESCAPE '\\')");
+            params.put("contains", LikePattern.contains(filter.contains()));
         }
         sql.append(" ORDER BY tc.case_no");
-        var spec = jdbc.sql(sqlBuilder.applyLimit(sql.toString(), ":row_count"))
-                .param("project", project).param("after", afterNo).param("row_count", limit);
-        if (milestoneId != null) {
-            spec = spec.param("milestone", milestoneId);
-        }
-        if (kindCode != null) {
-            spec = spec.param("kind", kindCode);
-        }
-        if (state != null) {
-            spec = spec.param("state", state.token());
-        }
-        if (priority != null) {
-            spec = spec.param("priority", priority.token());
-        }
-        if (framework != null) {
-            spec = spec.param("framework", framework);
-        }
-        if (contains != null) {
-            spec = spec.param("contains", LikePattern.contains(contains));
-        }
-        return spec.query((rs, _) -> caseRow(rs)).list();
+        return jdbc.sql(sqlBuilder.applyLimit(sql.toString(), ":row_count")).params(params)
+                .param("project", project).param("after", afterNo).param("row_count", limit)
+                .query((rs, _) -> caseRow(rs)).list();
     }
 
     /** All active cases of a project in case-number order (used for bulk link to a milestone). */
@@ -223,28 +235,6 @@ public class TestCaseRepository {
                 + "ORDER BY case_no")
                 .param("project", project).param("activeState", TestCaseState.ACTIVE.token())
                 .query((rs, _) -> caseRow(rs)).list();
-    }
-
-    /**
-     * The active cases of a project that no test checks ({@code test_case_test}), of one milestone or of all, in case-number
-     * order after {@code afterNo}, at most {@code limit}.
-     */
-    public List<Case> casesWithoutTest(String project, @Nullable String milestoneId, long afterNo, int limit) {
-        return jdbc.sql(sqlBuilder.applyLimit("SELECT " + TC_CASE_COLUMNS + " FROM test_case tc WHERE tc.project_id = :project "
-                + "AND tc.state = :activeState AND tc.case_no > :after AND NOT EXISTS (SELECT 1 FROM test_case_test t "
-                + "WHERE t.project_id = tc.project_id AND t.case_id = tc.id) "
-                + "AND (CAST(:milestone AS VARCHAR(200)) IS NULL OR EXISTS (SELECT 1 FROM test_case_milestone tcm "
-                + "WHERE tcm.project_id = tc.project_id AND tcm.case_id = tc.id AND tcm.milestone_id = :milestone)) "
-                + "ORDER BY tc.case_no", ":row_count")).param("project", project)
-                .param("activeState", TestCaseState.ACTIVE.token()).param("after", afterNo).param("row_count", limit)
-                .param("milestone", milestoneId, java.sql.Types.VARCHAR).query((rs, _) -> caseRow(rs)).list();
-    }
-
-    /** Distinct non-null framework names present in a project's catalog, in alphabetical order. */
-    public List<String> frameworks(String project) {
-        return jdbc.sql("SELECT DISTINCT framework FROM test_case WHERE project_id = :project "
-                + "AND framework IS NOT NULL ORDER BY framework").param("project", project)
-                .query((rs, _) -> rs.getString(1)).list();
     }
 
     // ---- catalog writes
@@ -289,7 +279,11 @@ public class TestCaseRepository {
         PlannerStatistics.refreshAfter(jdbc, PlannerStatistics.Table.TEST_CASE, cases.size());
     }
 
-    /** Optimistically updates mutable fields of a test case; returns false on version conflict. */
+    /**
+     * Optimistically updates mutable fields of a test case; returns false when its project has no such case at that version. The
+     * row is looked up by its id alone and the project is a condition on its version: as a condition of its own, the project
+     * makes the planner read all the cases of the project for each update while the table has no statistics of them.
+     */
     public boolean updateCase(Case updated, long expectedVersion) {
         TestCasePriority priority = updated.priority();
         return jdbc.sql("UPDATE test_case SET title = :title, purpose = :purpose, preconditions = :preconditions, "
@@ -298,7 +292,7 @@ public class TestCaseRepository {
                 + "test_ref = :testRef, test_ref_hash = :testRefHash, test_ref_key = :testRefKey, framework = :framework, "
                 + "source_path = :sourcePath, case_tags = :tags, state = :state, updated_by = :updatedBy, "
                 + "updated_at = :updatedAt, version = version + 1 "
-                + "WHERE id = :id AND project_id = :project AND version = :expected")
+                + "WHERE id = :id AND CASE WHEN project_id = :project THEN version END = :expected")
                 .param("title", updated.title())
                 .param("purpose", updated.purpose())
                 .param("preconditions", updated.preconditions(), java.sql.Types.VARCHAR)
@@ -360,9 +354,9 @@ public class TestCaseRepository {
     /**
      * Active, enabled test cases linked to a milestone, ordered by {@code case_id}.
      *
-     * <p>Uses two single-table index lookups merged in memory rather than joining {@code test_case_milestone} to
-     * {@code test_case}, guaranteeing linear O(N) execution even inside a first bulk-sync transaction where optimizer
-     * statistics have not yet been collected.
+     * <p>Read in two steps, the links and then their cases by id, and not as a join of the two tables: a sync reads the cases in
+     * the transaction that has just inserted them, and the planner has no statistics of those rows yet. It takes them for a few
+     * rows, and a join on the project and the id then compares every link with every case.
      */
     public List<Case> enabledCasesOfMilestone(String project, String milestoneId) {
         List<String> linkedIds = jdbc.sql("SELECT case_id FROM test_case_milestone "
@@ -376,6 +370,32 @@ public class TestCaseRepository {
                 + "WHERE project_id = :project AND id IN (:ids) AND state = :activeState ORDER BY id")
                 .param("project", project).param("ids", chunk)
                 .param("activeState", TestCaseState.ACTIVE.token()).query((rs, _) -> caseRow(rs)).list());
+    }
+
+    /** The cases of {@link #enabledCasesOfMilestone}, in the same order, with only what the rules of a test scope see of them. */
+    public List<ScopeCandidate> scopeCandidatesOfMilestone(String project, String milestoneId) {
+        return candidates(jdbc.sql(CANDIDATES_SQL + " ORDER BY c.id"), project, milestoneId);
+    }
+
+    /**
+     * Those of {@link #scopeCandidatesOfMilestone} that a rule of a test scope may match: the one case of a CASE rule and the
+     * cases of the kind of a KIND rule. The tags of a case are one text, so a TAG rule gets every case and looks itself.
+     */
+    public List<ScopeCandidate> scopeCandidatesOfRule(String project, String milestoneId, TestPatternKind kind,
+            String pattern) {
+        return switch (kind) {
+            case CASE -> candidates(jdbc.sql(CANDIDATES_SQL + " AND c.id = :pattern").param("pattern", pattern), project,
+                    milestoneId);
+            case KIND -> candidates(jdbc.sql(CANDIDATES_SQL + " AND c.kind_code = :pattern ORDER BY c.id")
+                    .param("pattern", pattern), project, milestoneId);
+            case TAG -> scopeCandidatesOfMilestone(project, milestoneId);
+        };
+    }
+
+    private static List<ScopeCandidate> candidates(JdbcClient.StatementSpec sql, String project, String milestoneId) {
+        return sql.param("project", project).param("milestone", milestoneId)
+                .param("activeState", TestCaseState.ACTIVE.token())
+                .query((rs, _) -> new ScopeCandidate(rs.getString(1), rs.getString(2), rs.getString(3))).list();
     }
 
     /** Milestones linked to one case, ordered by {@code milestone_id}. */
@@ -511,9 +531,9 @@ public class TestCaseRepository {
                 .param("passOutcome", TestOutcome.PASS.name())
                 .param("after", afterCaseId).param("row_count", limit)
                 .query((rs, _) -> {
-                    String rawOutcome = rs.getString(5);
-                    return new UnmetCandidate(rs.getString(1), rs.getString(2), rs.getString(3), rs.getString(4),
-                            rawOutcome == null ? null : TestOutcome.valueOf(rawOutcome), rs.getInt(6) == 1);
+                    String rawOutcome = rs.getString(4);
+                    return new UnmetCandidate(rs.getString(1), rs.getString(2), rs.getString(3),
+                            rawOutcome == null ? null : TestOutcome.valueOf(rawOutcome), rs.getInt(5) == 1);
                 }).list();
     }
 
@@ -525,7 +545,7 @@ public class TestCaseRepository {
         String seqCol = includeCi ? "s.publish_seq" : "s.non_ci_publish_seq";
         String outCol = includeCi ? "s.outcome" : "s.non_ci_outcome";
         String flakyCol = includeCi ? "s.flaky_flag" : "s.non_ci_flaky_flag";
-        return "SELECT tcm.case_id, c.kind_code, c.title, c.test_ref, " + outCol + ", " + flakyCol + " "
+        return "SELECT tcm.case_id, c.kind_code, c.title, " + outCol + ", " + flakyCol + " "
                 + "FROM test_case_milestone tcm "
                 + "JOIN test_case c ON c.project_id = tcm.project_id AND c.id = tcm.case_id "
                 + "LEFT JOIN test_case_state s ON s.project_id = tcm.project_id AND s.milestone_id = tcm.milestone_id "

@@ -381,8 +381,17 @@ class BatchLockPlanner {
             // a test scope, waiver, or case save writes under the row of its project
             case BatchOpInput.TestScope t -> projectId(t.projectId()).filter(projects::existsById).ifPresent(projectIds::add);
             case BatchOpInput.TestWaiver w -> projectId(w.projectId()).filter(projects::existsById).ifPresent(projectIds::add);
-            case BatchOpInput.TestCaseSave tc -> projectId(tc.projectId()).filter(projects::existsById).ifPresent(projectIds::add);
+            case BatchOpInput.TestCaseSave tc -> {
+                projectId(tc.projectId()).filter(projects::existsById).ifPresent(projectIds::add);
+                specIds(tc).forEach(id -> addSpecIfPresent(id.strip(), specIds));
+            }
         }
+    }
+
+    /** The specifications that a new case is linked to, as given. */
+    private static List<String> specIds(BatchOpInput.TestCaseSave tc) {
+        return tc.specIds() == null ? List.of()
+                : tc.specIds().stream().filter(Objects::nonNull).map(Objects::requireNonNull).toList();
     }
 
     /**
@@ -427,21 +436,34 @@ class BatchLockPlanner {
         }
     }
 
+    /** The kind of record a save makes or edits. */
+    private record SaveTarget(HistoryEntity entity, boolean create) {
+    }
+
+    /** What the save is about; empty for an entity that no save takes, which the save itself refuses. */
+    private static Optional<SaveTarget> saveTarget(BatchOpInput.Save s) {
+        return Tokens.find(s.entity(), EntityEditors.SAVEABLE).map(entity -> new SaveTarget(entity,
+                s.expectedVersion() == null || s.expectedVersion() == 0));
+    }
+
+    /** The existing project that the fields of a save name. */
+    private Optional<ProjectId> existingProject(BatchOpInput.Save s) {
+        return mentionedProject(s.fields()).filter(projects::existsById);
+    }
+
     private void discoverSave(BatchOpInput.Save s, TreeSet<ProjectId> projectIds, TreeSet<IssueId> issueIds,
             TreeSet<SpecId> specIds, Map<SpecId, ProjectId> hierarchySpecs, TreeSet<TaskId> taskIds,
             TreeSet<CriterionId> criterionIds, Map<CriterionId, Optional<ProjectId>> discoveredCriteria) {
-        Optional<HistoryEntity> parsed = Tokens.find(s.entity(), EntityEditors.SAVEABLE);
+        Optional<SaveTarget> parsed = saveTarget(s);
         if (parsed.isEmpty()) {
             return;
         }
-        HistoryEntity entity = parsed.orElseThrow();
-        boolean create = s.expectedVersion() == null || s.expectedVersion() == 0;
-        Optional<ProjectId> mentionedProject = mentionedProject(s.fields());
-        mentionedProject.filter(projects::existsById).ifPresent(projectIds::add);
-        if (create || s.id() == null || s.id().isBlank()) {
+        SaveTarget target = parsed.orElseThrow();
+        existingProject(s).ifPresent(projectIds::add);
+        if (target.create() || s.id() == null || s.id().isBlank()) {
             return;
         }
-        switch (entity) {
+        switch (target.entity()) {
             case ISSUE -> addIssueIfPresent(s.id(), issueIds);
             case SPEC -> SpecId.parse(s.id()).flatMap(rows::findSpec).ifPresent(row -> {
                 specIds.add(row.id());
@@ -547,10 +569,10 @@ class BatchLockPlanner {
                 addIssueIfPresent(l.b(), issueIds);
             }
             case ISSUE_RULE -> addIssueIfPresent(l.a(), issueIds);
-            case TEST_CASE_MILESTONE -> {
-                if (l.a() != null && !l.a().isBlank()) {
-                    testCases.findCase(l.a().strip()).map(c -> ProjectId.of(c.projectId())).ifPresent(projectIds::add);
-                }
+            case TEST_CASE_MILESTONE -> findCaseProject(l.a()).ifPresent(projectIds::add);
+            case TEST_CASE_SPEC -> {
+                findCaseProject(l.a()).ifPresent(projectIds::add);
+                addSpecIfPresent(l.b(), specIds);
             }
         }
     }
@@ -621,7 +643,12 @@ class BatchLockPlanner {
                 case BatchOpInput.TestWaiver w -> projectId(w.projectId())
                         .ifPresent(p -> targets.add(new Target(p, Scope.TEST_SCOPE)));
                 case BatchOpInput.TestCaseSave tc -> projectId(tc.projectId())
-                        .ifPresent(p -> targets.add(new Target(p, Scope.TEST_SYNC)));
+                        .ifPresent(p -> {
+                            targets.add(new Target(p, Scope.TEST_SYNC));
+                            if (!specIds(tc).isEmpty()) {
+                                targets.add(new Target(p, Scope.SPEC_UPDATE));
+                            }
+                        });
             }
             targetsByOp.add(targets);
         }
@@ -631,15 +658,15 @@ class BatchLockPlanner {
     private void collectSaveTargets(BatchOpInput.Save s, Map<String, ProjectId> issueProjects,
             Map<String, ProjectId> specProjects, Map<String, ProjectId> taskProjects,
             Map<String, ProjectId> criterionProjects, Set<Target> targets) {
-        Optional<HistoryEntity> parsed = Tokens.find(s.entity(), EntityEditors.SAVEABLE);
+        Optional<SaveTarget> parsed = saveTarget(s);
         if (parsed.isEmpty()) {
             return;
         }
-        HistoryEntity entity = parsed.orElseThrow();
-        boolean create = s.expectedVersion() == null || s.expectedVersion() == 0;
-        Scope scope = create ? entity.createScope() : entity.updateScope();
-        Optional<ProjectId> mentionedProject = mentionedProject(s.fields()).filter(projects::existsById);
-        if (create) {
+        SaveTarget target = parsed.orElseThrow();
+        HistoryEntity entity = target.entity();
+        Scope scope = target.create() ? entity.createScope() : entity.updateScope();
+        Optional<ProjectId> mentionedProject = existingProject(s);
+        if (target.create()) {
             mentionedProject.ifPresent(p -> {
                 targets.add(new Target(p, scope));
                 if (s.id() != null && !s.id().isBlank()) {
@@ -660,17 +687,8 @@ class BatchLockPlanner {
         if (s.id() == null || s.id().isBlank()) {
             return;
         }
-        Optional<ProjectId> current = switch (entity) {
-            case ISSUE -> resolveIssueProject(s.id(), issueProjects);
-            case SPEC -> resolveSpecProject(s.id(), specProjects);
-            case TASK -> resolveTaskProject(s.id(), taskProjects);
-            case CRITERION -> resolveCriterionProject(s.id(), criterionProjects);
-            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
-                    ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE,
-                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
-                Optional.empty();
-        };
-        current.ifPresent(p -> targets.add(new Target(p, scope)));
+        currentProject(entity, s.id(), issueProjects, specProjects, taskProjects, criterionProjects)
+                .ifPresent(p -> targets.add(new Target(p, scope)));
         if (entity != HistoryEntity.ISSUE && mentionedProject.isPresent()) {
             ProjectId dest = mentionedProject.orElseThrow();
             targets.add(new Target(dest, scope));
@@ -686,6 +704,22 @@ class BatchLockPlanner {
         }
     }
 
+    /** The project of a stored record, or of one that an earlier operation of the batch makes or moves. */
+    private Optional<ProjectId> currentProject(HistoryEntity entity, String id, Map<String, ProjectId> issueProjects,
+            Map<String, ProjectId> specProjects, Map<String, ProjectId> taskProjects,
+            Map<String, ProjectId> criterionProjects) {
+        return switch (entity) {
+            case ISSUE -> resolveIssueProject(id, issueProjects);
+            case SPEC -> resolveSpecProject(id, specProjects);
+            case TASK -> resolveTaskProject(id, taskProjects);
+            case CRITERION -> resolveCriterionProject(id, criterionProjects);
+            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
+                    ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE,
+                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
+                Optional.empty();
+        };
+    }
+
     private void collectTransitionTargets(BatchOpInput.Transition t, Map<String, ProjectId> issueProjects,
             Map<String, ProjectId> specProjects, Map<String, ProjectId> taskProjects,
             Map<String, ProjectId> criterionProjects, Set<Target> targets) {
@@ -694,18 +728,9 @@ class BatchLockPlanner {
             return;
         }
         HistoryEntity entity = parsed.orElseThrow();
-        Optional<ProjectId> current = switch (entity) {
-            case ISSUE -> resolveIssueProject(t.id(), issueProjects);
-            case SPEC -> resolveSpecProject(t.id(), specProjects);
-            case TASK -> resolveTaskProject(t.id(), taskProjects);
-            case CRITERION -> resolveCriterionProject(t.id(), criterionProjects);
-            case DELIVERABLE, ISSUE_TASK, ISSUE_SPEC, SPEC_TASK, ISSUE_RELATION, CRITERION_LINK, ISSUE_CASE, MILESTONE,
-                    ADR, ADR_LINK, VERIFICATION, TEST_CASE, TEST_PLAN, TEST_RUN, TEST_SCOPE,
-                    RULE, RULE_PROPOSAL, RULE_ACK, ISSUE_RULE_LINK ->
-                Optional.empty();
-        };
         // Batches always run on Channel.AUTHOR (Scope.VERIFY is rejected by VERIFY_NEEDS_REVIEWER_LOGIN)
-        current.ifPresent(p -> targets.add(new Target(p, entity.updateScope())));
+        currentProject(entity, t.id(), issueProjects, specProjects, taskProjects, criterionProjects)
+                .ifPresent(p -> targets.add(new Target(p, entity.updateScope())));
         if (entity == HistoryEntity.ISSUE && Tokens.find(t.to(), IssueStatus.values()).filter(s -> s == IssueStatus.MERGED)
                 .isPresent()) {
             resolveIssueProject(t.mergedInto(), issueProjects)
@@ -767,15 +792,22 @@ class BatchLockPlanner {
             }
             case ISSUE_RULE -> resolveIssueProject(l.a(), issueProjects)
                     .ifPresent(p -> targets.add(new Target(p, Scope.ISSUE_UPDATE)));
-            case TEST_CASE_MILESTONE -> {
-                if (l.a() != null && !l.a().isBlank()) {
-                    String raw = l.a().strip();
-                    testCases.findCase(raw).map(c -> ProjectId.of(c.projectId()))
-                            .or(() -> projectByPrefix(raw, "-TC-"))
-                            .ifPresent(p -> targets.add(new Target(p, Scope.TEST_SYNC)));
-                }
+            case TEST_CASE_MILESTONE -> resolveCaseProject(l.a())
+                    .ifPresent(p -> targets.add(new Target(p, Scope.TEST_SYNC)));
+            case TEST_CASE_SPEC -> {
+                resolveCaseProject(l.a()).ifPresent(p -> targets.add(new Target(p, Scope.TEST_SYNC)));
+                resolveSpecProject(l.b(), specProjects).ifPresent(p -> targets.add(new Target(p, Scope.SPEC_UPDATE)));
             }
         }
+    }
+
+    private Optional<ProjectId> resolveCaseProject(@Nullable String raw) {
+        return findCaseProject(raw).or(() -> raw == null ? Optional.empty() : projectByPrefix(raw.strip(), "-TC-"));
+    }
+
+    private Optional<ProjectId> findCaseProject(@Nullable String raw) {
+        return raw == null || raw.isBlank() ? Optional.empty()
+                : testCases.findCase(raw.strip()).map(c -> ProjectId.of(c.projectId()));
     }
 
     private void collectCorrectTargets(BatchOpInput.Correct c, Map<String, ProjectId> issueProjects,

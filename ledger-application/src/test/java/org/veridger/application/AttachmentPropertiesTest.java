@@ -117,6 +117,17 @@ class AttachmentPropertiesTest {
     }
 
     @Test
+    @DisplayName("a directory that is not set stops the start with the name of its key")
+    void aMissingDirectoryIsNamed() {
+        for (String key : new String[] {"directory", "key-directory"}) {
+            Map<String, Object> values = required();
+            values.remove("ledger.attachments." + key);
+            assertThatThrownBy(() -> bind(values)).as(key).rootCause()
+                    .hasMessage("ledger.attachments." + key + " is required");
+        }
+    }
+
+    @Test
     @DisplayName("ATA-019: a value out of range stops the start")
     void ata019_aValueOutOfRangeIsRefused() {
         for (String[] bad : new String[][] {{"max-open-per-owner", "0"}, {"upload-ttl", "0s"}, {"orphan-grace", "0s"},

@@ -26,8 +26,14 @@ public final class TestCaseText {
     public static final int MAX_TITLE = 300;
     public static final int MAX_PURPOSE = 2000;
     public static final int MAX_PRECONDITIONS = 2000;
+    /** The width of the column {@code test_case.inputs}. */
+    public static final int MAX_INPUTS = 4000;
     public static final int MAX_STEPS = 4000;
     public static final int MAX_EXPECTED_RESULT = 2000;
+    /** The width of the column {@code test_case.postconditions}. */
+    public static final int MAX_POSTCONDITIONS = 2000;
+    /** The width of the column {@code test_case.environment}. */
+    public static final int MAX_ENVIRONMENT = 1000;
     public static final int MAX_FRAMEWORK = 32;
     public static final int MAX_PATH = 1000;
     /** The most characters of the tags of a case, joined with commas. */

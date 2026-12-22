@@ -12,16 +12,16 @@ import org.veridger.domain.error.ValidationReason;
  * ({@code milestone}), its id ({@code milestoneId}) or both (which must then name the same milestone).
  */
 public record SaveCommand(String operationKey, String entity, @Nullable String id, @Nullable Long expectedVersion,
-        @Nullable FieldsInput fields, String reason, @Nullable String milestone, @Nullable String milestoneId)
+        @Nullable FieldsInput fields, @Nullable String reason, @Nullable String milestone, @Nullable String milestoneId)
         implements WriteCommand {
 
     public SaveCommand(String operationKey, String entity, @Nullable String id, @Nullable Long expectedVersion,
-            @Nullable FieldsInput fields, String reason) {
+            @Nullable FieldsInput fields, @Nullable String reason) {
         this(operationKey, entity, id, expectedVersion, fields, reason, null, null);
     }
 
     public SaveCommand(String operationKey, String entity, @Nullable String id, @Nullable Long expectedVersion,
-            @Nullable FieldsInput fields, String reason, @Nullable String milestone) {
+            @Nullable FieldsInput fields, @Nullable String reason, @Nullable String milestone) {
         this(operationKey, entity, id, expectedVersion, fields, reason, milestone, null);
     }
 

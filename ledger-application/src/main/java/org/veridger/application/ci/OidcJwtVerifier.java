@@ -240,8 +240,8 @@ public class OidcJwtVerifier {
         return Optional.of(new VerifiedToken(sub, ciRef, ciCommit, jtiHash, exp));
     }
 
-    private static boolean verifySignature(ParsedJwt parsed, @Nullable List<OidcKeySource.VerificationKey> keys) {
-        if (keys == null || keys.isEmpty()) {
+    private static boolean verifySignature(ParsedJwt parsed, List<OidcKeySource.VerificationKey> keys) {
+        if (keys.isEmpty()) {
             return false;
         }
         byte[] input = parsed.signingInput().getBytes(StandardCharsets.US_ASCII);

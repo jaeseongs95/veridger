@@ -9,7 +9,6 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.ci.CiAuthService;
 import org.veridger.application.ci.CiCaller;
 import org.veridger.application.ci.CiTokenService;
@@ -20,18 +19,13 @@ import org.veridger.application.support.LedgerServiceTest;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestRuns;
 import org.veridger.application.tests.TestStandings;
-import org.veridger.application.write.BatchOpInput;
 import org.veridger.application.write.BatchService;
 import org.veridger.application.write.SaveCommand;
 import org.veridger.application.write.SaveService;
 import org.veridger.application.write.TestResultsCommand;
-import org.veridger.application.write.TestResultsCommand.ResultInput;
-import org.veridger.application.write.TestSyncCommand;
-import org.veridger.application.write.TestSyncCommand.CaseInput;
 import org.veridger.application.write.TestSyncService;
 import org.veridger.application.write.TransitionCommand;
 import org.veridger.application.write.TransitionService;
-import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.rule.TestStanding;
 import org.veridger.testing.TestOwners;
 
@@ -60,23 +54,23 @@ class LinkedSeqBoundaryTest {
     }
 
     private static void resultsAtTheLinkedSeqDoNotCount(Scenario s, String ciGate) {
-        attribute(s, "test_cases", "Y");
-        attribute(s, "test_ci_gate", ciGate);
-        s.ensureMilestone(MILESTONE);
-        s.grant(Scenario.AUTHOR, s.projectId(), "test_sync", "test_upload", "test_scope");
+        TestRuns.enable(s, MILESTONE);
+        TestRuns.attribute(s, "test_ci_gate", ciGate);
         String milestone = s.ctx().jdbc().sql("SELECT id FROM milestone WHERE project_id = ? AND name = ?")
                 .params(s.projectId(), MILESTONE).query(String.class).single();
         TestStandings standings = s.bean(TestStandings.class);
 
         sync(s, Map.of("b::one", false, "b::two", false, "b::twin", false, "b::three", true));
-        String one = caseId(s, "b::one");
-        String three = caseId(s, "b::three");
+        String one = TestRuns.caseId(s, "b::one");
+        String two = TestRuns.caseId(s, "b::two");
+        String three = TestRuns.caseId(s, "b::three");
         // the scope of the task holds b::two and b::twin, so it keeps a member while b::two is disabled
         publish(s, "PASS", "b::two", "b::twin");
         String task = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null, 0L,
                 Fields.of(s.taskFields("gated work")), Scenario.REASON, MILESTONE)).id();
-        s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.TestScope(
-                s.projectId(), "task", task, "add", null, null, null, "PREFIX", "b::tw", null, Scenario.REASON)));
+        s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(
+                TestRuns.rule(s, "task", task, null, "CASE", two),
+                TestRuns.rule(s, "task", task, null, "CASE", TestRuns.caseId(s, "b::twin"))));
         later(s);
         s.bean(TransitionService.class).transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "task", task,
                 s.task(task).version(), "COMPLETED", Scenario.REASON, Scenario.EVIDENCE, null, null,
@@ -104,7 +98,6 @@ class LinkedSeqBoundaryTest {
         sync(s, Map.of("b::two", true));
         publish(s, "FAIL", "b::two");
         sync(s, Map.of("b::two", false));
-        String two = caseId(s, "b::two");
         assertThat(linkedSeq(s, two)).isEqualTo(stateSeq(s, two));
         assertThat(s.ctx().jdbc().sql("SELECT COUNT(*) FROM test_scope_member WHERE project_id = ? AND owner_id = ? AND case_id = ?").param(s.projectId()).param(task).param(two).query(Long.class).single()).as("the case is a member of the scope again").isEqualTo(1);
         assertThat(queue(s)).isEmpty();
@@ -116,10 +109,8 @@ class LinkedSeqBoundaryTest {
     @Test
     @DisplayName("TCM-SEQ-03: the attention queue of a failure after a completion reads the latest result of each case: without the CI gate the latest result CI did not report, with it the latest of all; it reads no result of a run, whatever the number of runs")
     void theQueueReadsTheLatestResultOfEachCaseForTheGate(Scenario s) {
-        attribute(s, "test_cases", "Y");
-        attribute(s, "test_ci_gate", "N");
-        s.ensureMilestone(MILESTONE);
-        s.grant(Scenario.AUTHOR, s.projectId(), "test_sync", "test_upload", "test_scope");
+        TestRuns.enable(s, MILESTONE);
+        TestRuns.attribute(s, "test_ci_gate", "N");
         String milestone = s.ctx().jdbc().sql("SELECT id FROM milestone WHERE project_id = ? AND name = ?")
                 .params(s.projectId(), MILESTONE).query(String.class).single();
         CiCaller ci = s.bean(CiAuthService.class).authenticateBearer(s.bean(CiTokenService.class).issue(
@@ -129,8 +120,8 @@ class LinkedSeqBoundaryTest {
         publish(s, "PASS", "c::one");
         String task = s.bean(SaveService.class).save(Scenario.AUTHOR, new SaveCommand(Scenario.uuid(), "task", null, 0L,
                 Fields.of(s.taskFields("gated work")), Scenario.REASON, MILESTONE)).id();
-        s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(), List.of(new BatchOpInput.TestScope(
-                s.projectId(), "task", task, "add", null, null, null, "KEY", "c::one", null, Scenario.REASON)));
+        s.bean(BatchService.class).batch(Scenario.AUTHOR, Scenario.uuid(),
+                List.of(TestRuns.rule(s, "task", task, null, "CASE", TestRuns.caseId(s, "c::one"))));
         later(s);
         s.bean(TransitionService.class).transition(Scenario.AUTHOR, new TransitionCommand(Scenario.uuid(), "task", task,
                 s.task(task).version(), "COMPLETED", Scenario.REASON, Scenario.EVIDENCE, null, null,
@@ -145,7 +136,7 @@ class LinkedSeqBoundaryTest {
         assertThat(queue(s)).isEmpty();
         publishCaseOneAsCi(s, ci, milestone, "FAIL");
         assertThat(queue(s)).as("a failure of CI does not count without the gate").isEmpty();
-        attribute(s, "test_ci_gate", "Y");
+        TestRuns.attribute(s, "test_ci_gate", "Y");
         assertThat(queue(s)).as("with the gate the latest result of all is the failure of CI").containsExactly(task);
         publishCaseOneAsCi(s, ci, milestone, "PASS");
         assertThat(queue(s)).isEmpty();
@@ -174,33 +165,18 @@ class LinkedSeqBoundaryTest {
         later(s);
         s.bean(TestSyncService.class).resultsAsCi(ci, new TestResultsCommand(UUID.randomUUID().toString(),
                 s.projectId(), milestone, null, null, "ci-linux",
-                List.of(new ResultInput(null, "c::one", outcome, null, null, 5L, null)), Scenario.REASON));
+                List.of(TestRuns.result(s, "c::one", outcome)), Scenario.REASON));
     }
 
-    private static void attribute(Scenario s, String name, String value) {
-        s.bean(ProjectAttributeService.class).set(s.projectId(), List.of(new ProjectAttrInput(name, List.of(value), null)),
-                null, TestOwners.OWNER);
-    }
-
-    private static void sync(Scenario s, Map<String, Boolean> disabledByRef) {
+    private static void sync(Scenario s, Map<String, Boolean> disabledByTitle) {
         later(s);
-        s.bean(TestSyncService.class).sync(Scenario.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(),
-                s.projectId(), null, MILESTONE, null, null, null, disabledByRef.entrySet().stream()
-                        .sorted(Map.Entry.comparingByKey())
-                        .map(e -> new CaseInput("UNIT", e.getKey(), e.getKey(), "Verify " + e.getKey(), null, null, null,
-                                null, "junit", null, null, e.getValue()))
-                        .toList(),
-                List.of(), "commit abc", Scenario.REASON));
+        TestRuns.sync(s, MILESTONE, disabledByTitle.entrySet().stream().sorted(Map.Entry.comparingByKey())
+                .map(e -> TestRuns.test(s, e.getKey(), e.getValue())).toList());
     }
 
     private static void publish(Scenario s, String outcome, String... keys) {
         later(s);
         TestRuns.publish(s, MILESTONE, outcome, keys);
-    }
-
-    private static String caseId(Scenario s, String testRef) {
-        return s.ctx().jdbc().sql("SELECT id FROM test_case WHERE project_id = ? AND test_ref = ?")
-                .params(s.projectId(), testRef).query(String.class).single();
     }
 
     private static long linkedSeq(Scenario s, String caseId) {

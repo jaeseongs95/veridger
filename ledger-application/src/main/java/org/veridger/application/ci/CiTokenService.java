@@ -170,8 +170,8 @@ public class CiTokenService {
         return found.id();
     }
 
-    private static String validateLabel(@Nullable String label) {
-        if (label == null || label.isBlank()) {
+    private static String validateLabel(String label) {
+        if (label.isBlank()) {
             throw ValidationException.invalid("label", ValidationReason.REQUIRED);
         }
         String trimmed = label.strip();

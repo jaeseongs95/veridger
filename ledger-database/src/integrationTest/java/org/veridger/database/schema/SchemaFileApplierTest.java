@@ -27,6 +27,7 @@ import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.veridger.database.repository.MigrationDataCheckRepository;
 import org.veridger.database.repository.MigrationDataCheckRepository.Conflict;
+import org.veridger.database.repository.MigrationDataCheckRepository.Refusal;
 import org.veridger.database.repository.SchemaHistoryRepository;
 import org.veridger.database.repository.SchemaHistoryRepository.Outcome;
 import org.veridger.database.repository.SchemaHistoryRepository.Row;
@@ -66,7 +67,8 @@ class SchemaFileApplierTest {
         DataSource dataSource = mock(DataSource.class);
         SchemaHistoryRepository history = mock(SchemaHistoryRepository.class);
         MigrationDataCheckRepository checks = mock(MigrationDataCheckRepository.class);
-        when(checks.conflictsBefore(FILE)).thenReturn(List.of(new Conflict("a.check", 2), new Conflict("b.check", 3)));
+        when(checks.conflictsBefore(FILE)).thenReturn(List.of(new Conflict("a.check", 2, Refusal.ROWS_LOST),
+                new Conflict("b.check", 3, Refusal.ROWS_LOST)));
 
         InfrastructureException refused = catchThrowableOfType(InfrastructureException.class,
                 () -> new SchemaFileApplier(dataSource, history, checks).apply(file, 1, T0));

@@ -31,7 +31,7 @@ public class ConsoleTestService {
     }
 
     /** Approves or rejects a requested test case waiver as the signed-in owner (reviewer channel). */
-    public TransitionResult decideWaiver(OwnerIdentity owner, String operationKey, String waiverId,
+    public TransitionResult decideWaiver(OwnerIdentity owner, String operationKey, @Nullable String waiverId,
             @Nullable String decision, @Nullable Long expectedVersion, @Nullable String reason) {
         Objects.requireNonNull(owner);
         requireDecisionInputs(decision, reason);
@@ -60,6 +60,12 @@ public class ConsoleTestService {
     public BulkLinkResult bulkLinkActiveCases(OwnerIdentity owner, String projectId, String milestoneId,
             String operationKey) {
         return cases.bulkLinkActiveCases(owner, projectId, milestoneId, operationKey);
+    }
+
+    /** Links or unlinks a test case and a specification that it checks. */
+    public void changeCaseSpec(OwnerIdentity owner, @Nullable String caseId, @Nullable String specId, boolean remove,
+            String operationKey) {
+        cases.changeSpecLink(owner, caseId, specId, remove, operationKey);
     }
 
     /** Carries over active enabled test cases from one milestone to another active milestone. */

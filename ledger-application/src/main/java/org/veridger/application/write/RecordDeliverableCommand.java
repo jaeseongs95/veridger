@@ -10,14 +10,16 @@ import org.jspecify.annotations.Nullable;
  * {@code verificationWaivedReason} and {@code testsWaivedReason} waive the two gates of the completion as a transition does.
  */
 public record RecordDeliverableCommand(String operationKey, String targetEntity, String targetId, String kind,
-        String deliverableRef, String reason, @Nullable String location, String summary, @Nullable String checkRef,
+        @Nullable String deliverableRef, String reason, @Nullable String location, String summary,
+        @Nullable String checkRef,
         @Nullable String checkResult, @Nullable String checkedAt, @Nullable Boolean markDone,
         @Nullable String attachmentId, @Nullable String verificationWaivedReason, @Nullable String testsWaivedReason,
         @Nullable String rulesWaivedReason)
         implements WriteCommand {
 
     public RecordDeliverableCommand(String operationKey, String targetEntity, String targetId, String kind,
-            String deliverableRef, String reason, @Nullable String location, String summary, @Nullable String checkRef,
+            @Nullable String deliverableRef, String reason, @Nullable String location, String summary,
+            @Nullable String checkRef,
             @Nullable String checkResult, @Nullable String checkedAt, @Nullable Boolean markDone,
             @Nullable String attachmentId, @Nullable String verificationWaivedReason,
             @Nullable String testsWaivedReason) {
@@ -26,7 +28,8 @@ public record RecordDeliverableCommand(String operationKey, String targetEntity,
     }
 
     public RecordDeliverableCommand(String operationKey, String targetEntity, String targetId, String kind,
-            String deliverableRef, String reason, @Nullable String location, String summary, @Nullable String checkRef,
+            @Nullable String deliverableRef, String reason, @Nullable String location, String summary,
+            @Nullable String checkRef,
             @Nullable String checkResult, @Nullable String checkedAt, @Nullable Boolean markDone,
             @Nullable String attachmentId, @Nullable String verificationWaivedReason) {
         this(operationKey, targetEntity, targetId, kind, deliverableRef, reason, location, summary, checkRef,
@@ -34,7 +37,8 @@ public record RecordDeliverableCommand(String operationKey, String targetEntity,
     }
 
     public RecordDeliverableCommand(String operationKey, String targetEntity, String targetId, String kind,
-            String deliverableRef, String reason, @Nullable String location, String summary, @Nullable String checkRef,
+            @Nullable String deliverableRef, String reason, @Nullable String location, String summary,
+            @Nullable String checkRef,
             @Nullable String checkResult, @Nullable String checkedAt, @Nullable Boolean markDone,
             @Nullable String attachmentId) {
         this(operationKey, targetEntity, targetId, kind, deliverableRef, reason, location, summary, checkRef,
@@ -42,7 +46,8 @@ public record RecordDeliverableCommand(String operationKey, String targetEntity,
     }
 
     public RecordDeliverableCommand(String operationKey, String targetEntity, String targetId, String kind,
-            String deliverableRef, String reason, @Nullable String location, String summary, @Nullable String checkRef,
+            @Nullable String deliverableRef, String reason, @Nullable String location, String summary,
+            @Nullable String checkRef,
             @Nullable String checkResult, @Nullable String checkedAt, @Nullable Boolean markDone) {
         this(operationKey, targetEntity, targetId, kind, deliverableRef, reason, location, summary, checkRef,
                 checkResult, checkedAt, markDone, null);

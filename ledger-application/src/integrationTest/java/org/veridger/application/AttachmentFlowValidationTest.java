@@ -131,7 +131,7 @@ class AttachmentFlowValidationTest {
                 List.of(new BeginFile("bad\u0007name", "text/plain", 0L, zeroSha)), "evidence")),
                 ValidationCode.VALIDATION_FAILED);
 
-        // UploadService planChunk, planFinish, resolveDuplicateBegin, readAttachmentStatus, readFileView boundaries
+        // UploadService planChunk, planFinish, resolveDuplicateBegin, attachmentStatus, fileView boundaries
         UploadService svc = s.bean(UploadService.class);
         String uid = begun.files().getFirst().uploadId();
         Sha256 helloSha = Sha256.ofBytes("hello".getBytes(StandardCharsets.UTF_8));
@@ -142,9 +142,9 @@ class AttachmentFlowValidationTest {
         Expect.fails(() -> svc.planChunk(Scenario.AUTHOR, uid, 1L, 5, helloSha), ConflictCode.ARTIFACT_CHUNK_CONFLICT);
         Expect.fails(() -> svc.planChunk(Scenario.AUTHOR, uid, 0L, 5, helloSha), ConflictCode.ARTIFACT_HASH_MISMATCH);
         Expect.fails(() -> svc.planFinish(Scenario.AUTHOR, "not-a-uuid"), LookupCode.ARTIFACT_NOT_FOUND);
-        Expect.fails(() -> svc.readAttachmentStatus("not-a-uuid"), LookupCode.ARTIFACT_NOT_FOUND);
-        Expect.fails(() -> svc.readFileView("not-a-uuid", 0), LookupCode.ARTIFACT_NOT_FOUND);
-        Expect.fails(() -> svc.readFileView(begun.attachmentId(), -1), LookupCode.ARTIFACT_NOT_FOUND);
+        Expect.fails(() -> svc.attachmentStatus(Scenario.AUTHOR, "not-a-uuid"), LookupCode.ARTIFACT_NOT_FOUND);
+        Expect.fails(() -> svc.fileView(Scenario.AUTHOR, "not-a-uuid", 0), LookupCode.ARTIFACT_NOT_FOUND);
+        Expect.fails(() -> svc.fileView(Scenario.AUTHOR, begun.attachmentId(), -1), LookupCode.ARTIFACT_NOT_FOUND);
         Expect.fails(() -> svc.resolveDuplicateBegin(Scenario.AUTHOR, null),
                 ConflictCode.ARTIFACT_OPERATION_CONFLICT);
         Expect.fails(() -> svc.resolveDuplicateBegin(Scenario.AUTHOR,

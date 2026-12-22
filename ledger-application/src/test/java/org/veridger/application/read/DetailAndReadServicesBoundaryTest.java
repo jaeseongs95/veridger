@@ -19,6 +19,7 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.veridger.application.tests.SpecCases;
 import org.veridger.application.workrule.WorkRuleReadService;
 import org.veridger.application.write.VerificationGate;
 import org.veridger.database.repository.DefaultProjectRepository;
@@ -100,7 +101,7 @@ class DetailAndReadServicesBoundaryTest {
         CriterionVersionArchiveRepository versionArchive = mock(CriterionVersionArchiveRepository.class);
 
         DetailService service = new DetailService(issues, specs, tasks, criteria, deliverables, cases, links,
-                mergeChain, historyQueries, entityLookup, milestones, versionArchive);
+                mergeChain, historyQueries, entityLookup, milestones, versionArchive, mock(SpecCases.class));
 
         // 1. Issue with mergedInto in disallowed project P2, relations in both directions (one allowed, one disallowed),
         //    task summary with null projectId + disallowed projectId, empty specs map, and merge chain with disallowed & missing issues
@@ -373,7 +374,7 @@ class DetailAndReadServicesBoundaryTest {
                 List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), T0);
         DetailService.SpecDetail stubSpec = new DetailService.SpecDetail(
                 "P1-S-1", "P1", null, "T", "", "", null, "DRAFT", null, null, null, 1L, T0, T0, "u", null, null,
-                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
         DetailService.TaskDetail stubTask = new DetailService.TaskDetail(
                 "P1-T-1", "P1", "T", "", "", null, null, "PLANNED", null, 1L, T0, T0, "u", null,
                 List.of(), List.of(), List.of(), List.of(), List.of());

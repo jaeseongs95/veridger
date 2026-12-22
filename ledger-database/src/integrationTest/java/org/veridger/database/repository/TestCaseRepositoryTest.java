@@ -17,8 +17,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.database.repository.TestCaseRepository.Case;
+import org.veridger.database.repository.TestCaseRepository.CaseFilter;
 import org.veridger.database.repository.TestCaseRepository.CaseMilestone;
 import org.veridger.database.repository.TestCaseRepository.MilestoneLink;
+import org.veridger.database.repository.TestCaseRepository.ScopeCandidate;
 import org.veridger.database.support.DatabaseTest;
 import org.veridger.database.support.LedgerTestContext;
 import org.veridger.database.support.Seed;
@@ -26,7 +28,6 @@ import org.veridger.domain.model.Project;
 import org.veridger.domain.rule.TestCasePriority;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestPatternKind;
-import org.veridger.domain.rule.TestSelectorMode;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Sha256;
 
@@ -72,6 +73,10 @@ class TestCaseRepositoryTest {
         return List.of(cases);
     }
 
+    private static ScopeCandidate candidate(Case c) {
+        return new ScopeCandidate(c.id(), c.kindCode(), c.tags());
+    }
+
     private void link(String milestoneId, boolean disabled, Case... cases) {
         ctx.txVoid(() -> catalog.linkCases(Arrays.stream(cases).map(c -> new MilestoneLink(project, c.id(), milestoneId,
                 disabled, 0, Seed.ALICE.value(), T0)).toList()));
@@ -100,13 +105,12 @@ class TestCaseRepositoryTest {
     }
 
     @Test
-    @DisplayName("the active cases of a project are listed in case order and its frameworks once each in name order")
-    void activeCasesAndFrameworks() {
+    @DisplayName("the active cases of a project are listed in case order")
+    void activeCases() {
         List<Case> stored = insert(testCase(3, "junit5", TestCaseState.ACTIVE, null), testCase(1, "pytest", TestCaseState.ACTIVE, null),
                 testCase(2, "junit5", TestCaseState.RETIRED, null), testCase(4, null, TestCaseState.ACTIVE, null));
 
         assertThat(catalog.activeCasesOfProject(project)).extracting(Case::caseNo).containsExactly(1L, 3L, 4L);
-        assertThat(catalog.frameworks(project)).containsExactly("junit5", "pytest");
         assertThat(stored).hasSize(4);
     }
 
@@ -125,6 +129,19 @@ class TestCaseRepositoryTest {
         Case read = catalog.findCase(stored.id()).orElseThrow();
         assertThat(read).usingRecursiveComparison().ignoringFields("version").isEqualTo(changed);
         assertThat(read.version()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("a case is not changed through another project, also with its own id and version")
+    void aCaseIsChangedInItsProjectOnly() {
+        Case stored = insert(testCase(1, "junit5", TestCaseState.ACTIVE, null)).getFirst();
+        String other = new Seed(ctx).project().id().value();
+        Case foreign = new Case(stored.id(), other, "UNIT", 1, 1, "renamed", "a new purpose", null, null, null, null, null, null,
+                TestCasePriority.P1, null, null, "manual:" + stored.id(), null, null, null, null, TestCaseState.RETIRED, 0,
+                Seed.ALICE.value(), T0, Seed.BOB.value(), T0.plusSeconds(60));
+
+        assertThat(ctx.tx(() -> catalog.updateCase(foreign, 0))).isFalse();
+        assertThat(catalog.findCase(stored.id())).contains(stored);
     }
 
     @Test
@@ -152,7 +169,7 @@ class TestCaseRepositoryTest {
     }
 
     @Test
-    @DisplayName("the active cases that no test checks are paged in case order, in the whole project or in one milestone")
+    @DisplayName("the cases that no test checks are paged in case order, in the whole project or in one milestone")
     void casesWithoutATest() {
         List<Case> stored = insert(testCase(1, "junit5", TestCaseState.ACTIVE, null), testCase(2, "junit5", TestCaseState.ACTIVE, null),
                 testCase(3, "junit5", TestCaseState.RETIRED, null), testCase(4, "junit5", TestCaseState.ACTIVE, null),
@@ -161,39 +178,34 @@ class TestCaseRepositoryTest {
         ctx.txVoid(() -> ctx.bean(LinkedTestRepository.class).replaceSuite(project, "unit", List.of(
                 new LinkedTestRepository.LinkedTest(stored.get(1).id(), "unit", "pkg.A.t()", "junit5", null, false)), "claude:a", T0));
 
-        assertThat(catalog.casesWithoutTest(project, null, 0, 10)).extracting(Case::caseNo).containsExactly(1L, 4L, 5L);
-        assertThat(catalog.casesWithoutTest(project, null, 1, 1)).extracting(Case::caseNo).containsExactly(4L);
-        assertThat(catalog.casesWithoutTest(project, milestone, 0, 10)).extracting(Case::caseNo).containsExactly(1L, 4L);
-        assertThat(catalog.casesWithoutTest(project, later, 0, 10)).isEmpty();
+        assertThat(catalog.casePage(project, withoutTest(null), 0, 10)).extracting(Case::caseNo).containsExactly(1L, 4L, 5L);
+        assertThat(catalog.casePage(project, withoutTest(null), 1, 1)).extracting(Case::caseNo).containsExactly(4L);
+        assertThat(catalog.casePage(project, withoutTest(milestone), 0, 10)).extracting(Case::caseNo).containsExactly(1L, 4L);
+        assertThat(catalog.casePage(project, withoutTest(later), 0, 10)).isEmpty();
+    }
+
+    private static CaseFilter withoutTest(@Nullable String milestoneId) {
+        return new CaseFilter(milestoneId, null, TestCaseState.ACTIVE, null, null, true, null);
     }
 
     @Test
-    @DisplayName("a case of an earlier release that gets its number takes its selectors by number and its specifications along")
-    void aRenumberedCaseKeepsItsSelectorsAndSpecifications() {
-        String oldId = "TC-" + UUID.randomUUID();
-        Case template = testCase(1, "junit5", TestCaseState.ACTIVE, oldId);
-        Case old = new Case(oldId, project, "UNIT", 1, 1, template.title(), template.purpose(), null, null, null, null, null, null, null,
-                template.testRef(), template.testRefHash(), template.testRefKey(), "junit5", null, null, oldId, TestCaseState.ACTIVE, 0,
-                Seed.ALICE.value(), T0, Seed.ALICE.value(), T0);
-        insert(old);
+    @DisplayName("the cases that check a specification are paged, and a text is looked for in the id, title and purpose only")
+    void casesOfASpecificationAndByText() {
+        List<Case> stored = insert(testCase(1, "junit5", TestCaseState.ACTIVE, null), testCase(2, "junit5", TestCaseState.ACTIVE, null),
+                testCase(3, "junit5", TestCaseState.RETIRED, null));
         String spec = new Seed(ctx).spec(ctx.bean(ProjectRepository.class).findById(ProjectId.of(project)).orElseThrow(), 1, "a spec", T0)
                 .id().value();
-        TestScopeRepository scopes = ctx.bean(TestScopeRepository.class);
-        TestScopeRepository.Owner owner = new TestScopeRepository.Owner("TASK", code + "-T-0001");
-        ctx.txVoid(() -> {
-            ctx.bean(TestCaseSpecRepository.class).link(new TestCaseSpecRepository.Link(project, oldId, spec, "claude:a", T0));
-            scopes.insertSelector(new TestScopeRepository.Selector(project, owner.entity(), owner.id(), 1, milestone,
-                    TestSelectorMode.INCLUDE, TestPatternKind.CASE, oldId, "claude:a", T0));
-            scopes.insertSelector(new TestScopeRepository.Selector(project, owner.entity(), owner.id(), 2, milestone,
-                    TestSelectorMode.INCLUDE, TestPatternKind.TAG, oldId, "claude:a", T0));
-        });
+        ctx.txVoid(() -> List.of(stored.getFirst(), stored.getLast()).forEach(c -> ctx.bean(TestCaseSpecRepository.class)
+                .link(new TestCaseSpecRepository.Link(project, c.id(), spec, "claude:a", T0))));
 
-        ctx.txVoid(() -> ctx.bean(TestCaseV17BackfillRepository.class).renumberCase(old, template.id(), "UNIT", 1, "t", "p"));
-
-        assertThat(scopes.selectors(owner)).extracting(TestScopeRepository.Selector::pattern).as("a tag of the same text stays")
-                .containsExactly(template.id(), oldId);
-        assertThat(ctx.bean(TestCaseSpecRepository.class).casesOfSpec(spec)).extracting(TestCaseSpecRepository.Link::caseId)
-                .containsExactly(template.id());
+        assertThat(catalog.casePage(project, new CaseFilter(null, null, null, null, spec, false, null), 0, 10))
+                .extracting(Case::caseNo).containsExactly(1L, 3L);
+        assertThat(catalog.casePage(project, new CaseFilter(null, null, TestCaseState.ACTIVE, null, spec, false, null), 0, 10))
+                .extracting(Case::caseNo).containsExactly(1L);
+        assertThat(catalog.casePage(project, new CaseFilter(null, null, null, null, null, false, "PURPOSE 2"), 0, 10))
+                .extracting(Case::caseNo).containsExactly(2L);
+        assertThat(catalog.casePage(project, new CaseFilter(null, null, null, null, null, false, "pkg.Suite"), 0, 10))
+                .as("the reference of an earlier release").isEmpty();
     }
 
     @Test
@@ -213,6 +225,15 @@ class TestCaseRepositoryTest {
         assertThat(catalog.enabledCasesOfMilestone(project, milestone)).extracting(Case::id).containsExactly(stored.get(0).id(),
                 stored.get(1).id());
         assertThat(catalog.enabledCasesOfMilestone(project, later)).isEmpty();
+        assertThat(catalog.scopeCandidatesOfMilestone(project, milestone)).containsExactly(candidate(stored.get(0)),
+                candidate(stored.get(1)));
+        assertThat(catalog.scopeCandidatesOfMilestone(project, later)).isEmpty();
+        assertThat(catalog.scopeCandidatesOfRule(project, milestone, TestPatternKind.CASE, stored.get(1).id()))
+                .containsExactly(candidate(stored.get(1)));
+        assertThat(catalog.scopeCandidatesOfRule(project, milestone, TestPatternKind.CASE, stored.get(2).id())).isEmpty();
+        assertThat(catalog.scopeCandidatesOfRule(project, milestone, TestPatternKind.KIND, "UNIT"))
+                .containsExactly(candidate(stored.get(0)), candidate(stored.get(1)));
+        assertThat(catalog.scopeCandidatesOfRule(project, milestone, TestPatternKind.KIND, "INT")).isEmpty();
         Map<String, List<CaseMilestone>> byCase = catalog.milestonesByCases(project, List.of(stored.get(0).id(), stored.get(1).id()));
         assertThat(byCase.get(stored.get(0).id())).extracting(CaseMilestone::milestoneId, CaseMilestone::disabled)
                 .containsExactly(tuple(milestone, false), tuple(later, true));

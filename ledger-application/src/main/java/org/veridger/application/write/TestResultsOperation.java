@@ -24,13 +24,14 @@ import org.veridger.application.tests.ingest.ResultMessage;
 import org.veridger.application.tests.ingest.TestIngestProperties;
 import org.veridger.application.tests.ingest.TestIngestStore;
 import org.veridger.application.workrule.WorkRuleAckGate;
-import org.veridger.application.write.TestResultRows.Reported;
+import org.veridger.application.tests.ingest.TestNames;
 import org.veridger.application.write.WriteResult.TestResultsResult;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestRunRepository;
+import org.veridger.database.repository.TestRunRepository.CaseResult;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.LookupException;
 import org.veridger.domain.error.ValidationException;
@@ -40,9 +41,11 @@ import org.veridger.domain.model.ReceiptOperation;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.Scope;
+import org.veridger.domain.rule.TestCaseResult;
 import org.veridger.domain.rule.TestIngestFormat;
 import org.veridger.domain.rule.TestIngestState;
 import org.veridger.domain.rule.TestOutcome;
+import org.veridger.domain.rule.TestResultPart;
 import org.veridger.domain.rule.TestRunSource;
 import org.veridger.domain.rule.TestRunState;
 import org.veridger.domain.rule.TestTally;
@@ -51,7 +54,6 @@ import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Sha256;
 import org.veridger.domain.value.TestCaseId;
-import org.veridger.domain.value.TestCaseKey;
 import org.veridger.domain.value.TestRunId;
 import org.veridger.domain.value.Tokens;
 
@@ -158,13 +160,13 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
             String ingestId = c.ingestId().strip();
             return new Prepared<>(payload.text("ingest_id", ingestId), ctx -> publishIngest(ctx, project, ingestId));
         }
-        List<Reported> entries = entries(c.results());
+        List<CaseResult> entries = entries(c.results());
         String params = TestResultRows.runDigest(entries, environment);
         return new Prepared<>(payload.text("results_sha256", params),
                 ctx -> execute(ctx, project, c, entries, runKey, environment, params));
     }
 
-    private TestResultsResult execute(WriteContext ctx, ProjectId project, TestResultsCommand c, List<Reported> entries,
+    private TestResultsResult execute(WriteContext ctx, ProjectId project, TestResultsCommand c, List<CaseResult> entries,
             @Nullable String givenKey, @Nullable String environment, String params) {
         ctx.pinProject(rows, project);
         Project row = rows.project(project);
@@ -191,7 +193,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
         if (caseRepo.milestoneLinks(project.value(), milestone.id()).isEmpty()) {
             throw ValidationException.invalid("milestone_id", ValidationReason.TEST_MILESTONE_EMPTY);
         }
-        List<TestRunRepository.Result> results = resolve(project.value(), milestone.id(), entries);
+        List<CaseResult> results = resolve(project.value(), milestone.id(), entries);
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         long runNo = ids.nextTestRunNo(row.code());
         String runId = TestRunId.of(row.code(), runNo).value();
@@ -199,19 +201,19 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
         int fail = count(results, TestOutcome.FAIL);
         int error = count(results, TestOutcome.ERROR);
         int skip = count(results, TestOutcome.SKIP);
-        int flaky = (int) results.stream().filter(TestRunRepository.Result::flaky).count();
+        int flaky = (int) results.stream().filter(r -> r.result().flaky()).count();
         String ciSubject = ctx.ci() == null ? null : ctx.ci().ciSubject();
         String ciRef = ctx.ci() == null ? null : ctx.ci().ciRef();
         String ciCommit = ctx.ci() == null ? null : ctx.ci().ciCommit();
-        TestRunRepository.Run open = new TestRunRepository.Run(runId, project.value(), milestone.id(), runNo,
+        runs.insertRun(new TestRunRepository.Run(runId, project.value(), milestone.id(), runNo,
                 runKey, params, environment, source(ctx.author()), ciSubject, ciRef, ciCommit, 1,
-                TestRunState.OPEN, null, 0, 0, 0, 0, 0, ctx.author().value(), now, null, 0);
-        runs.insertRun(open);
-        runs.insertShard(runId, 1, params, results.size(), ctx.author().value(), now);
-        runs.insertResults(runId, results);
+                TestRunState.OPEN, null, 0, 0, 0, 0, 0, ctx.author().value(), now, null, 0));
+        runs.addShard(runId, new TestRunRepository.Shard(1, params, results.size()), results, ctx.author().value(), now);
+        // the shard moved the version of the run on
+        TestRunRepository.Run open = runs.run(runId).orElseThrow();
         long seq = runs.nextPublishSeq(summary);
         runs.publish(open, seq, pass, fail, error, skip, flaky, now);
-        runs.applyResults(project.value(), milestone.id(), open, results, seq, now);
+        runs.applyRun(project.value(), milestone.id(), open, seq, now);
         TestTally tally = standings.refreshSummary(project.value(), milestone.id());
         ChangeSet changes = ChangeSet.empty()
                 .with("milestone", null, milestone.name())
@@ -227,7 +229,7 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
                 changes).withOwner(runId).withProject(project.value()));
         TestRunRepository.Run published = new TestRunRepository.Run(runId, project.value(), milestone.id(), runNo,
                 runKey, params, environment, open.source(), ciSubject, ciRef, ciCommit, 1, TestRunState.PUBLISHED,
-                seq, pass, fail, error, skip, flaky, ctx.author().value(), now, now, 1);
+                seq, pass, fail, error, skip, flaky, ctx.author().value(), now, now, open.version() + 1);
         return result(ctx, project, milestone, published, false, tally, historyId);
     }
 
@@ -416,18 +418,18 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
      * Resolves inline results against active cases linked to the milestone ({@link TestResultRows}, the rules of every way a run
      * is sent); a refused result is the validation failure of its place in {@code results}.
      */
-    private List<TestRunRepository.Result> resolve(String project, String milestoneId, List<Reported> entries) {
+    private List<CaseResult> resolve(String project, String milestoneId, List<CaseResult> entries) {
         return switch (resultRows.resolve(project, milestoneId, entries)) {
             case TestResultRows.Resolved resolved -> resolved.rows();
             case TestResultRows.NotInPlan refused -> throw ValidationException.invalid("results[" + refused.index() + "]",
-                    ValidationReason.TEST_CASE_NOT_IN_MILESTONE, entries.get(refused.index()).ref());
+                    ValidationReason.TEST_CASE_NOT_IN_MILESTONE, entries.get(refused.index()).caseId());
             case TestResultRows.ListedTwice refused ->
                 throw ValidationException.invalid("results", ValidationReason.LISTED_TWICE, refused.caseId());
         };
     }
 
-    private static int count(List<TestRunRepository.Result> results, TestOutcome outcome) {
-        return (int) results.stream().filter(r -> r.outcome() == outcome).count();
+    private static int count(List<CaseResult> results, TestOutcome outcome) {
+        return (int) results.stream().filter(r -> r.result().outcome() == outcome).count();
     }
 
     /** A run of a CI credential is CI, an OAuth client is OAUTH, and any other author is LOCAL. */
@@ -438,49 +440,80 @@ public class TestResultsOperation extends WriteOperation<TestResultsCommand, Tes
         return author.value().startsWith(AuthorId.OAUTH_PREFIX) ? TestRunSource.OAUTH : TestRunSource.LOCAL;
     }
 
-    private static List<Reported> entries(@Nullable List<TestResultsCommand.@Nullable ResultInput> input) {
+    private static List<CaseResult> entries(@Nullable List<TestResultsCommand.@Nullable ResultInput> input) {
         if (input == null || input.isEmpty() || input.size() > MAX_RESULTS) {
             throw ValidationException.invalid("results", ValidationReason.MUST_HOLD_ITEMS, "1",
                     Integer.toString(MAX_RESULTS));
         }
-        List<Reported> out = new ArrayList<>(input.size());
+        List<CaseResult> out = new ArrayList<>(input.size());
         for (int i = 0; i < input.size(); i++) {
             TestResultsCommand.ResultInput r = input.get(i);
             String path = "results[" + i + "]";
             if (r == null) {
                 throw ValidationException.invalid(path, ValidationReason.REQUIRED);
             }
-            String caseId = null;
-            TestCaseKey ref = null;
-            boolean hasCaseId = r.caseId() != null && !r.caseId().isBlank();
-            boolean hasRef = r.testRef() != null && !r.testRef().isBlank();
-            // a result names its case one way, as a line of a file of results must (TestNdjsonReader)
-            if (hasCaseId == hasRef) {
-                throw ValidationException.invalid(path + (hasCaseId ? ".case_id" : ".test_ref"),
-                        ValidationReason.MUST_BE_EXACTLY_ONE_OF, "case_id", "test_ref");
+            if (r.caseId() == null || r.caseId().isBlank()) {
+                throw ValidationException.invalid(path + ".case_id", ValidationReason.REQUIRED);
             }
-            if (hasCaseId) {
-                caseId = TestCaseId.of(Objects.requireNonNull(r.caseId()).strip()).value();
-            } else {
-                ref = TestCaseKey.of(r.testRef(), path + ".test_ref");
-            }
+            String caseId = TestCaseId.of(r.caseId().strip()).value();
             TestOutcome outcome = Tokens.parse(path + ".outcome", r.outcome(), TestOutcome.values());
-            boolean flaky = Boolean.TRUE.equals(r.flaky());
-            if (flaky && outcome != TestOutcome.PASS) {
-                throw ValidationException.invalid(path + ".flaky", ValidationReason.EXISTS_ONLY_FOR, TestOutcome.PASS.name());
-            }
+            boolean flaky = flaky(path, r.flaky(), outcome);
             int attempts = r.attempts() == null ? (flaky ? 2 : 1) : r.attempts();
-            if (attempts < 1 || attempts > 100 || (flaky && attempts < 2)) {
+            if (attempts < 1 || attempts > TestCaseResult.MAX_ATTEMPTS || (flaky && attempts < 2)) {
                 throw ValidationException.invalid(path + ".attempts", ValidationReason.OUT_OF_RANGE,
-                        flaky ? "2" : "1", "100");
+                        flaky ? "2" : "1", Integer.toString(TestCaseResult.MAX_ATTEMPTS));
             }
-            Long duration = r.durationMs();
-            if (duration != null && duration < 0) {
-                throw ValidationException.invalid(path + ".duration_ms", ValidationReason.OUT_OF_RANGE, "0",
-                        Long.toString(Long.MAX_VALUE));
-            }
-            out.add(new Reported(caseId, ref, outcome, flaky, attempts, duration, ResultMessage.of(r.message())));
+            Long duration = duration(path, r.durationMs());
+            String message = ResultMessage.of(r.message());
+            out.add(new CaseResult(caseId, r.parts() == null || r.parts().isEmpty()
+                    ? TestCaseResult.single(null, outcome, flaky, attempts, duration, message)
+                    : withParts(path + ".parts", outcome, flaky, attempts, duration, message, r.parts())));
         }
         return List.copyOf(out);
+    }
+
+    private static TestCaseResult withParts(String path, TestOutcome outcome, boolean flaky, int attempts,
+            @Nullable Long duration, @Nullable String message, List<TestResultsCommand.@Nullable PartInput> input) {
+        if (input.size() > TestCaseResult.MAX_PARTS) {
+            throw ValidationException.invalid(path, ValidationReason.MUST_HOLD_ITEMS, "0",
+                    Integer.toString(TestCaseResult.MAX_PARTS));
+        }
+        List<TestResultPart> parts = new ArrayList<>(input.size());
+        for (int i = 0; i < input.size(); i++) {
+            TestResultsCommand.PartInput p = input.get(i);
+            String at = path + "[" + i + "]";
+            if (p == null) {
+                throw ValidationException.invalid(at, ValidationReason.REQUIRED);
+            }
+            String variant = p.variant() == null || p.variant().isBlank() ? null : p.variant();
+            if (variant != null && !TestNames.isLabel(variant)) {
+                throw ValidationException.invalid(at + ".variant", ValidationReason.MUST_MATCH, TestNames.LABEL_FORMAT);
+            }
+            String name = p.name() == null || p.name().isBlank() ? null : TestNames.clean(p.name());
+            TestOutcome partOutcome = Tokens.parse(at + ".outcome", p.outcome(), TestOutcome.values());
+            parts.add(new TestResultPart(variant, name, partOutcome, flaky(at, p.flaky(), partOutcome),
+                    duration(at, p.durationMs()), ResultMessage.of(p.message(), ResultMessage.MAX_PART_CHARS)));
+        }
+        try {
+            return new TestCaseResult(outcome, flaky, attempts, duration, message, parts.size(), parts);
+        } catch (IllegalArgumentException contradiction) {
+            throw ValidationException.invalid(path, ValidationReason.TEST_PARTS_DIFFER, contradiction);
+        }
+    }
+
+    private static boolean flaky(String path, @Nullable Boolean given, TestOutcome outcome) {
+        boolean flaky = Boolean.TRUE.equals(given);
+        if (flaky && outcome != TestOutcome.PASS) {
+            throw ValidationException.invalid(path + ".flaky", ValidationReason.EXISTS_ONLY_FOR, TestOutcome.PASS.name());
+        }
+        return flaky;
+    }
+
+    private static @Nullable Long duration(String path, @Nullable Long durationMs) {
+        if (durationMs != null && durationMs < 0) {
+            throw ValidationException.invalid(path + ".duration_ms", ValidationReason.OUT_OF_RANGE, "0",
+                    Long.toString(Long.MAX_VALUE));
+        }
+        return durationMs;
     }
 }

@@ -11,24 +11,26 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.function.IntFunction;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.springframework.util.unit.DataSize;
 import org.veridger.application.tests.ingest.JUnitXmlReader.XmlCase;
 import org.veridger.application.tests.ingest.TestRecord.ResultLine;
+import org.veridger.domain.rule.TestCaseResult;
 import org.veridger.domain.rule.TestOutcome;
-import org.veridger.domain.value.TestCaseKey;
 
 class TestIngestReadersBoundaryTest {
 
-    private static final String HEADER = "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"runner\"}\n";
-
     private static InputStream utf8(String text) {
-        return new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8));
+        return ManifestText.utf8(text);
     }
 
     @Test
-    void testNdjsonReaderEnforcesHeaderLimitsFieldTypesTagsEncodingAndLineBounds() throws Exception {
+    void testNdjsonReaderEnforcesHeaderLimitsFieldTypesEncodingAndLineBounds() throws Exception {
         // Empty / whitespace-only stream -> NO_HEADER.
         assertThatThrownBy(() -> TestNdjsonReader.read(utf8("   \n\t\n"), _ -> { }))
                 .isInstanceOfSatisfying(IngestFormatException.class,
@@ -37,13 +39,12 @@ class TestIngestReadersBoundaryTest {
         // File without trailing newline reads cleanly and exercises Lines.eof == true.
         List<TestRecord> noTrailingNl = new ArrayList<>();
         String noNlBody = """
-                {"format_version":2,"kind":"header","tool":"   ","extra_float":1.5,"extra_int":42,"extra_null":null}
-                {"format_version":2,"kind":"case","case_kind":"UNIT","test_ref":"pkg.A.t1()","title":"Adds item","purpose":"Verifies add","priority":"P1","disabled":false}
-                {"format_version":2,"kind":"result","test_ref":"pkg.A.t1()","outcome":"PASS","flaky":true}""";
+                {"format_version":3,"kind":"header","suite":"backend","tool":"   ","extra_float":1.5,"extra_int":42,"extra_null":null}
+                {"format_version":3,"kind":"test","case_kind":"UNIT","name":"pkg.A.t1()","case_ids":["SHOP-TC-UNIT-0001"],"disabled":false}
+                {"format_version":3,"kind":"result","case_id":"SHOP-TC-UNIT-0001","outcome":"PASS","flaky":true}""";
         assertThat(TestNdjsonReader.read(utf8(noNlBody), noTrailingNl::add)).isEqualTo(2);
         ResultLine flakyDefault = (ResultLine) noTrailingNl.getLast();
-        assertThat(flakyDefault.flaky()).isTrue();
-        assertThat(flakyDefault.attempts()).isEqualTo(2);
+        assertThat(flakyDefault.result()).isEqualTo(TestCaseResult.single(null, TestOutcome.PASS, true, 2, null, null));
 
         // Non-BOM 0xEF bytes fail JSON parsing cleanly.
         byte[] efNotBom = new byte[] { (byte) 0xEF, (byte) 0x80, (byte) 0x80 };
@@ -55,55 +56,25 @@ class TestIngestReadersBoundaryTest {
                 .isInstanceOfSatisfying(IngestFormatException.class,
                         e -> assertThat(e.problem()).isEqualTo(IngestProblem.BAD_JSON));
 
-        // Invalid field values and types: outcome, attempts, duration, case_kind, title, purpose, priority, tags, tool length, wrong types.
-        String validCasePrefix = "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"a.b\",\"title\":\"T\",\"purpose\":\"P\",";
-        List<String> badLines = List.of(
-                HEADER + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"a.b\",\"outcome\":\"BOGUS\"}\n",
-                HEADER + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"a.b\",\"outcome\":\"PASS\",\"attempts\":0}\n",
-                HEADER + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"a.b\",\"outcome\":\"PASS\",\"flaky\":true,\"attempts\":1}\n",
-                HEADER + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"a.b\",\"outcome\":\"PASS\",\"attempts\":101}\n",
-                HEADER + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"a.b\",\"outcome\":\"PASS\",\"duration_ms\":-1}\n",
-                HEADER + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"a.b\",\"outcome\":\"PASS\",\"duration_ms\":\"10\"}\n",
-                HEADER + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"a.b\",\"outcome\":\"PASS\",\"duration_ms\":1.5}\n",
-                HEADER + "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"a.b\",\"outcome\":\"PASS\",\"flaky\":\"yes\"}\n",
-                HEADER + "{\"format_version\":2,\"kind\":\"case\",\"test_ref\":\"a.b\",\"title\":\"T\",\"purpose\":\"P\"}\n",
-                HEADER + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"a.b\",\"purpose\":\"P\"}\n",
-                HEADER + "{\"format_version\":2,\"kind\":\"case\",\"case_kind\":\"UNIT\",\"test_ref\":\"a.b\",\"title\":\"T\"}\n",
-                HEADER + validCasePrefix + "\"priority\":\"P9\"}\n",
-                HEADER + validCasePrefix + "\"tags\":\"not-array\"}\n",
-                HEADER + validCasePrefix + "\"tags\":[123]}\n",
-                HEADER + validCasePrefix + "\"tags\":[\"   \"]}\n",
-                HEADER + validCasePrefix + "\"tags\":[\"ACME-I-0001\"]}\n",
-                HEADER + validCasePrefix + "\"framework\":123}\n",
-                HEADER + "{\"format_version\":2,\"kind\":\"   \"}\n",
-                HEADER + "{\"format_version\":2,\"kind\":\"12345678901234567\"}\n",
-                "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"" + "x".repeat(101) + "\"}\n");
-        for (String payload : badLines) {
-            assertThatThrownBy(() -> TestNdjsonReader.read(utf8(payload), _ -> { }))
-                    .as("payload: %s", payload)
-                    .isInstanceOfSatisfying(IngestFormatException.class,
-                            e -> assertThat(e.problem()).isEqualTo(IngestProblem.BAD_FIELD));
-        }
+        // Invalid field values and types; every refusal names its field.
+        badResults().forEach((more, field) -> assertBadField(
+                ManifestText.HEADER + ManifestText.result(ManifestText.CASE, "PASS", more), field));
+        assertBadField(ManifestText.HEADER + ManifestText.result(ManifestText.CASE, "BOGUS", ""), "outcome");
+        assertBadField(ManifestText.HEADER + ManifestText.result(ManifestText.CASE, "FAIL", ",\"flaky\":true"), "flaky");
+        assertBadField(ManifestText.HEADER + "{\"format_version\":3,\"kind\":\"test\",\"name\":\"a.b\"}\n", "case_kind");
+        assertBadField(ManifestText.HEADER + "{\"format_version\":3,\"kind\":\"test\",\"case_kind\":\"UNIT\"}\n", "name");
+        assertBadField(ManifestText.HEADER + ManifestText.test("a.b", ",\"framework\":123"), "framework");
+        assertBadField(ManifestText.HEADER + ManifestText.test("a.b", ",\"disabled\":\"yes\""), "disabled");
+        assertBadField(ManifestText.HEADER + "{\"format_version\":3,\"kind\":\"   \"}\n", "kind");
+        assertBadField(ManifestText.HEADER + "{\"format_version\":3,\"kind\":\"12345678901234567\"}\n", "kind");
+        assertBadField("{\"format_version\":3,\"kind\":\"header\",\"suite\":\"s\",\"tool\":\"" + "x".repeat(101) + "\"}\n", "tool");
 
-        // Malformed case_id on result line -> BAD_KEY.
-        assertThatThrownBy(() -> TestNdjsonReader.read(utf8(
-                HEADER + "{\"format_version\":2,\"kind\":\"result\",\"case_id\":\"BAD-ID\",\"outcome\":\"PASS\"}\n"), _ -> { }))
-                .isInstanceOfSatisfying(IngestFormatException.class,
-                        e -> assertThat(e.problem()).isEqualTo(IngestProblem.BAD_KEY));
-
-        // > 100 tags rejected.
-        StringBuilder manyTags = new StringBuilder(HEADER)
-                .append(validCasePrefix).append("\"tags\":[");
-        for (int i = 0; i < 101; i++) {
-            if (i > 0) {
-                manyTags.append(',');
-            }
-            manyTags.append("\"t").append(i).append('"');
-        }
-        manyTags.append("]}\n");
-        assertThatThrownBy(() -> TestNdjsonReader.read(utf8(manyTags.toString()), _ -> { }))
-                .isInstanceOfSatisfying(IngestFormatException.class,
-                        e -> assertThat(e.problem()).isEqualTo(IngestProblem.BAD_FIELD));
+        // Malformed case_id on result line -> BAD_KEY; more numbers on a test than it may have -> BAD_FIELD.
+        assertThat(ManifestText.refusal(ManifestText.HEADER + ManifestText.result("BAD-ID", "PASS", "")).problem())
+                .isEqualTo(IngestProblem.BAD_KEY);
+        String[] manyIds = IntStream.rangeClosed(1, TestNdjsonReader.MAX_CASE_IDS + 1).mapToObj("SHOP-TC-UNIT-%04d"::formatted)
+                .toArray(String[]::new);
+        assertBadField(ManifestText.HEADER + ManifestText.test("a.b", "", manyIds), "case_ids");
 
         // Broken JSON syntax -> BAD_JSON.
         assertThatThrownBy(() -> TestNdjsonReader.read(utf8("{broken\n"), _ -> { }))
@@ -111,35 +82,79 @@ class TestIngestReadersBoundaryTest {
                         e -> assertThat(e.problem()).isEqualTo(IngestProblem.BAD_JSON));
 
         // Line exceeding MAX_LINE_BYTES -> LINE_TOO_LONG.
-        String oversizedLine = "{\"format_version\":2,\"kind\":\"header\",\"tool\":\""
+        String oversizedLine = "{\"format_version\":3,\"kind\":\"header\",\"tool\":\""
                 + "a".repeat(IngestLimits.MAX_LINE_BYTES) + "\"}\n";
         assertThatThrownBy(() -> TestNdjsonReader.read(utf8(oversizedLine), _ -> { }))
                 .isInstanceOfSatisfying(IngestFormatException.class,
                         e -> assertThat(e.problem()).isEqualTo(IngestProblem.LINE_TOO_LONG));
 
-        // Exceeding MAX_CASES -> TOO_MANY_CASES (streamed without large memory allocation).
-        try (InputStream tooManyCases = new InputStream() {
-            private final byte[] headerBytes = HEADER.getBytes(StandardCharsets.UTF_8);
-            private byte[] current = headerBytes;
-            private int pos;
-            private int index;
-
-            @Override
-            public int read() {
-                if (pos >= current.length) {
-                    if (index > IngestLimits.MAX_CASES) {
-                        return -1;
-                    }
-                    String line = "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"k" + (index++) + "\",\"outcome\":\"PASS\"}\n";
-                    current = line.getBytes(StandardCharsets.UTF_8);
-                    pos = 0;
-                }
-                return current[pos++] & 0xff;
-            }
-        }) {
-            assertThatThrownBy(() -> TestNdjsonReader.read(tooManyCases, _ -> { }))
+        // One line more than MAX_CASES, and tests that together carry more numbers than that -> TOO_MANY_CASES (streamed without
+        // large memory allocation).
+        List<IntFunction<String>> tooMany = List.of(
+                line -> ManifestText.result("SHOP-TC-UNIT-%06d".formatted(line), "PASS", ""),
+                line -> ManifestText.test("t" + line, "", IntStream.range(0, TestNdjsonReader.MAX_CASE_IDS)
+                        .mapToObj(i -> "SHOP-TC-UNIT-%08d".formatted(line * TestNdjsonReader.MAX_CASE_IDS + i))
+                        .toArray(String[]::new)));
+        for (IntFunction<String> lines : tooMany) {
+            assertThatThrownBy(() -> TestNdjsonReader.read(new Generated(lines), _ -> { }))
                     .isInstanceOfSatisfying(IngestFormatException.class,
                             e -> assertThat(e.problem()).isEqualTo(IngestProblem.TOO_MANY_CASES));
+        }
+    }
+
+    /** Further fields of a result line with the outcome PASS that make it a line to refuse, each with the field that is wrong. */
+    private static Map<String, String> badResults() {
+        String part = "{\"name\":\"one\",\"outcome\":\"PASS\"}";
+        String manyParts = "[" + (part + ",").repeat(TestCaseResult.MAX_PARTS) + part + "]";
+        Map<String, String> bad = new LinkedHashMap<>();
+        bad.put(",\"attempts\":0", "attempts");
+        bad.put(",\"flaky\":true,\"attempts\":1", "attempts");
+        bad.put(",\"attempts\":101", "attempts");
+        bad.put(",\"duration_ms\":-1", "duration_ms");
+        bad.put(",\"duration_ms\":\"10\"", "duration_ms");
+        bad.put(",\"duration_ms\":1.5", "duration_ms");
+        bad.put(",\"flaky\":\"yes\"", "flaky");
+        bad.put(",\"message\":5", "message");
+        bad.put(",\"part_count\":1", "parts");
+        bad.put(",\"parts\":[" + part + "]", "part_count");
+        bad.put(",\"part_count\":0,\"parts\":[" + part + "]", "part_count");
+        bad.put(",\"part_count\":2147483648,\"parts\":[" + part + "]", "part_count");
+        bad.put(",\"part_count\":2,\"parts\":[" + part + "," + part + "]", "parts");
+        bad.put(",\"part_count\":1,\"parts\":[{\"outcome\":\"FAIL\"}]", "parts");
+        bad.put(",\"part_count\":1,\"parts\":[1]", "parts");
+        bad.put(",\"part_count\":1,\"parts\":\"one\"", "parts");
+        bad.put(",\"part_count\":201,\"parts\":" + manyParts, "parts");
+        bad.put(",\"part_count\":1,\"parts\":[{\"name\":\"one\"}]", "outcome");
+        bad.put(",\"part_count\":1,\"parts\":[{\"name\":\" one\",\"outcome\":\"PASS\"}]", "name");
+        bad.put(",\"part_count\":1,\"parts\":[{\"variant\":\"-x\",\"outcome\":\"PASS\"}]", "variant");
+        return bad;
+    }
+
+    private static void assertBadField(String manifest, String field) {
+        IngestFormatException refused = ManifestText.refusal(manifest);
+        assertThat(refused.problem()).as(field).isEqualTo(IngestProblem.BAD_FIELD);
+        assertThat(refused.field()).contains(field);
+    }
+
+    /** A manifest without an end: the header, then the line that {@code lines} gives for 0, 1, 2 and so on. */
+    private static final class Generated extends InputStream {
+
+        private final IntFunction<String> lines;
+        private byte[] current = ManifestText.HEADER.getBytes(StandardCharsets.UTF_8);
+        private int pos;
+        private int index;
+
+        Generated(IntFunction<String> lines) {
+            this.lines = lines;
+        }
+
+        @Override
+        public int read() {
+            if (pos >= current.length) {
+                current = lines.apply(index++).getBytes(StandardCharsets.UTF_8);
+                pos = 0;
+            }
+            return current[pos++] & 0xff;
         }
     }
 
@@ -169,11 +184,11 @@ class TestIngestReadersBoundaryTest {
         assertThat(cases.getFirst().message()).isEqualTo("skip-msg");
         assertThat(cases.get(1).outcome()).isEqualTo(TestOutcome.ERROR);
         assertThat(cases.get(1).durationMs()).isNull();
-        assertThat(cases.get(2).key().value()).isEqualTo("A");
+        assertThat(cases.get(2).name()).isEqualTo("A");
         assertThat(cases.get(2).message()).isNull();
-        assertThat(cases.get(3).key().value()).isEqualTo("A sub");
+        assertThat(cases.get(3).name()).isEqualTo("A sub");
         assertThat(cases.get(3).durationMs()).isNull();
-        assertThat(cases.get(4).key().value()).isEqualTo("noClass");
+        assertThat(cases.get(4).name()).isEqualTo("noClass");
         assertThat(cases.get(4).durationMs()).isNull();
         assertThat(cases.get(5).durationMs()).isNull();
 
@@ -288,27 +303,36 @@ class TestIngestReadersBoundaryTest {
     @Test
     void xmlCaseMergerHandlesOutcomeRankingDurationSaturationAndMaxCasesLimit() {
         XmlCaseMerger merger = new XmlCaseMerger();
-        TestCaseKey k1 = TestCaseKey.of("pkg.S.t1()", "key");
-        merger.add(new XmlCase(k1, TestOutcome.SKIP, 0, Long.MAX_VALUE - 5, "s", 1));
-        merger.add(new XmlCase(k1, TestOutcome.FAIL, 1, 100L, "f1", 2));
-        merger.add(new XmlCase(k1, TestOutcome.FAIL, 1, 10L, "f2", 3));
-        merger.add(new XmlCase(k1, TestOutcome.ERROR, 0, 10L, "e1", 4));
-        merger.add(new XmlCase(k1, TestOutcome.SKIP, 0, 10L, "s2", 5));
+        merger.add(attempt(TestOutcome.SKIP, 0, Long.MAX_VALUE - 5, "s", 1));
+        merger.add(attempt(TestOutcome.FAIL, 1, 100L, "f1", 2));
+        merger.add(attempt(TestOutcome.FAIL, 1, 10L, "f2", 3));
+        merger.add(attempt(TestOutcome.ERROR, 0, 10L, "e1", 4));
+        merger.add(attempt(TestOutcome.SKIP, 0, 10L, "s2", 5));
 
         ResultLine folded = merger.results().getFirst();
-        assertThat(folded.outcome()).isEqualTo(TestOutcome.ERROR);
-        assertThat(folded.durationMs()).isEqualTo(Long.MAX_VALUE);
-        assertThat(folded.message()).isEqualTo("e1");
+        assertThat(folded.result())
+                .isEqualTo(TestCaseResult.single(null, TestOutcome.ERROR, false, 7, Long.MAX_VALUE, "e1"));
+        assertThat(folded.line()).isEqualTo(1);
 
-        // Adding MAX_CASES + 1 distinct keys throws TOO_MANY_CASES.
+        // MAX_CASES names are taken, one more is not; a known name still is. A number more than MAX_CASES is not taken either.
         XmlCaseMerger full = new XmlCaseMerger();
-        for (int i = 0; i < IngestLimits.MAX_CASES; i++) {
-            full.add(new XmlCase(TestCaseKey.of("k" + i, "key"), TestOutcome.PASS, 0, 1L, null, i + 1L));
+        for (int i = 1; i <= IngestLimits.MAX_CASES; i++) {
+            full.add(passed("k" + i, "SHOP-TC-UNIT-%06d".formatted(i)));
         }
-        XmlCase overflow = new XmlCase(TestCaseKey.of("overflow", "key"), TestOutcome.PASS, 0, 1L, null, 1L);
-        assertThatThrownBy(() -> full.add(overflow))
-                .isInstanceOfSatisfying(IngestFormatException.class,
-                        e -> assertThat(e.problem()).isEqualTo(IngestProblem.TOO_MANY_CASES));
+        full.add(passed("k1", "SHOP-TC-UNIT-000001"));
+        for (XmlCase overflow : List.of(passed("overflow", "SHOP-TC-UNIT-000001"), passed("k1", "SHOP-TC-UNIT-999999"))) {
+            assertThatThrownBy(() -> full.add(overflow))
+                    .isInstanceOfSatisfying(IngestFormatException.class,
+                            e -> assertThat(e.problem()).isEqualTo(IngestProblem.TOO_MANY_CASES));
+        }
+    }
+
+    private static XmlCase attempt(TestOutcome outcome, int failedAttempts, long durationMs, String message, long line) {
+        return new XmlCase("pkg.S.t1()", List.of(ManifestText.CASE), outcome, failedAttempts, durationMs, message, line);
+    }
+
+    private static XmlCase passed(String name, String caseId) {
+        return new XmlCase(name, List.of(caseId), TestOutcome.PASS, 0, 1L, null, 1L);
     }
 
     @Test

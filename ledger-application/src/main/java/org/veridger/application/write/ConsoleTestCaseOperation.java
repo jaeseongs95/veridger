@@ -24,6 +24,7 @@ import org.veridger.domain.error.ValidationReason;
 import org.veridger.domain.rule.Channel;
 import org.veridger.domain.rule.HistoryEntity;
 import org.veridger.domain.rule.HistoryOp;
+import org.veridger.domain.rule.LinkKind;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Evidence;
 import org.veridger.domain.value.MilestoneIds;
@@ -44,21 +45,24 @@ public class ConsoleTestCaseOperation {
     public static final String REASON_CREATE = "Test case created by the owner at the admin console";
     public static final String REASON_EDIT = "Test case updated by the owner at the admin console";
     public static final String REASON_LINK = "Test case milestone link updated by the owner at the admin console";
+    public static final String REASON_SPEC_LINK = "Test case specification link updated by the owner at the admin console";
     public static final String REASON_BULK_LINK = "Bulk test case milestone link performed by the owner at the admin console";
 
     /** Input for creating a test case from {@code /tests/new}. */
-    public record CreateCaseCommand(String projectId, String kind, String title, String purpose,
-            @Nullable String preconditions, @Nullable String steps, @Nullable String expectedResult,
-            @Nullable String priority, @Nullable String testRef, @Nullable String framework,
-            @Nullable String sourcePath, @Nullable String tagsCsv, @Nullable List<@Nullable String> milestoneIds,
-            String operationKey) {
+    public record CreateCaseCommand(@Nullable String projectId, @Nullable String kind, @Nullable String title,
+            @Nullable String purpose,
+            @Nullable String preconditions, @Nullable String inputs, @Nullable String steps,
+            @Nullable String expectedResult, @Nullable String postconditions, @Nullable String environment,
+            @Nullable String priority, @Nullable String tagsCsv, @Nullable List<@Nullable String> milestoneIds,
+            @Nullable List<@Nullable String> specIds, String operationKey) {
     }
 
     /** Input for editing a test case from {@code /tests/{id}}. */
-    public record EditCaseCommand(String projectId, String id, Long expectedVersion, String title, String purpose,
-            @Nullable String preconditions, @Nullable String steps, @Nullable String expectedResult,
-            @Nullable String priority, @Nullable String testRef, @Nullable String framework,
-            @Nullable String sourcePath, @Nullable String tagsCsv, @Nullable String state, @Nullable String reason,
+    public record EditCaseCommand(@Nullable String projectId, String id, @Nullable Long expectedVersion,
+            @Nullable String title, @Nullable String purpose,
+            @Nullable String preconditions, @Nullable String inputs, @Nullable String steps,
+            @Nullable String expectedResult, @Nullable String postconditions, @Nullable String environment,
+            @Nullable String priority, @Nullable String tagsCsv, @Nullable String state, @Nullable String reason,
             String operationKey) {
     }
 
@@ -95,19 +99,24 @@ public class ConsoleTestCaseOperation {
         this.clock = clock;
     }
 
-    /** Creates a test case via the owner console (supports both manual and automated cases, 0..N milestones). */
+    /** Creates a test case via the owner console, linked to 0..N milestones and specifications. */
     public TestCaseSaveResult create(OwnerIdentity owner, CreateCaseCommand cmd) {
         Objects.requireNonNull(owner);
         Objects.requireNonNull(cmd);
         List<String> tags = splitTags(cmd.tagsCsv());
-        List<String> msIds = cmd.milestoneIds() == null ? List.of()
-                : cmd.milestoneIds().stream().filter(s -> s != null && !s.isBlank()).map(String::strip).distinct()
-                        .toList();
+        List<String> msIds = given(cmd.milestoneIds());
+        List<String> specIds = given(cmd.specIds());
         return saveOp.runAsConsole(new TestCaseSaveCommand(cmd.operationKey(), cmd.projectId(), null, null,
-                cmd.kind(), cmd.title(), cmd.purpose(), blankToNull(cmd.preconditions()), blankToNull(cmd.steps()),
-                blankToNull(cmd.expectedResult()), blankToNull(cmd.priority()), blankToNull(cmd.testRef()),
-                blankToNull(cmd.framework()), blankToNull(cmd.sourcePath()), tags.isEmpty() ? null : tags, null,
-                msIds.isEmpty() ? null : msIds, null, REASON_CREATE));
+                cmd.kind(), cmd.title(), cmd.purpose(), blankToNull(cmd.preconditions()), blankToNull(cmd.inputs()),
+                blankToNull(cmd.steps()), blankToNull(cmd.expectedResult()), blankToNull(cmd.postconditions()),
+                blankToNull(cmd.environment()), blankToNull(cmd.priority()), tags.isEmpty() ? null : tags, null,
+                msIds.isEmpty() ? null : msIds, null, specIds.isEmpty() ? null : specIds, REASON_CREATE));
+    }
+
+    /** The ids that a form sends, each once; an option left empty sends a blank one. */
+    private static List<String> given(@Nullable List<@Nullable String> ids) {
+        return ids == null ? List.of()
+                : ids.stream().filter(s -> s != null && !s.isBlank()).map(String::strip).distinct().toList();
     }
 
     /**
@@ -122,14 +131,10 @@ public class ConsoleTestCaseOperation {
         List<String> tags = splitTags(cmd.tagsCsv());
         return saveOp.runAsConsole(new TestCaseSaveCommand(cmd.operationKey(), cmd.projectId(), cmd.id(),
                 cmd.expectedVersion(), null, cmd.title(), cmd.purpose(),
-                cmd.preconditions() == null ? "" : cmd.preconditions(),
-                cmd.steps() == null ? "" : cmd.steps(),
-                cmd.expectedResult() == null ? "" : cmd.expectedResult(),
-                cmd.priority() == null ? "" : cmd.priority(),
-                cmd.testRef() == null ? "" : cmd.testRef(),
-                cmd.framework() == null ? "" : cmd.framework(),
-                cmd.sourcePath() == null ? "" : cmd.sourcePath(),
-                tags, cmd.state(), null, null, reason));
+                Objects.requireNonNullElse(cmd.preconditions(), ""), Objects.requireNonNullElse(cmd.inputs(), ""),
+                Objects.requireNonNullElse(cmd.steps(), ""), Objects.requireNonNullElse(cmd.expectedResult(), ""),
+                Objects.requireNonNullElse(cmd.postconditions(), ""), Objects.requireNonNullElse(cmd.environment(), ""),
+                Objects.requireNonNullElse(cmd.priority(), ""), tags, cmd.state(), null, null, null, reason));
     }
 
     /** Links or unlinks a single case and milestone from the owner console via {@link LinkOperation#runAsConsole}. */
@@ -140,6 +145,15 @@ public class ConsoleTestCaseOperation {
                 rawCaseId == null ? null : rawCaseId.strip(),
                 rawMilestoneId == null ? null : rawMilestoneId.strip(),
                 REASON_LINK, remove));
+    }
+
+    /** Links or unlinks a case and a specification it checks from the owner console, as {@link #changeMilestoneLink} does. */
+    public void changeSpecLink(OwnerIdentity owner, @Nullable String rawCaseId, @Nullable String rawSpecId, boolean remove,
+            String operationKey) {
+        Objects.requireNonNull(owner);
+        linkOp.runAsConsole(owner, new LinkCommand(operationKey, LinkKind.TEST_CASE_SPEC.token(),
+                rawCaseId == null ? null : rawCaseId.strip(), rawSpecId == null ? null : rawSpecId.strip(),
+                REASON_SPEC_LINK, remove));
     }
 
     /** Links every ACTIVE case of {@code projectId} not yet linked to {@code milestoneId}. */

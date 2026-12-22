@@ -22,9 +22,12 @@ class BatchOpKindTest {
                 "record_case", "link", "correct", "milestone", "record_verification", "test_scope", "test_waiver",
                 "test_case_save");
         assertThat(BatchOpKind.TEST_CASE_SAVE.requiredKeys()).containsExactlyInAnyOrder("project_id", "reason");
-        assertThat(BatchOpKind.TEST_CASE_SAVE.allowedKeys()).contains("id", "expected_version", "kind", "title",
-                "purpose", "preconditions", "steps", "expected_result", "priority", "test_ref", "framework",
-                "source_path", "tags", "state", "milestone_ids", "milestones", "op");
+        assertThat(BatchOpKind.TEST_CASE_SAVE.allowedKeys()).containsExactlyInAnyOrder("project_id", "reason", "id",
+                "expected_version", "kind", "title", "purpose", "preconditions", "inputs", "steps", "expected_result",
+                "postconditions", "environment", "priority", "tags", "state", "milestone_ids", "milestones", "spec_ids",
+                "op");
+        assertThat(BatchOpKind.TEST_WAIVER.allowedKeys()).containsExactlyInAnyOrder("project_id", "action",
+                "milestone_id", "milestone", "case_id", "kind", "waiver_id", "expected_version", "reason", "op");
         // The verification record op of a batch takes the arguments of ledger_record_verification, and both completion
         // operations take the waiver reason of a completion without a passing record
         assertThat(BatchOpKind.RECORD_VERIFICATION.requiredKeys()).containsExactlyInAnyOrder("project_id", "targets",

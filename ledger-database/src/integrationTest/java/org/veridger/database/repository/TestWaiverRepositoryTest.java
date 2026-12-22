@@ -92,6 +92,24 @@ class TestWaiverRepositoryTest {
     }
 
     @Test
+    @DisplayName("the standing waiver of a case in one milestone moves to another case; a decided one and that of another milestone stay")
+    void aStandingWaiverMoves() {
+        ask(w("w-old"), milestone, cases.getFirst(), T0);
+        decide(w("w-old"), TestWaiverState.REJECTED);
+        ask(w("w-now"), milestone, cases.getFirst(), T0.plusSeconds(5));
+        ask(w("w-later"), later, cases.getFirst(), T0);
+
+        waivers.moveStanding(project, milestone, cases.getFirst(), cases.get(2));
+
+        assertThat(waivers.standing(project, milestone, cases.get(2))).hasValueSatisfying(moved -> {
+            assertThat(moved.id()).isEqualTo(w("w-now"));
+            assertThat(moved.version()).isEqualTo(1);
+        });
+        assertThat(waivers.ofCase(project, cases.getFirst(), 10)).extracting(Waiver::id)
+                .containsExactlyInAnyOrder(w("w-old"), w("w-later"));
+    }
+
+    @Test
     @DisplayName("a page of waivers is the newest requested first, a tie by id descending, filtered by milestone and state, and goes "
             + "on after a (time, id) key")
     void waiversArePaged() {

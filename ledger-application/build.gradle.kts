@@ -38,8 +38,6 @@ dependencies {
     // side of that contract is tested here (ContractVectorsTest).
     testImplementation(testFixtures(project(":ledger-attestation")))
     testImplementation(testFixtures(project(":ledger-files")))
-    // The kind map of the JUnit adapter, a producer whose kinds the backfill has to agree with (InferredKindContractTest).
-    testImplementation(project(":ledger-test-adapter"))
     // Mockito and the configuration property binder of Spring Boot (the starter brings them with the versions of the Boot BOM)
     testImplementation("org.springframework.boot:spring-boot-starter-test")
 

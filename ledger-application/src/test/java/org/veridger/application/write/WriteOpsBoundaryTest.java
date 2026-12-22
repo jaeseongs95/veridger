@@ -118,7 +118,8 @@ class WriteOpsBoundaryTest {
                 WriteStatus.COMMITTED, "P1", "P1-TC-UNIT-0001", "UNIT", "Case 1", "ACTIVE", 0L, List.of("m-1"),
                 9L, AUTHOR.value(), "author");
         WriteResult.TestSyncResult syncRes = new WriteResult.TestSyncResult(
-                WriteStatus.COMMITTED, "P1", List.of("m-1"), 1, 1, 0, 1, 0, 0, 0, 10L, AUTHOR.value(), "author", null);
+                WriteStatus.COMMITTED, "P1", "backend", List.of("m-1"), 1, 1, 0, List.of(), 0, List.of(), 1, 0, 10L,
+                AUTHOR.value(), "author", null);
         WriteResult.TestResultsResult runRes = new WriteResult.TestResultsResult(
                 WriteStatus.COMMITTED, "P1", "m-1", "run-1", "rk-1", false,
                 1, 0, 0, 0, 0, 1, 1, 0, 11L, AUTHOR.value(), "author", "PUBLISHED", null);
@@ -249,7 +250,8 @@ class WriteOpsBoundaryTest {
         when(ackGate.loadHead(P1)).thenReturn(new HeadSnapshot("P1", 0L, null, RulesEnforce.NONE, 0));
         LinkOperation linkOp = new LinkOperation(gate, mock(ReceiptService.class), rows, codes,
                 mock(LinkRepository.class), mock(MilestoneRepository.class), workRules, ackGate, historyRows,
-                mock(HistoryWriter.class), mock(TestCaseRepository.class), mock(TestRunRepository.class),
+                mock(HistoryWriter.class), mock(TestCaseRepository.class), mock(TestCaseSpecs.class),
+                mock(TestRunRepository.class),
                 mock(TestWaiverRepository.class), mock(TestMilestonePin.class), mock(TestMilestones.class),
                 mock(TestScopes.class), mock(TestStandings.class), mock(ProjectAttributeService.class), FIXED_CLOCK);
         WriteContext ctx = new WriteContext(new GateSession(AUTHOR, Channel.AUTHOR),

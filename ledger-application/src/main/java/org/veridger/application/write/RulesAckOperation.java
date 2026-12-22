@@ -107,7 +107,8 @@ public class RulesAckOperation extends WriteOperation<RulesAckCommand, RulesAckR
                 details.put("rules_sha256", List.of(head.sha256()));
             }
             throw new ConflictException(ConflictCode.RULES_REV_MISMATCH,
-                    List.of(projectId.value(), Long.toString(head.revNo()))).withDetails(details);
+                    List.of(projectId.value(), Long.toString(head.revNo()), Objects.requireNonNullElse(head.sha256(), "-")))
+                    .withDetails(details);
         }
 
         gate.authorizeAnyOnProject(ctx.author(), projectId);

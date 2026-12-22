@@ -106,9 +106,8 @@ class BatchLockPlannerEdgeTest {
                 new BatchOpInput.Save("spec", null, Scenario.REASON, spec.id(), 1L),
                 new BatchOpInput.Save("spec", Fields.of("title", "plain"), Scenario.REASON, spec.id(), 1L),
                 new BatchOpInput.Save("issue", Fields.of("project_id", s.projectId()), Scenario.REASON, issue.id(), 1L),
-                // Transition defensive cases: unknown entity, blank/null ids, non-MERGED, invalid to, blank mergedInto
+                // Transition defensive cases: unknown entity, blank ids, non-MERGED, invalid to, blank mergedInto
                 new BatchOpInput.Transition("unknown", "x", 1L, "OPEN", Scenario.REASON, null, null, null, null),
-                new BatchOpInput.Transition("issue", null, 1L, "OPEN", Scenario.REASON, null, null, null, null),
                 new BatchOpInput.Transition("issue", "  ", 1L, "MERGED", Scenario.REASON, null, null, "  ", null),
                 new BatchOpInput.Transition("issue", s.issueId(88), 1L, "MERGED", Scenario.REASON, null, null,
                         s.issueId(89), null),
@@ -127,8 +126,7 @@ class BatchLockPlannerEdgeTest {
                         Scenario.REASON, null, "s", null, null, null, null, null),
                 new BatchOpInput.RecordDeliverable("task", s.taskId(91), "code_change", Scenario.ref('a'),
                         Scenario.REASON, null, "s", null, null, null, null, null),
-                // RecordCase with null/blank/unknown issue
-                new BatchOpInput.RecordCase(null, "obs", Scenario.REASON, null, null, null, null),
+                // RecordCase with blank/unknown issue
                 new BatchOpInput.RecordCase("   ", "obs", Scenario.REASON, null, null, null, null),
                 // Links with null/blank/invalid/nonexistent relation kinds, multiple valid relation kinds, prefix fallbacks
                 new BatchOpInput.Link(null, issue.id(), task.id(), Scenario.REASON, false),
@@ -146,26 +144,24 @@ class BatchLockPlannerEdgeTest {
                 new BatchOpInput.Link("criterion_task", " ", null, Scenario.REASON, false),
                 new BatchOpInput.Link("criterion_issue", "MISSING-C-99", null, Scenario.REASON, false),
                 new BatchOpInput.Link("criterion_spec", crit.id(), null, Scenario.REASON, false),
-                // Correct with null & unknown history id
-                new BatchOpInput.Correct(null, Scenario.REASON, null),
+                // Correct with an unknown history id
                 new BatchOpInput.Correct(999_999_999L, Scenario.REASON, null),
-                // Milestone with null/invalid projectId
-                new BatchOpInput.Milestone(null, "1.0", Scenario.REASON, true, null, null, null),
+                // Milestone with an invalid projectId
                 new BatchOpInput.Milestone("bad project!", "1.0", Scenario.REASON, true, null, null, null),
                 // v17 test_case_milestone link, TestCaseSave, TestScope, and TestWaiver defensive cases
                 new BatchOpInput.Link("test_case_milestone", " ", " ", Scenario.REASON, false),
                 new BatchOpInput.Link("test_case_milestone", s.code() + "-TC-UNIT-0001", "M1", Scenario.REASON, false),
                 new BatchOpInput.TestCaseSave(s.projectId(), null, null, "UNIT", "Title", "Purpose", null, null, null,
-                        null, null, null, null, null, null, List.of("  "), List.of("1.0"), Scenario.REASON),
+                        null, null, null, null, null, null, List.of("  "), List.of("1.0"), null, Scenario.REASON),
                 new BatchOpInput.TestCaseSave(s.projectId(), s.code() + "-TC-UNIT-0001", 1L, null, "Title", null, null,
-                        null, null, null, null, null, null, null, null, null, null, Scenario.REASON),
-                new BatchOpInput.TestScope(s.projectId(), "task", task.id(), "add", null, "M1", "include", "glob", "*",
+                        null, null, null, null, null, null, null, null, null, null, null, Scenario.REASON),
+                new BatchOpInput.TestScope(s.projectId(), "task", task.id(), "add", null, "M1", "include", "tag", "a",
                         null, Scenario.REASON),
                 new BatchOpInput.TestScope(s.projectId(), "task", task.id(), "remove", null, null, null, null, null, 1,
                         Scenario.REASON),
-                new BatchOpInput.TestWaiver(s.projectId(), "request", "   ", null, null, "k", "FLAKY", null, null,
+                new BatchOpInput.TestWaiver(s.projectId(), "request", "   ", null, "k", "FLAKY", null, null,
                         Scenario.REASON),
-                new BatchOpInput.TestWaiver(s.projectId(), "request", null, "M1", null, "k", "FLAKY", null, null,
+                new BatchOpInput.TestWaiver(s.projectId(), "request", null, "M1", "k", "FLAKY", null, null,
                         Scenario.REASON));
 
         BatchBuffer buffer = s.ctx().tx(() -> planner.acquireLocks(author, ops));
@@ -190,7 +186,7 @@ class BatchLockPlannerEdgeTest {
         s.grant(Scenario.AUTHOR, s.projectId(), "test_scope");
         BatchLockPlanner planner = s.bean(BatchLockPlanner.class);
         List<BatchOpInput> ops = List.of(new BatchOpInput.TestWaiver(s.projectId(), "request", "no-such-ms", null,
-                null, "k", "FLAKY", null, null, Scenario.REASON));
+                "k", "FLAKY", null, null, Scenario.REASON));
 
         assertThatThrownBy(() -> s.ctx().tx(() -> planner.acquireLocks(AuthorId.of(Scenario.AUTHOR), ops)))
                 .isInstanceOfSatisfying(LookupException.class, e -> {
@@ -202,12 +198,12 @@ class BatchLockPlannerEdgeTest {
     /** One operation of each kind that names a milestone by its id. */
     private static List<BatchOpInput> opsNaming(Scenario s, String milestoneId) {
         return List.of(
-                new BatchOpInput.TestWaiver(s.projectId(), "request", milestoneId, null, null, "k", "FLAKY", null, null,
+                new BatchOpInput.TestWaiver(s.projectId(), "request", milestoneId, null, "k", "FLAKY", null, null,
                         Scenario.REASON),
-                new BatchOpInput.TestScope(s.projectId(), "task", s.taskId(1), "add", milestoneId, null, "include", "glob",
-                        "*", null, Scenario.REASON),
+                new BatchOpInput.TestScope(s.projectId(), "task", s.taskId(1), "add", milestoneId, null, "include", "tag",
+                        "a", null, Scenario.REASON),
                 new BatchOpInput.TestCaseSave(s.projectId(), null, null, "UNIT", "Title", "Purpose", null, null, null,
-                        null, null, null, null, null, null, List.of(milestoneId), null, Scenario.REASON),
+                        null, null, null, null, null, null, List.of(milestoneId), null, null, Scenario.REASON),
                 new BatchOpInput.Milestone(s.projectId(), "renamed", Scenario.REASON, false, milestoneId, null, null, null,
                         null, null, null),
                 new BatchOpInput.Milestone(s.projectId(), null, Scenario.REASON, false, milestoneId, null, null,
@@ -254,8 +250,8 @@ class BatchLockPlannerEdgeTest {
         TestMilestonePin pin = org.mockito.Mockito.mock(TestMilestonePin.class);
 
         s.ctx().tx(() -> plannerPinning(s, pin).acquireLocks(AuthorId.of(Scenario.AUTHOR), List.of(
-                new BatchOpInput.TestWaiver(other, "request", foreign, null, null, "k", "FLAKY", null, null, Scenario.REASON),
-                new BatchOpInput.TestWaiver(s.projectId(), "request", own, null, null, "k", "FLAKY", null, null,
+                new BatchOpInput.TestWaiver(other, "request", foreign, null, "k", "FLAKY", null, null, Scenario.REASON),
+                new BatchOpInput.TestWaiver(s.projectId(), "request", own, null, "k", "FLAKY", null, null,
                         Scenario.REASON))));
 
         org.mockito.Mockito.verify(pin).pin(s.projectId(), own);
@@ -276,9 +272,9 @@ class BatchLockPlannerEdgeTest {
         s.ctx().tx(() -> plannerPinning(s, pin).acquireLocks(AuthorId.of(Scenario.AUTHOR), List.of(
                 new BatchOpInput.Milestone(s.projectId(), "new-name", Scenario.REASON, false, sorted.getFirst(), null, null,
                         null, null, null, null),
-                new BatchOpInput.TestWaiver(s.projectId(), "request", sorted.getLast(), null, null, "k", "FLAKY", null, null,
+                new BatchOpInput.TestWaiver(s.projectId(), "request", sorted.getLast(), null, "k", "FLAKY", null, null,
                         Scenario.REASON),
-                new BatchOpInput.TestWaiver(s.projectId(), "request", null, "new-name", null, "k", "FLAKY", null, null,
+                new BatchOpInput.TestWaiver(s.projectId(), "request", null, "new-name", "k", "FLAKY", null, null,
                         Scenario.REASON))));
 
         org.mockito.InOrder order = org.mockito.Mockito.inOrder(pin);
@@ -299,7 +295,7 @@ class BatchLockPlannerEdgeTest {
         s.ctx().tx(() -> plannerPinning(s, pin).acquireLocks(AuthorId.of(Scenario.AUTHOR), List.of(
                 new BatchOpInput.Save("task", Fields.of(s.taskFields("created in the batch")), Scenario.REASON, task, 0L,
                         "target", null),
-                new BatchOpInput.TestScope(s.projectId(), "task", task, "add", null, null, "include", "glob", "*", null,
+                new BatchOpInput.TestScope(s.projectId(), "task", task, "add", null, null, "include", "tag", "a", null,
                         Scenario.REASON))));
 
         org.mockito.Mockito.verify(pin).pin(s.projectId(), target);
@@ -327,7 +323,7 @@ class BatchLockPlannerEdgeTest {
         // Create a case linked to m2
         var createdCase = s.bean(TestSyncService.class).saveCase(Scenario.AUTHOR, new TestCaseSaveCommand(
                 Scenario.uuid(), s.projectId(), null, null, "UNIT", "Tier9 Case", "Verify Tier 9 pin order",
-                null, null, null, null, "t9::c1", "junit", null, null, null, List.of(m2), null, Scenario.REASON));
+                null, null, null, null, null, null, null, null, null, List.of(m2), null, null, Scenario.REASON));
 
         TestMilestonePin spyPin = org.mockito.Mockito.mock(TestMilestonePin.class);
         BatchLockPlanner planner = plannerPinning(s, spyPin);
@@ -335,12 +331,12 @@ class BatchLockPlannerEdgeTest {
         // Intentionally submit ops referencing milestones in reverse / mixed order: m3 (omitted on test_scope), m2 (edit), m1 (link + waiver by name)
         List<BatchOpInput> ops = List.of(
                 new BatchOpInput.TestScope(s.projectId(), "task", scopedTask.id(), "add", null, null, "include",
-                        "prefix", "t9::", null, Scenario.REASON),
+                        "tag", "t9", null, Scenario.REASON),
                 new BatchOpInput.TestCaseSave(s.projectId(), createdCase.id(), createdCase.version(), null,
                         "Tier9 Case Edited", null, null, null, null, null, null, null, null, null, null, null, null,
-                        Scenario.REASON),
+                        null, Scenario.REASON),
                 new BatchOpInput.Link("test_case_milestone", createdCase.id(), m1, Scenario.REASON, false),
-                new BatchOpInput.TestWaiver(s.projectId(), "request", null, "1.0", createdCase.id(), null, "NOT_RUN",
+                new BatchOpInput.TestWaiver(s.projectId(), "request", null, "1.0", createdCase.id(), "NOT_RUN",
                         null, null, Scenario.REASON));
 
         s.ctx().tx(() -> planner.acquireLocks(AuthorId.of(Scenario.AUTHOR), ops));
@@ -534,9 +530,9 @@ class BatchLockPlannerEdgeTest {
 
         // Pass msB explicitly first, and taskA without milestone (resolves implicitly to msA) second
         List<BatchOpInput> ops = List.of(
-                new BatchOpInput.TestScope(s.projectId(), "task", taskB.id(), "add", msB, null, "INCLUDE", "GLOB", "*",
+                new BatchOpInput.TestScope(s.projectId(), "task", taskB.id(), "add", msB, null, "INCLUDE", "TAG", "a",
                         null, Scenario.REASON),
-                new BatchOpInput.TestScope(s.projectId(), "task", taskA.id(), "add", null, null, "INCLUDE", "GLOB", "*",
+                new BatchOpInput.TestScope(s.projectId(), "task", taskA.id(), "add", null, null, "INCLUDE", "TAG", "a",
                         null, Scenario.REASON));
         s.ctx().tx(() -> planner.acquireLocks(AuthorId.of(Scenario.AUTHOR), ops));
 

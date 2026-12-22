@@ -144,7 +144,7 @@ public class PasskeyService {
      *
      * @throws AdminException PASSKEY_CODE_INVALID when it is missing, unknown, expired or used
      */
-    public void spendCode(String code) {
+    public void spendCode(@Nullable String code) {
         if (!codes.spend(hash(code), clock.instant())) {
             throw new AdminException(AdminCode.PASSKEY_CODE_INVALID, List.of());
         }

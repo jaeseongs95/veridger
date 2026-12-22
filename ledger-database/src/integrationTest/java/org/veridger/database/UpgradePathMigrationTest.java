@@ -7,12 +7,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import java.nio.file.Path;
+import java.sql.Types;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.BooleanSupplier;
 import java.util.stream.IntStream;
 import javax.sql.DataSource;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -32,6 +34,7 @@ import org.veridger.database.support.Databases;
 import org.veridger.database.support.SchemaFiles;
 import org.veridger.testplatform.database.ClonedDatabase;
 import org.veridger.database.support.LedgerDatabaseExtension;
+import org.veridger.database.time.UtcTime;
 import org.veridger.domain.error.InfrastructureCode;
 import org.veridger.domain.error.InfrastructureException;
 import org.veridger.domain.value.Sha256;
@@ -171,6 +174,55 @@ class UpgradePathMigrationTest {
                 new SchemaProperties(SchemaProperties.DEFAULT_LOCATION, true, schema.name())).verify();
         assertThat(history(schema.dataSource())).filteredOn(row -> row.startsWith("57/")).containsExactly(
                 "57/1/SUCCEEDED/" + SHIPPED.get(56).digest().hex());
+    }
+
+    /** A test case as V56 and the migrate of 17.0.2 store it: {@code priorId} is the id that it had before 17. */
+    private static void testCase(DataSource dataSource, String id, int number, @Nullable String priorId, String title) {
+        JdbcClient.create(dataSource).sql("INSERT INTO test_case (id, project_id, kind_code, kind_seq, case_no, title, purpose, "
+                + "test_ref_key, prior_id, state, version, created_by, created_at, updated_by, updated_at) VALUES (:id, 'P1', "
+                + "'UNIT', :no, :no, :title, 'a purpose', :id, :prior, 'ACTIVE', 0, 'claude:a', :at, 'claude:a', :at)")
+                .param("id", id).param("no", number).param("title", title).param("prior", priorId, Types.VARCHAR)
+                .param("at", UtcTime.toDb(T0)).update();
+    }
+
+    private static List<String> testCases(DataSource dataSource) {
+        return JdbcClient.create(dataSource).sql("SELECT id || ':' || COALESCE(prior_id, '-') || ':' || title FROM test_case "
+                + "ORDER BY id").query((rs, _) -> rs.getString(1)).list();
+    }
+
+    @Test
+    @DisplayName("a database whose upgrade to 17.0.2 stopped before every test case had its number is refused with the number of those cases and the release that finishes it, and nothing is changed: no history row, no table, the cases as they were")
+    void anUnfinishedNumberingIsRefusedBeforeAnyChange(Databases databases) {
+        Target schema = at(databases, 56);
+        project(schema.dataSource());
+        testCase(schema.dataSource(), "LEDGER-TC-UNIT-0001", 1, "LEDGER-TC-000001", "numbered");
+        testCase(schema.dataSource(), "LEDGER-TC-000002", 2, "LEDGER-TC-000002", "not numbered");
+        testCase(schema.dataSource(), "LEDGER-TC-000003", 3, "LEDGER-TC-000003", "not numbered");
+        List<String> historyBefore = history(schema.dataSource());
+        List<String> tablesBefore = tables(schema.dataSource(), schema.name());
+        List<String> casesBefore = testCases(schema.dataSource());
+
+        InfrastructureException refused = catchThrowableOfType(InfrastructureException.class, shipped(schema)::migrate);
+
+        assertThat(refused.code()).isEqualTo(InfrastructureCode.SCHEMA_UPGRADE_UNFINISHED);
+        assertThat(refused.args()).containsExactly("2", "17.0.2");
+        assertThat(history(schema.dataSource())).isEqualTo(historyBefore);
+        assertThat(tables(schema.dataSource(), schema.name())).isEqualTo(tablesBefore);
+        assertThat(testCases(schema.dataSource())).isEqualTo(casesBefore);
+    }
+
+    @Test
+    @DisplayName("a database whose test cases all have their number is upgraded, also when the texts of a case look like an id of before 17")
+    void aFinishedNumberingIsUpgraded(Databases databases) {
+        Target schema = at(databases, 56);
+        project(schema.dataSource());
+        testCase(schema.dataSource(), "LEDGER-TC-UNIT-0001", 1, "LEDGER-TC-000001", "LEDGER-TC-000001");
+        testCase(schema.dataSource(), "LEDGER-TC-UNIT-0002", 2, null, "LEDGER-TC-000002");
+        List<String> casesBefore = testCases(schema.dataSource());
+
+        assertThat(shipped(schema).migrate()).containsExactlyElementsOf(IntStream.rangeClosed(57, NEWEST).boxed().toList());
+
+        assertThat(testCases(schema.dataSource())).isEqualTo(casesBefore);
     }
 
     @Test

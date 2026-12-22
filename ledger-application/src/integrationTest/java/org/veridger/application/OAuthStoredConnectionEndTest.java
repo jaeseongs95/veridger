@@ -111,14 +111,12 @@ class OAuthStoredConnectionEndTest {
     }
 
     @Test
-    @DisplayName("MSC-09: the cleanup run and the family check refuse an access-token lifetime that is missing, zero or negative")
+    @DisplayName("MSC-09: the cleanup run refuses an access-token lifetime that is missing, zero or negative")
     void anAccessTokenLifetimeMustBePositive(Scenario s) {
         OAuthPruner pruner = s.bean(OAuthPruner.class);
         for (@Nullable Duration wrong : new @Nullable Duration[] {null, Duration.ZERO, Duration.ofSeconds(-1)}) {
             assertThatThrownBy(() -> pruner.endConnectionsWithoutRefreshToken(wrong))
                     .isInstanceOf(IllegalArgumentException.class).hasMessage("accessTokenTtl must be positive");
         }
-        assertThatThrownBy(() -> s.bean(OAuthTokenService.class).isFamilyLive("fam", null))
-                .isInstanceOf(NullPointerException.class).hasMessage("accessTokenTtl");
     }
 }

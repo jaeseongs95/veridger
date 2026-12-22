@@ -2,6 +2,7 @@
 
 package org.veridger.domain.value;
 
+import java.util.Objects;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.veridger.domain.error.ValidationException;
@@ -9,8 +10,9 @@ import org.veridger.domain.error.ValidationException;
 /** The id of a milestone criterion: free text ({@link EntityId#PATTERN}, any case), supplied by the caller. */
 public record CriterionId(String value) {
 
-    public CriterionId {
+    public CriterionId(@Nullable String value) {
         EntityId.requireValid("criterion_id", value);
+        this.value = Objects.requireNonNull(value);
     }
 
     /** The id of a text, or empty when the text is not a valid id; nothing is thrown. */
@@ -23,7 +25,7 @@ public record CriterionId(String value) {
         return EntityId.malformed("criterion_id");
     }
 
-    public static CriterionId of(String value) {
+    public static CriterionId of(@Nullable String value) {
         return new CriterionId(value);
     }
 

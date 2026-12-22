@@ -65,8 +65,8 @@ public class SessionScreens {
         return currentFamilyId != null && familyId != null && Objects.equals(currentFamilyId, familyId.strip());
     }
 
-    public int revokeAll(OwnerIdentity actor) {
-        return sessions.revokeAll(actor);
+    public void revokeAll(OwnerIdentity actor) {
+        sessions.revokeAll(actor);
     }
 
     private Map<String, @Nullable Object> model(@Nullable String currentFamilyId, @Nullable PolicyForm form) {

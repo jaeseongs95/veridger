@@ -2,7 +2,6 @@
 
 package org.veridger.application.attachment;
 
-import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -40,7 +39,7 @@ import org.springframework.validation.annotation.Validated;
  */
 @Validated
 @ConfigurationProperties(prefix = "ledger.attachments")
-public record AttachmentProperties(@NotNull Path directory, @NotNull Path keyDirectory,
+public record AttachmentProperties(Path directory, Path keyDirectory,
         @Pattern(regexp = "[A-Za-z0-9._-]{1,64}") @Nullable String activeKeyId,
         DataSize maxFileBytes, DataSize stagingBudgetBytes, DataSize attachmentBudgetBytes, int maxOpenPerOwner,
         DataSize diskMarginBytes, Duration uploadTtl, Duration orphanGrace, Duration reaperInterval,
@@ -58,7 +57,7 @@ public record AttachmentProperties(@NotNull Path directory, @NotNull Path keyDir
     public static final String LOCATIONS_FOLDER = "locations";
 
     @ConstructorBinding
-    public AttachmentProperties(@NotNull Path directory, @NotNull Path keyDirectory,
+    public AttachmentProperties(@Nullable Path directory, @Nullable Path keyDirectory,
             @Pattern(regexp = "[A-Za-z0-9._-]{1,64}") @Nullable String activeKeyId,
             @DefaultValue("64MB") DataSize maxFileBytes, @DefaultValue("512MB") DataSize stagingBudgetBytes,
             @DefaultValue("10GB") DataSize attachmentBudgetBytes, @DefaultValue("4") int maxOpenPerOwner,
@@ -67,12 +66,10 @@ public record AttachmentProperties(@NotNull Path directory, @NotNull Path keyDir
             @Nullable List<Path> allowedDirectories) {
         this.allowedDirectories = allowedDirectories == null ? List.of()
                 : allowedDirectories.stream().filter(Path::isAbsolute).map(Path::normalize).distinct().toList();
-        if (directory != null && keyDirectory != null) {
-            directory = directory.toAbsolutePath().normalize();
-            keyDirectory = keyDirectory.toAbsolutePath().normalize();
-            if (keyDirectory.startsWith(directory)) {
-                throw new AttachmentSettingsException(AttachmentSettingsException.KEY_DIRECTORY_INSIDE_DIRECTORY);
-            }
+        this.directory = absolute(directory, "directory");
+        this.keyDirectory = absolute(keyDirectory, "key-directory");
+        if (this.keyDirectory.startsWith(this.directory)) {
+            throw new AttachmentSettingsException(AttachmentSettingsException.KEY_DIRECTORY_INSIDE_DIRECTORY);
         }
         require(maxFileBytes.toBytes() >= 1, "max-file-bytes");
         require(stagingBudgetBytes.toBytes() >= maxFileBytes.toBytes(), "staging-budget-bytes (at least max-file-bytes)");
@@ -82,8 +79,6 @@ public record AttachmentProperties(@NotNull Path directory, @NotNull Path keyDir
         require(isPositive(uploadTtl), "upload-ttl");
         require(isPositive(orphanGrace), "orphan-grace");
         require(isPositive(reaperInterval), "reaper-interval");
-        this.directory = directory;
-        this.keyDirectory = keyDirectory;
         this.activeKeyId = activeKeyId;
         this.maxFileBytes = maxFileBytes;
         this.stagingBudgetBytes = stagingBudgetBytes;
@@ -108,7 +103,14 @@ public record AttachmentProperties(@NotNull Path directory, @NotNull Path keyDir
     }
 
     private static boolean isPositive(Duration value) {
-        return value != null && !value.isZero() && !value.isNegative();
+        return !value.isZero() && !value.isNegative();
+    }
+
+    private static Path absolute(@Nullable Path given, String key) {
+        if (given == null) {
+            throw new IllegalArgumentException("ledger.attachments." + key + " is required");
+        }
+        return given.toAbsolutePath().normalize();
     }
 
     private static void require(boolean condition, String key) {

@@ -270,7 +270,9 @@ class WorkRuleScreensBoundaryTest {
         assertThat(read.draftsOfSet(sharedCode)).isEmpty();
 
         screens.saveSharedDraft(sharedCode, goodDraft, TestOwners.OWNER, fail);
-        screens.publishSharedSet(sharedCode, null, PUBLISH_REASON, TestOwners.OWNER, fail);
+        screens.publishSharedSet(sharedCode, null, PUBLISH_REASON, TestOwners.OWNER, fail, () -> {
+            throw new AssertionError("a set that not every project has needs no new sign-in");
+        });
         RevertResult reverted = screens.revertSharedDrafts(sharedCode, 1L, TestOwners.OWNER, fail);
         assertThat(reverted.createdDrafts()).isEqualTo(1);
         screens.deleteSharedDraft(sharedCode, read.draftsOfSet(sharedCode).getFirst().ruleId(), TestOwners.OWNER, fail);

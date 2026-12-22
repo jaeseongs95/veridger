@@ -21,6 +21,7 @@ import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.tests.TestStandings;
 import org.veridger.application.write.WriteResult.TestScopeResult;
 import org.veridger.database.repository.MilestoneRepository;
+import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestScopeRepository;
@@ -42,6 +43,7 @@ import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.IssueId;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TaskId;
+import org.veridger.domain.value.TestCaseId;
 import org.veridger.domain.value.TestCaseKey;
 import org.veridger.domain.value.TestCaseText;
 import org.veridger.domain.value.Token;
@@ -62,8 +64,6 @@ import org.springframework.stereotype.Component;
 @Component
 public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestScopeResult> {
 
-    /** The most selectors of one owner. */
-    public static final int MAX_SELECTORS = 50;
     /** The most characters of the reason of a change. */
     public static final int MAX_REASON = 1000;
 
@@ -71,6 +71,7 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
     private final Rows rows;
     private final TestMilestones milestones;
     private final MilestoneRepository milestoneRows;
+    private final TestCaseRepository cases;
     private final TestScopeRepository scopes;
     private final TestScopes scoping;
     private final TestRunRepository runs;
@@ -81,13 +82,15 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
     private final Clock clock;
 
     TestScopeOperation(WriteGate gate, ReceiptService receipts, Rows rows, TestMilestones milestones,
-            MilestoneRepository milestoneRows, TestScopeRepository scopes, TestScopes scoping, TestRunRepository runs,
-            TestMilestonePin milestonePin, TestStandings standings, TestGate testGate, HistoryWriter history, Clock clock) {
+            MilestoneRepository milestoneRows, TestCaseRepository cases, TestScopeRepository scopes, TestScopes scoping,
+            TestRunRepository runs, TestMilestonePin milestonePin, TestStandings standings, TestGate testGate,
+            HistoryWriter history, Clock clock) {
         super(gate, receipts, ReceiptOperation.BATCH, TestScopeResult.class);
         this.gate = gate;
         this.rows = rows;
         this.milestones = milestones;
         this.milestoneRows = milestoneRows;
+        this.cases = cases;
         this.scopes = scopes;
         this.scoping = scoping;
         this.runs = runs;
@@ -161,13 +164,13 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
         List<TestScopeRepository.Selector> after = new ArrayList<>(current);
         TestScopeRepository.Selector touched;
         if (change.adds()) {
-            if (current.size() >= MAX_SELECTORS) {
-                throw ValidationException.invalid("selector", ValidationReason.MUST_HOLD_ITEMS, "1",
-                        Integer.toString(MAX_SELECTORS));
+            String pattern = Objects.requireNonNull(change.pattern());
+            if (change.kind() == TestPatternKind.CASE && cases.findCase(project.value(), pattern).isEmpty()) {
+                throw Rows.notFound("test_case", pattern);
             }
             touched = new TestScopeRepository.Selector(project.value(), owner.entity(), owner.id(),
                     scopes.nextSelectorNo(owner), milestone.id(), Objects.requireNonNull(change.mode()),
-                    Objects.requireNonNull(change.kind()), Objects.requireNonNull(change.pattern()),
+                    Objects.requireNonNull(change.kind()), pattern,
                     ctx.author().value(), now);
             after.add(touched);
         } else {
@@ -180,10 +183,15 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
 
         runs.ensureSummary(project.value(), milestone.id());
         milestonePin.pin(project.value(), milestone.id());
-        Set<String> before = scopes.members(owner);
-        Set<String> members = scoping.select(TestScopes.rules(after), project.value(), milestone.id());
-        if (!before.isEmpty() && !scoping.openOwners(List.of(owner)).isEmpty()) {
-            List<String> lost = before.stream().filter(id -> !members.contains(id)).toList();
+        List<TestCaseRepository.ScopeCandidate> matched = scoping.matchedBy(touched);
+        Set<String> selected = scoping.select(TestScopes.rules(after), matched);
+        Set<String> present = scopes.membersAmong(owner,
+                matched.stream().map(TestCaseRepository.ScopeCandidate::id).toList());
+        List<String> gained = selected.stream().filter(id -> !present.contains(id)).toList();
+        List<String> lost = present.stream().filter(id -> !selected.contains(id)).toList();
+        int before = scopes.memberCount(owner);
+        int members = before + gained.size() - lost.size();
+        if (before > 0 && !scoping.openOwners(List.of(owner)).isEmpty()) {
             long unmet = 0;
             if (!lost.isEmpty()) {
                 Map<String, TestStanding> standing = testGate
@@ -193,9 +201,9 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
                 unmet = lost.stream()
                         .filter(id -> !standing.getOrDefault(id, TestStanding.NOT_RUN).satisfied()).count();
             }
-            if (unmet > 0 || members.isEmpty()) {
+            if (unmet > 0 || members == 0) {
                 throw ValidationException.invalid("selector", ValidationReason.TEST_SCOPE_REDUCED, Long.toString(unmet),
-                        Integer.toString(before.size()), Integer.toString(members.size()));
+                        Integer.toString(before), Integer.toString(members));
             }
         }
 
@@ -204,19 +212,18 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
         } else {
             scopes.deleteSelector(owner, touched.selectorNo());
         }
-        scopes.replaceMembers(owner, project.value(), milestone.id(), members);
-        int left = (int) before.stream().filter(id -> !members.contains(id)).count();
+        scopes.changeMembers(owner, project.value(), milestone.id(), gained, lost);
         String text = describe(touched);
         ChangeSet changes = ChangeSet.empty()
                 .with("milestone", null, milestone.name())
                 .with("selector", change.adds() ? null : text, change.adds() ? text : null)
-                .with("members", Integer.toString(before.size()), Integer.toString(members.size()))
+                .with("members", Integer.toString(before), Integer.toString(members))
                 .with("reason", null, reason);
         long historyId = ctx.appendHistory(history, HistoryWriter.Entry.of(HistoryEntity.TEST_SCOPE, owner.id(),
                 HistoryOp.EDIT, changes).withOwner(owner.id()).withProject(project.value()));
         return new TestScopeResult(WriteStatus.COMMITTED, project.value(),
                 HistoryEntity.valueOf(owner.entity()).token(), owner.id(), milestone.id(), change.action().token(),
-                touched.selectorNo(), members.size(), left, historyId, ctx.author().value(), ctx.login());
+                touched.selectorNo(), members, lost.size(), historyId, ctx.author().value(), ctx.login());
     }
 
     /** How a selector reads in the history: its number, mode, kind and pattern. */
@@ -252,14 +259,7 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
                     throw ValidationException.invalid("kind", ValidationReason.REQUIRED);
                 }
                 TestPatternKind kind = Tokens.parse("kind", c.kind(), TestPatternKind.values());
-                String pattern = kind == TestPatternKind.KIND
-                        ? TestCaseText.requiredKindCode(c.pattern(), "pattern")
-                        : TestCaseKey.check(c.pattern(), "pattern");
-                if (pattern.codePointCount(0, pattern.length()) > TestSelector.MAX_PATTERN) {
-                    throw ValidationException.invalid("pattern", ValidationReason.MUST_BE_AT_MOST_CHARS,
-                            Integer.toString(TestSelector.MAX_PATTERN));
-                }
-                yield new Change(Action.ADD, mode, kind, pattern, null);
+                yield new Change(Action.ADD, mode, kind, pattern(kind, c.pattern()), null);
             }
             case REMOVE -> {
                 if (c.selectorNo() == null) {
@@ -274,6 +274,28 @@ public class TestScopeOperation extends WriteOperation<TestScopeCommand, TestSco
                 }
                 yield new Change(Action.REMOVE, null, null, null, c.selectorNo());
             }
+        };
+    }
+
+    /** The pattern in the form of its kind: the number of a case, a tag, or a code of {@code TEST_CASE_KIND}. */
+    private static String pattern(TestPatternKind kind, @Nullable String raw) {
+        return switch (kind) {
+            case CASE -> {
+                String number = raw == null ? null : raw.strip();
+                if (!TestCaseId.isValid(number)) {
+                    throw ValidationException.invalid("pattern", ValidationReason.TEST_ID_FORMAT, TestCaseId.FORM);
+                }
+                yield Objects.requireNonNull(number);
+            }
+            case TAG -> {
+                String tag = TestCaseKey.check(raw, "pattern");
+                if (tag.codePointCount(0, tag.length()) > TestSelector.MAX_PATTERN) {
+                    throw ValidationException.invalid("pattern", ValidationReason.MUST_BE_AT_MOST_CHARS,
+                            Integer.toString(TestSelector.MAX_PATTERN));
+                }
+                yield tag;
+            }
+            case KIND -> TestCaseText.requiredKindCode(raw, "pattern");
         };
     }
 

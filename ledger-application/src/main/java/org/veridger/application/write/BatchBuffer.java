@@ -168,12 +168,6 @@ final class BatchBuffer {
 
     DeferredCase deferCase(WriteContext ctx, IssueId issueId, String observation, @Nullable String evidence,
             @Nullable String quote, @Nullable Instant observedAt, @Nullable String attachment, ChangeSet changes,
-            Instant now) {
-        return deferCase(ctx, issueId, observation, evidence, quote, observedAt, attachment, changes, now, null);
-    }
-
-    DeferredCase deferCase(WriteContext ctx, IssueId issueId, String observation, @Nullable String evidence,
-            @Nullable String quote, @Nullable Instant observedAt, @Nullable String attachment, ChangeSet changes,
             Instant now, @Nullable String projectId) {
         int historyIndex = pendingHistories.size();
         pendingHistories.add(new PendingHistory(ctx, null));

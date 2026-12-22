@@ -141,7 +141,7 @@ public class ProjectCiScreens {
         return trustService.create(cmd, actor);
     }
 
-    public OidcTrustPolicy setTrustPolicyState(String projectId, @Nullable String policyId, @Nullable String stateText,
+    public void setTrustPolicyState(String projectId, @Nullable String policyId, @Nullable String stateText,
             @Nullable String versionText, String serverPublicUrl, OwnerIdentity actor, StepUpState stepUp,
             FailurePage<PageModel> failure) {
         failure.show(() -> page(projectId, serverPublicUrl));
@@ -153,7 +153,7 @@ public class ProjectCiScreens {
                         List.of("oidc_trust", policyId == null ? "" : policyId)));
         OidcTrustState next = parseRequiredState(stateText);
         long version = parseVersion(versionText, existing.version());
-        return trustService.setState(existing.id(), next, version, actor);
+        trustService.setState(existing.id(), next, version, actor);
     }
 
     private PageModel buildModel(String projectId, String serverPublicUrl, IssueTokenInput tokenForm,

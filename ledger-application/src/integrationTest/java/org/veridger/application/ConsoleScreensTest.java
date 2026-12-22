@@ -564,7 +564,7 @@ class ConsoleScreensTest {
         assertThat(screens.page(mine).live()).hasSize(1);
         long number = screens.page(mine).page().getFirst().session().number();
         assertThatThrownBy(() -> screens.deleteSession(author, number, "Console seven", mine, TestOwners.OWNER,
-                unconfirmed)).satisfies(refusal("confirmName", ValidationReason.MUST_MATCH));
+                unconfirmed)).satisfies(refusal("confirmName", ValidationReason.MUST_MATCH, "Console seven again"));
         assertThat(screens.page(mine).matchingCount()).as("a name that is not the name of the session deletes nothing")
                 .isEqualTo(1);
         screens.deleteSession(author, number, " Console seven again ", mine, TestOwners.OWNER, deleted);

@@ -255,7 +255,6 @@ public class OAuthTokenService {
      */
     @Transactional(readOnly = true)
     public boolean isFamilyLive(@Nullable String familyId, Duration accessTokenTtl) {
-        Objects.requireNonNull(accessTokenTtl, "accessTokenTtl");
         if (familyId == null || familyId.isBlank()) {
             return false;
         }

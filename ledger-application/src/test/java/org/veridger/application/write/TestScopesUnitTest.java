@@ -15,6 +15,7 @@ import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.tests.TestStandings;
+import org.veridger.apptest.TestCases;
 import org.veridger.database.repository.EntityLookupRepository;
 import org.veridger.database.repository.TestCaseRepository;
 import org.veridger.database.repository.TestScopeRepository;
@@ -29,12 +30,6 @@ class TestScopesUnitTest {
 
     private static final Instant T0 = Instant.parse("2026-12-16T00:00:00Z");
 
-    private static TestCaseRepository.Case tc(String id, TestCaseState state, String tags) {
-        return new TestCaseRepository.Case(id, "p1", "UNIT", 1, 1, "Title", "Purpose", null, null, null, null,
-                "pkg.A." + id, "a".repeat(64), "a".repeat(64), "junit5", "A.java", tags, null, state, 0,
-                "user:a", T0, "user:a", T0);
-    }
-
     @Test
     @DisplayName("TestScopes handles empty selectors, retired cases, incremental updates, closed owners, and returnedAt stand-ins")
     void testScopesBoundaryPaths() {
@@ -45,9 +40,8 @@ class TestScopesUnitTest {
         TestGate testGate = mock(TestGate.class);
         TestScopes service = new TestScopes(cases, scopes, lookup, testGate, standings);
 
-        assertThat(service.select(List.of(), "p1", "ms1")).isEmpty();
-        TestCaseRepository.Case active = tc("P-TC-UNIT-0001", TestCaseState.ACTIVE, "fast,smoke");
-        TestCaseRepository.Case retired = tc("P-TC-UNIT-0002", TestCaseState.RETIRED, "");
+        TestCaseRepository.Case active = TestCases.active("P-TC-UNIT-0001", "p1", "fast", "smoke");
+        TestCaseRepository.Case retired = TestCases.of("P-TC-UNIT-0002", "p1", TestCaseState.RETIRED);
         TestSelector sel = new TestSelector(TestSelectorMode.INCLUDE, TestPatternKind.KIND, "UNIT");
         assertThat(TestScopes.matchesSingle(List.of(), active)).isFalse();
         assertThat(TestScopes.matchesSingle(List.of(sel), retired)).isFalse();
@@ -99,7 +93,7 @@ class TestScopesUnitTest {
         assertThat(msRed.blocks()).isTrue();
         assertThat(msRed.unmetLost()).isEqualTo(1);
 
-        // keeps == true (TAG/KIND still matches) still blocks when resetsState == true and owner was returned before a re-run
+        // a case that the rules still pick stays, whatever it owes since its owner was returned
         TestScopeRepository.Owner tagTask = new TestScopeRepository.Owner("TASK", "P-T-0002");
         TestScopeRepository.Selector tagSel = new TestScopeRepository.Selector("p1", "TASK", "P-T-0002", 1, "ms1",
                 TestSelectorMode.INCLUDE, TestPatternKind.TAG, "fast", "user:a", T0);
@@ -112,25 +106,38 @@ class TestScopesUnitTest {
         when(testGate.returnedAt(HistoryEntity.TASK, "P-T-0002")).thenReturn(Optional.of(T0));
         when(standings.ofScope("p1", "ms1", List.of(active.id()), T0))
                 .thenReturn(Map.of(active.id(), TestStanding.NOT_RUN));
-        assertThat(service.checkSingleCaseReduction("p1", "ms1", active, true, TestStanding.MET, false).blocks())
-                .isFalse();
-        TestScopes.ScopeReduction resetBlocked = service.checkSingleCaseReduction("p1", "ms1", active, true,
-                TestStanding.MET, true);
-        assertThat(resetBlocked.blocks()).isTrue();
-        assertThat(resetBlocked.unmetLost()).isEqualTo(1);
-        assertThat(resetBlocked.beforeSize()).isEqualTo(2);
-        assertThat(resetBlocked.afterSize()).isEqualTo(2);
+        assertThat(service.checkSingleCaseReduction("p1", "ms1", active, true, TestStanding.MET).blocks()).isFalse();
         assertThat(service.hasUnmetReturnedOwner("p1", "ms1", active.id())).isTrue();
         when(scopes.membersOfMilestone("ms1")).thenReturn(Map.of(tagTask, Set.of(active.id(), "P-TC-UNIT-0009")));
         assertThat(service.unmetSinceReturn("p1", "ms1", Set.of(active.id()))).containsExactly(active.id());
         assertThat(service.unmetSinceReturn("p1", "ms1", Set.of("P-TC-UNIT-0077"))).as("a case no scope holds").isEmpty();
 
-        // Once re-run after return yields MET, both checks pass
+        // Once re-run after return yields MET, nothing is owed
         when(standings.ofScope("p1", "ms1", List.of(active.id()), T0))
                 .thenReturn(Map.of(active.id(), TestStanding.MET));
-        assertThat(service.checkSingleCaseReduction("p1", "ms1", active, true, TestStanding.MET, true).blocks())
-                .isFalse();
         assertThat(service.hasUnmetReturnedOwner("p1", "ms1", active.id())).isFalse();
         assertThat(service.unmetSinceReturn("p1", "ms1", Set.of(active.id()))).isEmpty();
+    }
+
+    @Test
+    @DisplayName("a scope picks cases by number, by tag and by kind, and takes out those that an exclusion names")
+    void aScopePicksByNumberTagAndKind() {
+        TestCaseRepository.Case one = TestCases.active("P-TC-UNIT-0001", "p1", "fast");
+        TestCaseRepository.Case two = TestCases.active("P-TC-UNIT-0002", "p1");
+        TestCaseRepository.Case three = TestCases.active("P-TC-INT-0001", "p1", "fast");
+        TestScopes service = new TestScopes(mock(TestCaseRepository.class), mock(TestScopeRepository.class),
+                mock(EntityLookupRepository.class), mock(TestGate.class), mock(TestStandings.class));
+        TestSelector number = include(TestPatternKind.CASE, two.id());
+        TestSelector tag = include(TestPatternKind.TAG, "fast");
+        TestSelector notInt = new TestSelector(TestSelectorMode.EXCLUDE, TestPatternKind.KIND, "INT");
+        List<TestCaseRepository.ScopeCandidate> all = TestCases.candidates(one, two, three);
+
+        assertThat(service.select(List.of(number), all)).containsExactly(two.id());
+        assertThat(service.select(List.of(tag), all)).containsExactlyInAnyOrder(one.id(), three.id());
+        assertThat(service.select(List.of(number, tag, notInt), all)).containsExactlyInAnyOrder(one.id(), two.id());
+    }
+
+    private static TestSelector include(TestPatternKind kind, String pattern) {
+        return new TestSelector(TestSelectorMode.INCLUDE, kind, pattern);
     }
 }

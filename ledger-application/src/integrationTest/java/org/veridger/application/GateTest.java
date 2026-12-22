@@ -672,7 +672,8 @@ class GateTest {
             case CRITERION_TASK -> new Ends(s.newCriterion("1", "r1", "c1").id(), createIn(s, "task", second).id());
             case CRITERION_ISSUE -> new Ends(s.newCriterion("1", "r1", "c1").id(), createIn(s, "issue", second).id());
             case CRITERION_SPEC -> new Ends(s.newCriterion("1", "r1", "c1").id(), createIn(s, "spec", second).id());
-            case ISSUE_RULE, TEST_CASE_MILESTONE, RELATION -> throw new IllegalArgumentException(kind.token());
+            case ISSUE_RULE, TEST_CASE_MILESTONE, TEST_CASE_SPEC, RELATION ->
+                throw new IllegalArgumentException(kind.token());
         };
     }
 
@@ -721,7 +722,8 @@ class GateTest {
             case CRITERION_TASK -> new Ends(s.newCriterion("1", "r1", "c1").id(), s.newTask("one").id());
             case CRITERION_ISSUE -> new Ends(s.newCriterion("1", "r1", "c1").id(), s.newIssue("one").id());
             case CRITERION_SPEC -> new Ends(s.newCriterion("1", "r1", "c1").id(), s.newSpec("one").id());
-            case ISSUE_RULE, TEST_CASE_MILESTONE, RELATION -> throw new IllegalArgumentException(kind.kind().token());
+            case ISSUE_RULE, TEST_CASE_MILESTONE, TEST_CASE_SPEC, RELATION ->
+                throw new IllegalArgumentException(kind.kind().token());
         };
         String actor = newActor("lk");
         s.grant(actor, s.projectId(), kind.scope().token());

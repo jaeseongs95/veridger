@@ -159,7 +159,7 @@ public class TestMilestones {
     }
 
     /**
-     * The milestones whose record a change of the state, the {@code test_ref}, the {@code source_path} or the tags of one case
+     * The milestones whose record a change of the state or the tags of one case
      * touches, given its {@code links}: a milestone that counts the case and, when the change brings a retired case back,
      * one that holds it disabled too. The one rule of every path that changes a case (a save and a sync); its result goes to
      * {@link #requireAccepting}.

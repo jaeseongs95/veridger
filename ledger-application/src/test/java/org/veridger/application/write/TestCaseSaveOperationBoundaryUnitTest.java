@@ -5,29 +5,44 @@ package org.veridger.application.write;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.veridger.apptest.Refusals.failedWith;
+import static org.veridger.apptest.Refusals.refusal;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.gate.GateSession;
+import org.veridger.application.gate.Target;
 import org.veridger.application.gate.WriteGate;
 import org.veridger.application.history.HistoryWriter;
 import org.veridger.application.receipt.ReceiptService;
 import org.veridger.application.tests.TestStandings;
+import org.veridger.apptest.TestCases;
 import org.veridger.database.repository.CommonCodeRepository;
 import org.veridger.database.repository.IdAllocator;
 import org.veridger.database.repository.MilestoneRepository;
 import org.veridger.database.repository.TestCaseRepository;
+import org.veridger.database.repository.TestCaseSpecRepository;
 import org.veridger.database.repository.TestMilestonePin;
 import org.veridger.database.repository.TestRunRepository;
 import org.veridger.database.repository.TestWaiverRepository;
@@ -35,123 +50,243 @@ import org.veridger.domain.error.ConflictCode;
 import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.TransitionCode;
 import org.veridger.domain.error.TransitionException;
-import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.error.ValidationReason;
+import org.veridger.domain.model.CodeCatalog;
+import org.veridger.domain.model.CommonCode;
 import org.veridger.domain.model.Project;
 import org.veridger.domain.model.ProjectAttributes;
 import org.veridger.domain.rule.Channel;
+import org.veridger.domain.rule.CodeDirection;
+import org.veridger.domain.rule.CodeGroup;
+import org.veridger.domain.rule.CodeState;
+import org.veridger.domain.rule.HistoryOp;
 import org.veridger.domain.rule.MilestoneStatus;
-import org.veridger.domain.rule.TestCaseState;
+import org.veridger.domain.rule.Scope;
 import org.veridger.domain.rule.TestStanding;
 import org.veridger.domain.value.AuthorId;
+import org.veridger.domain.value.CodeValue;
 import org.veridger.domain.value.OperationKey;
 import org.veridger.domain.value.ProjectCode;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.Reason;
-import org.veridger.domain.value.TestCaseKey;
+import org.veridger.domain.value.SpecId;
+import org.veridger.domain.value.TestCaseText;
 
 class TestCaseSaveOperationBoundaryUnitTest {
 
     private static final Instant T0 = Instant.parse("2026-12-16T00:00:00Z");
     private static final Clock CLOCK = Clock.fixed(T0, ZoneOffset.UTC);
+    private static final ProjectId P1 = ProjectId.of("p1");
+    private static final String CASE = "DEMO-TC-UNIT-0001";
+    private static final SpecId S1 = SpecId.of("DEMO-S-0001");
+    private static final SpecId S2 = SpecId.of("DEMO-S-0002");
 
-    private static WriteContext authorCtx() {
+    private final Rows rows = mock(Rows.class);
+    private final IdAllocator ids = mock(IdAllocator.class);
+    private final CommonCodeRepository codes = mock(CommonCodeRepository.class);
+    private final ProjectAttributeService attributes = mock(ProjectAttributeService.class);
+    private final MilestoneRepository milestoneRepo = mock(MilestoneRepository.class);
+    private final TestCaseRepository cases = mock(TestCaseRepository.class);
+    private final TestCaseSpecRepository specLinks = mock(TestCaseSpecRepository.class);
+    private final TestRunRepository runs = mock(TestRunRepository.class);
+    private final TestScopes scopes = mock(TestScopes.class);
+    private final TestStandings standings = mock(TestStandings.class);
+    private final HistoryWriter history = mock(HistoryWriter.class);
+    private final TestCaseSpecs specs = new TestCaseSpecs(rows, specLinks, history);
+
+    private final TestCaseSaveOperation op = new TestCaseSaveOperation(mock(WriteGate.class), mock(ReceiptService.class), rows,
+            ids, codes, attributes, new TestMilestones(attributes, milestoneRepo), milestoneRepo, cases, specs, runs,
+            mock(TestWaiverRepository.class), mock(TestMilestonePin.class), scopes, standings, history, CLOCK);
+
+    @BeforeEach
+    void aProjectWithTests() {
+        Project project = mock(Project.class);
+        when(project.id()).thenReturn(P1);
+        when(project.code()).thenReturn(ProjectCode.of("DEMO"));
+        when(rows.project(P1)).thenReturn(project);
+        ProjectAttributes settings = mock(ProjectAttributes.class);
+        when(settings.testGate()).thenReturn(true);
+        when(settings.testsEnabled()).thenReturn(true);
+        when(attributes.of("p1")).thenReturn(settings);
+        CommonCode unit = new CommonCode(CodeGroup.TEST_CASE_KIND, CodeValue.of("UNIT"), "단위", "Unit", null, null, 1,
+                CodeState.ACTIVE, CodeDirection.CANONICAL, AuthorId.OWNER);
+        when(codes.catalog(CodeGroup.TEST_CASE_KIND)).thenReturn(new CodeCatalog(CodeGroup.TEST_CASE_KIND, List.of(unit)));
+        when(ids.nextTestCaseKindNos("p1", "UNIT", 1)).thenReturn(1L);
+        when(ids.nextTestCaseNos(ProjectCode.of("DEMO"), 1)).thenReturn(9L);
+        when(rows.pinSpec(any())).thenReturn(P1);
+        when(specLinks.link(any())).thenReturn(true);
+    }
+
+    private static WriteContext author() {
         return new WriteContext(new GateSession(AuthorId.of("claude:a"), Channel.AUTHOR),
                 Reason.of("save test case boundary reason"), OperationKey.parse(UUID.randomUUID().toString()));
     }
 
+    /** A new case of the kind UNIT that checks {@code specIds}. */
+    private static TestCaseSaveCommand create(@Nullable String inputs, @Nullable String postconditions,
+            @Nullable String environment, @Nullable List<@Nullable String> specIds) {
+        return new TestCaseSaveCommand("op", "p1", null, null, "UNIT", "T", "P", null, inputs, null, null, postconditions,
+                environment, null, null, null, null, null, specIds, "r");
+    }
+
+    /** An edit of the case at version 1. */
+    private static TestCaseSaveCommand edit(@Nullable String inputs, @Nullable String state,
+            @Nullable List<@Nullable String> milestoneIds, @Nullable List<@Nullable String> milestones,
+            @Nullable List<@Nullable String> specIds) {
+        return new TestCaseSaveCommand("op", "p1", CASE, 1L, null, null, null, null, inputs, null, null, null, null, null,
+                null, state, milestoneIds, milestones, specIds, "r");
+    }
+
+    private void refused(TestCaseSaveCommand command, String path, ValidationReason reason, String... args) {
+        assertThatThrownBy(() -> op.prepare(command).execute().apply(author())).satisfies(refusal(path, reason, args));
+        verify(cases, never()).insertCases(any());
+        verify(cases, never()).updateCase(any(), anyLong());
+    }
+
     @Test
-    @DisplayName("TestCaseSaveOperation enforces edit/create option guards, optimistic version conflict, and anti-gaming milestone boundaries")
-    void enforcesGuardsVersionConflictAndAntiGamingMilestoneBoundaries() {
-        WriteGate gate = mock(WriteGate.class);
-        ReceiptService receipts = mock(ReceiptService.class);
-        Rows rows = mock(Rows.class);
-        IdAllocator ids = mock(IdAllocator.class);
-        CommonCodeRepository codes = mock(CommonCodeRepository.class);
-        ProjectAttributeService attributes = mock(ProjectAttributeService.class);
-        MilestoneRepository milestoneRepo = mock(MilestoneRepository.class);
-        TestMilestones milestones = new TestMilestones(attributes, milestoneRepo);
-        TestCaseRepository cases = mock(TestCaseRepository.class);
-        TestRunRepository runs = mock(TestRunRepository.class);
-        TestWaiverRepository waivers = mock(TestWaiverRepository.class);
-        TestMilestonePin milestonePin = mock(TestMilestonePin.class);
-        TestScopes scopes = mock(TestScopes.class);
-        TestStandings standings = mock(TestStandings.class);
-        HistoryWriter history = mock(HistoryWriter.class);
+    @DisplayName("a new case keeps its inputs, postconditions and environment, names no test, and is linked to its specifications, each with a history row")
+    void aNewCaseKeepsItsFieldsAndSpecifications() {
+        op.prepare(create("1, 2", "nothing is left", "JDK 25", List.of(S2.value(), S1.value()))).execute().apply(author());
 
-        TestCaseSaveOperation op = new TestCaseSaveOperation(gate, receipts, rows, ids, codes, attributes, milestones,
-                milestoneRepo, cases, runs, waivers, milestonePin, scopes, standings, history, CLOCK);
+        ArgumentCaptor<List<TestCaseRepository.Case>> written = ArgumentCaptor.captor();
+        verify(cases).insertCases(written.capture());
+        assertThat(written.getValue()).singleElement().satisfies(row -> {
+            assertThat(row.id()).isEqualTo(CASE);
+            assertThat(List.of(String.valueOf(row.inputs()), String.valueOf(row.postconditions()),
+                    String.valueOf(row.environment()))).containsExactly("1, 2", "nothing is left", "JDK 25");
+            assertThat(row.testRef()).isNull();
+            assertThat(row.framework()).isNull();
+            assertThat(row.sourcePath()).isNull();
+        });
+        InOrder order = inOrder(rows, specLinks);
+        order.verify(rows).pinProject(P1);
+        order.verify(rows).pinSpec(S1);
+        order.verify(rows).pinSpec(S2);
+        order.verify(specLinks).link(new TestCaseSpecRepository.Link("p1", CASE, S1.value(), "claude:a", T0));
+        order.verify(specLinks).link(new TestCaseSpecRepository.Link("p1", CASE, S2.value(), "claude:a", T0));
+        assertThat(historyOps(3)).containsExactly(HistoryOp.CREATE, HistoryOp.LINK, HistoryOp.LINK);
+    }
 
-        Project proj = mock(Project.class);
-        when(proj.id()).thenReturn(ProjectId.of("p1"));
-        when(proj.code()).thenReturn(ProjectCode.of("DEMO"));
-        when(rows.project(ProjectId.of("p1"))).thenReturn(proj);
-        ProjectAttributes attrs = mock(ProjectAttributes.class);
-        when(attrs.testGate()).thenReturn(true);
-        when(attrs.testsEnabled()).thenReturn(true);
-        when(attributes.of("p1")).thenReturn(attrs);
+    private List<HistoryOp> historyOps(int count) {
+        ArgumentCaptor<HistoryWriter.Entry> entries = ArgumentCaptor.captor();
+        verify(history, times(count)).append(any(), entries.capture());
+        return entries.getAllValues().stream().map(HistoryWriter.Entry::op).toList();
+    }
 
-        // 1. Edit with non-empty milestoneIds or milestones -> EXISTS_ONLY_FOR
-        TestCaseSaveCommand editWithMsIds = new TestCaseSaveCommand("op-1", "p1", "DEMO-TC-UNIT-0001", 0L, null,
-                "T", "P", null, null, null, null, null, null, null, null, null, List.of("ms1"), List.of(), "r");
-        assertThatThrownBy(() -> op.prepare(editWithMsIds))
-                .isInstanceOfSatisfying(ValidationException.class, e -> {
-                    assertThat(e.issues().getFirst().path()).isEqualTo("milestone_ids");
-                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.EXISTS_ONLY_FOR);
-                });
+    @Test
+    @DisplayName("the save asks for the grant of the specifications only when the case is linked to some")
+    void theGrantsOfASave() {
+        Target ofCases = new Target(P1, Scope.TEST_SYNC);
+        assertThat(TestCaseSaveOperation.targets(P1, create(null, null, null, null))).containsExactly(ofCases);
+        assertThat(TestCaseSaveOperation.targets(P1, create(null, null, null, List.of()))).containsExactly(ofCases);
+        assertThat(TestCaseSaveOperation.targets(P1, create(null, null, null, List.of(S1.value()))))
+                .containsExactly(ofCases, new Target(P1, Scope.SPEC_UPDATE));
+    }
 
-        TestCaseSaveCommand editWithMsNames = new TestCaseSaveCommand("op-2", "p1", "DEMO-TC-UNIT-0001", 0L, null,
-                "T", "P", null, null, null, null, null, null, null, null, null, List.of(), List.of("1.0"), "r");
-        assertThatThrownBy(() -> op.prepare(editWithMsNames))
-                .isInstanceOfSatisfying(ValidationException.class, e -> {
-                    assertThat(e.issues().getFirst().path()).isEqualTo("milestones");
-                    assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.EXISTS_ONLY_FOR);
-                });
+    @Test
+    @DisplayName("a specification that is blank, given twice or of another project is refused before the case is written, and so is a text that is too long")
+    void wrongFieldsOfANewCaseAreRefused() {
+        refused(create(null, null, null, Arrays.asList(S1.value(), null)), "spec_ids[1]", ValidationReason.REQUIRED);
+        refused(create(null, null, null, List.of(S1.value(), S1.value())), "spec_ids", ValidationReason.LISTED_TWICE,
+                S1.value());
+        refused(create("x".repeat(TestCaseText.MAX_INPUTS + 1), null, null, null), "inputs",
+                ValidationReason.MUST_BE_AT_MOST_CHARS, Integer.toString(TestCaseText.MAX_INPUTS));
+        refused(create(null, "x".repeat(TestCaseText.MAX_POSTCONDITIONS + 1), null, null), "postconditions",
+                ValidationReason.MUST_BE_AT_MOST_CHARS, Integer.toString(TestCaseText.MAX_POSTCONDITIONS));
+        refused(create(null, null, "x".repeat(TestCaseText.MAX_ENVIRONMENT + 1), null), "environment",
+                ValidationReason.MUST_BE_AT_MOST_CHARS, Integer.toString(TestCaseText.MAX_ENVIRONMENT));
+        when(rows.pinSpec(S2)).thenReturn(ProjectId.of("p2"));
+        refused(create(null, null, null, List.of(S2.value())), "spec_ids", ValidationReason.TARGET_IN_OTHER_PROJECT, "p1");
+    }
 
-        // 2. Create with non-blank state -> EXISTS_ONLY_FOR
-        TestCaseSaveCommand createWithState = new TestCaseSaveCommand("op-3", "p1", null, null, "UNIT",
-                "T", "P", null, null, null, null, null, null, null, null, "RETIRED", null, null, "r");
-        assertThatThrownBy(() -> op.prepare(createWithState).execute().apply(authorCtx()))
-                .isInstanceOfSatisfying(ValidationException.class, e ->
-                        assertThat(e.issues().getFirst().reason()).isEqualTo(ValidationReason.EXISTS_ONLY_FOR));
+    @Test
+    @DisplayName("an edit refuses milestones and specifications, which have links of their own, and a new case refuses a state")
+    void optionsOfTheOtherWayAreRefused() {
+        refused(edit(null, null, List.of("ms1"), List.of(), null), "milestone_ids", ValidationReason.EXISTS_ONLY_FOR,
+                "create");
+        refused(edit(null, null, List.of(), List.of("1.0"), null), "milestones", ValidationReason.EXISTS_ONLY_FOR,
+                "create");
+        refused(edit(null, null, null, null, List.of(S1.value())), "spec_ids", ValidationReason.EXISTS_ONLY_FOR, "create");
+        refused(new TestCaseSaveCommand("op", "p1", null, null, "UNIT", "T", "P", null, null, null, null, null, null, null,
+                null, "RETIRED", null, null, null, "r"), "state", ValidationReason.EXISTS_ONLY_FOR, "edit");
+    }
 
-        // 3. Edit retiring against disabled link (skipped), missing milestone (skipped), and active link -> VERSION_CONFLICT when updateCase=false
-        TestCaseKey k1 = TestCaseKey.of("pkg.A.t1", "test_ref");
-        TestCaseRepository.Case existing = new TestCaseRepository.Case("DEMO-TC-UNIT-0001", "p1", "UNIT", 1, 1,
-                "T1", "P1", null, null, null, null, "pkg.A.t1", k1.hash(), k1.hash(), "junit5", "A.java", null, null,
-                TestCaseState.ACTIVE, 1L, "user:a", T0, "user:a", T0);
-        when(cases.findCase("p1", "DEMO-TC-UNIT-0001")).thenReturn(Optional.of(existing));
+    @Test
+    @DisplayName("an edit keeps a text that it does not give and clears one that it gives blank")
+    void anEditKeepsOrClearsAText() {
+        TestCaseRepository.Case before = withInputs("1, 2");
+        when(cases.findCase("p1", CASE)).thenReturn(Optional.of(before));
+        when(cases.updateCase(any(), eq(1L))).thenReturn(true);
 
-        TestCaseRepository.CaseMilestone disabledLink = new TestCaseRepository.CaseMilestone("ms-dis", true, 1L, "u", T0);
-        TestCaseRepository.CaseMilestone missingMsLink = new TestCaseRepository.CaseMilestone("ms-gone", false, 1L, "u", T0);
-        TestCaseRepository.CaseMilestone activeLink = new TestCaseRepository.CaseMilestone("ms-act", false, 1L, "u", T0);
-        when(cases.caseMilestones("p1", "DEMO-TC-UNIT-0001")).thenReturn(List.of(disabledLink, missingMsLink, activeLink));
-        when(milestoneRepo.findById("p1", "ms-dis")).thenReturn(Optional.of(
-                new MilestoneRepository.Stored("ms-dis", "0.9", null, MilestoneStatus.ARCHIVED, 0)));
+        op.prepare(edit(" ", null, null, null, null)).execute().apply(author());
+        assertThatThrownBy(() -> op.prepare(edit(null, null, null, null, null)).execute().apply(author()))
+                .satisfies(failedWith(TransitionCode.NOTHING_CHANGES));
+
+        ArgumentCaptor<TestCaseRepository.Case> after = ArgumentCaptor.captor();
+        verify(cases).updateCase(after.capture(), eq(1L));
+        assertThat(after.getValue().inputs()).isNull();
+        assertThat(after.getValue().postconditions()).isEqualTo("nothing is left");
+    }
+
+    /** The case at version 1 with these inputs and with postconditions. */
+    private static TestCaseRepository.Case withInputs(String inputs) {
+        TestCaseRepository.Case row = TestCases.active(CASE, "p1");
+        return new TestCaseRepository.Case(row.id(), row.projectId(), row.kindCode(), row.kindSeq(), row.caseNo(),
+                row.title(), row.purpose(), null, inputs, null, null, "nothing is left", null, row.priority(), null, null,
+                row.testRefKey(), null, null, null, null, row.state(), 1L, row.createdBy(), row.createdAt(),
+                row.updatedBy(), row.updatedAt());
+    }
+
+    @Test
+    @DisplayName("retiring a case passes over milestones that are gone or where it is off, is a conflict when another edit came first, and is refused while an archived milestone counts it")
+    void retiringLooksAtTheMilestonesThatCountTheCase() {
+        when(cases.findCase("p1", CASE)).thenReturn(Optional.of(withInputs("1")));
+        when(cases.caseMilestones("p1", CASE)).thenReturn(List.of(link("ms-dis", true), link("ms-gone", false),
+                link("ms-act", false)));
+        milestone("ms-dis", MilestoneStatus.ARCHIVED);
+        milestone("ms-act", MilestoneStatus.ACTIVE);
         when(milestoneRepo.findById("p1", "ms-gone")).thenReturn(Optional.empty());
-        when(milestoneRepo.findById("p1", "ms-act")).thenReturn(Optional.of(
-                new MilestoneRepository.Stored("ms-act", "1.0", null, MilestoneStatus.ACTIVE, 1)));
         when(runs.ensureSummary(eq("p1"), any()))
                 .thenReturn(new TestRunRepository.Summary("p1", "ms-act", 1, 1, 0, 0, 0, 1L, 0L));
-        when(standings.ofScope("p1", "ms-act", List.of("DEMO-TC-UNIT-0001"), null))
-                .thenReturn(Map.of("DEMO-TC-UNIT-0001", TestStanding.MET));
-        when(scopes.checkSingleCaseReduction(eq("p1"), eq("ms-act"), any(), eq(false), eq(TestStanding.MET), eq(false)))
+        when(standings.ofScope("p1", "ms-act", List.of(CASE), null)).thenReturn(Map.of(CASE, TestStanding.MET));
+        when(scopes.checkSingleCaseReduction(eq("p1"), eq("ms-act"), any(), eq(false), eq(TestStanding.MET)))
                 .thenReturn(new TestScopes.ScopeReduction(0, 1, 0, List.of()));
         when(cases.updateCase(any(), eq(1L))).thenReturn(false);
+        TestCaseSaveCommand retire = edit(null, "RETIRED", null, null, null);
+        assertThatThrownBy(() -> op.prepare(retire).execute().apply(author()))
+                .isInstanceOfSatisfying(ConflictException.class,
+                        e -> assertThat(e.code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
 
-        TestCaseSaveCommand retireConflict = new TestCaseSaveCommand("op-4", "p1", "DEMO-TC-UNIT-0001", 1L, null,
-                null, null, null, null, null, null, null, null, null, null, "RETIRED", null, null, "r");
-        assertThatThrownBy(() -> op.prepare(retireConflict).execute().apply(authorCtx()))
-                .isInstanceOfSatisfying(ConflictException.class, e ->
-                        assertThat(e.code()).isEqualTo(ConflictCode.VERSION_CONFLICT));
+        when(cases.caseMilestones("p1", CASE)).thenReturn(List.of(link("ms-arch", false)));
+        milestone("ms-arch", MilestoneStatus.ARCHIVED);
+        assertThatThrownBy(() -> op.prepare(retire).execute().apply(author()))
+                .isInstanceOfSatisfying(TransitionException.class,
+                        e -> assertThat(e.code()).isEqualTo(TransitionCode.MILESTONE_NOT_ACTIVE));
+    }
 
-        // 4. Edit retiring when enabled link belongs to an ARCHIVED milestone -> MILESTONE_NOT_ACTIVE
-        TestCaseRepository.CaseMilestone archivedLink = new TestCaseRepository.CaseMilestone("ms-arch", false, 1L, "u", T0);
-        when(cases.caseMilestones("p1", "DEMO-TC-UNIT-0001")).thenReturn(List.of(archivedLink));
-        when(milestoneRepo.findById("p1", "ms-arch")).thenReturn(Optional.of(
-                new MilestoneRepository.Stored("ms-arch", "0.5", null, MilestoneStatus.ARCHIVED, 0)));
-        assertThatThrownBy(() -> op.prepare(retireConflict).execute().apply(authorCtx()))
-                .isInstanceOfSatisfying(TransitionException.class, e ->
-                        assertThat(e.code()).isEqualTo(TransitionCode.MILESTONE_NOT_ACTIVE));
+    private static TestCaseRepository.CaseMilestone link(String milestone, boolean disabled) {
+        return new TestCaseRepository.CaseMilestone(milestone, disabled, 1L, "u", T0);
+    }
+
+    private void milestone(String id, MilestoneStatus status) {
+        when(milestoneRepo.findById("p1", id))
+                .thenReturn(Optional.of(new MilestoneRepository.Stored(id, "of " + id, null, status, 0)));
+    }
+
+    @Test
+    @DisplayName("a link that is there already, or an unlink of none, changes nothing; a specification that moves away loses its links, each with a history row of its case")
+    void linksChangeOnce() {
+        when(specLinks.link(any())).thenReturn(false);
+        assertThatThrownBy(() -> specs.link(author(), P1, CASE, S1, T0, null))
+                .satisfies(failedWith(TransitionCode.NOTHING_CHANGES));
+        assertThatThrownBy(() -> specs.unlink(author(), P1, CASE, S1, null))
+                .satisfies(failedWith(TransitionCode.NOTHING_CHANGES));
+        verify(history, never()).append(any(), any());
+
+        when(specLinks.unlinkSpec(S1.value())).thenReturn(List.of(
+                new TestCaseSpecRepository.Link("p1", CASE, S1.value(), "claude:a", T0),
+                new TestCaseSpecRepository.Link("p1", "DEMO-TC-UNIT-0002", S1.value(), "claude:a", T0)));
+        specs.unlinkMoved(author(), S1);
+        assertThat(historyOps(2)).containsOnly(HistoryOp.UNLINK);
     }
 }

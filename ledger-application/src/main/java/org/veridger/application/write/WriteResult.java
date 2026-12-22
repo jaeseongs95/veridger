@@ -92,38 +92,48 @@ public sealed interface WriteResult {
     }
 
     /**
-     * A sync of automated test cases into a project's catalog (and optionally linked to one or more active milestones).
-     * When the manifest comes as a file, staging answers zero counts and the file STAGED; reading it answers the sync
-     * counts and the file PARSED. Every count but {@code totalCases} counts a change that this sync made ({@code disabled}:
-     * the links of the target milestones that it made disabled), so a repeated sync of the same manifest answers zeros.
+     * A sync of the tests of a suite (and optionally of the cases they check into one or more active milestones). When the
+     * manifest comes as a file, staging answers zero counts, no suite and the file STAGED; reading it answers the counts and the
+     * file PARSED. {@code tests}, {@code linkedCases} and {@code unnumbered} tell what the suite holds; {@code unlinkedCases},
+     * {@code milestoneLinked} and {@code milestoneDisabled} count what this sync changed, so a repeated sync answers zeros.
+     *
+     * @param unnumbered        how many tests carry no case number
+     * @param unnumberedTests   the first of them
+     * @param unlinkedCases     how many cases had a test before this sync and have none after it
+     * @param casesWithoutTest  the first of them, each with the test it had
+     * @param milestoneLinked   how many cases were linked to a target milestone
+     * @param milestoneDisabled how many links to a target milestone were made disabled, as their test is
      */
-    record TestSyncResult(WriteStatus status, String projectId, List<String> milestoneIds, int totalCases, int newCases,
-            int updatedCases, int linked, int unlinked, int renamed, int disabled, @Nullable Long historyId,
+    record TestSyncResult(WriteStatus status, String projectId, @Nullable String suite, List<String> milestoneIds,
+            int tests, int linkedCases, int unnumbered, List<UnnumberedTest> unnumberedTests, int unlinkedCases,
+            List<CaseWithoutTest> casesWithoutTest, int milestoneLinked, int milestoneDisabled, @Nullable Long historyId,
             String author, String login, TestResultsResult.@Nullable Upload upload) implements WriteResult {
 
-        public TestSyncResult(WriteStatus status, String projectId, @Nullable List<String> milestoneIds,
-                int totalCases, int newCases, int updatedCases, int linked, int unlinked, int renamed, int disabled,
-                @Nullable Long historyId, String author, String login, TestResultsResult.@Nullable Upload upload) {
-            this.status = status;
-            this.projectId = projectId;
-            this.milestoneIds = milestoneIds == null ? List.of() : List.copyOf(milestoneIds);
-            this.totalCases = totalCases;
-            this.newCases = newCases;
-            this.updatedCases = updatedCases;
-            this.linked = linked;
-            this.unlinked = unlinked;
-            this.renamed = renamed;
-            this.disabled = disabled;
-            this.historyId = historyId;
-            this.author = author;
-            this.login = login;
-            this.upload = upload;
+        /** A test without a case number, with the kind its class declares. */
+        public record UnnumberedTest(String name, String kind) {
+        }
+
+        /** A case that lost its test, with the name of that test. */
+        public record CaseWithoutTest(String caseId, String testName) {
+        }
+
+        public TestSyncResult {
+            milestoneIds = List.copyOf(milestoneIds);
+            unnumberedTests = List.copyOf(unnumberedTests);
+            casesWithoutTest = List.copyOf(casesWithoutTest);
+        }
+
+        /** The answer to a manifest that is staged and not read yet. */
+        static TestSyncResult staged(String projectId, List<String> milestoneIds, String author, String login,
+                TestResultsResult.Upload upload) {
+            return new TestSyncResult(WriteStatus.COMMITTED, projectId, null, milestoneIds, 0, 0, 0, List.of(), 0, List.of(),
+                    0, 0, null, author, login, upload);
         }
 
         /** The same sync with the file of its manifest. */
         public TestSyncResult withUpload(TestResultsResult.@Nullable Upload file) {
-            return new TestSyncResult(status, projectId, milestoneIds, totalCases, newCases, updatedCases, linked,
-                    unlinked, renamed, disabled, historyId, author, login, file);
+            return new TestSyncResult(status, projectId, suite, milestoneIds, tests, linkedCases, unnumbered, unnumberedTests,
+                    unlinkedCases, casesWithoutTest, milestoneLinked, milestoneDisabled, historyId, author, login, file);
         }
     }
 

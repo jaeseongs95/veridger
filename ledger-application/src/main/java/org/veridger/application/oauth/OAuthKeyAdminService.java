@@ -2,7 +2,6 @@
 
 package org.veridger.application.oauth;
 
-import java.util.Objects;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
@@ -75,11 +74,11 @@ public class OAuthKeyAdminService {
 
     public OAuthKeyAdminService(OAuthSigningKeyRepository signingKeys, OAuthKeyRequestRepository keyRequests,
             IdAllocator ids, OwnerAuditWriter audit, Clock clock) {
-        this.signingKeys = Objects.requireNonNull(signingKeys, "signingKeys");
-        this.keyRequests = Objects.requireNonNull(keyRequests, "keyRequests");
-        this.ids = Objects.requireNonNull(ids, "ids");
-        this.audit = Objects.requireNonNull(audit, "audit");
-        this.clock = Objects.requireNonNull(clock, "clock");
+        this.signingKeys = signingKeys;
+        this.keyRequests = keyRequests;
+        this.ids = ids;
+        this.audit = audit;
+        this.clock = clock;
     }
 
     /**
@@ -111,7 +110,7 @@ public class OAuthKeyAdminService {
                 if (!signingKeys.transitionState(key.keyId(), OAuthKeyState.VERIFY_ONLY, OAuthKeyState.RETIRED, now)) {
                     // the transaction rolls back, so the audit row whose number was taken is not written either
                     throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION,
-                            List.of("oauth_signing_key " + key.keyId()));
+                            List.of("oauth_signing_key", key.keyId()));
                 }
                 return new Retired(key.keyId(), RetireOutcome.RETIRED, now);
             }, done -> "retired_at=" + done.retiredAt());

@@ -17,6 +17,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import org.jspecify.annotations.Nullable;
+import org.veridger.application.tests.SpecCases;
 import org.veridger.database.repository.InLists;
 import org.veridger.database.repository.CriterionRepository;
 import org.veridger.database.repository.CriterionVersionArchiveRepository;
@@ -116,7 +117,7 @@ public class DetailService {
             Instant updatedAt, String createdBy, @Nullable String completedBy, @Nullable LastChange lastChange,
             List<DeliverableView> deliverables, List<String> childSpecs,
             List<String> tasks, List<String> issues, List<String> criteria, List<ChangeSummary> recentChanges,
-            List<MilestoneRef> milestones) {
+            List<MilestoneRef> milestones, List<SpecCases.SpecCase> testCases) {
     }
 
     public record TaskDetail(String id, String projectId, String title, String purpose, String successCondition,
@@ -155,12 +156,13 @@ public class DetailService {
     private final EntityLookupRepository entityLookup;
     private final MilestoneRepository milestones;
     private final CriterionVersionArchiveRepository versionArchive;
+    private final SpecCases specCases;
 
     public DetailService(IssueRepository issues, SpecRepository specs, TaskRepository tasks,
             CriterionRepository criteria, DeliverableRepository deliverables, IssueCaseRepository cases,
             LinkRepository links, MergeChainRepository mergeChain, HistoryQueryRepository historyQueries,
             EntityLookupRepository entityLookup, MilestoneRepository milestones,
-            CriterionVersionArchiveRepository versionArchive) {
+            CriterionVersionArchiveRepository versionArchive, SpecCases specCases) {
         this.issues = issues;
         this.specs = specs;
         this.tasks = tasks;
@@ -173,6 +175,7 @@ public class DetailService {
         this.entityLookup = entityLookup;
         this.milestones = milestones;
         this.versionArchive = versionArchive;
+        this.specCases = specCases;
     }
 
     private record HistoryDigest(@Nullable LastChange lastChange, List<ChangeSummary> recentChanges) {
@@ -324,6 +327,9 @@ public class DetailService {
                 links.criteriaOfSpecs(rawIds), allowedProjects);
         Map<String, List<MilestoneRef>> itemMilestones = milestonesOf(HistoryEntity.SPEC,
                 projectsOf(rawIds, rows, row -> row.projectId().value()));
+        Map<String, List<SpecCases.SpecCase>> testCases = new HashMap<>();
+        projectsOf(rawIds, rows, row -> row.projectId().value())
+                .forEach((project, ofProject) -> testCases.putAll(specCases.of(project, ofProject)));
         Map<String, SpecDetail> out = new LinkedHashMap<>();
         for (String rawId : rawIds) {
             Spec s = rows.get(rawId);
@@ -349,7 +355,7 @@ public class DetailService {
                     children.getOrDefault(rawId, List.of()).stream().sorted().toList(),
                     taskIds.getOrDefault(rawId, List.of()), issueIds.getOrDefault(rawId, List.of()),
                     criterionIds.getOrDefault(rawId, List.of()), digest.recentChanges(),
-                    itemMilestones.getOrDefault(rawId, List.of())));
+                    itemMilestones.getOrDefault(rawId, List.of()), testCases.getOrDefault(rawId, List.of())));
         }
         return out;
     }

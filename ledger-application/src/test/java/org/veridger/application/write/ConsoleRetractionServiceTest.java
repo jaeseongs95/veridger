@@ -49,7 +49,5 @@ class ConsoleRetractionServiceTest {
 
         assertThat(service.retract(TestOwners.OWNER, "key-2", "WEB-VER-0001", "written in error")).isSameAs(corrected);
         verify(operation).runAsConsole(new CorrectCommand("key-2", 41L, "written in error"));
-        assertThatThrownBy(() -> service.retract(null, "key-2", "WEB-VER-0001", "written in error"))
-                .isInstanceOf(NullPointerException.class);
     }
 }

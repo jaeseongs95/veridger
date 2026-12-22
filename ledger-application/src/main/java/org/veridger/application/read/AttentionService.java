@@ -74,10 +74,10 @@ public class AttentionService {
 
     public AttentionService(AttentionQueryRepository attention, Cursors cursors, EntityLookupRepository entityLookup,
             MilestoneRepository milestones) {
-        this.attention = Objects.requireNonNull(attention, "attention");
-        this.cursors = Objects.requireNonNull(cursors, "cursors");
-        this.entityLookup = Objects.requireNonNull(entityLookup, "entityLookup");
-        this.milestones = Objects.requireNonNull(milestones, "milestones");
+        this.attention = attention;
+        this.cursors = cursors;
+        this.entityLookup = entityLookup;
+        this.milestones = milestones;
     }
 
     public Page<Item> attention(AttentionQuery q) {

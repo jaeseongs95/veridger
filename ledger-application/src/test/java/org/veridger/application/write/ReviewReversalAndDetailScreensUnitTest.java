@@ -72,8 +72,6 @@ class ReviewReversalAndDetailScreensUnitTest {
         DeliverableRepository deliverables = mock(DeliverableRepository.class);
         IssueCaseRepository cases = mock(IssueCaseRepository.class);
         HistoryQueryRepository historyQueries = mock(HistoryQueryRepository.class);
-        assertThatThrownBy(() -> new ReviewReversals(deliverables, cases, null))
-                .isInstanceOf(NullPointerException.class).hasMessage("historyQueries");
         ReviewReversals fast = new ReviewReversals(deliverables, cases, historyQueries);
 
         String issueId = "PRJ-I-0001";
@@ -225,7 +223,7 @@ class ReviewReversalAndDetailScreensUnitTest {
                 List.of(), List.of(), List.of(), List.of(), List.of(), T1);
         SpecDetail specDetail = new SpecDetail("PRJ-S-0001", "p1", null, "Title", "sum", "acc", "P1", "COMPLETED",
                 "claude:a", null, null, 2L, T1, T1, "claude:a", "claude:a", null, List.of(), List.of(), List.of(),
-                List.of(), List.of(), List.of(), List.of());
+                List.of(), List.of(), List.of(), List.of(), List.of());
         TaskDetail taskDetail = new TaskDetail("PRJ-T-0001", "p1", "Title", "purp", "succ", null, null, "ACTIVE",
                 "claude:a", 3L, T1, T1, "claude:a", null, List.of(), List.of(), List.of(), List.of(), List.of());
         CriterionDetail critDetail = new CriterionDetail("PRJ-C-1", "p1", "m", "ms-1", "g", "c", "text", "UNKNOWN", 1L,

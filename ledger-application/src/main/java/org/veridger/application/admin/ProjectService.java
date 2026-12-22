@@ -45,11 +45,11 @@ public class ProjectService {
      * A project to add: id, code (the prefix of its issue, spec, and task ids), title and the values of its attributes (an
      * attribute that is not given has its default).
      */
-    public record ProjectCommand(@NotNull(message = "{reason.REQUIRED}") String id,
-            @NotNull(message = "{reason.REQUIRED}") String code, String title, @Nullable String displayName,
+    public record ProjectCommand(@NotNull(message = "{reason.REQUIRED}") @Nullable String id,
+            @NotNull(message = "{reason.REQUIRED}") @Nullable String code, String title, @Nullable String displayName,
             List<ProjectAttrInput> attributes) {
 
-        public ProjectCommand(String id, String code, String title, @Nullable String displayName,
+        public ProjectCommand(@Nullable String id, @Nullable String code, String title, @Nullable String displayName,
                 @Nullable List<ProjectAttrInput> attributes) {
             this.id = id;
             this.code = code;
@@ -58,24 +58,25 @@ public class ProjectService {
             this.attributes = attributes == null ? List.of() : List.copyOf(attributes);
         }
 
-        public ProjectCommand(String id, String code, String title, @Nullable String displayName) {
+        public ProjectCommand(@Nullable String id, @Nullable String code, String title, @Nullable String displayName) {
             this(id, code, title, displayName, null);
         }
 
-        public ProjectCommand(String id, String code, String title) {
+        public ProjectCommand(@Nullable String id, @Nullable String code, String title) {
             this(id, code, title, null, null);
         }
     }
 
-    public record RenameCommand(String id, String displayName, @NotNull(message = "{reason.REQUIRED}") Long version) {
+    public record RenameCommand(String id, String displayName,
+            @NotNull(message = "{reason.REQUIRED}") @Nullable Long version) {
     }
 
     /** A change of a project; {@code attributes} names only the attributes to replace (the others stay). */
     public record EditCommand(String id, String displayName, String title, @Nullable Boolean active,
-            @NotNull(message = "{reason.REQUIRED}") Long version, List<ProjectAttrInput> attributes) {
+            @NotNull(message = "{reason.REQUIRED}") @Nullable Long version, List<ProjectAttrInput> attributes) {
 
-        public EditCommand(String id, String displayName, String title, @Nullable Boolean active, Long version,
-                @Nullable List<ProjectAttrInput> attributes) {
+        public EditCommand(String id, String displayName, String title, @Nullable Boolean active,
+                @Nullable Long version, @Nullable List<ProjectAttrInput> attributes) {
             this.id = id;
             this.displayName = displayName;
             this.title = title;
@@ -84,22 +85,23 @@ public class ProjectService {
             this.attributes = attributes == null ? List.of() : List.copyOf(attributes);
         }
 
-        public EditCommand(String id, String displayName, String title, @Nullable Boolean active, Long version) {
+        public EditCommand(String id, String displayName, String title, @Nullable Boolean active,
+                @Nullable Long version) {
             this(id, displayName, title, active, version, null);
         }
 
-        public EditCommand(String id, String displayName, String title, Long version) {
+        public EditCommand(String id, String displayName, String title, @Nullable Long version) {
             this(id, displayName, title, null, version, null);
         }
     }
 
-    public record ActiveCommand(String id, @NotNull(message = "{reason.REQUIRED}") Boolean active,
-            @NotNull(message = "{reason.REQUIRED}") Long version) {
+    public record ActiveCommand(String id, @NotNull(message = "{reason.REQUIRED}") @Nullable Boolean active,
+            @NotNull(message = "{reason.REQUIRED}") @Nullable Long version) {
     }
 
-    public record DefaultCommand(@NotNull(message = "{reason.REQUIRED}") String id,
-            @NotNull(message = "{reason.REQUIRED}") Boolean primary,
-            @NotNull(message = "{reason.REQUIRED}") Long version) {
+    public record DefaultCommand(@NotNull(message = "{reason.REQUIRED}") @Nullable String id,
+            @NotNull(message = "{reason.REQUIRED}") @Nullable Boolean primary,
+            @NotNull(message = "{reason.REQUIRED}") @Nullable Long version) {
     }
 
     private final ProjectRepository projects;
@@ -115,14 +117,14 @@ public class ProjectService {
             VerificationRepository verifications, ProjectAttributeService attributes,
             WorkRuleEnforcementPolicy rulesPolicy, WorkRuleSetService workRuleSets,
             DefaultProjectRepository defaultProject) {
-        this.projects = Objects.requireNonNull(projects, "projects");
-        this.pinner = Objects.requireNonNull(pinner, "pinner");
-        this.audit = Objects.requireNonNull(audit, "audit");
-        this.verifications = Objects.requireNonNull(verifications, "verifications");
-        this.attributes = Objects.requireNonNull(attributes, "attributes");
-        this.rulesPolicy = Objects.requireNonNull(rulesPolicy, "rulesPolicy");
-        this.workRuleSets = Objects.requireNonNull(workRuleSets, "workRuleSets");
-        this.defaultProject = Objects.requireNonNull(defaultProject, "defaultProject");
+        this.projects = projects;
+        this.pinner = pinner;
+        this.audit = audit;
+        this.verifications = verifications;
+        this.attributes = attributes;
+        this.rulesPolicy = rulesPolicy;
+        this.workRuleSets = workRuleSets;
+        this.defaultProject = defaultProject;
     }
 
     /**
@@ -185,8 +187,8 @@ public class ProjectService {
         Project current = projects.findById(id)
                 .filter(project -> Objects.equals(project.id(), id))
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("project", id.value())));
-        update(current, name, current.title(), current.isActive(), command.version(), actor, OwnerAction.PROJECT_RENAMED,
-                null);
+        update(current, name, current.title(), current.isActive(), validated(command.version()), actor,
+                OwnerAction.PROJECT_RENAMED, null);
     }
 
     public void edit(@Valid EditCommand command, OwnerIdentity actor) {
@@ -197,18 +199,18 @@ public class ProjectService {
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("project", id.value())));
         boolean nextActive = command.active() == null ? current.isActive() : command.active();
         ProjectAttributeService.ValuesPlan plan = attributes.plan(id.value(), command.attributes(), false);
-        update(current, name, title, nextActive, command.version(), actor, OwnerAction.PROJECT_EDITED, plan);
+        update(current, name, title, nextActive, validated(command.version()), actor, OwnerAction.PROJECT_EDITED, plan);
     }
 
     public void setActive(@Valid ActiveCommand command, OwnerIdentity actor) {
         ProjectId id = ProjectId.of(command.id());
         Project current = projects.findById(id)
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("project", id.value())));
-        boolean nextActive = command.active();
+        boolean nextActive = validated(command.active());
         if (nextActive == current.isActive()) {
             return;
         }
-        if (!projects.setActive(id, nextActive ? 1 : 0, command.version())) {
+        if (!projects.setActive(id, nextActive ? 1 : 0, validated(command.version()))) {
             throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("project", id.value()));
         }
         if (!nextActive) {
@@ -226,11 +228,12 @@ public class ProjectService {
         ProjectId id = ProjectId.of(command.id());
         Project current = projects.findById(id)
                 .orElseThrow(() -> new LookupException(LookupCode.NOT_FOUND, List.of("project", id.value())));
-        boolean nextPrimary = command.primary();
+        boolean nextPrimary = validated(command.primary());
+        long version = validated(command.version());
         if (nextPrimary && !current.isActive()) {
             throw ValidationException.invalid("active", ValidationReason.PROJECT_INACTIVE);
         }
-        if (current.version() != command.version()) {
+        if (current.version() != version) {
             throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("project", id.value()));
         }
         boolean isCurrentlyDefault = defaultProject.findDefaultProjectId().filter(id.value()::equals).isPresent();
@@ -238,22 +241,27 @@ public class ProjectService {
             return;
         }
         if (nextPrimary) {
-            if (!projects.touch(id, command.version())) {
+            if (!projects.touch(id, version)) {
                 throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("project", id.value()));
             }
             defaultProject.setDefaultProjectId(id.value());
         } else {
-            if (!projects.pinVersion(id, command.version())) {
+            if (!projects.pinVersion(id, version)) {
                 throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("project", id.value()));
             }
             if (!defaultProject.clearIfMatches(id.value())) {
                 return;
             }
-            if (!projects.touch(id, command.version())) {
+            if (!projects.touch(id, version)) {
                 throw new ConflictException(ConflictCode.CONCURRENT_MODIFICATION, List.of("project", id.value()));
             }
         }
         audit.record(actor, OwnerAction.PROJECT_EDITED, id.value(), "default=" + nextPrimary);
+    }
+
+    /** A value that a command must have: the validation of the command refused it already when it was missing. */
+    private static <T> T validated(@Nullable T value) {
+        return Objects.requireNonNull(value);
     }
 
     private void update(Project current, String name, String title, boolean active, long version, OwnerIdentity actor,

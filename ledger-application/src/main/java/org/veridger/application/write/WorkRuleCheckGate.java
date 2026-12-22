@@ -154,7 +154,8 @@ public class WorkRuleCheckGate {
             details.put("rules_rev", List.of(Long.toString(status.rulesRev())));
             details.put("missing_rules", tokens);
             throw new TransitionException(TransitionCode.RULES_UNCHECKED,
-                    List.of(entity.token(), targetId, String.join(", ", tokens)), details);
+                    List.of(entity.token(), targetId, String.join(", ", tokens), Long.toString(status.rulesRev())),
+                    details);
         }
         return new WaiverPlan(status.rulesRev(), String.join(",", tokens), waiverReason);
     }

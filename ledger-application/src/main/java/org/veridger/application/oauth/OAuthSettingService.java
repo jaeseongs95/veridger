@@ -108,7 +108,7 @@ public class OAuthSettingService {
                 : Duration.ofSeconds(stored.pruneRetentionSec());
         Duration effectiveRetention = storedRetention == null
                 ? ceiling.pruneRetention()
-                : minDuration(maxDuration(storedRetention, OAuthPruneService.MIN_RETENTION), ceiling.pruneRetention());
+                : minDuration(atLeastMinimum(storedRetention), ceiling.pruneRetention());
         return new EffectiveSetting(effectiveOp, effectiveDcr, effectiveMax, effectiveRetention,
                 stored.dcrRedirectHosts(), stored.updatedBy(), stored.updatedAt());
     }
@@ -124,12 +124,13 @@ public class OAuthSettingService {
             throw ValidationException.invalid("op_state", ValidationReason.REQUIRED);
         }
         if (command.opState() == OAuthOperationalState.ON && !ceiling.enabled()) {
-            throw ValidationException.invalid("op_state", ValidationReason.OAUTH_SETTING_ABOVE_CONFIG);
+            throw ValidationException.invalid("op_state", ValidationReason.OAUTH_SETTING_ABOVE_CONFIG,
+                    OAuthOperationalState.OFF.name());
         }
         Integer dcrEnabledFlag = null;
         if (command.dcrEnabled() != null) {
             if (Boolean.TRUE.equals(command.dcrEnabled()) && (!ceiling.enabled() || !ceiling.dcrEnabled())) {
-                throw ValidationException.invalid("dcr_enabled", ValidationReason.OAUTH_SETTING_ABOVE_CONFIG);
+                throw ValidationException.invalid("dcr_enabled", ValidationReason.OAUTH_SETTING_ABOVE_CONFIG, "false");
             }
             dcrEnabledFlag = Boolean.TRUE.equals(command.dcrEnabled()) ? 1 : 0;
         }
@@ -140,7 +141,8 @@ public class OAuthSettingService {
                         Integer.toString(ceiling.dcrMaxClients()));
             }
             if (dcrMax > ceiling.dcrMaxClients()) {
-                throw ValidationException.invalid("dcr_max_clients", ValidationReason.OAUTH_SETTING_ABOVE_CONFIG);
+                throw ValidationException.invalid("dcr_max_clients", ValidationReason.OAUTH_SETTING_ABOVE_CONFIG,
+                        Integer.toString(ceiling.dcrMaxClients()));
             }
         }
         Integer pruneSec = null;
@@ -152,7 +154,8 @@ public class OAuthSettingService {
                         OAuthTokenPolicyService.formatDuration(ceiling.pruneRetention()));
             }
             if (parsed.compareTo(ceiling.pruneRetention()) > 0) {
-                throw ValidationException.invalid("prune_retention", ValidationReason.OAUTH_SETTING_ABOVE_CONFIG);
+                throw ValidationException.invalid("prune_retention", ValidationReason.OAUTH_SETTING_ABOVE_CONFIG,
+                        OAuthTokenPolicyService.formatDuration(ceiling.pruneRetention()));
             }
             pruneSec = Math.toIntExact(parsed.toSeconds());
         }
@@ -185,7 +188,8 @@ public class OAuthSettingService {
             throw ValidationException.invalid("op_state", ValidationReason.REQUIRED);
         }
         if (target == OAuthOperationalState.ON) {
-            throw ValidationException.invalid("op_state", ValidationReason.OAUTH_SETTING_ABOVE_CONFIG);
+            throw ValidationException.invalid("op_state", ValidationReason.OAUTH_SETTING_ABOVE_CONFIG,
+                    OAuthOperationalState.PAUSED.name());
         }
         Instant now = clock.instant();
         OAuthSetting saved = audit.recordFirst(actor, OwnerAction.OAUTH_SETTING_SET, "oauth-setting", () -> {
@@ -246,7 +250,7 @@ public class OAuthSettingService {
         return a.compareTo(b) <= 0 ? a : b;
     }
 
-    private static Duration maxDuration(Duration a, Duration b) {
-        return a.compareTo(b) >= 0 ? a : b;
+    private static Duration atLeastMinimum(Duration retention) {
+        return retention.compareTo(OAuthPruneService.MIN_RETENTION) >= 0 ? retention : OAuthPruneService.MIN_RETENTION;
     }
 }

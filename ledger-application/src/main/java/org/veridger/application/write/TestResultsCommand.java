@@ -32,11 +32,16 @@ public record TestResultsCommand(String operationKey, String projectId, @Nullabl
     }
 
     /**
-     * One result: the case by its {@code caseId} or automated runner {@code testRef}, {@code PASS}, {@code FAIL},
-     * {@code ERROR} or {@code SKIP}, whether it passed only on a retry, how many attempts it took, how long it ran and
-     * a message.
+     * One result: the number of the case, {@code PASS}, {@code FAIL}, {@code ERROR} or {@code SKIP}, whether it passed only on a
+     * retry, how many attempts it took, how long it ran, a message, and the parts when the test gave several results.
      */
-    public record ResultInput(@Nullable String caseId, @Nullable String testRef, @Nullable String outcome,
-            @Nullable Boolean flaky, @Nullable Integer attempts, @Nullable Long durationMs, @Nullable String message) {
+    public record ResultInput(@Nullable String caseId, @Nullable String outcome, @Nullable Boolean flaky,
+            @Nullable Integer attempts, @Nullable Long durationMs, @Nullable String message,
+            @Nullable List<@Nullable PartInput> parts) {
+    }
+
+    /** The result of one set of parameter values ({@code name}) in one environment ({@code variant}), either of them or both. */
+    public record PartInput(@Nullable String variant, @Nullable String name, @Nullable String outcome,
+            @Nullable Boolean flaky, @Nullable Long durationMs, @Nullable String message) {
     }
 }

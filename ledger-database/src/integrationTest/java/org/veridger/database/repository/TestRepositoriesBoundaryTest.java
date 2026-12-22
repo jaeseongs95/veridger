@@ -102,7 +102,8 @@ class TestRepositoriesBoundaryTest {
         });
 
         // TestCaseRepository queries & branches:
-        assertThat(cases.casePage(pid, msId, "SEC", TestCaseState.RETIRED, TestCasePriority.P1, "pytest", "pkg", 0, 10))
+        assertThat(cases.casePage(pid, new TestCaseRepository.CaseFilter(msId, "SEC", TestCaseState.RETIRED, TestCasePriority.P1,
+                null, false, "verify"), 0, 10))
                 .extracting(TestCaseRepository.Case::id)
                 .containsExactly(c3);
         assertThat(cases.findCase(pid, c1)).isPresent();
@@ -112,7 +113,7 @@ class TestRepositoriesBoundaryTest {
         assertThat(cases.aliasesByCase(pid, c4)).singleElement()
                 .satisfies(a -> assertThat(a.oldCaseId()).isEqualTo(c1));
         assertThat(cases.caseMilestones(pid, c3)).singleElement().satisfies(cm -> assertThat(cm.disabled()).isTrue());
-        assertThat(TestCaseRepository.ids(cases.casePage(pid, null, null, null, null, null, null, 0, 10)))
+        assertThat(TestCaseRepository.ids(cases.casePage(pid, TestCaseRepository.CaseFilter.ALL, 0, 10)))
                 .containsExactly(c1, c2, c3, c4);
 
         // Summary stale version guard & TestMilestonePin true/false:

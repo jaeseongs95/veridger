@@ -84,12 +84,12 @@ public class ProjectScreens {
 
     public ProjectScreens(ChoiceLists choices, ProjectService projects, ProjectAttributeService attributes,
             CommonCodeService codes, JsonMapper json, WorkRuleReadService workRules) {
-        this.choices = Objects.requireNonNull(choices, "choices");
-        this.projects = Objects.requireNonNull(projects, "projects");
-        this.attributes = Objects.requireNonNull(attributes, "attributes");
-        this.codes = Objects.requireNonNull(codes, "codes");
-        this.json = Objects.requireNonNull(json, "json");
-        this.workRules = Objects.requireNonNull(workRules, "workRules");
+        this.choices = choices;
+        this.projects = projects;
+        this.attributes = attributes;
+        this.codes = codes;
+        this.json = json;
+        this.workRules = workRules;
     }
 
     /**
@@ -104,7 +104,7 @@ public class ProjectScreens {
         }
         java.util.Set<String> seen = new java.util.LinkedHashSet<>();
         for (String name : names) {
-            if (name == null || name.isBlank() || !seen.add(name.strip())) {
+            if (name.isBlank() || !seen.add(name.strip())) {
                 continue;
             }
             String attr = name.strip();

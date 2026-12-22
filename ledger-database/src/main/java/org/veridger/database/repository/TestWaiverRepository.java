@@ -154,6 +154,14 @@ public class TestWaiverRepository {
                 .param("project", project).param("milestone", milestone).param("case", caseId).update();
     }
 
+    /** Moves the standing (REQUESTED or APPROVED) waiver of a case in a milestone to another case of the project. */
+    public void moveStanding(String project, String milestone, String fromCase, String toCase) {
+        jdbc.sql("UPDATE test_case_waiver SET case_id = :to, version = version + 1 WHERE project_id = :project "
+                + "AND milestone_id = :milestone AND case_id = :from AND state IN (:standing)")
+                .param("to", toCase).param("standing", STANDING).param("project", project)
+                .param("milestone", milestone).param("from", fromCase).update();
+    }
+
     /** Expires standing (REQUESTED or APPROVED) waivers of one case across all milestones of a project. */
     public int expireStandingOfCaseInProject(String project, String caseId, String by, Instant at, String reason) {
         return jdbc.sql("UPDATE test_case_waiver SET state = :expired, decided_by = :by, decided_at = :at, "

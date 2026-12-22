@@ -52,6 +52,12 @@ public enum InfrastructureCode implements ErrorCode {
      * {0} = the highest schema version the database has, {1} = the release to upgrade to first, {2} = its schema version.
      */
     SCHEMA_UPGRADE_PATH("error.SCHEMA_UPGRADE_PATH"),
+    /**
+     * The migrate command of the release this one upgrades from stopped part way: test cases still have the id of an earlier
+     * release and no number, so nothing is applied and nothing is changed; {0} = how many such cases there are, {1} = the release
+     * whose migrate finishes them.
+     */
+    SCHEMA_UPGRADE_UNFINISHED("error.SCHEMA_UPGRADE_UNFINISHED"),
     /** The database does not store UTF-8 (the probe of the encoding failed); {0} = what the database reports. */
     SCHEMA_ENCODING_NOT_UTF8("error.SCHEMA_ENCODING_NOT_UTF8"),
     /** The grants cannot be applied to the account. */

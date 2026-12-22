@@ -36,8 +36,7 @@ public class MilestoneScreens {
     private static final int UNMET_PREVIEW_LIMIT = 10;
 
     /** One unmet test case shown in the milestone workspace test summary card. */
-    public record UnmetCaseView(String caseId, String kindCode, String title, @Nullable String testRef,
-            String standing) {
+    public record UnmetCaseView(String caseId, String kindCode, String title, String standing) {
     }
 
     /** Test summary for a milestone workspace, bounded to O(1) summary row plus up to 10 unmet preview rows. */
@@ -54,11 +53,11 @@ public class MilestoneScreens {
 
     public MilestoneScreens(ChoiceLists choices, MilestoneService milestones, ProjectAttributeService attributes,
             TestStandings testStandings, WorkRuleReadService workRules) {
-        this.choices = Objects.requireNonNull(choices, "choices");
-        this.milestones = Objects.requireNonNull(milestones, "milestones");
-        this.attributes = Objects.requireNonNull(attributes, "attributes");
-        this.testStandings = Objects.requireNonNull(testStandings, "testStandings");
-        this.workRules = Objects.requireNonNull(workRules, "workRules");
+        this.choices = choices;
+        this.milestones = milestones;
+        this.attributes = attributes;
+        this.testStandings = testStandings;
+        this.workRules = workRules;
     }
 
     @Transactional(readOnly = true)
@@ -198,7 +197,7 @@ public class MilestoneScreens {
             return new MilestoneTestsView(true, attrs.testGate(), false, 0, 0, 0, 0, 0, 0, List.of(), false);
         }
         List<UnmetCaseView> preview = cov.preview().stream()
-                .map(c -> new UnmetCaseView(c.caseId(), c.kindCode(), c.title(), c.testRef(), c.standing().name()))
+                .map(c -> new UnmetCaseView(c.caseId(), c.kindCode(), c.title(), c.standing().name()))
                 .toList();
         return new MilestoneTestsView(true, attrs.testGate(), true, cov.members(), cov.met(), cov.failed(),
                 cov.notRun(), cov.waived(), cov.unmet(), preview, cov.hasMore());

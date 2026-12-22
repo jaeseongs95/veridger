@@ -36,19 +36,19 @@ class ReviewReversals {
     private final HistoryQueryRepository historyQueries;
 
     ReviewReversals(DeliverableRepository deliverables, IssueCaseRepository cases, HistoryQueryRepository historyQueries) {
-        this.deliverables = Objects.requireNonNull(deliverables, "deliverables");
-        this.cases = Objects.requireNonNull(cases, "cases");
-        this.historyQueries = Objects.requireNonNull(historyQueries, "historyQueries");
+        this.deliverables = deliverables;
+        this.cases = cases;
+        this.historyQueries = historyQueries;
     }
 
     /**
-     * Whether a transition row is the undoing of a return: written by the reviewer channel, from the working state to
-     * the reported state or to {@code VERIFIED}. Such a row does not make the reviewer one of the people who did the
-     * work: the reviewer stays independent of the work it reviews.
+     * Whether a row is a step of the work, and not the undoing of a return: a transition written by the reviewer channel from
+     * the working state to the reported state or to {@code VERIFIED}. Such a row does not make the reviewer one of the people
+     * who did the work: the reviewer stays independent of the work it reviews.
      */
-    static boolean isReversalRow(HistoryEntry row) {
-        return row.op() == HistoryOp.TRANSITION && Objects.equals(Channel.REVIEWER.login(), row.login())
-                && LifecycleState.isReviewReversal(row.fromState(), row.toState());
+    static boolean isWorkRow(HistoryEntry row) {
+        return row.op() != HistoryOp.TRANSITION || !Objects.equals(Channel.REVIEWER.login(), row.login())
+                || !LifecycleState.isReviewReversal(row.fromState(), row.toState());
     }
 
     /**

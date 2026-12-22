@@ -207,7 +207,7 @@ public class MilestoneService {
         this.saves = saves;
         this.audit = audit;
         this.linkHistory = linkHistory;
-        this.testRuns = Objects.requireNonNull(testRuns, "testRuns");
+        this.testRuns = testRuns;
     }
 
     @Transactional(readOnly = true)
@@ -230,7 +230,7 @@ public class MilestoneService {
         }
         Set<String> valid = new LinkedHashSet<>();
         for (String project : projects) {
-            if (project != null && !project.isBlank()) {
+            if (!project.isBlank()) {
                 valid.add(ProjectId.of(project).value());
             }
         }
@@ -318,12 +318,13 @@ public class MilestoneService {
     public void createItem(OwnerIdentity owner, String project, String milestoneId, HistoryEntity kind, ItemForm form) {
         var milestone = requireMilestoneId(ProjectId.of(project), milestoneId);
         requireActiveForWork(milestone);
+        String operationKey = FormOperationKey.required(form.operationKey());
         if (kind == HistoryEntity.CRITERION) {
-            saves.createForMilestone(owner, new SaveCommand(form.operationKey(), kind.token(), form.id(), 0L,
+            saves.createForMilestone(owner, new SaveCommand(operationKey, kind.token(), form.id(), 0L,
                     form.fields(project, milestone.name()), form.reason(), null), milestone.name());
             return;
         }
-        saves.createForMilestone(owner, new SaveCommand(form.operationKey(), kind.token(), form.id(), 0L,
+        saves.createForMilestone(owner, new SaveCommand(operationKey, kind.token(), form.id(), 0L,
                 form.fields(project, null), form.reason(), milestone.name()), milestone.name());
     }
 

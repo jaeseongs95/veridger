@@ -4,6 +4,8 @@ package org.veridger.application.tests.ingest;
 
 import java.io.InputStream;
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -13,9 +15,8 @@ import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
 import org.jspecify.annotations.Nullable;
-import org.veridger.domain.error.ValidationException;
 import org.veridger.domain.rule.TestOutcome;
-import org.veridger.domain.value.TestCaseKey;
+import org.veridger.domain.value.TestCaseId;
 
 /**
  * Reads the test cases of a JUnit XML file (Maven Surefire, Gradle, jest-junit, the junit reporter of Vitest, pytest
@@ -26,19 +27,29 @@ import org.veridger.domain.value.TestCaseKey;
  * output of a test ({@code system-out}, {@code system-err}) and the stack trace are never kept: of a failure only its message,
  * or the first line of its text, is.
  *
- * <p>The key of a case is {@code classname.name}, or {@code name} alone when the class name is empty or the name already
- * starts with it (jest-junit writes the suite title in both). A retry is read from the case itself: the Surefire elements
+ * <p>The name of a test is {@code classname.name}, or {@code name} alone when the class name is empty or the name already
+ * starts with it (jest-junit writes the suite title in both). The numbers of the cases it checks stand in its property
+ * {@value #CASE_ID_PROPERTY}, separated by commas. A retry is read from the case itself: the Surefire elements
  * {@code flakyFailure}, {@code flakyError}, {@code rerunFailure} and {@code rerunError} and the element {@code rerun} count
  * failed attempts before the final one.
  */
 public final class JUnitXmlReader {
 
-    /** One element {@code testcase} as read: the result of a case, which is all that JUnit XML can say reliably. */
-    public record XmlCase(TestCaseKey key, TestOutcome outcome, int failedAttempts, @Nullable Long durationMs,
-            @Nullable String message, long line) {
+    /** The property of a {@code testcase} that holds the numbers of the cases it checks. */
+    public static final String CASE_ID_PROPERTY = "veridger.case_id";
+
+    /** One element {@code testcase} as read: the result of a test and the numbers of the cases it checks, none without one. */
+    public record XmlCase(String name, List<String> caseIds, TestOutcome outcome, int failedAttempts,
+            @Nullable Long durationMs, @Nullable String message, long line) {
+
+        public XmlCase {
+            caseIds = List.copyOf(caseIds);
+        }
     }
 
     private static final String TESTCASE = "testcase";
+    private static final String PROPERTIES = "properties";
+    private static final String PROPERTY = "property";
 
     /** The elements of a case that stand for an attempt that failed before the final one. */
     private static final Set<String> RETRIES = Set.of("flakyFailure", "flakyError", "rerunFailure", "rerunError", "rerun");
@@ -149,7 +160,11 @@ public final class JUnitXmlReader {
                 return;
             }
             if (depth == open.depth + 1) {
+                open.inProperties = PROPERTIES.equals(name);
                 open.child(name, attribute(xml, "message"), depth);
+            } else if (depth == open.depth + 2 && open.inProperties && PROPERTY.equals(name)
+                    && CASE_ID_PROPERTY.equals(attribute(xml, "name"))) {
+                open.caseIds(attribute(xml, "value"), line);
             }
         }
 
@@ -189,6 +204,8 @@ public final class JUnitXmlReader {
         private final @Nullable String classname;
         private final @Nullable String name;
         private final @Nullable String time;
+        private final List<String> caseIds = new ArrayList<>();
+        private boolean inProperties;
         private TestOutcome outcome = TestOutcome.PASS;
         private int failedAttempts;
         private @Nullable String message;
@@ -203,6 +220,18 @@ public final class JUnitXmlReader {
             this.classname = classname;
             this.name = name;
             this.time = time;
+        }
+
+        /** Reads the numbers of one property; a text that is no number and a number given twice are refused. */
+        void caseIds(@Nullable String value, long at) {
+            for (String part : value == null ? List.of("") : List.of(value.split(",", -1))) {
+                String caseId = part.strip();
+                if (!TestCaseId.isValid(caseId) || caseIds.contains(caseId)
+                        || caseIds.size() >= TestNdjsonReader.MAX_CASE_IDS) {
+                    throw new IngestFormatException(IngestProblem.BAD_KEY, at, CASE_ID_PROPERTY);
+                }
+                caseIds.add(caseId);
+            }
         }
 
         void child(String element, @Nullable String messageAttribute, int at) {
@@ -267,26 +296,22 @@ public final class JUnitXmlReader {
             }
             String testName = name.strip();
             String owner = classname == null ? "" : classname.strip();
-            String keyText = owner.isEmpty() || testName.startsWith(owner + " ") || Objects.equals(testName, owner)
+            String fullName = owner.isEmpty() || testName.startsWith(owner + " ") || Objects.equals(testName, owner)
                     ? testName : owner + "." + testName;
-            TestCaseKey key;
-            try {
-                key = TestCaseKey.of(keyText, TESTCASE);
-            } catch (ValidationException | IllegalArgumentException refused) {
-                throw new IngestFormatException(IngestProblem.BAD_KEY, line);
-            }
-            return new XmlCase(key, outcome, Math.min(failedAttempts, 99), millis(time),
+            return new XmlCase(TestNames.clean(fullName), caseIds, outcome, Math.min(failedAttempts, 99), millis(time),
                     ResultMessage.of(message != null ? message : retryMessage), line);
         }
 
-        private static int rank(TestOutcome outcome) {
-            return switch (outcome) {
-                case ERROR -> 3;
-                case FAIL -> 2;
-                case SKIP -> 1;
-                case PASS -> 0;
-            };
-        }
+    }
+
+    /** How much an outcome weighs among what one attempt reports, and among the attempts of a test that never passed. */
+    static int rank(TestOutcome outcome) {
+        return switch (outcome) {
+            case ERROR -> 3;
+            case FAIL -> 2;
+            case SKIP -> 1;
+            case PASS -> 0;
+        };
     }
 
     /** The first line of a text that is not blank, or null. */

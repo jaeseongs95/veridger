@@ -42,12 +42,12 @@ public class SessionAliasService {
      * blank and keeps that name; a session that is new, deleted or without a name needs one.
      */
     public void grant(GrantCommand command, @Nullable String name, OwnerIdentity owner) {
-        if ((name == null || name.isBlank()) && named(command.author())) {
+        AuthorId author = Authors.of(command.author());
+        if ((name == null || name.isBlank()) && named(author.value())) {
             grants.grant(command, owner);
             return;
         }
         String alias = TextRule.SESSION_ALIAS.required(name);
-        AuthorId author = Authors.of(command.author());
         grants.grant(command, owner);
         save(author, alias, owner);
     }

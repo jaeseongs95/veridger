@@ -105,15 +105,6 @@ public class GrantScreens {
             Map<String, Integer> hostCounts, int matchingCount, int grantedCount, List<ListedSession> selection,
             List<LedgerSession> sessions, List<GrantPreset> presets) {
 
-        /** Backward-compatible view without custom presets. */
-        public Access(ProjectChoice choice, List<ProjectView> allProjects, Map<String, String> projectNames,
-                List<ListedSession> page, @Nullable String nextCursor, List<SessionGrant> live,
-                Map<String, Integer> hostCounts, int matchingCount, int grantedCount, List<ListedSession> selection,
-                List<LedgerSession> sessions) {
-            this(choice, allProjects, projectNames, page, nextCursor, live, hostCounts, matchingCount, grantedCount,
-                    selection, sessions, List.of());
-        }
-
         /** The selected session when the narrowing lets it through. */
         public Optional<ListedSession> selected() {
             return selection.stream().findFirst();
@@ -128,11 +119,11 @@ public class GrantScreens {
 
     public GrantScreens(GrantService grants, SessionAliasService aliases, ChoiceLists choices,
             PageSessions pageSessions, GrantPresetService presets) {
-        this.grants = Objects.requireNonNull(grants, "grants");
-        this.aliases = Objects.requireNonNull(aliases, "aliases");
-        this.choices = Objects.requireNonNull(choices, "choices");
-        this.pageSessions = Objects.requireNonNull(pageSessions, "pageSessions");
-        this.presets = Objects.requireNonNull(presets, "presets");
+        this.grants = grants;
+        this.aliases = aliases;
+        this.choices = choices;
+        this.pageSessions = pageSessions;
+        this.presets = presets;
     }
 
     /** One page of the sessions, narrowed. */
@@ -177,25 +168,25 @@ public class GrantScreens {
     public void deleteSession(@Nullable String author, long sessionNo, @Nullable String confirmName, Narrowing shown,
             OwnerIdentity actor, FailurePage<Access> failure) {
         failure.show(() -> access(shown, author));
-        String name = nameOf(author);
+        String name = nameOf(Authors.of(author).value());
         if (confirmName == null || !Objects.equals(confirmName.strip(), name)) {
-            throw ValidationException.invalid("confirmName", ValidationReason.MUST_MATCH);
+            throw ValidationException.invalid("confirmName", ValidationReason.MUST_MATCH, name);
         }
         grants.deleteSession(author, sessionNo, actor);
     }
 
     /** Creates a custom reusable permission preset as the owner; never modifies existing session grants. */
-    public GrantPreset createPreset(CreateCommand command, Narrowing shown, OwnerIdentity actor,
+    public void createPreset(CreateCommand command, Narrowing shown, OwnerIdentity actor,
             FailurePage<Access> failure) {
         failure.show(() -> access(shown, null));
-        return presets.create(command, actor);
+        presets.create(command, actor);
     }
 
     /** Updates a custom reusable permission preset as the owner with optimistic version locking. */
-    public GrantPreset updatePreset(UpdateCommand command, Narrowing shown, OwnerIdentity actor,
+    public void updatePreset(UpdateCommand command, Narrowing shown, OwnerIdentity actor,
             FailurePage<Access> failure) {
         failure.show(() -> access(shown, null));
-        return presets.update(command, actor);
+        presets.update(command, actor);
     }
 
     /** Deletes a custom reusable permission preset as the owner; never modifies existing session grants. */
@@ -205,10 +196,7 @@ public class GrantScreens {
     }
 
     /** The name the list shows for the session of the author: its alias, or the author where it has none. */
-    private @Nullable String nameOf(@Nullable String author) {
-        if (author == null) {
-            return null;
-        }
+    private String nameOf(String author) {
         return aliases.sessionsFor(List.of(author)).stream().filter(row -> Objects.equals(author, row.author()))
                 .max(Comparator.comparingLong(LedgerSession::number)).map(LedgerSession::alias).orElse(author);
     }

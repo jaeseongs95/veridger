@@ -6,10 +6,10 @@ import java.util.Arrays;
 import java.util.Objects;
 import java.util.Optional;
 
-/** The {@code kind} of a line of the Veridger test manifest v2: the header, a case or a result. */
+/** The {@code kind} of a line of the Veridger test manifest v3: the header, a test or a result. */
 enum LineKind {
     HEADER("header"),
-    CASE("case"),
+    TEST("test"),
     RESULT("result");
 
     private final String token;

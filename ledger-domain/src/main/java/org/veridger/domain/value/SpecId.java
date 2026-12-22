@@ -2,6 +2,7 @@
 
 package org.veridger.domain.value;
 
+import java.util.Objects;
 import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.regex.Matcher;
@@ -19,8 +20,9 @@ public record SpecId(String value) {
     private static final Pattern ISSUED = Pattern.compile("([A-Z][A-Z0-9_]{0,31})-S-([0-9]{1,"
             + IssueId.MAX_DIGITS + "})");
 
-    public SpecId {
+    public SpecId(@Nullable String value) {
         EntityId.requireValid("spec_id", value);
+        this.value = Objects.requireNonNull(value);
     }
 
     /** The id of a text, or empty when the text is not a valid id; nothing is thrown. */
@@ -33,7 +35,7 @@ public record SpecId(String value) {
         return EntityId.malformed("spec_id");
     }
 
-    public static SpecId of(String value) {
+    public static SpecId of(@Nullable String value) {
         return new SpecId(value);
     }
 

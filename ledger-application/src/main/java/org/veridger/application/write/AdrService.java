@@ -35,7 +35,7 @@ public class AdrService {
         this.operation = operation;
     }
 
-    public AdrResult save(String actor, AdrSaveCommand command) {
+    public AdrResult save(@Nullable String actor, AdrSaveCommand command) {
         return operation.run(actor, Channel.AUTHOR, command);
     }
 

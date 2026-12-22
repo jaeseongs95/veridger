@@ -368,10 +368,7 @@ class OidcTrustAndVerifierBoundaryTest {
                 List.of(new OidcClaimRule("ref", OidcClaimMatch.GLOB, "refs/tags/*", 0)), null, null);
         assertThat(verifier.verifyAgainst(goodParsed, globMismatchPolicy)).isEmpty();
 
-        // Cryptographic key/signature failures: null/empty keys, weak 1024-bit RSA, EC P-384, wrong ES256 sig length, alg/key type mismatch, null kid/alg candidate
-        OidcJwtVerifier nullKeysVerifier = new OidcJwtVerifier((_, _, _) -> null, JSON, FIXED_CLOCK);
-        assertThat(nullKeysVerifier.verifyAgainst(goodParsed, activePolicy)).isEmpty();
-
+        // Cryptographic key/signature failures: no keys, weak 1024-bit RSA, EC P-384, wrong ES256 sig length, alg/key type mismatch, null kid/alg candidate
         OidcJwtVerifier emptyKeysVerifier = new OidcJwtVerifier((_, _, _) -> List.of(), JSON, FIXED_CLOCK);
         assertThat(emptyKeysVerifier.verifyAgainst(goodParsed, activePolicy)).isEmpty();
 

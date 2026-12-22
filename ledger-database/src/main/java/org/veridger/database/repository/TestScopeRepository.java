@@ -85,6 +85,15 @@ public class TestScopeRepository {
         return max + 1;
     }
 
+    /** The selectors of a project that name one of the cases by its number, in the order of the owner and of their number. */
+    public List<Selector> selectorsOfCases(String project, Collection<String> caseIds) {
+        return InLists.read(List.copyOf(caseIds), chunk -> jdbc.sql("SELECT " + SELECTOR_COLUMNS + " FROM test_selector "
+                + "WHERE project_id = :project AND pattern_kind = :kind AND pattern IN (:ids) "
+                + "ORDER BY owner_entity, owner_id, selector_no")
+                .param("project", project).param("kind", TestPatternKind.CASE.name()).param("ids", chunk)
+                .query((rs, _) -> selectorRow(rs)).list());
+    }
+
     public void insertSelector(Selector s) {
         jdbc.sql("INSERT INTO test_selector (" + SELECTOR_COLUMNS + ") VALUES (:project, :entity, :owner, :no, :milestone, "
                 + ":mode, :kind, :pattern, :by, :at)")
@@ -151,15 +160,35 @@ public class TestScopeRepository {
                 .query((rs, _) -> new Owner(rs.getString(1), rs.getString(2))).list();
     }
 
-    /** Replaces the membership of an owner with {@code caseIds} in the milestone. */
+    /** Those of the cases that are in the scope of an owner. */
+    public Set<String> membersAmong(Owner owner, Collection<String> caseIds) {
+        return new LinkedHashSet<>(InLists.read(List.copyOf(caseIds), chunk -> jdbc.sql("SELECT case_id FROM test_scope_member "
+                + "WHERE owner_entity = :entity AND owner_id = :id AND case_id IN (:ids) ORDER BY case_id")
+                .param("entity", owner.entity()).param("id", owner.id()).param("ids", chunk)
+                .query((rs, _) -> rs.getString(1)).list()));
+    }
+
+    /** Replaces the membership of an owner with {@code caseIds} in the milestone. Only the rows that differ are written. */
     public void replaceMembers(Owner owner, String project, String milestone, Collection<String> caseIds) {
-        jdbc.sql("DELETE FROM test_scope_member WHERE owner_entity = :entity AND owner_id = :id")
-                .param("entity", owner.entity()).param("id", owner.id()).update();
-        if (caseIds.isEmpty()) {
-            return;
-        }
+        jdbc.sql("DELETE FROM test_scope_member WHERE owner_entity = :entity AND owner_id = :id "
+                + "AND milestone_id <> :milestone")
+                .param("entity", owner.entity()).param("id", owner.id()).param("milestone", milestone).update();
+        Set<String> wanted = new LinkedHashSet<>(caseIds);
+        Set<String> present = members(owner);
+        changeMembers(owner, project, milestone, wanted.stream().filter(caseId -> !present.contains(caseId)).toList(),
+                present.stream().filter(caseId -> !wanted.contains(caseId)).toList());
+    }
+
+    /** Puts cases that are not in the scope of an owner into it, and takes others out. */
+    public void changeMembers(Owner owner, String project, String milestone, List<String> gained, List<String> lost) {
+        batchJdbc.batchUpdate("DELETE FROM test_scope_member WHERE owner_entity = ? AND owner_id = ? AND case_id = ?",
+                lost, BATCH, (ps, caseId) -> {
+                    ps.setString(1, owner.entity());
+                    ps.setString(2, owner.id());
+                    ps.setString(3, caseId);
+                });
         batchJdbc.batchUpdate("INSERT INTO test_scope_member (owner_entity, owner_id, case_id, project_id, milestone_id) "
-                + "VALUES (?, ?, ?, ?, ?)", List.copyOf(caseIds), BATCH, (ps, caseId) -> {
+                + "VALUES (?, ?, ?, ?, ?)", gained, BATCH, (ps, caseId) -> {
                     ps.setString(1, owner.entity());
                     ps.setString(2, owner.id());
                     ps.setString(3, caseId);

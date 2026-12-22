@@ -23,11 +23,11 @@ import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.admin.MilestoneService;
-import org.veridger.application.admin.ProjectAttributeService;
 import org.veridger.application.support.AttachmentContext;
 import org.veridger.application.support.Expect;
 import org.veridger.application.support.Scenario;
 import org.veridger.application.support.TestClock;
+import org.veridger.application.support.TestRuns;
 import org.veridger.application.tests.ingest.TestIngestProperties;
 import org.veridger.application.tests.ingest.TestIngestStore;
 import org.veridger.application.write.ConsoleTestService;
@@ -37,9 +37,6 @@ import org.veridger.application.write.TestIngestReaper;
 import org.veridger.application.write.TestResultsCommand;
 import org.veridger.application.write.TestResultsCommand.UploadInput;
 import org.veridger.application.write.TestResultsFlow;
-import org.veridger.application.write.TestSyncCommand;
-import org.veridger.application.write.TestSyncCommand.CaseInput;
-import org.veridger.application.write.TestSyncService;
 import org.veridger.application.write.WriteResult.TestResultsResult;
 import org.veridger.database.repository.TestIngestRepository;
 import org.veridger.domain.error.ConflictCode;
@@ -47,7 +44,6 @@ import org.veridger.domain.error.ConflictException;
 import org.veridger.domain.error.LookupCode;
 import org.veridger.domain.error.ValidationCode;
 import org.veridger.domain.error.ValidationReason;
-import org.veridger.domain.model.ProjectAttrInput;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.Sha256;
 import org.veridger.testing.TestOwners;
@@ -61,22 +57,12 @@ import org.veridger.testing.TestOwners;
 class TestIngestCoreTest {
 
     private static final String MILESTONE = "15.1.0";
-    private static final String HEADER = "{\"format_version\":2,\"kind\":\"header\",\"tool\":\"acme-runner\"}\n";
+    private static final String HEADER = "{\"format_version\":3,\"kind\":\"header\",\"tool\":\"acme-runner\","
+            + "\"suite\":\"backend\"}\n";
 
-    private static void enable(Scenario s, String... keys) {
-        s.bean(ProjectAttributeService.class).set(s.projectId(),
-                List.of(new ProjectAttrInput("test_cases", List.of("Y"), null)), null, TestOwners.OWNER);
-        s.ensureMilestone(MILESTONE);
-        s.grant(Scenario.AUTHOR, s.projectId(), "test_sync", "test_upload", "test_scope");
-        sync(s, keys);
-    }
-
-    private static void sync(Scenario s, String... keys) {
-        List<CaseInput> cases = Arrays.stream(keys)
-                .map(k -> new CaseInput("UNIT", k, k, "Verify " + k, null, null, null, null, "junit", null, null, null))
-                .toList();
-        s.bean(TestSyncService.class).sync(Scenario.AUTHOR, new TestSyncCommand(UUID.randomUUID().toString(),
-                s.projectId(), null, MILESTONE, null, null, null, cases, List.of(), "commit abc", Scenario.REASON));
+    private static void enable(Scenario s, String... titles) {
+        TestRuns.enable(s, MILESTONE);
+        TestRuns.sync(s, MILESTONE, titles);
     }
 
     private static byte[] file(String... lines) {
@@ -87,8 +73,13 @@ class TestIngestCoreTest {
         return text.toString().getBytes(StandardCharsets.UTF_8);
     }
 
-    private static String result(String key, String outcome) {
-        return "{\"format_version\":2,\"kind\":\"result\",\"test_ref\":\"" + key + "\",\"outcome\":\"" + outcome
+    /** The result line of the case with this title. */
+    private static String result(Scenario s, String title, String outcome) {
+        return line(TestRuns.caseId(s, title), outcome);
+    }
+
+    private static String line(String caseId, String outcome) {
+        return "{\"format_version\":3,\"kind\":\"result\",\"case_id\":\"" + caseId + "\",\"outcome\":\"" + outcome
                 + "\"}";
     }
 
@@ -124,7 +115,7 @@ class TestIngestCoreTest {
     void stageSendAndPublish(Scenario s) {
         enable(s, "acme::one", "acme::two", "acme::three");
         String actor = s.actorWith("test_upload");
-        byte[] bytes = file(result("acme::one", "PASS"), result("acme::two", "FAIL"));
+        byte[] bytes = file(result(s, "acme::one", "PASS"), result(s, "acme::two", "FAIL"));
 
         TestResultsResult begun = stage(s, actor, "ci-1", bytes);
         assertThat(begun.state()).isEqualTo("OPEN");
@@ -168,7 +159,7 @@ class TestIngestCoreTest {
         assertThat(sameKey.replayed()).isTrue();
         assertThat(sameKey.runId()).isEqualTo(begun.runId());
         assertThat(Objects.requireNonNull(sameKey.upload()).state()).isEqualTo("PARSED");
-        var other = Expect.failure(() -> stage(s, actor, "ci-1", file(result("acme::one", "FAIL"))),
+        var other = Expect.failure(() -> stage(s, actor, "ci-1", file(result(s, "acme::one", "FAIL"))),
                 ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(other).reason()).isEqualTo(ValidationReason.TEST_RUN_KEY_REUSED);
         assertThat(s.testRunCountInProject()).isEqualTo(1);
@@ -179,7 +170,7 @@ class TestIngestCoreTest {
     void refusalsBeforeTheFileIsRead(Scenario s) {
         enable(s, "acme::one");
         String actor = s.actorWith("test_upload");
-        byte[] bytes = file(result("acme::one", "PASS"));
+        byte[] bytes = file(result(s, "acme::one", "PASS"));
         String ingestId = Objects.requireNonNull(stage(s, actor, "ci-2", bytes).upload()).ingestId();
         send(s, actor, ingestId, 0, Arrays.copyOfRange(bytes, 0, 10));
 
@@ -192,7 +183,7 @@ class TestIngestCoreTest {
         Expect.fails(() -> stage(s, actor, "ci-3", bytes), ConflictCode.ARTIFACT_LIMIT);
         var both = Expect.failure(() -> s.bean(TestResultsFlow.class).record(actor, new TestResultsCommand(
                 UUID.randomUUID().toString(), s.projectId(), null, MILESTONE, null, null,
-                List.of(new TestResultsCommand.ResultInput(null, "acme::one", "PASS", null, null, null, null)), null,
+                List.of(TestRuns.result(s, "acme::one", "PASS")), null,
                 ingestId, Scenario.REASON)), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(both).reason()).isEqualTo(ValidationReason.MUST_BE_EXACTLY_ONE_OF);
 
@@ -208,7 +199,7 @@ class TestIngestCoreTest {
     void aRefusedFilePublishesNothing(Scenario s) {
         enable(s, "acme::one", "acme::two");
         String actor = s.actorWith("test_upload");
-        byte[] bad = file(result("acme::one", "PASS"), result("acme::secret-name", "FAIL"));
+        byte[] bad = file(result(s, "acme::one", "PASS"), line(s.code() + "-TC-UNIT-9999", "FAIL"));
         String ingestId = staged(s, actor, "ci-4", bad);
         String runId = s.ctx().jdbc().sql("SELECT run_id FROM test_ingest WHERE id = ?").param(ingestId)
                 .query(String.class).single();
@@ -227,7 +218,7 @@ class TestIngestCoreTest {
         var again = Expect.failure(() -> publish(s, actor, ingestId), ValidationCode.VALIDATION_FAILED);
         assertThat(Expect.firstIssue(again).reason()).isEqualTo(ValidationReason.TEST_INGEST_STATE);
 
-        byte[] good = file(result("acme::one", "PASS"), result("acme::two", "PASS"));
+        byte[] good = file(result(s, "acme::one", "PASS"), result(s, "acme::two", "PASS"));
         String second = staged(s, actor, "ci-4", good);
         assertThat(second).isNotEqualTo(ingestId);
         TestResultsResult published = publish(s, actor, second);
@@ -236,8 +227,8 @@ class TestIngestCoreTest {
         assertThat(published.met()).isEqualTo(2);
 
         // bytes that are not the declared file: the chunks match their own hashes, the whole does not
-        byte[] declared = file(result("acme::one", "PASS"));
-        byte[] sent = file(result("acme::one", "FAIL"));
+        byte[] declared = file(result(s, "acme::one", "PASS"));
+        byte[] sent = file(result(s, "acme::one", "FAIL"));
         String mismatch = Objects.requireNonNull(s.bean(TestResultsFlow.class).record(actor, new TestResultsCommand(UUID.randomUUID().toString(),
                 s.projectId(), null, MILESTONE, "ci-5", "linux", null,
                 new UploadInput((long) sent.length, Sha256.ofBytes(declared).hex(), "TEST_NDJSON"), null,
@@ -253,9 +244,9 @@ class TestIngestCoreTest {
     void milestoneChangesAfterStaging(Scenario s) {
         enable(s, "acme::one");
         String actor = s.actorWith("test_upload");
-        byte[] bytes = file(result("acme::one", "PASS"));
+        byte[] bytes = file(result(s, "acme::one", "PASS"));
         String ingestId = staged(s, actor, "ci-6", bytes);
-        sync(s, "acme::one", "acme::two");
+        TestRuns.sync(s, MILESTONE, "acme::one", "acme::two");
 
         TestResultsResult published = publish(s, actor, ingestId);
         assertThat(published.state()).isEqualTo("PUBLISHED");
@@ -264,14 +255,13 @@ class TestIngestCoreTest {
         assertThat(published.unmet()).isEqualTo(1);
 
         // If a case reported by a staged file is unlinked before publish, publish fails cleanly and the run key restarts
-        byte[] twoBytes = file(result("acme::two", "PASS"));
+        byte[] twoBytes = file(result(s, "acme::two", "PASS"));
         String unlinkedIngest = staged(s, actor, "ci-6b", twoBytes);
         String runId = s.ctx().jdbc().sql("SELECT run_id FROM test_ingest WHERE id = ?").param(unlinkedIngest)
                 .query(String.class).single();
         String milestoneId = s.bean(MilestoneService.class).list(s.projectId(), true).stream()
                 .filter(m -> MILESTONE.equals(m.name())).findFirst().orElseThrow().id();
-        String caseTwo = s.ctx().jdbc().sql("SELECT id FROM test_case WHERE project_id = ? AND test_ref = ?")
-                .params(s.projectId(), "acme::two").query(String.class).single();
+        String caseTwo = TestRuns.caseId(s, "acme::two");
         s.bean(ConsoleTestService.class).changeCaseMilestone(TestOwners.OWNER, caseTwo, milestoneId, true, Scenario.uuid());
 
         var missing = Expect.failure(() -> publish(s, actor, unlinkedIngest), ValidationCode.VALIDATION_FAILED);
@@ -295,7 +285,7 @@ class TestIngestCoreTest {
         TestIngestRepository ingests = s.bean(TestIngestRepository.class);
         TestIngestStore store = s.bean(TestIngestStore.class);
         TestIngestReaper reaper = s.bean(TestIngestReaper.class);
-        byte[] bytes = file(result("acme::one", "PASS"));
+        byte[] bytes = file(result(s, "acme::one", "PASS"));
 
         String left = Objects.requireNonNull(stage(s, actor, "ci-7", bytes).upload()).ingestId();
         send(s, actor, left, 0, Arrays.copyOfRange(bytes, 0, 20));
@@ -336,7 +326,7 @@ class TestIngestCoreTest {
         enable(s, "acme::one");
         String actor = s.actorWith("test_upload");
         TestIngestStore store = s.bean(TestIngestStore.class);
-        byte[] bytes = file(result("acme::one", "PASS"));
+        byte[] bytes = file(result(s, "acme::one", "PASS"));
         try {
             TestResultsResult begun = stage(s, actor, "ci-9", bytes);
             Instant until = Objects.requireNonNull(Objects.requireNonNull(begun.upload()).stagedUntil());
@@ -368,7 +358,7 @@ class TestIngestCoreTest {
     void theBudgetIsCountedAfterAConcurrentStaging(Scenario s) throws Exception {
         enable(s, "acme::one");
         String actor = s.actorWith("test_upload");
-        byte[] bytes = file(result("acme::one", "PASS"));
+        byte[] bytes = file(result(s, "acme::one", "PASS"));
         String other = s.otherProject();
         String milestone = other + "-acme";
         long budget = s.bean(TestIngestProperties.class).budgetBytes().toBytes();
@@ -422,12 +412,11 @@ class TestIngestCoreTest {
     void shardsWrittenAnotherWayAreKept(Scenario s) {
         enable(s, "acme::one", "acme::two");
         String actor = s.actorWith("test_upload");
-        byte[] bytes = file(result("acme::one", "PASS"), result("acme::two", "PASS"));
+        byte[] bytes = file(result(s, "acme::one", "PASS"), result(s, "acme::two", "PASS"));
         String ingestId = staged(s, actor, "ci-11", bytes);
         String runId = s.ctx().jdbc().sql("SELECT run_id FROM test_ingest WHERE id = ?").param(ingestId)
                 .query(String.class).single();
-        String two = s.ctx().jdbc().sql("SELECT id FROM test_case WHERE project_id = ? AND test_ref = ?")
-                .params(s.projectId(), "acme::two").query(String.class).single();
+        String two = TestRuns.caseId(s, "acme::two");
         // an earlier call stopped after writing shard 1 with other rows and a shard 2 the file has no room for
         for (int no = 1; no <= 2; no++) {
             s.ctx().jdbc().sql("INSERT INTO test_run_shard (run_id, shard_no, payload_sha256, row_count, uploaded_by, "
@@ -457,12 +446,11 @@ class TestIngestCoreTest {
     void aRunGivenUpKeepsItsShards(Scenario s) {
         enable(s, "acme::one");
         String actor = s.actorWith("test_upload");
-        byte[] bytes = file(result("acme::one", "PASS"));
+        byte[] bytes = file(result(s, "acme::one", "PASS"));
         String ingestId = staged(s, actor, "ci-13", bytes);
         String runId = s.ctx().jdbc().sql("SELECT run_id FROM test_ingest WHERE id = ?").param(ingestId)
                 .query(String.class).single();
-        String one = s.ctx().jdbc().sql("SELECT id FROM test_case WHERE project_id = ? AND test_ref = ?")
-                .params(s.projectId(), "acme::one").query(String.class).single();
+        String one = TestRuns.caseId(s, "acme::one");
         // the server stopped after it wrote the first shard of the file
         s.ctx().jdbc().sql("INSERT INTO test_run_shard (run_id, shard_no, payload_sha256, row_count, uploaded_by, "
                 + "created_at) VALUES (?, 1, ?, 1, ?, ?)").params(runId, "0".repeat(64), actor,
@@ -497,7 +485,7 @@ class TestIngestCoreTest {
         String actor = s.actorWith("test_upload");
         TestIngestStore store = s.bean(TestIngestStore.class);
         TestIngestReaper reaper = s.bean(TestIngestReaper.class);
-        byte[] bytes = file(result("acme::one", "PASS"));
+        byte[] bytes = file(result(s, "acme::one", "PASS"));
         String stray = store.write(bytes, Sha256.ofBytes(bytes)).storageKey();
         try {
             reaper.reap();
@@ -515,15 +503,13 @@ class TestIngestCoreTest {
     }
 
     @Test
-    @DisplayName("TCM-UPL-11: result NDJSON referencing the same case via both test_ref and case_id fails cleanly with KEY_TWICE and marks run FAILED_IMPORT and ingest FAILED")
-    void duplicateCaseByTestRefAndCaseIdFailsCleanly(Scenario s) {
+    @DisplayName("TCM-UPL-11: result NDJSON with two results of the same case fails cleanly with KEY_TWICE and marks run FAILED_IMPORT and ingest FAILED")
+    void twoResultsOfOneCaseFailCleanly(Scenario s) {
         enable(s, "acme::dup-target");
         String actor = s.actorWith("test_upload");
-        String caseId = s.ctx().jdbc().sql("SELECT id FROM test_case WHERE project_id = ? AND test_ref = ?")
-                .params(s.projectId(), "acme::dup-target").query(String.class).single();
         byte[] bytes = file(
-                result("acme::dup-target", "PASS"),
-                "{\"format_version\":2,\"kind\":\"result\",\"case_id\":\"" + caseId + "\",\"outcome\":\"FAIL\"}");
+                result(s, "acme::dup-target", "PASS"),
+                result(s, "acme::dup-target", "FAIL"));
         String ingestId = staged(s, actor, "ci-dup-case-1", bytes);
         String runId = s.ctx().jdbc().sql("SELECT run_id FROM test_ingest WHERE id = ?").param(ingestId)
                 .query(String.class).single();

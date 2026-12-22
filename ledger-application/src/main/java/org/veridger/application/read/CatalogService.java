@@ -168,14 +168,14 @@ public class CatalogService {
     public CatalogService(ProjectRepository projects, CommonCodeRepository codes, Cursors cursors,
             MilestoneRepository milestones, VerificationRepository verifications, ProjectAttrRepository attributes,
             WorkRuleReadRepository workRules, DefaultProjectRepository defaultProject) {
-        this.projects = Objects.requireNonNull(projects, "projects");
-        this.codes = Objects.requireNonNull(codes, "codes");
-        this.cursors = Objects.requireNonNull(cursors, "cursors");
-        this.milestones = Objects.requireNonNull(milestones, "milestones");
-        this.verifications = Objects.requireNonNull(verifications, "verifications");
-        this.attributes = Objects.requireNonNull(attributes, "attributes");
-        this.workRules = Objects.requireNonNull(workRules, "workRules");
-        this.defaultProject = Objects.requireNonNull(defaultProject, "defaultProject");
+        this.projects = projects;
+        this.codes = codes;
+        this.cursors = cursors;
+        this.milestones = milestones;
+        this.verifications = verifications;
+        this.attributes = attributes;
+        this.workRules = workRules;
+        this.defaultProject = defaultProject;
     }
 
     /** The definitions of the project attributes, in the order of display. */

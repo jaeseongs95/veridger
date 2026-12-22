@@ -62,16 +62,14 @@ public class TestIngestReaper {
         return purged;
     }
 
-    /** Deletes the chunk files older than {@code abandon-after} that no chunk row names; answers how many. */
-    int sweep(Instant now) {
+    /** Deletes the chunk files older than {@code abandon-after} that no chunk row names. */
+    private void sweep(Instant now) {
         Instant before = now.minus(limits.abandonAfter());
         List<String> old = store.list().stream().filter(f -> f.lastModified().isBefore(before)).map(f -> f.key().hex())
                 .toList();
         if (old.isEmpty()) {
-            return 0;
+            return;
         }
-        List<String> strays = steps.unrecorded(old);
-        strays.forEach(store::remove);
-        return strays.size();
+        steps.unrecorded(old).forEach(store::remove);
     }
 }

@@ -4,15 +4,11 @@ package org.veridger.application.tests.ingest;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.io.ByteArrayInputStream;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.veridger.application.tests.ingest.JUnitXmlReader.XmlCase;
-import org.veridger.application.tests.ingest.TestRecord.ResultLine;
 
 /** The one rule of the message of a result: ledger ids masked, at most 2000 characters, never half a mask or half a character. */
 class ResultMessageTest {
@@ -47,22 +43,16 @@ class ResultMessageTest {
 
     @Test
     @DisplayName("A line of a result file and a case of a JUnit file keep the same message")
-    void bothFilesKeepTheSameMessage() throws IOException {
+    void bothFilesKeepTheSameMessage() {
         for (String raw : List.of("see " + ID, "x".repeat(ResultMessage.MAX_CHARS - 3) + " " + ID,
                 "x".repeat(ResultMessage.MAX_CHARS + 1), "\uD83D\uDE00".repeat(ResultMessage.MAX_CHARS + 1))) {
-            List<TestRecord> lines = new ArrayList<>();
-            TestNdjsonReader.read(stream("{\"format_version\":2,\"kind\":\"header\"}\n{\"format_version\":2,\"kind\":\"result\","
-                    + "\"test_ref\":\"pkg.A.one\",\"outcome\":\"FAIL\",\"message\":\"" + raw + "\"}\n"), lines::add);
             List<XmlCase> cases = new ArrayList<>();
-            JUnitXmlReader.read(stream("<testsuite><testcase classname=\"pkg.A\" name=\"one\"><failure message=\"" + raw
+            JUnitXmlReader.read(ManifestText.utf8("<testsuite><testcase classname=\"pkg.A\" name=\"one\"><failure message=\"" + raw
                     + "\"/></testcase></testsuite>"), cases::add);
 
-            assertThat(((ResultLine) lines.getLast()).message()).isEqualTo(ResultMessage.of(raw));
+            assertThat(ManifestText.readResult(ManifestText.result(ManifestText.CASE, "FAIL", ",\"message\":\"" + raw + "\""))
+                    .result().message()).isEqualTo(ResultMessage.of(raw));
             assertThat(cases).singleElement().extracting(XmlCase::message).isEqualTo(ResultMessage.of(raw));
         }
-    }
-
-    private static ByteArrayInputStream stream(String text) {
-        return new ByteArrayInputStream(text.getBytes(StandardCharsets.UTF_8));
     }
 }

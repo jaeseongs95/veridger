@@ -34,7 +34,6 @@ import org.veridger.application.admin.PageModel;
 import org.veridger.application.admin.StepUpState;
 import org.veridger.application.ci.CiTokenService;
 import org.veridger.application.ci.OidcTrustService;
-import org.veridger.application.json.LedgerJson;
 import org.veridger.application.oauth.OAuthAdminService.AuditPage;
 import org.veridger.application.oauth.OAuthAdminService.ConnectionFilter;
 import org.veridger.application.oauth.OAuthConsentService.AuthorizeQuery;
@@ -53,7 +52,6 @@ import org.veridger.domain.rule.OAuthOperationalState;
 import org.veridger.domain.rule.OidcTrustState;
 import org.veridger.domain.rule.OwnerAction;
 import org.veridger.domain.value.OwnerIdentity;
-import tools.jackson.databind.json.JsonMapper;
 
 /**
  * Security and validation boundary tests for {@link OAuthUriPolicy} and {@link OAuthScreens}:
@@ -65,7 +63,6 @@ class OAuthScreensAndPolicyBoundaryTest {
 
     private static final Instant NOW = Instant.parse("2026-12-10T12:00:00Z");
     private static final Clock FIXED_CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
-    private static final LedgerJson JSON = new LedgerJson(JsonMapper.builder().build());
     private static final OwnerIdentity ACTOR = OwnerIdentity.of("passkey:owner");
     /** A session whose proof is never used up: these tests are about the checks that come after the gate. */
     private static final StepUpState VERIFIED = StepUpState.verified(StepUpState.METHOD_PASSKEY, NOW, () -> true);
@@ -175,13 +172,7 @@ class OAuthScreensAndPolicyBoundaryTest {
         OidcTrustService oidcTrustService = fixture.oidcTrust;
         OAuthScreens screens = fixture.screens(FIXED_CLOCK);
 
-        // every collaborator is required: the console never renders a part of itself as empty for a missing service
-        assertThatThrownBy(() -> new OAuthScreens(fixture.consent, adminService, fixture.tokenPolicy, fixture.choices,
-                fixture.sessions, FIXED_CLOCK, settingService, keyAdminService, keyBootstrapService, keyStore,
-                ciTokenService, oidcTrustService, JSON, null))
-                .isInstanceOf(NullPointerException.class).hasMessage("grantPresetService");
         when(adminService.auditPage(any(), anyInt())).thenReturn(new AuditPage(List.of(
-                new OwnerAuditEntry(1L, NOW, null, OwnerAction.OAUTH_SETTING_SET, "s", "d"),
                 new OwnerAuditEntry(2L, NOW, "passkey:owner", OwnerAction.OAUTH_SETTING_SET, "s", "d"),
                 new OwnerAuditEntry(3L, NOW, "oidc:sub", OwnerAction.OAUTH_SETTING_SET, "s", "d"),
                 new OwnerAuditEntry(4L, NOW, "token:t1", OwnerAction.OAUTH_SETTING_SET, "s", "d"),
@@ -193,13 +184,10 @@ class OAuthScreensAndPolicyBoundaryTest {
                 new YamlCeiling(false, false, 10, Duration.ofDays(1)));
         assertThat(offModel.attributes().get("jwksPreviewJson")).isEqualTo("{\"keys\":[]}");
         assertThat(offModel.attributes().get("auditActorMethods")).isEqualTo(Map.of(
-                1L, "unknown", 2L, "PASSKEY", 3L, "OIDC", 4L, "TOKEN", 5L, "CLI", 6L, "DCR", 7L, "OTHER"));
+                2L, "PASSKEY", 3L, "OIDC", 4L, "TOKEN", 5L, "CLI", 6L, "DCR", 7L, "OTHER"));
 
-        // the page is always drawn against the ceiling of the server; filtered queries with cursor & every refreshed window
+        // filtered queries with cursor & every refreshed window
         String encodedCursor = CreatedCursor.encode(new CreatedPosition(NOW, "fam_1"));
-        assertThatThrownBy(() -> screens.consolePage("https://mcp.example/mcp",
-                new ConsoleQuery(false, null, false, encodedCursor, 50, null, null, null, null, null, null), null))
-                .isInstanceOf(NullPointerException.class).hasMessage("ceiling");
         List<String> windows = List.of("24h", "7d", "30d", " 7d ", "invalid", "   ");
         for (String window : windows) {
             screens.consolePage("https://mcp.example/mcp",
@@ -277,7 +265,7 @@ class OAuthScreensAndPolicyBoundaryTest {
         assertThatThrownBy(() -> screens.retireKey("  ", "k1", CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE,
                 ACTOR, captureFailure)).satisfies(refusal("keyId", ValidationReason.REQUIRED));
         assertThatThrownBy(() -> screens.retireKey("k1", "k2", CEILING, "https://mcp.example/mcp", ConsoleQuery.NONE,
-                ACTOR, captureFailure)).satisfies(refusal("confirmKeyId", ValidationReason.MUST_MATCH));
+                ACTOR, captureFailure)).satisfies(refusal("confirmKeyId", ValidationReason.MUST_MATCH, "k1"));
 
         // setCiTrustState validation: missing policy, blank/unknown state, blank/valid/invalid version
         OidcTrustPolicy pol = new OidcTrustPolicy("tp_1", "DEMO", "Main", "https://idp.example", "aud",

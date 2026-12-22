@@ -64,6 +64,7 @@ import org.veridger.domain.rule.LinkKind;
 import org.veridger.domain.rule.Scope;
 import org.veridger.domain.rule.TestCaseState;
 import org.veridger.domain.rule.TestStanding;
+import org.veridger.domain.value.Evidence;
 import org.veridger.domain.value.AuthorId;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.CodeValue;
@@ -95,6 +96,7 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
     private final HistoryRepository historyRows;
     private final HistoryWriter history;
     private final TestCaseRepository testCases;
+    private final TestCaseSpecs testCaseSpecs;
     private final TestRunRepository testRuns;
     private final TestWaiverRepository testWaivers;
     private final TestMilestonePin milestonePin;
@@ -108,7 +110,8 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
     LinkOperation(WriteGate gate, ReceiptService receipts, Rows rows, CommonCodeRepository codes,
             LinkRepository links, MilestoneRepository milestones, WorkRuleReadRepository workRules,
             WorkRuleAckGate ackGate, HistoryRepository historyRows, HistoryWriter history,
-            TestCaseRepository testCases, TestRunRepository testRuns, TestWaiverRepository testWaivers,
+            TestCaseRepository testCases, TestCaseSpecs testCaseSpecs, TestRunRepository testRuns,
+            TestWaiverRepository testWaivers,
             TestMilestonePin milestonePin, TestMilestones testMilestones, TestScopes testScopes,
             TestStandings testStandings, ProjectAttributeService attributes, Clock clock) {
         super(gate, receipts, ReceiptOperation.LINK, LinkResult.class);
@@ -122,6 +125,7 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
         this.historyRows = historyRows;
         this.history = history;
         this.testCases = testCases;
+        this.testCaseSpecs = testCaseSpecs;
         this.testRuns = testRuns;
         this.testWaivers = testWaivers;
         this.milestonePin = milestonePin;
@@ -153,21 +157,21 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
         throw unknownKind(catalog, token);
     }
 
-    private CodeDirection directionOf(String token) {
+    private CodeDirection directionOf(@Nullable String token) {
         CodeCatalog catalog = codes.catalog(CodeGroup.RELATION_KIND);
+        if (token == null) {
+            throw unknownKind(catalog, null);
+        }
         return catalog.directionOf(CodeValue.of(token)).orElseThrow(() -> unknownKind(catalog, token));
     }
 
     private static ValidationException unknownKind(CodeCatalog catalog, @Nullable String token) {
-        List<String> allowed = new ArrayList<>(List.of(
-                LinkKind.ISSUE_TASK.token(),
-                LinkKind.ISSUE_SPEC.token(),
-                LinkKind.SPEC_TASK.token(),
-                LinkKind.CRITERION_TASK.token(),
-                LinkKind.CRITERION_ISSUE.token(),
-                LinkKind.CRITERION_SPEC.token(),
-                LinkKind.ISSUE_RULE.token(),
-                LinkKind.TEST_CASE_MILESTONE.token()));
+        List<String> allowed = new ArrayList<>();
+        for (LinkKind kind : LinkKind.values()) {
+            if (kind != LinkKind.RELATION) {
+                allowed.add(kind.token());
+            }
+        }
         catalog.validCodes().forEach(code -> allowed.add(code.value()));
         return ValidationException.invalid("kind", ValidationReason.UNKNOWN_VALUE, allowed, String.valueOf(token));
     }
@@ -201,13 +205,18 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
                 yield List.of(new Target(rows.issue(IssueId.of(c.a())).projectId(), Scope.ISSUE_UPDATE));
             }
             case TEST_CASE_MILESTONE -> {
-                String caseId = TestCaseId.of(c.a()).value();
                 MilestoneIds.required("b", c.b());
-                TestCaseRepository.Case kase = testCases.findCase(caseId)
-                        .orElseThrow(() -> Rows.notFound("test_case", caseId));
-                yield List.of(new Target(ProjectId.of(kase.projectId()), Scope.TEST_SYNC));
+                yield List.of(new Target(projectOfCase(TestCaseId.of(c.a())), Scope.TEST_SYNC));
             }
+            case TEST_CASE_SPEC -> List.of(
+                    new Target(projectOfCase(TestCaseId.of(c.a())), Scope.TEST_SYNC),
+                    new Target(rows.spec(SpecId.of(c.b())).projectId(), Scope.SPEC_UPDATE));
         });
+    }
+
+    private ProjectId projectOfCase(TestCaseId id) {
+        return testCases.findCase(id.value()).map(kase -> ProjectId.of(kase.projectId()))
+                .orElseThrow(() -> Rows.notFound("test_case", id.value()));
     }
 
     @Override
@@ -216,54 +225,27 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
         boolean remove = c.remove() != null && c.remove();
         CodeDirection direction = kind == LinkKind.RELATION ? directionOf(c.kind()) : CodeDirection.CANONICAL;
         List<String> ends = switch (kind) {
-            case ISSUE_TASK -> {
-                IssueId.of(c.a());
-                TaskId.of(c.b());
-                yield List.of(c.a(), c.b());
-            }
-            case ISSUE_SPEC -> {
-                IssueId.of(c.a());
-                SpecId.of(c.b());
-                yield List.of(c.a(), c.b());
-            }
-            case SPEC_TASK -> {
-                SpecId.of(c.a());
-                TaskId.of(c.b());
-                yield List.of(c.a(), c.b());
-            }
-            case CRITERION_TASK -> {
-                CriterionId.of(c.a());
-                TaskId.of(c.b());
-                yield List.of(c.a(), c.b());
-            }
-            case CRITERION_ISSUE -> {
-                CriterionId.of(c.a());
-                IssueId.of(c.b());
-                yield List.of(c.a(), c.b());
-            }
-            case CRITERION_SPEC -> {
-                CriterionId.of(c.a());
-                SpecId.of(c.b());
-                yield List.of(c.a(), c.b());
-            }
+            case ISSUE_TASK -> List.of(IssueId.of(c.a()).value(), TaskId.of(c.b()).value());
+            case ISSUE_SPEC -> List.of(IssueId.of(c.a()).value(), SpecId.of(c.b()).value());
+            case SPEC_TASK -> List.of(SpecId.of(c.a()).value(), TaskId.of(c.b()).value());
+            case CRITERION_TASK -> List.of(CriterionId.of(c.a()).value(), TaskId.of(c.b()).value());
+            case CRITERION_ISSUE -> List.of(CriterionId.of(c.a()).value(), IssueId.of(c.b()).value());
+            case CRITERION_SPEC -> List.of(CriterionId.of(c.a()).value(), SpecId.of(c.b()).value());
             case RELATION -> {
                 IssueRelation.Pair pair = IssueRelation.Pair.of(IssueId.of(c.a()), IssueId.of(c.b()), direction);
                 yield List.of(pair.first().value(), pair.second().value());
             }
-            case ISSUE_RULE -> {
-                IssueId.of(c.a());
-                WorkRuleId.of(c.b());
-                yield List.of(c.a(), c.b());
-            }
-            case TEST_CASE_MILESTONE -> {
-                String caseId = TestCaseId.of(c.a()).value();
-                String msId = MilestoneIds.required("b", c.b());
-                yield List.of(caseId, msId);
-            }
+            case ISSUE_RULE -> List.of(IssueId.of(c.a()).value(), WorkRuleId.of(c.b()).value());
+            case TEST_CASE_MILESTONE -> List.of(TestCaseId.of(c.a()).value(), MilestoneIds.required("b", c.b()));
+            case TEST_CASE_SPEC -> List.of(TestCaseId.of(c.a()).value(), SpecId.of(c.b()).value());
         };
         CanonicalPayload.Fields payload = CanonicalPayload.Fields.empty().text("kind", c.kind())
                 .text("a", ends.get(0)).text("b", ends.get(1)).text("remove", Boolean.toString(remove));
-        return new Prepared<>(payload, ctx -> execute(ctx, kind, c.kind(), c.a(), c.b(), direction, remove));
+        // the ends as given, for a relation may name them in either order; each is present once its id was read
+        String token = Objects.requireNonNull(c.kind());
+        String a = Objects.requireNonNull(c.a());
+        String b = Objects.requireNonNull(c.b());
+        return new Prepared<>(payload, ctx -> execute(ctx, kind, token, a, b, direction, remove));
     }
 
     private record PreparedLink(Link link, ProjectId ownerProject) {
@@ -273,6 +255,9 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
             CodeDirection direction, boolean remove) {
         if (kind == LinkKind.TEST_CASE_MILESTONE) {
             return executeTestCaseMilestone(ctx, TestCaseId.of(a).value(), MilestoneIds.required("b", b), remove);
+        }
+        if (kind == LinkKind.TEST_CASE_SPEC) {
+            return executeTestCaseSpec(ctx, TestCaseId.of(a), SpecId.of(b), remove);
         }
         AuthorId author = ctx.author();
         // Canonical entity pin order: spec -> task -> criterion (issues cannot move projects), then session_grant asc.
@@ -367,7 +352,7 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
                 }
                 yield new PreparedLink(new IssueRuleLink(issue, rule, author), issueProject);
             }
-            case TEST_CASE_MILESTONE -> throw new IllegalStateException("handled before switch");
+            case TEST_CASE_MILESTONE, TEST_CASE_SPEC -> throw new IllegalStateException("handled before switch");
         };
         Link link = prepared.link();
         String historyKey = HistoryKey.entityId(link);
@@ -399,6 +384,33 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
     LinkResult runAsConsole(org.veridger.domain.value.OwnerIdentity owner, LinkCommand command) {
         return ScopedValue.where(CONSOLE_EVIDENCE, ConsoleTransitionService.EVIDENCE_PREFIX + owner.value())
                 .call(() -> runAsConsole(command));
+    }
+
+    /** Links a case to a specification of its project that it checks, or takes the link away. */
+    private LinkResult executeTestCaseSpec(WriteContext ctx, TestCaseId caseId, SpecId spec, boolean remove) {
+        ProjectId project = projectOfCase(caseId);
+        ctx.pinProject(rows, project);
+        ProjectId specProject = ctx.pinSpec(rows, spec);
+        if (!ctx.session().console()) {
+            ctx.authorize(gate, List.of(new Target(project, Scope.TEST_SYNC),
+                    new Target(specProject, Scope.SPEC_UPDATE)));
+        }
+        testMilestones.requireEnabled(project.value());
+        long historyId;
+        if (remove) {
+            historyId = testCaseSpecs.unlink(ctx, project, caseId.value(), spec, consoleEvidence(ctx));
+        } else {
+            TestCaseSpecs.requireSameProject(project, specProject, "b");
+            historyId = testCaseSpecs.link(ctx, project, caseId.value(), spec,
+                    clock.instant().truncatedTo(ChronoUnit.MICROS), consoleEvidence(ctx));
+        }
+        return new LinkResult(WriteStatus.COMMITTED, HistoryEntity.TEST_CASE.token(), caseId.value() + "@" + spec.value(),
+                remove, historyId, ctx.author().value(), ctx.login());
+    }
+
+    /** The evidence of a link that the owner makes at the console; none for any other caller. */
+    private static @Nullable Evidence consoleEvidence(WriteContext ctx) {
+        return ctx.session().console() && CONSOLE_EVIDENCE.isBound() ? Evidence.of(CONSOLE_EVIDENCE.get(), null, null) : null;
     }
 
     private LinkResult executeTestCaseMilestone(WriteContext ctx, String caseId, String milestoneId, boolean remove) {
@@ -471,9 +483,9 @@ public class LinkOperation extends WriteOperation<LinkCommand, LinkResult> {
         ChangeSet changes = ChangeSet.empty().with("milestone", remove ? ms.name() : null, remove ? null : ms.name());
         HistoryWriter.Entry historyEntry = HistoryWriter.Entry.of(HistoryEntity.TEST_CASE, kase.id(),
                 remove ? HistoryOp.UNLINK : HistoryOp.LINK, changes).withOwner(ms.id()).withProject(project.value());
-        if (ctx.session().console() && CONSOLE_EVIDENCE.isBound()) {
-            historyEntry = historyEntry.withEvidence(
-                    org.veridger.domain.value.Evidence.of(CONSOLE_EVIDENCE.get(), null, null));
+        Evidence evidence = consoleEvidence(ctx);
+        if (evidence != null) {
+            historyEntry = historyEntry.withEvidence(evidence);
         }
         long historyId = ctx.appendHistory(history, historyEntry);
         return new LinkResult(WriteStatus.COMMITTED, HistoryEntity.TEST_CASE.token(), kase.id() + "@" + ms.id(),

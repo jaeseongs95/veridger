@@ -132,13 +132,13 @@ public class OAuthAdminService {
     public OAuthAdminService(OAuthClientRepository clients, OAuthTokenRepository tokens, LedgerJson json,
             OwnerAuditWriter audit, Clock clock, OAuthSettingRepository settings,
             OwnerAuditQueryRepository auditQuery) {
-        this.clients = Objects.requireNonNull(clients, "clients");
-        this.tokens = Objects.requireNonNull(tokens, "tokens");
-        this.json = Objects.requireNonNull(json, "json");
-        this.audit = Objects.requireNonNull(audit, "audit");
-        this.clock = Objects.requireNonNull(clock, "clock");
-        this.settings = Objects.requireNonNull(settings, "settings");
-        this.auditQuery = Objects.requireNonNull(auditQuery, "auditQuery");
+        this.clients = clients;
+        this.tokens = tokens;
+        this.json = json;
+        this.audit = audit;
+        this.clock = clock;
+        this.settings = settings;
+        this.auditQuery = auditQuery;
     }
 
     /**
@@ -507,6 +507,11 @@ public class OAuthAdminService {
     public ConsolePage<OAuthTokenFamily> familyPage(boolean liveOnly, @Nullable CreatedPosition after, int limit) {
         Instant now = clock.instant();
         List<OAuthTokenFamily> fetched = tokens.familyPage(liveOnly, now, CreatedPosition.key(after), limit + 1);
+        return familiesOf(fetched, limit, now);
+    }
+
+    /** The page of the first {@code limit} of the families read, which are one more when another page follows. */
+    private ConsolePage<OAuthTokenFamily> familiesOf(List<OAuthTokenFamily> fetched, int limit, Instant now) {
         boolean more = fetched.size() > limit;
         List<OAuthTokenFamily> rows = List.copyOf(more ? fetched.subList(0, limit) : fetched);
         OAuthClientRepository.Totals totals = tokens.familyTotals(now);
@@ -523,11 +528,7 @@ public class OAuthAdminService {
                 filter.projectId(), filter.refreshedAfter());
         List<OAuthTokenFamily> fetched = tokens.familyPageFiltered(repoFilter, now, CreatedPosition.key(after),
                 limit + 1);
-        boolean more = fetched.size() > limit;
-        List<OAuthTokenFamily> rows = List.copyOf(more ? fetched.subList(0, limit) : fetched);
-        OAuthClientRepository.Totals totals = tokens.familyTotals(now);
-        CreatedPosition next = more ? new CreatedPosition(rows.getLast().createdAt(), rows.getLast().familyId()) : null;
-        return new ConsolePage<>(rows, next, totals.total(), totals.live());
+        return familiesOf(fetched, limit, now);
     }
 
     /** Keyset page of OAuth and CI {@code owner_audit} entries, newest first. */

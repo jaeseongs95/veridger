@@ -254,8 +254,8 @@ class UploadServiceBranchTest {
                 .isInstanceOfSatisfying(ValidationException.class,
                         e -> assertThat(e.code()).isEqualTo(ValidationCode.VALIDATION_FAILED));
 
-        // Null uploadId -> ARTIFACT_NOT_FOUND with empty arg
-        assertThatThrownBy(() -> service.planChunk(OWNER.value(), null, 0L, 5, SHA_A))
+        // Empty uploadId (what the transfer gives for a missing one) -> ARTIFACT_NOT_FOUND with empty arg
+        assertThatThrownBy(() -> service.planChunk(OWNER.value(), "", 0L, 5, SHA_A))
                 .isInstanceOfSatisfying(LookupException.class, e -> {
                     assertThat(e.code()).isEqualTo(LookupCode.ARTIFACT_NOT_FOUND);
                     assertThat(e.args()).containsExactly("");
@@ -463,17 +463,16 @@ class UploadServiceBranchTest {
         FileView viaSnapshot = service.fileView(OTHER.value(), attId, 0);
         assertThat(viaSnapshot.attachment().id()).isEqualTo(attId);
 
-        // Deliverable origin with beforeData snapshot having unknown target entity and another with null targetId
+        // Deliverable origin with beforeData snapshot having unknown target entity and another without a target id
         String unknownTarget = json.write(new Snapshot.DeliverableRow(2L, "UNKNOWN_KIND", "X-1", "code_change",
                 "ref-2", "loc", "sum", null, null, null, attId, OWNER.value(), NOW, "DIRECT")).text();
-        String nullTargetId = json.write(new Snapshot.DeliverableRow(3L, "issue", null, "code_change",
-                "ref-3", "loc", "sum", null, null, null, attId, OWNER.value(), NOW, "DIRECT")).text();
+        String noTargetId = json.write(Map.of("target_entity", "issue", "attachment_id", attId)).text();
         // Origin with null beforeData and incomplete changes map (missing target_id)
         String partialChanges = json.write(new ChangeSet(Map.of("target_entity", new Change(null, "spec")))).text();
         String emptyChanges = json.write(new ChangeSet(Map.of())).text();
         when(history.deliverableAttachmentOrigins(attId)).thenReturn(List.of(
                 new DeliverableAttachmentOrigin("{}", unknownTarget),
-                new DeliverableAttachmentOrigin("{}", nullTargetId),
+                new DeliverableAttachmentOrigin("{}", noTargetId),
                 new DeliverableAttachmentOrigin(emptyChanges, null),
                 new DeliverableAttachmentOrigin(partialChanges, null)));
         assertThatThrownBy(() -> service.fileView(OTHER.value(), attId, 0))
@@ -492,12 +491,12 @@ class UploadServiceBranchTest {
 
         // Missing file row or missing storage row -> ARTIFACT_NOT_FOUND
         when(files.at(attId, 2)).thenReturn(Optional.empty());
-        assertThatThrownBy(() -> service.readFileView(attId, 2))
+        assertThatThrownBy(() -> service.downloadView(OTHER, attId, 2))
                 .isInstanceOfSatisfying(LookupException.class,
                         e -> assertThat(e.code()).isEqualTo(LookupCode.ARTIFACT_NOT_FOUND));
 
         when(storages.current(attId, 0)).thenReturn(Optional.empty());
-        assertThatThrownBy(() -> service.readFileView(attId, 0))
+        assertThatThrownBy(() -> service.downloadView(OTHER, attId, 0))
                 .isInstanceOfSatisfying(LookupException.class,
                         e -> assertThat(e.code()).isEqualTo(LookupCode.ARTIFACT_NOT_FOUND));
     }

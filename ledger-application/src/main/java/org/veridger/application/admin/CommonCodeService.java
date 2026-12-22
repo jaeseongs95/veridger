@@ -101,11 +101,11 @@ public class CommonCodeService {
 
     public CommonCodeService(CommonCodeRepository codes, CodeRevisionRepository revision, OwnerAuditWriter audit,
             LinkRepository links, ProjectAttrRepository projectAttrs) {
-        this.codes = Objects.requireNonNull(codes, "codes");
-        this.revision = Objects.requireNonNull(revision, "revision");
-        this.audit = Objects.requireNonNull(audit, "audit");
-        this.links = Objects.requireNonNull(links, "links");
-        this.projectAttrs = Objects.requireNonNull(projectAttrs, "projectAttrs");
+        this.codes = codes;
+        this.revision = revision;
+        this.audit = audit;
+        this.links = links;
+        this.projectAttrs = projectAttrs;
     }
 
     /**

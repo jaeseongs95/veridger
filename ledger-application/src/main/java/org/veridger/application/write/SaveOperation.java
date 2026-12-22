@@ -90,12 +90,13 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
     private final HistoryWriter history;
     private final MilestoneRepository milestones;
     private final MilestoneRefs milestoneRefs;
+    private final TestCaseSpecs testCaseSpecs;
     private final Clock clock;
 
     public SaveOperation(WriteGate gate, ReceiptService receipts, EntityEditors editors, Rows rows,
             CodeRules codeRules, IssueRepository issues, SpecRepository specs, TaskRepository tasks,
             CriterionRepository criteria, IdAllocator ids, HistoryWriter history, Clock clock,
-            MilestoneRepository milestones, MilestoneRefs milestoneRefs) {
+            MilestoneRepository milestones, MilestoneRefs milestoneRefs, TestCaseSpecs testCaseSpecs) {
         super(gate, receipts, ReceiptOperation.SAVE, SaveResult.class);
         this.gate = gate;
         this.editors = editors;
@@ -109,6 +110,7 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
         this.history = history;
         this.milestones = milestones;
         this.milestoneRefs = milestoneRefs;
+        this.testCaseSpecs = testCaseSpecs;
         this.clock = clock;
     }
 
@@ -658,6 +660,9 @@ public class SaveOperation extends WriteOperation<SaveCommand, SaveResult> {
             ctx.appendHistory(history, HistoryWriter.Entry.of(entity, id, HistoryOp.UNLINK,
                     ChangeSet.empty().with("milestone", milestone, null))
                     .withProject(Objects.requireNonNull(movedOut.project()).value()));
+        }
+        if (entity == HistoryEntity.SPEC && movedOut.project() != null) {
+            testCaseSpecs.unlinkMoved(ctx, SpecId.of(id));
         }
         return new SaveResult(WriteStatus.COMMITTED, entity.token(), id, version, historyId, ctx.author().value(),
                 ctx.login());

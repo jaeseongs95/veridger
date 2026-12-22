@@ -63,17 +63,13 @@ public class OwnerAuditWriter {
      * of its audit row as the first write of its transaction, as {@link #recordFirst} does, runs {@code work}, and appends the
      * row only when {@code work} answers that it changed something. A call that changed nothing leaves its number unused (a
      * gap in the numbers of the trail) and writes no row.
-     *
-     * @return what {@code work} answered
      */
-    public boolean recordFirstIf(OwnerIdentity actor, OwnerAction operation, String subject, BooleanSupplier work,
+    public void recordFirstIf(OwnerIdentity actor, OwnerAction operation, String subject, BooleanSupplier work,
             @Nullable String detail) {
         long number = ids.next(Counter.OWNER_AUDIT);
-        if (!work.getAsBoolean()) {
-            return false;
+        if (work.getAsBoolean()) {
+            audit.insert(new OwnerAuditEntry(number, clock.instant(), actor.value(), operation, subject, truncate(detail)));
         }
-        audit.insert(new OwnerAuditEntry(number, clock.instant(), actor.value(), operation, subject, truncate(detail)));
-        return true;
     }
 
     /**

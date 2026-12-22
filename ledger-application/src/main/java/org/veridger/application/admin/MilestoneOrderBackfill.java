@@ -6,7 +6,6 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.function.Consumer;
 import org.springframework.stereotype.Component;
 
@@ -38,7 +37,6 @@ public class MilestoneOrderBackfill {
 
     /** Numbers every project without a sort order, handing each numbered project to {@code onNumbered} as it commits. */
     public void backfill(Consumer<Numbered> onNumbered) {
-        Objects.requireNonNull(onNumbered, "onNumbered");
         List<String> projects = numbering.projectsToNumber();
         if (projects.isEmpty()) {
             return;

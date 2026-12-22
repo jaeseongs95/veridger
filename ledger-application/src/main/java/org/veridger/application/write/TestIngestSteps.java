@@ -151,7 +151,8 @@ class TestIngestSteps {
             throw new ConflictException(ConflictCode.ARTIFACT_CHUNK_CONFLICT, List.of(Integer.toString(received.chunks())));
         }
         if (received.bytes() + length > file.byteSize()) {
-            throw new ConflictException(ConflictCode.ARTIFACT_HASH_MISMATCH, List.of());
+            throw new ConflictException(ConflictCode.ARTIFACT_HASH_MISMATCH,
+                    List.of("size " + (received.bytes() + length) + ", declared " + file.byteSize()));
         }
         return progress(file, received);
     }
@@ -217,7 +218,7 @@ class TestIngestSteps {
      * is verified as every write verifies it, bound to the operation key of the call.
      */
     @Transactional(readOnly = true)
-    public Start start(String actor, String operationKey, ProjectId project, String ingestId) {
+    public Start start(@Nullable String actor, String operationKey, ProjectId project, String ingestId) {
         AuthorId author = gate.verifyAuthor(actor, operationKey);
         gate.requireLive(author, new Target(project, Scope.TEST_UPLOAD));
         return loadStart(author, project, ingestId);
@@ -263,7 +264,7 @@ class TestIngestSteps {
      * caller is verified as every write verifies it, bound to the operation key of the call.
      */
     @Transactional(readOnly = true)
-    public ManifestStart startManifest(String actor, String operationKey, ProjectId project, String ingestId) {
+    public ManifestStart startManifest(@Nullable String actor, String operationKey, ProjectId project, String ingestId) {
         AuthorId author = gate.verifyAuthor(actor, operationKey);
         gate.requireLive(author, new Target(project, Scope.TEST_SYNC));
         return loadManifestStart(author, project, ingestId);
@@ -314,9 +315,9 @@ class TestIngestSteps {
      * every way a run is sent); a refused result is the problem of the file at its line.
      */
     @Transactional(readOnly = true)
-    public List<TestRunRepository.Result> resolve(TestRunRepository.Run run, List<TestRecord.ResultLine> lines) {
-        List<TestResultRows.Reported> reported = lines.stream().map(l -> new TestResultRows.Reported(l.caseId(),
-                l.testRef(), l.outcome(), l.flaky(), l.attempts(), l.durationMs(), l.message())).toList();
+    public List<TestRunRepository.CaseResult> resolve(TestRunRepository.Run run, List<TestRecord.ResultLine> lines) {
+        List<TestRunRepository.CaseResult> reported = lines.stream()
+                .map(line -> new TestRunRepository.CaseResult(line.caseId(), line.result())).toList();
         return switch (resultRows.resolve(run.projectId(), run.milestoneId(), reported)) {
             case TestResultRows.Resolved resolved -> resolved.rows();
             case TestResultRows.NotInPlan refused ->
@@ -349,7 +350,7 @@ class TestIngestSteps {
      * means another call wrote the run another way meanwhile: it is refused, and a new call gives the run up
      * ({@link #shardsFit}).
      */
-    public void writeShard(Start start, TestRunRepository.Shard planned, List<TestRunRepository.Result> shard) {
+    public void writeShard(Start start, TestRunRepository.Shard planned, List<TestRunRepository.CaseResult> shard) {
         String runId = start.run().id();
         rows.pinProject(ProjectId.of(start.run().projectId()));
         TestRunRepository.Run run = writableRun(runId);
@@ -361,8 +362,7 @@ class TestIngestSteps {
             }
             return;
         }
-        runs.insertShard(runId, planned.shardNo(), planned.payloadSha256(), planned.rowCount(), start.author().value(), now());
-        runs.insertResults(runId, shard);
+        runs.addShard(runId, planned, shard, start.author().value(), now());
     }
 
     /** Seals the run once its {@code shards} are written; a run that another call sealed with the same shards stays as it is. */

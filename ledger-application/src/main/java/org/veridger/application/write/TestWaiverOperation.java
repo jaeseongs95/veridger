@@ -8,7 +8,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 import org.springframework.stereotype.Component;
@@ -33,7 +32,6 @@ import org.veridger.domain.rule.TestWaiverState;
 import org.veridger.domain.value.CanonicalPayload;
 import org.veridger.domain.value.ProjectId;
 import org.veridger.domain.value.TestCaseId;
-import org.veridger.domain.value.TestCaseKey;
 import org.veridger.domain.value.Token;
 import org.veridger.domain.value.Tokens;
 
@@ -69,7 +67,7 @@ public class TestWaiverOperation extends WriteOperation<TestWaiverCommand, TestW
     }
 
     /** The request as read. */
-    record Request(Action action, @Nullable String caseId, @Nullable TestCaseKey testRef, @Nullable TestWaiverKind kind,
+    record Request(Action action, @Nullable String caseId, @Nullable TestWaiverKind kind,
             @Nullable String waiverId, @Nullable Long expectedVersion, @Nullable String reason) {
     }
 
@@ -85,7 +83,6 @@ public class TestWaiverOperation extends WriteOperation<TestWaiverCommand, TestW
         CanonicalPayload.Fields payload = CanonicalPayload.Fields.empty().text("project_id", project.value())
                 .text("action", r.action().token()).text("milestone_id", c.milestoneId())
                 .text("milestone", c.milestone()).text("case_id", r.caseId())
-                .text("test_ref", r.testRef() == null ? null : r.testRef().value())
                 .text("kind", r.kind() == null ? null : r.kind().name()).text("waiver_id", r.waiverId())
                 .text("expected_version", r.expectedVersion() == null ? null : r.expectedVersion().toString())
                 .text("reason", r.reason());
@@ -100,16 +97,16 @@ public class TestWaiverOperation extends WriteOperation<TestWaiverCommand, TestW
         ctx.authorize(gate, List.of(new Target(project, Scope.TEST_SCOPE)));
         milestones.requireEnabled(project.value());
         TestMilestones.Milestone milestone = milestones.activeMilestone(project.value(), c.milestoneId(), c.milestone());
-        TestCaseRepository.Case kase = kase(project.value(), r);
+        String caseId = Objects.requireNonNull(r.caseId());
+        TestCaseRepository.Case kase = caseRepo.findCase(project.value(), caseId)
+                .orElseThrow(() -> Rows.notFound("test_case", caseId));
         var link = caseRepo.findMilestoneLink(project.value(), kase.id(), milestone.id());
         if (kase.state() != TestCaseState.ACTIVE || link.isEmpty() || link.orElseThrow().disabled()) {
-            throw ValidationException.invalid(r.caseId() != null ? "case_id" : "test_ref",
-                    ValidationReason.TEST_CASE_NOT_IN_MILESTONE, kase.id());
+            throw ValidationException.invalid("case_id", ValidationReason.TEST_CASE_NOT_IN_MILESTONE, kase.id());
         }
         var standing = waivers.standing(project.value(), milestone.id(), kase.id());
         if (standing.isPresent()) {
-            throw ValidationException.invalid(r.caseId() != null ? "case_id" : "test_ref",
-                    ValidationReason.TEST_WAIVER_STANDING, standing.orElseThrow().id());
+            throw ValidationException.invalid("case_id", ValidationReason.TEST_WAIVER_STANDING, standing.orElseThrow().id());
         }
         Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
         String id = UUID.randomUUID().toString();
@@ -162,18 +159,6 @@ public class TestWaiverOperation extends WriteOperation<TestWaiverCommand, TestW
                 TestWaiverState.WITHDRAWN.name(), w.version() + 1, historyId, ctx.author().value(), ctx.login());
     }
 
-    private TestCaseRepository.Case kase(String project, Request r) {
-        String caseId = r.caseId();
-        if (caseId != null) {
-            return caseRepo.findCase(project, caseId).orElseThrow(() -> Rows.notFound("test_case", caseId));
-        }
-        TestCaseKey testRef = Objects.requireNonNull(r.testRef());
-        var found = caseRepo.casesByRefHash(project, Set.of(testRef.hash()));
-        return found.values().stream()
-                .filter(c -> Objects.equals(c.testRef(), testRef.value()))
-                .findFirst().orElseThrow(() -> Rows.notFound("test_case", testRef.value()));
-    }
-
     /** What a waiver op does. */
     enum Action implements Token {
         REQUEST, WITHDRAW;
@@ -188,11 +173,8 @@ public class TestWaiverOperation extends WriteOperation<TestWaiverCommand, TestW
         return switch (Tokens.parse("action", c.action() == null ? null : c.action().strip().toLowerCase(Locale.ROOT),
                 Action.values())) {
             case REQUEST -> {
-                boolean byId = c.caseId() != null && !c.caseId().isBlank();
-                boolean byRef = c.testRef() != null && !c.testRef().isBlank();
-                if (byId == byRef) {
-                    throw ValidationException.invalid("case_id", ValidationReason.MUST_BE_EXACTLY_ONE_OF, "case_id",
-                            "test_ref");
+                if (c.caseId() == null || c.caseId().isBlank()) {
+                    throw ValidationException.invalid("case_id", ValidationReason.REQUIRED);
                 }
                 if (c.waiverId() != null || c.expectedVersion() != null) {
                     throw ValidationException.invalid(c.waiverId() != null ? "waiver_id" : "expected_version",
@@ -203,9 +185,7 @@ public class TestWaiverOperation extends WriteOperation<TestWaiverCommand, TestW
                 }
                 TestWaiverKind kind = Tokens.parse("kind", c.kind(), TestWaiverKind.values());
                 String reason = reason(c.reason());
-                String caseId = byId ? TestCaseId.of(c.caseId().strip()).value() : null;
-                TestCaseKey ref = byRef ? TestCaseKey.of(c.testRef(), "test_ref") : null;
-                yield new Request(Action.REQUEST, caseId, ref, kind, null, null, reason);
+                yield new Request(Action.REQUEST, TestCaseId.of(c.caseId().strip()).value(), kind, null, null, reason);
             }
             case WITHDRAW -> {
                 if (c.waiverId() == null || c.waiverId().isBlank()) {
@@ -220,12 +200,11 @@ public class TestWaiverOperation extends WriteOperation<TestWaiverCommand, TestW
                 if (c.expectedVersion() == null) {
                     throw ValidationException.invalid("expected_version", ValidationReason.REQUIRED);
                 }
-                if (c.caseId() != null || c.testRef() != null || c.kind() != null) {
-                    throw ValidationException.invalid(
-                            c.caseId() != null ? "case_id" : c.testRef() != null ? "test_ref" : "kind",
+                if (c.caseId() != null || c.kind() != null) {
+                    throw ValidationException.invalid(c.caseId() != null ? "case_id" : "kind",
                             ValidationReason.EXISTS_ONLY_FOR, Action.REQUEST.token());
                 }
-                yield new Request(Action.WITHDRAW, null, null, null, waiverId.toLowerCase(Locale.ROOT),
+                yield new Request(Action.WITHDRAW, null, null, waiverId.toLowerCase(Locale.ROOT),
                         c.expectedVersion(), TestSyncOperation.limited("reason", c.reason(), MAX_REASON));
             }
         };
